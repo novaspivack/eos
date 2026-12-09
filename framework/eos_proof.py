@@ -57,6 +57,11 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_security
 
+try:
+    import eos_worktree
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_worktree
+
 
 PR_COMMENT_MARKER: str = "<!-- eos-pr-summary -->"
 MAX_PR_COMMENT_CHARS: int = 65000
@@ -223,11 +228,17 @@ def load_pr_proof_config(
         "require_head_match": True,
         "allow_unlinked_prs": False,
         "case_insensitive": False,
+        "require_signed_commits": False,
     }
     if not isinstance(cfg, dict) and repo_root is None:
         return defaults
 
-    cfg_map = cfg if isinstance(cfg, dict) else {}
+    if isinstance(cfg, dict):
+        cfg_map = cfg
+    elif repo_root is not None:
+        cfg_map = eos_config.load_repo_config(repo_root=Path(repo_root).expanduser().resolve())
+    else:
+        cfg_map = {}
     skeptic_cfg = eos_config.load_skeptic_config(cfg_map)
     cm_locked = False
     if repo_root is not None:
@@ -271,7 +282,182 @@ def load_pr_proof_config(
     if "case_insensitive" in raw and raw["case_insensitive"] is not None:
         out["case_insensitive"] = _coerce_bool(raw["case_insensitive"], False)
 
+    sec_raw = cfg_map.get("security")
+    if not isinstance(sec_raw, dict):
+        sec_raw = {}
+    pr_req_signed = (
+        _coerce_bool(raw["require_signed_commits"], False)
+        if "require_signed_commits" in raw and raw["require_signed_commits"] is not None
+        else False
+    )
+    sec_req_signed = (
+        _coerce_bool(sec_raw["require_signed_commits"], False)
+        if "require_signed_commits" in sec_raw and sec_raw["require_signed_commits"] is not None
+        else False
+    )
+    out["require_signed_commits"] = bool(pr_req_signed or sec_req_signed)
+
     return out
+
+
+def check_pr_signed_commits(
+    repo_root: Path | str,
+    base_ref: str | None,
+    head_ref: str = "HEAD",
+    *,
+    require_signed_commits: bool = False,
+) -> dict[str, Any]:
+    """Verify GPG/SSH/X.509 commit signatures for a PR range (opt-in, fail-closed when enabled).
+
+    When ``require_signed_commits`` is False (default), returns ``enabled=False, ok=True``
+    without invoking git. When True, enumerates ``<base_ref>..<head_ref>`` via
+    ``git rev-list`` (or falls back to ``[head_ref]`` when ``base_ref`` is empty/None)
+    and verifies every commit via ``eos_worktree.verify_commits_signed()``.
+    """
+    if not bool(require_signed_commits):
+        return {
+            "enabled": False,
+            "ok": True,
+            "checked": 0,
+            "failed": [],
+            "summary": "disabled",
+        }
+
+    root = Path(repo_root).expanduser().resolve()
+    try:
+        safe_head = _validate_git_ref(head_ref or "HEAD", label="head")
+    except ProofDiffError as exc:
+        msg = sanitize_public_text(str(exc), repo_root=root)
+        return {
+            "enabled": True,
+            "ok": False,
+            "checked": 0,
+            "failed": [{"rev": str(head_ref or ""), "reason": msg}],
+            "summary": f"signed commit check failed: {msg}",
+        }
+
+    if not _is_git_repo(root):
+        return {
+            "enabled": True,
+            "ok": False,
+            "checked": 0,
+            "failed": [{"rev": safe_head, "reason": "not_a_git_repo"}],
+            "summary": "signed commit check failed: repository is not a valid git working tree",
+        }
+
+    raw_base = str(base_ref or "").strip()
+    revs: list[str] = []
+    if raw_base:
+        try:
+            safe_base = _validate_git_ref(raw_base, label="base")
+        except ProofDiffError as exc:
+            msg = sanitize_public_text(str(exc), repo_root=root)
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": raw_base, "reason": msg}],
+                "summary": f"signed commit check failed: {msg}",
+            }
+        rev_range = f"{safe_base}..{safe_head}"
+        try:
+            proc = _run_git(root, ["rev-list", rev_range], timeout=_GIT_TIMEOUT_SECONDS)
+        except (OSError, subprocess.SubprocessError) as exc:
+            msg = sanitize_public_text(str(exc), repo_root=root)
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": rev_range, "reason": "git_error"}],
+                "summary": f"signed commit check failed: git rev-list error ({msg})",
+            }
+        if proc.returncode != 0:
+            err = sanitize_public_text(proc.stderr.decode("utf-8", errors="replace").strip(), repo_root=root)
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": rev_range, "reason": err or "rev_list_failed"}],
+                "summary": f"signed commit check failed: git rev-list {rev_range} failed ({err or 'exit non-zero'})",
+            }
+        revs = [ln.strip() for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+        if not revs:
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": rev_range, "reason": "no_commits_in_range"}],
+                "summary": f"signed commit check failed: 0 commits in range {rev_range}",
+            }
+    else:
+        try:
+            proc = _run_git(root, ["rev-list", "-n", "1", safe_head], timeout=_GIT_TIMEOUT_SECONDS)
+        except (OSError, subprocess.SubprocessError) as exc:
+            msg = sanitize_public_text(str(exc), repo_root=root)
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": safe_head, "reason": "git_error"}],
+                "summary": f"signed commit check failed: git rev-list error ({msg})",
+            }
+        if proc.returncode != 0:
+            err = sanitize_public_text(proc.stderr.decode("utf-8", errors="replace").strip(), repo_root=root)
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": safe_head, "reason": err or "rev_list_failed"}],
+                "summary": f"signed commit check failed: cannot resolve {safe_head} ({err or 'exit non-zero'})",
+            }
+        revs = [ln.strip() for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
+        if not revs:
+            return {
+                "enabled": True,
+                "ok": False,
+                "checked": 0,
+                "failed": [{"rev": safe_head, "reason": "no_commits_resolved"}],
+                "summary": f"signed commit check failed: 0 commits resolved for {safe_head}",
+            }
+
+    try:
+        sig_res = eos_worktree.verify_commits_signed(root, revs)
+    except Exception as exc:
+        msg = sanitize_public_text(str(exc), repo_root=root)
+        return {
+            "enabled": True,
+            "ok": False,
+            "checked": 0,
+            "failed": [{"rev": revs[0], "reason": msg or "verification_error"}],
+            "summary": f"signed commit verification failed: {msg}",
+        }
+
+    checked = int(sig_res.get("checked") or 0)
+    failed_clean = [
+        {
+            "rev": str(item.get("rev") or ""),
+            "reason": sanitize_public_text(str(item.get("reason") or "failed"), repo_root=root),
+        }
+        for item in (sig_res.get("failed") or [])
+        if isinstance(item, dict)
+    ]
+    results_clean: list[dict[str, Any]] = []
+    for item in sig_res.get("results") or []:
+        if isinstance(item, dict):
+            cleaned_item = dict(item)
+            if cleaned_item.get("reason") is not None:
+                cleaned_item["reason"] = sanitize_public_text(str(cleaned_item["reason"]), repo_root=root)
+            results_clean.append(cleaned_item)
+
+    ok = bool(sig_res.get("ok")) and checked > 0 and len(failed_clean) == 0
+    return {
+        "enabled": True,
+        "ok": ok,
+        "checked": checked,
+        "failed": failed_clean,
+        "results": results_clean,
+        "summary": sanitize_public_text(str(sig_res.get("summary") or ""), repo_root=root),
+    }
 
 
 def sanitize_public_text(text: str | None, *, repo_root: Path | None = None) -> str:
@@ -1072,7 +1258,9 @@ def render_proof_packet_markdown(
 ) -> str:
     """Render a scannable, collapsible ``<!-- eos-pr-summary -->`` Markdown Proof Packet."""
     verdict = str(result.get("verdict") or "fail_no_linked_cards")
-    label = _verdict_label(verdict)
+    signed_info = result.get("signed_commits") or {}
+    signed_failed = bool(signed_info.get("enabled")) and not bool(signed_info.get("ok"))
+    label = "FAIL" if signed_failed else _verdict_label(verdict)
     epics = [str(e) for e in (result.get("epics") or []) if str(e).strip()]
     epic_hdr = ", ".join(f"`{e}`" for e in epics) if epics else "_unlinked_"
 
@@ -1125,6 +1313,23 @@ def render_proof_packet_markdown(
         lines.append(
             f"- **Diff Error:** {sanitize_public_text(result.get('diff_error') or 'Git diff unavailable')}"
         )
+
+    if signed_info.get("enabled"):
+        if signed_info.get("ok"):
+            checked_n = int(signed_info.get("checked") or 0)
+            lines.append(f"- **Signed Commits:** PASS (`{checked_n}` commit(s) verified)")
+        else:
+            failed_commits = list(signed_info.get("failed") or [])
+            if failed_commits:
+                lines.append(
+                    f"- **Signed Commits:** FAIL ({len(failed_commits)} unsigned: "
+                    + ", ".join(f"`{str(item.get('rev') or '?')}`" for item in failed_commits[:10])
+                    + ")"
+                )
+            else:
+                lines.append(
+                    f"- **Signed Commits:** FAIL ({sanitize_public_text(signed_info.get('summary') or 'verification failed')})"
+                )
 
     if eff.get("usage_included") and isinstance(eff.get("usage_24h"), dict):
         u24 = eff["usage_24h"]
@@ -1205,7 +1410,9 @@ def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
     """Render a GitHub Check Run JSON payload from a ``run_pr_proof_check`` result."""
     verdict = str(result.get("verdict") or "fail_no_linked_cards")
     passed = bool(result.get("passed"))
-    label = _verdict_label(verdict)
+    signed_info = result.get("signed_commits") or {}
+    signed_failed = bool(signed_info.get("enabled")) and not bool(signed_info.get("ok"))
+    label = "FAIL" if signed_failed else _verdict_label(verdict)
     br = result.get("blast_radius") or {}
     prot = list(br.get("protected_escapes") or [])
     unowned = list(br.get("unowned_non_protected") or [])
@@ -1236,6 +1443,8 @@ def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
         f"In scope: {len(br.get('in_scope') or [])}/{int(br.get('total_files') or 0)} | "
         f"Protected escapes: {len(prot)}"
     )
+    if signed_info.get("enabled"):
+        summary += f" | Signed commits: {'PASS' if signed_info.get('ok') else 'FAIL'}"
     return {
         "name": "Verified by EOS",
         "status": "completed",
@@ -1277,6 +1486,7 @@ def run_pr_proof_check(
     require_cross_model: bool | None = None,
     require_head_match: bool | None = None,
     allow_unlinked_prs: bool | None = None,
+    require_signed_commits: bool | None = None,
     include_usage: bool = False,
 ) -> dict[str, Any]:
     """Run the complete offline-deterministic EOS PR Proof Gate evaluation."""
@@ -1297,6 +1507,11 @@ def run_pr_proof_check(
     eff_require_cm = proof_cfg["require_cross_model"] if require_cross_model is None else bool(require_cross_model)
     eff_require_head = proof_cfg["require_head_match"] if require_head_match is None else bool(require_head_match)
     eff_allow_unlinked = proof_cfg["allow_unlinked_prs"] if allow_unlinked_prs is None else bool(allow_unlinked_prs)
+    eff_require_signed = (
+        bool(proof_cfg.get("require_signed_commits", False))
+        if require_signed_commits is None
+        else bool(require_signed_commits)
+    )
     case_insensitive = bool(proof_cfg.get("case_insensitive", False))
     allowed_unowned = list(proof_cfg.get("allowed_unowned_globs") or [])
 
@@ -1613,16 +1828,37 @@ def run_pr_proof_check(
         cross_model_distinct=all_cross_model_distinct,
     )
 
-    passed = (verdict in PASSING_VERDICTS) and not diff_unavailable
+    signed_commits = check_pr_signed_commits(
+        eff_root,
+        base,
+        head or "HEAD",
+        require_signed_commits=eff_require_signed,
+    )
+    signed_commits_failed = eff_require_signed and not bool(signed_commits.get("ok"))
+    if signed_commits_failed:
+        failed_items = signed_commits.get("failed") or []
+        bad_revs = ", ".join(f"`{str(item.get('rev') or '?')}`" for item in failed_items[:10])
+        if bad_revs:
+            remediation.append(
+                f"Sign all PR commits with a trusted GPG/SSH key (`require_signed_commits` enabled; failed: {bad_revs})."
+            )
+        else:
+            remediation.append(
+                f"Sign all PR commits with a trusted GPG/SSH key ({signed_commits.get('summary') or 'signed commit check failed'})."
+            )
+
+    passed = (verdict in PASSING_VERDICTS) and not diff_unavailable and not signed_commits_failed
+    overall_status = "fail_unsigned_commits" if signed_commits_failed else verdict
     unlinked_docs_opt_out = (
         verdict == "fail_no_linked_cards"
         and eff_allow_unlinked
         and not strict
         and not diff_unavailable
+        and not signed_commits_failed
         and not protected_outside_owns
         and _all_docs_only(resolved_diff)
     )
-    if diff_unavailable:
+    if diff_unavailable or signed_commits_failed:
         exit_code = 1
     elif strict:
         exit_code = 0 if passed else 1
@@ -1662,6 +1898,7 @@ def run_pr_proof_check(
         "schema_version": SCHEMA_VERSION,
         "marker": PR_COMMENT_MARKER,
         "verdict": verdict,
+        "overall_status": overall_status,
         "passed": passed,
         "exit_code": exit_code,
         "strict": bool(strict),
@@ -1669,6 +1906,8 @@ def run_pr_proof_check(
         "require_cross_model": eff_require_cm,
         "require_head_match": eff_require_head,
         "allow_unlinked_prs": eff_allow_unlinked,
+        "require_signed_commits": eff_require_signed,
+        "signed_commits": signed_commits,
         "epic": epics_seen[0] if len(epics_seen) == 1 else (", ".join(epics_seen) if epics_seen else None),
         "epics": epics_seen,
         "diff_unavailable": diff_unavailable,
@@ -1815,6 +2054,7 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             "require_cross_model": bool(proof_cfg["require_cross_model"]),
             "require_head_match": bool(proof_cfg["require_head_match"]),
             "allow_unlinked_prs": bool(proof_cfg["allow_unlinked_prs"]),
+            "require_signed_commits": bool(proof_cfg.get("require_signed_commits", False)),
         },
         "cards": card_items,
     }

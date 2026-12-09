@@ -1,0 +1,2251 @@
+"""Pure-stdlib Live Terminal Control Room (``eos top``) for EOS.
+
+Pure Python 3.10+ stdlib + sibling EOS modules (``eos_board``, ``eos_config``,
+``eos_device``, ``eos_diff``, ``eos_finops``, ``eos_version``, ``eos_worktree``,
+``streams``) with lazy ``epic`` import for liveness/reclaim/inbox operations.
+
+Guarantees:
+1. Zero third-party TUI dependencies (no ``textual``, ``rich``, ``urwid``,
+   ``blessed``, or ``windows-curses``), zero network imports, zero ``shell=True``,
+   zero ``os.system``, and zero nested ``epic_lock`` + ``board_lock``.
+2. Mandatory ``sanitize_terminal_text()`` strips C0/C1, DEL, ANSI CSI/OSC/DCS/
+   APC/PM/SOS escape sequences (including OSC 52 clipboard hijacks and title
+   spoofing), Unicode BiDi overrides, and Unicode Tag characters from every
+   dynamic/untrusted string before terminal rendering.
+3. Pure formalizable ``evaluate_top_action_gate()`` enforces read-only mode,
+   pause-state preconditions, multi-user Leader authority, stall checks, and
+   explicit operator confirmation.
+4. ``TopSnapshotCache`` + ``collect_top_snapshot()`` gate rebuilds on
+   ``os.stat()`` signatures ``(st_mtime_ns, st_size, st_ino)`` across
+   ``.eos-board/``, ``.eos-local/``, and epic ``_eos/`` paths with zero
+   subprocess calls on cache hits.
+5. Multi-backend renderer supports ``curses`` (with ``_safe_addstr`` clipping &
+   ``KEY_RESIZE``), pure-stdlib VT100 ANSI loop fallback (when ``curses`` is
+   unavailable), and non-TTY ``--once`` / ``--json`` / ``--plain`` /
+   ``--status-line`` modes.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+try:
+    import curses as _curses_mod
+except ImportError:  # pragma: no cover - e.g. Windows CPython without windows-curses
+    _curses_mod = None  # type: ignore[assignment]
+
+# Exposed at module scope so tests can simulate missing curses cleanly.
+CURSES_MODULE: Any = _curses_mod
+
+try:
+    import select
+except ImportError:  # pragma: no cover
+    select = None  # type: ignore[assignment]
+
+try:
+    import termios
+    import tty
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    termios = None  # type: ignore[assignment]
+    tty = None  # type: ignore[assignment]
+
+try:
+    import msvcrt  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
+
+try:
+    import ctypes
+except ImportError:  # pragma: no cover
+    ctypes = None  # type: ignore[assignment]
+
+try:
+    import eos_board
+    import eos_config
+    import eos_device
+    import eos_diff
+    import eos_finops
+    import eos_version
+    import eos_worktree
+    import streams
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import (
+        eos_board,
+        eos_config,
+        eos_device,
+        eos_diff,
+        eos_finops,
+        eos_version,
+        eos_worktree,
+        streams,
+    )
+
+
+TOP_ACTIONS: tuple[str, ...] = (
+    "pause",
+    "resume",
+    "reclaim",
+    "force_reclaim",
+    "dirty_diff",
+    "directive",
+    "leaderboard",
+    "quit",
+)
+
+TOP_ACTOR_ROLES: tuple[str, ...] = (
+    "leader",
+    "member",
+    "observer",
+)
+
+TOP_ACTION_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_read_action",
+    "allow_mutating_action",
+    "deny_readonly",
+    "deny_requires_confirmation",
+    "deny_requires_leader_role",
+    "deny_no_selected_card",
+    "deny_card_not_stalled",
+    "deny_invalid_pause_state",
+)
+
+MIN_TERMINAL_COLS = 24
+MIN_TERMINAL_ROWS = 8
+COMPACT_BREAKPOINT = 65
+WIDE_BREAKPOINT = 110
+DEFAULT_LIVENESS_REFRESH_SECONDS = 5.0
+MIN_POLL_INTERVAL_SECONDS = 0.25
+
+# ANSI / VT100 / C1 escape sequences
+_OSC_RE = re.compile(r"\x1b\][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)")
+_C1_OSC_RE = re.compile(r"\x9d[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)")
+_ESC_DCS_PM_APC_SOS_RE = re.compile(r"\x1b[PX^_][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)")
+_C1_DCS_PM_APC_SOS_RE = re.compile(r"[\x90\x98\x9e\x9f][^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)")
+_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_C1_CSI_RE = re.compile(r"\x9b[0-?]*[ -/]*[@-~]")
+_OTHER_ESC_RE = re.compile(r"\x1b(?:[ -/]+[@-~]|[@-Z\\-_]|.)?")
+
+_WHITESPACE_CTRL_RE = re.compile(r"(?:\r\n|[\r\n\t])+")
+_CONTROL_AND_C1_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_BIDI_AND_TAG_CHARS_RE = re.compile(
+    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]"
+)
+_UNTRUSTED_DIFF_CLOSE_RE = re.compile(r"<\s*/\s*(untrusted_diff\b)", re.IGNORECASE)
+
+
+def sanitize_terminal_text(text: str | None, max_len: int | None = None) -> str:
+    """Strip all terminal escape sequences, C0/C1/DEL control chars, BiDi overrides, and Unicode tags.
+
+    Normalizes ``\\r``, ``\\n``, and ``\\t`` to single spaces so untrusted titles,
+    branch names, diffs, and board messages cannot spoof lines or hijack the
+    operator's terminal.
+    """
+    if text is None:
+        return ""
+    s = str(text)
+    if not s:
+        return ""
+
+    # Strip full escape sequences before normalizing/stripping single control bytes
+    # so sequence payloads (such as OSC 52 clipboard payloads or title strings) vanish too.
+    s = _OSC_RE.sub("", s)
+    s = _C1_OSC_RE.sub("", s)
+    s = _ESC_DCS_PM_APC_SOS_RE.sub("", s)
+    s = _C1_DCS_PM_APC_SOS_RE.sub("", s)
+    s = _CSI_RE.sub("", s)
+    s = _C1_CSI_RE.sub("", s)
+    s = _OTHER_ESC_RE.sub("", s)
+
+    s = _WHITESPACE_CTRL_RE.sub(" ", s)
+    s = _CONTROL_AND_C1_RE.sub("", s)
+    s = _BIDI_AND_TAG_CHARS_RE.sub("", s)
+
+    if max_len is not None:
+        limit = int(max_len)
+        if limit <= 0:
+            return ""
+        if len(s) > limit:
+            if limit >= 4:
+                return s[: limit - 3] + "..."
+            return s[:limit]
+    return s
+
+
+def evaluate_top_action_gate(
+    action: str,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    board_paused: bool,
+    has_selected_card: bool,
+    selected_card_stalled: bool,
+    confirmed: bool,
+) -> str:
+    """Pure finite control gate for ``eos top`` interactive keystrokes (Lean 4 decidable)."""
+    act = str(action or "").strip().lower()
+    role = str(actor_role or "").strip().lower()
+
+    if act in ("quit", "leaderboard"):
+        return "allow_read_action"
+    if act == "dirty_diff":
+        if not bool(has_selected_card):
+            return "deny_no_selected_card"
+        return "allow_read_action"
+
+    if act not in ("pause", "resume", "reclaim", "force_reclaim", "directive"):
+        raise ValueError(f"Unknown eos top action {action!r} (expected one of {', '.join(TOP_ACTIONS)})")
+
+    if bool(is_readonly):
+        return "deny_readonly"
+
+    if act == "pause" and bool(board_paused):
+        return "deny_invalid_pause_state"
+    if act == "resume" and not bool(board_paused):
+        return "deny_invalid_pause_state"
+    if act in ("reclaim", "force_reclaim") and not bool(has_selected_card):
+        return "deny_no_selected_card"
+
+    if bool(is_multi_user):
+        if role not in TOP_ACTOR_ROLES or role == "observer":
+            return "deny_requires_leader_role"
+        if role != "leader" and act in ("resume", "force_reclaim"):
+            return "deny_requires_leader_role"
+
+    if act == "reclaim" and not bool(selected_card_stalled):
+        return "deny_card_not_stalled"
+
+    if not bool(confirmed):
+        return "deny_requires_confirmation"
+
+    return "allow_mutating_action"
+
+
+@dataclass
+class TopSnapshotCache:
+    """``os.stat()``-gated snapshot cache avoiding redundant rebuilds and subprocess calls."""
+
+    repo_root: str = ""
+    epic_filter: str | None = None
+    signature: tuple[Any, ...] | None = None
+    snapshot: dict[str, Any] | None = None
+    last_built_monotonic: float = 0.0
+    last_liveness_monotonic: float = 0.0
+    liveness_refresh_interval: float = DEFAULT_LIVENESS_REFRESH_SECONDS
+    cache_hits: int = 0
+    cache_misses: int = 0
+
+    def invalidate(self) -> None:
+        self.signature = None
+        self.snapshot = None
+        self.last_liveness_monotonic = 0.0
+
+
+def _stat_sig(path: Path) -> tuple[int, int, int] | None:
+    try:
+        st = path.stat()
+        return (int(st.st_mtime_ns), int(st.st_size), int(st.st_ino))
+    except OSError:
+        return None
+
+
+def _dir_md_sig(directory: Path) -> tuple[Any, ...]:
+    dir_sig = _stat_sig(directory)
+    if dir_sig is None or not directory.is_dir():
+        return (None, ())
+    entries: list[tuple[str, tuple[int, int, int] | None]] = []
+    try:
+        with os.scandir(directory) as it:
+            for entry in sorted(it, key=lambda e: e.name):
+                if not entry.name.endswith(".md"):
+                    continue
+                try:
+                    if entry.is_symlink():
+                        continue
+                    st = entry.stat(follow_symlinks=False)
+                    entries.append((entry.name, (int(st.st_mtime_ns), int(st.st_size), int(st.st_ino))))
+                except OSError:
+                    entries.append((entry.name, None))
+    except OSError:
+        return (dir_sig, ())
+    return (dir_sig, tuple(entries))
+
+
+def _load_epic_mod() -> Any:
+    try:
+        import epic as epic_mod
+        return epic_mod
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import epic as epic_mod
+        return epic_mod
+
+
+def _utc_iso(epoch: float | None = None) -> str:
+    ref = float(epoch) if epoch is not None else time.time()
+    return (
+        datetime.fromtimestamp(ref, tz=timezone.utc)
+        .replace(microsecond=0)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _normalize_epic_token(epic_filter: str | None) -> str:
+    raw = str(epic_filter or "").strip().replace("\\", "/").rstrip("/")
+    if not raw:
+        return ""
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if not parts:
+        return ""
+    if parts[-1] == "_eos" and len(parts) >= 2:
+        return parts[-2]
+    return parts[-1]
+
+
+def _discover_epic_dirs_for_top(root: Path, epic_filter: str | None = None) -> list[Path]:
+    discovered: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        rp = p.resolve()
+        if rp not in seen and (rp / "_eos" / "EPIC.md").is_file():
+            seen.add(rp)
+            discovered.append(rp)
+
+    if (root / "_eos" / "EPIC.md").is_file():
+        _add(root)
+    for p in streams._discover_epic_dirs(root, max_depth=5):
+        _add(p)
+
+    if not epic_filter:
+        return sorted(discovered, key=lambda p: p.as_posix())
+
+    filter_norm = _normalize_epic_token(epic_filter)
+    filter_path = Path(str(epic_filter)).expanduser()
+    filter_resolved = (root / filter_path).resolve() if not filter_path.is_absolute() else filter_path.resolve()
+    if filter_resolved.name == "_eos":
+        filter_resolved = filter_resolved.parent
+
+    matched: list[Path] = []
+    for ep_dir in discovered:
+        try:
+            disp = eos_config.epic_display_name(ep_dir)
+        except Exception:  # noqa: BLE001
+            disp = ep_dir.name
+        if (
+            ep_dir == filter_resolved
+            or ep_dir.name == filter_norm
+            or disp == filter_norm
+            or ep_dir.name.startswith(f"{filter_norm}_")
+        ):
+            matched.append(ep_dir)
+
+    if not matched and (filter_resolved / "_eos" / "EPIC.md").is_file():
+        matched.append(filter_resolved)
+    return sorted(matched, key=lambda p: p.as_posix())
+
+
+def _compute_top_stat_signature(root: Path, epic_dirs: list[Path]) -> tuple[Any, ...]:
+    bdir = eos_board.board_dir(root)
+    local_dir = root / ".eos-local"
+    watch_files = (
+        bdir / "control.json",
+        bdir / "presence.json",
+        bdir / "messages.jsonl",
+        bdir / "reservations.json",
+        local_dir / "usage_ledger.json",
+        local_dir / "finops_rollup.json",
+        local_dir / "pricing.json",
+        local_dir / "owner_inbox.md",
+        local_dir / "device_profile.json",
+        root / "eos" / "eos_repo_config.yaml",
+    )
+    file_sigs = tuple((str(p), _stat_sig(p)) for p in watch_files)
+    epic_sigs = tuple(
+        (
+            str(ep),
+            _stat_sig(ep / "_eos" / "STATE.md"),
+            _stat_sig(ep / "_eos" / "OWNER_INBOX.md"),
+            _dir_md_sig(ep / "_eos" / "work"),
+        )
+        for ep in epic_dirs
+    )
+    return (file_sigs, epic_sigs)
+
+
+def _format_duration_compact(seconds: float | None) -> str:
+    if seconds is None:
+        return "-"
+    secs = max(0, int(seconds))
+    if secs < 60:
+        return f"{secs}s"
+    mins, rem_s = divmod(secs, 60)
+    if mins < 60:
+        return f"{mins}m" if rem_s == 0 else f"{mins}m{rem_s:02d}s"
+    hrs, rem_m = divmod(mins, 60)
+    if hrs < 24:
+        return f"{hrs}h{rem_m:02d}m"
+    days, rem_h = divmod(hrs, 24)
+    return f"{days}d{rem_h}h"
+
+
+def _format_tokens_compact(tokens: int) -> str:
+    val = max(0, int(tokens or 0))
+    if val >= 1_000_000:
+        return f"{val / 1_000_000:.1f}M"
+    if val >= 1_000:
+        return f"{val / 1_000:.1f}k"
+    return str(val)
+
+
+def _parse_iso_epoch(raw: Any) -> float | None:
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _infer_stage_key(card: Any) -> str:
+    st = str(getattr(card, "stage", "") or "").strip().upper()
+    if st:
+        return st
+    cid = str(getattr(card, "id", "") or "").strip()
+    if "-" in cid:
+        return cid.split("-", 1)[0].upper()
+    return "OTHER"
+
+
+def _compute_health_badge(
+    *,
+    paused: bool,
+    retry_loop_detected: bool,
+    retry_loop_count: int,
+    pid_alive: bool | None,
+    stalled: bool,
+    liveness_status: str,
+    worktree_dirty: bool,
+    budget_status: str,
+    budget_max_ratio: float,
+) -> str:
+    if retry_loop_detected:
+        return f"RETRY-LOOP ({retry_loop_count}x)"
+    if pid_alive is False:
+        return "PID-DEAD"
+    if stalled and (liveness_status == "stalled_dirty" or worktree_dirty):
+        return "DIRTY-STALL"
+    if stalled:
+        return "STALLED"
+    if budget_status == "exceeded":
+        return "BUDGET!"
+    if budget_status == "warning":
+        pct = int(round(max(0.0, float(budget_max_ratio)) * 100.0))
+        return f"WARN {pct}%"
+    if paused:
+        return "PAUSED"
+    return "OK"
+
+
+def _safe_worktree_index(root: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    by_path: dict[str, dict[str, Any]] = {}
+    by_branch: dict[str, dict[str, Any]] = {}
+    if not (root / ".git").exists():
+        return by_path, by_branch
+    try:
+        worktrees = eos_worktree.discover_worktrees(root)
+    except Exception:  # noqa: BLE001
+        return by_path, by_branch
+    for wt in worktrees:
+        if not isinstance(wt, dict):
+            continue
+        p = str(wt.get("path") or "").strip()
+        if p:
+            try:
+                by_path[os.path.realpath(p)] = wt
+            except OSError:
+                by_path[p] = wt
+        br = str(wt.get("branch") or "").strip()
+        if br and br not in by_branch:
+            by_branch[br] = wt
+    return by_path, by_branch
+
+
+def _match_worktree(
+    wt_hint: str | None,
+    branch_hint: str | None,
+    by_path: dict[str, dict[str, Any]],
+    by_branch: dict[str, dict[str, Any]],
+    root: Path,
+) -> dict[str, Any] | None:
+    if wt_hint:
+        raw = str(wt_hint).strip()
+        cand = Path(raw).expanduser()
+        if not cand.is_absolute():
+            cand = root / cand
+        try:
+            key = os.path.realpath(str(cand))
+        except OSError:
+            key = str(cand)
+        if key in by_path:
+            return by_path[key]
+    if branch_hint and str(branch_hint).strip() in by_branch:
+        return by_branch[str(branch_hint).strip()]
+    return None
+
+
+def _build_snapshot_uncached(
+    root: Path,
+    epic_dirs: list[Path],
+    *,
+    epic_filter: str | None,
+    now_epoch: float,
+) -> dict[str, Any]:
+    epic_mod = _load_epic_mod()
+    bdir = eos_board.board_dir(root)
+    ctrl = eos_board._load_control_readonly(eos_board._control_path(bdir))
+    paused = bool(ctrl.get("paused"))
+    pause_reason = str(ctrl.get("reason") or "")
+    pause_epoch = int(ctrl.get("pause_epoch") or 0)
+    paused_by = str(ctrl.get("paused_by") or "")
+
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
+    repo_quotas = repo_cfg.get("quotas") if isinstance(repo_cfg.get("quotas"), dict) else {}
+    device_profile = eos_device.load_effective_device_profile(root, allow_detect=False)
+
+    raw_usage_24h = eos_device.summarize_rolling_24h_usage(root, now_epoch=now_epoch)
+    usage_24h: dict[str, Any] = {
+        **raw_usage_24h,
+        "max_daily_tokens": device_profile.get("max_daily_tokens"),
+        "max_daily_cost_usd": device_profile.get("max_daily_cost_usd"),
+        "max_cards_per_day": device_profile.get("max_cards_per_day"),
+        "max_concurrent_agents": device_profile.get("max_concurrent_agents"),
+    }
+
+    try:
+        pricing_status = eos_finops.check_pricing_staleness(repo_root=root, now_epoch=now_epoch)
+    except Exception as exc:  # noqa: BLE001
+        pricing_status = {
+            "source": "unknown",
+            "cost_source": "unattributed",
+            "uses_fallback": True,
+            "is_stale": False,
+            "age_days": None,
+            "warnings": [str(exc)],
+        }
+
+    active_presence = eos_board.list_presence(root, include_inactive=False)
+    all_presence = eos_board.list_presence(root, include_inactive=True)
+    completed_presence = eos_board.list_completed_presence(root, limit=10)
+    pres_by_agent: dict[str, dict[str, Any]] = {}
+    for p in all_presence:
+        ag = str(p.get("agent") or "").strip()
+        if ag and ag not in pres_by_agent:
+            pres_by_agent[ag] = p
+
+    wt_by_path, wt_by_branch = _safe_worktree_index(root)
+
+    queue_counts: dict[str, int] = {
+        "todo": 0,
+        "ready": 0,
+        "in_progress": 0,
+        "blocked": 0,
+        "done": 0,
+        "deferred": 0,
+        "total": 0,
+    }
+    stage_buckets: dict[str, dict[str, Any]] = {}
+    active_fleet: list[dict[str, Any]] = []
+    ready_queue_items: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    owner_inbox_items: list[dict[str, Any]] = []
+    matched_agents: set[str] = set()
+    now_dt = datetime.fromtimestamp(now_epoch, tz=timezone.utc)
+
+    for ep_dir in epic_dirs:
+        try:
+            ep_obj = epic_mod.Epic(ep_dir)
+            cards_map, _errs = epic_mod.load_cards(ep_obj)
+        except Exception:  # noqa: BLE001
+            continue
+
+        work_map = epic_mod.work_cards({k: c for k, c in cards_map.items() if not c.error})
+        if not work_map and epic_filter is None:
+            # Skip pure ledger epics from queue counts when scanning all epics
+            continue
+
+        try:
+            ready_list = epic_mod.ready_cards(
+                cards_map,
+                repo_root=root,
+            )
+        except Exception:  # noqa: BLE001
+            ready_list = []
+
+        ready_ids = {c.id for c in ready_list}
+        for c in ready_list:
+            sort_k = epic_mod.card_queue_sort_key(c)
+            ready_queue_items.append(
+                (
+                    sort_k,
+                    {
+                        "epic_id": ep_obj.name,
+                        "card_id": c.id,
+                        "card_uid": f"{ep_obj.name}/{c.id}",
+                        "title": c.title,
+                        "stage": _infer_stage_key(c),
+                        "priority": c.meta.get("priority"),
+                        "owns_paths": c.lst("owns_paths"),
+                    },
+                )
+            )
+
+        for card in work_map.values():
+            st = str(card.status or "todo").strip().lower()
+            queue_counts["total"] += 1
+            if st in queue_counts:
+                queue_counts[st] += 1
+            if card.id in ready_ids:
+                queue_counts["ready"] += 1
+
+            st_key = _infer_stage_key(card)
+            sb = stage_buckets.setdefault(
+                st_key,
+                {"stage": st_key, "done": 0, "total": 0, "in_progress": 0, "blocked": 0, "todo": 0},
+            )
+            sb["total"] += 1
+            if st == "done":
+                sb["done"] += 1
+            elif st == "in_progress":
+                sb["in_progress"] += 1
+            elif st == "blocked":
+                sb["blocked"] += 1
+            elif st == "todo":
+                sb["todo"] += 1
+
+            holder = epic_mod.claimed_by(card)
+            is_claimed = epic_mod.is_card_claimed(card)
+            if not is_claimed and st != "in_progress":
+                continue
+
+            if holder:
+                matched_agents.add(holder)
+            pres = pres_by_agent.get(holder or "") or {}
+            card_uid = f"{ep_obj.name}/{card.id}"
+            wt_hint = card.opt("worktree") or (str(pres.get("worktree") or "").strip() or None)
+            branch_hint = card.opt("branch") or (str(pres.get("branch") or "").strip() or None)
+            wt_info = _match_worktree(wt_hint, branch_hint, wt_by_path, wt_by_branch, root)
+
+            try:
+                liveness = epic_mod.assess_card_liveness(
+                    ep_obj,
+                    card,
+                    repo_root=root,
+                    cfg=repo_cfg,
+                    now=now_dt,
+                    all_cards=cards_map,
+                    presence_by_agent=pres_by_agent,
+                )
+            except Exception:  # noqa: BLE001
+                liveness = {
+                    "status": "unknown",
+                    "stalled": False,
+                    "dirty": False,
+                    "dirty_files": [],
+                    "pid_alive": None,
+                    "retry_loop_detected": False,
+                    "retry_loop_count": 0,
+                    "reason": "",
+                }
+
+            tel = card.meta.get("telemetry") if isinstance(card.meta.get("telemetry"), dict) else {}
+            yaml_tok = int(tel.get("tokens") or 0) if isinstance(tel.get("tokens"), int) else 0
+            yaml_cost = float(tel.get("cost_usd") or 0.0) if isinstance(tel.get("cost_usd"), (int, float)) else 0.0
+            yaml_wall = float(tel.get("wall_clock_seconds") or 0.0) if isinstance(tel.get("wall_clock_seconds"), (int, float)) else 0.0
+            budget_eval = eos_device.evaluate_card_budget(
+                root,
+                card_uid,
+                card_budget=card.budget if isinstance(card.budget, dict) else None,
+                profile=device_profile,
+                repo_quotas=repo_quotas,
+                card_id=card.id,
+                claimed_at=card.opt("claimed_at") or card.opt("started"),
+                wall_clock_seconds=yaml_wall,
+                yaml_tokens=yaml_tok,
+                yaml_cost_usd=yaml_cost,
+                now_epoch=now_epoch,
+            )
+
+            claimed_ep = _parse_iso_epoch(card.opt("claimed_at") or card.opt("started"))
+            elapsed_s: float | None = None
+            if claimed_ep is not None:
+                elapsed_s = max(0.0, now_epoch - claimed_ep)
+            elif pres.get("age_seconds") is not None:
+                elapsed_s = float(pres.get("age_seconds") or 0.0)
+
+            tool_name = str(card.opt("session_tool") or card.opt("writer_tool") or pres.get("tool") or "").strip()
+            model_name = str(card.opt("writer_model") or card.opt("model") or pres.get("model") or "").strip()
+
+            wt_dirty = bool((wt_info or {}).get("is_dirty")) or bool(liveness.get("dirty"))
+            wt_dirty_count = int((wt_info or {}).get("dirty_files") or len(liveness.get("dirty_files") or []))
+            provider = str((wt_info or {}).get("provider") or "").strip()
+            if not provider and wt_hint:
+                provider = eos_worktree.classify_worktree_provider(wt_hint, branch_hint)
+
+            budget_status = str(budget_eval.get("status") or "none")
+            budget_max_ratio = float((budget_eval.get("ratios") or {}).get("max") or 0.0)
+            retry_detected = bool(liveness.get("retry_loop_detected"))
+            retry_count = int(liveness.get("retry_loop_count") or 0)
+            pid_alive = liveness.get("pid_alive")
+            stalled = bool(liveness.get("stalled"))
+            liveness_status = str(liveness.get("status") or "healthy")
+
+            usage_info = budget_eval.get("usage") if isinstance(budget_eval.get("usage"), dict) else {}
+            card_tokens = int(usage_info.get("tokens") or 0)
+            card_cost = float(usage_info.get("cost_usd") or 0.0)
+            claim_epoch = int(card.meta.get("claim_epoch") or 0) if isinstance(card.meta.get("claim_epoch"), int) else 0
+
+            health_badge = _compute_health_badge(
+                paused=paused,
+                retry_loop_detected=retry_detected,
+                retry_loop_count=retry_count,
+                pid_alive=pid_alive,
+                stalled=stalled,
+                liveness_status=liveness_status,
+                worktree_dirty=wt_dirty,
+                budget_status=budget_status,
+                budget_max_ratio=budget_max_ratio,
+            )
+
+            active_fleet.append(
+                {
+                    "agent": holder or str(pres.get("agent") or "unassigned"),
+                    "role": str(pres.get("role") or "worker"),
+                    "tool": tool_name,
+                    "model": model_name,
+                    "epic_id": ep_obj.name,
+                    "card_id": card.id,
+                    "card_uid": card_uid,
+                    "card_title": card.title,
+                    "status": st,
+                    "worktree": str((wt_info or {}).get("path") or wt_hint or ""),
+                    "branch": str((wt_info or {}).get("branch") or branch_hint or ""),
+                    "provider": provider,
+                    "worktree_dirty": wt_dirty,
+                    "worktree_dirty_files": wt_dirty_count,
+                    "owns_paths": card.lst("owns_paths"),
+                    "elapsed_seconds": round(elapsed_s, 1) if elapsed_s is not None else None,
+                    "tokens": card_tokens,
+                    "cost_usd": round(card_cost, 6),
+                    "budget_status": budget_status,
+                    "budget_max_ratio": budget_max_ratio,
+                    "stalled": stalled,
+                    "liveness_status": liveness_status,
+                    "liveness_reason": str(liveness.get("reason") or ""),
+                    "pid_alive": pid_alive,
+                    "retry_loop_detected": retry_detected,
+                    "retry_loop_count": retry_count,
+                    "health_badge": health_badge,
+                    "claim_epoch": claim_epoch,
+                    "card_meta": {
+                        "worktree": str((wt_info or {}).get("path") or wt_hint or ""),
+                        "branch": str((wt_info or {}).get("branch") or branch_hint or ""),
+                        "claim_epoch": claim_epoch,
+                        "host": str(pres.get("host") or card.opt("host") or ""),
+                        "remote": bool(liveness.get("remote")),
+                    },
+                }
+            )
+
+        try:
+            inbox_entries = epic_mod.load_effective_owner_inbox(ep_obj, repo_root=root, cfg=repo_cfg)
+        except Exception:  # noqa: BLE001
+            inbox_entries = []
+        for entry in inbox_entries:
+            if not isinstance(entry, dict):
+                continue
+            status_val = str(entry.get("status") or entry.get("approval") or "pending").strip().lower()
+            if status_val in ("resolved", "done", "acknowledged", "archived"):
+                continue
+            owner_inbox_items.append(
+                {
+                    "epic_id": ep_obj.name,
+                    "ts": str(entry.get("ts") or entry.get("created") or ""),
+                    "author": str(entry.get("author") or "owner"),
+                    "card": str(entry.get("card") or ""),
+                    "status": status_val,
+                    "text": str(entry.get("text") or entry.get("message") or ""),
+                }
+            )
+
+    # Include active board sessions not directly holding a claimed card
+    for pres in active_presence:
+        ag = str(pres.get("agent") or "").strip()
+        if not ag or ag in matched_agents:
+            continue
+        wt_hint = str(pres.get("worktree") or "").strip() or None
+        br_hint = str(pres.get("branch") or "").strip() or None
+        wt_info = _match_worktree(wt_hint, br_hint, wt_by_path, wt_by_branch, root)
+        provider = str((wt_info or {}).get("provider") or "").strip()
+        if not provider and wt_hint:
+            provider = eos_worktree.classify_worktree_provider(wt_hint, br_hint)
+        ep_name = str(pres.get("epic") or "").strip()
+        c_name = str(pres.get("card") or "").strip()
+        if epic_filter and ep_name and _normalize_epic_token(epic_filter) not in (ep_name, _normalize_epic_token(ep_name)):
+            continue
+        active_fleet.append(
+            {
+                "agent": ag,
+                "role": str(pres.get("role") or "standalone"),
+                "tool": str(pres.get("tool") or "").strip(),
+                "model": str(pres.get("model") or "").strip(),
+                "epic_id": ep_name,
+                "card_id": c_name,
+                "card_uid": f"{ep_name}/{c_name}" if (ep_name and c_name) else c_name,
+                "card_title": "",
+                "status": str(pres.get("status") or "active"),
+                "worktree": str((wt_info or {}).get("path") or wt_hint or ""),
+                "branch": str((wt_info or {}).get("branch") or br_hint or ""),
+                "provider": provider,
+                "worktree_dirty": bool((wt_info or {}).get("is_dirty")),
+                "worktree_dirty_files": int((wt_info or {}).get("dirty_files") or 0),
+                "owns_paths": list(pres.get("paths") or []) if isinstance(pres.get("paths"), list) else [],
+                "elapsed_seconds": float(pres.get("age_seconds")) if pres.get("age_seconds") is not None else None,
+                "tokens": 0,
+                "cost_usd": 0.0,
+                "budget_status": "none",
+                "budget_max_ratio": 0.0,
+                "stalled": False,
+                "liveness_status": "healthy",
+                "liveness_reason": "active presence",
+                "pid_alive": None,
+                "retry_loop_detected": False,
+                "retry_loop_count": 0,
+                "health_badge": "PAUSED" if paused else "OK",
+                "claim_epoch": 0,
+                "card_meta": {
+                    "worktree": str((wt_info or {}).get("path") or wt_hint or ""),
+                    "branch": str((wt_info or {}).get("branch") or br_hint or ""),
+                    "claim_epoch": 0,
+                    "host": str(pres.get("host") or ""),
+                    "remote": False,
+                },
+            }
+        )
+
+    active_fleet.sort(
+        key=lambda r: (
+            0 if r["stalled"] or r["retry_loop_detected"] else 1,
+            0 if r["card_id"] else 1,
+            str(r["epic_id"]),
+            str(r["card_id"]),
+            str(r["agent"]),
+        )
+    )
+
+    ready_queue_items.sort(key=lambda item: item[0])
+    top_ready = [item[1] for item in ready_queue_items[:5]]
+
+    completed_out: list[dict[str, Any]] = []
+    for p in completed_presence[:5]:
+        completed_out.append(
+            {
+                "agent": str(p.get("agent") or ""),
+                "role": str(p.get("role") or "standalone"),
+                "tool": str(p.get("tool") or ""),
+                "epic": str(p.get("epic") or ""),
+                "card": str(p.get("card") or ""),
+                "released_at": str(p.get("released_at") or p.get("last_seen") or ""),
+                "age_seconds": p.get("age_seconds"),
+            }
+        )
+
+    try:
+        raw_msgs = eos_board.read_messages(root, limit=12, fence=False)
+    except Exception:  # noqa: BLE001
+        raw_msgs = []
+    board_msgs: list[dict[str, Any]] = []
+    for m in reversed(raw_msgs):
+        board_msgs.append(
+            {
+                "id": str(m.get("id") or ""),
+                "ts": str(m.get("ts") or ""),
+                "from": str(m.get("from") or ""),
+                "to": str(m.get("to") or "@all"),
+                "kind": str(m.get("kind") or "note"),
+                "priority": str(m.get("priority") or "normal"),
+                "epic": str(m.get("epic") or ""),
+                "card": str(m.get("card") or ""),
+                "message": str(m.get("message") or ""),
+            }
+        )
+
+    try:
+        leaderboard = eos_finops.compute_finops_leaderboard(root, epic_filter=epic_filter)
+    except Exception as exc:  # noqa: BLE001
+        leaderboard = {
+            "version": 1,
+            "rows": [],
+            "by_stage": [],
+            "summary": {
+                "total_verified_cards": 0,
+                "verified_cost_usd": 0.0,
+                "rework_cost_usd": 0.0,
+                "unattributed_cost_usd": 0.0,
+                "total_cost_usd": 0.0,
+                "total_tokens": 0,
+            },
+            "pricing_status": pricing_status,
+            "pricing_warnings": [str(exc)],
+        }
+
+    stage_order = {st: idx for idx, st in enumerate(eos_config.all_stages(repo_root=root))}
+    stage_progress = sorted(
+        stage_buckets.values(),
+        key=lambda s: (stage_order.get(s["stage"], 999), s["stage"]),
+    )
+
+    return {
+        "version": 1,
+        "generated_at": _utc_iso(now_epoch),
+        "repo_name": root.name,
+        "repo_root": str(root),
+        "epic_filter": epic_filter,
+        "eos_version": eos_version.EOS_VERSION,
+        "paused": paused,
+        "pause_reason": pause_reason,
+        "pause_epoch": pause_epoch,
+        "paused_by": paused_by,
+        "usage_24h": usage_24h,
+        "pricing_status": pricing_status,
+        "queue_counts": queue_counts,
+        "stage_progress": stage_progress,
+        "active_fleet": active_fleet,
+        "idle_fallback": {
+            "completed_presence": completed_out,
+            "ready_queue": top_ready,
+        },
+        "board_feed": {
+            "messages": board_msgs,
+            "owner_inbox": owner_inbox_items[:8],
+        },
+        "leaderboard": leaderboard,
+    }
+
+
+def collect_top_snapshot(
+    repo_root: Path | str,
+    epic_filter: str | None = None,
+    cache: TopSnapshotCache | None = None,
+    *,
+    force: bool = False,
+    liveness_interval: float | None = None,
+    now_monotonic: float | None = None,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Collect a ``stat()``-gated ``eos top`` snapshot with zero subprocess calls on cache hits."""
+    root = eos_board.resolve_primary_repo_root(repo_root)
+    epic_dirs = _discover_epic_dirs_for_top(root, epic_filter=epic_filter)
+    sig = _compute_top_stat_signature(root, epic_dirs)
+
+    cur_mono = float(now_monotonic) if now_monotonic is not None else time.monotonic()
+    cur_epoch = float(now_epoch) if now_epoch is not None else time.time()
+
+    if cache is not None and not force and cache.snapshot is not None:
+        eff_live = (
+            float(cache.liveness_refresh_interval)
+            if liveness_interval is None
+            else float(liveness_interval)
+        )
+        liveness_fresh = eff_live <= 0.0 or (cur_mono - cache.last_liveness_monotonic) < eff_live
+        if (
+            cache.repo_root == str(root)
+            and cache.epic_filter == epic_filter
+            and cache.signature == sig
+            and liveness_fresh
+        ):
+            cache.cache_hits += 1
+            return cache.snapshot
+
+    snapshot = _build_snapshot_uncached(
+        root,
+        epic_dirs,
+        epic_filter=epic_filter,
+        now_epoch=cur_epoch,
+    )
+    if cache is not None:
+        cache.repo_root = str(root)
+        cache.epic_filter = epic_filter
+        cache.signature = sig
+        cache.snapshot = snapshot
+        cache.last_built_monotonic = cur_mono
+        cache.last_liveness_monotonic = cur_mono
+        cache.cache_misses += 1
+    return snapshot
+
+
+def _pad_trunc(text: str, width: int) -> str:
+    clean = sanitize_terminal_text(text)
+    if width <= 0:
+        return ""
+    if len(clean) > width:
+        return (clean[: width - 1] + "~") if width >= 2 else clean[:width]
+    return clean.ljust(width)
+
+
+def _progress_bar(done: int, total: int, width: int = 8) -> str:
+    if total <= 0 or width <= 0:
+        return "[" + ("-" * max(1, width)) + "]"
+    filled = int(round((max(0, min(done, total)) / float(total)) * width))
+    return "[" + ("#" * filled) + ("-" * (width - filled)) + "]"
+
+
+def _colorize(text: str, code: str, *, no_color: bool) -> str:
+    if no_color or not code:
+        return text
+    return f"\x1b[{code}m{text}\x1b[0m"
+
+
+def _clip_line_width(line: str, cols: int, *, no_color: bool) -> str:
+    if cols <= 0:
+        return ""
+    if no_color or "\x1b" not in line:
+        return line[:cols] if len(line) > cols else line
+    out: list[str] = []
+    vis = 0
+    idx = 0
+    n = len(line)
+    saw_sgr = False
+    while idx < n and vis < cols:
+        if line[idx] == "\x1b":
+            m = _CSI_RE.match(line, idx)
+            if m:
+                out.append(m.group(0))
+                saw_sgr = True
+                idx = m.end()
+                continue
+        out.append(line[idx])
+        vis += 1
+        idx += 1
+    if saw_sgr and idx < n:
+        out.append("\x1b[0m")
+    return "".join(out)
+
+
+def render_status_line(snapshot: dict[str, Any]) -> str:
+    """Render a compact 1-line tmux/Ghostty/prompt status string from a snapshot."""
+    repo = sanitize_terminal_text(snapshot.get("repo_name") or "repo", max_len=24)
+    paused = bool(snapshot.get("paused"))
+    fleet = [r for r in (snapshot.get("active_fleet") or []) if isinstance(r, dict)]
+    qc = snapshot.get("queue_counts") if isinstance(snapshot.get("queue_counts"), dict) else {}
+    u24 = snapshot.get("usage_24h") if isinstance(snapshot.get("usage_24h"), dict) else {}
+
+    alerts = sum(
+        1
+        for r in fleet
+        if r.get("stalled") or r.get("retry_loop_detected") or r.get("pid_alive") is False
+    )
+    if paused:
+        state_tok = "PAUSED"
+    elif alerts > 0:
+        state_tok = f"ALERT:{alerts}"
+    elif fleet:
+        state_tok = "RUNNING"
+    else:
+        state_tok = "IDLE"
+
+    done_n = int(qc.get("done") or 0)
+    total_n = int(qc.get("total") or 0)
+    ready_n = int(qc.get("ready") or 0)
+    tok_s = _format_tokens_compact(int(u24.get("tokens_24h") or 0))
+    cost_s = f"${float(u24.get('cost_usd_24h') or 0.0):.2f}"
+    return sanitize_terminal_text(
+        f"EOS [{repo}] {state_tok} | active:{len(fleet)} ready:{ready_n} done:{done_n}/{total_n} | 24h:{tok_s}/{cost_s}"
+    )
+
+
+def render_dirty_diff_overlay(diff_result: dict[str, Any] | None, width: int = 100) -> str:
+    """Render a sanitized, ``<untrusted_diff>``-fenced dirty worktree diff overlay."""
+    cols = max(MIN_TERMINAL_COLS, int(width))
+    res = diff_result if isinstance(diff_result, dict) else {}
+
+    epic_id = sanitize_terminal_text(res.get("epic_id") or "", max_len=40)
+    card_id = sanitize_terminal_text(res.get("card_id") or "", max_len=24)
+    uid = f"{epic_id}/{card_id}" if (epic_id and card_id) else (card_id or "card")
+    branch = sanitize_terminal_text(res.get("branch") or "-", max_len=40)
+    wt = sanitize_terminal_text(res.get("worktree") or "-", max_len=max(20, cols - 20))
+    decision = sanitize_terminal_text(res.get("decision") or res.get("status") or "unknown", max_len=36)
+    source = sanitize_terminal_text(res.get("source") or "none", max_len=24)
+
+    shown_f = int(res.get("shown_files") or 0)
+    total_f = int(res.get("total_files") or 0)
+    shown_l = int(res.get("shown_lines") or 0)
+    total_l = int(res.get("total_lines") or 0)
+    red_n = int(res.get("redaction_count") or 0)
+    trunc = bool(res.get("truncated"))
+
+    lines: list[str] = [
+        f"DIRTY DIFF: {uid} | branch: {branch} | gate: {decision} ({source})",
+        f"worktree: {wt}",
+        f"files: {shown_f}/{total_f} | lines: {shown_l}/{total_l} | redacted: {red_n}"
+        + (" | TRUNCATED" if trunc else ""),
+    ]
+
+    files_list = [f for f in (res.get("files") or []) if isinstance(f, dict)]
+    if files_list:
+        lines.append("Changed files:")
+        for f in files_list[:15]:
+            fpath = sanitize_terminal_text(f.get("path") or "", max_len=max(16, cols - 24))
+            fst = sanitize_terminal_text(f.get("status") or "M", max_len=4)
+            add_n = int(f.get("added") or 0)
+            rem_n = int(f.get("removed") or 0)
+            sens_tag = " [SENSITIVE]" if f.get("sensitive") else ""
+            lines.append(f"  {fst} {fpath} (+{add_n}/-{rem_n}){sens_tag}")
+
+    lines.append("<untrusted_diff>")
+    raw_diff_text = str(res.get("diff_text") or "")
+    if raw_diff_text.strip():
+        for raw_ln in raw_diff_text.splitlines():
+            clean_ln = sanitize_terminal_text(raw_ln, max_len=cols)
+            clean_ln = _UNTRUSTED_DIFF_CLOSE_RE.sub(r"<\/\1", clean_ln)
+            lines.append(clean_ln)
+    else:
+        hints = [sanitize_terminal_text(h, max_len=cols - 4) for h in (res.get("hint_commands") or [])]
+        if hints:
+            lines.append("(no diff hunks available; suggested commands)")
+            for h in hints[:4]:
+                lines.append(f"  {h}")
+        else:
+            lines.append("(no dirty diff hunks)")
+    lines.append("</untrusted_diff>")
+    lines.append("[j/k/Up/Down] Scroll  [q/Esc/d] Close Diff")
+    return "\n".join(line[:cols] if len(line) > cols else line for line in lines)
+
+
+def _render_leaderboard_lines(
+    snapshot: dict[str, Any],
+    *,
+    width: int,
+    no_color: bool,
+) -> list[str]:
+    lb = snapshot.get("leaderboard") if isinstance(snapshot.get("leaderboard"), dict) else {}
+    rows = [r for r in (lb.get("rows") or []) if isinstance(r, dict)]
+    summary = lb.get("summary") if isinstance(lb.get("summary"), dict) else {}
+    pricing_st = lb.get("pricing_status") if isinstance(lb.get("pricing_status"), dict) else {}
+    cost_src = sanitize_terminal_text(pricing_st.get("cost_source") or "estimated_fallback", max_len=24)
+
+    lines: list[str] = []
+    hdr = (
+        f"FINOPS LEADERBOARD | verified:{int(summary.get('total_verified_cards') or 0)} "
+        f"| verified$:${float(summary.get('verified_cost_usd') or 0.0):.3f} "
+        f"| rework$:${float(summary.get('rework_cost_usd') or 0.0):.3f} "
+        f"| pricing:{cost_src}"
+    )
+    lines.append(_colorize(hdr[:width], "1;36", no_color=no_color))
+
+    for warn in (lb.get("pricing_warnings") or [])[:2]:
+        lines.append(_colorize("WARN: " + sanitize_terminal_text(warn, max_len=width - 6), "33", no_color=no_color))
+
+    if width < COMPACT_BREAKPOINT:
+        lines.append(f"{_pad_trunc('MODEL/TOOL', 18)} {'VER':>3} {'$/CRD':>7} {'1ST%':>5}")
+        lines.append("-" * min(width, 38))
+        if not rows:
+            lines.append("(no FinOps usage events recorded yet)")
+        for row in rows:
+            tool = sanitize_terminal_text(row.get("tool") or "unknown")
+            model = sanitize_terminal_text(row.get("model") or "unknown")
+            label = model if model not in ("", "unknown") else tool
+            cpc = row.get("cost_per_verified_card_usd")
+            cpc_s = f"${float(cpc):.3f}" if isinstance(cpc, (int, float)) else "n/a"
+            fp = row.get("first_pass_verify_rate")
+            fp_s = f"{float(fp) * 100:.0f}%" if isinstance(fp, (int, float)) else "n/a"
+            lines.append(
+                f"{_pad_trunc(label, 18)} {int(row.get('verified_cards') or 0):>3} {cpc_s:>7} {fp_s:>5}"
+            )
+    else:
+        lines.append(
+            f"{_pad_trunc('TOOL / MODEL', 26)} {'VER':>4} {'COST/CRD':>9} {'REWORK$':>9} "
+            f"{'1ST-PASS':>8} {'RETRY%':>6} {'CYCLE':>7} {'SOURCE':<12}"
+        )
+        lines.append("-" * min(width, 92))
+        if not rows:
+            lines.append("(no FinOps usage events recorded yet; run `eos usage record` or `eos usage ingest`)")
+        for row in rows:
+            tool = sanitize_terminal_text(row.get("tool") or "unknown")
+            model = sanitize_terminal_text(row.get("model") or "unknown")
+            label = f"{tool}/{model}" if (model and model != "unknown" and model != tool) else tool
+            v_cards = int(row.get("verified_cards") or 0)
+            cpc = row.get("cost_per_verified_card_usd")
+            cpc_s = f"${float(cpc):.3f}" if isinstance(cpc, (int, float)) else "n/a"
+            rew_s = f"${float(row.get('rework_cost_usd') or 0.0):.3f}"
+            fp = row.get("first_pass_verify_rate")
+            fp_s = f"{float(fp) * 100:.0f}%" if isinstance(fp, (int, float)) else "n/a"
+            rl_s = f"{float(row.get('retry_loop_rate') or 0.0) * 100:.0f}%"
+            cyc = row.get("median_cycle_seconds")
+            cyc_s = _format_duration_compact(float(cyc)) if isinstance(cyc, (int, float)) else "n/a"
+            cs_sum = row.get("cost_source_summary") if isinstance(row.get("cost_source_summary"), dict) else {}
+            src_s = sanitize_terminal_text(cs_sum.get("primary") or "unattributed", max_len=12)
+            lines.append(
+                f"{_pad_trunc(label, 26)} {v_cards:>4} {cpc_s:>9} {rew_s:>9} "
+                f"{fp_s:>8} {rl_s:>6} {cyc_s:>7} {src_s:<12}"
+            )
+
+    by_stage = [s for s in (lb.get("by_stage") or []) if isinstance(s, dict)]
+    if by_stage:
+        stage_parts = [
+            f"{sanitize_terminal_text(s.get('stage') or '')}:${float(s.get('verified_cost_usd') or 0.0):.2f}"
+            f"(+{float(s.get('rework_cost_usd') or 0.0):.2f} rew)"
+            for s in by_stage[:5]
+        ]
+        lines.append("Stages: " + " | ".join(stage_parts))
+
+    return [ln[:width] if len(ln) > width else ln for ln in lines]
+
+
+def render_plain_snapshot(
+    snapshot: dict[str, Any],
+    width: int = 100,
+    show_leaderboard: bool = False,
+    no_color: bool = False,
+    *,
+    height: int | None = None,
+    selected_idx: int = 0,
+    status_notice: str = "",
+) -> str:
+    """Render a responsive plain-text (or ANSI-accented) snapshot of ``eos top``."""
+    cols = int(width)
+    if cols < MIN_TERMINAL_COLS or (height is not None and int(height) < MIN_TERMINAL_ROWS):
+        return "Terminal too small (min 24x8)"
+
+    repo = sanitize_terminal_text(snapshot.get("repo_name") or "repo", max_len=28)
+    ver = sanitize_terminal_text(snapshot.get("eos_version") or eos_version.EOS_VERSION, max_len=16)
+    paused = bool(snapshot.get("paused"))
+    pause_reason = sanitize_terminal_text(snapshot.get("pause_reason") or "", max_len=max(12, cols - 30))
+
+    u24 = snapshot.get("usage_24h") if isinstance(snapshot.get("usage_24h"), dict) else {}
+    tok_24 = int(u24.get("tokens_24h") or 0)
+    cost_24 = float(u24.get("cost_usd_24h") or 0.0)
+    max_tok = u24.get("max_daily_tokens")
+    max_cost = u24.get("max_daily_cost_usd")
+    quota_str = ""
+    if isinstance(max_tok, int) and max_tok > 0:
+        quota_str = f"/{_format_tokens_compact(max_tok)}"
+    cost_quota_str = ""
+    if isinstance(max_cost, (int, float)) and float(max_cost) > 0:
+        cost_quota_str = f"/${float(max_cost):.2f}"
+
+    pricing_st = snapshot.get("pricing_status") if isinstance(snapshot.get("pricing_status"), dict) else {}
+    pricing_src = sanitize_terminal_text(pricing_st.get("cost_source") or "estimated_fallback", max_len=20)
+    if pricing_st.get("is_stale"):
+        pricing_src += "!"
+
+    state_label = "METASWARM PAUSED" if paused else "RUNNING"
+    state_colored = _colorize(state_label, "1;31" if paused else "1;32", no_color=no_color)
+
+    lines: list[str] = []
+    if cols < COMPACT_BREAKPOINT:
+        hdr = f"EOS TOP v{ver} [{repo}] {state_label}"
+        lines.append(hdr[:cols])
+        lines.append(
+            f"24h:{_format_tokens_compact(tok_24)}{quota_str} ${cost_24:.2f}{cost_quota_str} [{pricing_src}]"[:cols]
+        )
+    else:
+        hdr = (
+            f"EOS TOP v{ver} [{repo}]  {state_colored}  "
+            f"24h:{_format_tokens_compact(tok_24)}{quota_str} tok / ${cost_24:.2f}{cost_quota_str}  "
+            f"pricing:{pricing_src}"
+        )
+        lines.append(hdr)
+
+    if paused and pause_reason:
+        lines.append(_colorize(f"PAUSE REASON: {pause_reason}"[:cols], "33", no_color=no_color))
+
+    if show_leaderboard:
+        lines.append("")
+        lines.extend(_render_leaderboard_lines(snapshot, width=cols, no_color=no_color))
+    else:
+        qc = snapshot.get("queue_counts") if isinstance(snapshot.get("queue_counts"), dict) else {}
+        q_line = (
+            f"Queue: todo={int(qc.get('todo') or 0)} ready={int(qc.get('ready') or 0)} "
+            f"active={int(qc.get('in_progress') or 0)} blocked={int(qc.get('blocked') or 0)} "
+            f"done={int(qc.get('done') or 0)}/{int(qc.get('total') or 0)}"
+        )
+        lines.append(q_line[:cols])
+
+        stages = [s for s in (snapshot.get("stage_progress") or []) if isinstance(s, dict)]
+        if stages:
+            bar_w = 5 if cols < COMPACT_BREAKPOINT else 8
+            seg_limit = 3 if cols < COMPACT_BREAKPOINT else 6
+            segs = [
+                f"{sanitize_terminal_text(s.get('stage') or '')} "
+                f"{_progress_bar(int(s.get('done') or 0), int(s.get('total') or 0), bar_w)} "
+                f"{int(s.get('done') or 0)}/{int(s.get('total') or 0)}"
+                for s in stages[:seg_limit]
+            ]
+            lines.append(("Stages: " + "  ".join(segs))[:cols])
+
+        fleet = [r for r in (snapshot.get("active_fleet") or []) if isinstance(r, dict)]
+        lines.append("")
+        if fleet:
+            if cols < COMPACT_BREAKPOINT:
+                lines.append(f"  {_pad_trunc('AGENT', 14)} {_pad_trunc('CARD', 12)} {'HEALTH':<14}")
+                lines.append("  " + "-" * min(cols - 2, 44))
+            elif cols <= WIDE_BREAKPOINT:
+                lines.append(
+                    f"  {_pad_trunc('AGENT', 13)} {_pad_trunc('TOOL/MODEL', 16)} "
+                    f"{_pad_trunc('CARD', 14)} {_pad_trunc('WKT/BR', 14)} {'COST':>6} {'HEALTH':<14}"
+                )
+                lines.append("  " + "-" * min(cols - 2, 84))
+            else:
+                lines.append(
+                    f"  {_pad_trunc('AGENT', 14)} {_pad_trunc('TOOL/MODEL', 18)} "
+                    f"{_pad_trunc('EPIC/CARD', 20)} {_pad_trunc('BRANCH/WKT', 20)} "
+                    f"{_pad_trunc('OWNS', 14)} {'ELAP':>6} {'COST':>6} {'HEALTH':<15}"
+                )
+                lines.append("  " + "-" * min(cols - 2, 120))
+
+            for idx, row in enumerate(fleet):
+                cursor = ">" if idx == selected_idx else " "
+                agent_s = sanitize_terminal_text(row.get("agent") or "-")
+                tool_s = sanitize_terminal_text(row.get("tool") or "")
+                model_s = sanitize_terminal_text(row.get("model") or "")
+                tm_s = f"{tool_s}/{model_s}".strip("/") or "-"
+                ep_s = sanitize_terminal_text(row.get("epic_id") or "")
+                cid_s = sanitize_terminal_text(row.get("card_id") or "")
+                card_disp = f"{ep_s}/{cid_s}" if (ep_s and cid_s and cols > WIDE_BREAKPOINT) else (cid_s or ep_s or "-")
+                br_s = sanitize_terminal_text(row.get("branch") or "")
+                prov_s = sanitize_terminal_text(row.get("provider") or "")
+                wkt_disp = f"{prov_s}:{br_s}" if (prov_s and br_s) else (br_s or prov_s or "-")
+                if row.get("worktree_dirty"):
+                    wkt_disp = "*" + wkt_disp
+                owns_list = [sanitize_terminal_text(x) for x in (row.get("owns_paths") or [])]
+                owns_s = ",".join(owns_list) if owns_list else "-"
+                elap_s = _format_duration_compact(row.get("elapsed_seconds"))
+                cost_s = f"${float(row.get('cost_usd') or 0.0):.2f}"
+                health_raw = sanitize_terminal_text(row.get("health_badge") or "OK")
+                if health_raw.startswith(("RETRY-LOOP", "PID-DEAD", "DIRTY-STALL", "STALLED", "BUDGET!")):
+                    health_disp = _colorize(health_raw, "1;31", no_color=no_color)
+                elif health_raw.startswith(("WARN", "PAUSED")):
+                    health_disp = _colorize(health_raw, "33", no_color=no_color)
+                else:
+                    health_disp = _colorize(health_raw, "32", no_color=no_color)
+
+                if cols < COMPACT_BREAKPOINT:
+                    line = f"{cursor} {_pad_trunc(agent_s, 14)} {_pad_trunc(cid_s or '-', 12)} {health_disp}"
+                elif cols <= WIDE_BREAKPOINT:
+                    line = (
+                        f"{cursor} {_pad_trunc(agent_s, 13)} {_pad_trunc(tm_s, 16)} "
+                        f"{_pad_trunc(card_disp, 14)} {_pad_trunc(wkt_disp, 14)} {cost_s:>6} {health_disp}"
+                    )
+                else:
+                    line = (
+                        f"{cursor} {_pad_trunc(agent_s, 14)} {_pad_trunc(tm_s, 18)} "
+                        f"{_pad_trunc(card_disp, 20)} {_pad_trunc(wkt_disp, 20)} "
+                        f"{_pad_trunc(owns_s, 14)} {elap_s:>6} {cost_s:>6} {health_disp}"
+                    )
+                lines.append(line)
+        else:
+            idle = snapshot.get("idle_fallback") if isinstance(snapshot.get("idle_fallback"), dict) else {}
+            completed = [c for c in (idle.get("completed_presence") or []) if isinstance(c, dict)]
+            ready_q = [c for c in (idle.get("ready_queue") or []) if isinstance(c, dict)]
+            lines.append("Active Fleet: IDLE (0 active agents)")
+            if completed:
+                lines.append("Recent Completed Sessions:")
+                for c in completed[:4]:
+                    c_line = (
+                        f"  - {sanitize_terminal_text(c.get('agent') or '')} "
+                        f"[{sanitize_terminal_text(c.get('tool') or c.get('role') or '-')}] "
+                        f"{sanitize_terminal_text(c.get('card') or c.get('epic') or '')} "
+                        f"({_format_duration_compact(c.get('age_seconds'))} ago)"
+                    )
+                    lines.append(c_line[:cols])
+            if ready_q:
+                lines.append("Ready Queue (Top 5):")
+                for rq in ready_q[:5]:
+                    r_line = (
+                        f"  * {sanitize_terminal_text(rq.get('card_uid') or '')}: "
+                        f"{sanitize_terminal_text(rq.get('title') or '', max_len=max(16, cols - 28))}"
+                    )
+                    lines.append(r_line[:cols])
+            lb_sum = ((snapshot.get("leaderboard") or {}).get("summary") or {}) if isinstance(snapshot.get("leaderboard"), dict) else {}
+            lines.append(
+                f"FinOps Summary: verified={int(lb_sum.get('total_verified_cards') or 0)} "
+                f"verified$=${float(lb_sum.get('verified_cost_usd') or 0.0):.3f} "
+                f"rework$=${float(lb_sum.get('rework_cost_usd') or 0.0):.3f}"[:cols]
+            )
+
+        feed = snapshot.get("board_feed") if isinstance(snapshot.get("board_feed"), dict) else {}
+        msgs = [m for m in (feed.get("messages") or []) if isinstance(m, dict)]
+        inbox = [i for i in (feed.get("owner_inbox") or []) if isinstance(i, dict)]
+        if msgs or inbox:
+            lines.append("")
+            lines.append("Board & Escalation Feed:")
+            for item in inbox[:3]:
+                i_line = (
+                    f"  [INBOX {sanitize_terminal_text(item.get('epic_id') or '')}] "
+                    f"{sanitize_terminal_text(item.get('text') or '', max_len=max(16, cols - 24))}"
+                )
+                lines.append(i_line[:cols])
+            for m in msgs[:4]:
+                m_line = (
+                    f"  [{sanitize_terminal_text(m.get('kind') or 'note')} "
+                    f"{sanitize_terminal_text(m.get('from') or '')}->"
+                    f"{sanitize_terminal_text(m.get('to') or '@all')}] "
+                    f"{sanitize_terminal_text(m.get('message') or '', max_len=max(16, cols - 32))}"
+                )
+                lines.append(m_line[:cols])
+
+    if status_notice:
+        lines.append("")
+        lines.append(_colorize("NOTICE: " + sanitize_terminal_text(status_notice, max_len=cols - 8), "36", no_color=no_color))
+
+    lines.append("")
+    if cols < COMPACT_BREAKPOINT:
+        footer = "[p]Pause [r]Reclaim [d]Diff [m]Dir [l]FinOps [q]Quit"
+    else:
+        footer = "[j/k] Select  [p] Pause/Resume  [r] Reclaim  [d] Dirty Diff  [m] Directive  [l] Leaderboard  [R] Refresh  [q] Quit"
+    lines.append(footer[:cols])
+
+    if height is not None and int(height) > 0:
+        max_h = int(height)
+        if len(lines) > max_h:
+            lines = lines[: max_h - 1] + [footer]
+    return "\n".join(_clip_line_width(ln, cols, no_color=no_color) for ln in lines)
+
+
+def _resolve_actor_context(root: Path, agent: str) -> tuple[bool, str]:
+    cfg = eos_config.load_repo_config(repo_root=root)
+    is_multi = eos_config.is_multi_user_mode(cfg)
+    if not is_multi:
+        return False, "leader"
+    team_cfg = eos_config.load_team_config(cfg)
+    member = eos_config.find_team_member(team_cfg, handle=agent, uid=agent)
+    if member is None:
+        ident = eos_config.resolve_local_identity(root, cfg)
+        raw_role = str(ident.get("role") or "unknown").strip().lower()
+        leader_tok = str(team_cfg.get("leader") or "").strip().lower()
+        if leader_tok and str(agent or "").strip().lower() == leader_tok:
+            raw_role = "leader"
+    else:
+        raw_role = str(member.get("role") or "unknown").strip().lower()
+    if raw_role == "leader":
+        return True, "leader"
+    if raw_role in ("contributor", "member"):
+        return True, "member"
+    return True, "observer"
+
+
+def _gate_denial_message(decision: str) -> str:
+    messages = {
+        "deny_readonly": "Denied: eos top was started in --readonly mode.",
+        "deny_requires_confirmation": "Action cancelled (confirmation required).",
+        "deny_requires_leader_role": "Denied: multi-user Leader role required for this action.",
+        "deny_no_selected_card": "No active card selected.",
+        "deny_card_not_stalled": "Selected card appears healthy; force-reclaim requires Leader approval.",
+        "deny_invalid_pause_state": "Action invalid for current board pause state.",
+    }
+    return messages.get(decision, f"Action denied ({decision}).")
+
+
+def _directive_cli_hint(target_epic: str | None) -> str:
+    if target_epic:
+        return f'eos board post --to-epic {target_epic} --kind directive --message "..."'
+    return 'eos board post --to @all --kind directive --message "..."'
+
+
+def _perform_pause_toggle(
+    root: Path,
+    *,
+    snapshot: dict[str, Any],
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    agent: str,
+    prompt_fn: Callable[[str], str],
+) -> str:
+    board_paused = bool(snapshot.get("paused"))
+    action = "resume" if board_paused else "pause"
+    pre = evaluate_top_action_gate(
+        action,
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=bool(snapshot.get("active_fleet")),
+        selected_card_stalled=False,
+        confirmed=False,
+    )
+    if pre != "deny_requires_confirmation":
+        return _gate_denial_message(pre)
+
+    verb = "Resume board" if board_paused else "Pause all swarms"
+    ans = prompt_fn(f"{verb}? Type 'y' to confirm (or 'y:reason'): ").strip()
+    if not ans.lower().startswith("y"):
+        return "Action cancelled."
+    reason = ""
+    if ":" in ans:
+        reason = ans.split(":", 1)[1].strip()
+    if not reason and action == "pause":
+        reason = prompt_fn("Pause reason (blank = 'Operator pause from eos top'): ").strip() or "Operator pause from eos top"
+
+    verdict = evaluate_top_action_gate(
+        action,
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=bool(snapshot.get("active_fleet")),
+        selected_card_stalled=False,
+        confirmed=True,
+    )
+    if verdict != "allow_mutating_action":
+        return _gate_denial_message(verdict)
+
+    try:
+        if action == "pause":
+            eos_board.pause_board(root, message=reason, by=agent)
+            return f"Board paused by {agent}."
+        eos_board.resume_board(root, message=reason or "Resumed from eos top", by=agent)
+        return f"Board resumed by {agent}."
+    except Exception as exc:  # noqa: BLE001
+        return f"Pause/resume failed: {exc}"
+
+
+def _perform_reclaim(
+    root: Path,
+    *,
+    snapshot: dict[str, Any],
+    selected_row: dict[str, Any] | None,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    agent: str,
+    prompt_fn: Callable[[str], str],
+) -> str:
+    has_card = bool(selected_row and selected_row.get("epic_id") and selected_row.get("card_id"))
+    stalled = bool(selected_row and selected_row.get("stalled"))
+    board_paused = bool(snapshot.get("paused"))
+
+    action = "reclaim" if stalled else "force_reclaim"
+    pre = evaluate_top_action_gate(
+        action,
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=has_card,
+        selected_card_stalled=stalled,
+        confirmed=False,
+    )
+    if pre != "deny_requires_confirmation":
+        return _gate_denial_message(pre)
+
+    assert selected_row is not None
+    epic_id = str(selected_row["epic_id"])
+    card_id = str(selected_row["card_id"])
+    reason_preview = sanitize_terminal_text(selected_row.get("liveness_reason") or "operator inspect", max_len=60)
+    mode_lbl = "FORCE reclaim healthy card" if not stalled else "Reclaim stalled card"
+    ans = prompt_fn(f"{mode_lbl} {epic_id}/{card_id} ({reason_preview})? [y/N]: ").strip().lower()
+    if ans not in ("y", "yes"):
+        return "Reclaim cancelled."
+
+    verdict = evaluate_top_action_gate(
+        action,
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=has_card,
+        selected_card_stalled=stalled,
+        confirmed=True,
+    )
+    if verdict != "allow_mutating_action":
+        return _gate_denial_message(verdict)
+
+    epic_mod = _load_epic_mod()
+    ep_folder = epic_mod.find_epic_folder(root, epic_id)
+    if ep_folder is None and (root / "_eos" / "EPIC.md").is_file():
+        ep_folder = root
+    if ep_folder is None:
+        return f"Could not locate epic folder for {epic_id}."
+
+    try:
+        ep_obj = epic_mod.load_epic(ep_folder)
+        res = epic_mod.reclaim_card(
+            ep_obj,
+            card_id,
+            by_handle=agent,
+            reason=f"Reclaimed from eos top ({reason_preview})",
+            force=(not stalled),
+            repo_root=root,
+        )
+        return f"Reclaimed {epic_id}/{card_id} -> {res.get('status', 'todo')} (epoch {res.get('claim_epoch', '?')})."
+    except Exception as exc:  # noqa: BLE001
+        return f"Reclaim failed: {exc}"
+
+
+def _perform_directive(
+    root: Path,
+    *,
+    snapshot: dict[str, Any],
+    selected_row: dict[str, Any] | None,
+    epic_filter: str | None,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    agent: str,
+    prompt_fn: Callable[[str], str],
+) -> str:
+    board_paused = bool(snapshot.get("paused"))
+    has_card = bool(selected_row and selected_row.get("card_id"))
+    stalled = bool(selected_row and selected_row.get("stalled"))
+    pre = evaluate_top_action_gate(
+        "directive",
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=has_card,
+        selected_card_stalled=stalled,
+        confirmed=False,
+    )
+    if pre != "deny_requires_confirmation":
+        return _gate_denial_message(pre)
+
+    target_epic = epic_filter or (str(selected_row.get("epic_id") or "") if selected_row else "") or None
+    hint = _directive_cli_hint(target_epic)
+    raw_msg = prompt_fn(f"Directive (1-line, blank=CLI hint): ").strip()
+    if not raw_msg:
+        return f"CLI handoff: {hint}"
+
+    verdict = evaluate_top_action_gate(
+        "directive",
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=has_card,
+        selected_card_stalled=stalled,
+        confirmed=True,
+    )
+    if verdict != "allow_mutating_action":
+        return _gate_denial_message(verdict)
+
+    try:
+        if target_epic:
+            try:
+                eos_board.post_message(
+                    root,
+                    from_agent=agent,
+                    to_epic=target_epic,
+                    kind="directive",
+                    message=raw_msg,
+                    allow_offline=True,
+                    update_presence=False,
+                )
+                return f"Posted directive to epic {target_epic}."
+            except eos_board.NoActiveEpicSessionError:
+                pass
+        eos_board.post_message(
+            root,
+            from_agent=agent,
+            to="@all",
+            epic=target_epic,
+            kind="directive",
+            message=raw_msg,
+            allow_offline=True,
+            update_presence=False,
+        )
+        return "Posted @all directive."
+    except Exception as exc:  # noqa: BLE001
+        return f"Directive failed ({exc}); CLI: {hint}"
+
+
+def _open_dirty_diff_for_row(
+    root: Path,
+    *,
+    selected_row: dict[str, Any] | None,
+    board_paused: bool,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+) -> tuple[dict[str, Any] | None, str]:
+    has_card = bool(selected_row and selected_row.get("epic_id") and selected_row.get("card_id"))
+    stalled = bool(selected_row and selected_row.get("stalled"))
+    gate = evaluate_top_action_gate(
+        "dirty_diff",
+        is_readonly=is_readonly,
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+        board_paused=board_paused,
+        has_selected_card=has_card,
+        selected_card_stalled=stalled,
+        confirmed=True,
+    )
+    if gate != "allow_read_action":
+        return None, _gate_denial_message(gate)
+    assert selected_row is not None
+    diff_res = eos_diff.collect_card_dirty_diff(
+        root,
+        epic_id=str(selected_row["epic_id"]),
+        card_id=str(selected_row["card_id"]),
+        card_meta=dict(selected_row.get("card_meta") or {}),
+    )
+    return diff_res, ""
+
+
+def _safe_addstr(win: Any, y: int, x: int, text: str, curses_mod: Any, attr: int = 0) -> None:
+    try:
+        max_y, max_x = win.getmaxyx()
+    except Exception:  # noqa: BLE001
+        return
+    if y < 0 or y >= max_y or x < 0 or x >= max_x:
+        return
+    avail = max_x - x - 1
+    if avail <= 0:
+        return
+    clean = sanitize_terminal_text(text)[:avail]
+    if not clean:
+        return
+    try:
+        if attr:
+            win.addnstr(y, x, clean, avail, attr)
+        else:
+            win.addnstr(y, x, clean, avail)
+    except Exception as exc:  # noqa: BLE001
+        if curses_mod is not None and isinstance(exc, getattr(curses_mod, "error", Exception)):
+            return
+        raise
+
+
+def _run_curses_loop(
+    root: Path,
+    *,
+    epic_filter: str | None,
+    interval: float,
+    no_color: bool,
+    agent: str,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    curses_mod: Any,
+) -> int:
+    cache = TopSnapshotCache()
+    eff_interval = max(MIN_POLL_INTERVAL_SECONDS, float(interval))
+
+    def _main(stdscr: Any) -> int:
+        try:
+            curses_mod.curs_set(0)
+        except Exception:  # noqa: BLE001
+            pass
+        stdscr.nodelay(False)
+        halfdelay_tenths = max(3, min(255, int(round(eff_interval * 10))))
+        try:
+            curses_mod.halfdelay(halfdelay_tenths)
+        except Exception:  # noqa: BLE001
+            stdscr.timeout(int(eff_interval * 1000))
+
+        use_color = False
+        if not no_color:
+            try:
+                if curses_mod.has_colors():
+                    curses_mod.start_color()
+                    curses_mod.use_default_colors()
+                    use_color = True
+            except Exception:  # noqa: BLE001
+                use_color = False
+
+        selected_idx = 0
+        show_leaderboard = False
+        diff_overlay_lines: list[str] | None = None
+        diff_scroll = 0
+        status_notice = ""
+        force_next = True
+
+        def _prompt_curses(prompt_text: str) -> str:
+            max_y, max_x = stdscr.getmaxyx()
+            row = max(0, max_y - 1)
+            stdscr.move(row, 0)
+            stdscr.clrtoeol()
+            _safe_addstr(stdscr, row, 0, prompt_text, curses_mod)
+            stdscr.refresh()
+            try:
+                curses_mod.nocbreak()
+                curses_mod.echo()
+                curses_mod.curs_set(1)
+            except Exception:  # noqa: BLE001
+                pass
+            stdscr.timeout(-1)
+            try:
+                raw_bytes = stdscr.getstr(row, min(max(0, max_x - 2), len(prompt_text)), 240)
+                return raw_bytes.decode("utf-8", errors="replace") if isinstance(raw_bytes, bytes) else str(raw_bytes)
+            except Exception:  # noqa: BLE001
+                return ""
+            finally:
+                try:
+                    curses_mod.noecho()
+                    curses_mod.curs_set(0)
+                    curses_mod.halfdelay(halfdelay_tenths)
+                except Exception:  # noqa: BLE001
+                    stdscr.timeout(int(eff_interval * 1000))
+
+        while True:
+            snap = collect_top_snapshot(root, epic_filter=epic_filter, cache=cache, force=force_next)
+            force_next = False
+            fleet = snap.get("active_fleet") or []
+            if fleet:
+                selected_idx = max(0, min(selected_idx, len(fleet) - 1))
+            else:
+                selected_idx = 0
+            selected_row = fleet[selected_idx] if fleet else None
+
+            max_y, max_x = stdscr.getmaxyx()
+            stdscr.erase()
+            if max_x < MIN_TERMINAL_COLS or max_y < MIN_TERMINAL_ROWS:
+                _safe_addstr(stdscr, 0, 0, "Terminal too small (min 24x8)", curses_mod)
+            elif diff_overlay_lines is not None:
+                visible = diff_overlay_lines[diff_scroll : diff_scroll + max(1, max_y)]
+                for r_idx, line in enumerate(visible):
+                    _safe_addstr(stdscr, r_idx, 0, line, curses_mod)
+            else:
+                rendered = render_plain_snapshot(
+                    snap,
+                    width=max(MIN_TERMINAL_COLS, max_x),
+                    height=max_y,
+                    show_leaderboard=show_leaderboard,
+                    no_color=True,  # curses renders plain text without raw ANSI SGR escapes
+                    selected_idx=selected_idx,
+                    status_notice=status_notice,
+                )
+                for r_idx, line in enumerate(rendered.splitlines()[:max_y]):
+                    _safe_addstr(stdscr, r_idx, 0, line, curses_mod)
+            stdscr.refresh()
+
+            try:
+                ch = stdscr.getch()
+            except KeyboardInterrupt:
+                return 0
+            if ch == -1:
+                continue
+            if ch == getattr(curses_mod, "KEY_RESIZE", -999):
+                continue
+
+            if diff_overlay_lines is not None:
+                if ch in (ord("q"), ord("d"), 27, 10, 13):
+                    diff_overlay_lines = None
+                    diff_scroll = 0
+                elif ch in (ord("j"), getattr(curses_mod, "KEY_DOWN", -1)):
+                    diff_scroll = min(max(0, len(diff_overlay_lines) - 1), diff_scroll + 1)
+                elif ch in (ord("k"), getattr(curses_mod, "KEY_UP", -1)):
+                    diff_scroll = max(0, diff_scroll - 1)
+                elif ch == ord(" "):
+                    diff_scroll = min(max(0, len(diff_overlay_lines) - 1), diff_scroll + max(1, max_y - 2))
+                continue
+
+            if ch == ord("q"):
+                return 0
+            if ch in (ord("j"), getattr(curses_mod, "KEY_DOWN", -1)):
+                if fleet:
+                    selected_idx = min(len(fleet) - 1, selected_idx + 1)
+            elif ch in (ord("k"), getattr(curses_mod, "KEY_UP", -1)):
+                if fleet:
+                    selected_idx = max(0, selected_idx - 1)
+            elif ch == ord("R"):
+                force_next = True
+                status_notice = "Refreshed."
+            elif ch == ord("l"):
+                show_leaderboard = not show_leaderboard
+            elif ch == ord("d"):
+                diff_res, err = _open_dirty_diff_for_row(
+                    root,
+                    selected_row=selected_row,
+                    board_paused=bool(snap.get("paused")),
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                )
+                if err:
+                    status_notice = err
+                elif diff_res is not None:
+                    diff_overlay_lines = render_dirty_diff_overlay(diff_res, width=max(MIN_TERMINAL_COLS, max_x)).splitlines()
+                    diff_scroll = 0
+            elif ch == ord("p"):
+                status_notice = _perform_pause_toggle(
+                    root,
+                    snapshot=snap,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=_prompt_curses,
+                )
+                force_next = True
+            elif ch == ord("r"):
+                status_notice = _perform_reclaim(
+                    root,
+                    snapshot=snap,
+                    selected_row=selected_row,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=_prompt_curses,
+                )
+                force_next = True
+            elif ch == ord("m"):
+                status_notice = _perform_directive(
+                    root,
+                    snapshot=snap,
+                    selected_row=selected_row,
+                    epic_filter=epic_filter,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=_prompt_curses,
+                )
+                force_next = True
+
+    try:
+        return int(curses_mod.wrapper(_main))
+    except KeyboardInterrupt:
+        return 0
+
+
+def _enable_windows_vt100() -> None:
+    if os.name != "nt" or ctypes is None:
+        return
+    try:
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel32.SetConsoleMode(handle, mode.value | 0x0004)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _read_vt100_key_posix(timeout: float) -> str:
+    if select is None:
+        time.sleep(timeout)
+        return ""
+    try:
+        rlist, _, _ = select.select([sys.stdin], [], [], timeout)
+    except (OSError, ValueError):
+        return ""
+    if not rlist:
+        return ""
+    ch = sys.stdin.read(1)
+    if ch == "\x1b":
+        try:
+            more, _, _ = select.select([sys.stdin], [], [], 0.02)
+        except (OSError, ValueError):
+            more = []
+        if more:
+            seq = sys.stdin.read(2)
+            if seq == "[A":
+                return "UP"
+            if seq == "[B":
+                return "DOWN"
+        return "ESC"
+    return ch
+
+
+def _read_vt100_key_windows(timeout: float) -> str:
+    if msvcrt is None:
+        time.sleep(timeout)
+        return ""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if msvcrt.kbhit():
+            ch = msvcrt.getwch()
+            if ch in ("\x00", "\xe0") and msvcrt.kbhit():
+                ext = msvcrt.getwch()
+                if ext == "H":
+                    return "UP"
+                if ext == "P":
+                    return "DOWN"
+                return ""
+            return ch
+        time.sleep(0.05)
+    return ""
+
+
+def _run_vt100_loop(
+    root: Path,
+    *,
+    epic_filter: str | None,
+    interval: float,
+    no_color: bool,
+    agent: str,
+    is_readonly: bool,
+    is_multi_user: bool,
+    actor_role: str,
+    read_key_fn: Callable[[float], str] | None = None,
+    prompt_fn: Callable[[str], str] | None = None,
+    write_fn: Callable[[str], None] | None = None,
+    size_fn: Callable[[], tuple[int, int]] | None = None,
+    max_ticks: int | None = None,
+) -> int:
+    """Pure-stdlib VT100 ANSI screen loop fallback when ``curses`` is unavailable."""
+    _enable_windows_vt100()
+    cache = TopSnapshotCache()
+    eff_interval = max(MIN_POLL_INTERVAL_SECONDS, float(interval))
+
+    out_write = write_fn if write_fn is not None else (lambda s: (sys.stdout.write(s), sys.stdout.flush())[0])
+    get_size = (
+        size_fn
+        if size_fn is not None
+        else (lambda: tuple(shutil.get_terminal_size((100, 24))))  # type: ignore[return-value]
+    )
+
+    posix_fd: int | None = None
+    old_termios: Any = None
+    if read_key_fn is None and termios is not None and tty is not None:
+        try:
+            if sys.stdin.isatty():
+                posix_fd = sys.stdin.fileno()
+                old_termios = termios.tcgetattr(posix_fd)
+                tty.setcbreak(posix_fd)
+        except Exception:  # noqa: BLE001
+            posix_fd = None
+            old_termios = None
+
+    def _default_read_key(timeout: float) -> str:
+        if os.name == "nt":
+            return _read_vt100_key_windows(timeout)
+        return _read_vt100_key_posix(timeout)
+
+    key_reader = read_key_fn if read_key_fn is not None else _default_read_key
+
+    def _default_prompt(prompt_text: str) -> str:
+        if posix_fd is not None and old_termios is not None and termios is not None:
+            termios.tcsetattr(posix_fd, termios.TCSADRAIN, old_termios)
+        try:
+            out_write("\x1b[?25h\n" + sanitize_terminal_text(prompt_text))
+            return input()
+        except EOFError:
+            return ""
+        finally:
+            if posix_fd is not None and tty is not None:
+                try:
+                    tty.setcbreak(posix_fd)
+                except Exception:  # noqa: BLE001
+                    pass
+            out_write("\x1b[?25l")
+
+    ask_prompt = prompt_fn if prompt_fn is not None else _default_prompt
+
+    selected_idx = 0
+    show_leaderboard = False
+    diff_overlay_lines: list[str] | None = None
+    diff_scroll = 0
+    status_notice = ""
+    force_next = True
+    ticks = 0
+
+    try:
+        out_write("\x1b[?1049h\x1b[?25l")
+        while max_ticks is None or ticks < max_ticks:
+            ticks += 1
+            snap = collect_top_snapshot(root, epic_filter=epic_filter, cache=cache, force=force_next)
+            force_next = False
+            fleet = snap.get("active_fleet") or []
+            selected_idx = max(0, min(selected_idx, len(fleet) - 1)) if fleet else 0
+            selected_row = fleet[selected_idx] if fleet else None
+
+            cols, rows = get_size()
+            if diff_overlay_lines is not None:
+                body = "\n".join(diff_overlay_lines[diff_scroll : diff_scroll + max(1, rows)])
+            else:
+                body = render_plain_snapshot(
+                    snap,
+                    width=cols,
+                    height=rows,
+                    show_leaderboard=show_leaderboard,
+                    no_color=no_color,
+                    selected_idx=selected_idx,
+                    status_notice=status_notice,
+                )
+            out_write("\x1b[H\x1b[2J" + body)
+
+            key = key_reader(eff_interval)
+            if not key:
+                continue
+            if diff_overlay_lines is not None:
+                if key in ("q", "d", "ESC", "\x1b", "\n", "\r"):
+                    diff_overlay_lines = None
+                    diff_scroll = 0
+                elif key in ("j", "DOWN"):
+                    diff_scroll = min(max(0, len(diff_overlay_lines) - 1), diff_scroll + 1)
+                elif key in ("k", "UP"):
+                    diff_scroll = max(0, diff_scroll - 1)
+                elif key == " ":
+                    diff_scroll = min(max(0, len(diff_overlay_lines) - 1), diff_scroll + max(1, rows - 2))
+                continue
+
+            if key == "q":
+                return 0
+            if key in ("j", "DOWN") and fleet:
+                selected_idx = min(len(fleet) - 1, selected_idx + 1)
+            elif key in ("k", "UP") and fleet:
+                selected_idx = max(0, selected_idx - 1)
+            elif key == "R":
+                force_next = True
+                status_notice = "Refreshed."
+            elif key == "l":
+                show_leaderboard = not show_leaderboard
+            elif key == "d":
+                diff_res, err = _open_dirty_diff_for_row(
+                    root,
+                    selected_row=selected_row,
+                    board_paused=bool(snap.get("paused")),
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                )
+                if err:
+                    status_notice = err
+                elif diff_res is not None:
+                    diff_overlay_lines = render_dirty_diff_overlay(diff_res, width=max(MIN_TERMINAL_COLS, cols)).splitlines()
+                    diff_scroll = 0
+            elif key == "p":
+                status_notice = _perform_pause_toggle(
+                    root,
+                    snapshot=snap,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=ask_prompt,
+                )
+                force_next = True
+            elif key == "r":
+                status_notice = _perform_reclaim(
+                    root,
+                    snapshot=snap,
+                    selected_row=selected_row,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=ask_prompt,
+                )
+                force_next = True
+            elif key == "m":
+                status_notice = _perform_directive(
+                    root,
+                    snapshot=snap,
+                    selected_row=selected_row,
+                    epic_filter=epic_filter,
+                    is_readonly=is_readonly,
+                    is_multi_user=is_multi_user,
+                    actor_role=actor_role,
+                    agent=agent,
+                    prompt_fn=ask_prompt,
+                )
+                force_next = True
+        return 0
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if posix_fd is not None and old_termios is not None and termios is not None:
+            try:
+                termios.tcsetattr(posix_fd, termios.TCSADRAIN, old_termios)
+            except Exception:  # noqa: BLE001
+                pass
+        out_write("\x1b[?25h\x1b[?1049l")
+
+
+def run_top_cli(
+    repo_root: Path | str,
+    *,
+    epic: str | None = None,
+    interval: float = 1.0,
+    once: bool = False,
+    as_json: bool = False,
+    plain: bool = False,
+    no_color: bool = False,
+    status_line: bool = False,
+    agent: str = "operator",
+    readonly: bool = False,
+) -> int:
+    """CLI entrypoint for ``epic.py top`` supporting JSON, status-line, plain, VT100, and curses."""
+    root = eos_board.resolve_primary_repo_root(repo_root)
+    is_tty = bool(getattr(sys.stdout, "isatty", lambda: False)() and getattr(sys.stdin, "isatty", lambda: False)())
+
+    if status_line or as_json or once or plain or not is_tty:
+        snapshot = collect_top_snapshot(root, epic_filter=epic, force=True)
+        if status_line:
+            print(render_status_line(snapshot))
+            return 0
+        if as_json:
+            print(json.dumps(snapshot, indent=2, ensure_ascii=False, default=str))
+            return 0
+        term_sz = shutil.get_terminal_size((100, 24))
+        print(
+            render_plain_snapshot(
+                snapshot,
+                width=term_sz.columns,
+                height=term_sz.lines,
+                show_leaderboard=False,
+                no_color=no_color or plain,
+            )
+        )
+        return 0
+
+    is_multi_user, actor_role = _resolve_actor_context(root, agent)
+    if CURSES_MODULE is not None:
+        return _run_curses_loop(
+            root,
+            epic_filter=epic,
+            interval=interval,
+            no_color=no_color,
+            agent=agent,
+            is_readonly=bool(readonly),
+            is_multi_user=is_multi_user,
+            actor_role=actor_role,
+            curses_mod=CURSES_MODULE,
+        )
+
+    return _run_vt100_loop(
+        root,
+        epic_filter=epic,
+        interval=interval,
+        no_color=no_color,
+        agent=agent,
+        is_readonly=bool(readonly),
+        is_multi_user=is_multi_user,
+        actor_role=actor_role,
+    )
+
+
+__all__ = [
+    "CURSES_MODULE",
+    "TOP_ACTIONS",
+    "TOP_ACTION_GATE_DECISIONS",
+    "TOP_ACTOR_ROLES",
+    "TopSnapshotCache",
+    "collect_top_snapshot",
+    "evaluate_top_action_gate",
+    "render_dirty_diff_overlay",
+    "render_plain_snapshot",
+    "render_status_line",
+    "run_top_cli",
+    "sanitize_terminal_text",
+]
