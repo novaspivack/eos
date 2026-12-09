@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install official EOS IDE plugin bundles and non-destructive MCP/skill snippets.
 
-Supports seven IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
+Supports ten IDE/agent targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
 - ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
   (default ``~/.gemini/config``).
 - ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, 12 native
@@ -19,12 +19,20 @@ Supports seven IDE targets (plus ``all --upgrade``) using pure Python 3.10+ stdl
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.cline``).
 - ``roo``: writes dedicated non-clobbering MCP/skill/``rules/eos.md`` snippets and
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.roo``).
+- ``zed``: writes dedicated non-clobbering Zed ``context_servers.eos`` snippet, skill,
+  ``eos-zed.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/zed``).
+- ``goose``: writes dedicated non-clobbering Block Goose ``extensions.eos`` YAML+JSON snippets,
+  skill, ``eos-goose.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>``
+  (default ``~/.config/goose``).
+- ``amp``: writes dedicated non-clobbering Sourcegraph Amp ``amp.mcpServers.eos`` snippet, skill,
+  ``eos-amp.snippet.md``, and ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.config/amp``).
 - ``all`` (with ``--upgrade``): detects and upgrades every already-installed IDE plugin
   without creating directories or files for unused IDEs.
 
 Existing EOS plugin files are never overwritten unless ``--upgrade`` is passed, and
-existing user files (``settings.json``, ``CLAUDE.md``, ``AGENTS.md``, ``.clinerules``,
-``opencode.md``, ``mcp.json``, ``config.toml``) are never clobbered.
+existing user files (``settings.json``, ``config.yaml``, ``CLAUDE.md``, ``AGENTS.md``,
+``.clinerules``, ``.goosehints``, ``.rules``, ``opencode.md``, ``mcp.json``, ``config.toml``)
+are never clobbered.
 """
 
 from __future__ import annotations
@@ -47,7 +55,18 @@ import eos_clients  # noqa: E402
 
 BUNDLE_DIR = ROOT / "plugins" / "antigravity-eos"
 CLAUDE_COMMANDS_DIR = ROOT / "plugins" / "claude-eos" / "commands"
-VALID_TARGETS: tuple[str, ...] = ("antigravity", "claude", "cursor", "codex", "opencode", "cline", "roo")
+VALID_TARGETS: tuple[str, ...] = (
+    "antigravity",
+    "claude",
+    "cursor",
+    "codex",
+    "opencode",
+    "cline",
+    "roo",
+    "zed",
+    "goose",
+    "amp",
+)
 CLI_TARGETS: tuple[str, ...] = (*VALID_TARGETS, "all")
 _SKIP_FILENAMES: frozenset[str] = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
@@ -147,11 +166,16 @@ def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
     return (frontmatter + body).encode("utf-8")
 
 
-def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
+def _parse_mcp_command_and_args(mcp_bytes: bytes) -> tuple[str, list[str]]:
     cfg = json.loads(mcp_bytes.decode("utf-8"))
     eos_cfg = cfg.get("mcpServers", {}).get("eos", {})
     command = str(eos_cfg.get("command", "~/.eos/bin/eos"))
     args = [str(a) for a in eos_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
+    return command, args
+
+
+def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
     args_toml = ", ".join(json.dumps(a) for a in args)
     text = (
         "# EOS Chief of Staff stdio MCP server snippet (add to ~/.codex/config.toml)\n"
@@ -163,16 +187,74 @@ def _build_codex_toml_snippet(mcp_bytes: bytes) -> bytes:
 
 
 def _build_opencode_mcp_snippet(mcp_bytes: bytes) -> bytes:
-    cfg = json.loads(mcp_bytes.decode("utf-8"))
-    eos_cfg = cfg.get("mcpServers", {}).get("eos", {})
-    command = str(eos_cfg.get("command", "~/.eos/bin/eos"))
-    args = [str(a) for a in eos_cfg.get("args", ["mcp", "serve", "--profile", "cos"])]
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
     payload = {
         "mcp": {
             "eos": {
                 "type": "local",
                 "command": [command, *args],
                 "enabled": True,
+            }
+        }
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def _build_zed_mcp_snippet(mcp_bytes: bytes) -> bytes:
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
+    payload = {
+        "context_servers": {
+            "eos": {
+                "command": {
+                    "path": command,
+                    "args": args,
+                }
+            }
+        }
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def _build_goose_mcp_yaml_snippet(mcp_bytes: bytes) -> bytes:
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
+    args_lines = "\n".join(f"      - {json.dumps(a)}" for a in args)
+    text = (
+        "# EOS Chief of Staff stdio MCP extension snippet (merge into ~/.config/goose/config.yaml)\n"
+        "extensions:\n"
+        "  eos:\n"
+        '    name: "eos"\n'
+        '    type: "stdio"\n'
+        "    enabled: true\n"
+        f"    cmd: {json.dumps(command)}\n"
+        "    args:\n"
+        f"{args_lines}\n"
+    )
+    return text.encode("utf-8")
+
+
+def _build_goose_mcp_json_snippet(mcp_bytes: bytes) -> bytes:
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
+    payload = {
+        "extensions": {
+            "eos": {
+                "name": "eos",
+                "type": "stdio",
+                "enabled": True,
+                "cmd": command,
+                "args": args,
+            }
+        }
+    }
+    return (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+
+def _build_amp_mcp_snippet(mcp_bytes: bytes) -> bytes:
+    command, args = _parse_mcp_command_and_args(mcp_bytes)
+    payload = {
+        "amp.mcpServers": {
+            "eos": {
+                "command": command,
+                "args": args,
             }
         }
     }
@@ -309,6 +391,49 @@ def _plan_target_files(
         next_steps = [
             f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into your Roo Code `.roo/mcp.json` / `mcp_settings.json` -> `mcpServers`.",
             f"Roo Code dedicated rule written to `{install_dir / 'rules' / 'eos.md'}` (pass `--repo <path>` to write `.roo/rules/eos.md`).",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "zed":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", _build_zed_mcp_snippet(mcp_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-zed.snippet.md", rules_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `context_servers`.",
+            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.rules` without clobbering existing Zed rules.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "goose":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.yaml", _build_goose_mcp_yaml_snippet(mcp_bytes)),
+            (install_dir / "eos-mcp.snippet.json", _build_goose_mcp_json_snippet(mcp_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-goose.snippet.md", rules_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.yaml'}` into `{install_dir / 'config.yaml'}` -> `extensions`.",
+            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `.goosehints` without clobbering existing Goose hints.",
+        ]
+        return install_dir, planned, next_steps
+
+    if target == "amp":
+        install_dir = prefix
+        planned = [
+            (install_dir / "eos-mcp.snippet.json", _build_amp_mcp_snippet(mcp_bytes)),
+            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
+            (install_dir / "eos-amp.snippet.md", rules_bytes),
+            (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
+        ]
+        next_steps = [
+            f"Merge `{install_dir / 'eos-mcp.snippet.json'}` into `{install_dir / 'settings.json'}` -> `amp.mcpServers`.",
+            f"Pass `--repo <path>` to insert reversible `{eos_clients.EOS_MARKER_START}` markers into `AGENTS.md` without clobbering existing instructions.",
         ]
         return install_dir, planned, next_steps
 
@@ -518,7 +643,7 @@ def _read_json_version(path: Path) -> tuple[bool, str | None]:
 
 
 def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Inspect all 4 default IDE locations for installed EOS plugins (stamped or legacy un-stamped)."""
+    """Inspect all default IDE/agent locations for installed EOS plugins (stamped or legacy un-stamped)."""
     raw_home = home_dir if home_dir is not None else Path.home()
     eff_home = Path(raw_home).expanduser()
     try:
@@ -575,8 +700,10 @@ def detect_installed_plugins(home_dir: Path | None = None) -> list[dict[str, Any
             )
             continue
         has_skill = _safe_is_file(prefix / "skills" / "eos-workflow" / "SKILL.md")
-        has_mcp = _safe_is_file(prefix / "eos-mcp.snippet.json") or (
-            target == "codex" and _safe_is_file(prefix / "eos-mcp.snippet.toml")
+        has_mcp = (
+            _safe_is_file(prefix / "eos-mcp.snippet.json")
+            or (target == "codex" and _safe_is_file(prefix / "eos-mcp.snippet.toml"))
+            or (target == "goose" and _safe_is_file(prefix / "eos-mcp.snippet.yaml"))
         )
         if has_skill and has_mcp:
             detected.append(
@@ -649,19 +776,29 @@ def _build_parser() -> argparse.ArgumentParser:
         "--target",
         required=True,
         choices=CLI_TARGETS,
-        help="IDE or agent client target (antigravity, claude, cursor, codex, opencode, cline, roo, or 'all' with --upgrade)",
+        help=(
+            "IDE or agent client target (antigravity, claude, cursor, codex, opencode, "
+            "cline, roo, zed, goose, amp, or 'all' with --upgrade)"
+        ),
     )
     ap.add_argument(
         "--prefix",
         type=Path,
         default=None,
-        help="override target user config directory (defaults to ~/.gemini/config, ~/.claude, ~/.cursor, ~/.codex, ~/.config/opencode, ~/.cline, or ~/.roo)",
+        help=(
+            "override target user config directory (defaults to ~/.gemini/config, ~/.claude, "
+            "~/.cursor, ~/.codex, ~/.config/opencode, ~/.cline, ~/.roo, ~/.config/zed, "
+            "~/.config/goose, or ~/.config/amp)"
+        ),
     )
     ap.add_argument(
         "--repo",
         type=Path,
         default=None,
-        help="optional repository root to also wire reversible repo-local EOS rule markers (e.g. .clinerules, .roo/rules/eos.md, opencode.md)",
+        help=(
+            "optional repository root to also wire reversible repo-local EOS rule markers "
+            "(e.g. .clinerules, .roo/rules/eos.md, opencode.md, .rules, .goosehints, AGENTS.md)"
+        ),
     )
     ap.add_argument(
         "--eos-home",
