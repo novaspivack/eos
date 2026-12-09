@@ -83,6 +83,10 @@ jobs:
           TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
           DISCUSSION_NUMBER = 5
           MAX_DISCUSSION_BODY_CHARS = 60000
+          VERIFIED_BADGE_MD = (
+              "[![Verified by EOS](https://img.shields.io/badge/Verified_by-EOS-6366f1?style=flat-square)]"
+              "(https://github.com/novaspivack/eos)"
+          )
           UPGRADE_BLOCK = (
               "### Sync Your Fork & Upgrade\n\n"
               "```sh\n"
@@ -149,11 +153,15 @@ jobs:
               heading_text, section_body = extract_changelog_section(changelog_text, version)
               anchor = changelog_anchor(heading_text)
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
+              ver = str(version or "").strip().lstrip("v")
               return (
+                  f"{VERIFIED_BADGE_MD}\n\n"
                   f"## {heading_text}\n\n"
                   f"{section_body}\n\n"
                   f"Full changelog entry: [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"
-                  f"{UPGRADE_BLOCK}\n"
+                  f"{UPGRADE_BLOCK}\n\n"
+                  f"---\n"
+                  f"<sub>Verified by [EOS](https://github.com/novaspivack/eos) · Release `v{ver}` published after passing CI & verification gates.</sub>\n"
               )
 
 

@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
+<!-- eos-i18n-source-sha256: 43d4a76182f8badc8e1354fe09b974bd69a963a74c4a981e0c0775fa7f39ab8c -->
 
-# Démarrage rapide EOS (2 minutes — `v1.5.0`)
+# Démarrage rapide EOS (2 minutes — `v1.5.1`)
 
 > [!TIP]
 > **🌐 Langues d'accueil (8) :** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 **Français**
@@ -308,7 +308,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Étapes suivantes :** Parcourez la [FAQ](../../docs/FAQ.md), explorez les [29 manuels opérationnels](../../docs/handbooks/README.md) (dont [Worktrees et `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Salle de contrôle terminal et FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) et [Flotte de bots autonomes et ops d'entreprise](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou consultez les [Permissions terminal des agents](../../docs/AGENT_PERMISSIONS.md), le [Modèle de sécurité](../../SECURITY.md) et le [Guide d'architecture](../../docs/ARCHITECTURE.md).
+**Étapes suivantes :** Parcourez la [FAQ](../../docs/FAQ.md), explorez les [31 manuels opérationnels](../../docs/handbooks/README.md) (dont [Paquets de preuve PR et confiance](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Vérification inter-modèles et Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees et `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Salle de contrôle terminal et FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) et [Flotte de bots autonomes et ops d'entreprise](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou consultez les [Permissions terminal des agents](../../docs/AGENT_PERMISSIONS.md), le [Modèle de sécurité](../../SECURITY.md) et le [Guide d'architecture](../../docs/ARCHITECTURE.md).
 
 [↑ Haut de page](#table-des-matières)
 

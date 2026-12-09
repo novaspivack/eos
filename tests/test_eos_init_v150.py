@@ -441,3 +441,28 @@ def test_global_trusted_init_filters_trusted_artifacts_copies_instructions_and_d
     un = eos_init.run_repo_init(repo, uninstall=True, home_dir=home, is_tty=False)
     assert un["ok"] is True
     assert (repo / ".windsurfrules").read_text(encoding="utf-8") == orig_ws
+
+
+def test_build_verified_badge_snippet_offline_remote_parsing(tmp_path: Path) -> None:
+    repo = _make_git_repo(tmp_path, "badge_repo")
+    # Default fallback when no origin remote exists
+    fallback = eos_init.build_verified_badge_snippet(repo)
+    assert fallback == (
+        "[![Verified by EOS](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml/badge.svg)]"
+        "(https://github.com/novaspivack/eos)"
+    )
+
+    # SSH origin remote
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@github.com:acme-org/rocket.git"], check=True)
+    ssh_badge = eos_init.build_verified_badge_snippet(repo)
+    assert "https://github.com/acme-org/rocket/actions/workflows/eos-pr-proof.yml/badge.svg" in ssh_badge
+
+    # HTTPS origin remote
+    subprocess.run(["git", "-C", str(repo), "remote", "set-url", "origin", "https://github.com/acme-org/rocket2.git"], check=True)
+    https_badge = eos_init.build_verified_badge_snippet(repo)
+    assert "https://github.com/acme-org/rocket2/actions/workflows/eos-pr-proof.yml/badge.svg" in https_badge
+
+    # Included in init summary output
+    summary = eos_init.format_init_summary({"message": "ok", "verified_badge_markdown": https_badge})
+    assert "README badge:" in summary
+    assert https_badge in summary

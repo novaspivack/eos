@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
+<!-- eos-i18n-source-sha256: 43d4a76182f8badc8e1354fe09b974bd69a963a74c4a981e0c0775fa7f39ab8c -->
 
-# Início rápido do EOS (2 minutos — `v1.5.0`)
+# Início rápido do EOS (2 minutos — `v1.5.1`)
 
 > [!TIP]
 > **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -308,7 +308,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [29 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
+**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md), explore os [31 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Pacotes de Prova PR e Confiança](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificação entre Modelos e Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
 
 [↑ Voltar ao topo](#índice)
 

@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.5.0`)
+# EOS Quick Start (2 Minutes — `v1.5.1`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -302,7 +302,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [29 Operational Handbooks](docs/handbooks/README.md) (including [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md), explore the [31 Operational Handbooks](docs/handbooks/README.md) (including [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 

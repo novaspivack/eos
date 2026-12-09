@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
-# EOS 빠른 시작 (2분 — `v1.5.0`)
+<!-- eos-i18n-source-sha256: 43d4a76182f8badc8e1354fe09b974bd69a963a74c4a981e0c0775fa7f39ab8c -->
+# EOS 빠른 시작 (2분 — `v1.5.1`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -307,7 +307,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [29개 운영 핸드북](../../docs/handbooks/README.md)([워크트리 및 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
+**다음 단계:** [FAQ](../../docs/FAQ.md)를 살펴보거나, [31개 운영 핸드북](../../docs/handbooks/README.md)([PR 증명 패킷 및 신뢰](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [교차 모델 검증 및 Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [워크트리 및 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
 
 [↑ 맨 위로](#목차)
 

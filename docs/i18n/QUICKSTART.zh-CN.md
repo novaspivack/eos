@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
-# EOS 快速开始（2 分钟上手 — `v1.5.0`）
+<!-- eos-i18n-source-sha256: 43d4a76182f8badc8e1354fe09b974bd69a963a74c4a981e0c0775fa7f39ab8c -->
+# EOS 快速开始（2 分钟上手 — `v1.5.1`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -307,7 +307,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [29 本操作手册](../../docs/handbooks/README.md)（包括[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)与[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)，探索 [31 本操作手册](../../docs/handbooks/README.md)（包括[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)与[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)与[架构指南](../../docs/ARCHITECTURE.md)。
 
 [↑ 返回顶部](#目录)
 

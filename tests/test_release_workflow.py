@@ -158,6 +158,8 @@ def test_changelog_extraction_and_release_body_against_real_changelog() -> None:
     assert len(body_010) > 0
 
     release_body = build_release_body(changelog_text, "1.4.0", "novaspivack/eos")
+    assert "[![Verified by EOS](" in release_body
+    assert "Verified by [EOS](https://github.com/novaspivack/eos)" in release_body
     assert "## 1.4.0 — 2026-12-09" in release_body
     assert "CHANGELOG.md#140--2026-12-09" in release_body
     assert "### Sync Your Fork & Upgrade" in release_body

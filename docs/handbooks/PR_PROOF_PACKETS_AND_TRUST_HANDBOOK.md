@@ -1,6 +1,6 @@
 # PR Proof Packets & Trust Handbook
 
-Automatically attach tamper-evident verification receipts, blast-radius audits, and optional cryptographic commit signatures to every pull request—so reviewers can verify AI-assisted changes in seconds instead of reading thousands of lines blind. This beginner-friendly guide explains what **Verified by EOS** Proof Packets are, how the underlying trust stack works without requiring any exotic tools, and how to set up the 5-line GitHub PR gate in five minutes.
+Automatically attach tamper-evident verification receipts, blast-radius audits, and optional cryptographic commit signatures to every pull request, direct push to `main`, and GitHub Release—so reviewers and users can verify AI-assisted changes in seconds instead of reading thousands of lines blind. This beginner-friendly guide explains what **Verified by EOS** Proof Packets are, how the underlying trust stack works without requiring any exotic tools, and how to set up the 5-line GitHub Proof Gate and live `README.md` badge in five minutes.
 
 ## Table of Contents
 
@@ -8,9 +8,10 @@ Automatically attach tamper-evident verification receipts, blast-radius audits, 
 2. [Who Benefits and How](#who-benefits-and-how)
 3. [The Trust Stack Demystified](#the-trust-stack-demystified)
 4. [Step-by-Step 5-Minute Walkthrough](#step-by-step-5-minute-walkthrough)
-5. [Configuration Reference](#configuration-reference)
-6. [Troubleshooting Cheat Sheet](#troubleshooting-cheat-sheet)
-7. [Related Handbooks](#related-handbooks)
+5. [Direct Pushes, GitHub Releases & Live README Badges (`v1.5.1`)](#direct-pushes-github-releases--live-readme-badges-v151)
+6. [Configuration Reference](#configuration-reference)
+7. [Troubleshooting Cheat Sheet](#troubleshooting-cheat-sheet)
+8. [Related Handbooks](#related-handbooks)
 
 ---
 
@@ -154,11 +155,13 @@ cp /path/to/eos/examples/ci/eos-pr-proof.yml .github/workflows/eos-pr-proof.yml
 Here is the complete workflow file:
 
 ```yaml
-# Verified by EOS — 5-Line PR Proof Gate Workflow (.github/workflows/eos-pr-proof.yml)
+# Verified by EOS — 5-Line Proof Gate Workflow (.github/workflows/eos-pr-proof.yml)
 name: Verified by EOS
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
 permissions:
   contents: read
   pull-requests: write
@@ -168,7 +171,7 @@ jobs:
     uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1
 ```
 
-Commit and push this file alongside your branch, or merge it to `main` first so all PRs run the check automatically.
+Commit and push this file alongside your branch, or merge it to `main` first so every PR and direct push to `main` runs the check automatically.
 
 ### Step 4: Read Your First `Verified by EOS` Badge
 
@@ -227,6 +230,31 @@ Run EOS Doctor (`DOC-13`) anytime to audit all workflows in `.github/workflows/`
 # Audit workflow security and full-history checkout hygiene (DOC-13)
 python3 eos/epic.py doctor --no-global --strict
 ```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Direct Pushes, GitHub Releases & Live README Badges (`v1.5.1`)
+
+Many solo developers and high-velocity teams push verified commits directly to `main` rather than opening a pull request for every change. Starting in **`v1.5.1`**, the same fail-closed **Verified by EOS** Proof Gate covers all three surfaces:
+
+| Surface | Trigger / Source | What Reviewers & Users See |
+| :--- | :--- | :--- |
+| **Pull Requests** | `on: pull_request` | GitHub Check Run, collapsible `<!-- eos-pr-summary -->` PR comment, Actions Job Summary, and `eos-proof-packet` artifact |
+| **Direct Pushes to `main`** | `on: push` (`branches: [main]`) | Green commit status check on `main`, full Proof Packet in the GitHub Actions Job Summary (`GITHUB_STEP_SUMMARY`), and `eos-proof-packet` artifact (skips PR comment writes cleanly; fails closed if owned files drifted or no card is linked) |
+| **GitHub Releases** | `.github/workflows/release.yml` | **Verified by EOS** badge and verification footer stamped automatically on every published GitHub Release |
+| **Live `README.md` Badge** | `eos init` (`build_verified_badge_snippet`) | Copy-ready Markdown badge wired to your repo's live `eos-pr-proof.yml` workflow status—turns red automatically if any PR or direct push breaks verification |
+
+### Copy-Ready Live `README.md` Badge
+
+When you run `eos init` (or `uvx epic-operating-system init --yes`), EOS detects your `origin` GitHub remote offline and prints a copy-ready live badge snippet at the end of the summary. You can also paste this into any repository's `README.md` (replacing `<owner>/<repo>` with your GitHub slug):
+
+```markdown
+[![Verified by EOS](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml)
+```
+
+> **Security note (`DOC-13`):** On `push` events, `actions/eos-proof-check/action.yml` binds `github.event_name`, `github.event.before`, and `github.sha` strictly via `env:` variables (zero inline `${{ github.event.* }}` shell interpolation) and verifies the exact `before..sha` commit range with `fetch-depth: 0`.
 
 [↑ Back to Top](#table-of-contents)
 

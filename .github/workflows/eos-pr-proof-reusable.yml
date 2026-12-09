@@ -1,6 +1,7 @@
-# Reusable GitHub Workflow: Verified by EOS PR Proof Gate
+# Reusable GitHub Workflow: Verified by EOS PR & Direct-Push Proof Gate
 #
-# Call from any repository in 5 lines (.github/workflows/eos-pr-proof.yml):
+# Call from any repository in 5 lines (.github/workflows/eos-pr-proof.yml) on
+# pull_request AND/OR direct push to main:
 #   jobs:
 #     eos-proof:
 #       uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1

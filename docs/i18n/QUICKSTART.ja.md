@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 0aaab62037ae6c4d97958903c8e6fc588e235888e53f0bcff8ae5cf992f048c4 -->
+<!-- eos-i18n-source-sha256: 43d4a76182f8badc8e1354fe09b974bd69a963a74c4a981e0c0775fa7f39ab8c -->
 
-# EOS クイックスタート（2分で完了 — `v1.5.0`）
+# EOS クイックスタート（2分で完了 — `v1.5.1`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -308,7 +308,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**次のステップ：** [FAQ](../../docs/FAQ.md) に目を通すか、[29 の運用ハンドブック](../../docs/handbooks/README.md)（[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
+**次のステップ：** [FAQ](../../docs/FAQ.md) に目を通すか、[31 の運用ハンドブック](../../docs/handbooks/README.md)（[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
 
 [↑ 目次へ戻る](#目次)
 

@@ -1,7 +1,7 @@
 {
   "name": "eos",
   "displayName": "EOS (Epic Operating System)",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "EOS (Epic Operating System) is a Git-native add-on that helps agents coordinate with zero collisions, zero clobbering, and no dropped balls — including Metaswarm coordination across concurrent agents in different chats and IDEs using Git with no servers or lock-in.",
   "author": {
     "name": "Nova Spivack",

@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.0 capabilities."""
-    assert EOS_VERSION == "1.5.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.1 capabilities."""
+    assert EOS_VERSION == "1.5.1"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -92,12 +92,14 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
         "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md",
         "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
+        "build_verified_badge_snippet()",
+        "GITHUB_STEP_SUMMARY",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
 
 def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_path: Path) -> None:
-    """Local $0 EOS Chat Assistant answers v1.5.0 what's-new, worktree, rewind, top, finops, proof, init, replay, trackers, fork-safety, and retry-loop queries."""
+    """Local $0 EOS Chat Assistant answers v1.5.1 what's-new, badges, worktree, rewind, top, finops, proof, init, replay, trackers, fork-safety, and retry-loop queries."""
     repo = tmp_path / "assistant_v130_repo"
     repo.mkdir()
     _git(repo, "init")
@@ -107,9 +109,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.0?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.1?", writable=False)
     for needle in (
         EOS_VERSION,
+        "Universal `Verified by EOS` Badges",
+        "GITHUB_STEP_SUMMARY",
         "eos_worktree",
         "eos_rewind",
         "eos_top",

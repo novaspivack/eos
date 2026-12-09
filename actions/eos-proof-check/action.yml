@@ -84,6 +84,9 @@ runs:
         INPUT_HEAD_REF: ${{ inputs.head-ref }}
         GH_TOKEN: ${{ inputs.github-token }}
         GH_REPOSITORY: ${{ github.repository }}
+        GH_EVENT_NAME: ${{ github.event_name }}
+        GH_EVENT_BEFORE: ${{ github.event.before }}
+        GH_SHA: ${{ github.sha }}
         GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
         RUNNER_TEMP_DIR: ${{ runner.temp }}
       run: |
@@ -165,15 +168,34 @@ runs:
         pr_meta_path = out_dir / "pr-meta.json"
         pr_meta_path.write_text(json.dumps(pr_obj), encoding="utf-8")
 
+        event_name = os.environ.get("GH_EVENT_NAME", "").strip().lower()
+        event_before = os.environ.get("GH_EVENT_BEFORE", "").strip()
+        gh_sha = os.environ.get("GH_SHA", "").strip()
+        zero_sha = "0" * 40
+
         base_ref = os.environ.get("INPUT_BASE_REF", "").strip()
         head_ref = os.environ.get("INPUT_HEAD_REF", "").strip()
         if not base_ref:
             base_sha = str((pr_obj.get("base") or {}).get("sha") or "").strip()
             base_branch = str((pr_obj.get("base") or {}).get("ref") or "").strip()
-            base_ref = base_sha or (f"origin/{base_branch}" if base_branch else "")
+            if base_sha or base_branch:
+                base_ref = base_sha or f"origin/{base_branch}"
+            elif event_name == "push":
+                if event_before and event_before != zero_sha:
+                    base_ref = event_before
+                else:
+                    parent_proc = subprocess.run(
+                        ["git", "rev-parse", "--verify", "HEAD~1"],
+                        cwd=str(repo_root),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    if parent_proc.returncode == 0 and parent_proc.stdout.strip():
+                        base_ref = parent_proc.stdout.strip()
         if not head_ref:
             head_sha = str((pr_obj.get("head") or {}).get("sha") or "").strip()
-            head_ref = head_sha or "HEAD"
+            head_ref = head_sha or gh_sha or "HEAD"
 
         cmd = [*base_cmd, "check-pr", "--repo", str(repo_root), "--format", "json", "--json-out", str(proof_json_path)]
         epic_in = os.environ.get("INPUT_EPIC", "").strip()

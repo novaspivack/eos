@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.1 — 2026-12-09
+
+Ships **EOS v1.5.1** (100% Free / AGPL-3.0) — **Universal `Verified by EOS` Badges for Direct Pushes, GitHub Releases & `README.md`s**:
+
+### Added
+- **Direct-Push Proof Gate Support (`actions/eos-proof-check/action.yml`, `.github/workflows/eos-pr-proof-reusable.yml`, `examples/ci/eos-pr-proof.yml`):**
+  - Extended `actions/eos-proof-check/action.yml` to verify `on: push` events cleanly using `env:`-bound `GH_EVENT_NAME`, `GH_EVENT_BEFORE` (falling back to `HEAD~1` on initial/zero-SHA pushes), and `GH_SHA` (`DOC-13` safe — zero inline `${{ github.event.* }}` shell interpolation).
+  - Publishes the full **Verified by EOS** Proof Packet to `GITHUB_STEP_SUMMARY`, uploads the `eos-proof-packet` artifact, skips PR comment upserts cleanly, and fails closed on drifted owned files or unlinked commits.
+  - Updated the 5-line template `examples/ci/eos-pr-proof.yml` to trigger on both `pull_request` and `push: branches: [main]`.
+- **Automatic `Verified by EOS` Release Badge (`.github/workflows/release.yml`):**
+  - Stamped every automated GitHub Release body built by `release.yml` with the **Verified by EOS** badge and verification footer.
+- **Offline Copy-Ready Live `README.md` Badge in `eos init` (`framework/eos_init.py`):**
+  - Added pure-stdlib offline `build_verified_badge_snippet(repo_root, workflow_file="eos-pr-proof.yml")` parsing HTTPS/SSH `origin` remotes (with `<owner>/<repo>` fallback), returned `"verified_badge_markdown"` from `run_repo_init()`, and printed the copy-ready `README badge:` snippet in `format_init_summary()`.
+
+### Changed
+- **Handbooks, Front-Door Docs, Assistant Knowledge & Manifest Sync:**
+  - Updated `docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md` (new Direct Pushes, GitHub Releases & Live README Badges section), `docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md`, `examples/ci/README.md`, `README.md`, `QUICKSTART.md`, all 14 `docs/i18n/` front-door translations, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `$0` Chat Assistant (`framework/eos_control.py`), and all 12 package/plugin manifests to `1.5.1`.
+
 ## 1.5.0 — 2026-12-09
 
 Ships **EOS v1.5.0** (100% Free / AGPL-3.0) — **Power Fleet Pack: Native Git Worktrees & IDE Auto-Discovery**, **`eos rewind` Time-Travel Rollback & Secret-Safe Negative Memory**, **`eos top` Live Terminal Control Room & Empirical FinOps Leaderboard**, **Opt-In Signed Commit Verification & Count-Only Diffstats**, **Dashboard Upgrade/Reload Banners & Progress Map UX**, **Automated `.github/workflows/release.yml` + Floating `@v1` Tag & Universal `DOC-13` Self-Tag Audit**, and **4 New Zero-`sorry` Lean 4 Proof Modules + `EOSWorktreeRewind.tla`** (bringing EOS to **26 Lean 4 modules / 200 public machine-checked `decide` theorems** [`226` total], **5 TLA+ models / 10 Fixed+Buggy configs**, **37 Chief of Staff MCP tools** [`19` readonly / `35` cos / `37` full], **8 `eos://` MCP resources**, **15 Doctor checks `DOC-01`..`DOC-15`**, **31 operational handbooks**, and **56 FAQs**):

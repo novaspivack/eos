@@ -7164,6 +7164,8 @@
     "on:",
     "  pull_request:",
     "    types: [opened, synchronize, reopened]",
+    "  push:",
+    "    branches: [main]",
     "permissions:",
     "  contents: read",
     "  pull-requests: write",

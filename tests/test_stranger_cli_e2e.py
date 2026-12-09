@@ -115,6 +115,8 @@ def test_stranger_one_commit_pr_proof_flow(tmp_path: Path, with_master_policy: b
 
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+    assert "README badge:" in init_res.stdout
+    assert "[![Verified by EOS](" in init_res.stdout
     epic_dir = repo / "specs" / "EPIC_000_EOS"
     assert (epic_dir / "_eos" / "EPIC.md").is_file()
 
@@ -427,6 +429,8 @@ def test_stranger_v150_power_fleet_cli_loop(tmp_path: Path) -> None:
 
     init_res = _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open")
     assert init_res.returncode == 0, init_res.stdout + init_res.stderr
+    assert "README badge:" in init_res.stdout
+    assert "[![Verified by EOS](" in init_res.stdout
     epic_dir = repo / "specs" / "EPIC_000_EOS"
 
     for cid, title, owns in (

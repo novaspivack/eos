@@ -1466,6 +1466,8 @@ def run_repo_init(
     if should_open:
         _launch_dashboard_best_effort(target_root, port=port, serve_fn=serve_fn)
 
+    badge_md = build_verified_badge_snippet(resolved_root)
+
     return {
         "ok": True,
         "status": "trial_applied" if trial else "applied",
@@ -1482,12 +1484,46 @@ def run_repo_init(
         "starter_epic": starter_res,
         "verification": verify_res,
         "dashboard_opened": bool(should_open),
+        "verified_badge_markdown": badge_md,
         "message": (
             f"Initialized EOS trial copy at {target_root} (original repo untouched)."
             if trial
             else f"Initialized EOS v{EOS_VERSION} cleanly at {target_root}."
         ),
     }
+
+
+_GITHUB_REMOTE_RE = re.compile(
+    r"(?:^https?://github\.com/|^ssh://git@github\.com/|^git@github\.com:)"
+    r"([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$"
+)
+
+
+def build_verified_badge_snippet(repo_root: Path | str, *, workflow_file: str = "eos-pr-proof.yml") -> str:
+    """Return a copy-ready Markdown ``Verified by EOS`` live GitHub Actions badge for ``README.md``.
+
+    Purely offline (reads local ``git remote get-url origin`` if present, falling back to
+    ``<owner>/<repo>`` placeholders when no GitHub remote is configured).
+    """
+    owner_repo = "<owner>/<repo>"
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(Path(repo_root).expanduser().resolve()), "remote", "get-url", "origin"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if proc.returncode == 0:
+            raw_url = proc.stdout.strip()
+            m = _GITHUB_REMOTE_RE.match(raw_url)
+            if m:
+                owner_repo = f"{m.group(1)}/{m.group(2)}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    safe_wf = re.sub(r"[^A-Za-z0-9._-]+", "", str(workflow_file or "eos-pr-proof.yml")) or "eos-pr-proof.yml"
+    badge_img = f"https://github.com/{owner_repo}/actions/workflows/{safe_wf}/badge.svg"
+    return f"[![Verified by EOS]({badge_img})](https://github.com/{DEFAULT_UPSTREAM_REPO})"
 
 
 def format_init_summary(result: dict[str, Any]) -> str:
@@ -1515,6 +1551,8 @@ def format_init_summary(result: dict[str, Any]) -> str:
     if result.get("starter_epic") and isinstance(result["starter_epic"], dict):
         ep = result["starter_epic"]
         lines.append(f"  Starter epic:   {ep.get('epic_dir')} ({len(ep.get('cards') or [])} card(s))")
+    if result.get("verified_badge_markdown"):
+        lines.append(f"  README badge:   {result['verified_badge_markdown']}")
     if result.get("trial_dir"):
         lines.append(f"  Trial copy:     {result['trial_dir']}")
         lines.append(f"  Launch UI:      python3 {result['trial_dir']}/eos/epic.py site serve --writable --port 8766")
@@ -1532,6 +1570,7 @@ __all__ = [
     "VALID_INIT_MARKER_STATES",
     "VALID_INIT_MODES",
     "build_rule_file_content",
+    "build_verified_badge_snippet",
     "evaluate_init_target_gate",
     "format_init_summary",
     "resolve_framework_dir",

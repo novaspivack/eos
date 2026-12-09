@@ -18,7 +18,7 @@ Drop-in GitHub Actions workflow templates for running strict **EOS (Epic Operati
 | Template File | Purpose | Key Trigger & Security Model |
 | :--- | :--- | :--- |
 | [`eos-validate.yml`](eos-validate.yml) | Strict epic schema, evidence freshness, and rule-conflict checks. | `pull_request` + `push` (`main`), `contents: read`, `fetch-depth: 0`. |
-| [`eos-pr-proof.yml`](eos-pr-proof.yml) | 5-line **Verified by EOS** PR proof gate calling the reusable workflow. | `pull_request`, least-privilege `contents: read`, `pull-requests: write`, `checks: write`. |
+| [`eos-pr-proof.yml`](eos-pr-proof.yml) | 5-line **Verified by EOS** PR & direct-push proof gate calling the reusable workflow. | `pull_request` + `push` (`main`), least-privilege `contents: read`, `pull-requests: write`, `checks: write`. |
 | [`eos-pr-proof-fork-comment.yml`](eos-pr-proof-fork-comment.yml) | Safe two-stage fork-PR Proof Packet commenter. | `workflow_run` (`NO` checkout, `NO` `pull_request_target`), SHA-verified PR targeting. |
 | [`eos-ci-bug-intake.yml`](eos-ci-bug-intake.yml) | Turns failing CI runs into scrubbed, quarantined `BUG-*` cards. | `workflow_run` (same-repo failures) + `workflow_dispatch`, `env:`-bound payloads only. |
 | [`eos-github-bridge.yml`](eos-github-bridge.yml) | Syncs labeled GitHub issues to EOS cards and posts PR card summaries. | `issues` + `pull_request`, serialized `concurrency`, `env:`-bound JSON. |
@@ -53,7 +53,7 @@ Once pushed, GitHub Actions runs three checks on every pull request and push to 
 
 ## 3. Verified by EOS 5-Line PR Proof Gate (`eos-pr-proof.yml`)
 
-Use [`eos-pr-proof.yml`](eos-pr-proof.yml) when you want an instant **Verified by EOS** GitHub Actions check on every PR with minimal YAML boilerplate:
+Use [`eos-pr-proof.yml`](eos-pr-proof.yml) when you want an instant **Verified by EOS** GitHub Actions check on every PR **and direct push to `main`** with minimal YAML boilerplate:
 
 ```sh
 mkdir -p .github/workflows
@@ -62,9 +62,9 @@ cp /path/to/eos/examples/ci/eos-pr-proof.yml .github/workflows/eos-pr-proof.yml
 
 The 5-line job delegates directly to `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1`:
 
-- Verifies linked EOS cards, SHA-256 `verify-*.log` receipts, blast-radius `owns_paths` coverage, and optional cross-model Writer != Auditor checks (`eos gh check-pr --strict`).
-- Writes a concise **Verified by EOS** summary to the Actions job summary and uploads the `eos-proof-packet` artifact (`eos-proof-packet.json` + `eos-proof-packet.md`).
-- Upserts the `<!-- eos-pr-summary -->` PR comment on same-repository PRs and cleanly skips direct comment writes on read-only fork PRs.
+- Verifies linked EOS cards, SHA-256 `verify-*.log` receipts, blast-radius `owns_paths` coverage, optional signed commits, and optional cross-model Writer != Auditor checks (`eos check-pr --strict`).
+- On **`pull_request`** events: writes a concise **Verified by EOS** summary to `GITHUB_STEP_SUMMARY`, uploads the `eos-proof-packet` artifact (`eos-proof-packet.json` + `eos-proof-packet.md`), and upserts the `<!-- eos-pr-summary -->` PR comment on same-repository PRs (cleanly skipping comment writes on read-only fork PRs).
+- On **direct `push` to `main`**: verifies the exact `github.event.before..github.sha` commit range (bound strictly via `env:` for `DOC-13` safety), publishes the Proof Packet to `GITHUB_STEP_SUMMARY`, uploads `eos-proof-packet`, skips PR comment writes cleanly, and fails closed if any owned file drifted or no linked EOS card is present. Pair it with the live `README.md` badge printed by `eos init` so your repository badge reflects live `main` verification status.
 
 [↑ Back to Top](#table-of-contents)
 

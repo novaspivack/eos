@@ -101,10 +101,12 @@ def test_all_pr_proof_workflows_and_action_yaml_security_invariants() -> None:
     assert pr_job["concurrency"]["cancel-in-progress"] is True
     assert pr_job["steps"][0]["with"]["fetch-depth"] == 0
 
-    # 3. 5-line caller template checks
+    # 3. 5-line caller template checks (covers both pull_request AND direct push to main)
     caller_doc = yaml.safe_load((ROOT / "examples" / "ci" / "eos-pr-proof.yml").read_text(encoding="utf-8"))
     caller_on = caller_doc.get("on", caller_doc.get(True))
     assert "pull_request" in caller_on
+    assert "push" in caller_on
+    assert caller_on["push"]["branches"] == ["main"]
     assert caller_doc["permissions"]["contents"] == "read"
     assert "eos-pr-proof-reusable.yml@" in caller_doc["jobs"]["eos-proof"]["uses"]
 
@@ -286,3 +288,108 @@ def test_fork_commenter_rejects_spoofed_pr_number_and_mismatched_sha() -> None:
     # 4. Valid open PR matching head_sha -> accepted!
     assert resolve_pr(42, head_sha, wf_prs, lambda n: {"number": n, "state": "open", "head": {"sha": head_sha}}) == 42
     assert resolve_pr(None, head_sha, wf_prs, lambda n: {"number": n, "state": "open", "head": {"sha": head_sha}}) == 42
+
+
+def test_action_embedded_runner_verifies_direct_push_events_and_fails_closed(tmp_path: Path) -> None:
+    repo = tmp_path / "push_act_repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "tester@example.com")
+    _git(repo, "config", "user.name", "Tester")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n__pycache__/\n*.py[cod]\n", encoding="utf-8")
+    installer.install(repo, modules=["github_bridge"])
+    ep_dir = repo / "specs" / "EPIC_001_PSH"
+    epic_mod.init_epic(ep_dir, "EPIC_001_PSH", "Push Action Test Epic", light=True)
+    (repo / "src").mkdir()
+    (repo / "src" / "app.py").write_text("v = 1\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "base")
+    before_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Direct Push Card",
+        "S1",
+        status="todo",
+        owns_paths=["src/app.py"],
+        acceptance="- [x] Verified",
+    )
+    epic_mod.claim_card(ep, "S1-01", agent="dev-direct")
+    (repo / "src" / "app.py").write_text("v = 2\n", encoding="utf-8")
+    ok_script = tmp_path / "ok_push.py"
+    ok_script.write_text("print('ok')\n", encoding="utf-8")
+    epic_mod.run_card_verification(ep, "S1-01", [sys.executable, str(ok_script)], agent="dev-direct")
+    epic_mod.release_card(ep, "S1-01", agent="dev-direct", status="done", note="Verified")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "feat: S1-01 verified direct push")
+    push_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    action_doc = yaml.safe_load((ROOT / "actions" / "eos-proof-check" / "action.yml").read_text(encoding="utf-8"))
+    script_src = _extract_embedded_python(action_doc["runs"]["steps"][1]["run"])
+    runner = tmp_path / "run_push_action.py"
+    runner.write_text(script_src, encoding="utf-8")
+
+    gh_out = tmp_path / "push_gh_output.txt"
+    gh_summary = tmp_path / "push_gh_summary.md"
+    temp_dir = tmp_path / "push_runner_temp"
+    temp_dir.mkdir()
+    push_env = {
+        **os.environ,
+        "INPUT_EPIC": "",
+        "INPUT_CARDS": "",
+        "INPUT_STRICT": "true",
+        "INPUT_STRICT_SCOPE": "false",
+        "INPUT_REQUIRE_CROSS_MODEL": "false",
+        "INPUT_FAIL_ON_UNLINKED": "true",
+        "INPUT_EOS_VERSION": "",
+        "INPUT_UPSERT_COMMENT": "true",
+        "INPUT_BASE_REF": "",
+        "INPUT_HEAD_REF": "",
+        "GH_TOKEN": "",
+        "GH_REPOSITORY": "acme/demo",
+        "GH_EVENT_NAME": "push",
+        "GH_EVENT_BEFORE": before_sha,
+        "GH_SHA": push_sha,
+        "GH_PR_JSON": "null",
+        "RUNNER_TEMP_DIR": str(temp_dir),
+        "GITHUB_OUTPUT": str(gh_out),
+        "GITHUB_STEP_SUMMARY": str(gh_summary),
+    }
+    proc = subprocess.run([sys.executable, str(runner)], cwd=repo, env=push_env, capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "verdict=pass_verified" in gh_out.read_text(encoding="utf-8")
+    assert "<!-- eos-pr-summary -->" in gh_summary.read_text(encoding="utf-8")
+
+    # 1. Rogue direct push editing owned src/app.py after verify fails closed with drift
+    (repo / "src" / "app.py").write_text("v = 999\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "chore: unverified rogue direct push on owned file")
+    bad_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    gh_out_bad = tmp_path / "push_gh_output_bad.txt"
+    bad_env = {
+        **push_env,
+        "GH_EVENT_BEFORE": push_sha,
+        "GH_SHA": bad_sha,
+        "GITHUB_OUTPUT": str(gh_out_bad),
+    }
+    proc_bad = subprocess.run([sys.executable, str(runner)], cwd=repo, env=bad_env, capture_output=True, text=True)
+    assert proc_bad.returncode == 1
+    assert "verdict=fail_stale_or_invalid_evidence" in gh_out_bad.read_text(encoding="utf-8")
+
+    # 2. Rogue direct push adding an unowned file with no linked card fails closed with fail_no_linked_cards
+    (repo / "src" / "rogue_unlinked.py").write_text("x = 1\n", encoding="utf-8")
+    _git(repo, "add", "src/rogue_unlinked.py")
+    _git(repo, "commit", "-qm", "chore: unlinked direct push")
+    bad_sha2 = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    gh_out_bad2 = tmp_path / "push_gh_output_bad2.txt"
+    bad_env2 = {
+        **push_env,
+        "GH_EVENT_BEFORE": bad_sha,
+        "GH_SHA": bad_sha2,
+        "GITHUB_OUTPUT": str(gh_out_bad2),
+    }
+    proc_bad2 = subprocess.run([sys.executable, str(runner)], cwd=repo, env=bad_env2, capture_output=True, text=True)
+    assert proc_bad2.returncode == 1
+    assert "verdict=fail_no_linked_cards" in gh_out_bad2.read_text(encoding="utf-8")

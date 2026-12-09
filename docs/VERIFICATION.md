@@ -1,5 +1,20 @@
 # Verification
 
+## v1.5.1 verification (Universal `Verified by EOS` Badges for Direct Pushes, GitHub Releases & `README.md`s)
+
+Verified 2026-12-09 on macOS (Python 3.10.8 Anaconda / pytest, PyYAML, Lean 4 `lake build` v4.36.0):
+
+- **Full test suite:** `1,165 passed, 1 skipped` (`+2` new tests vs `v1.5.0`, `0` failures):
+  - `tests/test_pr_proof_action_workflows.py` (`5/5` PASS): verifies `actions/eos-proof-check/action.yml` on `push` events (`env:`-bound `GH_EVENT_NAME`/`GH_EVENT_BEFORE`/`GH_SHA`, zero inline `${{ github.event.* }}` shell interpolation, `GITHUB_STEP_SUMMARY` output, fail-closed `fail_stale_or_invalid_evidence` on drifted owned-file push and `fail_no_linked_cards` on unlinked rogue push) and `push: branches: [main]` in `examples/ci/eos-pr-proof.yml`.
+  - `tests/test_release_workflow.py` (PASS): verifies automated `Verified by EOS` badge and verification footer in `.github/workflows/release.yml` (`build_release_body()`).
+  - `tests/test_eos_init_v150.py` & `tests/test_stranger_cli_e2e.py` (PASS): verifies offline `build_verified_badge_snippet()` HTTPS/SSH `origin` parsing (with `<owner>/<repo>` fallback) and live `README badge:` output in `eos init --yes --no-open`.
+  - `tests/test_dashboard_pr_proof.py` (`5/5` PASS): verifies Dashboard `PR_PROOF_WORKFLOW_SNIPPET` in `framework/site_assets/app.js` matches `examples/ci/eos-pr-proof.yml` (`pull_request` + `push: branches: [main]`).
+  - `tests/test_eos_assistant.py`, `tests/test_readme_and_quickstart.py`, `tests/test_ide_plugins_v120.py`: verifies `v1.5.1` across all `13` package/plugin manifests, `$0` local EOS Chat Assistant, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `31` operational handbooks, and all `14` `docs/i18n/` front-door translations at exact canonical SHA-256 parity.
+- **Lean 4, Static Ratchets & Strict CLI Gates:** `scripts/check_eos_invariants.py`, `scripts/export_eos_tables_to_lean.py --check`, `lake --dir formal/lean build` (`56` jobs, `26` modules / `200` public `decide` theorems, `0 sorry`, `0 axiom`), `framework/epic.py check-rules --strict` (`0/0/0`), `framework/epic.py check-privacy --strict` (`0/0`), `framework/epic.py stale --strict --check-backlog` (`0/0`), and `framework/epic.py validate --strict --epic examples/EPIC_001_DEM` all passed.
+- **Untested limits:** Same platform boundaries as `v1.5.0`; live GitHub Actions `on: push` run, GitHub Release `v1.5.1`, floating `v1` tag sync, Discussion `#5` announcement, PyPI OIDC publish (`epic-operating-system==1.5.1`), and Official MCP Registry publish (`io.github.novaspivack/eos@1.5.1`) execute in GitHub Actions upon pushing annotated tag `v1.5.1`.
+
+---
+
 ## v1.5.0 verification (Power Fleet Pack: Native Git Worktree Engine & IDE Interop, `eos rewind` Negative Memory, `eos top` Live Terminal Control Room & Empirical Multi-Agent FinOps Leaderboard, Opt-In Signed Commit Verification & Count-Only Diffstats, 12-Command Native `/eos*` Slash Command Pack, Dashboard Power Fleet UX Upgrades, Automated Tag Releases + Floating `@v1` Tag, Zero-Mock Stranger Real-CLI E2E, 4 New Lean 4 Modules, 5th TLA+ Model & Live Chrome Visual UI QA)
 
 Verified 2026-12-09 on macOS (Python 3.9.6 / pytest, PyYAML, Lean 4 `lake build` v4.36.0, TLA+ TLC, Live Chrome Browser QA across Desktop `1440×900 @2x` EN + Arabic RTL `ar` & Mobile `390×844`):

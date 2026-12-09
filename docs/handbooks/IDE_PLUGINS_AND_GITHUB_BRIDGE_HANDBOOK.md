@@ -267,17 +267,17 @@ python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.js
 | `epic.py gh sync-plan` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--json` | No |
 | `epic.py gh check-pr` *(or core `epic.py check-pr`)* | `--base <REF>`, `--head <REF>` *(or `--diff-file` / `--stdin`)* | `--cards`, `--auto-discover`, `--strict`, `--strict-scope`, `--require-cross-model`, `--format md\|json\|check-run`, `--json-out` | No |
 
-### 4. `epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub PR Check
+### 4. `epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub Proof Gate (PRs & Direct Pushes)
 
-Verify every PR against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`):
+Verify every PR and direct push to `main` against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`):
 
 ```sh
-# Local PR Proof Gate (core check-pr works even without github_bridge enabled)
+# Local Proof Gate (core check-pr works even without github_bridge enabled)
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
 ```
 
-In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, and inline `${{ github.event.* }}` shell interpolation.
+In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by EOS` badge wired to your `eos-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
 
 [↑ Back to Top](#table-of-contents)
 

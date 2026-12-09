@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
-__version__ = "1.5.0"
+__version__ = "1.5.1"
 
 
 def resolve_framework_dir() -> Path:
