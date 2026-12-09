@@ -819,3 +819,49 @@ def test_knowledge_inventory_skips_private_dirs_and_trust_fallback_checks_privac
     (repo / "eos" / "eos_privacy.py").write_text("# tampered\n", encoding="utf-8")
     vrep = eos_trust.verify_repo_security(repo, trusted_manifest_path=trusted_path)
     assert any("eos/eos_privacy.py SHA-256 differs" in c for c in vrep["critical_findings"])
+
+
+
+def test_site_snapshot_exclude_private_filters_private_epics_from_board_snapshot(tmp_path: Path) -> None:
+    import eos_site
+
+    repo = _init_repo(tmp_path, name="board_priv_filter")
+    priv_epic_dir = _setup_private_stream(repo, stream_id="crm", category="crm")
+    ep_priv = epic_mod.load_epic(priv_epic_dir)
+    epic_mod.new_card(
+        ep_priv,
+        "CRM-01",
+        "Private CRM Deal",
+        "CRM",
+        visibility="private",
+        owns_paths=["internal/crm.md"],
+    )
+    epic_mod.claim_card(ep_priv, "CRM-01", agent="priv-agent")
+    epic_mod.release_card(ep_priv, "CRM-01", status="done", agent="priv-agent", note="Closed deal")
+
+    # Also test a second private stream under specs/private_bucket/EPIC_088_CNF
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text(
+        cfg_path.read_text(encoding="utf-8")
+        + "\nstreams:\n  - id: epics\n    title: Epics\n    kind: epics_dir\n    path: specs\n"
+        + "  - id: priv-bkt\n    title: Private Bucket\n    kind: epics_dir\n    path: specs/private_bucket\n    private: true\n",
+        encoding="utf-8",
+    )
+    (repo / ".gitignore").write_text(
+        (repo / ".gitignore").read_text(encoding="utf-8") + "\nspecs/private_bucket/\n",
+        encoding="utf-8",
+    )
+    bkt_dir = repo / "specs" / "private_bucket" / "EPIC_088_CNF"
+    epic_mod.init_epic(bkt_dir, "EPIC_088_CNF", "Confidential Bucket", scope="Secret")
+    ep_bkt = epic_mod.load_epic(bkt_dir)
+    epic_mod.new_card(ep_bkt, "S1-01", "Secret Item", "S1", owns_paths=["src/secret.py"])
+    epic_mod.claim_card(ep_bkt, "S1-01", agent="bkt-agent")
+
+    snap = eos_site.site_snapshot(repo, exclude_private=True, epic_mod=epic_mod)
+    board = snap.get("board") or {}
+    board_blob = json.dumps(board)
+    assert "EPIC_001_CRM" not in board_blob
+    assert "EPIC_088_CNF" not in board_blob
+    assert board.get("presence") == []
+    assert board.get("recently_completed") == []
+    assert board.get("reservations") == []

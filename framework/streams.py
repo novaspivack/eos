@@ -2884,20 +2884,26 @@ def collect_repo_snapshot(
         board_seed = (cfg.get("board") or {}).get("seed_file")
         board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
         if exclude_private and isinstance(board_snap, dict):
+            import eos_privacy as _eos_priv
+
             priv_epic_names: set[str] = set()
-            try:
-                import eos_privacy as _eos_priv
-                for s_def in load_stream_definitions(
-                    root, config_path=config_path, extra_streams_path=extra_streams_path, exclude_private=False
-                ):
-                    if not getattr(s_def, "private", False):
+            all_cfg_streams = list(_eos_priv._load_all_configured_streams(root))
+            if extra_streams_path is not None:
+                extra_p = Path(extra_streams_path)
+                if extra_p.is_file() and not extra_p.is_symlink():
+                    extra_doc = _eos_priv._load_yaml_mapping(extra_p, label=extra_p.name)
+                    for raw_st in extra_doc.get("streams") or []:
+                        if isinstance(raw_st, dict):
+                            item = dict(raw_st)
+                            item.setdefault("private", True)
+                            all_cfg_streams.append(item)
+            for s_def in all_cfg_streams:
+                if not bool(s_def.get("private")):
+                    continue
+                for rel_s in _eos_priv._stream_paths(s_def, root):
+                    sp = (root / rel_s).resolve()
+                    if not sp.is_relative_to(root.resolve()) or sp.is_symlink():
                         continue
-                    s_path = getattr(s_def, "path", None)
-                    if s_path is None:
-                        continue
-                    sp = Path(s_path)
-                    if not sp.is_absolute():
-                        sp = (root / sp).resolve()
                     if (sp / "_eos" / "EPIC.md").is_file():
                         priv_epic_names.add(sp.name)
                     elif sp.is_dir():
@@ -2907,8 +2913,6 @@ def collect_repo_snapshot(
                                     priv_epic_names.add(child.name)
                         except OSError:
                             pass
-            except Exception:  # noqa: BLE001
-                priv_epic_names = set()
             if priv_epic_names:
                 for bkey in ("presence", "recently_completed", "reservations"):
                     rows_b = board_snap.get(bkey)
