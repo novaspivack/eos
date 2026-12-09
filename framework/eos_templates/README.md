@@ -2,7 +2,7 @@
 
 One home per record: EPIC.md for scope, DECISIONS.md for append-only decisions,
 PLAN.md for stages/gates, STATE.md for handoff, work/ for work cards, LOG/ for history.
-Generated views may be rebuilt; they are not authority. Run `framework/epic.py checkpoint`
+Generated views may be rebuilt; they are not authority. Run `{{EPIC_TOOL}} checkpoint`
 with `--epic` at handoff. Use the project AGENTS.md and generic safety footer.
 
 ## LOG format

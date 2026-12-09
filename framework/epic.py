@@ -220,27 +220,33 @@ GENERATED_BANNER = (
 )
 
 
+def _epic_tool_for_path(root: Path, *, repo_root: Path | None = None) -> str:
+    """Resolve effective ``tool_path`` for a target path (including non-git repos with vendored ``eos/``)."""
+    candidates: list[Path] = []
+    if repo_root is not None:
+        candidates.append(repo_root)
+    cur = root
+    for _ in range(5):
+        if cur not in candidates:
+            candidates.append(cur)
+        if cur.parent == cur:
+            break
+        cur = cur.parent
+    for base in candidates:
+        try:
+            cfg = eos_config.load_repo_config(repo_root=base)
+            tp = str(cfg.get("tool_path") or "").strip() if isinstance(cfg, dict) else ""
+            if tp:
+                return tp
+        except Exception:
+            pass
+    return EPIC_TOOL
+
+
 def _epic_tool_for(epic: "Epic | None" = None) -> str:
     """Resolve effective ``tool_path`` for ``epic``'s target repo (including non-git repos with vendored ``eos/``)."""
     if epic is not None:
-        candidates: list[Path] = []
-        if epic.repo_root is not None:
-            candidates.append(epic.repo_root)
-        cur = epic.root
-        for _ in range(5):
-            if cur not in candidates:
-                candidates.append(cur)
-            if cur.parent == cur:
-                break
-            cur = cur.parent
-        for base in candidates:
-            try:
-                cfg = eos_config.load_repo_config(repo_root=base)
-                tp = str(cfg.get("tool_path") or "").strip() if isinstance(cfg, dict) else ""
-                if tp:
-                    return tp
-            except Exception:
-                pass
+        return _epic_tool_for_path(epic.root, repo_root=epic.repo_root)
     return EPIC_TOOL
 
 
@@ -3267,24 +3273,25 @@ def _load_eos_plugin(name: str, repo_root: Path | None) -> Any:
 
     if is_simple_ident and builtin_file.is_file():
         mod_full = f"epic_plugins.{clean_name}"
-        existing = sys.modules.get(mod_full)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve().is_relative_to(builtin_dir):
-                return existing
-        if str(tool_root) not in sys.path:
-            sys.path.insert(0, str(tool_root))
-        spec = importlib.util.spec_from_file_location(mod_full, builtin_file)
-        if spec is None or spec.loader is None:
-            raise PluginPolicyError(f"Could not load built-in plugin {clean_name!r}")
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[mod_full] = mod
-        prev_dont_write = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
-        try:
-            spec.loader.exec_module(mod)
-        finally:
-            sys.dont_write_bytecode = prev_dont_write
-        return mod
+        with eos_config._MODULE_LOAD_LOCK:
+            existing = sys.modules.get(mod_full)
+            if existing is not None and getattr(existing, "__file__", None):
+                if Path(existing.__file__).resolve().is_relative_to(builtin_dir):
+                    return existing
+            if str(tool_root) not in sys.path:
+                sys.path.insert(0, str(tool_root))
+            spec = importlib.util.spec_from_file_location(mod_full, builtin_file)
+            if spec is None or spec.loader is None:
+                raise PluginPolicyError(f"Could not load built-in plugin {clean_name!r}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_full] = mod
+            prev_dont_write = sys.dont_write_bytecode
+            sys.dont_write_bytecode = True
+            try:
+                spec.loader.exec_module(mod)
+            finally:
+                sys.dont_write_bytecode = prev_dont_write
+            return mod
 
     policy = eos_config.load_local_policy(repo_root)
     allowed_plugins = policy.get("allowed_plugins") or []
@@ -10332,6 +10339,7 @@ def init_epic(folder: str | Path, epic_id: str, title: str, light: bool = False,
         raise EosError(f"{eos} already exists; init never overwrites. Edit the existing files, or add the missing ones by hand from scripts/eos_templates/")
     stamp = now_et()
     repo = find_repo_root(root)
+    eff_tool = _epic_tool_for_path(root, repo_root=repo)
     scope_line = scope.strip() or f"{title.strip()} (replace with one line: what this epic is the authority for)"
     subs = {
         "EPIC_ID": epic_id,
@@ -10341,6 +10349,7 @@ def init_epic(folder: str | Path, epic_id: str, title: str, light: bool = False,
         "DATE": stamp.strftime("%Y-%m-%d"),
         "TIME": stamp.strftime("%H:%M"),
         "EPIC_PATH": str(root.relative_to(repo)) if repo else str(root),
+        "EPIC_TOOL": eff_tool,
     }
     files = [(t, t.replace(".light", "")) for t in ("EPIC.light.md", "DECISIONS.md", "STATE.light.md")] if light \
         else [(t, t) for t in FULL_TEMPLATES]
@@ -10365,7 +10374,7 @@ def init_epic(folder: str | Path, epic_id: str, title: str, light: bool = False,
             log,
             f"# {subs['DATE']}\n\n"
             f"**{subs['TIME']} `_eos/` created (orchestrator).**\n"
-            f"- `{EPIC_TOOL} init` bootstrapped `_eos/` for {epic_id}, {title.strip()}.\n",
+            f"- `{eff_tool} init` bootstrapped `_eos/` for {epic_id}, {title.strip()}.\n",
             encoding="utf-8",
         )
         written.append(log)

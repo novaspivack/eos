@@ -754,6 +754,12 @@ def test_module_hook_import_never_writes_pycache_and_starter_epic_validates_in_b
 
     # Starter epic passes strict validation BOTH in-process (framework/epic.py) and via vendored CLI (eos/epic.py)
     starter_dir = repo / "specs" / "EPIC_000_EOS"
+    readme_txt = (starter_dir / "_eos" / "README.md").read_text(encoding="utf-8")
+    assert "eos/epic.py checkpoint" in readme_txt
+    assert "framework/epic.py" not in readme_txt
+    log_files = list((starter_dir / "_eos" / "LOG").glob("*.md"))
+    assert log_files and all("eos/epic.py init" in lf.read_text(encoding="utf-8") for lf in log_files)
+    assert all("framework/epic.py" not in lf.read_text(encoding="utf-8") for lf in log_files)
     ep = epic_mod.load_epic(starter_dir)
     rep = epic_mod.validate(ep, strict=True)
     assert rep.errors == [], f"In-process starter validation failed: {rep.errors}"

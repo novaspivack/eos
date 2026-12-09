@@ -70,7 +70,7 @@ EOS stores all authoritative project state in plain Git-versioned Markdown and Y
 
 ### 1.1 Plain-File Repo State (`_eos/`, Cards, Epics, Streams & Decisions)
 
-Every epic lives in its own directory (`specs/EPIC_<EEE>_<XXX>/_eos/`) containing authoritative work cards (`work/<ID>.md`), append-only architecture decisions (`DECISIONS.md`), charter (`EPIC.md`), plan (`PLAN.md`), owner directives (`OWNER_INBOX.md`), and mechanically regenerated views (`STATE.md`, `generated/LEDGER.md`, `generated/DAG.md`). Multi-epic work organizes cleanly into named **Streams** (`streams.yaml`), with atomic single-file writes (`framework/_atomic.py`: `mkstemp` + `fsync` + `os.replace`).
+Every epic lives in its own directory (`specs/EPIC_<EEE>_<XXX>/_eos/`) containing authoritative work cards (`work/<ID>.md`), append-only architecture decisions (`DECISIONS.md`), charter (`EPIC.md`), plan (`PLAN.md`), owner directives (`OWNER_INBOX.md`), and mechanically regenerated views (`STATE.md`, `generated/LEDGER.md`, `generated/DAG.md`). Multi-epic work organizes cleanly into named **Streams** configured under `streams:` in `eos/eos_repo_config.yaml` (and gitignored `eos/eos_local_streams.yaml`), with atomic single-file writes (`framework/_atomic.py`: `mkstemp` + `fsync` + `os.replace`).
 
 - **Learn more:** [Vocabulary](VOCABULARY.md) · [User Guide](USER_GUIDE.md) · [Architecture](ARCHITECTURE.md)
 
@@ -94,7 +94,7 @@ Before claiming a card, EOS pins a lightweight Git snapshot (`refs/eos/pre-claim
 
 ### 1.5 Onboarding (`eos init`) & Doctor Health Diagnostics (`DOC-01`..`DOC-18`)
 
-New repositories onboard in under 60 seconds with read-only X-Ray analysis (`uvx epic-operating-system init --dry-run`), multi-language profiler hints, and optional `--with-starter` scaffolding. `epic.py doctor` runs **18 automated health checks** (`DOC-01`..`DOC-18`), including private-leak detection, stale backlog reconciliation, plugin drift checks, and TOCTOU-hardened stale Git lockfile remediation (`DOC-18`, `--fix-stale-locks`).
+New repositories onboard in under 60 seconds with read-only X-Ray analysis (`uvx epic-operating-system init --dry-run`), multi-language profiler hints, and optional starter-epic installation via `scripts/install.py --with-starter`. `epic.py doctor` runs **18 automated health checks** (`DOC-01`..`DOC-18`), including private-leak detection, stale backlog reconciliation, plugin drift checks, and TOCTOU-hardened stale Git lockfile remediation (`DOC-18`, `--fix-stale-locks`).
 
 - **Learn more:** [Quick Start](../QUICKSTART.md) · [Installation Guide](INSTALLATION.md) · [Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)
 
@@ -132,7 +132,7 @@ Crash-safe **Swarm Chaining Sentinels** (`.eos-board/sentinels/`) let multi-wave
 
 ### 2.5 Multi-User Metaswarms, Hidden Git Sibling Refs & Community Portal
 
-Distributed teams synchronize board state over hidden Git sibling refs (`refs/eos/board/*`) with optional SSH signature verification, 10-minute expiring invites (`team invite` / `team join`), role moderation, and zero-PII public progress exports (`site export-public --with-embed`) plus zero-CDN `<eos-progress-map>` web components.
+Distributed teams synchronize board state over hidden Git sibling refs (`refs/eos/board`, `refs/eos/users/<handle>`, and `refs/eos/control`) with optional SSH signature verification, 10-minute expiring invites (`team invite` / `team join`), role moderation, and zero-PII public progress exports (`site export-public --with-embed`) plus zero-CDN `<eos-progress-map>` web components.
 
 - **Learn more:** [Multi-User Metaswarm Admin Handbook](handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Community Swarm Portal Handbook](handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
 
@@ -158,7 +158,7 @@ Every new session rehydrates deterministically from `specs/EOS_HOME.md`, `_eos/S
 
 ### 3.3 Declarative `wake_on:` Conditional Triggers
 
-Deferred or parked cards can declare read-only `wake_on:` conditions (e.g., another card finishing, a date threshold, or a file/symbol changing). `epic.py triggers` evaluates them mechanically at `$0` LLM cost and surfaces ready wakeups in CLI, `DOC-16`, and the Dashboard (`Wake to Todo` / `Snooze 7d`).
+Deferred or parked cards can declare read-only `wake_on:` conditions (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`). EOS evaluates them passively at `$0` LLM cost inside `epic.py ready`, `epic.py status`, `epic.py doctor` (`DOC-16`), and the Dashboard `/api/wake-triggers` panel (`Wake to Todo` / `Snooze 7d`).
 
 - **Learn more:** [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)
 
@@ -184,7 +184,7 @@ In EOS, "done" is a cryptographically pinned receipt — never an agent's self-r
 
 ### 4.2 `Verified by EOS` PR Proof Packets, Merge Confidence & Direct-Push Badges
 
-`epic.py check-pr --strict` and the 5-line `actions/eos-proof-check@v1` GitHub Action verify that every PR diff file is owned by verified cards, detect post-verification `HEAD` drift, enforce `protected_paths`, emit a 1-line **Merge Confidence** (`HIGH` / `MEDIUM` / `LOW`) blast-radius summary, and publish `Verified by EOS` badges across PRs, direct pushes (`GITHUB_STEP_SUMMARY`), Releases, and `README.md`.
+`epic.py check-pr --strict` and the 5-line `novaspivack/eos/actions/eos-proof-check@v1` GitHub Action verify that every PR diff file is owned by verified cards, detect post-verification `HEAD` drift, enforce `protected_paths`, emit a 1-line **Merge Confidence** (`HIGH` / `MEDIUM` / `LOW`) blast-radius summary, and publish `Verified by EOS` badges across PRs, direct pushes (`GITHUB_STEP_SUMMARY`), Releases, and `README.md`.
 
 - **Learn more:** [PR Proof Packets & Trust Handbook](handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)
 
@@ -313,7 +313,7 @@ EOS plugs directly into the coding agents, editors, issue trackers, and automati
 
 ### 8.1 Native MCP Server (`43` Tools, `4` Profiles, `8` Resources & `15` Client Presets)
 
-`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server with **4 least-privilege profiles** (`readonly`: `23` tools, `inbox_only`: `1` blind write-only tool, `cos`: `41` tools, `full`: `43` tools), typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **15 `--client` presets** (`claude`, `claude-desktop`, `codex`, `cursor`, `antigravity`, `vscode`, `windsurf`, `openclaw`, `devin`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`, `gemini-cli`, plus `generic`).
+`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server with **4 least-privilege profiles** (`readonly`: `23` tools, `inbox_only`: `1` blind write-only tool, `cos`: `41` tools, `full`: `43` tools), typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **15 `--client` presets** (`claude`, `antigravity`, `cursor`, `devin`, `openclaw`, `vscode`, `windsurf`, `generic`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`, `gemini-cli`).
 
 - **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 
@@ -334,7 +334,7 @@ EOS plugs directly into the coding agents, editors, issue trackers, and automati
 - **GitHub Bridge (`--with-module github_bridge`):** Syncs labeled GitHub Issues into thin EOS cards idempotently and posts SHA-256 PR verification summaries.
 - **Selective Trackers & Observability (`--with-module trackers`):** Pulls filtered working sets from Jira (ADF), Linear, Trello, Notion, Salesforce/HubSpot CRM, Generic JSON, and offline `sentry`/`datadog`/`ci-log` bug exports with `<= 4 KB` fenced thin cards and hard PII blocking.
 - **Signed Outbound Webhooks (`epic.py notify`):** Local-only (`0600`) SSRF-verified HMAC-SHA256 webhooks (`WebhookSsrfMatrix.lean`) for Slack, Discord, PagerDuty, Zapier, Make, n8n, and Mobile Approval Relays.
-- **Ecosystem Recipes (`examples/integrations/`):** Ready-to-copy adapters for SuperPlane, Factory.ai, Jules, LangGraph, CrewAI, Repomix, DeepWiki, and Alook.
+- **Ecosystem Recipes (`examples/integrations/`):** Ready-to-copy adapters for SuperPlane, Factory.ai, Jules, LangGraph, Repomix, DeepWiki, Alook, `the-harness`, Devin, OpenHands, OpenCode, Cline/Roo Code, Google Workspace Gemini, and Cloudflare Email Worker.
 
 - **Learn more:** [Tracker & CRM Bridge Handbook](handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [Webhooks & Automation Bridges Handbook](handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)
 
@@ -399,7 +399,7 @@ Measure-first Tier 0/1/2 performance optimization loops across Python (`cProfile
 
 ### 10.4 `20` Card Templates, `13` Loop Blueprints & UI Highlight Decks
 
-Instantiate **20 pure-YAML card templates** (`epic.py template apply`), **13 atomic multi-card loop blueprints** (`epic.py blueprint apply`: AutoResearch, Cross-Seam Bug Hunt, Rigorous Design, Profile-Guided Speedup, Verified Release, SRE Ops Round, Incident Postmortem, Expand-Contract Migration, Eval Regression Gate, Hygiene/Docs Sweep, and more), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
+Instantiate **20 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`), **13 atomic multi-card loop blueprints** (`epic.py blueprint apply`: `autoresearch`, `eval-driven-feature`, `expand-contract-migration`, `hardened-epic`, `hygiene-and-docs-sweep`, `incident-postmortem-loop`, `lean-proof-campaign`, `nested-program`, `profile-guided-speedup`, `research-discovery`, `rigorous-design-loop`, `system-redesign-audit`, `verified-release`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
 
 - **Learn more:** [Templates, Blueprints & UI Highlight Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)
 

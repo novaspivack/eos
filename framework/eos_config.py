@@ -707,11 +707,13 @@ def _verify_module_manifest_sha256(folder: Path, name: str) -> None:
 
 
 _MODULE_HOOKS: dict[tuple[str, str], Any] = {}
+_MODULE_LOAD_LOCK = threading.RLock()
 
 
 def clear_module_hook_cache() -> None:
     """Clear the cached module hooks (used in tests or multi-repo reloads)."""
-    _MODULE_HOOKS.clear()
+    with _MODULE_LOAD_LOCK:
+        _MODULE_HOOKS.clear()
 
 
 def module_hooks_by_name(
@@ -731,36 +733,39 @@ def module_hooks_by_name(
                 f"scripts/install.py --destination <repo> --upgrade --with-module {name}")
         resolved_folder = str(folder.resolve())
         cache_key = (resolved_folder, name)
-        if cache_key not in _MODULE_HOOKS:
-            _verify_module_manifest_sha256(folder, name)
-            import importlib.util
-            import sys as _sys
-            import types as _types
-            dir_hash = hashlib.sha256(resolved_folder.encode("utf-8")).hexdigest()[:10]
-            pkg_name = f"eos_module_{name}_{dir_hash}"
-            if pkg_name not in _sys.modules:
-                pkg = _types.ModuleType(pkg_name)
-                pkg.__path__ = [resolved_folder]
-                pkg.__package__ = pkg_name
-                pkg.__file__ = str(folder / "__init__.py")
-                _sys.modules[pkg_name] = pkg
-            mod_ident = f"{pkg_name}.hooks"
-            spec = importlib.util.spec_from_file_location(mod_ident, folder / "hooks.py")
-            if spec is None or spec.loader is None:
-                raise EosConfigError(f"Could not create module spec for {name!r} at {folder / 'hooks.py'}")
-            mod = importlib.util.module_from_spec(spec)
-            mod.__package__ = pkg_name
-            _sys.modules[mod_ident] = mod
-            prev_dont_write = _sys.dont_write_bytecode
-            _sys.dont_write_bytecode = True
-            try:
-                spec.loader.exec_module(mod)  # type: ignore[union-attr]
-            finally:
-                _sys.dont_write_bytecode = prev_dont_write
-            if not getattr(mod, "MODULE_NAME", None):
-                setattr(mod, "MODULE_NAME", name)
-            _MODULE_HOOKS[cache_key] = mod
-        out.append((name, _MODULE_HOOKS[cache_key]))
+        with _MODULE_LOAD_LOCK:
+            cached = _MODULE_HOOKS.get(cache_key)
+            if cached is None:
+                _verify_module_manifest_sha256(folder, name)
+                import importlib.util
+                import sys as _sys
+                import types as _types
+                dir_hash = hashlib.sha256(resolved_folder.encode("utf-8")).hexdigest()[:10]
+                pkg_name = f"eos_module_{name}_{dir_hash}"
+                if pkg_name not in _sys.modules:
+                    pkg = _types.ModuleType(pkg_name)
+                    pkg.__path__ = [resolved_folder]
+                    pkg.__package__ = pkg_name
+                    pkg.__file__ = str(folder / "__init__.py")
+                    _sys.modules[pkg_name] = pkg
+                mod_ident = f"{pkg_name}.hooks"
+                spec = importlib.util.spec_from_file_location(mod_ident, folder / "hooks.py")
+                if spec is None or spec.loader is None:
+                    raise EosConfigError(f"Could not create module spec for {name!r} at {folder / 'hooks.py'}")
+                mod = importlib.util.module_from_spec(spec)
+                mod.__package__ = pkg_name
+                _sys.modules[mod_ident] = mod
+                prev_dont_write = _sys.dont_write_bytecode
+                _sys.dont_write_bytecode = True
+                try:
+                    spec.loader.exec_module(mod)  # type: ignore[union-attr]
+                finally:
+                    _sys.dont_write_bytecode = prev_dont_write
+                if not getattr(mod, "MODULE_NAME", None):
+                    setattr(mod, "MODULE_NAME", name)
+                _MODULE_HOOKS[cache_key] = mod
+                cached = mod
+        out.append((name, cached))
     return out
 
 

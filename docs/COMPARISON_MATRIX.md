@@ -118,9 +118,9 @@ Because EOS is pure Git-native files plus local `stdio` MCP/ACP and a 5-line Git
 | If you already use... | How EOS pairs with it | Recipe / Handbook |
 | :--- | :--- | :--- |
 | **Claude Code, Codex, Antigravity, Cursor, Gemini CLI, Zed, Goose, Amp** | Connect all of them simultaneously via `eos mcp config --client <name>` so they share one board, file locks, memory, and FinOps ledger | [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) |
-| **SuperPlane** | Add `Verified by EOS` (`actions/eos-proof-check@v1`) as a required PR merge check inside `.superplane/main.yml` | [SuperPlane Recipe](../examples/integrations/superplane-verified-by-eos.md) |
+| **SuperPlane** | Add `Verified by EOS` (`novaspivack/eos/actions/eos-proof-check@v1`) as a required PR merge check inside `.superplane/main.yml` | [SuperPlane Recipe](../examples/integrations/superplane-verified-by-eos.md) |
 | **Cognition Devin / OpenHands / Factory.ai / Jules** | Dispatch cloud sandboxes on claimed EOS cards, ingest Devin `--acus` FinOps, and verify PRs with PR Proof Packets | [Cloud Workers & Sandbox Handbook](handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) |
-| **LangGraph / CrewAI / OpenAI or Anthropic Agent SDKs** | Connect your custom agent graphs to EOS's board, memory, and verification gates via `eos mcp serve --client generic` or `eos acp serve` | [Code Graph & LangGraph Recipe](../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) |
+| **LangGraph / CrewAI / OpenAI or Anthropic Agent SDKs** | Connect your custom agent graphs to EOS's board, memory, and verification gates via `eos mcp config --client generic` + `eos mcp serve` or `eos acp serve` | [Code Graph & LangGraph Recipe](../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) |
 | **Jira, Linear, GitHub Issues, Sentry, Datadog** | Sync filtered working sets into quarantined EOS cards and post SHA-256 verification receipts back | [Tracker & CRM Bridge Handbook](handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) |
 
 [↑ Back to Top](#table-of-contents)
