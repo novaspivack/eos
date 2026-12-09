@@ -448,6 +448,9 @@ def check_lock_ordering(
         "ingest_state_lock": "ingest_state_lock",
         "_ingest_state_lock": "ingest_state_lock",
         "otlp_lock": "otlp_lock",
+        "results_ledger_lock": "results_ledger_lock",
+        "_reflex_state_lock": "reflex_state_lock",
+        "skills_lock": "skills_lock",
     }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
@@ -1336,6 +1339,10 @@ _V140_OFFLINE_MODULES: tuple[str, ...] = (
     "framework/eos_triggers.py",
     "framework/eos_bakeoff.py",
     "framework/eos_sim.py",
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_reflex.py",
+    "framework/eos_acp.py",
+    "framework/eos_skills.py",
 )
 _V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
     "urllib",
@@ -1918,6 +1925,10 @@ def check_v140_core_proof_trust_ratchets(
             "eos_clients.py",
             "eos_init.py",
             "eos_replay.py",
+            "eos_autopilot_kernel.py",
+            "eos_reflex.py",
+            "eos_acp.py",
+            "eos_skills.py",
             "_atomic.py",
         }
         if core_req_set is None:
@@ -1954,6 +1965,10 @@ _V150_STDLIB_ONLY_MODULES: tuple[str, ...] = (
     "framework/eos_triggers.py",
     "framework/eos_bakeoff.py",
     "framework/eos_sim.py",
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_reflex.py",
+    "framework/eos_acp.py",
+    "framework/eos_skills.py",
 )
 _V150_BANNED_TUI_ROOTS: frozenset[str] = frozenset({
     "textual",
@@ -1994,6 +2009,11 @@ _V150_NEVER_TRACKED_FINOPS_FILES: frozenset[str] = frozenset({
     "otlp_ingest.jsonl",
     "otlp_receiver.token",
     "verify_receipts.jsonl",
+    "kill_switch.json",
+    "results_ledger.json",
+    "reflex_state.json",
+    "skill_observations.json",
+    "admitted_skills.json",
 })
 _V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
     "usage_ledger.json",
@@ -2004,7 +2024,13 @@ _V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
     "otlp_receiver.token",
     "verify_receipts.jsonl",
     ".eos-local/attempts",
+    ".eos-local/kill_switch.json",
+    "results_ledger.json",
+    "reflex_state.json",
+    "skill_observations.json",
+    "admitted_skills.json",
     "/api/finops/",
+    "/api/autopilot/",
     "/api/worktrees",
     "/api/card/attempts",
     "/api/card/rewind",
@@ -2581,6 +2607,235 @@ def check_ci_supply_chain_ratchet(
                 )
 
 
+_V170_BANNED_LLM_SDK_ROOTS: frozenset[str] = frozenset({
+    "anthropic",
+    "openai",
+    "litellm",
+    "langchain",
+})
+_V170_CLOSED_IMPORTLIB_FORBIDDEN: tuple[str, ...] = (
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_reflex.py",
+    "framework/eos_acp.py",
+    "framework/eos_skills.py",
+)
+_V170_AUTOPILOT_CORE_MODULES: tuple[str, ...] = (
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_reflex.py",
+    "framework/eos_acp.py",
+    "framework/eos_skills.py",
+)
+_V170_REQUIRED_STATIC_FORBIDDEN: tuple[str, ...] = (
+    ".eos-local/kill_switch.json",
+    "results_ledger.json",
+    "reflex_state.json",
+    "skill_observations.json",
+    "admitted_skills.json",
+    "/api/autopilot/",
+)
+
+
+def _is_banned_llm_sdk_import(mod_name: str, imported_names: list[str] | None = None) -> bool:
+    top = mod_name.split(".", 1)[0]
+    if top in _V170_BANNED_LLM_SDK_ROOTS:
+        return True
+    if mod_name in ("google.genai", "google.generativeai") or mod_name.startswith(("google.genai.", "google.generativeai.")):
+        return True
+    if mod_name == "google" and imported_names:
+        return any(n in ("genai", "generativeai") for n in imported_names)
+    return False
+
+
+def check_v170_autopilot_safety_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce v1.7.0 Autopilot safety boundaries across framework/ and modules/autopilot/."""
+    # 1. ALLOWED_IMPORTLIB_FILES and ALLOWED_SPEC_FROM_FILE_FILES must stay closed for v1.7.0/autopilot
+    for allow_name, allow_set in (
+        ("ALLOWED_IMPORTLIB_FILES", ALLOWED_IMPORTLIB_FILES),
+        ("ALLOWED_SPEC_FROM_FILE_FILES", ALLOWED_SPEC_FROM_FILE_FILES),
+    ):
+        for entry in sorted(allow_set):
+            if entry in _V170_CLOSED_IMPORTLIB_FORBIDDEN or entry.startswith("modules/autopilot"):
+                errors.append(
+                    f"v1.7.0 dynamic-import ratchet violation: {allow_name} must remain closed (found {entry!r})"
+                )
+
+    for req_tok in _V170_REQUIRED_STATIC_FORBIDDEN:
+        if req_tok not in _V150_STATIC_EXPORT_FORBIDDEN_STRINGS:
+            errors.append(
+                f"v1.7.0 static-export ratchet violation: _V150_STATIC_EXPORT_FORBIDDEN_STRINGS missing {req_tok!r}"
+            )
+
+    framework_dir = repo_root / "framework"
+    autopilot_dir = repo_root / "modules" / "autopilot"
+    framework_stems = {
+        p.stem for p in framework_dir.rglob("*.py") if "__pycache__" not in p.parts
+    } if framework_dir.is_dir() else set()
+    autopilot_stems = (
+        {
+            p.stem
+            for p in autopilot_dir.rglob("*.py")
+            if "__pycache__" not in p.parts and p.stem != "__init__"
+        }
+        - framework_stems
+        if autopilot_dir.is_dir()
+        else {"autopilot", "hooks", "runners", "watchdog"}
+    )
+
+    # 2. Zero framework/ -> modules/autopilot/ imports and zero LLM SDK imports in framework/
+    if framework_dir.is_dir():
+        for py_file in sorted(framework_dir.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = _rel(py_file, repo_root)
+            tree = _parsed_ast(py_file, ast_cache)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        top = alias.name.split(".", 1)[0]
+                        if alias.name == "modules.autopilot" or alias.name.startswith("modules.autopilot.") or top in autopilot_stems:
+                            errors.append(
+                                f"v1.7.0 boundary ratchet violation: {rel}:{node.lineno} imports {alias.name!r} from modules/autopilot/"
+                            )
+                        if _is_banned_llm_sdk_import(alias.name):
+                            errors.append(
+                                f"v1.7.0 zero-LLM-SDK ratchet violation: {rel}:{node.lineno} imports {alias.name!r}"
+                            )
+                elif isinstance(node, ast.ImportFrom):
+                    mod = node.module or ""
+                    imported_names = [a.name for a in node.names]
+                    mod_parts = mod.split(".") if mod else []
+                    if (
+                        "autopilot" in mod_parts
+                        or (mod_parts and mod_parts[0] in autopilot_stems)
+                        or ("modules" in mod_parts and any(n == "autopilot" for n in imported_names))
+                    ):
+                        errors.append(
+                            f"v1.7.0 boundary ratchet violation: {rel}:{node.lineno} imports {mod or imported_names!r} from modules/autopilot/"
+                        )
+                    if mod and _is_banned_llm_sdk_import(mod, imported_names):
+                        errors.append(
+                            f"v1.7.0 zero-LLM-SDK ratchet violation: {rel}:{node.lineno} imports {mod!r}"
+                        )
+
+    # 3. modules/autopilot/*.py and v1.7.0 core framework modules: zero LLM SDKs, zero dynamic importlib,
+    #    zero shell=True, zero git push commands; and zero nested locks across all framework/ and modules/autopilot/.
+    target_files: list[pathlib.Path] = []
+    for rel in _V170_AUTOPILOT_CORE_MODULES:
+        cand = repo_root / rel
+        if cand.is_file():
+            target_files.append(cand)
+    if autopilot_dir.is_dir():
+        for py_file in sorted(autopilot_dir.rglob("*.py")):
+            if "__pycache__" not in py_file.parts:
+                target_files.append(py_file)
+
+    lock_aliases = {
+        "epic_lock": "epic_lock",
+        "board_lock": "board_lock",
+        "results_ledger_lock": "results_ledger_lock",
+        "_reflex_state_lock": "reflex_state_lock",
+        "skills_lock": "skills_lock",
+    }
+
+    lock_scan_files: list[pathlib.Path] = []
+    if framework_dir.is_dir():
+        lock_scan_files.extend(
+            p for p in sorted(framework_dir.rglob("*.py")) if "__pycache__" not in p.parts
+        )
+    if autopilot_dir.is_dir():
+        lock_scan_files.extend(
+            p for p in sorted(autopilot_dir.rglob("*.py")) if "__pycache__" not in p.parts
+        )
+
+    for py_file in lock_scan_files:
+        rel = _rel(py_file, repo_root)
+        tree = _parsed_ast(py_file, ast_cache)
+
+        class _V170LockVisitor(ast.NodeVisitor):
+            def __init__(self) -> None:
+                self.active_locks: list[str] = []
+
+            def visit_With(self, node: ast.With) -> None:
+                entered: list[str] = []
+                for item in node.items:
+                    expr = item.context_expr
+                    if isinstance(expr, ast.Call):
+                        cname = _ast_call_target_name(expr.func)
+                        lk = lock_aliases.get(cname)
+                        if lk:
+                            if self.active_locks and any(prev != lk for prev in self.active_locks):
+                                errors.append(
+                                    f"v1.7.0 lock-order ratchet violation: nested locks "
+                                    f"({' -> '.join(self.active_locks)} -> {lk}) in {rel}:{node.lineno}"
+                                )
+                            entered.append(lk)
+                            self.active_locks.append(lk)
+                self.generic_visit(node)
+                for _ in entered:
+                    self.active_locks.pop()
+
+        _V170LockVisitor().visit(tree)
+
+    for py_file in target_files:
+        rel = _rel(py_file, repo_root)
+        tree = _parsed_ast(py_file, ast_cache)
+
+        class _AutopilotSafetyVisitor(ast.NodeVisitor):
+            def visit_Import(self, node: ast.Import) -> None:
+                for alias in node.names:
+                    if _is_banned_llm_sdk_import(alias.name):
+                        errors.append(
+                            f"v1.7.0 zero-LLM-SDK ratchet violation: {rel}:{node.lineno} imports {alias.name!r}"
+                        )
+                self.generic_visit(node)
+
+            def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+                mod = node.module or ""
+                imported_names = [a.name for a in node.names]
+                if mod and _is_banned_llm_sdk_import(mod, imported_names):
+                    errors.append(
+                        f"v1.7.0 zero-LLM-SDK ratchet violation: {rel}:{node.lineno} imports {mod!r}"
+                    )
+                if mod in ("importlib", "importlib.util"):
+                    for alias in node.names:
+                        if alias.name in ("import_module", "spec_from_file_location", "*"):
+                            errors.append(
+                                f"v1.7.0 dynamic-import ratchet violation: {rel}:{node.lineno} imports {mod}.{alias.name}"
+                            )
+                self.generic_visit(node)
+
+            def visit_Call(self, node: ast.Call) -> None:
+                cname = _ast_call_target_name(node.func)
+                if cname in ("eval", "exec", "__import__", "import_module", "spec_from_file_location"):
+                    errors.append(
+                        f"v1.7.0 dangerous-API ratchet violation: {rel}:{node.lineno} calls {cname}()"
+                    )
+                if cname in ("run", "Popen", "call", "check_call", "check_output", "launch_runner"):
+                    for kw in node.keywords:
+                        if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True:
+                            errors.append(
+                                f"v1.7.0 subprocess shell=True violation in {rel}:{node.lineno}"
+                            )
+                    if node.args and isinstance(node.args[0], (ast.List, ast.Tuple)):
+                        elts = [
+                            e.value
+                            for e in node.args[0].elts
+                            if isinstance(e, ast.Constant) and isinstance(e.value, str)
+                        ]
+                        if elts and elts[0] == "git" and "push" in elts:
+                            errors.append(
+                                f"v1.7.0 git-push prohibition violation: {rel}:{node.lineno} invokes `git push`"
+                            )
+                self.generic_visit(node)
+
+        _AutopilotSafetyVisitor().visit(tree)
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -2605,6 +2860,7 @@ def main() -> int:
     check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
     check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)
     check_v150_worktree_rewind_top_finops_ratchets(errors, ast_cache=ast_cache)
+    check_v170_autopilot_safety_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

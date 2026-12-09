@@ -29,3 +29,8 @@ import EOSFormal.RecallEmbeddingSsrfMatrix
 import EOSFormal.WakeOnTriggerGateMatrix
 import EOSFormal.BakeoffDispatchGateMatrix
 import EOSFormal.OtlpReceiverGateMatrix
+import EOSFormal.AutopilotCapabilityGateMatrix
+import EOSFormal.BudgetPacingBandGateMatrix
+import EOSFormal.ReflexDispatchGateMatrix
+import EOSFormal.AdmittedSkillPromotionGateMatrix
+import EOSFormal.AutopilotDispatchGateMatrix

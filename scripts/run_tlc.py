@@ -27,6 +27,14 @@ from typing import Any
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_TLA_DIR = REPO_ROOT / "formal" / "tla"
 CFG_PATTERN = re.compile(r"^(?P<module>.+)_(?P<kind>Fixed|Buggy.*)\.cfg$")
+KNOWN_TLA_MODULES: tuple[str, ...] = (
+    "EOSClaimReorder",
+    "EOSControlSync",
+    "EOSCommunityApplicationFlow",
+    "EOSPortfolioCsrfIsolation",
+    "EOSWorktreeRewind",
+    "EOSAutopilotKillSwitch",
+)
 
 
 def discover_configs(tla_dir: pathlib.Path = DEFAULT_TLA_DIR) -> list[dict[str, Any]]:
