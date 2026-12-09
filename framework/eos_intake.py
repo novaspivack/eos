@@ -159,12 +159,21 @@ class IntakeRateLimitError(IntakeError):
 
 
 def _import_sibling(name: str) -> Any:
-    try:
-        return __import__(name)
-    except ImportError:  # pragma: no cover - package-relative fallback
-        pkg = __package__ or "framework"
-        mod = __import__(f"{pkg}.{name}", fromlist=[name])
-        return mod
+    if name == "eos_board":
+        try:
+            import eos_board as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import eos_board as _mod  # type: ignore[no-redef]
+            return _mod
+    if name == "epic":
+        try:
+            import epic as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import epic as _mod  # type: ignore[no-redef]
+            return _mod
+    raise ImportError(f"Unsupported sibling module: {name!r}")
 
 
 # ---------------------------------------------------------------------------
