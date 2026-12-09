@@ -1321,6 +1321,10 @@ _V140_OFFLINE_MODULES: tuple[str, ...] = (
     "framework/eos_privacy.py",
     "framework/eos_diff.py",
     "framework/eos_backlog.py",
+    "framework/eos_proof.py",
+    "framework/eos_init.py",
+    "framework/eos_replay.py",
+    "framework/eos_clients.py",
 )
 _V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
     "urllib",
@@ -1340,8 +1344,9 @@ _V140_DIFF_HELPER_CALLS: frozenset[str] = frozenset({
     "save_reclaim_diff_snapshot",
     "format_dirty_diff_text",
 })
-_V140_DEVIN_FORBIDDEN_MARKERS: tuple[str, ...] = (
+_CLOUD_FORBIDDEN_MARKERS: tuple[str, ...] = (
     "devin-cloud",
+    "openhands-cloud",
     "DEVIN_SESSION_ID",
     "DEVIN_WORKSPACE",
     "DEVIN_ENV",
@@ -1355,6 +1360,10 @@ _V140_DEVIN_FORBIDDEN_MARKERS: tuple[str, ...] = (
     "KUBERNETES_SERVICE_HOST",
     "REMOTE_CONTAINERS",
 )
+_CLOUD_FORBIDDEN_PREFIX_RE = re.compile(
+    r"\b(?:DEVIN|OPENHANDS|ALLHANDS|FACTORY|JULES|GOOGLE_JULES)_[A-Z0-9_]*\b"
+)
+_V140_DEVIN_FORBIDDEN_MARKERS = _CLOUD_FORBIDDEN_MARKERS
 
 
 def _ast_call_target_name(fn: ast.AST) -> str:
@@ -1504,13 +1513,13 @@ def check_v140_diff_leakage_ratchets(
                         )
 
 
-def check_v140_devin_anti_spoof_ratchet(
+def check_cloud_anti_spoof_ratchet(
     errors: list[str],
     *,
     repo_root: pathlib.Path = REPO_ROOT,
     ast_cache: dict[pathlib.Path, ast.Module] | None = None,
 ) -> None:
-    """Enforce that Devin/cloud env hints never appear inside eos_trust.detect_sandbox_environment()."""
+    """Enforce that cloud/agent env hints never appear inside eos_trust.detect_sandbox_environment()."""
     trust_path = repo_root / "framework" / "eos_trust.py"
     if not trust_path.is_file():
         return
@@ -1530,8 +1539,8 @@ def check_v140_devin_anti_spoof_ratchet(
     end = detect_fn.end_lineno or len(lines)
     fn_src = "\n".join(lines[start:end])
 
-    for marker in _V140_DEVIN_FORBIDDEN_MARKERS:
-        if marker == "devin-cloud":
+    for marker in _CLOUD_FORBIDDEN_MARKERS:
+        if marker in ("devin-cloud", "openhands-cloud"):
             if marker in fn_src.lower():
                 errors.append(
                     f"Sandbox anti-spoofing ratchet violation: {marker!r} found inside "
@@ -1542,6 +1551,12 @@ def check_v140_devin_anti_spoof_ratchet(
                 f"Sandbox anti-spoofing ratchet violation: {marker!r} found inside "
                 f"framework/eos_trust.py::detect_sandbox_environment()"
             )
+
+    for m_pref in _CLOUD_FORBIDDEN_PREFIX_RE.finditer(fn_src):
+        errors.append(
+            f"Sandbox anti-spoofing ratchet violation: {m_pref.group(0)!r} found inside "
+            f"framework/eos_trust.py::detect_sandbox_environment()"
+        )
 
     for sub in ast.walk(detect_fn):
         if isinstance(sub, ast.Attribute) and isinstance(sub.value, ast.Name):
@@ -1554,6 +1569,260 @@ def check_v140_devin_anti_spoof_ratchet(
             errors.append(
                 f"Sandbox anti-spoofing ratchet violation: framework/eos_trust.py:{sub.lineno} "
                 f"references {sub.id!r} inside detect_sandbox_environment()"
+            )
+
+
+check_v140_devin_anti_spoof_ratchet = check_cloud_anti_spoof_ratchet
+
+
+_WORKFLOW_EVENT_INTERP_RE = re.compile(r"\$\{\{[^}]*\bgithub\.event\.[^}]*\}\}")
+_WORKFLOW_HEAD_REF_RE = re.compile(r"(?:github\.event\.pull_request\.head|github\.head_ref)")
+
+
+def _iter_shipped_workflow_files(repo_root: pathlib.Path) -> list[pathlib.Path]:
+    files: list[pathlib.Path] = []
+    action_dir = repo_root / "actions" / "eos-proof-check"
+    if action_dir.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(action_dir.rglob(ext)))
+    reusable = repo_root / ".github" / "workflows" / "eos-pr-proof-reusable.yml"
+    if reusable.is_file():
+        files.append(reusable)
+    ex_ci = repo_root / "examples" / "ci"
+    if ex_ci.is_dir():
+        for ext in ("*.yml", "*.yaml"):
+            files.extend(sorted(ex_ci.glob(ext)))
+    return files
+
+
+def check_shipped_workflow_security_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Enforce PwnRequest & script-injection safety across shipped GitHub Actions & workflow templates."""
+    import yaml
+
+    for wf_path in _iter_shipped_workflow_files(repo_root):
+        rel = _rel(wf_path, repo_root) if wf_path.is_relative_to(repo_root) else str(wf_path)
+        raw_text = wf_path.read_text(encoding="utf-8")
+        try:
+            doc = yaml.safe_load(raw_text)
+        except Exception as exc:
+            errors.append(f"Shipped workflow YAML parse error in {rel}: {exc}")
+            continue
+        if not isinstance(doc, dict):
+            continue
+
+        on_block = doc.get("on") if "on" in doc else doc.get(True)
+        has_prt = False
+        if isinstance(on_block, str):
+            has_prt = on_block.strip() == "pull_request_target"
+        elif isinstance(on_block, list):
+            has_prt = any(str(x).strip() == "pull_request_target" for x in on_block)
+        elif isinstance(on_block, dict):
+            has_prt = "pull_request_target" in on_block
+
+        steps: list[tuple[str, dict[str, object]]] = []
+        runs = doc.get("runs")
+        if isinstance(runs, dict) and isinstance(runs.get("steps"), list):
+            for idx, st in enumerate(runs["steps"]):
+                if isinstance(st, dict):
+                    steps.append((f"runs.steps[{idx}]", st))
+        jobs = doc.get("jobs")
+        if isinstance(jobs, dict):
+            for job_id, job_obj in jobs.items():
+                if isinstance(job_obj, dict) and isinstance(job_obj.get("steps"), list):
+                    for idx, st in enumerate(job_obj["steps"]):
+                        if isinstance(st, dict):
+                            steps.append((f"jobs.{job_id}.steps[{idx}]", st))
+
+        for loc, st in steps:
+            uses = str(st.get("uses") or "")
+            with_obj = st.get("with") if isinstance(st.get("with"), dict) else {}
+            if has_prt and uses.startswith("actions/checkout"):
+                ref_val = str(with_obj.get("ref") or "")
+                if ref_val and _WORKFLOW_HEAD_REF_RE.search(ref_val):
+                    errors.append(
+                        f"Workflow security ratchet violation: {rel} ({loc}) combines "
+                        f"pull_request_target with untrusted PR head checkout (ref={ref_val!r})"
+                    )
+                elif not ref_val or "head" in ref_val.lower():
+                    errors.append(
+                        f"Workflow security ratchet violation: {rel} ({loc}) uses pull_request_target "
+                        f"with actions/checkout"
+                    )
+            run_script = st.get("run")
+            if isinstance(run_script, str):
+                m = _WORKFLOW_EVENT_INTERP_RE.search(run_script)
+                if m:
+                    errors.append(
+                        f"Workflow script-injection ratchet violation: {rel} ({loc}) interpolates "
+                        f"{m.group(0)!r} directly inside run: script (use env: instead)"
+                    )
+
+
+def check_replay_asset_security_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce zero-CDN, strict CSP, and zero DOM HTML/eval sinks in replay.html and eos_replay.py."""
+    dom_or_eval_re = re.compile(
+        r"(?:\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write(?:ln)?)\b|\beval\s*\()"
+    )
+    cdn_tag_re = re.compile(r"<(?:script|link|img|iframe)\b[^>]+(?:src|href)\s*=\s*['\"](?:https?:)?//", re.IGNORECASE)
+    external_url_re = re.compile(
+        r"(?:https?://[A-Za-z0-9.-]+(?:/[^\s'\"`)]*)?|['\"]//[A-Za-z0-9.-]+\.[A-Za-z]{2,}/|@import\s+(?:url\s*\(\s*)?['\"]?(?:https?:)?//|\bimportScripts\s*\()",
+        re.IGNORECASE,
+    )
+    csp_meta_re = re.compile(
+        r"<meta\b[^>]*http-equiv\s*=\s*['\"]Content-Security-Policy['\"][^>]*\bcontent\s*=\s*(?:\"([^\"]+)\"|'([^']+)')",
+        re.IGNORECASE,
+    )
+
+    replay_html = repo_root / "framework" / "site_assets" / "replay.html"
+    if replay_html.is_file():
+        rel = _rel(replay_html, repo_root) if replay_html.is_relative_to(repo_root) else str(replay_html)
+        text = replay_html.read_text(encoding="utf-8", errors="replace")
+        csp_m = csp_meta_re.search(text)
+        if not csp_m:
+            errors.append(f"Replay CSP ratchet violation: missing Content-Security-Policy <meta> tag in {rel}")
+        else:
+            csp_val = (csp_m.group(1) or csp_m.group(2) or "").lower()
+            if "default-src 'none'" not in csp_val:
+                errors.append(f"Replay CSP ratchet violation: {rel} CSP must enforce `default-src 'none'`")
+            if "unsafe-eval" in csp_val or "http:" in csp_val or "https:" in csp_val:
+                errors.append(f"Replay CSP ratchet violation: {rel} CSP allows unsafe-eval or remote HTTP(S) origins")
+
+        sink_m = dom_or_eval_re.search(text)
+        if sink_m:
+            errors.append(f"Replay XSS ratchet violation: forbidden sink {sink_m.group(0)!r} in {rel}")
+        cdn_m = cdn_tag_re.search(text)
+        if cdn_m:
+            errors.append(f"Replay zero-CDN ratchet violation: external tag {cdn_m.group(0)!r} in {rel}")
+        for url_m in external_url_re.finditer(text):
+            matched_url = url_m.group(0)
+            if matched_url.startswith(_ALLOWED_XML_NS_PREFIXES):
+                continue
+            errors.append(f"Replay zero-CDN ratchet violation: external URL {matched_url!r} in {rel}")
+            break
+
+    replay_py = repo_root / "framework" / "eos_replay.py"
+    if replay_py.is_file():
+        rel_py = _rel(replay_py, repo_root) if replay_py.is_relative_to(repo_root) else str(replay_py)
+        tree = _parsed_ast(replay_py, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                sval = node.value
+                sink_m = dom_or_eval_re.search(sval)
+                if sink_m:
+                    errors.append(
+                        f"Replay XSS ratchet violation: {rel_py}:{node.lineno} embeds forbidden sink {sink_m.group(0)!r}"
+                    )
+                cdn_m = cdn_tag_re.search(sval)
+                if cdn_m:
+                    errors.append(
+                        f"Replay zero-CDN ratchet violation: {rel_py}:{node.lineno} embeds external tag {cdn_m.group(0)!r}"
+                    )
+                for url_m in external_url_re.finditer(sval):
+                    matched_url = url_m.group(0)
+                    if matched_url.startswith(_ALLOWED_XML_NS_PREFIXES):
+                        continue
+                    errors.append(
+                        f"Replay zero-CDN ratchet violation: {rel_py}:{node.lineno} embeds external URL {matched_url!r}"
+                    )
+                    break
+
+
+_MCP_PRIVATE_SENSITIVE_RESOURCES: tuple[str, ...] = (
+    "eos://overview",
+    "eos://decisions",
+    "eos://proof-packets",
+    "eos://active-scope",
+)
+_MCP_RESOURCE_READER_FNS: tuple[str, ...] = (
+    "_tool_overview",
+    "_read_resource_decisions",
+    "_read_resource_proof_packets",
+    "_read_resource_active_scope",
+)
+
+
+def check_mcp_resource_privacy_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce that MCP resource reads route through evaluate_mcp_resource_gate() and never hardcode exclude_private=False."""
+    mcp_path = repo_root / "framework" / "eos_mcp.py"
+    if not mcp_path.is_file():
+        return
+    rel = _rel(mcp_path, repo_root) if mcp_path.is_relative_to(repo_root) else str(mcp_path)
+    tree = _parsed_ast(mcp_path, ast_cache)
+
+    fns_by_name: dict[str, ast.FunctionDef] = {}
+    handle_res_read: ast.FunctionDef | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            fns_by_name[node.name] = node
+            if node.name == "_handle_resources_read":
+                handle_res_read = node
+
+    if handle_res_read is None:
+        errors.append(f"MCP resource privacy ratchet violation: missing _handle_resources_read() in {rel}")
+        return
+
+    found_uris = {
+        sub.value
+        for sub in ast.walk(handle_res_read)
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str)
+    }
+    for req_uri in _MCP_PRIVATE_SENSITIVE_RESOURCES:
+        if req_uri not in found_uris:
+            errors.append(
+                f"MCP resource privacy ratchet violation: {req_uri!r} missing from _handle_resources_read() in {rel}"
+            )
+
+    for sub in ast.walk(handle_res_read):
+        if isinstance(sub, ast.Call):
+            for kw in sub.keywords:
+                if (
+                    kw.arg in ("exclude_private", "exclude_private_requested")
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is False
+                ):
+                    errors.append(
+                        f"MCP resource privacy ratchet violation: {rel}:{sub.lineno} hardcodes "
+                        f"{kw.arg}=False inside _handle_resources_read()"
+                    )
+        elif isinstance(sub, ast.Dict):
+            for k_node, v_node in zip(sub.keys, sub.values):
+                if (
+                    isinstance(k_node, ast.Constant)
+                    and k_node.value in ("exclude_private", "exclude_private_requested")
+                    and isinstance(v_node, ast.Constant)
+                    and v_node.value is False
+                ):
+                    errors.append(
+                        f"MCP resource privacy ratchet violation: {rel}:{sub.lineno} hardcodes "
+                        f"{k_node.value!r}: False inside _handle_resources_read()"
+                    )
+
+    for fn_name in _MCP_RESOURCE_READER_FNS:
+        fn_node = fns_by_name.get(fn_name)
+        if fn_node is None:
+            errors.append(f"MCP resource privacy ratchet violation: missing {fn_name}() in {rel}")
+            continue
+        calls_gate = any(
+            isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "evaluate_mcp_resource_gate"
+            for sub in ast.walk(fn_node)
+        )
+        if not calls_gate:
+            errors.append(
+                f"MCP resource privacy ratchet violation: {fn_name}() in {rel} does not route through evaluate_mcp_resource_gate()"
             )
 
 
@@ -1573,7 +1842,10 @@ def main() -> int:
     check_v130_trackers_invariants(errors, ast_cache=ast_cache)
     check_v140_zero_network_modules(errors, ast_cache=ast_cache)
     check_v140_diff_leakage_ratchets(errors, ast_cache=ast_cache)
-    check_v140_devin_anti_spoof_ratchet(errors, ast_cache=ast_cache)
+    check_cloud_anti_spoof_ratchet(errors, ast_cache=ast_cache)
+    check_shipped_workflow_security_ratchet(errors)
+    check_replay_asset_security_ratchet(errors, ast_cache=ast_cache)
+    check_mcp_resource_privacy_ratchet(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

@@ -15,3 +15,8 @@ import EOSFormal.RetryLoopStallGateMatrix
 import EOSFormal.CardPrivacyGateMatrix
 import EOSFormal.DirtyDiffGateMatrix
 import EOSFormal.BacklogPromotionGateMatrix
+import EOSFormal.CrossModelAuditGateMatrix
+import EOSFormal.PrProofGateMatrix
+import EOSFormal.InitSafetyGateMatrix
+import EOSFormal.ReplayExportFilterMatrix
+import EOSFormal.McpResourcePrivacyMatrix
