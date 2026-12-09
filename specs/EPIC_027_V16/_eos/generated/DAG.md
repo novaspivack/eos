@@ -4,35 +4,29 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane bakeoff-engine
+### Lane cli-and-skeptic
 
 #### Stream (no stream)
 
-- [S1-04](../work/S1-04.md) — Role-Stack eos bakeoff (compare + run), 1200x630 SVG Scorecard & forked_from Worktree Lineage · gate G1
+- [S2-01](../work/S2-01.md) — CLI (recall, bakeoff, otlp-listen, sim-lab, --acus), wake_on Hash, brief Cap & Skeptic E2E Anti-Spoofing · gate G2
 
-### Lane ci-security
-
-#### Stream (no stream)
-
-- [S1-05](../work/S1-05.md) — Deferred v1.5.2 CI Security Hygiene (40-Char SHA Pinning + sha256sum) & Dev-Only pytest-xdist Parallelization · gate G1
-
-### Lane finops-v2
+### Lane dashboard-ui
 
 #### Stream (no stream)
 
-- [S1-03](../work/S1-03.md) — FinOps Parsers v2: Antigravity OTLP (JSONL + Loopback Receiver), OpenCode RO-SQLite & Devin ACU · gate G1
+- [S2-05](../work/S2-05.md) — Dashboard Multi-Repo APIs (RUNTIME.*_api), Recall/Wake/Bakeoff UI, $0 Assistant & 14-Language RTL i18n · gate G2
 
-### Lane recall-engine
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Hybrid Anchor-and-Bridge Recall Engine (framework/eos_recall.py) · gate G1
-
-### Lane wake-triggers
+### Lane mcp-top-doctor
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Local Mechanical wake_on: Conditional Trigger Engine (framework/eos_triggers.py) · gate G1
+- [S2-02](../work/S2-02.md) — MCP eos_recall_related (20/36/38), Wave-2 MCP_CLIENT_SPECS, eos top --portfolio & DOC-15/DOC-16 · gate G2
+
+### Lane sim-lab
+
+#### Stream (no stream)
+
+- [S2-04](../work/S2-04.md) — Wheel-Packaged $0 Real-Process Sim-Lab (framework/eos_sim.py + scripts/eos_bench_sim.py + examples/sim-lab/) · gate G2
 
 ## In progress
 
@@ -46,25 +40,23 @@ _None._
 
 ### G1
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 5 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 4.
+Open cards on this gate: 5 of 5; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S2-04 (todo) → S2-03 (todo)
+Longest open chain (2 cards): S2-04 (todo) → S2-03 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 9.
+Open cards on this gate: 3 of 3; open cards upstream of them: 5.
 
-Longest open chain (6 cards): S1-01 (todo) → S2-04 (todo) → S2-03 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+Longest open chain (5 cards): S2-04 (todo) → S2-03 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
 
 ### Longest open chain overall
 
-6 cards: S1-01 (todo) → S2-04 (todo) → S2-03 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
+5 cards: S2-04 (todo) → S2-03 (todo) → S3-01 (todo) → S3-02 (todo) → S3-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -74,13 +66,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Hybrid Anchor-and-Bridge Recall Engine (framework/eos_recal…"]:::todo
-    S1_02["S1-02 · Local Mechanical wake_on: Conditional Trigger Engine (frame…"]:::todo
-    S1_03["S1-03 · FinOps Parsers v2: Antigravity OTLP (JSONL + Loopback Recei…"]:::todo
-    S1_04["S1-04 · Role-Stack eos bakeoff (compare + run), 1200x630 SVG Scorec…"]:::todo
-    S1_05["S1-05 · Deferred v1.5.2 CI Security Hygiene (40-Char SHA Pinning +…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · CLI (recall, bakeoff, otlp-listen, sim-lab, --acus), wake_o…"]:::todo
     S2_02["S2-02 · MCP eos_recall_related (20/36/38), Wave-2 MCP_CLIENT_SPECS,…"]:::todo
@@ -93,24 +78,7 @@ graph TD
     S3_02["S3-02 · v1.6.0 Manifests (13), 32nd Handbook, EOS_ASSISTANT_KNOWLED…"]:::todo
     S3_03["S3-03 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_04 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S1_03 --> S2_02
-  S1_01 --> S2_03
-  S1_02 --> S2_03
-  S1_04 --> S2_03
   S2_04 --> S2_03
-  S1_01 --> S2_04
-  S1_02 --> S2_04
-  S1_03 --> S2_04
-  S1_04 --> S2_04
-  S1_01 --> S2_05
-  S1_02 --> S2_05
-  S1_04 --> S2_05
   S2_01 --> S3_01
   S2_02 --> S3_01
   S2_03 --> S3_01

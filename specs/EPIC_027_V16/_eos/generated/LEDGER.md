@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
+| S1 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
 | S2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **13** | **0** | **0** | **0** | **0** | **0** | **0** | **13** |
+| **Total** | **8** | **0** | **0** | **5** | **0** | **0** | **0** | **13** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 027_000_V16_MASTER_ORCHESTRATION | 027_000_V16_MASTER_ORCHESTRATION: 0 of 13 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S2-01, S2-02, S2-03, S2-04, S2-05, S3-01, S3-02, S3-03 |
+| 027_000_V16_MASTER_ORCHESTRATION | 027_000_V16_MASTER_ORCHESTRATION: 5 of 13 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S2-01, S2-02, S2-03, S2-04, S2-05, S3-01, S3-02, S3-03 |
 
 ## Cards
 
@@ -25,11 +25,11 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Hybrid Anchor-and-Bridge Recall Engine (framework/eos_recall.py) | todo | — | recall-engine | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Local Mechanical wake_on: Conditional Trigger Engine (framework/eos_triggers.py) | todo | — | wake-triggers | — | G1 | — |
-| [S1-03](../work/S1-03.md) | FinOps Parsers v2: Antigravity OTLP (JSONL + Loopback Receiver), OpenCode RO-SQLite & Devin ACU | todo | — | finops-v2 | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Role-Stack eos bakeoff (compare + run), 1200x630 SVG Scorecard & forked_from Worktree Lineage | todo | — | bakeoff-engine | — | G1 | — |
-| [S1-05](../work/S1-05.md) | Deferred v1.5.2 CI Security Hygiene (40-Char SHA Pinning + sha256sum) & Dev-Only pytest-xdist Parallelization | todo | — | ci-security | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Hybrid Anchor-and-Bridge Recall Engine (framework/eos_recall.py) | done | — | recall-engine | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Local Mechanical wake_on: Conditional Trigger Engine (framework/eos_triggers.py) | done | — | wake-triggers | — | G1 | — |
+| [S1-03](../work/S1-03.md) | FinOps Parsers v2: Antigravity OTLP (JSONL + Loopback Receiver), OpenCode RO-SQLite & Devin ACU | done | — | finops-v2 | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Role-Stack eos bakeoff (compare + run), 1200x630 SVG Scorecard & forked_from Worktree Lineage | done | — | bakeoff-engine | — | G1 | — |
+| [S1-05](../work/S1-05.md) | Deferred v1.5.2 CI Security Hygiene (40-Char SHA Pinning + sha256sum) & Dev-Only pytest-xdist Parallelization | done | — | ci-security | — | G1 | — |
 
 ### S2
 

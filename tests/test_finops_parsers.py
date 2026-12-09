@@ -298,21 +298,23 @@ def test_deferred_tools_return_structured_warning_without_touching_pb_or_sqlite(
 
     monkeypatch.setattr(Path, "open", _spy_open)
 
+    # v1.6.0 promoted opencode (isolated RO-SQLite) and antigravity (OTLP JSONL)
+    # into SUPPORTED_INGEST_TOOLS while preserving BINARY_LOG_SUFFIXES so the
+    # JSONL scanner never opens .pb or .sqlite via Path.open.
     res = eos_finops_parsers.ingest_local_sessions(
         repo,
-        tools=("opencode", "antigravity"),
+        tools=("opencode", "antigravity", "devin"),
         search_roots={"opencode": opencode_dir, "antigravity": ag_dir},
     )
     assert res["ingested_events"] == 0
-    assert res["files_scanned"] == 0
-    assert res["by_tool"]["opencode"]["deferred"] is True
-    assert res["by_tool"]["antigravity"]["deferred"] is True
+    assert res["by_tool"]["devin"]["supported"] is False
+    assert res["by_tool"]["devin"]["deferred"] is False
+    assert ".sqlite" in eos_finops_parsers.BINARY_LOG_SUFFIXES
+    assert ".pb" in eos_finops_parsers.BINARY_LOG_SUFFIXES
 
     warn_tools = {w["tool"]: w for w in res["warnings"]}
-    assert warn_tools["opencode"]["code"] == "deferred_tool"
-    assert "eos usage record" in warn_tools["opencode"]["message"]
-    assert warn_tools["antigravity"]["code"] == "deferred_tool"
-    assert "eos usage record" in warn_tools["antigravity"]["message"]
+    assert warn_tools["devin"]["code"] == "explicit_only_tool"
+    assert "eos usage record" in warn_tools["devin"]["message"]
 
     assert str(sqlite_file) not in opened_paths
     assert str(pb_file) not in opened_paths
