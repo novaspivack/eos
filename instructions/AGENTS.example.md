@@ -72,7 +72,7 @@ orchestrator runs:
 python framework/epic.py checkpoint --epic specs/EPIC_001_DEM
 ```
 
-A checkpoint validates and stamps workflow state (run `epic.py check-pr --strict` before PR merges to verify blast-radius `owns_paths`, receipts, `Git HEAD` drift, and optional `Writer != Auditor` sign-off). Individual `epic.py` file writes
+A checkpoint validates and stamps workflow state (run `epic.py check-pr --strict` before PR merges to verify blast-radius `owns_paths`, receipts, `Git HEAD` drift, Holdout Scenarios `holdout.paths`, Typed Personas `can_edit_code`, and optional `Writer != Auditor` sign-off; use `epic.py recall "<query>"` to inspect past shipped work & standing decisions, and `epic.py sim-lab --json` for `$0` real-process verification). Individual `epic.py` file writes
 are crash-atomic (tempfile + `fsync` + `os.replace`), while multi-file checkpoints
 remain coordinated single-writer updates (not multi-file ACID transactions or backups).
 Keep durable evidence and tested backups. Update the short `EOS_HOME.md` handoff when
@@ -98,7 +98,7 @@ ideas or `EPIC_<EEE>_NOT` for durable notes):
   with a `Promoted / Target` column and an optional Quick-Capture Parking Lot for
   one-line sparks.
 - Create one compact card (`status: deferred`, `stage: D`) per substantial item with
-  searchable YAML `tags: [...]`, a concrete revisit trigger (or topic), and optional
+  searchable YAML `tags: [...]`, a concrete revisit trigger (`wake_on:` stays strictly read-only until explicit human wake), and optional
   links to detailed specs/notes.
 - **Same-turn promotion sync:** When a deferred idea becomes approved work in an
   active spec or epic, run `python framework/epic.py promote <ID> --from-epic <IDE_EPIC> --to-epic <TARGET_EPIC>`

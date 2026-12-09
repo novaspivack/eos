@@ -230,8 +230,8 @@ Rolling 24-hour events are recorded in gitignored `.eos-local/usage_ledger.json`
 # Show rolling 24h claims, tokens, USD cost, and active caps
 ~/.eos/bin/eos usage show --repo /path/to/repo
 
-# Record token and USD spend for a card
-~/.eos/bin/eos usage record --tokens 25000 --cost-usd 0.15 --card S1-02 --repo /path/to/repo
+# Record token, Devin ACU, and USD spend for a card
+~/.eos/bin/eos usage record --tokens 25000 --acus 2.5 --cost-usd 0.15 --card S1-02 --repo /path/to/repo
 
 # Reset the local usage ledger
 ~/.eos/bin/eos usage reset --repo /path/to/repo
@@ -257,7 +257,8 @@ When any quota is reached, `claim` fails closed with `QuotaExceededError`. Adjus
 - **Container strength depends on the host OCI runtime:** `eos sandbox` hardens `docker run` and DevContainers (`--cap-drop=ALL`, `no-new-privileges`, `--network=none`, read-only `.eos-local/`), but relies on your underlying Docker, Colima, or Linux kernel isolation.
 - **`--network=bridge` opens outbound network access:** Keep `--network=none` (default) whenever executing untrusted code that does not require network access.
 - **Remote Git credentials on cloud worker pods:** Elastic worker pods pushing to `refs/eos/users/<handle>` require repository Git push credentials; scope those credentials strictly to the intended repository and follow least privilege.
-- **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record` or MCP `eos_usage_record`.
+- **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token, ACU (`--acus`), and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record`, MCP `eos_usage_record`, opt-in local session log ingestion (`eos usage ingest` for Claude Code, Codex, and OpenCode RO-SQLite), or the opt-in loopback OTLP receiver (`eos usage otlp-listen`).
+- **Bake-off & holdout isolation:** Role-Stack Bake-Offs (`eos bakeoff run`) enforce `evaluate_bakeoff_dispatch_gate()` (blocking private cards from external runners and scrubbing `GH_TOKEN`/`GITHUB_TOKEN`/`SSH_AUTH_SOCK`), while **Holdout Scenarios** (`holdout.paths` + `verify --holdout`) and **Typed Personas** (`can_edit_code: false`) prevent test-rubric tampering or read-only agent code edits.
 
 ### Further Reading
 

@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.2 capabilities."""
-    assert EOS_VERSION == "1.5.2"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.6.0 capabilities."""
+    assert EOS_VERSION == "1.6.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -36,7 +36,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "26 Lean 4 modules with 200 public machine-checked `decide` theorems",
+        "31 Lean 4 modules with 238 public theorems (`214` public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -52,6 +52,11 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "RewindGateMatrix.lean",
         "TopControlGateMatrix.lean",
         "FinopsAttributionGateMatrix.lean",
+        "RecallPrivacyBridgeMatrix.lean",
+        "RecallEmbeddingSsrfMatrix.lean",
+        "WakeOnTriggerGateMatrix.lean",
+        "BakeoffDispatchGateMatrix.lean",
+        "OtlpReceiverGateMatrix.lean",
         "EOSWorktreeRewind.tla",
         "framework/eos_privacy.py",
         "framework/eos_diff.py",
@@ -68,13 +73,14 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-15",
+        "DOC-01`..`DOC-16",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
         "eos_check_pr_proof",
         "eos_list_worktrees",
         "eos_worktree_status",
         "eos_finops_leaderboard",
+        "eos_recall_related",
         "eos_worktree_gc",
         "eos_rewind_card",
         "eos://proof-packets",
@@ -83,12 +89,14 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "eos://finops",
         "--client devin",
         "--client opencode",
+        "--client zed",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "31` step-by-step operational handbooks",
+        "32` step-by-step operational handbooks",
         "WORKTREE_AND_REWIND_HANDBOOK.md",
         "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
         "POWER_WORKFLOWS_HANDBOOK.md",
+        "RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
         "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md",
         "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
@@ -111,7 +119,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.2?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.6.0?", writable=False)
     for needle in (
         EOS_VERSION,
         "Security Audit & Cross-Seam Privacy Hardening",
@@ -132,20 +140,22 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-15",
-        "`19` readonly / `35` cos / `37` full",
-        "26 Lean 4",
-        "200",
+        "DOC-01`..`DOC-16",
+        "`20` readonly / `36` cos / `38` full",
+        "31 Lean 4",
+        "214",
+        "238",
         "5 TLA+",
-        "11` `--client` presets",
+        "14` `--client` presets",
         "8` `eos://` resources",
+        "eos_recall_related",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "31 operational handbooks",
+        "32 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 

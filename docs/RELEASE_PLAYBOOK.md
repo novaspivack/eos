@@ -62,15 +62,16 @@ Whenever a release adds or modifies Dashboard UI, styles, templates, localizatio
 
 ---
 
-## Gate 3B — Zero-Mock Stranger Real-CLI E2E Smoke Test
+## Gate 3B — Zero-Mock Stranger Real-CLI E2E & `$0` Sim-Lab Smoke Test
 
-Before shipping any new CLI surface, onboarding flow, or release, verify the literal first-time-user ("stranger") workflow end-to-end via real subprocess invocations (zero mocked unit fixtures or pre-populated internal state):
+Before shipping any new CLI surface, onboarding flow, or release, verify the literal first-time-user ("stranger") workflow end-to-end via real subprocess invocations (zero mocked unit fixtures or pre-populated internal state) and run the built-in `$0` Digital-Twin Sim-Lab:
 
 ```sh
 python3 -m pytest -q tests/test_stranger_cli_e2e.py
+python3 framework/epic.py sim-lab --json
 ```
 
-Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / `rewind`), worktree interop, `eos top --once --json`, `usage`, `check-pr --strict`, and external action/package ref resolution all pass cleanly against realistic user configs.
+Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / `rewind`), worktree interop, `eos top --once --json`, `usage`, `recall`, `wake_on:` triggers, `bakeoff`, `check-pr --strict`, and external action/package ref resolution all pass cleanly against realistic user configs. *(Optional Tier-B pre-tag live smoke check: build a wheel via `python3 -m build` and run `eos sim-lab --json` from an isolated clean venv before pushing a release tag.)*
 
 ---
 
@@ -83,7 +84,7 @@ All documentation, version manifests, and translations **MUST** be updated and c
    - `eos_pkg/__init__.py`
    - `pyproject.toml`
    - `server.json` (both top-level and package versions)
-   - `plugins/antigravity-eos/plugin.json`, `plugins/agent-plugin/plugin.json`, `plugins/claude-eos/.claude-plugin/plugin.json`, `plugins/hermes-eos/plugin.yaml`, `plugins/hermes-eos/__init__.py`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`
+   - `plugins/antigravity-eos/plugin.json`, `plugins/agent-plugin/plugin.json`, `plugins/claude-eos/.claude-plugin/plugin.json`, `plugins/hermes-eos/plugin.yaml`, `plugins/hermes-eos/__init__.py`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `examples/integrations/hermes-plugin-catalog-eos.yaml`
    - Verify `scripts/install.py`, `scripts/install_global.py`, `scripts/install_plugin.py`, and `pyproject.toml` package all new runtime files cleanly.
 2. **Sync canonical docs, handbooks, rules & Assistant Knowledge (`docs/DOCS_STYLE_GUIDE.md`):**
    - `CHANGELOG.md` (`## X.Y.Z — YYYY-MM-DD`)
