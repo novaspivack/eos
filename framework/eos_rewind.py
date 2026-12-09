@@ -264,22 +264,44 @@ def _has_symlink_component(path: Path, *, stop_at: Path) -> bool:
 
 def _attempts_dir(primary_root: Path, safe_epic: str, safe_card: str) -> Path:
     resolved_primary = _realpath_path(primary_root)
-    target = resolved_primary / ".eos-local" / "attempts" / safe_epic / safe_card
-    if target.exists() and target.is_symlink():
-        raise ValueError(f"Refusing symlinked attempts directory: {target}")
+    eos_local = resolved_primary / ".eos-local"
+    attempts_base = eos_local / "attempts"
+    epic_dir = attempts_base / safe_epic
+    target = epic_dir / safe_card
+    for comp in (eos_local, attempts_base, epic_dir, target):
+        if comp.is_symlink():
+            raise ValueError(f"Refusing symlinked attempts path component: {comp}")
+        if comp.exists():
+            res_comp = _realpath_path(comp)
+            if not res_comp.is_relative_to(resolved_primary) or res_comp != comp:
+                raise ValueError(f"Attempts directory component escapes repository root: {comp}")
     return target
 
 
+def _validated_attempt_file(attempts_dir: Path, primary_root: Path, filename: str) -> Path:
+    resolved_primary = _realpath_path(primary_root)
+    cand = attempts_dir / filename
+    if cand.is_symlink():
+        raise ValueError(f"Refusing symlinked attempt artifact: {cand}")
+    res = _realpath_path(cand)
+    if not res.is_relative_to(attempts_dir) or not res.is_relative_to(resolved_primary):
+        raise ValueError(f"Attempt artifact escapes attempts directory: {cand}")
+    return cand
+
+
 def _pre_claim_manifest_path(primary_root: Path, safe_epic: str, safe_card: str, epoch: int) -> Path:
-    return _attempts_dir(primary_root, safe_epic, safe_card) / f"pre_claim_untracked_e{epoch}.json"
+    adir = _attempts_dir(primary_root, safe_epic, safe_card)
+    return _validated_attempt_file(adir, primary_root, f"pre_claim_untracked_e{epoch}.json")
 
 
 def _attempt_json_path(primary_root: Path, safe_epic: str, safe_card: str, epoch: int) -> Path:
-    return _attempts_dir(primary_root, safe_epic, safe_card) / f"epoch_{epoch}.json"
+    adir = _attempts_dir(primary_root, safe_epic, safe_card)
+    return _validated_attempt_file(adir, primary_root, f"epoch_{epoch}.json")
 
 
 def _attempt_patch_path(primary_root: Path, safe_epic: str, safe_card: str, epoch: int) -> Path:
-    return _attempts_dir(primary_root, safe_epic, safe_card) / f"epoch_{epoch}.patch"
+    adir = _attempts_dir(primary_root, safe_epic, safe_card)
+    return _validated_attempt_file(adir, primary_root, f"epoch_{epoch}.patch")
 
 
 def evaluate_rewind_gate(
@@ -379,19 +401,21 @@ def stamp_pre_claim_ref(
     if not clean_target or _has_control_chars(clean_target) or clean_target.startswith("-"):
         raise ValueError(f"Invalid target_sha {target_sha!r}")
 
-    primary_root = _resolve_primary_root(repo_root)
+    resolved_primary = _resolve_primary_root(repo_root)
+    # Validate attempts path containment before creating refs or writing manifest.
+    manifest_path = _pre_claim_manifest_path(resolved_primary, safe_epic, safe_card, ep)
     if worktree_path is not None:
         raw_wt = str(worktree_path).strip()
         if not raw_wt or _has_control_chars(raw_wt):
             raise ValueError(f"Invalid worktree_path {worktree_path!r}")
-        if not eos_diff.is_path_inside_worktree_boundary(primary_root, raw_wt):
+        if not eos_diff.is_path_inside_worktree_boundary(resolved_primary, raw_wt):
             raise ValueError(f"worktree_path is outside worktree boundary: {worktree_path!r}")
         wt_cand = Path(raw_wt).expanduser()
         if not wt_cand.is_absolute():
-            wt_cand = primary_root / wt_cand
+            wt_cand = resolved_primary / wt_cand
         eff_wt = _realpath_path(wt_cand)
     else:
-        eff_wt = primary_root
+        eff_wt = resolved_primary
 
     if not eff_wt.is_dir():
         return {
@@ -425,7 +449,7 @@ def stamp_pre_claim_ref(
         }
     resolved_sha = rev_proc.stdout.strip()
 
-    upd_proc = _git_run(primary_root, ["update-ref", ref_name, resolved_sha])
+    upd_proc = _git_run(resolved_primary, ["update-ref", ref_name, resolved_sha])
     if upd_proc is None or upd_proc.returncode != 0:
         err_msg = upd_proc.stderr.strip() if upd_proc is not None else "git update-ref failed"
         return {
@@ -443,7 +467,6 @@ def stamp_pre_claim_ref(
         }
 
     status_ok, untracked_files = _list_untracked_files(eff_wt)
-    manifest_path = _pre_claim_manifest_path(primary_root, safe_epic, safe_card, ep)
     manifest_payload: dict[str, Any] = {
         "version": 1,
         "epic_id": safe_epic,

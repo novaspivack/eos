@@ -1166,11 +1166,14 @@ def gc_worktrees(
             active_set.add(str(_realpath_path(Path(s).expanduser())))
 
     eligible: list[dict[str, Any]] = []
+    eligible_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
     removed: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    skipped_active_prunable = False
 
     for wt in discover_worktrees(primary, target_branch=target_branch):
         wt_path = wt["path"]
+        is_prunable_missing = bool(wt["prunable"] or not wt["exists"])
         if wt["is_primary"] or wt["bare"]:
             skipped.append({"path": wt_path, "reason": "primary_or_bare"})
             continue
@@ -1184,6 +1187,8 @@ def gc_worktrees(
             skipped.append({"path": wt_path, "reason": f"dirty:{wt['dirty_files']}"})
             continue
         if wt_path in active_set:
+            if is_prunable_missing:
+                skipped_active_prunable = True
             skipped.append({"path": wt_path, "reason": "active_presence"})
             continue
 
@@ -1191,6 +1196,8 @@ def gc_worktrees(
         if bound_card is not None and card_statuses is not None:
             status = str(card_statuses.get(bound_card) or "").strip().lower()
             if status not in CLOSED_CARD_STATUSES:
+                if is_prunable_missing:
+                    skipped_active_prunable = True
                 skipped.append({"path": wt_path, "reason": f"active_card:{bound_card}:{status or 'unknown'}"})
                 continue
 
@@ -1217,17 +1224,33 @@ def gc_worktrees(
             "prunable": wt["prunable"],
         }
         eligible.append(entry)
+        eligible_pairs.append((wt, entry))
 
-        if effective_confirm:
+    if effective_confirm:
+        prunable_entries: list[dict[str, Any]] = []
+        for wt, entry in eligible_pairs:
             if wt["exists"]:
-                rm_proc = _run_git(primary, ["worktree", "remove", wt_path])
+                rm_proc = _run_git(primary, ["worktree", "remove", entry["path"]])
+                if rm_proc.returncode == 0:
+                    removed.append(entry)
+                else:
+                    err = (rm_proc.stderr or rm_proc.stdout or "worktree remove failed").strip()
+                    skipped.append({"path": entry["path"], "reason": f"remove_failed:{err}"})
             else:
-                rm_proc = _run_git(primary, ["worktree", "prune"])
-            if rm_proc.returncode == 0:
-                removed.append(entry)
+                prunable_entries.append(entry)
+
+        if prunable_entries:
+            if skipped_active_prunable:
+                for entry in prunable_entries:
+                    skipped.append({"path": entry["path"], "reason": "skipped_prune_active_prunable"})
             else:
-                err = (rm_proc.stderr or rm_proc.stdout or "worktree remove failed").strip()
-                skipped.append({"path": wt_path, "reason": f"remove_failed:{err}"})
+                prune_proc = _run_git(primary, ["worktree", "prune"])
+                if prune_proc.returncode == 0:
+                    removed.extend(prunable_entries)
+                else:
+                    err = (prune_proc.stderr or prune_proc.stdout or "worktree prune failed").strip()
+                    for entry in prunable_entries:
+                        skipped.append({"path": entry["path"], "reason": f"remove_failed:{err}"})
 
     return {
         "dry_run": not effective_confirm,

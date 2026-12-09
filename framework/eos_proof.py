@@ -89,7 +89,6 @@ DEFAULT_ALLOWED_UNOWNED_GLOBS: tuple[str, ...] = (
     "specs/**/evidence/**",
 )
 
-_BROAD_ROOT_WILDCARDS: frozenset[str] = frozenset({"", ".", "*", "**", "**/*"})
 _DOCS_EXTENSIONS: frozenset[str] = frozenset({".md", ".rst", ".txt", ".adoc"})
 _CARD_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b")
 _EPIC_CARD_ID_RE = re.compile(r"\b(EPIC_[A-Z0-9_]+|[A-Z0-9_]+)/([A-Z][A-Z0-9]*-\d+)\b")
@@ -641,6 +640,17 @@ def collect_git_diff_paths(
     return out
 
 
+def _is_broad_root_wildcard(norm_pat: str) -> bool:
+    """Return True if ``norm_pat`` is root-wide or a wildcard with zero literal path prefix segments."""
+    if norm_pat in ("", ".", "/"):
+        return True
+    if eos_board._has_glob(norm_pat):
+        prefix = eos_board._static_prefix(norm_pat)
+        literal_segs = [s for s in prefix.split("/") if s and s not in (".", "..")]
+        return len(literal_segs) == 0
+    return False
+
+
 def _matches_any_pattern(
     path_str: str,
     patterns: list[str] | tuple[str, ...],
@@ -655,7 +665,7 @@ def _matches_any_pattern(
         norm_pat = eos_board.normalize_owned_path(raw_pat)
         if not norm_pat:
             continue
-        if reject_broad_wildcards and norm_pat in _BROAD_ROOT_WILDCARDS:
+        if reject_broad_wildcards and _is_broad_root_wildcard(norm_pat):
             continue
         if eos_board.paths_overlap(norm_p, norm_pat, case_insensitive=case_insensitive):
             return True
@@ -831,79 +841,52 @@ def _extract_audit_attribution(
     epic_mod: Any,
     *,
     require_cross_model: bool = False,
+    sk_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Extract writer vs auditor agent and model-family attribution for cross-model checks."""
+    """Extract writer vs auditor agent and model-family attribution via shared orchestrator helper."""
     orch_mod = _orchestrator_mod()
-    writer_agent = ""
-    for cand in (card.opt("completed_by"), card.opt("writer_agent"), card.opt("agent")):
-        val = str(cand or "").strip()
-        if val:
-            writer_agent = val
-            break
-    if not writer_agent:
-        hist_agents = epic_mod.agent_ids_in_history(card)
-        if hist_agents:
-            writer_agent = str(hist_agents[0]).strip()
+    cm = orch_mod.evaluate_card_cross_model_attribution(
+        card,
+        sk_cfg=sk_cfg,
+        require_cross_model_override=require_cross_model,
+    )
+    writer_agent = cm["writer_agent"]
+    auditor_agent = cm["auditor"]
+    raw_writer_fam = cm["writer_family"]
+    raw_auditor_fam = cm["auditor_family"]
+    writer_family = (
+        raw_writer_fam
+        if raw_writer_fam != "unknown"
+        else (cm["raw_writer_model"] if (cm["allow_unknown"] and cm["raw_writer_model"]) else "")
+    )
+    auditor_family = (
+        raw_auditor_fam
+        if raw_auditor_fam != "unknown"
+        else (cm["raw_auditor_model"] if (cm["allow_unknown"] and cm["raw_auditor_model"]) else "")
+    )
 
-    auditor_agent = ""
-    for cand in (card.opt("skeptic_by"), card.opt("auditor_agent"), card.opt("reviewed_by")):
-        val = str(cand or "").strip()
-        if val:
-            auditor_agent = val
-            break
-    if not auditor_agent:
-        hist_txt = epic_mod.section_text(card.body, "History") or ""
-        m_sk = re.search(
-            r"(?:skeptic_by\s*=\s*|Skeptic QA\s*\(|audited by\s+|released\b[^\n]*\bby\s+)([A-Za-z0-9._@-]+)",
-            hist_txt,
-            re.IGNORECASE,
-        )
-        if m_sk:
-            auditor_agent = m_sk.group(1).strip().rstrip(".,;)")
-
-    writer_family = ""
-    for cand in (card.opt("writer_model_family"), card.opt("writer_model"), card.opt("model_family")):
-        fam = _normalize_model_family(cand)
-        if fam:
-            writer_family = fam
-            break
-    if not writer_family:
-        w_tool = str(card.opt("writer_tool") or card.opt("session_tool") or "").strip()
-        if w_tool:
-            writer_family = orch_mod._tool_expected_model_family(w_tool) or ""
-    if not writer_family and writer_agent:
-        inferred = _normalize_model_family(writer_agent)
-        if inferred:
-            writer_family = inferred
-
-    auditor_family = ""
-    for cand in (card.opt("auditor_model_family"), card.opt("auditor_model"), card.opt("reviewer_model")):
-        fam = _normalize_model_family(cand)
-        if fam:
-            auditor_family = fam
-            break
-    if not auditor_family:
-        a_tool = str(card.opt("auditor_tool") or "").strip()
-        if a_tool:
-            auditor_family = orch_mod._tool_expected_model_family(a_tool) or ""
-    if not auditor_family and auditor_agent:
-        inferred = _normalize_model_family(auditor_agent)
-        if inferred:
-            auditor_family = inferred
-
-    same_agent = bool(writer_agent and auditor_agent and writer_agent.lower() == auditor_agent.lower())
-    same_family = bool(writer_family and auditor_family and writer_family == auditor_family)
-
-    if not auditor_agent and not auditor_family:
+    if not auditor_agent and not cm["has_auditor_family"]:
         cross_model_distinct = False
         same_model_self_audit = True
         reason = "no independent auditor recorded"
-    elif same_agent:
+    elif cm["same_agent"]:
         cross_model_distinct = False
         same_model_self_audit = True
         reason = f"self-audit ({writer_agent})"
-    elif writer_family and auditor_family:
-        if same_family:
+    elif not cm["writer_allowed"]:
+        cross_model_distinct = False
+        same_model_self_audit = False
+        reason = f"disallowed writer model ({cm['raw_writer_model'] or raw_writer_fam})"
+    elif not cm["auditor_allowed"]:
+        cross_model_distinct = False
+        same_model_self_audit = False
+        reason = f"disallowed auditor model ({cm['raw_auditor_model'] or raw_auditor_fam})"
+    elif cm["attestation_conflict"]:
+        cross_model_distinct = False
+        same_model_self_audit = False
+        reason = f"attestation conflict ({'; '.join(cm['conflict_details'])})"
+    elif cm["has_writer_family"] and cm["has_auditor_family"]:
+        if cm["same_family"]:
             cross_model_distinct = False
             same_model_self_audit = True
             reason = f"same model family ({writer_family})"
@@ -916,9 +899,9 @@ def _extract_audit_attribution(
         cross_model_distinct = False
         same_model_self_audit = False
         missing_parts: list[str] = []
-        if not writer_family:
+        if not cm["has_writer_family"]:
             missing_parts.append("writer_model_family")
-        if not auditor_family:
+        if not cm["has_auditor_family"]:
             missing_parts.append("auditor_model_family")
         reason = f"missing/unknown {' & '.join(missing_parts)}"
     else:
@@ -1271,20 +1254,27 @@ def _check_git_head_drift(
                         drifted_after,
                         f"{len(drifted_after)} file(s) changed after receipt commit ({receipt_commit[:12]}..{safe_head})",
                     )
+                committed_sha = compute_owned_files_sha256(
+                    repo_root,
+                    norm_owns,
+                    git_rev=receipt_commit,
+                    case_insensitive=case_insensitive,
+                )
                 rec_owned_sha = str(receipt_owned_sha256 or "").strip()
-                if rec_owned_sha:
-                    committed_sha = compute_owned_files_sha256(
-                        repo_root,
-                        norm_owns,
-                        git_rev=receipt_commit,
-                        case_insensitive=case_insensitive,
-                    )
-                    if not committed_sha or committed_sha != rec_owned_sha:
+                has_owned_files = bool(committed_sha and committed_sha != "sha256:empty")
+                if not rec_owned_sha:
+                    if committed_sha is None or has_owned_files:
                         return (
                             True,
                             drifted,
-                            f"owned files SHA-256 mismatch at receipt commit {receipt_commit[:12]}",
+                            f"missing Owned Files SHA-256 at receipt commit {receipt_commit[:12]}",
                         )
+                elif not committed_sha or committed_sha != rec_owned_sha:
+                    return (
+                        True,
+                        drifted,
+                        f"owned files SHA-256 mismatch at receipt commit {receipt_commit[:12]}",
+                    )
                 return False, [], None
 
     return True, drifted, f"{len(drifted)} file(s) changed after verify ({safe_rec[:12]}..{safe_head})"
@@ -1544,6 +1534,14 @@ def render_proof_packet_markdown(
             "or no independent cross-model auditor was recorded (non-blocking under current policy)."
         )
 
+    receipts_info = result.get("receipts") or {}
+    mutated_n = int(receipts_info.get("mutated_in_pr") or 0)
+    if mutated_n > 0:
+        lines.append(
+            f"- **Warning — Receipt/Status Mutated in PR:** `{mutated_n}` linked card(s) "
+            "modified a verification receipt or card `status` inside this PR diff; inspect carefully."
+        )
+
     if result.get("diff_unavailable"):
         lines.append(
             f"- **Diff Error:** {sanitize_public_text(result.get('diff_error') or 'Git diff unavailable')}"
@@ -1737,6 +1735,13 @@ def run_pr_proof_check(
     cfg = eos_config.load_repo_config(repo_root=eff_root)
     proof_cfg = load_pr_proof_config(cfg, repo_root=eff_root)
     protected_paths = eos_config.get_protected_paths(cfg)
+    sk_cfg = eos_config.load_skeptic_config(cfg)
+    try:
+        pol = _orchestrator_mod().effective_policy(eff_root, project_cfg=cfg)
+        if isinstance(pol, dict) and isinstance(pol.get("skeptic"), dict):
+            sk_cfg = pol["skeptic"]
+    except Exception:
+        pass
 
     eff_strict_scope = proof_cfg["strict_scope"] if strict_scope is None else bool(strict_scope)
     eff_require_cm = proof_cfg["require_cross_model"] if require_cross_model is None else bool(require_cross_model)
@@ -1777,9 +1782,56 @@ def run_pr_proof_check(
             used_git_diff = True
             resolved_diff = collect_git_diff_paths(eff_root, base, head or "HEAD")
         elif _is_git_repo(eff_root):
-            # Default to HEAD~1...HEAD only when explicitly inspecting git without diff_file;
-            # if base cannot be resolved, leave empty or handle cleanly.
-            used_git_diff = False
+            eff_head_ref = _validate_git_ref(head or "HEAD", label="head")
+            head_chk = _run_git(eff_root, ["rev-parse", "--verify", "--quiet", f"{eff_head_ref}^{{commit}}"], timeout=5.0)
+            if head_chk.returncode != 0:
+                if head is not None:
+                    raise ProofDiffError(
+                        f"Cannot resolve git head {eff_head_ref!r}",
+                        code="invalid_ref",
+                    )
+                used_git_diff = False
+            else:
+                shallow_proc = _run_git(eff_root, ["rev-parse", "--is-shallow-repository"], timeout=5.0)
+                if shallow_proc.returncode != 0:
+                    err = shallow_proc.stderr.decode("utf-8", errors="replace").strip()
+                    raise ProofDiffError(
+                        f"Failed checking shallow-clone state ({err or 'git error'}); set fetch-depth: 0.",
+                        code="git_error",
+                    )
+                if shallow_proc.stdout.decode("utf-8", errors="replace").strip().lower() == "true":
+                    raise ProofDiffError(
+                        "Shallow git clone detected (--is-shallow-repository=true); set `fetch-depth: 0` in actions/checkout@v4 so merge-base and blast-radius diff can be verified.",
+                        code="shallow_clone",
+                    )
+                parent_chk = _run_git(
+                    eff_root,
+                    ["rev-parse", "--verify", "--quiet", f"{eff_head_ref}~1^{{commit}}"],
+                    timeout=5.0,
+                )
+                used_git_diff = True
+                if parent_chk.returncode == 0:
+                    resolved_diff = collect_git_diff_paths(eff_root, f"{eff_head_ref}~1", eff_head_ref)
+                else:
+                    # Root commit: collect all files introduced in the root commit
+                    dt_proc = _run_git(
+                        eff_root,
+                        ["-c", "core.quotepath=false", "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", eff_head_ref],
+                    )
+                    if dt_proc.returncode != 0:
+                        err = dt_proc.stderr.decode("utf-8", errors="replace").strip()
+                        raise ProofDiffError(
+                            f"git diff-tree {eff_head_ref} failed ({err or 'exit non-zero'}).",
+                            code="git_diff_failed",
+                        )
+                    seen_dt: set[str] = set()
+                    for chunk in dt_proc.stdout.split(b"\x00"):
+                        if not chunk:
+                            continue
+                        norm_dt = normalize_diff_path(chunk.decode("utf-8", errors="replace"), repo_root=eff_root)
+                        if norm_dt and norm_dt not in seen_dt:
+                            seen_dt.add(norm_dt)
+                            resolved_diff.append(norm_dt)
     except ProofPathError as exc:
         diff_unavailable = True
         diff_error = sanitize_public_text(str(exc), repo_root=eff_root)
@@ -1918,13 +1970,21 @@ def run_pr_proof_check(
         ev_hashes = dict(card.evidence_hashes)
         card_receipts: list[dict[str, Any]] = []
         card_receipt_refs: list[str] = []
+        missing_evidence_refs: list[str] = []
         card_head_drifted = False
         card_drifted_files: list[str] = []
 
         for raw_ev in ev_refs:
-            norm_ref = epic_mod.parse_evidence_ref(raw_ev) or raw_ev
+            parsed_ref = epic_mod.parse_evidence_ref(raw_ev)
+            norm_ref = parsed_ref or raw_ev
             resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or eff_root)
             if resolved_ev is None:
+                looks_like_receipt = "verify-" in str(norm_ref) and str(norm_ref).endswith(".log")
+                if parsed_ref is not None or looks_like_receipt:
+                    missing_evidence_refs.append(str(norm_ref))
+                    if looks_like_receipt:
+                        total_receipts += 1
+                        invalid_receipts += 1
                 continue
             rec = parse_verify_receipt(
                 resolved_ev,
@@ -1991,11 +2051,22 @@ def run_pr_proof_check(
                     rec["drift_reason"] = "[redacted]"
             card_receipts.append(rec)
 
-        card_receipts_ok = bool(card_receipts) and all(r["valid"] for r in card_receipts) and not card_head_drifted
+        card_receipts_ok = (
+            bool(card_receipts)
+            and not missing_evidence_refs
+            and all(r["valid"] for r in card_receipts)
+            and not card_head_drifted
+        )
         if not card_receipts_ok:
             receipts_valid_and_fresh = False
             if is_priv:
                 remediation.append("Refresh verification receipt for redacted private card before merging.")
+            elif missing_evidence_refs:
+                remediation.append(
+                    f"Card `{card.id}` references missing/unresolvable evidence: "
+                    + ", ".join(f"`{r}`" for r in missing_evidence_refs[:5])
+                    + "."
+                )
             else:
                 ep_rel = eos_board.normalize_owned_path(ep.display(ep.root))
                 remediation.append(
@@ -2014,7 +2085,12 @@ def run_pr_proof_check(
         if mutated_in_pr:
             mutated_receipts += 1
 
-        cm_info = _extract_audit_attribution(card, epic_mod, require_cross_model=eff_require_cm)
+        cm_info = _extract_audit_attribution(
+            card,
+            epic_mod,
+            require_cross_model=eff_require_cm,
+            sk_cfg=sk_cfg,
+        )
         if not cm_info["cross_model_distinct"]:
             all_cross_model_distinct = False
         if cm_info["same_model_self_audit"]:
@@ -2049,6 +2125,7 @@ def run_pr_proof_check(
             "complete": card_complete,
             "evidence": [] if is_priv else ev_refs,
             "evidence_hashes": {} if is_priv else ev_hashes,
+            "missing_evidence": [] if is_priv else missing_evidence_refs,
             "verify_receipts": card_receipts,
             "receipts_valid": card_receipts_ok,
             "head_drifted": card_head_drifted,
@@ -2188,6 +2265,13 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
     root = Path(repo_root).expanduser().resolve()
     cfg = eos_config.load_repo_config(repo_root=root)
     proof_cfg = load_pr_proof_config(cfg, repo_root=root)
+    sk_cfg_snap = eos_config.load_skeptic_config(cfg)
+    try:
+        pol_snap = _orchestrator_mod().effective_policy(root, project_cfg=cfg)
+        if isinstance(pol_snap, dict) and isinstance(pol_snap.get("skeptic"), dict):
+            sk_cfg_snap = pol_snap["skeptic"]
+    except Exception:
+        pass
     epics = _discover_epics(root, epic_mod)
 
     card_items: list[dict[str, Any]] = []
@@ -2217,10 +2301,15 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             ev_refs = list(c.lst("evidence"))
             ev_hashes = dict(c.evidence_hashes)
             recs: list[dict[str, Any]] = []
+            missing_ev_snap: list[str] = []
             for raw_ev in ev_refs:
-                norm_ref = epic_mod.parse_evidence_ref(raw_ev) or raw_ev
+                parsed_ref = epic_mod.parse_evidence_ref(raw_ev)
+                norm_ref = parsed_ref or raw_ev
                 resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or root)
                 if resolved_ev is None:
+                    looks_like_receipt = "verify-" in str(norm_ref) and str(norm_ref).endswith(".log")
+                    if parsed_ref is not None or looks_like_receipt:
+                        missing_ev_snap.append(str(norm_ref))
                     continue
                 rec = parse_verify_receipt(
                     resolved_ev,
@@ -2234,13 +2323,14 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
                     recs.append(rec)
 
             has_receipt = bool(recs)
-            all_rec_valid = bool(recs) and all(bool(r["valid"]) for r in recs)
-            hash_ok = bool(recs) and all(bool(r["hash_matches"]) for r in recs)
+            all_rec_valid = bool(recs) and not missing_ev_snap and all(bool(r["valid"]) for r in recs)
+            hash_ok = bool(recs) and not missing_ev_snap and all(bool(r["hash_matches"]) for r in recs)
             owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
             cm_info = _extract_audit_attribution(
                 c,
                 epic_mod,
                 require_cross_model=bool(proof_cfg["require_cross_model"]),
+                sk_cfg=sk_cfg_snap,
             )
 
             issues: list[str] = []
@@ -2252,6 +2342,9 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             if not has_receipt:
                 issues.append("missing_verify_receipt")
                 missing_receipts += 1
+            elif missing_ev_snap:
+                issues.append("missing_evidence_file")
+                stale_or_invalid += 1
             elif not all_rec_valid:
                 issues.append("invalid_or_unhashed_receipt")
                 stale_or_invalid += 1

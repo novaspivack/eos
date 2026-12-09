@@ -1161,20 +1161,53 @@ def _held_epic_locks() -> set[str]:
     return held
 
 
+def _held_epic_lock_state() -> dict[str, tuple[int, int]]:
+    state = getattr(_EPIC_LOCK_TLS, "state", None)
+    if state is None:
+        state = {}
+        _EPIC_LOCK_TLS.state = state
+    return state
+
+
 @contextlib.contextmanager
-def epic_lock(epic: "Epic") -> Iterator[None]:
-    """Acquire an advisory POSIX flock on ``_eos/.eos.lock`` around multi-step mutations."""
+def epic_lock(epic: "Epic", *, shared: bool = False) -> Iterator[None]:
+    """Acquire an advisory POSIX flock on ``_eos/.eos.lock`` around multi-step mutations.
+
+    Re-entering ``epic_lock`` on the same epic key in the same thread safely refcounts when
+    the requested lock mode is ``<=`` the currently held mode (e.g. exclusive inside exclusive,
+    or shared inside exclusive/shared), and raises ``RuntimeError`` on lock-upgrade re-entry
+    (exclusive inside shared) rather than self-deadlocking on ``flock``.
+    """
     lock_path = epic.eos / ".eos.lock"
-    epic.eos.mkdir(parents=True, exist_ok=True)
     key = str(lock_path.resolve())
+    req_rank = 1 if shared else 2
+    state = _held_epic_lock_state()
     held = _held_epic_locks()
+
+    if key in state:
+        depth, held_rank = state[key]
+        if req_rank > held_rank:
+            raise RuntimeError(
+                f"Cannot re-enter epic_lock in exclusive mode while holding shared lock on {key}"
+            )
+        state[key] = (depth + 1, held_rank)
+        try:
+            yield
+        finally:
+            state[key] = (depth, held_rank)
+        return
+
+    epic.eos.mkdir(parents=True, exist_ok=True)
+    flock_mode = (_fcntl.LOCK_SH if shared else _fcntl.LOCK_EX) if _fcntl is not None else 0
     with lock_path.open("a+", encoding="utf-8") as fh:
         if _fcntl is not None:
-            _fcntl.flock(fh.fileno(), _fcntl.LOCK_EX)
+            _fcntl.flock(fh.fileno(), flock_mode)
+        state[key] = (1, req_rank)
         held.add(key)
         try:
             yield
         finally:
+            state.pop(key, None)
             held.discard(key)
             if _fcntl is not None:
                 _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)

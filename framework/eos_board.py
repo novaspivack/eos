@@ -750,7 +750,7 @@ def _quarantine_corrupt_file(path: Path) -> Path | None:
         return None
 
 
-def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
+def _load_messages_unlocked(bdir: Path, *, allow_repair: bool = False) -> list[dict[str, Any]]:
     path = _messages_path(bdir)
     if not path.is_file():
         with _BOARD_FILE_CACHE_LOCK:
@@ -788,13 +788,15 @@ def _load_messages_unlocked(bdir: Path) -> list[dict[str, Any]]:
         else:
             had_corrupt = True
     if had_corrupt:
+        if not allow_repair:
+            return [dict(m) for m in out]
         _quarantine_corrupt_file(path)
         with _BOARD_FILE_CACHE_LOCK:
             _BOARD_FILE_CACHE.pop(key, None)
         if out:
             body = "".join(json.dumps(m, ensure_ascii=False, separators=(",", ":")) + "\n" for m in out)
             atomic_write_text(path, body, encoding="utf-8")
-        return out
+        return [dict(m) for m in out]
     with _BOARD_FILE_CACHE_LOCK:
         if len(_BOARD_FILE_CACHE) >= _MAX_BOARD_FILE_CACHE:
             _BOARD_FILE_CACHE.pop(next(iter(_BOARD_FILE_CACHE)), None)
@@ -935,7 +937,7 @@ def _read_messages_readonly(path: Path) -> list[dict[str, Any]]:
     return [dict(m) for m in cached]
 
 
-def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
+def _load_control_unlocked(bdir: Path, *, allow_repair: bool = False) -> dict[str, Any]:
     base = _default_control_state()
     path = _control_path(bdir)
     if not path.is_file():
@@ -949,6 +951,10 @@ def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
     try:
         data = json.loads(raw_text)
     except json.JSONDecodeError as exc:
+        if not allow_repair:
+            return _fail_closed_control_state(
+                f"Corrupt control.json ({exc}); fail-closed pause active"
+            )
         _quarantine_corrupt_file(path)
         fail_closed = _fail_closed_control_state(
             f"Corrupt control.json quarantined ({exc}); fail-closed pause active"
@@ -956,6 +962,10 @@ def _load_control_unlocked(bdir: Path) -> dict[str, Any]:
         _save_control_unlocked(bdir, fail_closed)
         return fail_closed
     if not isinstance(data, dict):
+        if not allow_repair:
+            return _fail_closed_control_state(
+                f"Non-object control.json ({type(data).__name__}); fail-closed pause active"
+            )
         _quarantine_corrupt_file(path)
         fail_closed = _fail_closed_control_state(
             f"Non-object control.json ({type(data).__name__}) quarantined; fail-closed pause active"
@@ -1568,7 +1578,7 @@ def approve_moderation_item(
         live_entry["approved_by"] = leader_handle
         live_entry["approved_at"] = now_str
 
-        messages = _load_messages_unlocked(bdir)
+        messages = _load_messages_unlocked(bdir, allow_repair=True)
         idx = next((i for i, m in enumerate(messages) if m.get("id") == live_entry["id"]), None)
         if idx is None:
             messages.append(live_entry)
@@ -1790,21 +1800,27 @@ def _upsert_presence_unlocked(
     sessions = _load_presence_unlocked(bdir)
     # If the same user/agent@host previously recorded without a session_id or user prefix, update cleanly.
     # Never collapse two distinct non-empty session_ids (e.g., forked conversations sharing an agent handle).
+    eff_sid_clean = str(eff_sid or "").strip()
     existing = sessions.get(key)
-    if existing is not None and eff_sid:
+    if existing is not None and eff_sid_clean:
         ex_sid = str(existing.get("session_id") or "").strip()
-        if ex_sid and ex_sid != eff_sid:
-            key = f"{key}-{hashlib.sha256(eff_sid.encode('utf-8')).hexdigest()[:6]}"
+        if ex_sid and ex_sid != eff_sid_clean:
+            key = f"{key}-{hashlib.sha256(eff_sid_clean.encode('utf-8')).hexdigest()[:6]}"
             existing = sessions.get(key)
+    elif existing is not None and not eff_sid_clean:
+        ex_sid = str(existing.get("session_id") or "").strip()
+        if ex_sid:
+            existing = None
     if existing is None:
         for k, rec in list(sessions.items()):
             rec_user = str(rec.get("user") or "").strip()
             rec_sid = str(rec.get("session_id") or "").strip()
+            sid_matches = (rec_sid == "") if not eff_sid_clean else (not rec_sid or rec_sid == eff_sid_clean)
             if (
                 rec.get("agent") == clean_agent
                 and rec.get("host") == eff_host
                 and (not eff_user or rec_user in (eff_user, ""))
-                and (not eff_sid or not rec_sid or rec_sid == eff_sid)
+                and sid_matches
             ):
                 existing = rec
                 if k != key:
@@ -1818,7 +1834,7 @@ def _upsert_presence_unlocked(
         "user": eff_user,
         "uid": eff_uid or str((existing or {}).get("uid") or "").strip(),
         "host": eff_host,
-        "session_id": eff_sid or (existing or {}).get("session_id"),
+        "session_id": eff_sid_clean or (existing or {}).get("session_id"),
         "epic": epic if epic is not None else (existing or {}).get("epic"),
         "card": card if card is not None else (existing or {}).get("card"),
         "last_card": (existing or {}).get("last_card") or (existing or {}).get("card"),
@@ -1896,7 +1912,7 @@ def record_presence(
         )
         if status == "active":
             if check_pause:
-                ctrl = _load_control_unlocked(bdir)
+                ctrl = _load_control_unlocked(bdir, allow_repair=True)
                 if ctrl.get("paused"):
                     _raise_if_paused(ctrl, action=f"claim {card}" if card else "claim new work")
             if check_paths and owns_paths:
@@ -2379,7 +2395,7 @@ def post_message(
         is_human_sender = (eff_sender_type in ("human_owner", "human_collaborator")) or (
             clean_from.lower() in ("owner", "leader")
         )
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         is_paused = bool(ctrl.get("paused"))
         cur_pause_epoch = int(ctrl.get("pause_epoch") or 0)
 
@@ -2436,7 +2452,7 @@ def post_message(
                     f"(role={team_role!r}, to={clean_to!r})."
                 )
 
-        messages = _load_messages_unlocked(bdir)
+        messages = _load_messages_unlocked(bdir, allow_repair=True)
         eff_thread = clean_thread
         if not eff_thread and clean_reply:
             parent = next((m for m in messages if m.get("id") == clean_reply), None)
@@ -3061,9 +3077,9 @@ def archive_board(
     root = resolve_primary_repo_root(repo_root)
     now = _utc_now()
     with board_lock(root) as bdir:
-        messages = _load_messages_unlocked(bdir)
+        messages = _load_messages_unlocked(bdir, allow_repair=True)
         if not force:
-            ctrl = _load_control_unlocked(bdir)
+            ctrl = _load_control_unlocked(bdir, allow_repair=True)
             if ctrl.get("paused"):
                 raise BoardPolicyError(
                     "Cannot archive board while emergency pause is active (resume first or pass force=True)."
@@ -3224,7 +3240,7 @@ def pause_board(
     now_str = _utc_iso(now)
     ctrl_id = f"CTRL-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
     with board_lock(root) as bdir:
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
         prev_id = str(ctrl.get("control_id") or "")
         ctrl.update({
@@ -3290,7 +3306,7 @@ def resume_board(
     now_str = _utc_iso(now)
     ctrl_id = f"CTRL-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}"
     with board_lock(root) as bdir:
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
         prev_id = str(ctrl.get("control_id") or "")
         ctrl.update({
@@ -3356,7 +3372,7 @@ def ack_messages(
 
     root = resolve_primary_repo_root(repo_root)
     with board_lock(root) as bdir:
-        messages = _load_messages_unlocked(bdir)
+        messages = _load_messages_unlocked(bdir, allow_repair=True)
         target: dict[str, Any] | None = None
         target_idx: int | None = None
         if eff_up_to is not None:
@@ -3663,8 +3679,8 @@ def ack_human_attention(
     protected_paths = eos_config.get_protected_paths(cfg)
 
     with board_lock(root) as bdir:
-        messages = _load_messages_unlocked(bdir)
-        control = _load_control_unlocked(bdir)
+        messages = _load_messages_unlocked(bdir, allow_repair=True)
+        control = _load_control_unlocked(bdir, allow_repair=True)
         cursors = _load_cursors_unlocked(bdir)
         users_reg = _load_user_registry_unlocked(bdir)
         eff_handle, eff_uid, cursor_key, _, _, _ = _resolve_human_attention_identity(
@@ -3675,17 +3691,85 @@ def ack_human_attention(
             team_cfg=team_cfg,
             users_reg=users_reg,
         )
+        existing = cursors.get(cursor_key) or {}
+        existing_id = str(existing.get("last_read_id") or "").strip()
+        existing_ts = str(existing.get("last_read_ts") or "").strip()
+        existing_idx = (
+            next((i for i, m in enumerate(messages) if m.get("id") == existing_id), None)
+            if existing_id
+            else None
+        )
+
         target: dict[str, Any] | None = None
+        target_idx: int | None = None
         if up_to_id:
-            target = next((m for m in messages if m.get("id") == up_to_id), None)
+            found_pair = next(((i, m) for i, m in enumerate(messages) if m.get("id") == up_to_id), None)
+            if found_pair is None:
+                att = _collect_human_attention_from_state(
+                    root,
+                    bdir,
+                    handle=eff_handle,
+                    uid=eff_uid,
+                    messages=messages,
+                    control=control,
+                    cursors=cursors,
+                    team_cfg=team_cfg,
+                    protected_paths=protected_paths,
+                    users_reg=users_reg,
+                )
+                return {
+                    "cursor_key": cursor_key,
+                    "found": False,
+                    "last_read_id": existing_id,
+                    "last_read_ts": existing_ts,
+                    "unread_human_count": att["unread_count"],
+                }
+            target_idx, target = found_pair
         elif messages:
+            target_idx = len(messages) - 1
             target = messages[-1]
-        state = {
-            "last_read_id": str(target.get("id") or "") if target else "",
-            "last_read_ts": str(target.get("ts") or _utc_iso()) if target else _utc_iso(),
-        }
-        cursors[cursor_key] = state
-        _save_cursors_unlocked(bdir, cursors)
+
+        if target is not None and (existing_id or existing_ts):
+            if _is_msg_before_cursor(
+                target,
+                target_idx if target_idx is not None else -1,
+                cursor_ts=existing_ts or None,
+                cursor_id=existing_id or None,
+                cursor_idx=existing_idx,
+            ):
+                att = _collect_human_attention_from_state(
+                    root,
+                    bdir,
+                    handle=eff_handle,
+                    uid=eff_uid,
+                    messages=messages,
+                    control=control,
+                    cursors=cursors,
+                    team_cfg=team_cfg,
+                    protected_paths=protected_paths,
+                    users_reg=users_reg,
+                )
+                return {
+                    "cursor_key": cursor_key,
+                    "found": True,
+                    "clamped": True,
+                    "last_read_id": existing_id,
+                    "last_read_ts": existing_ts,
+                    "unread_human_count": att["unread_count"],
+                }
+
+        if target is None and not messages and (existing_id or existing_ts):
+            state = {
+                "last_read_id": existing_id,
+                "last_read_ts": existing_ts,
+            }
+        else:
+            state = {
+                "last_read_id": str(target.get("id") or "") if target else "",
+                "last_read_ts": str(target.get("ts") or _utc_iso()) if target else _utc_iso(),
+            }
+            cursors[cursor_key] = state
+            _save_cursors_unlocked(bdir, cursors)
         att = _collect_human_attention_from_state(
             root,
             bdir,
@@ -3700,6 +3784,7 @@ def ack_human_attention(
         )
         return {
             "cursor_key": cursor_key,
+            "found": True,
             "last_read_id": state["last_read_id"],
             "last_read_ts": state["last_read_ts"],
             "unread_human_count": att["unread_count"],
@@ -3900,7 +3985,7 @@ def reserve_epic(
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         _raise_if_paused(ctrl, action="reserve a new epic number")
         used = _scan_existing_epic_numbers(root, specs_root=specs_root)
         reservations = _load_reservations_unlocked(bdir)
@@ -3994,7 +4079,7 @@ def reserve_card(
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         _raise_if_paused(ctrl, action="reserve a new card ID")
         used: set[int] = set()
         if work_dir.is_dir():
@@ -4103,7 +4188,7 @@ def reserve_paths(
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         _raise_if_paused(ctrl, action="reserve paths")
         reservations = _load_reservations_unlocked(bdir)
         new_keys = [f"path:{req}" for req in norm_paths]
@@ -6904,9 +6989,9 @@ def _sync_per_user_refs(
         # 2. Local merge + atomic writes + local commit-tree INSIDE board_lock
         with board_lock(root) as bdir:
             local_sessions = _load_presence_unlocked(bdir)
-            local_messages = _load_messages_unlocked(bdir)
+            local_messages = _load_messages_unlocked(bdir, allow_repair=True)
             local_reservations = _load_reservations_unlocked(bdir)
-            local_control = _load_control_unlocked(bdir)
+            local_control = _load_control_unlocked(bdir, allow_repair=True)
             local_mod = _load_moderation_unlocked(bdir)
             mod_items = dict(local_mod["items"])
             local_invites_data = _load_invites_unlocked(bdir)
@@ -7513,9 +7598,9 @@ def sync_git_ref(
         # 2. Local merge + atomic write + local commit-tree INSIDE board_lock
         with board_lock(root) as bdir:
             local_sessions = _load_presence_unlocked(bdir)
-            local_messages = _load_messages_unlocked(bdir)
+            local_messages = _load_messages_unlocked(bdir, allow_repair=True)
             local_reservations = _load_reservations_unlocked(bdir)
-            local_control = _load_control_unlocked(bdir)
+            local_control = _load_control_unlocked(bdir, allow_repair=True)
 
             if attempt == 0:
                 if t_sessions:
@@ -8396,7 +8481,7 @@ def revoke_member(
         if reg_dirty:
             _save_user_registry_unlocked(bdir, reg)
 
-        ctrl = _load_control_unlocked(bdir)
+        ctrl = _load_control_unlocked(bdir, allow_repair=True)
         new_epoch = int(ctrl.get("pause_epoch") or 0) + 1
         prev_id = str(ctrl.get("control_id") or "")
         rev_entry: dict[str, Any] = {

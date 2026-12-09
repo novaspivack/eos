@@ -338,7 +338,17 @@ def _safe_snapshot_token(value: str, label: str) -> str:
 
 
 def _reclaim_diffs_dir(repo_root: Path | str) -> Path:
-    return _realpath_path(Path(repo_root).expanduser()) / ".eos-local" / "reclaim-diffs"
+    resolved_root = _realpath_path(Path(repo_root).expanduser())
+    eos_local = resolved_root / ".eos-local"
+    snap_dir = eos_local / "reclaim-diffs"
+    for comp in (eos_local, snap_dir):
+        if comp.is_symlink():
+            raise ValueError(f"Refusing symlinked directory in reclaim-diffs path: {comp}")
+        if comp.exists():
+            res_comp = _realpath_path(comp)
+            if not res_comp.is_relative_to(resolved_root) or res_comp != comp:
+                raise ValueError(f"Reclaim-diffs path escapes repository root: {comp}")
+    return snap_dir
 
 
 def prune_reclaim_diff_snapshots(
@@ -348,7 +358,10 @@ def prune_reclaim_diff_snapshots(
 ) -> int:
     """Prune oldest reclaim diff snapshots under ``.eos-local/reclaim-diffs/`` beyond ``max_keep``."""
     keep = max(0, int(max_keep))
-    snap_dir = _reclaim_diffs_dir(repo_root)
+    try:
+        snap_dir = _reclaim_diffs_dir(repo_root)
+    except ValueError:
+        return 0
     if not snap_dir.is_dir():
         return 0
     candidates: list[tuple[int, str, Path]] = []
@@ -392,10 +405,13 @@ def save_reclaim_diff_snapshot(
     safe_card = _safe_snapshot_token(card_id, "card_id")
     epoch_num = max(0, int(claim_epoch or 0))
     resolved_root = _realpath_path(Path(repo_root).expanduser())
-    snap_dir = resolved_root / ".eos-local" / "reclaim-diffs"
+    snap_dir = _reclaim_diffs_dir(resolved_root)
     snap_name = f"{safe_epic}__{safe_card}__epoch{epoch_num}.json"
-    snap_path = (snap_dir / snap_name).resolve(strict=False)
-    if not snap_path.is_relative_to(_realpath_path(snap_dir) if snap_dir.exists() else snap_dir):
+    snap_path = snap_dir / snap_name
+    if snap_path.is_symlink():
+        raise ValueError(f"Refusing symlinked reclaim snapshot path: {snap_path}")
+    resolved_snap = _realpath_path(snap_path)
+    if not resolved_snap.is_relative_to(snap_dir) or not resolved_snap.is_relative_to(resolved_root):
         raise ValueError(f"Snapshot path escapes reclaim-diffs directory: {snap_path}")
 
     # Enforce redaction and bounds on persisted snapshot payload even if caller constructed one manually.
@@ -491,7 +507,11 @@ def load_reclaim_diff_snapshot(
         safe_card = _safe_snapshot_token(card_id, "card_id")
     except ValueError:
         return None
-    snap_dir = _reclaim_diffs_dir(repo_root)
+    try:
+        resolved_root = _realpath_path(Path(repo_root).expanduser())
+        snap_dir = _reclaim_diffs_dir(resolved_root)
+    except ValueError:
+        return None
     if not snap_dir.is_dir():
         return None
 
@@ -517,7 +537,7 @@ def load_reclaim_diff_snapshot(
             matches.sort(key=lambda item: (item[0], item[1]))
             target = matches[-1][2]
 
-    if target is None or not target.is_relative_to(snap_dir):
+    if target is None or not target.is_relative_to(snap_dir) or not target.is_relative_to(resolved_root):
         return None
     try:
         raw = target.read_text(encoding="utf-8")
