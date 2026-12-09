@@ -75,6 +75,14 @@ _GENERIC_TAGS: frozenset[str] = frozenset({
     "agents",
     "multi-agent",
     "hygiene",
+    "i18n",
+    "visual-qa",
+    "verifier",
+    "formal-gate",
+    "handbook",
+    "cookbook",
+    "assistant-knowledge",
+    "changelog",
 })
 
 _TITLE_STOPWORDS: frozenset[str] = frozenset({
@@ -142,6 +150,19 @@ _TITLE_STOPWORDS: frozenset[str] = frozenset({
     "zero",
     "based",
     "driven",
+    "canonical",
+    "assistant",
+    "knowledge",
+    "handbook",
+    "cookbook",
+    "changelog",
+    "language",
+    "visual",
+    "chrome",
+    "cold",
+    "verifier",
+    "verification",
+    "formal",
 })
 
 _NEGATED_CITE_CONTEXT_RE = re.compile(
@@ -792,12 +813,22 @@ def _scan_shipped_backlog_overlap(
     findings: list[dict[str, Any]] = []
     for dep_ep, d_card, d_tokens, d_tags in open_deferred:
         d_uid = f"{dep_ep.name}/{d_card.id}"
-        id_pat = re.compile(rf"\b{re.escape(d_card.id)}\b")
+        is_global_backlog_id = bool(_IDE_ID_RE.fullmatch(d_card.id))
+        if is_global_backlog_id:
+            id_pat = re.compile(
+                rf"(?:\b{re.escape(dep_ep.name)}/|(?<![A-Za-z0-9_/-])){re.escape(d_card.id)}(?![A-Za-z0-9_-])"
+            )
+        else:
+            id_pat = re.compile(
+                rf"\b{re.escape(dep_ep.name)}/{re.escape(d_card.id)}(?![A-Za-z0-9_-])"
+            )
         matched_targets: list[str] = []
         match_reasons: list[str] = []
 
         # 1. Explicit citation check inside completed epics
         for cep in complete_epics:
+            if cep.name == dep_ep.name:
+                continue
             text = complete_epic_prose.get(cep.name, "")
             for line in text.splitlines():
                 if not id_pat.search(line):
@@ -805,7 +836,8 @@ def _scan_shipped_backlog_overlap(
                 if _NEGATED_CITE_CONTEXT_RE.search(line):
                     continue
                 matched_targets.append(cep.name)
-                match_reasons.append(f"{cep.name} explicitly cites {d_card.id}")
+                cited_label = d_card.id if is_global_backlog_id else d_uid
+                match_reasons.append(f"{cep.name} explicitly cites {cited_label}")
                 break
 
         # 2. High-confidence deterministic tag + title-keyword overlap against done cards

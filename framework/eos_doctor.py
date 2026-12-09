@@ -31,6 +31,16 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from ._atomic import atomic_write_text
 
 try:
+    import eos_clients
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_clients
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+try:
     import eos_rules_lint
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_rules_lint
@@ -409,7 +419,7 @@ def _scan_installed_ide_plugins(
     *,
     skipped: list[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Read-only, PermissionError-safe inspection of all 4 default IDE plugin directories."""
+    """Read-only, PermissionError-safe inspection of default IDE plugin directories."""
     raw_home = home_dir if home_dir is not None else Path.home()
     eff_home = Path(raw_home).expanduser()
     try:
@@ -469,8 +479,18 @@ def _scan_installed_ide_plugins(
             }
         )
 
-    for target, rel_dir in (("claude", ".claude"), ("cursor", ".cursor"), ("codex", ".codex")):
-        prefix = eff_home / rel_dir
+    for spec in eos_clients.CLIENT_DETECTION_SPECS:
+        target = spec.plugin_target
+        if not target or target == "antigravity" or not spec.plugin_prefix_rel:
+            continue
+        prefix = eff_home.joinpath(*Path(spec.plugin_prefix_rel).parts)
+        try:
+            if prefix.is_symlink():
+                continue
+        except OSError as exc:
+            if skipped is not None:
+                skipped.append(f"{prefix} ({type(exc).__name__})")
+            continue
         stamp = prefix / ".eos-plugin.json"
         has_stamp, ver = _read_stamp_version(stamp)
         if has_stamp:
@@ -500,6 +520,390 @@ def _scan_installed_ide_plugins(
             )
 
     return installed
+
+
+_EOS_WORKFLOW_TEXT_RE = re.compile(
+    r"(?:eos/epic\.py|framework/epic\.py|novaspivack/eos|eos-proof-check|eos-pr-proof|"
+    r"eos-github-bridge|eos-intake|eos-pr-summary|epic-operating-system|"
+    r"\bgh\s+(?:check-pr|import-issue|format-pr-comment|sync-plan)\b|"
+    r"\beos\s+(?:validate|stale|check-rules|check-privacy|doctor|gh|promote)\b)",
+    re.IGNORECASE,
+)
+_EOS_DIFF_PROOF_VALIDATE_RE = re.compile(
+    r"(?:eos-pr-proof|eos-proof-check|eos-validate|\bgh\s+(?:check-pr|format-pr-comment)\b|"
+    r"\b(?:epic\.py|eos)\s+(?:stale|validate)\b)",
+    re.IGNORECASE,
+)
+_EVENT_EXPR_RE = re.compile(r"\$\{\{[^}]*\bgithub\.event\.[^}]*\}\}")
+_HEAD_REF_RE = re.compile(r"github\.event\.pull_request\.head\b")
+
+_EPHEMERAL_TOOL_PATH_MARKERS: tuple[str, ...] = (
+    "/tmp/",
+    "/.cache/uv/",
+    "/uv/archive-v0/",
+    "/pipx/venvs/",
+    "/var/folders/",
+    "/.cache/",
+    "/cache/",
+    "/uv/",
+    "/pipx/",
+    "archive-v0",
+)
+
+_MARKER_RULE_CANDIDATES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        [
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".cursor/rules/eos.mdc",
+            ".clinerules",
+            ".roo/rules/eos.md",
+            "opencode.md",
+            *(spec.repo_rule_path for spec in eos_clients.CLIENT_DETECTION_SPECS),
+        ]
+    )
+)
+
+
+def _collect_yaml_strings(node: Any) -> list[str]:
+    out: list[str] = []
+    if isinstance(node, str):
+        out.append(node)
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            if isinstance(k, str):
+                out.append(k)
+            out.extend(_collect_yaml_strings(v))
+    elif isinstance(node, (list, tuple)):
+        for item in node:
+            out.extend(_collect_yaml_strings(item))
+    return out
+
+
+def _workflow_has_trigger(doc: dict[Any, Any], trigger: str) -> bool:
+    raw_on = doc.get("on") if "on" in doc else doc.get(True)
+    if isinstance(raw_on, str):
+        return raw_on.strip() == trigger
+    if isinstance(raw_on, (list, tuple)):
+        return any(str(item).strip() == trigger for item in raw_on)
+    if isinstance(raw_on, dict):
+        return trigger in raw_on
+    return False
+
+
+def _scan_github_workflow_hygiene(root: Path) -> list[dict[str, Any]]:
+    """Inspect ``.github/workflows/*.yml|yaml`` for DOC-13 security & shallow-clone hygiene."""
+    gh_dir = root / ".github"
+    wf_dir = gh_dir / "workflows"
+    try:
+        if gh_dir.is_symlink() or wf_dir.is_symlink() or not wf_dir.is_dir():
+            return []
+        wf_dir_res = wf_dir.resolve()
+        if not wf_dir_res.is_relative_to(root.resolve()):
+            return []
+    except OSError:
+        return []
+
+    wf_files: list[Path] = []
+    try:
+        entries = sorted(wf_dir.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        try:
+            if entry.is_symlink() or not entry.is_file():
+                continue
+            if entry.suffix.lower() not in (".yml", ".yaml"):
+                continue
+            if not entry.resolve().is_relative_to(wf_dir_res):
+                continue
+            wf_files.append(entry)
+        except OSError:
+            continue
+    if not wf_files:
+        return []
+
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
+    try:
+        enabled_mods = eos_config.enabled_modules(config=repo_cfg) if repo_cfg else []
+    except Exception:
+        enabled_mods = []
+    github_bridge_enabled = "github_bridge" in enabled_mods
+
+    parsed_wfs: list[dict[str, Any]] = []
+    for wf in wf_files:
+        rel = wf.relative_to(root).as_posix()
+        try:
+            raw_text = wf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        doc: Any = None
+        parse_err: str | None = None
+        try:
+            doc = eos_config.yaml_safe_load(raw_text)
+        except Exception as exc:
+            parse_err = str(exc)
+
+        if isinstance(doc, dict):
+            non_comment_blob = "\n".join(_collect_yaml_strings(doc))
+        else:
+            non_comment_blob = "\n".join(
+                ln for ln in raw_text.splitlines() if not ln.lstrip().startswith("#")
+            )
+        is_eos = wf.name.lower().startswith(("eos-", "eos_")) or bool(
+            _EOS_WORKFLOW_TEXT_RE.search(non_comment_blob)
+        )
+        parsed_wfs.append(
+            {
+                "path": wf,
+                "rel": rel,
+                "name": wf.name.lower(),
+                "doc": doc,
+                "parse_err": parse_err,
+                "blob": non_comment_blob,
+                "is_eos": is_eos,
+            }
+        )
+
+    if not github_bridge_enabled and not any(item["is_eos"] for item in parsed_wfs):
+        return []
+
+    findings: list[dict[str, Any]] = []
+    for item in parsed_wfs:
+        rel = item["rel"]
+        doc = item["doc"]
+        blob = item["blob"]
+        is_eos = bool(item["is_eos"])
+
+        if not isinstance(doc, dict):
+            if item["parse_err"]:
+                findings.append(
+                    {
+                        "code": "DOC-13",
+                        "category": "github_workflow_parse_error",
+                        "severity": "warning",
+                        "path": rel,
+                        "summary": f"Could not parse GitHub workflow YAML in {rel}: {item['parse_err']}",
+                        "recommendation": f"Fix YAML syntax in `{rel}` so DOC-13 security hygiene checks can inspect it.",
+                    }
+                )
+            if (
+                "pull_request_target" in blob
+                and "actions/checkout" in blob
+                and _HEAD_REF_RE.search(blob)
+            ):
+                findings.append(
+                    {
+                        "code": "DOC-13",
+                        "category": "workflow_pwn_request",
+                        "severity": "error",
+                        "path": rel,
+                        "summary": (
+                            f"Workflow {rel} combines `pull_request_target` with checkout of untrusted "
+                            f"`github.event.pull_request.head.*` (PwnRequest RCE risk)."
+                        ),
+                        "recommendation": (
+                            "Never check out PR head refs inside `pull_request_target`. Use unprivileged "
+                            "`pull_request` + `workflow_run` two-stage artifact commenting (see `examples/ci/eos-pr-proof-fork-comment.yml`)."
+                        ),
+                    }
+                )
+            continue
+
+        has_prt = _workflow_has_trigger(doc, "pull_request_target")
+        jobs = doc.get("jobs")
+        if not isinstance(jobs, dict):
+            continue
+
+        is_diff_proof_wf = is_eos and (
+            any(tok in item["name"] for tok in ("eos-pr-proof", "eos_pr_proof", "eos-proof", "eos-validate", "eos_validate", "eos-github-bridge"))
+            or bool(_EOS_DIFF_PROOF_VALIDATE_RE.search(blob))
+        )
+
+        reported_pwn = False
+        reported_inj = False
+        reported_depth = False
+
+        for job_id, job in jobs.items():
+            if not isinstance(job, dict):
+                continue
+            steps = job.get("steps")
+            if not isinstance(steps, list):
+                continue
+            for step in steps:
+                if not isinstance(step, dict):
+                    continue
+                uses_str = str(step.get("uses") or "").strip()
+                uses_low = uses_str.lower()
+                with_map = step.get("with") if isinstance(step.get("with"), dict) else {}
+
+                # 1. pull_request_target + actions/checkout of untrusted PR head ref
+                if has_prt and not reported_pwn and uses_low.startswith("actions/checkout"):
+                    head_refs = [
+                        str(v)
+                        for k, v in with_map.items()
+                        if str(k).lower() in ("ref", "repository") and _HEAD_REF_RE.search(str(v))
+                    ]
+                    if head_refs:
+                        reported_pwn = True
+                        findings.append(
+                            {
+                                "code": "DOC-13",
+                                "category": "workflow_pwn_request",
+                                "severity": "error",
+                                "path": rel,
+                                "summary": (
+                                    f"Workflow {rel} (job `{job_id}`) combines `pull_request_target` with "
+                                    f"`actions/checkout` checking out untrusted PR head ref ({head_refs[0]})."
+                                ),
+                                "recommendation": (
+                                    "Switch to `pull_request` (or a two-stage `workflow_run` commenter without PR head checkout "
+                                    "per `examples/ci/eos-pr-proof-fork-comment.yml`)."
+                                ),
+                                "details": {"job": str(job_id), "ref": head_refs[0]},
+                            }
+                        )
+
+                # 2. Inline ${{ github.event.* }} interpolation inside run: blocks of EOS workflows
+                run_script = step.get("run")
+                if is_eos and not reported_inj and isinstance(run_script, str):
+                    m_evt = _EVENT_EXPR_RE.search(run_script)
+                    if m_evt:
+                        reported_inj = True
+                        findings.append(
+                            {
+                                "code": "DOC-13",
+                                "category": "workflow_shell_injection",
+                                "severity": "error",
+                                "path": rel,
+                                "summary": (
+                                    f"EOS workflow {rel} (job `{job_id}`) interpolates `{m_evt.group(0)}` directly inside a "
+                                    f"`run:` block (prompt/shell injection risk)."
+                                ),
+                                "recommendation": (
+                                    "Bind event fields through `env:` (e.g., `GH_PR_JSON: ${{ toJson(github.event.pull_request) }}`) "
+                                    "and read them from environment variables instead of inline `${{ github.event.* }}` inside `run:`."
+                                ),
+                                "details": {"job": str(job_id), "expression": m_evt.group(0)},
+                            }
+                        )
+
+                # 3. Missing fetch-depth: 0 on EOS diff/proof/validation workflows
+                if is_diff_proof_wf and not reported_depth and uses_low.startswith("actions/checkout"):
+                    depth_val = with_map.get("fetch-depth")
+                    has_full_depth = (not isinstance(depth_val, bool)) and str(depth_val).strip() == "0"
+                    if not has_full_depth:
+                        reported_depth = True
+                        findings.append(
+                            {
+                                "code": "DOC-13",
+                                "category": "workflow_shallow_checkout",
+                                "severity": "warning",
+                                "path": rel,
+                                "summary": (
+                                    f"EOS diff/proof/validation workflow {rel} (job `{job_id}`) uses `actions/checkout` "
+                                    f"without `fetch-depth: 0` (shallow clone breaks merge-base, HEAD drift, and append-only checks)."
+                                ),
+                                "recommendation": (
+                                    f"Add `with: {{ fetch-depth: 0 }}` to `actions/checkout` in `{rel}` (job `{job_id}`)."
+                                ),
+                                "details": {"job": str(job_id)},
+                            }
+                        )
+
+    return findings
+
+
+def _scan_marker_and_tool_path_hygiene(root: Path) -> list[dict[str, Any]]:
+    """Inspect repo rule files for malformed EOS markers and repo config for ephemeral tool_path (DOC-14)."""
+    findings: list[dict[str, Any]] = []
+    root_res = root.resolve()
+
+    # 1. Repo rule files: fail closed on corrupted/unpaired/nested <!-- eos:start --> / <!-- eos:end --> markers
+    for rel in _MARKER_RULE_CANDIDATES:
+        cur = root
+        symlinked = False
+        for part in Path(rel).parts:
+            cur = cur / part
+            try:
+                if cur.is_symlink():
+                    symlinked = True
+                    break
+            except OSError:
+                symlinked = True
+                break
+        if symlinked:
+            continue
+        cand = root / rel
+        try:
+            if not cand.is_file() or not cand.resolve().is_relative_to(root_res):
+                continue
+            text = cand.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            findings.append(
+                {
+                    "code": "DOC-14",
+                    "category": "malformed_eos_markers",
+                    "severity": "error",
+                    "path": rel,
+                    "summary": f"Unable to read repo rule file {rel} for EOS marker verification: {exc}",
+                    "recommendation": f"Verify permissions on `{rel}` and inspect EOS marker tags.",
+                }
+            )
+            continue
+        state = eos_clients.inspect_marker_state(text)
+        if state == "malformed":
+            findings.append(
+                {
+                    "code": "DOC-14",
+                    "category": "malformed_eos_markers",
+                    "severity": "error",
+                    "path": rel,
+                    "summary": (
+                        f"Repo rule file {rel} contains corrupted, unpaired, or nested EOS markers "
+                        f"(`{eos_clients.EOS_MARKER_START}` / `{eos_clients.EOS_MARKER_END}`)."
+                    ),
+                    "recommendation": (
+                        f"Repair or remove the malformed `{eos_clients.EOS_MARKER_START}` / `{eos_clients.EOS_MARKER_END}` "
+                        f"block in `{rel}` so reversible EOS updates fail safely instead of corrupting surrounding rules."
+                    ),
+                    "details": {"marker_state": state},
+                }
+            )
+
+    # 2. Config tool_path: fail on ephemeral uvx/pipx/temp cache paths
+    for rel_cfg in ("eos/eos_repo_config.yaml", "eos_repo_config.yaml", "framework/eos_repo_config.yaml"):
+        cfg_path = root / rel_cfg
+        try:
+            if cfg_path.is_symlink() or not cfg_path.is_file() or not cfg_path.resolve().is_relative_to(root_res):
+                continue
+        except OSError:
+            continue
+        cfg = eos_config.load_repo_config(path=cfg_path)
+        raw_tp = cfg.get("tool_path")
+        if not isinstance(raw_tp, str) or not raw_tp.strip():
+            continue
+        cleaned_tp = raw_tp.strip()
+        norm_tp = cleaned_tp.replace("\\", "/").lower()
+        if any(marker in norm_tp for marker in _EPHEMERAL_TOOL_PATH_MARKERS):
+            findings.append(
+                {
+                    "code": "DOC-14",
+                    "category": "ephemeral_tool_path",
+                    "severity": "error",
+                    "path": rel_cfg,
+                    "summary": (
+                        f"Configured `tool_path` in {rel_cfg} ({cleaned_tp!r}) points into an ephemeral "
+                        f"uvx/pipx/temp cache path that breaks after cache eviction."
+                    ),
+                    "recommendation": (
+                        f"Update `tool_path` in `{rel_cfg}` to `eos/epic.py` (repo-local) or `~/.eos/bin/eos` (global trusted CLI)."
+                    ),
+                    "details": {"tool_path": cleaned_tp},
+                }
+            )
+
+    return findings
 
 
 def run_doctor(
@@ -1131,6 +1535,30 @@ def run_doctor(
                 summary=f"Cross-epic backlog reconciliation check failed closed: {exc}",
                 recommendation="Run `python3 eos/epic.py stale --strict --check-backlog` to inspect backlog link integrity.",
             )
+
+    # 12. GitHub workflow security & shallow-checkout hygiene (DOC-13)
+    for wf_finding in _scan_github_workflow_hygiene(root):
+        _add(
+            code=str(wf_finding.get("code") or "DOC-13"),
+            category=str(wf_finding.get("category") or "github_workflow_hygiene"),
+            severity=str(wf_finding.get("severity") or "warning"),
+            path=str(wf_finding.get("path") or ".github/workflows"),
+            summary=str(wf_finding.get("summary") or ""),
+            recommendation=str(wf_finding.get("recommendation") or ""),
+            details=wf_finding.get("details") if isinstance(wf_finding.get("details"), dict) else None,
+        )
+
+    # 13. Reversible rule-marker integrity & ephemeral uvx/pipx tool_path check (DOC-14)
+    for mk_finding in _scan_marker_and_tool_path_hygiene(root):
+        _add(
+            code=str(mk_finding.get("code") or "DOC-14"),
+            category=str(mk_finding.get("category") or "marker_tool_path_hygiene"),
+            severity=str(mk_finding.get("severity") or "error"),
+            path=str(mk_finding.get("path") or str(root)),
+            summary=str(mk_finding.get("summary") or ""),
+            recommendation=str(mk_finding.get("recommendation") or ""),
+            details=mk_finding.get("details") if isinstance(mk_finding.get("details"), dict) else None,
+        )
 
     errors = [f for f in findings if f["severity"] == "error"]
     warnings = [f for f in findings if f["severity"] == "warning"]
