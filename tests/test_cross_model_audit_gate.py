@@ -691,3 +691,53 @@ def test_specific_model_allowlists_preserve_raw_ids_end_to_end(tmp_path: Path) -
     dis_codes = {d["code"] for d in exc_dis.value.defects}
     assert "disallowed_writer_model" in dis_codes
     assert "disallowed_auditor_model" in dis_codes
+
+
+
+def test_reopen_clears_stale_reviewer_model_preventing_cross_model_bypass(tmp_path: Path) -> None:
+    repo, ep_dir = _setup_repo(
+        tmp_path,
+        name="reopen_clear_reviewer",
+        config_extra=(
+            "skeptic:\n"
+            "  require_different_model_family: true\n"
+            "  reopen_on_defect: true\n"
+        ),
+    )
+    ep = epic.load_epic(ep_dir)
+    ev = ep_dir / "evidence" / "ok.txt"
+    ev.parent.mkdir(parents=True, exist_ok=True)
+    ev.write_text("ok\n", encoding="utf-8")
+    _make_verifiable_card(ep, "S1-01", evidence=["evidence/ok.txt"])
+
+    epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
+    epic.release_card(
+        ep,
+        "S1-01",
+        status="done",
+        agent="claude-dev",
+        note="Initial verified close",
+        skeptic_by="gemini-aud",
+        auditor_model_family="gemini-2.5-pro",
+    )
+    assert epic.parse_card(ep.work / "S1-01.md").opt("reviewer_model") == "gemini-2.5-pro"
+
+    # Reopen card -> must clear auditor_model, auditor_model_family, auditor_tool, AND reviewer_model
+    epic.set_status(ep, "S1-01", "todo", "Reopening for follow-up fix")
+    reopened = epic.parse_card(ep.work / "S1-01.md")
+    assert reopened.opt("auditor_model") is None
+    assert reopened.opt("auditor_model_family") is None
+    assert reopened.opt("reviewer_model") is None
+
+    # Subsequent unaudited release without auditor_model_family MUST fail closed
+    epic.claim_card(ep, "S1-01", agent="claude-dev", model_family="claude-sonnet-4-5")
+    with pytest.raises(epic.SkepticQaError) as exc_missing:
+        epic.release_card(
+            ep,
+            "S1-01",
+            status="done",
+            agent="claude-dev",
+            note="Unaudited second close",
+        )
+    assert any(d["code"] == "missing_model_family_metadata" for d in exc_missing.value.defects)
+    assert epic.parse_card(ep.work / "S1-01.md").status == "todo"

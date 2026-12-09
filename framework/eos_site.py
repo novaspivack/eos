@@ -446,7 +446,7 @@ def _attach_proof_readiness(
                     done_linked += 1
                 elif st not in ("moved", "dropped"):
                     open_linked += 1
-                if row.get("created_by") == "external-github":
+                if row.get("created_by") == "external-github-issue":
                     external_created += 1
             gh_mod["linked_cards"] = public_linked
             gh_mod["summary"] = {

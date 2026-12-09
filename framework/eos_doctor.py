@@ -526,12 +526,12 @@ _EOS_WORKFLOW_TEXT_RE = re.compile(
     r"(?:eos/epic\.py|framework/epic\.py|novaspivack/eos|eos-proof-check|eos-pr-proof|"
     r"eos-github-bridge|eos-intake|eos-pr-summary|epic-operating-system|"
     r"\bgh\s+(?:check-pr|import-issue|format-pr-comment|sync-plan)\b|"
-    r"\beos\s+(?:validate|stale|check-rules|check-privacy|doctor|gh|promote)\b)",
+    r"\beos\s+(?:validate|stale|check-rules|check-privacy|check-pr|doctor|gh|promote)\b)",
     re.IGNORECASE,
 )
 _EOS_DIFF_PROOF_VALIDATE_RE = re.compile(
     r"(?:eos-pr-proof|eos-proof-check|eos-validate|\bgh\s+(?:check-pr|format-pr-comment)\b|"
-    r"\b(?:epic\.py|eos)\s+(?:stale|validate)\b)",
+    r"\b(?:epic\.py|eos)\s+(?:check-pr|stale|validate)\b)",
     re.IGNORECASE,
 )
 _EVENT_EXPR_RE = re.compile(r"\$\{\{[^}]*\bgithub\.event\.[^}]*\}\}")

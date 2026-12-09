@@ -643,3 +643,61 @@ def test_nested_private_epic_full_redaction_and_receipt_command_repo_root_scrubb
     assert res["cross_model"]["pairs"][0]["summary"] == "[redacted]"
     assert not any("EPIC_099_SEC" in r or ".eos-local" in r for r in res["remediation"])
     assert "EPIC_099_SEC" not in res["markdown"]
+
+
+
+def test_github_bridge_format_pr_comment_and_site_snapshot_redact_private_epics(tmp_path: Path) -> None:
+    repo = tmp_path / "gh_priv_repo"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.email", "dev@example.com")
+    _git(repo, "config", "user.name", "Dev")
+    (repo / ".gitignore").write_text(".eos-local/\nspecs/private_bucket/\n", encoding="utf-8")
+    (repo / "eos").mkdir()
+    (repo / "eos" / "eos_repo_config.yaml").write_text(
+        "version: 1\nmodules:\n  - github_bridge\nstreams:\n"
+        "  - id: priv-stream\n    title: Private Stream\n    kind: epics_dir\n"
+        "    path: specs/private_bucket\n    private: true\n",
+        encoding="utf-8",
+    )
+    priv_dir = repo / "specs" / "private_bucket" / "EPIC_088_CNF"
+    epic_mod.init_epic(priv_dir, "EPIC_088_CNF", "Secret Roadmap", scope="Private")
+    ep_priv = epic_mod.load_epic(priv_dir)
+    epic_mod.new_card(
+        ep_priv,
+        "S1-01",
+        "Confidential Secret Title",
+        "S1",
+        scope="Private work",
+        owns_paths=["src/secret.py"],
+        external_refs=["https://github.com/org/repo/issues/42"],
+        created_by="external-github-issue",
+    )
+    epic_mod.claim_card(ep_priv, "S1-01", agent="secret-writer-agent", model_family="claude-sonnet-4-5")
+    epic_mod.run_card_verification(ep_priv, "S1-01", [sys.executable, "-c", "print('ok')"])
+    epic_mod.release_card(
+        ep_priv,
+        "S1-01",
+        status="done",
+        agent="secret-writer-agent",
+        note="Done",
+        skeptic_by="secret-auditor",
+        auditor_model_family="gemini-2.5-pro",
+    )
+
+    comment_res = gh_bridge.format_pr_comment(priv_dir, ["S1-01"])
+    comment_blob = json.dumps(comment_res)
+    assert "EPIC_088_CNF" not in comment_blob
+    assert "secret-writer-agent" not in comment_blob
+    assert "secret-auditor" not in comment_blob
+    assert "Confidential Secret Title" not in comment_blob
+    assert "verify-S1-01" not in comment_blob
+    assert comment_res["epic"] == "[REDACTED PRIVATE EPIC]"
+    assert comment_res["cards"][0]["cross_model"]["summary"] == "[redacted]"
+
+    snap = gh_bridge.site_snapshot(repo)
+    snap_blob = json.dumps(snap)
+    assert "EPIC_088_CNF" not in snap_blob
+    assert "Confidential Secret Title" not in snap_blob
+    assert snap["linked_cards"][0]["epic"] == "[REDACTED PRIVATE EPIC]"
+    assert snap["linked_cards"][0]["created_by"] == "[redacted]"

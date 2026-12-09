@@ -4268,7 +4268,9 @@ dialog.inspector-dialog::backdrop {
 
 .pm-header-bar {
   align-items: center;
-  gap: 10px 14px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .pm-title-group {
@@ -4276,6 +4278,7 @@ dialog.inspector-dialog::backdrop {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 0 1 auto;
 }
 
 .pm-title-group .section-heading {
@@ -4290,28 +4293,30 @@ dialog.inspector-dialog::backdrop {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   max-width: 100%;
+  flex: 1 1 auto;
 }
 
 .pm-epic-select {
-  max-width: 240px;
-  min-width: 150px;
-  padding: 5px 8px;
+  max-width: 220px;
+  min-width: 140px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .pm-export-group {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
+  margin-inline-start: auto;
 }
 
 .pm-body {

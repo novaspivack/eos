@@ -2789,7 +2789,7 @@
     ];
     if (it.priority != null) badges.push(`<span class="pill pill-prio">P${esc(it.priority)}</span>`);
     if (it.is_bug) badges.push(bugBadgesHtml(it));
-    if (it.hold && it.effective_status !== "held") badges.push(`<span class="pill pill-held">${esc(t("status.held"))}</span>`);
+    if (it.hold) badges.push(`<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>`);
     if (it.epic_id) badges.push(`<span class="pill pill-mono">${esc(it.epic_id)}</span>`);
     if (it.item_kind === "card") badges.push(renderPrivacyBadgeHtml(Boolean(it.private), { short: false }));
     else if (it.private) badges.push(renderPrivacyBadgeHtml(true, { short: false }));
@@ -5534,7 +5534,8 @@
       const st = statsByEpic.get(ep);
       st.total += 1;
       const eff = n.effective_status || n.status;
-      if (eff === "claimed" || n.status === "in_progress" || n.claimed) st.active += 1;
+      const isPaused = Boolean(n.hold || (n.awaiting && String(n.awaiting).trim()) || eff === "held");
+      if (!isPaused && (eff === "claimed" || n.status === "in_progress" || n.claimed)) st.active += 1;
       if (!["done", "moved", "dropped", "deferred"].includes(String(n.status || "").toLowerCase())) st.open += 1;
       st.updatedMs = maxEpoch(st.updatedMs, n.completed_at);
       st.updatedMs = maxEpoch(st.updatedMs, n.updated_at);
@@ -5617,8 +5618,37 @@
     return pickRecentEpicId(nodes, epics, opts);
   }
 
+  function getActiveEpicIdSet(nodes, epics) {
+    const epicList = Array.isArray(epics) ? epics : [];
+    const epicMeta = new Map(epicList.map((e) => [e && e.id, e]));
+    const activeIds = new Set();
+    const nodesByEpic = new Map();
+    (Array.isArray(nodes) ? nodes : []).forEach((n) => {
+      const ep = (n && n.epic_id) || "";
+      if (!ep) return;
+      if (!nodesByEpic.has(ep)) nodesByEpic.set(ep, []);
+      nodesByEpic.get(ep).push(n);
+    });
+    nodesByEpic.forEach((epNodes, epId) => {
+      const meta = epicMeta.get(epId);
+      const epStatus = String((meta && meta.status) || "").toLowerCase();
+      if (epStatus === "complete" || epStatus === "superseded") return;
+      if (isLedgerOnlyEpic(epId, epNodes, meta)) return;
+      const hasOpen = epNodes.some(
+        (n) => !["done", "moved", "dropped", "deferred"].includes(String((n && n.status) || "").toLowerCase())
+      );
+      if (hasOpen || epStatus === "active") activeIds.add(epId);
+    });
+    return activeIds;
+  }
+
   function pickDefaultProgressMapEpic(nodes, epics) {
     if (!Array.isArray(nodes) || nodes.length <= 80) return "all";
+    const activeIds = getActiveEpicIdSet(nodes, epics);
+    if (activeIds.size >= 2) {
+      const activeNodeCount = nodes.filter((n) => activeIds.has(n && n.epic_id)).length;
+      if (activeNodeCount > 0 && activeNodeCount <= 80) return "__active__";
+    }
     return pickPresentEpic(nodes, epics, { requireCards: true }).epicId;
   }
 
@@ -6311,7 +6341,7 @@
     };
   }
 
-  const PR_PROOF_LOCAL_CMD = "python3 eos/epic.py gh check-pr --strict";
+  const PR_PROOF_LOCAL_CMD = "python3 eos/epic.py check-pr --strict";
   const PR_PROOF_WORKFLOW_SNIPPET = [
     "name: Verified by EOS",
     "on:",
@@ -6938,27 +6968,35 @@
       if (nb !== na) return nb - na;
       return NATURAL_COLLATOR.compare(b, a);
     });
+    const activeEpicIds = getActiveEpicIdSet(allNodes, epics);
+    const activeEpicNodes = allNodes.filter((n) => activeEpicIds.has(n.epic_id));
+    const hasActiveGroupOption = activeEpicIds.size >= 2 && activeEpicNodes.length > 0;
     const presentInfo = pickPresentEpic(allNodes, epics, { requireCards: true });
     const latestEpicId = presentInfo.epicId;
     const highestEpicId = pickHighestNumberEpicId(allNodes, epics, { requireCards: true });
+    const isValidScope = (sc) => sc === "all" || (sc === "__active__" && hasActiveGroupOption) || epicIdsInMap.includes(sc);
     let selectedEpic = state.progressMapEpic;
     let autoScoped = false;
     if (state.progressMapAutoFollow) {
-      if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
+      if (selectedEpic === null || !isValidScope(selectedEpic)) {
         selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
         autoScoped = allNodes.length > 80 && selectedEpic !== "all";
+      } else if (selectedEpic === "__active__") {
+        autoScoped = allNodes.length > 80;
       } else if (selectedEpic !== "all" || allNodes.length > 80) {
-        selectedEpic = latestEpicId;
-        state.progressMapEpic = latestEpicId;
+        selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
+        state.progressMapEpic = selectedEpic;
         autoScoped = allNodes.length > 80 && selectedEpic !== "all";
       }
-    } else if (selectedEpic === null || (selectedEpic !== "all" && !epicIdsInMap.includes(selectedEpic))) {
+    } else if (selectedEpic === null || !isValidScope(selectedEpic)) {
       selectedEpic = pickDefaultProgressMapEpic(allNodes, epics);
       autoScoped = allNodes.length > 80 && selectedEpic !== "all";
     }
 
     const filteredNodes = selectedEpic === "all"
       ? allNodes
+      : selectedEpic === "__active__"
+      ? activeEpicNodes
       : allNodes.filter((n) => n.epic_id === selectedEpic);
     const filteredUidSet = new Set(filteredNodes.map((n) => n.uid));
     const filteredEdges = allEdges.filter((e) => filteredUidSet.has(e.from) && filteredUidSet.has(e.to));
@@ -6974,6 +7012,9 @@
     const doneCount = filteredNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
     const epicOptionsHtml = [
       `<option value="all" ${selectedEpic === "all" ? "selected" : ""}>${esc(t("progress_map.all_epics_option", { count: allNodes.length }))}</option>`,
+      ...(hasActiveGroupOption
+        ? [`<option value="__active__" ${selectedEpic === "__active__" ? "selected" : ""}>${esc(t("progress_map.active_epics_option", { count: activeEpicNodes.length }))}</option>`]
+        : []),
       ...epicIdsInMap.map((epId) => {
         const epNodes = allNodes.filter((n) => n.epic_id === epId);
         const epDone = epNodes.filter((n) => progressMapStatusBucket(n) === "done").length;
@@ -11496,7 +11537,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${it.excerpt ? `<p class="k-card-excerpt">${esc(it.excerpt)}</p>` : ""}
       <div class="k-card-meta">
         ${it.epic_id ? `<span class="pill pill-mono" title="${esc(it.epic_id)}">${esc(it.epic_id)}</span>` : ""}
-        ${it.hold ? `<span class="pill pill-held">${esc(t("status.held"))}</span>` : ""}
+        ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
         ${it.stale_evidence ? `<span class="pill pill-danger">${esc(t("kanban.stale_badge"))}</span>` : ""}
         ${it.awaiting ? `<span class="pill pill-deferred" title="${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}">${esc(t("overview.awaiting_prefix", { who: it.awaiting }))}</span>` : ""}
         ${it.depends_on && it.depends_on.length ? `<span class="pill">${esc(t("kanban.deps_count", { count: it.depends_on.length }))}</span>` : ""}

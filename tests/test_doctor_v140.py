@@ -503,3 +503,27 @@ def test_real_eos_repo_backlog_reconciliation_has_zero_false_positives() -> None
     assert rep["ok"] is True, rep["errors"]
     assert rep["errors"] == []
     assert rep["shipped_overlap"] == [], rep["shipped_overlap"]
+
+
+
+def test_doc13_catches_shallow_checkout_on_core_check_pr(tmp_path: Path) -> None:
+    repo = tmp_path / "doc13_core_check_pr"
+    repo.mkdir()
+    _git(repo, "init", "-b", "main")
+    wf = repo / ".github" / "workflows" / "ci.yml"
+    wf.parent.mkdir(parents=True, exist_ok=True)
+    wf.write_text(
+        "name: EOS Core Check PR\n"
+        "on: [pull_request]\n"
+        "jobs:\n"
+        "  proof:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - run: python3 eos/epic.py check-pr --strict\n",
+        encoding="utf-8",
+    )
+    issues = eos_doctor._scan_github_workflow_hygiene(repo)
+    codes = [i.get("code") for i in issues]
+    assert "DOC-13" in codes
+    assert any("fetch-depth: 0" in str(i) for i in issues)

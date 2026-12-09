@@ -474,7 +474,7 @@ async function main() {
   const modHtml = app.renderGithubBridgeModuleBody(testSnap.modules.github_bridge, testSnap);
   assert(!modHtml.includes("<img "), "Raw <img tag must be escaped");
   assert(modHtml.includes("&lt;img src=x onerror=alert(1)&gt;"), "Escaped XSS payload expected");
-  assert(modHtml.includes("python3 eos/epic.py gh check-pr --strict"));
+  assert(modHtml.includes("python3 eos/epic.py check-pr --strict"));
   assert(modHtml.includes("novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"));
   assert(modHtml.includes("pull-requests: write"));
   assert(!modHtml.includes("steps: [{ uses: novaspivack/eos/actions/eos-proof-check@v1 }]"));
@@ -482,7 +482,7 @@ async function main() {
 
   const panelHtml = app.renderProofReadinessCardPanelHtml({ epic_id: "EPIC_001_TST", id: "S1-01" }, testSnap);
   assert(panelHtml.includes(bundles.en["proof.same_model_notice"]));
-  assert(panelHtml.includes("python3 eos/epic.py gh check-pr --strict"));
+  assert(panelHtml.includes("python3 eos/epic.py check-pr --strict"));
 
   // 3. All 14 locales + RTL (ar, he)
   const escHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -519,3 +519,29 @@ def test_pr_proof_workflow_snippet_matches_reusable_example() -> None:
     assert snippet_yaml["jobs"]["eos-proof"]["uses"] == "novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1"
     assert snippet_yaml["permissions"]["contents"] == "read"
     assert snippet_yaml["permissions"]["pull-requests"] == "write"
+
+
+
+def test_attach_proof_readiness_recounts_external_github_issue_and_progress_map_hold_scope() -> None:
+    snap = {
+        "modules": {
+            "github_bridge": {
+                "summary": {"epics_with_links": 2, "linked_cards": 2, "open_linked_cards": 1, "done_linked_cards": 1, "external_github_created": 2},
+                "linked_cards": [
+                    {"epic": "EPIC_001_PUB", "id": "S1-01", "status": "done", "is_private": False, "created_by": "external-github-issue"},
+                    {"epic": "[REDACTED PRIVATE EPIC]", "id": "S1-02", "status": "todo", "is_private": True, "created_by": "[redacted]"},
+                ],
+                "proof_readiness": {"total_cards": 1, "cards": []},
+            }
+        }
+    }
+    res = eos_site._attach_proof_readiness(snap, ROOT, exclude_private=True)
+    assert res["modules"]["github_bridge"]["summary"]["external_github_created"] == 1
+    assert res["modules"]["github_bridge"]["summary"]["linked_cards"] == 1
+
+    # Verify i18n keys for hold: true ('Paused (On Hold)') and Active Epics option exist across all 14 locales
+    locales = json.loads((ASSETS_DIR / "i18n" / "locales.json").read_text(encoding="utf-8"))
+    for loc in locales:
+        cat = json.loads((ASSETS_DIR / "i18n" / f"{loc['code']}.json").read_text(encoding="utf-8"))
+        assert cat.get("card.paused_on_hold")
+        assert "{count}" in (cat.get("progress_map.active_epics_option") or "")

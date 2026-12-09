@@ -2883,6 +2883,45 @@ def collect_repo_snapshot(
 
         board_seed = (cfg.get("board") or {}).get("seed_file")
         board_snap = _eos_board.collect_board_snapshot(root, seed_file=board_seed)
+        if exclude_private and isinstance(board_snap, dict):
+            priv_epic_names: set[str] = set()
+            try:
+                import eos_privacy as _eos_priv
+                for s_def in load_stream_definitions(
+                    root, config_path=config_path, extra_streams_path=extra_streams_path, exclude_private=False
+                ):
+                    if not getattr(s_def, "private", False):
+                        continue
+                    s_path = getattr(s_def, "path", None)
+                    if s_path is None:
+                        continue
+                    sp = Path(s_path)
+                    if not sp.is_absolute():
+                        sp = (root / sp).resolve()
+                    if (sp / "_eos" / "EPIC.md").is_file():
+                        priv_epic_names.add(sp.name)
+                    elif sp.is_dir():
+                        try:
+                            for child in sp.iterdir():
+                                if child.is_dir() and not child.is_symlink() and (child / "_eos" / "EPIC.md").is_file():
+                                    priv_epic_names.add(child.name)
+                        except OSError:
+                            pass
+            except Exception:  # noqa: BLE001
+                priv_epic_names = set()
+            if priv_epic_names:
+                for bkey in ("presence", "recently_completed", "reservations"):
+                    rows_b = board_snap.get(bkey)
+                    if isinstance(rows_b, list):
+                        board_snap[bkey] = [
+                            row for row in rows_b
+                            if not (isinstance(row, dict) and str(row.get("epic") or "") in priv_epic_names)
+                        ]
+                if isinstance(board_snap.get("presence"), list):
+                    board_snap["active_count"] = sum(
+                        1 for row in board_snap["presence"]
+                        if isinstance(row, dict) and row.get("status") == "active"
+                    )
     except Exception:  # noqa: BLE001
         board_snap = {
             "active_count": 0,

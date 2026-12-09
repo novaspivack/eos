@@ -443,6 +443,7 @@ def _parse_verify_receipt(
     *,
     expected_card_id: str | None = None,
     expected_epic_name: str | None = None,
+    repo_root: Path | None = None,
 ) -> dict[str, Any] | None:
     return eos_proof.parse_verify_receipt(
         receipt_path,
@@ -450,6 +451,7 @@ def _parse_verify_receipt(
         recorded_hash,
         expected_card_id=expected_card_id,
         expected_epic_name=expected_epic_name,
+        repo_root=repo_root,
     )
 
 
@@ -467,16 +469,18 @@ def format_pr_comment(
     if load_errs:
         raise epic_mod.EosError("; ".join(load_errs))
     eff_root = Path(ep.repo_root or ep.root).resolve()
+    epic_is_priv = eos_proof._is_epic_private(eff_root, ep)
+    safe_epic_label = "[REDACTED PRIVATE EPIC]" if epic_is_priv else ep.name
 
     rows: list[dict[str, Any]] = []
     for cid in clean_ids:
         if cid not in cards:
-            raise epic_mod.EosError(f"Card {cid!r} not found in {ep.name}")
+            raise epic_mod.EosError(f"Card {cid!r} not found in {safe_epic_label}")
         card = cards[cid]
         if getattr(card, "error", None):
             raise epic_mod.EosError(f"{cid}: {card.error}")
 
-        is_priv = eos_proof._is_card_or_epic_private(eff_root, ep, card)
+        is_priv = epic_is_priv or eos_proof._is_card_or_epic_private(eff_root, ep, card)
         ev_refs = list(card.lst("evidence"))
         ev_hashes = dict(card.evidence_hashes)
         receipts: list[dict[str, Any]] = []
@@ -490,13 +494,34 @@ def format_pr_comment(
                     ev_hashes.get(norm_ref),
                     expected_card_id=card.id,
                     expected_epic_name=ep.name,
+                    repo_root=eff_root,
                 )
                 if rec is not None:
                     if is_priv:
-                        rec["command"] = "[redacted]"
+                        rec = {
+                            "ref": "[redacted]",
+                            "status": rec.get("status"),
+                            "exit_code": rec.get("exit_code"),
+                            "card_matches": rec.get("card_matches"),
+                            "epic_matches": rec.get("epic_matches"),
+                            "hash_matches": rec.get("hash_matches"),
+                            "command": "[redacted]",
+                            "epic_name": "[REDACTED PRIVATE EPIC]",
+                            "agent": "[redacted]",
+                        }
                     receipts.append(rec)
 
         cm_info = eos_proof._extract_audit_attribution(card, epic_mod)
+        if is_priv:
+            cm_info = {
+                "writer_agent": None,
+                "auditor_agent": None,
+                "writer_model_family": None,
+                "auditor_model_family": None,
+                "cross_model_distinct": bool(cm_info.get("cross_model_distinct")),
+                "same_model_self_audit": bool(cm_info.get("same_model_self_audit")),
+                "summary": "[redacted]",
+            }
         safe_title = (
             "[REDACTED PRIVATE CARD]"
             if is_priv
@@ -522,7 +547,7 @@ def format_pr_comment(
     self_audit_cards = [r["id"] for r in rows if (r.get("cross_model") or {}).get("same_model_self_audit")]
     lines: list[str] = [
         PR_COMMENT_MARKER,
-        f"### EOS Card & Verification Summary (`{ep.name}`)",
+        f"### EOS Card & Verification Summary (`{safe_epic_label}`)",
         "",
         f"- **Cards:** {len(rows)} ({done_count} `done`)",
     ]
@@ -583,7 +608,7 @@ def format_pr_comment(
     markdown = "\n".join(lines)
     return {
         "marker": PR_COMMENT_MARKER,
-        "epic": ep.name,
+        "epic": safe_epic_label,
         "card_count": len(rows),
         "done_count": done_count,
         "cards": rows,
@@ -764,7 +789,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
             is_priv = eos_proof._is_card_or_epic_private(root, ep, c)
             linked_rows.append(
                 {
-                    "epic": ep.name,
+                    "epic": "[REDACTED PRIVATE EPIC]" if is_priv else ep.name,
                     "id": c.id,
                     "title": "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
                         eos_proof.sanitize_public_text(sanitize_external_text(c.title), repo_root=root).splitlines()
@@ -772,7 +797,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
                     "stage": c.stage,
                     "status": c.status,
                     "is_private": is_priv,
-                    "created_by": created_by,
+                    "created_by": "[redacted]" if is_priv else created_by,
                     "github_urls": [] if is_priv else gh_urls,
                     "issue_numbers": [] if is_priv else issue_nums,
                 }

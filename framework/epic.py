@@ -3984,6 +3984,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["completed_by"] = None
         if card.meta.get("auditor_model") is not None:
             updates["auditor_model"] = None
+        if card.meta.get("reviewer_model") is not None:
+            updates["reviewer_model"] = None
         if card.meta.get("auditor_model_family") is not None:
             updates["auditor_model_family"] = None
         if card.meta.get("auditor_tool") is not None:
