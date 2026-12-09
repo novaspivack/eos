@@ -5,7 +5,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 29 Handbooks by Domain](#all-29-handbooks-by-domain)
+2. [All 31 Handbooks by Domain](#all-31-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -149,7 +149,7 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 
 ---
 
-## All 29 Handbooks by Domain
+## All 31 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -192,6 +192,11 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 28. **[Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Run EOS on zero-code repositories for Deferred Ideas promotion, reading lists, watchlists, Knowledge Graph exploration, and Rolling Phased Chat.
 29. **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Run a company or multi-bot autonomous fleet (Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet) across code and non-code departments on a private Git-backed EOS repo with external DB/SaaS integration patterns and lightweight CI.
 
+### PR Proof, Trust & Cross-Model Verification
+
+30. **[PR Proof Packets & Trust Handbook](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)** — Beginner-friendly walkthrough for `Verified by EOS` PR Proof Packets, `Owned Files SHA-256` integrity, the 1-commit workflow (no false `HEAD` drift), 5-line `@v1` GitHub Action, optional signed commits, safe two-stage `workflow_run` fork-PR comments, `DOC-13` hygiene, and build-time Lean 4 proofs (with zero Lean install required by users).
+31. **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Beginner-friendly guide to mechanical `Writer != Auditor` verification across model families, zero-friction solo defaults vs. 1-line team opt-in and `~/.eos/master_policy.yaml` `locked_true` enforcement, allowlists & pairings, PR Proof Packet integration, and pairing with `/eos-crucible`, `/eos-audit`, `/eos-harden`, and Zero-Mock Stranger E2E verification.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -229,6 +234,8 @@ python3 examples/collision-lab/metaswarm_sim.py --scale-bench --json
 | Install the official EOS Antigravity plugin or Claude/Cursor/Codex bundles, or sync GitHub Issues & PRs | [IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) |
 | Sync filtered working sets from Jira, Linear, Trello, Notion, Salesforce/HubSpot CRM, or custom JSON (`--with-module trackers`) | [TRACKER_AND_CRM_BRIDGE_HANDBOOK.md](TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) |
 | Pair `alphaXiv/OpenResearch` (`orx`) and arXiv/Zenodo literature pipelines with EOS evidence pinning | [OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md](OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md) |
+| Set up `Verified by EOS` PR Proof Packets, `Owned Files SHA-256`, signed commits, or safe fork-PR CI | [PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) |
+| Enforce `Writer != Auditor` cross-model verification, pairings, or `~/.eos/master_policy.yaml` locks | [CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) |
 
 ---
 

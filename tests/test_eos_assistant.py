@@ -85,11 +85,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client opencode",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "29` step-by-step operational handbooks",
+        "31` step-by-step operational handbooks",
         "WORKTREE_AND_REWIND_HANDBOOK.md",
         "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
         "POWER_WORKFLOWS_HANDBOOK.md",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
+        "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md",
+        "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
@@ -136,7 +138,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "29 operational handbooks",
+        "31 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 
@@ -221,3 +223,20 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     assert "EOS_ASSISTANT_KNOWLEDGE.md" in res_slash["reply"]
     assert "/eos-ship" in res_slash["reply"]
     assert "/eos-rewind" in res_slash["reply"]
+
+    # 10. PR Proof Packets & Cross-Model Verification Handbooks
+    res_proof = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do PR Proof Packets and check-pr work?",
+        writable=False,
+    )
+    assert "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md" in res_proof["reply"]
+
+    res_cm = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How does Cross-Model Verification writer != auditor work?",
+        writable=False,
+    )
+    assert "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md" in res_cm["reply"]
