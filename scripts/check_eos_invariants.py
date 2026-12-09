@@ -53,6 +53,8 @@ ALLOWED_SCRIPT_MODULE_IMPORTS: dict[str, set[str]] = {
         "lean_audit",
         "modules.lean",
         "modules.lean.lean_audit",
+        "modules.releases",
+        "modules.releases.releases",
         "modules.trackers",
         "modules.trackers.bridge",
     },
@@ -167,10 +169,12 @@ def _is_allowed_script_module_import(rel: str, module_name: str, imported_names:
     allowed = ALLOWED_SCRIPT_MODULE_IMPORTS.get(rel)
     if not allowed:
         return False
-    if module_name in ("lean_audit", "modules.lean.lean_audit", "modules.trackers.bridge"):
+    if module_name in ("lean_audit", "modules.lean.lean_audit", "modules.releases.releases", "modules.trackers.bridge"):
         return True
     if module_name == "modules.lean" and imported_names:
         return all(name == "lean_audit" for name in imported_names)
+    if module_name == "modules.releases" and imported_names:
+        return all(name == "releases" for name in imported_names)
     if module_name == "modules.trackers" and imported_names:
         return all(name == "bridge" for name in imported_names)
     return False
@@ -1343,6 +1347,8 @@ _V140_OFFLINE_MODULES: tuple[str, ...] = (
     "framework/eos_reflex.py",
     "framework/eos_acp.py",
     "framework/eos_skills.py",
+    "framework/eos_intake.py",
+    "framework/eos_factory.py",
 )
 _V140_BANNED_NET_ROOTS: frozenset[str] = frozenset({
     "urllib",
@@ -1929,6 +1935,8 @@ def check_v140_core_proof_trust_ratchets(
             "eos_reflex.py",
             "eos_acp.py",
             "eos_skills.py",
+            "eos_intake.py",
+            "eos_factory.py",
             "_atomic.py",
         }
         if core_req_set is None:
@@ -1969,6 +1977,8 @@ _V150_STDLIB_ONLY_MODULES: tuple[str, ...] = (
     "framework/eos_reflex.py",
     "framework/eos_acp.py",
     "framework/eos_skills.py",
+    "framework/eos_intake.py",
+    "framework/eos_factory.py",
 )
 _V150_BANNED_TUI_ROOTS: frozenset[str] = frozenset({
     "textual",
@@ -2618,12 +2628,16 @@ _V170_CLOSED_IMPORTLIB_FORBIDDEN: tuple[str, ...] = (
     "framework/eos_reflex.py",
     "framework/eos_acp.py",
     "framework/eos_skills.py",
+    "framework/eos_intake.py",
+    "framework/eos_factory.py",
 )
 _V170_AUTOPILOT_CORE_MODULES: tuple[str, ...] = (
     "framework/eos_autopilot_kernel.py",
     "framework/eos_reflex.py",
     "framework/eos_acp.py",
     "framework/eos_skills.py",
+    "framework/eos_intake.py",
+    "framework/eos_factory.py",
 )
 _V170_REQUIRED_STATIC_FORBIDDEN: tuple[str, ...] = (
     ".eos-local/kill_switch.json",
@@ -2836,6 +2850,387 @@ def check_v170_autopilot_safety_ratchets(
         _AutopilotSafetyVisitor().visit(tree)
 
 
+def _has_call_name(node: ast.AST, target: str) -> bool:
+    return any(
+        isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == target
+        for sub in ast.walk(node)
+    )
+
+
+def _has_attr_name(node: ast.AST, attr: str) -> bool:
+    return any(
+        isinstance(sub, ast.Attribute) and sub.attr == attr
+        for sub in ast.walk(node)
+    )
+
+
+def _has_str_const(node: ast.AST, value: str) -> bool:
+    return any(
+        isinstance(sub, ast.Constant) and isinstance(sub.value, str) and value in sub.value
+        for sub in ast.walk(node)
+    )
+
+
+def check_v180_inbox_quarantine_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce v1.8.0 inbox quarantine gate across epic.py, eos_reflex.py, kernel, and autopilot."""
+    epic_path = repo_root / "framework" / "epic.py"
+    if epic_path.is_file():
+        tree = _parsed_ast(epic_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        q_fn = fn_map.get("_evaluate_card_quarantine_for_worker")
+        if q_fn is None or not _has_call_name(q_fn, "evaluate_inbox_quarantine_gate"):
+            errors.append(
+                "v1.8.0 inbox-quarantine ratchet violation: framework/epic.py::_evaluate_card_quarantine_for_worker() "
+                "must invoke evaluate_inbox_quarantine_gate()"
+            )
+        for fn_name in ("ready_cards", "claim_card"):
+            fn = fn_map.get(fn_name)
+            if fn is None or not _has_call_name(fn, "_evaluate_card_quarantine_for_worker"):
+                errors.append(
+                    f"v1.8.0 inbox-quarantine ratchet violation: framework/epic.py::{fn_name}() "
+                    "must enforce _evaluate_card_quarantine_for_worker()"
+                )
+
+    reflex_path = repo_root / "framework" / "eos_reflex.py"
+    if reflex_path.is_file():
+        tree = _parsed_ast(reflex_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        tier_fn = fn_map.get("_resolve_card_trust_tier")
+        if tier_fn is None or not _has_str_const(tier_fn, "untrusted_external") or not _has_call_name(tier_fn, "_is_triage_or_intake_meta"):
+            errors.append(
+                "v1.8.0 inbox-quarantine ratchet violation: framework/eos_reflex.py::_resolve_card_trust_tier() "
+                "must fail closed to 'untrusted_external' for INB-*/triage_inbox/source_channel/<untrusted_*> cards"
+            )
+        q_worker_fn = fn_map.get("_evaluate_card_quarantine_for_coding_worker")
+        if q_worker_fn is None or not _has_call_name(q_worker_fn, "evaluate_inbox_quarantine_gate"):
+            errors.append(
+                "v1.8.0 inbox-quarantine ratchet violation: framework/eos_reflex.py::_evaluate_card_quarantine_for_coding_worker() "
+                "must invoke evaluate_inbox_quarantine_gate()"
+            )
+        eval_fn = fn_map.get("_evaluate_events_against_state")
+        collect_fn = fn_map.get("_collect_repo_events")
+        top_eval_fn = fn_map.get("evaluate_reflexes")
+        if (
+            eval_fn is None
+            or not _has_call_name(eval_fn, "_evaluate_card_quarantine_for_coding_worker")
+            or collect_fn is None
+            or not _has_call_name(collect_fn, "_evaluate_card_quarantine_for_coding_worker")
+            or top_eval_fn is None
+            or not _has_call_name(top_eval_fn, "_evaluate_events_against_state")
+        ):
+            errors.append(
+                "v1.8.0 inbox-quarantine ratchet violation: framework/eos_reflex.py::evaluate_reflexes() "
+                "must enforce _evaluate_card_quarantine_for_coding_worker() across event collection and evaluation"
+            )
+
+    kernel_path = repo_root / "framework" / "eos_autopilot_kernel.py"
+    if kernel_path.is_file():
+        tree = _parsed_ast(kernel_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        for fn_name in ("check_card_inbox_quarantine", "evaluate_autopilot_dispatch_gate"):
+            fn = fn_map.get(fn_name)
+            if fn is None or not _has_call_name(fn, "evaluate_inbox_quarantine_gate"):
+                errors.append(
+                    f"v1.8.0 inbox-quarantine ratchet violation: framework/eos_autopilot_kernel.py::{fn_name}() "
+                    "must enforce evaluate_inbox_quarantine_gate()"
+                )
+
+    ap_path = repo_root / "modules" / "autopilot" / "autopilot.py"
+    if ap_path.is_file():
+        tree = _parsed_ast(ap_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        sel_fn = fn_map.get("_select_ready_candidates")
+        if sel_fn is None or not (
+            _has_call_name(sel_fn, "check_card_inbox_quarantine")
+            or _has_call_name(sel_fn, "evaluate_inbox_quarantine_gate")
+        ):
+            errors.append(
+                "v1.8.0 inbox-quarantine ratchet violation: modules/autopilot/autopilot.py::_select_ready_candidates() "
+                "must enforce check_card_inbox_quarantine()"
+            )
+
+
+def check_v180_intake_bridge_and_board_notice_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce v1.8.0 intake yaml.safe_*, pre-write privacy, blind inbox_only MCP, metadata-only board notices, and zero-subproc watch."""
+    intake_path = repo_root / "framework" / "eos_intake.py"
+    if intake_path.is_file():
+        tree = _parsed_ast(intake_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        for sub in ast.walk(tree):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                if (
+                    isinstance(sub.func.value, ast.Name)
+                    and sub.func.value.id == "yaml"
+                    and sub.func.attr in ("load", "unsafe_load", "full_load")
+                ):
+                    errors.append(
+                        f"v1.8.0 intake-bridge ratchet violation: framework/eos_intake.py:{sub.lineno} "
+                        f"calls unsafe yaml.{sub.func.attr}()"
+                    )
+        drop_fn = fn_map.get("create_intake_drop")
+        if drop_fn is None:
+            errors.append("v1.8.0 intake-bridge ratchet violation: missing create_intake_drop() in framework/eos_intake.py")
+        else:
+            if not _has_call_name(drop_fn, "enforce_card_write_privacy"):
+                errors.append(
+                    "v1.8.0 intake-bridge ratchet violation: create_intake_drop() must call enforce_card_write_privacy()"
+                )
+            if not (_has_attr_name(drop_fn, "O_CREAT") and _has_attr_name(drop_fn, "O_EXCL")):
+                errors.append(
+                    "v1.8.0 intake-bridge ratchet violation: create_intake_drop() must use O_CREAT | O_EXCL atomic open"
+                )
+        render_fn = fn_map.get("_render_intake_card_markdown")
+        if render_fn is None or not _has_call_name(render_fn, "safe_dump"):
+            errors.append(
+                "v1.8.0 intake-bridge ratchet violation: _render_intake_card_markdown() must serialize frontmatter via yaml.safe_dump()"
+            )
+        notice_fn = fn_map.get("format_intake_board_notice")
+        if notice_fn is None:
+            errors.append(
+                "v1.8.0 intake-bridge ratchet violation: missing format_intake_board_notice() in framework/eos_intake.py"
+            )
+        else:
+            arg_names = {a.arg for a in notice_fn.args.args + notice_fn.args.kwonlyargs}
+            if arg_names & {"body", "raw_body", "html_body"}:
+                errors.append(
+                    "v1.8.0 board-notice ratchet violation: format_intake_board_notice() must never accept raw body parameters"
+                )
+            if not (_has_str_const(notice_fn, "<untrusted_intake_notice") and _has_str_const(notice_fn, "</untrusted_intake_notice>")):
+                errors.append(
+                    "v1.8.0 board-notice ratchet violation: format_intake_board_notice() must fence with <untrusted_intake_notice>"
+                )
+
+    mcp_path = repo_root / "framework" / "eos_mcp.py"
+    if mcp_path.is_file():
+        tree = _parsed_ast(mcp_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        profiles_val: tuple[str, ...] | list[str] | None = None
+        tiers_val: tuple[str, ...] | list[str] | None = None
+        for node in tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                for tgt in targets:
+                    if isinstance(tgt, ast.Name) and node.value is not None:
+                        if tgt.id == "VALID_MCP_PROFILES":
+                            try:
+                                profiles_val = ast.literal_eval(node.value)
+                            except Exception:
+                                pass
+                        elif tgt.id == "VALID_MCP_TOOL_TIERS":
+                            try:
+                                tiers_val = ast.literal_eval(node.value)
+                            except Exception:
+                                pass
+        if not profiles_val or "inbox_only" not in profiles_val:
+            errors.append("v1.8.0 intake-bridge ratchet violation: framework/eos_mcp.py::VALID_MCP_PROFILES missing 'inbox_only'")
+        if not tiers_val or "inbox_intake" not in tiers_val:
+            errors.append("v1.8.0 intake-bridge ratchet violation: framework/eos_mcp.py::VALID_MCP_TOOL_TIERS missing 'inbox_intake'")
+        gate_fn = fn_map.get("evaluate_mcp_tool_gate")
+        if gate_fn is None or not (_has_str_const(gate_fn, "inbox_only") and _has_str_const(gate_fn, "inbox_intake")):
+            errors.append(
+                "v1.8.0 intake-bridge ratchet violation: evaluate_mcp_tool_gate() must enforce blind write-only 'inbox_only' / 'inbox_intake'"
+            )
+        intake_tool_ok = False
+        for sub in ast.walk(tree):
+            if isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "McpToolSpec":
+                kw_map = {kw.arg: kw.value for kw in sub.keywords if kw.arg}
+                name_node = kw_map.get("name")
+                tier_node = kw_map.get("tier")
+                if (
+                    isinstance(name_node, ast.Constant)
+                    and name_node.value == "eos_intake_add"
+                    and isinstance(tier_node, ast.Constant)
+                    and tier_node.value == "inbox_intake"
+                ):
+                    intake_tool_ok = True
+        if not intake_tool_ok:
+            errors.append(
+                "v1.8.0 intake-bridge ratchet violation: eos_intake_add McpToolSpec must declare tier='inbox_intake'"
+            )
+
+    board_path = repo_root / "framework" / "eos_board.py"
+    if board_path.is_file():
+        tree = _parsed_ast(board_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        post_fn = fn_map.get("post_intake_notice")
+        if post_fn is None or not _has_call_name(post_fn, "_sanitize_intake_notice_metadata"):
+            errors.append(
+                "v1.8.0 board-notice ratchet violation: framework/eos_board.py::post_intake_notice() "
+                "must sanitize via _sanitize_intake_notice_metadata()"
+            )
+        san_fn = fn_map.get("_sanitize_intake_notice_metadata")
+        if san_fn is None or not _has_str_const(san_fn, "<untrusted_intake_notice"):
+            errors.append(
+                "v1.8.0 board-notice ratchet violation: framework/eos_board.py::_sanitize_intake_notice_metadata() "
+                "must emit fenced <untrusted_intake_notice>"
+            )
+        watch_fn = fn_map.get("_watch_board_wake_on_message")
+        if watch_fn is None:
+            errors.append(
+                "v1.8.0 board-watch ratchet violation: missing _watch_board_wake_on_message() in framework/eos_board.py"
+            )
+        else:
+            for sub in ast.walk(watch_fn):
+                if isinstance(sub, ast.Import) and any(a.name == "subprocess" for a in sub.names):
+                    errors.append(
+                        f"v1.8.0 board-watch ratchet violation: framework/eos_board.py:{sub.lineno} "
+                        "imports subprocess inside _watch_board_wake_on_message()"
+                    )
+                elif isinstance(sub, ast.ImportFrom) and sub.module == "subprocess":
+                    errors.append(
+                        f"v1.8.0 board-watch ratchet violation: framework/eos_board.py:{sub.lineno} "
+                        "imports from subprocess inside _watch_board_wake_on_message()"
+                    )
+                elif isinstance(sub, ast.Call):
+                    cname = _ast_call_target_name(sub.func)
+                    if cname in ("Popen", "check_call", "check_output") or (
+                        isinstance(sub.func, ast.Attribute)
+                        and isinstance(sub.func.value, ast.Name)
+                        and sub.func.value.id == "subprocess"
+                    ):
+                        errors.append(
+                            f"v1.8.0 board-watch ratchet violation: framework/eos_board.py:{sub.lineno} "
+                            f"invokes subprocess ({cname}) inside _watch_board_wake_on_message()"
+                        )
+
+
+def check_v180_doc18_lock_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce DOC-18 stale Git lockfile TOCTOU guards and explicit --fix-stale-locks isolation."""
+    doc_path = repo_root / "framework" / "eos_doctor.py"
+    if not doc_path.is_file():
+        return
+    tree = _parsed_ast(doc_path, ast_cache)
+    fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+
+    if "evaluate_stale_lock_gate" not in fn_map:
+        errors.append("v1.8.0 DOC-18 ratchet violation: missing evaluate_stale_lock_gate() in framework/eos_doctor.py")
+
+    scan_fn = fn_map.get("_scan_workspace_friction_doc18")
+    if scan_fn is None:
+        errors.append("v1.8.0 DOC-18 ratchet violation: missing _scan_workspace_friction_doc18() in framework/eos_doctor.py")
+    else:
+        if not _has_call_name(scan_fn, "evaluate_stale_lock_gate"):
+            errors.append(
+                "v1.8.0 DOC-18 ratchet violation: _scan_workspace_friction_doc18() must enforce evaluate_stale_lock_gate()"
+            )
+        if not _has_str_const(scan_fn, "O_NOFOLLOW"):
+            errors.append(
+                "v1.8.0 DOC-18 ratchet violation: _scan_workspace_friction_doc18() must open lockfiles with O_NOFOLLOW"
+            )
+        if not _has_attr_name(scan_fn, "st_nlink"):
+            errors.append(
+                "v1.8.0 DOC-18 ratchet violation: _scan_workspace_friction_doc18() must verify st_nlink == 1"
+            )
+        if not _has_str_const(scan_fn, "allow_unlink_stale_lock"):
+            errors.append(
+                "v1.8.0 DOC-18 ratchet violation: _scan_workspace_friction_doc18() must require allow_unlink_stale_lock before unlink"
+            )
+
+    run_fn = fn_map.get("run_doctor")
+    if run_fn is not None:
+        for sub in ast.walk(run_fn):
+            if isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "_scan_workspace_friction_doc18":
+                for kw in sub.keywords:
+                    if kw.arg == "fix_stale_locks":
+                        names = {n.id for n in ast.walk(kw.value) if isinstance(n, ast.Name)}
+                        if "fix" in names or "fix_stale_locks" not in names:
+                            errors.append(
+                                "v1.8.0 DOC-18 ratchet violation: run_doctor() must gate _scan_workspace_friction_doc18 "
+                                "strictly on fix_stale_locks (never generic fix)"
+                            )
+
+
+def check_v180_release_and_factory_ratchet(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Enforce v1.8.0 HEAD-pinned release gate and monotonic eos_factory.yaml compiler clamping."""
+    rel_path = repo_root / "modules" / "releases" / "releases.py"
+    if rel_path.is_file():
+        tree = _parsed_ast(rel_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        if "evaluate_release_formal_qa_gate" not in fn_map:
+            errors.append(
+                "v1.8.0 release ratchet violation: missing evaluate_release_formal_qa_gate() in modules/releases/releases.py"
+            )
+        chk_fn = fn_map.get("run_release_gate_check")
+        if chk_fn is None or not (
+            _has_call_name(chk_fn, "evaluate_release_formal_qa_gate")
+            and _has_call_name(chk_fn, "check_receipt_head_freshness")
+        ):
+            errors.append(
+                "v1.8.0 release ratchet violation: run_release_gate_check() must invoke "
+                "check_receipt_head_freshness() and evaluate_release_formal_qa_gate()"
+            )
+
+    fac_path = repo_root / "framework" / "eos_factory.py"
+    if fac_path.is_file():
+        tree = _parsed_ast(fac_path, ast_cache)
+        fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+        for sub in ast.walk(tree):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                if (
+                    isinstance(sub.func.value, ast.Name)
+                    and sub.func.value.id == "yaml"
+                    and sub.func.attr in ("load", "unsafe_load", "full_load")
+                ):
+                    errors.append(
+                        f"v1.8.0 factory ratchet violation: framework/eos_factory.py:{sub.lineno} "
+                        f"calls unsafe yaml.{sub.func.attr}()"
+                    )
+        if "evaluate_factory_apply_gate" not in fn_map:
+            errors.append("v1.8.0 factory ratchet violation: missing evaluate_factory_apply_gate() in framework/eos_factory.py")
+        plan_fn = fn_map.get("plan_factory_apply")
+        if plan_fn is None or not (
+            _has_call_name(plan_fn, "evaluate_factory_apply_gate")
+            and _has_call_name(plan_fn, "_check_within_master_policy")
+        ):
+            errors.append(
+                "v1.8.0 factory ratchet violation: plan_factory_apply() must enforce "
+                "_check_within_master_policy() and evaluate_factory_apply_gate()"
+            )
+        comp_fn = fn_map.get("_compile_factory_to_repo_config")
+        if comp_fn is None or not _has_call_name(comp_fn, "clamp_capability_profile"):
+            errors.append(
+                "v1.8.0 factory ratchet violation: _compile_factory_to_repo_config() must clamp via clamp_capability_profile()"
+            )
+        read_fn = fn_map.get("_read_text_nofollow")
+        if read_fn is None or not _has_str_const(read_fn, "O_NOFOLLOW"):
+            errors.append(
+                "v1.8.0 factory ratchet violation: _read_text_nofollow() must use O_NOFOLLOW"
+            )
+        human_fn = fn_map.get("_check_preserves_human_only")
+        prot_fn = fn_map.get("_check_preserves_protected_paths")
+        if human_fn is None or not _has_attr_name(human_fn, "HUMAN_ONLY_CAPABILITIES"):
+            errors.append(
+                "v1.8.0 factory ratchet violation: _check_preserves_human_only() must enforce HUMAN_ONLY_CAPABILITIES"
+            )
+        if prot_fn is None or not (
+            _has_attr_name(prot_fn, "DEFAULT_PROTECTED_PATHS")
+            or any(isinstance(s, ast.Name) and s.id == "_DEFAULT_PROTECTED_PATHS_LOWER" for s in ast.walk(prot_fn))
+        ):
+            errors.append(
+                "v1.8.0 factory ratchet violation: _check_preserves_protected_paths() must enforce DEFAULT_PROTECTED_PATHS"
+            )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -2861,6 +3256,10 @@ def main() -> int:
     check_v140_core_proof_trust_ratchets(errors, ast_cache=ast_cache)
     check_v150_worktree_rewind_top_finops_ratchets(errors, ast_cache=ast_cache)
     check_v170_autopilot_safety_ratchets(errors, ast_cache=ast_cache)
+    check_v180_inbox_quarantine_ratchet(errors, ast_cache=ast_cache)
+    check_v180_intake_bridge_and_board_notice_ratchet(errors, ast_cache=ast_cache)
+    check_v180_doc18_lock_ratchet(errors, ast_cache=ast_cache)
+    check_v180_release_and_factory_ratchet(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)

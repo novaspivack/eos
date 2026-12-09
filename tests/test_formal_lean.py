@@ -74,6 +74,25 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "InitSafetyGateMatrix",
         "ReplayExportFilterMatrix",
         "McpResourcePrivacyMatrix",
+        "WorktreeReleaseGateMatrix",
+        "RewindGateMatrix",
+        "TopControlGateMatrix",
+        "FinopsAttributionGateMatrix",
+        "RecallPrivacyBridgeMatrix",
+        "RecallEmbeddingSsrfMatrix",
+        "WakeOnTriggerGateMatrix",
+        "BakeoffDispatchGateMatrix",
+        "OtlpReceiverGateMatrix",
+        "AutopilotCapabilityGateMatrix",
+        "BudgetPacingBandGateMatrix",
+        "ReflexDispatchGateMatrix",
+        "AdmittedSkillPromotionGateMatrix",
+        "AutopilotDispatchGateMatrix",
+        "InboxQuarantineGateMatrix",
+        "EmailIntakeGateMatrix",
+        "StaleLockRemediationGateMatrix",
+        "ReleaseGateDriftMatrix",
+        "FactoryApplyPolicyMatrix",
     )
     matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -360,10 +379,11 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
     required_theorems = (
         "human_only_escape_always_denied",
         "readonly_only_allows_read",
+        "inbox_only_blind_write_only",
         "cos_allows_read_and_cos_write_but_denies_claim",
         "full_allows_non_escape_tiers_only",
         "only_human_only_escape_returns_deny_human_only",
-        "read_tier_allowed_in_all_profiles",
+        "read_tier_allowed_in_standard_profiles",
     )
     for thm in required_theorems:
         assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", mcp_text), f"Missing theorem {thm}"
@@ -374,7 +394,7 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = len(eos_mcp.VALID_MCP_PROFILES) * len(eos_mcp.VALID_MCP_TOOL_TIERS)
-    assert len(arms) == expected_count == 12
+    assert len(arms) == expected_count == 20
 
     parsed = {(profile, tier): decision for profile, tier, decision in arms}
     for profile in eos_mcp.VALID_MCP_PROFILES:
@@ -382,10 +402,16 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
             expected = eos_mcp.evaluate_mcp_tool_gate(profile, tier)
             assert parsed[(profile, tier)] == expected
 
-    # Verify every profile denies human_only_escape and allows read
+    # Verify every profile denies human_only_escape and standard profiles allow read while inbox_only is blind write-only
     for profile in eos_mcp.VALID_MCP_PROFILES:
         assert parsed[(profile, "human_only_escape")] == "deny_human_only"
-        assert parsed[(profile, "read")] == "allow"
+        if profile == "inbox_only":
+            assert parsed[(profile, "read")] == "deny_profile"
+            assert parsed[(profile, "inbox_intake")] == "allow"
+            assert parsed[(profile, "cos_write")] == "deny_profile"
+            assert parsed[(profile, "execution_claim")] == "deny_profile"
+        else:
+            assert parsed[(profile, "read")] == "allow"
 
     # Verify every registered MCP tool uses a valid non-escape tier
     assert len(eos_mcp.TOOL_REGISTRY) >= 27

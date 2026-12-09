@@ -40,9 +40,12 @@ import eos_board  # noqa: E402
 import eos_community  # noqa: E402
 import eos_config  # noqa: E402
 import eos_diff  # noqa: E402
+import eos_doctor  # noqa: E402
+import eos_factory  # noqa: E402
 import eos_finops  # noqa: E402
 import eos_finops_parsers  # noqa: E402
 import eos_init  # noqa: E402
+import eos_intake  # noqa: E402
 import eos_mcp  # noqa: E402
 import eos_orchestrator  # noqa: E402
 import eos_privacy  # noqa: E402
@@ -60,6 +63,7 @@ import eos_webhooks  # noqa: E402
 import eos_worktree  # noqa: E402
 import epic  # noqa: E402
 import lean_audit  # noqa: E402
+from modules.releases import releases as releases_mod  # noqa: E402
 from modules.trackers import bridge as trackers_bridge  # noqa: E402
 
 ROLES: tuple[str, ...] = ("leader", "member", "contributor", "observer", "unknown")
@@ -812,7 +816,7 @@ def render_mcp_profile_matrix_lean() -> str:
         "  deriving DecidableEq, Repr, BEq",
         "",
         "/-- MCP tool gate decision table exported directly from",
-        "    `eos_mcp.evaluate_mcp_tool_gate` (all 12 finite states). -/",
+        "    `eos_mcp.evaluate_mcp_tool_gate` (all 20 finite states). -/",
         "def evaluateMcpToolGate : McpProfile → McpToolTier → McpGateDecision",
         *gate_arms,
         "",
@@ -821,23 +825,35 @@ def render_mcp_profile_matrix_lean() -> str:
         "    evaluateMcpToolGate p McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by",
         "  cases p <;> decide",
         "",
-        "/-- The `readonly` profile allows `read` and denies `cos_write`, `execution_claim`, and `human_only_escape`. -/",
+        "/-- The `readonly` profile allows `read` and denies `inbox_intake`, `cos_write`, `execution_claim`, and `human_only_escape`. -/",
         "theorem readonly_only_allows_read :",
         "    evaluateMcpToolGate McpProfile.readonly McpToolTier.read = McpGateDecision.allow ∧",
+        "    evaluateMcpToolGate McpProfile.readonly McpToolTier.inbox_intake = McpGateDecision.deny_profile ∧",
         "    evaluateMcpToolGate McpProfile.readonly McpToolTier.cos_write = McpGateDecision.deny_profile ∧",
         "    evaluateMcpToolGate McpProfile.readonly McpToolTier.execution_claim = McpGateDecision.deny_profile ∧",
         "    evaluateMcpToolGate McpProfile.readonly McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by",
         "  decide",
         "",
-        "/-- The `cos` profile allows `read` and `cos_write` while denying `execution_claim` and `human_only_escape`. -/",
+        "/-- The `inbox_only` profile is strictly blind write-only: it allows ONLY `inbox_intake` and denies `read`, `cos_write`, `execution_claim`, and `human_only_escape`. -/",
+        "theorem inbox_only_blind_write_only (t : McpToolTier) :",
+        "    (evaluateMcpToolGate McpProfile.inbox_only t = McpGateDecision.allow ↔",
+        "      t = McpToolTier.inbox_intake) ∧",
+        "    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.read = McpGateDecision.deny_profile ∧",
+        "    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.cos_write = McpGateDecision.deny_profile ∧",
+        "    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.execution_claim = McpGateDecision.deny_profile ∧",
+        "    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by",
+        "  cases t <;> decide",
+        "",
+        "/-- The `cos` profile allows `read`, `inbox_intake`, and `cos_write` while denying `execution_claim` and `human_only_escape`. -/",
         "theorem cos_allows_read_and_cos_write_but_denies_claim :",
         "    evaluateMcpToolGate McpProfile.cos McpToolTier.read = McpGateDecision.allow ∧",
+        "    evaluateMcpToolGate McpProfile.cos McpToolTier.inbox_intake = McpGateDecision.allow ∧",
         "    evaluateMcpToolGate McpProfile.cos McpToolTier.cos_write = McpGateDecision.allow ∧",
         "    evaluateMcpToolGate McpProfile.cos McpToolTier.execution_claim = McpGateDecision.deny_profile ∧",
         "    evaluateMcpToolGate McpProfile.cos McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by",
         "  decide",
         "",
-        "/-- The `full` profile allows every non-escape tier (`read`, `cos_write`, `execution_claim`) and denies `human_only_escape`. -/",
+        "/-- The `full` profile allows every non-escape tier (`read`, `inbox_intake`, `cos_write`, `execution_claim`) and denies `human_only_escape`. -/",
         "theorem full_allows_non_escape_tiers_only (t : McpToolTier) :",
         "    (t ≠ McpToolTier.human_only_escape →",
         "      evaluateMcpToolGate McpProfile.full t = McpGateDecision.allow) ∧",
@@ -850,9 +866,11 @@ def render_mcp_profile_matrix_lean() -> str:
         "    t = McpToolTier.human_only_escape := by",
         "  cases p <;> cases t <;> decide",
         "",
-        "/-- The `read` tier is allowed across all MCP profiles. -/",
-        "theorem read_tier_allowed_in_all_profiles (p : McpProfile) :",
-        "    evaluateMcpToolGate p McpToolTier.read = McpGateDecision.allow := by",
+        "/-- The `read` tier is allowed across standard read-capable MCP profiles (`readonly`, `cos`, `full`) and denied in `inbox_only`. -/",
+        "theorem read_tier_allowed_in_standard_profiles (p : McpProfile) :",
+        "    (p ≠ McpProfile.inbox_only →",
+        "      evaluateMcpToolGate p McpToolTier.read = McpGateDecision.allow) ∧",
+        "    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.read = McpGateDecision.deny_profile := by",
         "  cases p <;> decide",
         "",
         "end EOSFormal.McpProfileMatrix",
@@ -4398,6 +4416,544 @@ def render_autopilot_dispatch_gate_matrix_lean() -> str:
     return "\n".join(lines)
 
 
+def render_inbox_quarantine_gate_matrix_lean() -> str:
+    """Export live ``eos_intake.evaluate_inbox_quarantine_gate`` across all 48 finite states."""
+    trust_tiers = eos_intake.VALID_INTAKE_TRUST_TIERS
+    actors = eos_intake.VALID_INTAKE_ACTORS
+    decisions = eos_intake.INBOX_QUARANTINE_GATE_DECISIONS
+
+    arms: list[str] = []
+    for is_triage in (False, True):
+        for auto_disp in (False, True):
+            for tier in trust_tiers:
+                for promoted in (False, True):
+                    for actor in actors:
+                        dec = eos_intake.evaluate_inbox_quarantine_gate(
+                            is_triage_inbox=is_triage,
+                            auto_dispatch=auto_disp,
+                            trust_tier=tier,
+                            human_promoted=promoted,
+                            actor=actor,
+                        )
+                        if dec not in decisions:
+                            raise RuntimeError(f"Unexpected inbox quarantine gate decision {dec!r}")
+                        arms.append(
+                            f"  | {_lean_bool(is_triage)}, {_lean_bool(auto_disp)}, "
+                            f"TrustTier.{tier}, {_lean_bool(promoted)}, IntakeActor.{actor} "
+                            f"=> InboxQuarantineDecision.{dec}"
+                        )
+
+    lines: list[str] = [
+        "/-",
+        "  AUTO-GENERATED by scripts/export_eos_tables_to_lean.py -- DO NOT EDIT MANUALLY.",
+        "  Source: framework/eos_intake.py",
+        "-/",
+        "",
+        "namespace EOSFormal.InboxQuarantineGateMatrix",
+        "",
+        "inductive TrustTier where",
+        *[f"  | {t}" for t in trust_tiers],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive IntakeActor where",
+        *[f"  | {a}" for a in actors],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive InboxQuarantineDecision where",
+        *[f"  | {d}" for d in decisions],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "/-- Inbox quarantine gate table exported directly from",
+        "    `eos_intake.evaluate_inbox_quarantine_gate` (all 48 finite states). -/",
+        "def evaluateInboxQuarantineGate :",
+        "    Bool → Bool → TrustTier → Bool → IntakeActor → InboxQuarantineDecision",
+        *arms,
+        "",
+        "/-- Human triage actors (`human_triage`) are always permitted to perform triage actions. -/",
+        "theorem human_triage_always_allowed (isTriage autoDisp : Bool) (tier : TrustTier) (promoted : Bool) :",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted IntakeActor.human_triage =",
+        "      InboxQuarantineDecision.allow_triage_action := by",
+        "  cases isTriage <;> cases autoDisp <;> cases tier <;> cases promoted <;> decide",
+        "",
+        "/-- Coding workers (`coding_worker`) NEVER receive `allow_triage_action`. -/",
+        "theorem coding_worker_never_triage_action (isTriage autoDisp : Bool) (tier : TrustTier) (promoted : Bool) :",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted IntakeActor.coding_worker ≠",
+        "      InboxQuarantineDecision.allow_triage_action := by",
+        "  cases isTriage <;> cases autoDisp <;> cases tier <;> cases promoted <;> decide",
+        "",
+        "/-- Stream #1 (`is_triage_inbox = true`) ALWAYS denies coding workers even if `auto_dispatch = true`. -/",
+        "theorem triage_inbox_always_denies_coding_worker (autoDisp : Bool) (tier : TrustTier) (promoted : Bool) :",
+        "    evaluateInboxQuarantineGate true autoDisp tier promoted IntakeActor.coding_worker =",
+        "      InboxQuarantineDecision.deny_quarantined := by",
+        "  cases autoDisp <;> cases tier <;> cases promoted <;> decide",
+        "",
+        "/-- Non-auto-dispatch streams/cards (`auto_dispatch = false`) ALWAYS deny coding workers. -/",
+        "theorem auto_dispatch_false_always_denies_coding_worker (isTriage : Bool) (tier : TrustTier) (promoted : Bool) :",
+        "    evaluateInboxQuarantineGate isTriage false tier promoted IntakeActor.coding_worker =",
+        "      InboxQuarantineDecision.deny_quarantined := by",
+        "  cases isTriage <;> cases tier <;> cases promoted <;> decide",
+        "",
+        "/-- Unpromoted `untrusted_external` drops ALWAYS deny coding workers even outside `triage_inbox`. -/",
+        "theorem unpromoted_untrusted_always_denies_coding_worker (isTriage autoDisp : Bool) :",
+        "    evaluateInboxQuarantineGate isTriage autoDisp TrustTier.untrusted_external false IntakeActor.coding_worker =",
+        "      InboxQuarantineDecision.deny_quarantined := by",
+        "  cases isTriage <;> cases autoDisp <;> decide",
+        "",
+        "/-- `allow_dispatch` holds iff actor is `coding_worker`, not in `triage_inbox`, `auto_dispatch = true`, and not unpromoted `untrusted_external`. -/",
+        "theorem allow_dispatch_iff (isTriage autoDisp : Bool) (tier : TrustTier) (promoted : Bool) (actor : IntakeActor) :",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted actor = InboxQuarantineDecision.allow_dispatch ↔",
+        "    (actor = IntakeActor.coding_worker ∧ isTriage = false ∧ autoDisp = true ∧",
+        "     (tier ≠ TrustTier.untrusted_external ∨ promoted = true)) := by",
+        "  cases isTriage <;> cases autoDisp <;> cases tier <;> cases promoted <;> cases actor <;> decide",
+        "",
+        "/-- Exhaustive coverage: every state maps to one of the 3 `InboxQuarantineDecision` constructors. -/",
+        "theorem gate_exhaustive_coverage (isTriage autoDisp : Bool) (tier : TrustTier) (promoted : Bool) (actor : IntakeActor) :",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted actor = InboxQuarantineDecision.allow_triage_action ∨",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted actor = InboxQuarantineDecision.allow_dispatch ∨",
+        "    evaluateInboxQuarantineGate isTriage autoDisp tier promoted actor = InboxQuarantineDecision.deny_quarantined := by",
+        "  cases evaluateInboxQuarantineGate isTriage autoDisp tier promoted actor <;> decide",
+        "",
+        "end EOSFormal.InboxQuarantineGateMatrix",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_email_intake_gate_matrix_lean() -> str:
+    """Export live ``eos_intake.evaluate_email_intake_gate`` across all 64 finite states."""
+    decisions = eos_intake.EMAIL_INTAKE_GATE_DECISIONS
+
+    arms: list[str] = []
+    for auth_ok in (False, True):
+        for sender_ok in (False, True):
+            for acct_ok in (False, True):
+                for not_rep in (False, True):
+                    for dest_ok in (False, True):
+                        for size_ok in (False, True):
+                            dec = eos_intake.evaluate_email_intake_gate(
+                                auth_passed=auth_ok,
+                                sender_allowlisted=sender_ok,
+                                account_repo_matched=acct_ok,
+                                not_replayed=not_rep,
+                                dest_gitignored_private=dest_ok,
+                                size_within_cap=size_ok,
+                            )
+                            if dec not in decisions:
+                                raise RuntimeError(f"Unexpected email intake gate decision {dec!r}")
+                            arms.append(
+                                f"  | {_lean_bool(auth_ok)}, {_lean_bool(sender_ok)}, "
+                                f"{_lean_bool(acct_ok)}, {_lean_bool(not_rep)}, "
+                                f"{_lean_bool(dest_ok)}, {_lean_bool(size_ok)} => "
+                                f"EmailIntakeDecision.{dec}"
+                            )
+
+    lines: list[str] = [
+        "/-",
+        "  AUTO-GENERATED by scripts/export_eos_tables_to_lean.py -- DO NOT EDIT MANUALLY.",
+        "  Source: framework/eos_intake.py",
+        "-/",
+        "",
+        "namespace EOSFormal.EmailIntakeGateMatrix",
+        "",
+        "inductive EmailIntakeDecision where",
+        *[f"  | {d}" for d in decisions],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "/-- Email-to-quarantined-inbox intake gate table exported directly from",
+        "    `eos_intake.evaluate_email_intake_gate` (all 64 finite states). -/",
+        "def evaluateEmailIntakeGate :",
+        "    Bool → Bool → Bool → Bool → Bool → Bool → EmailIntakeDecision",
+        *arms,
+        "",
+        "/-- Failed email/HMAC auth (`authPassed = false`) ALWAYS returns `deny_auth_failed`. -/",
+        "theorem auth_failed_always_denied (senderOk acctOk notRep destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate false senderOk acctOk notRep destOk sizeOk =",
+        "      EmailIntakeDecision.deny_auth_failed := by",
+        "  cases senderOk <;> cases acctOk <;> cases notRep <;> cases destOk <;> cases sizeOk <;> decide",
+        "",
+        "/-- Unlisted sender (`senderOk = false`) NEVER ingests. -/",
+        "theorem unlisted_sender_never_ingests (authOk acctOk notRep destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk false acctOk notRep destOk sizeOk ≠",
+        "      EmailIntakeDecision.allow_quarantine_ingest := by",
+        "  cases authOk <;> cases acctOk <;> cases notRep <;> cases destOk <;> cases sizeOk <;> decide",
+        "",
+        "/-- Mismatched account/repo alias (`acctOk = false`) NEVER ingests. -/",
+        "theorem account_repo_mismatch_never_ingests (authOk senderOk notRep destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk false notRep destOk sizeOk ≠",
+        "      EmailIntakeDecision.allow_quarantine_ingest := by",
+        "  cases authOk <;> cases senderOk <;> cases notRep <;> cases destOk <;> cases sizeOk <;> decide",
+        "",
+        "/-- Replayed message ID/nonce (`notRep = false`) NEVER ingests. -/",
+        "theorem replayed_message_never_ingests (authOk senderOk acctOk destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk false destOk sizeOk ≠",
+        "      EmailIntakeDecision.allow_quarantine_ingest := by",
+        "  cases authOk <;> cases senderOk <;> cases acctOk <;> cases destOk <;> cases sizeOk <;> decide",
+        "",
+        "/-- Non-gitignored/non-private destination (`destOk = false`) NEVER ingests. -/",
+        "theorem non_private_dest_never_ingests (authOk senderOk acctOk notRep sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep false sizeOk ≠",
+        "      EmailIntakeDecision.allow_quarantine_ingest := by",
+        "  cases authOk <;> cases senderOk <;> cases acctOk <;> cases notRep <;> cases sizeOk <;> decide",
+        "",
+        "/-- Oversized body (`sizeOk = false`) NEVER ingests. -/",
+        "theorem oversize_body_never_ingests (authOk senderOk acctOk notRep destOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk false ≠",
+        "      EmailIntakeDecision.allow_quarantine_ingest := by",
+        "  cases authOk <;> cases senderOk <;> cases acctOk <;> cases notRep <;> cases destOk <;> decide",
+        "",
+        "/-- `allow_quarantine_ingest` holds iff all 6 email intake preconditions hold. -/",
+        "theorem allow_quarantine_ingest_iff (authOk senderOk acctOk notRep destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk =",
+        "      EmailIntakeDecision.allow_quarantine_ingest ↔",
+        "    (authOk = true ∧ senderOk = true ∧ acctOk = true ∧ notRep = true ∧ destOk = true ∧ sizeOk = true) := by",
+        "  cases authOk <;> cases senderOk <;> cases acctOk <;> cases notRep <;> cases destOk <;> cases sizeOk <;> decide",
+        "",
+        "/-- Exhaustive coverage: every state maps to one of the 7 `EmailIntakeDecision` constructors. -/",
+        "theorem gate_exhaustive_coverage (authOk senderOk acctOk notRep destOk sizeOk : Bool) :",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.allow_quarantine_ingest ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_auth_failed ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_sender_not_allowlisted ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_account_repo_mismatch ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_replayed ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_dest_not_gitignored_private ∨",
+        "    evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk = EmailIntakeDecision.deny_size_over_cap := by",
+        "  cases evaluateEmailIntakeGate authOk senderOk acctOk notRep destOk sizeOk <;> decide",
+        "",
+        "end EOSFormal.EmailIntakeGateMatrix",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+STALE_LOCK_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_unlink_stale_lock",
+    "deny_missing_explicit_fix_flag",
+    "deny_not_in_lock_allowlist",
+    "deny_symlink_or_hardlink",
+    "deny_lock_too_fresh",
+    "deny_active_writer_or_probe_error",
+    "deny_inode_changed_toctou",
+)
+
+
+def render_stale_lock_remediation_gate_matrix_lean() -> str:
+    """Export live ``eos_doctor.evaluate_stale_lock_gate`` across all 64 finite states."""
+    decisions = STALE_LOCK_GATE_DECISIONS
+
+    arms: list[str] = []
+    for explicit_fix in (False, True):
+        for in_allowlist in (False, True):
+            for no_sym_hard in (False, True):
+                for age_ok in (False, True):
+                    for no_writer in (False, True):
+                        for inode_ok in (False, True):
+                            dec = eos_doctor.evaluate_stale_lock_gate(
+                                explicit_fix_flag=explicit_fix,
+                                in_lock_allowlist=in_allowlist,
+                                no_symlink_or_hardlink=no_sym_hard,
+                                age_ge_120s=age_ok,
+                                no_active_writer=no_writer,
+                                inode_matched=inode_ok,
+                            )
+                            if dec not in decisions:
+                                raise RuntimeError(f"Unexpected stale lock gate decision {dec!r}")
+                            arms.append(
+                                f"  | {_lean_bool(explicit_fix)}, {_lean_bool(in_allowlist)}, "
+                                f"{_lean_bool(no_sym_hard)}, {_lean_bool(age_ok)}, "
+                                f"{_lean_bool(no_writer)}, {_lean_bool(inode_ok)} => "
+                                f"StaleLockDecision.{dec}"
+                            )
+
+    lines: list[str] = [
+        "/-",
+        "  AUTO-GENERATED by scripts/export_eos_tables_to_lean.py -- DO NOT EDIT MANUALLY.",
+        "  Source: framework/eos_doctor.py",
+        "-/",
+        "",
+        "namespace EOSFormal.StaleLockRemediationGateMatrix",
+        "",
+        "inductive StaleLockDecision where",
+        *[f"  | {d}" for d in decisions],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "/-- DOC-18 stale Git lockfile remediation gate exported directly from",
+        "    `eos_doctor.evaluate_stale_lock_gate` (all 64 finite states). -/",
+        "def evaluateStaleLockGate :",
+        "    Bool → Bool → Bool → Bool → Bool → Bool → StaleLockDecision",
+        *arms,
+        "",
+        "/-- Missing `--fix-stale-locks` (`explicitFix = false`) ALWAYS returns `deny_missing_explicit_fix_flag`. -/",
+        "theorem missing_explicit_fix_flag_always_denied (allowlist noSymHard ageOk noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate false allowlist noSymHard ageOk noWriter inodeOk =",
+        "      StaleLockDecision.deny_missing_explicit_fix_flag := by",
+        "  cases allowlist <;> cases noSymHard <;> cases ageOk <;> cases noWriter <;> cases inodeOk <;> decide",
+        "",
+        "/-- Non-allowlisted path (`allowlist = false`) NEVER unlinks. -/",
+        "theorem non_allowlisted_path_never_unlinked (explicitFix noSymHard ageOk noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix false noSymHard ageOk noWriter inodeOk ≠",
+        "      StaleLockDecision.allow_unlink_stale_lock := by",
+        "  cases explicitFix <;> cases noSymHard <;> cases ageOk <;> cases noWriter <;> cases inodeOk <;> decide",
+        "",
+        "/-- Symlink or hardlink (`noSymHard = false`) NEVER unlinks. -/",
+        "theorem symlink_or_hardlink_never_unlinked (explicitFix allowlist ageOk noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist false ageOk noWriter inodeOk ≠",
+        "      StaleLockDecision.allow_unlink_stale_lock := by",
+        "  cases explicitFix <;> cases allowlist <;> cases ageOk <;> cases noWriter <;> cases inodeOk <;> decide",
+        "",
+        "/-- Fresh lock (`ageOk = false`) NEVER unlinks. -/",
+        "theorem fresh_lock_never_unlinked (explicitFix allowlist noSymHard noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard false noWriter inodeOk ≠",
+        "      StaleLockDecision.allow_unlink_stale_lock := by",
+        "  cases explicitFix <;> cases allowlist <;> cases noSymHard <;> cases noWriter <;> cases inodeOk <;> decide",
+        "",
+        "/-- Active writer or probe failure (`noWriter = false`) NEVER unlinks. -/",
+        "theorem active_writer_never_unlinked (explicitFix allowlist noSymHard ageOk inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk false inodeOk ≠",
+        "      StaleLockDecision.allow_unlink_stale_lock := by",
+        "  cases explicitFix <;> cases allowlist <;> cases noSymHard <;> cases ageOk <;> cases inodeOk <;> decide",
+        "",
+        "/-- TOCTOU inode/mtime drift (`inodeOk = false`) NEVER unlinks. -/",
+        "theorem toctou_inode_drift_never_unlinked (explicitFix allowlist noSymHard ageOk noWriter : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter false ≠",
+        "      StaleLockDecision.allow_unlink_stale_lock := by",
+        "  cases explicitFix <;> cases allowlist <;> cases noSymHard <;> cases ageOk <;> cases noWriter <;> decide",
+        "",
+        "/-- `allow_unlink_stale_lock` holds iff all 6 DOC-18 preconditions hold. -/",
+        "theorem allow_unlink_stale_lock_iff (explicitFix allowlist noSymHard ageOk noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk =",
+        "      StaleLockDecision.allow_unlink_stale_lock ↔",
+        "    (explicitFix = true ∧ allowlist = true ∧ noSymHard = true ∧ ageOk = true ∧ noWriter = true ∧ inodeOk = true) := by",
+        "  cases explicitFix <;> cases allowlist <;> cases noSymHard <;> cases ageOk <;> cases noWriter <;> cases inodeOk <;> decide",
+        "",
+        "/-- Exhaustive coverage: every state maps to one of the 7 `StaleLockDecision` constructors. -/",
+        "theorem gate_exhaustive_coverage (explicitFix allowlist noSymHard ageOk noWriter inodeOk : Bool) :",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.allow_unlink_stale_lock ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_missing_explicit_fix_flag ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_not_in_lock_allowlist ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_symlink_or_hardlink ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_lock_too_fresh ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_active_writer_or_probe_error ∨",
+        "    evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk = StaleLockDecision.deny_inode_changed_toctou := by",
+        "  cases evaluateStaleLockGate explicitFix allowlist noSymHard ageOk noWriter inodeOk <;> decide",
+        "",
+        "end EOSFormal.StaleLockRemediationGateMatrix",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_release_gate_drift_matrix_lean() -> str:
+    """Export live ``releases.evaluate_release_formal_qa_gate`` across all 64 finite states."""
+    decisions = releases_mod.RELEASE_FORMAL_QA_GATE_DECISIONS
+
+    arms: list[str] = []
+    for deps_ok in (False, True):
+        for rollback_ok in (False, True):
+            for tree_clean in (False, True):
+                for receipt_ok in (False, True):
+                    for head_ok in (False, True):
+                        for cm_ok in (False, True):
+                            dec = releases_mod.evaluate_release_formal_qa_gate(
+                                deps_ok,
+                                rollback_ok,
+                                tree_clean,
+                                receipt_ok,
+                                head_ok,
+                                cm_ok,
+                            )
+                            if dec not in decisions:
+                                raise RuntimeError(f"Unexpected release gate decision {dec!r}")
+                            arms.append(
+                                f"  | {_lean_bool(deps_ok)}, {_lean_bool(rollback_ok)}, "
+                                f"{_lean_bool(tree_clean)}, {_lean_bool(receipt_ok)}, "
+                                f"{_lean_bool(head_ok)}, {_lean_bool(cm_ok)} => "
+                                f"ReleaseGateDecision.{dec}"
+                            )
+
+    lines: list[str] = [
+        "/-",
+        "  AUTO-GENERATED by scripts/export_eos_tables_to_lean.py -- DO NOT EDIT MANUALLY.",
+        "  Source: modules/releases/releases.py",
+        "-/",
+        "",
+        "namespace EOSFormal.ReleaseGateDriftMatrix",
+        "",
+        "inductive ReleaseGateDecision where",
+        *[f"  | {d}" for d in decisions],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "/-- Release formal QA & HEAD-drift gate exported directly from",
+        "    `modules.releases.releases.evaluate_release_formal_qa_gate` (all 64 finite states). -/",
+        "def evaluateReleaseFormalQaGate :",
+        "    Bool → Bool → Bool → Bool → Bool → Bool → ReleaseGateDecision",
+        *arms,
+        "",
+        "/-- Open blockers/bugs (`depsBugsClear = false`) ALWAYS returns `deny_open_blockers_or_bugs`. -/",
+        "theorem open_blockers_always_denied (rollbackOk treeClean receiptOk headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate false rollbackOk treeClean receiptOk headOk cmOk =",
+        "      ReleaseGateDecision.deny_open_blockers_or_bugs := by",
+        "  cases rollbackOk <;> cases treeClean <;> cases receiptOk <;> cases headOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Missing rollback plan (`rollbackOk = false`) NEVER allows release. -/",
+        "theorem missing_rollback_never_allows_release (depsOk treeClean receiptOk headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk false treeClean receiptOk headOk cmOk ≠",
+        "      ReleaseGateDecision.allow_release := by",
+        "  cases depsOk <;> cases treeClean <;> cases receiptOk <;> cases headOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Dirty working tree (`treeClean = false`) NEVER allows release. -/",
+        "theorem dirty_tree_never_allows_release (depsOk rollbackOk receiptOk headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk false receiptOk headOk cmOk ≠",
+        "      ReleaseGateDecision.allow_release := by",
+        "  cases depsOk <;> cases rollbackOk <;> cases receiptOk <;> cases headOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Invalid or missing verify receipt (`receiptOk = false`) NEVER allows release. -/",
+        "theorem invalid_receipt_never_allows_release (depsOk rollbackOk treeClean headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean false headOk cmOk ≠",
+        "      ReleaseGateDecision.allow_release := by",
+        "  cases depsOk <;> cases rollbackOk <;> cases treeClean <;> cases headOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Post-verification HEAD drift (`headOk = false`) NEVER allows release. -/",
+        "theorem head_drift_never_allows_release (depsOk rollbackOk treeClean receiptOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk false cmOk ≠",
+        "      ReleaseGateDecision.allow_release := by",
+        "  cases depsOk <;> cases rollbackOk <;> cases treeClean <;> cases receiptOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Missing cross-model sign-off (`cmOk = false`) NEVER allows release. -/",
+        "theorem missing_cross_model_never_allows_release (depsOk rollbackOk treeClean receiptOk headOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk false ≠",
+        "      ReleaseGateDecision.allow_release := by",
+        "  cases depsOk <;> cases rollbackOk <;> cases treeClean <;> cases receiptOk <;> cases headOk <;> decide",
+        "",
+        "/-- `allow_release` holds iff all 6 release formal QA & HEAD-drift preconditions hold. -/",
+        "theorem allow_release_iff (depsOk rollbackOk treeClean receiptOk headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk =",
+        "      ReleaseGateDecision.allow_release ↔",
+        "    (depsOk = true ∧ rollbackOk = true ∧ treeClean = true ∧ receiptOk = true ∧ headOk = true ∧ cmOk = true) := by",
+        "  cases depsOk <;> cases rollbackOk <;> cases treeClean <;> cases receiptOk <;> cases headOk <;> cases cmOk <;> decide",
+        "",
+        "/-- Exhaustive coverage: every state maps to one of the 7 `ReleaseGateDecision` constructors. -/",
+        "theorem gate_exhaustive_coverage (depsOk rollbackOk treeClean receiptOk headOk cmOk : Bool) :",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.allow_release ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_open_blockers_or_bugs ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_missing_rollback_plan ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_dirty_working_tree ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_invalid_or_missing_receipt ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_post_verification_head_drift ∨",
+        "    evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk = ReleaseGateDecision.deny_missing_cross_model_signoff := by",
+        "  cases evaluateReleaseFormalQaGate depsOk rollbackOk treeClean receiptOk headOk cmOk <;> decide",
+        "",
+        "end EOSFormal.ReleaseGateDriftMatrix",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_factory_apply_policy_matrix_lean() -> str:
+    """Export live ``eos_factory.evaluate_factory_apply_gate`` across all 64 finite states."""
+    decisions = eos_factory.FACTORY_APPLY_GATE_DECISIONS
+
+    arms: list[str] = []
+    for schema_ok in (False, True):
+        for within_mp in (False, True):
+            for pres_human in (False, True):
+                for pres_prot in (False, True):
+                    for no_exec in (False, True):
+                        for no_sec in (False, True):
+                            dec = eos_factory.evaluate_factory_apply_gate(
+                                schema_valid=schema_ok,
+                                within_master_policy=within_mp,
+                                preserves_human_only=pres_human,
+                                preserves_protected_paths=pres_prot,
+                                no_forbidden_exec_keys=no_exec,
+                                no_embedded_secrets=no_sec,
+                            )
+                            if dec not in decisions:
+                                raise RuntimeError(f"Unexpected factory apply decision {dec!r}")
+                            arms.append(
+                                f"  | {_lean_bool(schema_ok)}, {_lean_bool(within_mp)}, "
+                                f"{_lean_bool(pres_human)}, {_lean_bool(pres_prot)}, "
+                                f"{_lean_bool(no_exec)}, {_lean_bool(no_sec)} => "
+                                f"FactoryApplyDecision.{dec}"
+                            )
+
+    lines: list[str] = [
+        "/-",
+        "  AUTO-GENERATED by scripts/export_eos_tables_to_lean.py -- DO NOT EDIT MANUALLY.",
+        "  Source: framework/eos_factory.py",
+        "-/",
+        "",
+        "namespace EOSFormal.FactoryApplyPolicyMatrix",
+        "",
+        "inductive FactoryApplyDecision where",
+        *[f"  | {d}" for d in decisions],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "/-- `eos_factory.yaml` compiler apply gate exported directly from",
+        "    `eos_factory.evaluate_factory_apply_gate` (all 64 finite states). -/",
+        "def evaluateFactoryApplyGate :",
+        "    Bool → Bool → Bool → Bool → Bool → Bool → FactoryApplyDecision",
+        *arms,
+        "",
+        "/-- Invalid schema (`schemaValid = false`) ALWAYS returns `deny_invalid_schema`. -/",
+        "theorem invalid_schema_always_denied (withinMp presHuman presProt noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate false withinMp presHuman presProt noExec noSec =",
+        "      FactoryApplyDecision.deny_invalid_schema := by",
+        "  cases withinMp <;> cases presHuman <;> cases presProt <;> cases noExec <;> cases noSec <;> decide",
+        "",
+        "/-- Policy exceeding `~/.eos/master_policy.yaml` (`withinMp = false`) NEVER applies. -/",
+        "theorem exceeds_master_policy_never_applies (schemaOk presHuman presProt noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk false presHuman presProt noExec noSec ≠",
+        "      FactoryApplyDecision.allow_factory_apply := by",
+        "  cases schemaOk <;> cases presHuman <;> cases presProt <;> cases noExec <;> cases noSec <;> decide",
+        "",
+        "/-- Weakening `HUMAN_ONLY_CAPABILITIES` (`presHuman = false`) NEVER applies. -/",
+        "theorem weakens_human_only_never_applies (schemaOk withinMp presProt noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp false presProt noExec noSec ≠",
+        "      FactoryApplyDecision.allow_factory_apply := by",
+        "  cases schemaOk <;> cases withinMp <;> cases presProt <;> cases noExec <;> cases noSec <;> decide",
+        "",
+        "/-- Weakening `DEFAULT_PROTECTED_PATHS` (`presProt = false`) NEVER applies. -/",
+        "theorem weakens_protected_paths_never_applies (schemaOk withinMp presHuman noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman false noExec noSec ≠",
+        "      FactoryApplyDecision.allow_factory_apply := by",
+        "  cases schemaOk <;> cases withinMp <;> cases presHuman <;> cases noExec <;> cases noSec <;> decide",
+        "",
+        "/-- Forbidden executable keys (`noExec = false`) NEVER applies. -/",
+        "theorem forbidden_exec_keys_never_applies (schemaOk withinMp presHuman presProt noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt false noSec ≠",
+        "      FactoryApplyDecision.allow_factory_apply := by",
+        "  cases schemaOk <;> cases withinMp <;> cases presHuman <;> cases presProt <;> cases noSec <;> decide",
+        "",
+        "/-- Embedded secrets (`noSec = false`) NEVER applies. -/",
+        "theorem embedded_secrets_never_applies (schemaOk withinMp presHuman presProt noExec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec false ≠",
+        "      FactoryApplyDecision.allow_factory_apply := by",
+        "  cases schemaOk <;> cases withinMp <;> cases presHuman <;> cases presProt <;> cases noExec <;> decide",
+        "",
+        "/-- `allow_factory_apply` holds iff all 6 factory apply preconditions hold. -/",
+        "theorem allow_factory_apply_iff (schemaOk withinMp presHuman presProt noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec =",
+        "      FactoryApplyDecision.allow_factory_apply ↔",
+        "    (schemaOk = true ∧ withinMp = true ∧ presHuman = true ∧ presProt = true ∧ noExec = true ∧ noSec = true) := by",
+        "  cases schemaOk <;> cases withinMp <;> cases presHuman <;> cases presProt <;> cases noExec <;> cases noSec <;> decide",
+        "",
+        "/-- Exhaustive coverage: every state maps to one of the 7 `FactoryApplyDecision` constructors. -/",
+        "theorem gate_exhaustive_coverage (schemaOk withinMp presHuman presProt noExec noSec : Bool) :",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.allow_factory_apply ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_invalid_schema ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_exceeds_master_policy ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_weakens_human_only ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_weakens_protected_paths ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_forbidden_exec_keys ∨",
+        "    evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec = FactoryApplyDecision.deny_embedded_secrets := by",
+        "  cases evaluateFactoryApplyGate schemaOk withinMp presHuman presProt noExec noSec <;> decide",
+        "",
+        "end EOSFormal.FactoryApplyPolicyMatrix",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def generate_lean_files() -> dict[str, str]:
     return {
         "EOSFormal/GovernanceMatrix.lean": render_governance_matrix_lean(),
@@ -4436,6 +4992,11 @@ def generate_lean_files() -> dict[str, str]:
         "EOSFormal/ReflexDispatchGateMatrix.lean": render_reflex_dispatch_gate_matrix_lean(),
         "EOSFormal/AdmittedSkillPromotionGateMatrix.lean": render_admitted_skill_promotion_gate_matrix_lean(),
         "EOSFormal/AutopilotDispatchGateMatrix.lean": render_autopilot_dispatch_gate_matrix_lean(),
+        "EOSFormal/InboxQuarantineGateMatrix.lean": render_inbox_quarantine_gate_matrix_lean(),
+        "EOSFormal/EmailIntakeGateMatrix.lean": render_email_intake_gate_matrix_lean(),
+        "EOSFormal/StaleLockRemediationGateMatrix.lean": render_stale_lock_remediation_gate_matrix_lean(),
+        "EOSFormal/ReleaseGateDriftMatrix.lean": render_release_gate_drift_matrix_lean(),
+        "EOSFormal/FactoryApplyPolicyMatrix.lean": render_factory_apply_policy_matrix_lean(),
     }
 
 
