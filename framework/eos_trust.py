@@ -778,6 +778,7 @@ def _verify_eos_manifest_and_files(
     *,
     trusted_manifest_path: Path | None,
     include_global: bool = True,
+    global_home: Path | None = None,
     check_signature: bool,
     critical: list[str],
     warnings: list[str],
@@ -791,11 +792,16 @@ def _verify_eos_manifest_and_files(
         return (False, "")
 
     manifest_path = eos_dir / MANIFEST_FILENAME
-    eff_trusted = (
-        Path(trusted_manifest_path)
-        if trusted_manifest_path is not None
-        else (trusted_manifest_default_path() if include_global else None)
-    )
+    if trusted_manifest_path is not None:
+        eff_trusted: Path | None = Path(trusted_manifest_path)
+    elif include_global:
+        eff_trusted = (
+            (Path(global_home).expanduser() / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json")
+            if global_home is not None
+            else trusted_manifest_default_path()
+        )
+    else:
+        eff_trusted = None
     if not manifest_path.is_file():
         warnings.append("eos/EOS_MANIFEST.json is missing (cannot verify vendored EOS file hashes)")
         # Fail-closed against manifest-deletion attacks: still check for symlinks in eos/
@@ -940,12 +946,15 @@ def _verify_eos_manifest_and_files(
 
     # 4. Optional SSH detached signature verification (EOS_MANIFEST.json.sig + OFFICIAL_SIGNERS)
     sig_path = eos_dir / MANIFEST_SIG_FILENAME
+    eff_global_eos_home = (
+        (Path(global_home).expanduser() / ".eos") if global_home is not None else global_eos_home()
+    )
     signers_candidates = (
-        [global_eos_home() / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
+        [eff_global_eos_home / "trusted" / OFFICIAL_SIGNERS_FILENAME] if include_global else []
     ) + [
         eos_dir / OFFICIAL_SIGNERS_FILENAME,
     ]
-    signers_file = next((p for p in signers_candidates if p.is_file()), None)
+    signers_file = next((p for p in signers_candidates if not p.is_symlink() and p.is_file()), None)
     if check_signature and sig_path.is_file() and signers_file is not None:
         proc = subprocess.run(
             [
@@ -1261,6 +1270,7 @@ def verify_repo_security(
     trusted_manifest_path: Path | None = None,
     check_signature: bool = True,
     include_global: bool = True,
+    global_home: Path | None = None,
 ) -> dict[str, Any]:
     """Run full supply-chain, Git-config, IDE-trap, Lean Lakefile, and instruction-poisoning audit on ``repo_root``."""
     root = Path(repo_root).expanduser().resolve()
@@ -1272,6 +1282,7 @@ def verify_repo_security(
         root,
         trusted_manifest_path=trusted_manifest_path,
         include_global=include_global,
+        global_home=global_home,
         check_signature=check_signature,
         critical=critical,
         warnings=warnings,

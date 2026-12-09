@@ -1275,8 +1275,6 @@ def _fence_peer_meta_value(
     if isinstance(val, str):
         if not val:
             return ""
-        if val.startswith("<untrusted_"):
-            return val
         return eos_security.fence_untrusted(
             val, kind=kind, author=author, trust_tier=trust_tier
         )
@@ -1551,8 +1549,15 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         meta_out["question"] = question_out
     if tier != "local_self":
         sanitized_meta: dict[str, Any] = {}
+        pre_fenced_keys = {"title"}
+        if awaiting_out is not None:
+            pre_fenced_keys.add("awaiting")
+        if question_out is not None:
+            pre_fenced_keys.add("question")
         for mk, mv in meta_out.items():
-            if mk == "id" and isinstance(mv, str) and epic_mod.CARD_ID_RE.match(mv):
+            if mk in pre_fenced_keys:
+                sanitized_meta[mk] = mv
+            elif mk == "id" and isinstance(mv, str) and epic_mod.CARD_ID_RE.match(mv):
                 sanitized_meta[mk] = mv
             elif mk == "stage" and isinstance(mv, str) and mv in epic_mod.STAGES:
                 sanitized_meta[mk] = mv
@@ -1819,14 +1824,20 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
             results["inbox"] = inbox_hits
 
     if scope in ("all", "board"):
+        fetch_limit = min(200, max(limit, limit * 4)) if exclude_private else limit
         raw_board_hits = eos_board.search_messages(
             server.repo_root,
             query,
             include_archive=include_archive,
-            limit=limit,
+            limit=fetch_limit,
             fence=True,
         )
         if exclude_private:
+            raw_board_hits = streams_mod.filter_board_records_for_private(
+                server.repo_root,
+                raw_board_hits,
+                config_path=_resolve_repo_cfg_path(server.repo_root),
+            )
             filtered_board_hits: list[Any] = []
             for bh in raw_board_hits:
                 if isinstance(bh, dict) and any(
@@ -1835,7 +1846,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                 ):
                     continue
                 filtered_board_hits.append(bh)
-            raw_board_hits = filtered_board_hits
+            raw_board_hits = filtered_board_hits[:limit]
         results["board"] = _strip_raw_messages(raw_board_hits)
 
     return results

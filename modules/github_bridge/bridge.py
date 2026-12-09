@@ -744,7 +744,7 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
                 seen_urls[norm] = c.id
 
 
-def site_snapshot(repo_root: Any, exclude_private: bool = True) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection under ``snapshot['modules']['github_bridge']``."""
     root = Path(repo_root).expanduser().resolve()
     epics = _discover_epics(root)
@@ -821,7 +821,11 @@ def site_snapshot(repo_root: Any, exclude_private: bool = True) -> dict[str, Any
                 1 for row in public_cards if "missing_verify_receipt" in (row.get("issues") or [])
             ),
             "stale_or_invalid_receipts": sum(
-                1 for row in public_cards if "invalid_or_unhashed_receipt" in (row.get("issues") or [])
+                1 for row in public_cards
+                if any(
+                    iss in (row.get("issues") or [])
+                    for iss in ("invalid_or_unhashed_receipt", "missing_evidence_file")
+                )
             ),
             "cross_model_cards": sum(1 for row in public_cards if row.get("cross_model_distinct")),
             "self_audit_cards": sum(1 for row in public_cards if row.get("same_model_self_audit")),

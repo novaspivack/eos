@@ -289,18 +289,17 @@ _GLOB_META_CHARS: frozenset[str] = frozenset("*?[")
 
 
 def is_broad_wildcard_pattern(pat: str) -> bool:
-    """Return True if ``pat`` is a root/wildcard pattern with zero literal path segments."""
+    """Return True if ``pat`` is a root/leading-wildcard pattern lacking a literal prefix segment."""
     norm = _normalize_rel_path(pat)
     if norm in ("", ".", "/"):
         return True
     segments = [seg for seg in norm.split("/") if seg]
     if not segments:
         return True
-    has_literal_segment = any(
-        seg not in (".", "..") and not any(ch in _GLOB_META_CHARS for ch in seg)
-        for seg in segments
-    )
-    return not has_literal_segment
+    first = segments[0]
+    if first in (".", "..") or any(ch in _GLOB_META_CHARS for ch in first):
+        return True
+    return False
 
 
 def _matches_protected_pattern(

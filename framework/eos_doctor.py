@@ -1641,36 +1641,39 @@ def run_doctor(
                 )
 
     # Check global trusted runtime (~/.eos/trusted/OFFICIAL_MANIFEST.json) staleness
-    if include_global:
-        if trusted_manifest_path is not None:
-            eff_trusted = Path(trusted_manifest_path)
-        elif eff_global_home is not None:
+    if trusted_manifest_path is not None:
+        eff_trusted: Path | None = Path(trusted_manifest_path)
+    elif include_global:
+        if eff_global_home is not None:
             eff_trusted = Path(eff_global_home).expanduser() / ".eos" / "trusted" / "OFFICIAL_MANIFEST.json"
         else:
             eff_trusted = eos_trust.trusted_manifest_default_path()
-        if not eff_trusted.is_symlink() and eff_trusted.is_file():
-            try:
-                ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
-                ref_ver = str(ref_manifest.get("eos_version") or "").strip()
-                ref_sv = parse_semver(ref_ver)
-                cur_sv = parse_semver(installed_ver)
-                if ref_sv is not None and cur_sv is not None and ref_sv < cur_sv:
-                    _add(
-                        code="DOC-03",
-                        category="stale_global_trusted",
-                        severity="warning",
-                        path=str(eff_trusted),
-                        summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
-                        recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
-                    )
-            except (OSError, json.JSONDecodeError):
-                pass
+    else:
+        eff_trusted = None
+    if eff_trusted is not None and not eff_trusted.is_symlink() and eff_trusted.is_file():
+        try:
+            ref_manifest = json.loads(eff_trusted.read_text(encoding="utf-8"))
+            ref_ver = str(ref_manifest.get("eos_version") or "").strip()
+            ref_sv = parse_semver(ref_ver)
+            cur_sv = parse_semver(installed_ver)
+            if ref_sv is not None and cur_sv is not None and ref_sv < cur_sv:
+                _add(
+                    code="DOC-03",
+                    category="stale_global_trusted",
+                    severity="warning",
+                    path=str(eff_trusted),
+                    summary=f"Global trusted CLI (~/.eos/trusted/) is on v{ref_ver}, older than repo v{installed_ver}.",
+                    recommendation="Run `python3 /path/to/eos/scripts/install_global.py --upgrade` to refresh `~/.eos/trusted/`.",
+                )
+        except (OSError, json.JSONDecodeError):
+            pass
 
     # 3. Un-manifested files, OS junk, and supply-chain verification inside eos/ (DOC-04)
     sec_report = eos_trust.verify_repo_security(
         root,
-        trusted_manifest_path=trusted_manifest_path,
+        trusted_manifest_path=eff_trusted,
         include_global=include_global,
+        global_home=eff_global_home,
     )
     eos_dir = root / "eos"
     os_junk_files = list(sec_report.get("os_junk_files") or [])

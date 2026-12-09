@@ -1300,13 +1300,20 @@ def redact_board_snapshot_for_private(
         extra_streams_path=extra_streams_path,
     )
     redacted = dict(board_snap)
-    for bkey in ("presence", "recently_completed", "reservations", "human_attention_items"):
+    for bkey in ("presence", "recently_completed", "reservations", "human_attention_items", "moderation_queue"):
         rows_b = redacted.get(bkey)
         if isinstance(rows_b, list):
             redacted[bkey] = [
                 row for row in rows_b
                 if not is_board_record_private(row, scope)
             ]
+    if isinstance(redacted.get("moderation_queue"), list):
+        redacted["moderation_queue_count"] = len(redacted["moderation_queue"])
+    if isinstance(redacted.get("human_attention_items"), list):
+        redacted["unread_human_count"] = sum(
+            1 for row in redacted["human_attention_items"]
+            if isinstance(row, dict) and not bool(row.get("read", False))
+        )
     if isinstance(redacted.get("presence"), list):
         redacted["active_count"] = sum(
             1 for row in redacted["presence"]
@@ -3364,7 +3371,13 @@ def collect_repo_snapshot(
     for _mod_name, _hooks in _module_hooks_by_name_or_empty(root):
         if hasattr(_hooks, "site_snapshot"):
             try:
-                proj = _hooks.site_snapshot(root)
+                import inspect as _inspect
+
+                _sig = _inspect.signature(_hooks.site_snapshot)
+                if "exclude_private" in _sig.parameters:
+                    proj = _hooks.site_snapshot(root, exclude_private=exclude_private)
+                else:
+                    proj = _hooks.site_snapshot(root)
                 module_snapshots[_mod_name] = proj
                 if _mod_name == "theory":
                     snapshot_out["reasoning"] = proj

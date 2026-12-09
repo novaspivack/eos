@@ -1815,7 +1815,10 @@ def _discover_public_epics(repo_root: Path) -> list[Any]:
         cur = Path(dirpath)
         if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
             resolved = cur.resolve()
-            is_priv = any(resolved == p or resolved.is_relative_to(p) for p in priv_paths)
+            is_priv = (
+                any(resolved == p or resolved.is_relative_to(p) for p in priv_paths)
+                or eos_privacy.is_epic_meta_private(resolved)
+            )
             try:
                 rel_parts_low = {part.lower() for part in resolved.relative_to(root).parts}
             except ValueError:

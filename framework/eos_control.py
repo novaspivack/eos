@@ -2581,6 +2581,7 @@ def _local_grounded_chat(
                     scope=_priv_scope,
                 )
         except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+            board = {}
             board_hits = []
     proposals: list[dict[str, Any]] = []
 

@@ -1261,15 +1261,13 @@ def _check_git_head_drift(
                     case_insensitive=case_insensitive,
                 )
                 rec_owned_sha = str(receipt_owned_sha256 or "").strip()
-                has_owned_files = bool(committed_sha and committed_sha != "sha256:empty")
                 if not rec_owned_sha:
-                    if committed_sha is None or has_owned_files:
-                        return (
-                            True,
-                            drifted,
-                            f"missing Owned Files SHA-256 at receipt commit {receipt_commit[:12]}",
-                        )
-                elif not committed_sha or committed_sha != rec_owned_sha:
+                    return (
+                        True,
+                        drifted,
+                        f"missing Owned Files SHA-256 at receipt commit {receipt_commit[:12]}",
+                    )
+                if not committed_sha or committed_sha != rec_owned_sha:
                     return (
                         True,
                         drifted,

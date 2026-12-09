@@ -450,10 +450,35 @@ def _resolve_stream_for_epic(
     return best_stream
 
 
+def is_epic_meta_private(epic_root: Path | str) -> bool:
+    """Return True if ``<epic_root>/_eos/EPIC.md`` front matter declares ``private: true`` or ``visibility: private``."""
+    try:
+        ep_dir = Path(epic_root).expanduser().resolve()
+        ep_md = ep_dir / "_eos" / "EPIC.md"
+        if ep_md.is_symlink() or not ep_md.is_file():
+            return False
+        raw = ep_md.read_text(encoding="utf-8", errors="replace")
+        if not raw.startswith("---"):
+            return False
+        parts = raw.split("---", 2)
+        if len(parts) < 3:
+            return False
+        fm = yaml.safe_load(parts[1])
+        if not isinstance(fm, dict):
+            return False
+        if bool(fm.get("private", False)):
+            return True
+        return str(fm.get("visibility") or "").strip().lower() == "private"
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def is_epic_in_private_stream(repo_root: Path | str, epic_root: Path | str) -> bool:
-    """Return True if ``epic_root`` belongs to a ``private: true`` stream or private storage root."""
+    """Return True if ``epic_root`` belongs to a ``private: true`` stream, private storage root, or private ``EPIC.md``."""
     root = Path(repo_root).expanduser().resolve()
     ep_dir = Path(epic_root).expanduser().resolve()
+    if is_epic_meta_private(ep_dir):
+        return True
     policy = load_privacy_policy(root)
     configured_streams = _load_all_configured_streams(root)
     owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
@@ -1690,6 +1715,7 @@ __all__ = [
     "format_privacy_report",
     "install_privacy_hooks",
     "is_epic_in_private_stream",
+    "is_epic_meta_private",
     "list_private_streams",
     "load_privacy_policy",
     "move_card_to_private_stream",

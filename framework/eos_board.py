@@ -1810,7 +1810,8 @@ def _upsert_presence_unlocked(
     elif existing is not None and not eff_sid_clean:
         ex_sid = str(existing.get("session_id") or "").strip()
         if ex_sid:
-            existing = None
+            key = f"{key}:nosid"
+            existing = sessions.get(key)
     if existing is None:
         for k, rec in list(sessions.items()):
             rec_user = str(rec.get("user") or "").strip()

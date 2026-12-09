@@ -3738,8 +3738,7 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
             pass
         return path
 
-    lock_key = str((epic.eos / ".eos.lock").resolve())
-    if need_top_calc and not _locked and lock_key not in _held_epic_locks():
+    if need_top_calc and not _locked:
         with epic_lock(epic):
             return _write_card_now()
     return _write_card_now()
