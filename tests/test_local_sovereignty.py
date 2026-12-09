@@ -580,7 +580,11 @@ def test_build_brief_fences_peer_cards_and_inbox_and_emits_tripwire_warnings(
     assert ".env" in peer_brief
 
     local_brief = epic_mod.build_brief(ep, "S1-02")
-    assert "<untrusted_" not in local_brief
+    assert "<untrusted_card_content" not in local_brief
+    assert "<untrusted_peer_content" not in local_brief
+    # v1.6.0 auto-recall footer fences any recalled unverified peer card cleanly
+    if "<untrusted_recall_hit" in local_brief:
+        assert 'author="mallory" trust_tier="unverified_peer"' in local_brief
     assert "## Security Advisory Warnings" not in local_brief
     assert "Local note for S1-02" in local_brief
 
