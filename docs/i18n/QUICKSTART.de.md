@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 78162091a7ae82092d812bd5477aeb917733890ff7ac640f4f8aad6e9966582c -->
+<!-- eos-i18n-source-sha256: a43d35094057f9c81337263445146ff8d1055fa326f5dfb5866434d9fcd919ae -->
 
-# EOS-Schnellstart (2 Minuten — `v1.3.2`)
+# EOS-Schnellstart (2 Minuten — `v1.4.0`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -59,13 +59,17 @@ Jede Installation kopiert die **vollständige EOS-Laufzeitumgebung** (`eos/`), A
 | Installationsbefehl | Was installiert wird | Am besten geeignet für |
 | :--- | :--- | :--- |
 | Einfache Installation (`--destination <repo>`) | Vollständige EOS-Laufzeit, Regeln, Vorlagen, Blueprints und Dashboard (keine Beispielkarten) | Bestehende Repos oder Teams, die direkt echte Epics anlegen wollen |
+| 10-Sekunden-`eos init` (`uvx epic-operating-system init`) | Sicheres schreibgeschütztes Repo-X-Ray (`--scan-todos` opt-in), reversible `<!-- eos:start -->`-Markierungen für 9 Clients, `--trial`, `--uninstall` | Schnellstes Zero-Config-Onboarding über PyPI / `uvx` |
 | Starter-Installation (`--with-starter`) | Vollständige EOS-Laufzeit + ein 4-Karten-Beispiel-Epic zum Einstieg (`specs/EPIC_000_EOS`) und Starter-`specs/EOS_HOME.md` | Erstes Kennenlernen oder brandneue Sandbox-Repos |
-| Domain-Module (`--with-module <name>`) | Wiederholbare Opt-in-Module: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Spezialisierte Forschungs-, GitHub-Issues/PR-Sync-, Jira/Linear/Trello/Notion/CRM-Working-Set-, Beweis-, Release- oder Ops-Workflows |
+| Domain-Module (`--with-module <name>`) | Wiederholbare Opt-in-Module: `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Spezialisierte Forschungs-, GitHub-Issues/PR-Sync-, Jira/Linear/Trello/Notion/CRM/Sentry/CI-Working-Set-, Beweis-, Release- oder Ops-Workflows |
 | Globale vertrauenswürdige CLI (`scripts/install_global.py`) | Schreibgeschütztes `~/.eos/trusted/` + `~/.eos/bin/eos`-Launcher | Multi-Repo-Portfolio-Modus & Zero-Trust-Verifikation externer Repos |
 | PyPI-CLI-Paket (`pip install epic-operating-system`) | Eigenständige Befehle `eos` und `eos-mcp` im `PATH` mit Zero-Trust-Importisolation | Sofortige CLI, MCP-Server (`uvx` / `eos-mcp`) sowie Hermes- / MCP-Registry-Clients |
-| IDE-Plugin-Bundle (`scripts/install_plugin.py`) | Antigravity-Plugin (`~/.gemini/config/plugins/eos/`) oder Claude-/Cursor-/Codex-Snippets (`--target all --upgrade` aktualisiert installierte IDEs) | 1-Befehl-MCP (`cos`), On-Demand-EOS-Workflow-Skill & schlanke Verweisregel |
+| IDE-Plugin-Bundle (`scripts/install_plugin.py`) | Antigravity-Plugin (`~/.gemini/config/plugins/eos/`) oder Claude-/Cursor-/Codex-/OpenCode-/Cline-/Roo-Snippets (`--target all --upgrade` aktualisiert installierte IDEs) | 1-Befehl-MCP (`cos`), On-Demand-EOS-Workflow-Skill & schlanke Verweisregel |
 
 ```sh
+# 10-Sekunden-Onboarding via uvx (schreibgeschütztes X-Ray vorab mit --dry-run prüfen)
+uvx epic-operating-system init --dry-run
+
 # Einfache Installation — vollständige EOS-Laufzeit, kein Beispiel-Epic (empfohlen für bestehende Repos)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 
@@ -227,7 +231,7 @@ python3 eos/epic.py team applications --status pending
 python3 eos/epic.py site export-public --out .eos-public --with-embed
 ```
 
-Native **Cloud-Agenten** (Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) und **elastische Cloud-Docker-/GPU-Metaswarm-Worker-Knoten** werden automatisch über Root-eigene Container-Marker erkannt ([Handbuch für Cloud-Worker & Sandbox](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox-Beispiele](../../examples/zero-trust-sandbox/README.md)).
+Native **Cloud-Agenten** (Cognition Devin, OpenHands, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) und **elastische Cloud-Docker-/GPU-Metaswarm-Worker-Knoten** werden automatisch über Root-eigene Container-Marker erkannt ([Handbuch für Cloud-Worker & Sandbox](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox-Beispiele](../../examples/zero-trust-sandbox/README.md)).
 
 ### Runbook 4 — Lean-4-Beweis-Swarm (`--with-module lean`)
 
@@ -256,12 +260,13 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alarm-Bridges
 
-Verbinde **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **VS Code / GitHub Copilot**, **Windsurf**, **Cline / Zed** oder eigene MCP-Agenten (**LangGraph**, **CrewAI**, **PydanticAI**) über lokales `stdio`-JSON-RPC 2.0. Überwache mehrere Repositories im Portfolio-Modus und steuere Swarms mit monotonen Policy-Obergrenzen und Echtzeit-Alarmen ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master-Orchestrator-Handbuch](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+Verbinde **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed** oder eigene MCP-Agenten (**LangGraph**, **CrewAI**, **PydanticAI**) über lokales `stdio`-JSON-RPC 2.0. Überwache mehrere Repositories im Portfolio-Modus und steuere Swarms mit monotonen Policy-Obergrenzen und Echtzeit-Alarmen ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master-Orchestrator-Handbuch](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. MCP-Konfiguration auf Benutzerebene erzeugen (niemals eine repo-lokale .mcp.json committen)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 
@@ -278,9 +283,9 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP-Profil | Tool-Anzahl | Fähigkeiten & Sicherheitsgrenzen |
 | :--- | :--- | :--- |
-| **`readonly`** | `15` Tools | Status, bereite Warteschlange, Kartenlesen, Dirty-Worktree-Diffs (`eos_get_card_dirty_diff`), Suche, Board-Snapshot, Trust-/Nutzungsprüfungen, Regel-/Sentinel-/Orchestrator-Ticks, Webhook-Status und PII-geschwärztes `eos_ops_due`. |
-| **`cos`** *(Standard)* | `29` Tools | Ergänzt Karten/Bugs/Kommentare, atomare Backlog-Hochstufung (`eos_promote_card`), Owner-Inbox-Direktiven, Board-Posts, Pause/Resume, Sentinels, Konfliktentscheidung, Skeptic QA und Checkpoints. |
-| **`full`** | `31` Tools | Ergänzt `eos_claim` und `eos_release`; ausschließlich Menschen vorbehaltene Sicherheitsausnahmen erscheinen in keinem Profil über MCP. |
+| **`readonly`** | `16` Tools | Status, bereite Warteschlange, Kartenlesen, PR Proof Gate (`eos_check_pr_proof`), Dirty-Worktree-Diffs (`eos_get_card_dirty_diff`), Suche, Board-Snapshot, Trust-/Nutzungsprüfungen, Regel-/Sentinel-/Orchestrator-Ticks, Webhook-Status, PII-geschwärztes `eos_ops_due` und `7` datenschutzgefilterte `eos://`-Ressourcen. |
+| **`cos`** *(Standard)* | `30` Tools | Ergänzt Karten/Bugs/Kommentare, atomare Backlog-Hochstufung (`eos_promote_card`), Owner-Inbox-Direktiven, Board-Posts, Pause/Resume, Sentinels, Konfliktentscheidung, Skeptic QA und Checkpoints. |
+| **`full`** | `32` Tools | Ergänzt `eos_claim` und `eos_release`; ausschließlich Menschen vorbehaltene Sicherheitsausnahmen erscheinen in keinem Profil über MCP. |
 
 - **Echtzeit-Alarme:** Klicke in der Dashboard-Kopfzeile auf **`🔔 Alerts`** für Browser-Desktop-Benachrichtigungen bei neuen Entscheidungen, Sentinels, Pausen und 100-%-Epic-Abschlüssen. Kombiniere OpenClaw-Chat-Relays (Telegram, WhatsApp, Slack, Discord) oder geplante E-Mail-Zusammenfassungen mit `cos_daily_briefing` und `eos_ops_due`.
 
@@ -323,8 +328,9 @@ python3 eos/epic.py site serve --writable --port 8765
 # Mehrere Repositories in einem Multi-Repo-Portfolio-Umschalter bereitstellen
 ~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
-# Statischen Single-File-HTML-Snapshot oder öffentliches Fortschrittsportal nur mit Allowlist + Embed-Widgets bauen
+# Statischen Single-File-HTML-Snapshot, Zero-CDN-Build-Replay + SVG-Karte oder öffentliches Fortschrittsportal nur mit Allowlist bauen
 python3 eos/epic.py site build --out .eos-site/index.html
+python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
 python3 eos/epic.py site export-public --out ./public-status --with-embed
 ```
 
@@ -407,8 +413,9 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk
 python3 eos/epic.py doctor --ack
 
-# Strikte Epic-Validierung, Quittungen, Nachweisaktualität, Backlog-Abgleich, Datenschutzprüfungen & Regel-Linter
+# Strikte Epic-Validierung, PR Proof Gate, Quittungen, Nachweisaktualität, Backlog-Abgleich, Datenschutzprüfungen & Regel-Linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 eos/epic.py check-pr --strict
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
@@ -417,7 +424,8 @@ python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
 
-# In ein Repo installieren, sicher aktualisieren oder globale vertrauenswürdige CLI (~/.eos/trusted/) auffrischen
+# 10-Sekunden-Repo-Onboarding, sicher installieren/aktualisieren oder globale vertrauenswürdige CLI (~/.eos/trusted/) auffrischen
+python3 eos/epic.py init --dry-run
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
 python3 /path/to/eos/scripts/install_global.py --upgrade
@@ -445,9 +453,10 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### Nativer MCP-Server, Master Orchestrator & optionale Module
 
 ```sh
-# Least-Privilege-MCP-Konfiguration für Claude, Antigravity, Cursor, Devin, OpenClaw oder VS Code ausgeben oder per stdio bereitstellen
+# Least-Privilege-MCP-Konfiguration für Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw oder VS Code ausgeben oder per stdio bereitstellen
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 
 # Outer-Loop des Master Orchestrators (Status, Policy-Obergrenze, Watchdog-Tick, Konfliktentscheidung, Skeptic QA)
@@ -460,7 +469,9 @@ python3 eos/epic.py orchestrator skeptic --solo --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py gh check-pr --strict
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
 python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
 python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
