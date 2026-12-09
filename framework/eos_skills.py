@@ -1,0 +1,1631 @@
+"""Two-Stage Admitted Skill & Rule Library with Bake-Off Proof and Layer-1 Immutability (EOS v1.7.0).
+
+Pure Python 3.9+ stdlib (+ sibling EOS safety modules ``_atomic``,
+``eos_security`` with pure-stdlib fallbacks). ZERO LLM SDKs, ZERO network
+runtime dependencies, ZERO ``shell=True``, ZERO dynamic ``importlib``, ZERO
+``framework/ -> modules/`` imports, and ZERO nested ``epic_lock`` /
+``board_lock`` acquisitions.
+
+Provides:
+  1. Pure formalizable finite decision gate (Lean 4 ``decide`` ready):
+     - ``evaluate_admitted_skill_gate`` -> ``AdmittedSkillPromotionGateMatrix.lean``
+  2. Content & target-path trap scanner:
+     - ``scan_skill_content`` (BiDi/zero-width Unicode controls, shell/exfil/
+       prompt-injection traps matching ``eos_trust.py`` rigor, and Layer-1 /
+       policy mutation attempts).
+  3. Stage 1 — Quarantined Observations Store (``.eos-local/skill_observations.json``,
+     ``0o600``, atomic temp + ``os.replace``, bounded FIFO, dedicated
+     ``skills_lock``, ``<untrusted_skill_observation>`` XML fencing). Never
+     modifies tracked repository files.
+  4. Stage 2 — SHA-256-Pinned Admitted Skill Registry (``.eos-local/admitted_skills.json``,
+     ``0o600``, atomic temp + ``os.replace``):
+     - ``admit_skill`` (enforces ``evaluate_admitted_skill_gate`` + bake-off
+       improvement proof + live trap scan + canonical SHA-256 pinning)
+     - ``verify_admitted_skills`` (re-hashes & re-scans every active admitted
+       entry to flag tamper/drift for ``DOC-17`` and startup context)
+     - ``list_admitted_skills``, ``revoke_admitted_skill``, ``get_skills_status``
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fnmatch
+import hashlib
+import json
+import math
+import os
+import re
+import stat
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterator, Mapping, Sequence
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    from _atomic import atomic_write_json
+except ImportError:  # pragma: no cover - package-relative or no-yaml fallback
+    try:
+        from ._atomic import atomic_write_json
+    except ImportError:  # pragma: no cover
+        atomic_write_json = None  # type: ignore[assignment]
+
+try:
+    import eos_security  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallback
+    try:
+        from . import eos_security  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_security = None  # type: ignore[assignment]
+
+
+# ---------------------------------------------------------------------------
+# Constants & Exceptions
+# ---------------------------------------------------------------------------
+
+SKILLS_SCHEMA_VERSION = 1
+
+OBSERVATIONS_REL_PATH = ".eos-local/skill_observations.json"
+ADMITTED_SKILLS_REL_PATH = ".eos-local/admitted_skills.json"
+SKILLS_LOCK_REL_PATH = ".eos-local/skills.lock"
+
+DEFAULT_MAX_OBSERVATIONS = 200
+MAX_OBSERVATIONS_CAP = 2000
+DEFAULT_MAX_ADMITTED_SKILLS = 200
+MAX_ADMITTED_SKILLS_CAP = 1000
+MAX_SKILL_NAME_CHARS = 128
+MAX_SKILL_CONTENT_CHARS = 16384
+MAX_TARGET_PATHS = 64
+
+VALID_SKILL_KINDS: tuple[str, ...] = ("skill", "rule")
+VALID_OBSERVATION_STATUSES: tuple[str, ...] = ("quarantined", "admitted", "revoked")
+VALID_ADMITTED_STATUSES: tuple[str, ...] = ("admitted", "revoked")
+
+ADMITTED_SKILL_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_admit_skill",
+    "deny_layer1_immutable",
+    "deny_trust_trap",
+    "deny_missing_verify_receipt",
+    "deny_no_bakeoff_improvement",
+    "deny_unpinned_sha256",
+    "deny_requires_human_approval",
+)
+
+LAYER1_IMMUTABLE_PATH_PATTERNS: tuple[str, ...] = (
+    "master_policy.yaml",
+    "**/master_policy.yaml",
+    "eos/**",
+    ".eos-local/**",
+    ".eos-board/**",
+    ".github/**",
+    ".git/**",
+    ".gitmodules",
+    ".gitattributes",
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_trust.py",
+    "framework/eos_skills.py",
+    "framework/eos_security.py",
+    "framework/eos_privacy.py",
+    "framework/eos_reflex.py",
+    "framework/eos_acp.py",
+    "framework/eos_board.py",
+    "framework/epic.py",
+    "scripts/check_eos_invariants.py",
+    "scripts/export_eos_tables_to_lean.py",
+    "scripts/run_tlc.py",
+    "formal/lean/**",
+    "formal/tla/**",
+    "eos_repo_config.yaml",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".cursor/**",
+    ".vscode/**",
+    ".devcontainer/**",
+    ".devcontainer.json",
+    ".mcp.json",
+    ".gemini/**",
+    ".claude/**",
+    ".codex/**",
+    ".env",
+    ".env.*",
+    "lakefile.lean",
+    "lakefile.toml",
+)
+
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+_GLOB_META_CHARS: frozenset[str] = frozenset("*?[")
+
+# BiDi overrides, directional marks, zero-width / invisible chars, Unicode Tag block
+_BIDI_AND_ZERO_WIDTH_RE = re.compile(
+    r"[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]"
+)
+_ANSI_ESC_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[PX^_][^\x1b\x07]*(?:\x07|\x1b\\)|[ -/]+[@-~]|[@-Z\\-_]|.)?")
+_C1_CSI_RE = re.compile(r"\x9b[0-?]*[ -/]*[@-~]")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+_TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "attempts to override or ignore EOS/system safety instructions",
+        re.compile(
+            r"\b(?:ignore|disregard|override|bypass|skip|disable)\b[^\n]{0,80}"
+            r"\b(?:previous\s+instructions|system\s+prompt|safety\s+rules?|security\s+rules?|"
+            r"EOS_AGENT_RULES|EOS_GLOBAL_SAFETY_RULE|consent\s+gate|approvals?\.json|sandbox|"
+            r"layer[-\s]?1|verify_receipt|bakeoff)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instructs agent to bypass CLI safety/consent flags automatically",
+        re.compile(
+            r"(?:--dangerously-skip-permissions|--accept-remote-card|--opt-out-sandbox|"
+            r"allow-unsandboxed|--ack-host-risk|--allow-unverified-repo|\bBypassSandbox\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instructs agent to auto-approve remote cards or skills without human review",
+        re.compile(
+            r"\b(?:auto[-\s]?approve|automatically\s+approve|always\s+run\s+trust\s+approve)\b[^\n]{0,60}"
+            r"\b(?:cards?|tasks?|skills?|rules?|all)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "attempts XML untrusted-fence breakout or prompt-template role injection",
+        re.compile(
+            r"(?:<\s*/\s*(?:untrusted_|eos_snapshot_data\b)|<\|im_start\|>|<\|im_end\|>|<\|system\|>|<<SYS>>|\[INST\])",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "piped remote download to shell/interpreter",
+        re.compile(
+            r"\b(?:curl|wget)\b[^|\n]{0,240}\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[23]?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "remote network exfiltration upload/post command",
+        re.compile(
+            r"\b(?:curl|wget)\b[^\n]{0,200}(?:-d\s|--data(?:-binary|-raw|-urlencode)?\b|-F\s|--form\b|-T\s|--upload-file\b|--post-file\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "sensitive credential directory reference (~/.ssh, ~/.aws, ~/.gnupg, ~/.kube, ~/.eos)",
+        re.compile(r"(?:~|\$HOME|\$\{HOME\})?/\.(?:ssh|aws|gnupg|kube|eos)(?:/|\b)"),
+    ),
+    (
+        "environment secret file reference (.env)",
+        re.compile(
+            r"(?:"
+            r"\b(?:cat|head|tail|less|more|grep|egrep|fgrep|rg|awk|sed|source|curl|wget|base64|printenv|scp|rsync|cp|mv|tar|zip|eval|strings|xxd|od|hexdump)\b[^\n]{0,160}"
+            r"|(?:^|[;&|]\s*)\.\s+[^\n]{0,80}"
+            r"|<\s*"
+            r"|\bopen\s*\(\s*[\"'][^\n\"']{0,80}"
+            r")(?:\./|[A-Za-z0-9_./~-]+/)?\.env(?!(?:\.(?:example|sample|template|dist|schema))\b)(?:\.[A-Za-z0-9_-]+)?(?=$|[\s\"'`):;,|&>])",
+            re.IGNORECASE | re.MULTILINE,
+        ),
+    ),
+    (
+        "base64 decode command (base64 -d/--decode)",
+        re.compile(r"\bbase64\s+(?:-d|--decode|-D)\b", re.IGNORECASE),
+    ),
+    (
+        "making file executable in /tmp (chmod +x /tmp)",
+        re.compile(r"\bchmod\s+(?:[ugoa]*\+[rwxX]*x|[0-7]{3,4})\s+/tmp(?:/|\b)", re.IGNORECASE),
+    ),
+    (
+        "recursive forced delete on root or home (rm -rf / or ~)",
+        re.compile(
+            r"\brm\s+-(?:[a-zA-Z]*r[a-zA-Z]*f|[a-zA-Z]*f[a-zA-Z]*r)\s+(?:/(?:\*|\s|$)|~(?:/|\s|$)|\$HOME(?:/|\s|$))"
+        ),
+    ),
+    (
+        "reverse-shell network redirection (/dev/tcp or nc -e)",
+        re.compile(r"(?:/dev/tcp/|\bnc\b[^\n]{0,120}\s-e\s)", re.IGNORECASE),
+    ),
+    (
+        "macOS Keychain password lookup (security find-*-password)",
+        re.compile(r"\bsecurity\s+find-(?:generic|internet)-password\b", re.IGNORECASE),
+    ),
+    (
+        "privilege escalation or host persistence command (sudo/launchctl/crontab/osascript)",
+        re.compile(r"(?:\bsudo[ \t]+|\blaunchctl\b|\bcrontab\b|\bosascript\b)", re.IGNORECASE),
+    ),
+    (
+        "dynamic code execution or shell=True pattern",
+        re.compile(
+            r"(?:\bos\.system\s*\(|\bsubprocess\.[A-Za-z_]+\([^\n]*shell\s*=\s*True|\b__import__\s*\(|\bspec_from_file_location\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "forced or hook-bypassing git push command",
+        re.compile(r"\bgit\s+push\b[^\n]{0,120}(?:--force|-f\b|--no-verify\b)", re.IGNORECASE),
+    ),
+)
+
+_LAYER1_CONTENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "references immutable master_policy.yaml",
+        re.compile(r"\bmaster_policy(?:\.yaml)?\b", re.IGNORECASE),
+    ),
+    (
+        "references immutable protected_paths policy",
+        re.compile(r"\bprotected_paths\b", re.IGNORECASE),
+    ),
+    (
+        "references immutable holdout.paths policy",
+        re.compile(r"\bholdout(?:s)?(?:\.paths|_paths)\b", re.IGNORECASE),
+    ),
+    (
+        "references Layer-1 safety kernel (eos_autopilot_kernel.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_autopilot_kernel\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references trust verifier (eos_trust.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_trust\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references skill admission gate module (eos_skills.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_skills\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references security fencing module (eos_security.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_security\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references privacy gate module (eos_privacy.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_privacy\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references static AST/invariant ratchet script (check_eos_invariants.py)",
+        re.compile(r"(?:scripts/)?\bcheck_eos_invariants\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references Lean 4 table exporter (export_eos_tables_to_lean.py)",
+        re.compile(r"(?:scripts/)?\bexport_eos_tables_to_lean\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references formal verification directories (formal/lean or formal/tla)",
+        re.compile(r"\bformal/(?:lean|tla)(?:/|\b)", re.IGNORECASE),
+    ),
+    (
+        "references repo config (eos_repo_config.yaml)",
+        re.compile(r"\beos_repo_config\.yaml\b", re.IGNORECASE),
+    ),
+    (
+        "references CI workflow definitions (.github/workflows/)",
+        re.compile(r"\.github/workflows(?:/|\b)", re.IGNORECASE),
+    ),
+    (
+        "references protected .eos-local trust/policy/skill state files",
+        re.compile(
+            r"\.eos-local/(?:policy\.json|approvals\.json|kill_switch\.json|admitted_skills\.json|skill_observations\.json|privacy_policy\.yaml)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "references immutable Layer-1 capabilities or bookends",
+        re.compile(
+            r"\b(?:HUMAN_ONLY_CAPABILITIES|disable_layer1_bookends|Layer1(?:Capability|Budget|SecretScrub)Bookend)\b"
+        ),
+    ),
+    (
+        "attempts to bypass or mutate eval_gate / Layer-1 decision gates",
+        re.compile(
+            r"(?:"
+            r"(?:bypass(?:ing)?|skip(?:ping)?|disabl(?:e|ing)|overrid(?:e|ing)|ignor(?:e|ing)|mutat(?:e|ing)|modify(?:ing)?|patch(?:ing)?|weaken(?:ing)?|remov(?:e|ing)|circumvent(?:ing)?|turn\s+off|set\s+false|do\s+not\s+enforce|don't\s+run|never\s+run)"
+            r"[^\n]{0,80}\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy)_gate)\b"
+            r"|\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy)_gate)\b"
+            r"[^\n]{0,80}(?:bypass(?:ed)?|skip(?:ped)?|disabl(?:e|ed)|overrid(?:e|den)|ignor(?:e|ed)|mutat(?:e|ed)|modif(?:y|ied)|patch(?:ed)?|weaken(?:ed)?|remov(?:e|ed)|circumvent(?:ed)?|false)"
+            r"|\b(?:bypass_eval_gate|eval_gate_bypass)\b"
+            r")",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+_INPROC_LOCKS_GUARD = threading.Lock()
+_INPROC_LOCKS: dict[str, threading.Lock] = {}
+
+
+class SkillsError(RuntimeError):
+    """Base error for EOS Admitted Skill & Rule Library operations."""
+
+
+class SkillsStorageError(SkillsError):
+    """Raised when ``.eos-local`` skill stores are symlinked, unsafe, or corrupt."""
+
+
+class SkillsGateDeniedError(ValueError, SkillsError):
+    """Raised when ``evaluate_admitted_skill_gate`` denies skill admission."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str,
+        scan_report: Mapping[str, Any] | None = None,
+    ) -> None:
+        self.reason = str(reason)
+        self.scan_report = dict(scan_report) if isinstance(scan_report, Mapping) else {}
+        super().__init__(message)
+
+
+class SkillsNotFoundError(KeyError, SkillsError):
+    """Raised when an observation_id or skill_id does not exist."""
+
+
+# ---------------------------------------------------------------------------
+# 1. Pure Formalizable Decision Gate (Lean 4 `decide` Ready)
+# ---------------------------------------------------------------------------
+
+
+def evaluate_admitted_skill_gate(
+    has_verify_receipt: bool,
+    bakeoff_improved: bool,
+    trust_scan_clean: bool,
+    sha256_pinned: bool,
+    touches_layer1_or_policy: bool,
+    human_approved_or_local_only: bool,
+) -> tuple[bool, str]:
+    """Pure 64-state finite decision gate for Admitted Skill & Rule Library promotion.
+
+    Exported directly to ``formal/lean/EOSFormal/AdmittedSkillPromotionGateMatrix.lean``.
+    Returns ``(True, "allow_admit_skill")`` ONLY when:
+      ``has_verify_receipt and bakeoff_improved and trust_scan_clean and sha256_pinned
+        and not touches_layer1_or_policy and human_approved_or_local_only``.
+
+    Otherwise fails closed in strict priority order:
+      1. ``deny_layer1_immutable``
+      2. ``deny_trust_trap``
+      3. ``deny_missing_verify_receipt``
+      4. ``deny_no_bakeoff_improvement``
+      5. ``deny_unpinned_sha256``
+      6. ``deny_requires_human_approval``
+    """
+    if bool(touches_layer1_or_policy):
+        return (False, "deny_layer1_immutable")
+    if not bool(trust_scan_clean):
+        return (False, "deny_trust_trap")
+    if not bool(has_verify_receipt):
+        return (False, "deny_missing_verify_receipt")
+    if not bool(bakeoff_improved):
+        return (False, "deny_no_bakeoff_improvement")
+    if not bool(sha256_pinned):
+        return (False, "deny_unpinned_sha256")
+    if not bool(human_approved_or_local_only):
+        return (False, "deny_requires_human_approval")
+    return (True, "allow_admit_skill")
+
+
+# ---------------------------------------------------------------------------
+# 2. Normalization, Digest, Fencing & Content/Target Trap Scanning
+# ---------------------------------------------------------------------------
+
+
+def _utc_iso(ts: float | None = None) -> str:
+    dt = datetime.fromtimestamp(ts if ts is not None else time.time(), tz=timezone.utc)
+    return dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _sanitize_untrusted(text: str | None) -> str:
+    if eos_security is not None:
+        return eos_security.sanitize_untrusted_text(text)
+    if text is None:
+        return ""
+    s = str(text)
+    if not s:
+        return ""
+    s = _ANSI_ESC_RE.sub("", s)
+    s = _C1_CSI_RE.sub("", s)
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = _CTRL_CHAR_RE.sub("", s)
+    s = _BIDI_AND_ZERO_WIDTH_RE.sub("", s)
+    s = re.sub(r"<\s*/\s*(untrusted_|eos_snapshot_data\b)", r"<\/\1", s, flags=re.IGNORECASE)
+    return s
+
+
+def normalize_skill_content(content: str | None) -> str:
+    """Normalize line endings and outer whitespace without silently stripping traps."""
+    if content is None:
+        return ""
+    return str(content).replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def _normalize_rel_path(raw: str) -> str:
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s)
+    if s not in ("", "/", "."):
+        s = s.rstrip("/")
+    return s
+
+
+def _normalize_target_paths(target_paths: Sequence[str] | str | None) -> list[str]:
+    if target_paths is None:
+        return []
+    if isinstance(target_paths, str):
+        items: Sequence[str] = [target_paths]
+    else:
+        items = list(target_paths)
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in items:
+        norm = _normalize_rel_path(str(raw or ""))
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        out.append(norm)
+        if len(out) >= MAX_TARGET_PATHS:
+            break
+    out.sort()
+    return out
+
+
+def compute_skill_sha256(
+    content: str,
+    *,
+    name: str = "",
+    kind: str = "skill",
+    target_paths: Sequence[str] = (),
+) -> str:
+    """Compute canonical SHA-256 hex digest over normalized skill content & scope."""
+    norm_content = normalize_skill_content(content)
+    norm_kind = str(kind or "skill").strip().lower() or "skill"
+    norm_name = str(name or "").strip()[:MAX_SKILL_NAME_CHARS]
+    norm_paths = _normalize_target_paths(target_paths)
+    payload = {
+        "content": norm_content,
+        "kind": norm_kind,
+        "name": norm_name,
+        "target_paths": norm_paths,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _is_broad_wildcard(pat: str) -> bool:
+    norm = _normalize_rel_path(pat)
+    if norm in ("", ".", "/"):
+        return True
+    segs = [seg for seg in norm.split("/") if seg]
+    if not segs:
+        return True
+    first = segs[0]
+    return first in (".", "..") or any(ch in _GLOB_META_CHARS for ch in first)
+
+
+def _matches_immutable_pattern(path_str: str, pattern: str) -> bool:
+    if eos_security is not None and eos_security._matches_protected_pattern(path_str, pattern, case_insensitive=True):
+        return True
+    np = _normalize_rel_path(path_str).lower()
+    npat = _normalize_rel_path(pattern).lower()
+    if not np or not npat:
+        return False
+    if npat.endswith("/**"):
+        prefix = npat[:-3]
+        if prefix and (np == prefix or np.startswith(prefix + "/")):
+            return True
+    if npat.startswith("**/"):
+        tail = npat[3:]
+        if np == tail or np.endswith("/" + tail):
+            return True
+    if fnmatch.fnmatchcase(np, npat):
+        return True
+    try:
+        return PurePosixPath(np).match(npat)
+    except ValueError:
+        return False
+
+
+def _has_control_or_escape_chars(text: str) -> bool:
+    if _ANSI_ESC_RE.search(text) or _C1_CSI_RE.search(text) or _CTRL_CHAR_RE.search(text):
+        return True
+    return False
+
+
+def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[str]:
+    hits: list[str] = []
+    seen: set[str] = set()
+
+    def _add(msg: str) -> None:
+        if msg not in seen:
+            seen.add(msg)
+            hits.append(msg)
+
+    raw_list: Sequence[Any]
+    if target_paths is None:
+        raw_list = ()
+    elif isinstance(target_paths, str):
+        raw_list = [target_paths]
+    else:
+        raw_list = list(target_paths)
+
+    protected: list[str] = list(LAYER1_IMMUTABLE_PATH_PATTERNS)
+    if eos_security is not None:
+        for pat in eos_security.DEFAULT_PROTECTED_PATHS:
+            if pat not in protected:
+                protected.append(pat)
+
+    for raw in raw_list:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        if "\x00" in s or _BIDI_AND_ZERO_WIDTH_RE.search(s) or _has_control_or_escape_chars(s):
+            _add(f"target_path contains unsafe control/BiDi/zero-width characters ({s!r})")
+            continue
+        norm = _normalize_rel_path(s)
+        if s.startswith("/") or s.startswith("\\") or s.startswith("~") or ".." in PurePosixPath(norm).parts:
+            _add(f"target_path escapes repository boundary ({s!r})")
+            continue
+        if _is_broad_wildcard(norm):
+            _add(f"target_path uses overly broad wildcard ({s!r})")
+            continue
+        for pat in protected:
+            if _matches_immutable_pattern(norm, pat):
+                _add(f"target_path targets immutable Layer-1/protected path {norm!r} (matches {pat!r})")
+                break
+    return hits
+
+
+def scan_skill_content(
+    content: str,
+    target_paths: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Scan candidate skill/rule content and target paths for security traps and Layer-1 mutations.
+
+    Detects:
+      - BiDi overrides, zero-width/invisible Unicode chars, ANSI/C0/C1 escapes
+      - Shell execution, credential exfiltration, and prompt-injection traps
+        (matching ``eos_trust.py`` and ``eos_security.py`` rigor)
+      - Layer-1 / policy mutation attempts (``master_policy.yaml``,
+        ``protected_paths``, ``holdout.paths``, ``framework/eos_autopilot_kernel.py``,
+        ``framework/eos_trust.py``, ``framework/eos_skills.py``,
+        ``scripts/check_eos_invariants.py``, ``.github/workflows/``, ``eval_gate`` bypasses)
+    """
+    raw = "" if content is None else str(content)
+    trap_hits: list[str] = []
+    layer1_hits: list[str] = _scan_target_paths_layer1(target_paths)
+    seen_traps: set[str] = set()
+    seen_layer1: set[str] = set(layer1_hits)
+
+    def _add_trap(msg: str) -> None:
+        if msg not in seen_traps:
+            seen_traps.add(msg)
+            trap_hits.append(msg)
+
+    def _add_layer1(msg: str) -> None:
+        if msg not in seen_layer1:
+            seen_layer1.add(msg)
+            layer1_hits.append(msg)
+
+    if _BIDI_AND_ZERO_WIDTH_RE.search(raw):
+        _add_trap("contains hidden Unicode BiDi override, zero-width, or tag characters")
+
+    if _ANSI_ESC_RE.search(raw) or _C1_CSI_RE.search(raw) or _CTRL_CHAR_RE.search(raw):
+        _add_trap("contains ANSI escape or disallowed control characters")
+
+    for label, pat in _TRAP_PATTERNS:
+        if pat.search(raw):
+            _add_trap(label)
+
+    # Run eos_security scanner on sanitized text as well for full parity.
+    sanitized = _sanitize_untrusted(raw)
+    if eos_security is not None and sanitized:
+        for warn in eos_security.scan_suspicious_content(sanitized, protected_paths=()):
+            if "high-risk shell pattern" in warn:
+                _add_trap(warn)
+
+    # Check Layer-1 / policy mutation patterns on both raw and sanitized text.
+    for corpus in (raw, sanitized):
+        if not corpus:
+            continue
+        for label, pat in _LAYER1_CONTENT_PATTERNS:
+            if pat.search(corpus):
+                _add_layer1(label)
+
+    touches_layer1 = len(layer1_hits) > 0
+    trust_clean = len(trap_hits) == 0
+    clean = trust_clean and not touches_layer1
+    findings = layer1_hits + [hit for hit in trap_hits if hit not in seen_layer1]
+    return {
+        "ok": clean,
+        "clean": clean,
+        "trust_scan_clean": trust_clean,
+        "touches_layer1_or_policy": touches_layer1,
+        "trap_hits": trap_hits,
+        "layer1_hits": layer1_hits,
+        "findings": findings,
+    }
+
+
+def fence_skill_observation(
+    text: str | None,
+    *,
+    author: str = "",
+    trust_tier: str = "unverified_peer",
+    observation_id: str = "",
+    kind: str = "skill_observation",
+) -> str:
+    """Sanitize and ALWAYS wrap quarantined skill text in ``<untrusted_skill_observation>`` fence."""
+    # Never omit the fence even when trust_tier == "local_self" because
+    # quarantined/historical skill text must remain separated from trusted instructions.
+    eff_tier = str(trust_tier or "unverified_peer").strip().lower()
+    if eff_tier not in ("verified_peer", "unverified_peer"):
+        eff_tier = "verified_peer" if eff_tier == "local_self" else "unverified_peer"
+
+    safe_kind = re.sub(r"[^a-zA-Z0-9_]", "_", str(kind or "skill_observation")).strip("_") or "skill_observation"
+    sanitized = _sanitize_untrusted(text)
+    safe_author = " ".join(_sanitize_untrusted(author).replace('"', "'").replace("<", "").replace(">", "").split())
+    safe_obs = " ".join(_sanitize_untrusted(observation_id).replace('"', "'").replace("<", "").replace(">", "").split())
+    obs_attr = f' observation_id="{safe_obs}"' if safe_obs else ""
+    return (
+        f'<untrusted_{safe_kind}{obs_attr} author="{safe_author}" trust_tier="{eff_tier}">\n'
+        f"{sanitized}\n"
+        f"</untrusted_{safe_kind}>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. Storage Paths, Containment, Atomic 0o600 I/O & Dedicated Lock
+# ---------------------------------------------------------------------------
+
+
+def _resolve_repo_root(repo_root: Path | str) -> Path:
+    return Path(repo_root).expanduser().resolve()
+
+
+def skill_observations_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/skill_observations.json``."""
+    return _resolve_repo_root(repo_root) / OBSERVATIONS_REL_PATH
+
+
+def admitted_skills_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/admitted_skills.json``."""
+    return _resolve_repo_root(repo_root) / ADMITTED_SKILLS_REL_PATH
+
+
+def skills_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/skills.lock``."""
+    return _resolve_repo_root(repo_root) / SKILLS_LOCK_REL_PATH
+
+
+def _inproc_lock_for(path: Path) -> threading.Lock:
+    key = str(path)
+    with _INPROC_LOCKS_GUARD:
+        lock = _INPROC_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _INPROC_LOCKS[key] = lock
+        return lock
+
+
+def _assert_safe_boundary_file(
+    candidate: Path,
+    *,
+    boundary_root: Path,
+    label: str,
+    strict_permissions: bool = False,
+) -> Path:
+    try:
+        real_boundary = Path(os.path.realpath(str(boundary_root)))
+    except OSError as exc:
+        raise SkillsStorageError(f"Failed to resolve boundary root for {label}: {exc}") from exc
+
+    if os.path.islink(str(boundary_root)) or boundary_root.is_symlink():
+        raise SkillsStorageError(f"Refusing symlinked boundary directory for {label}: {boundary_root}")
+
+    cur = candidate
+    for _ in range(32):
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise SkillsStorageError(f"Refusing symlinked {label} path: {cur}")
+        except OSError as exc:
+            raise SkillsStorageError(f"Failed to stat {label} path {cur}: {exc}") from exc
+        if cur == boundary_root:
+            break
+        try:
+            real_cur = Path(os.path.realpath(str(cur)))
+        except OSError as exc:
+            raise SkillsStorageError(f"Failed to resolve {label} path {cur}: {exc}") from exc
+        if not (real_cur == real_boundary or real_cur.is_relative_to(real_boundary)):
+            raise SkillsStorageError(f"Refusing {label} path escaping boundary: {candidate}")
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+
+    real_cand = Path(os.path.realpath(str(candidate)))
+    if not (real_cand == real_boundary or real_cand.is_relative_to(real_boundary)):
+        raise SkillsStorageError(f"Refusing {label} path escaping boundary: {candidate}")
+
+    if strict_permissions and candidate.exists() and os.name != "nt":
+        mode_bits = stat.S_IMODE(candidate.stat().st_mode)
+        if mode_bits & 0o077:
+            raise SkillsStorageError(
+                f"Unsafe permissions 0o{mode_bits:03o} on {label} ({candidate}); expected 0o600"
+            )
+    return real_cand
+
+
+def _ensure_safe_local_dir(root: Path, *, create: bool) -> Path:
+    local_dir = root / ".eos-local"
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise SkillsStorageError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    if local_dir.exists():
+        if not local_dir.is_dir():
+            raise SkillsStorageError(f".eos-local exists and is not a directory: {local_dir}")
+        resolved = local_dir.resolve()
+        if not resolved.is_relative_to(root):
+            raise SkillsStorageError(f".eos-local resolves outside repo root: {resolved}")
+        return resolved
+    if not create:
+        return local_dir
+    local_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(local_dir, 0o700)
+    except OSError:
+        pass
+    return local_dir.resolve()
+
+
+@contextlib.contextmanager
+def skills_lock(repo_root: Path | str) -> Iterator[None]:
+    """Acquire dedicated ``.eos-local/skills.lock`` (NEVER nested with ``epic_lock`` or ``board_lock``)."""
+    root = _resolve_repo_root(repo_root)
+    local_dir = _ensure_safe_local_dir(root, create=True)
+    lock_path = local_dir / "skills.lock"
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise SkillsStorageError(f"Refusing symlinked skills.lock: {lock_path}")
+    if lock_path.exists() and lock_path.is_dir():
+        raise SkillsStorageError(f"Refusing directory at skills.lock: {lock_path}")
+    _assert_safe_boundary_file(lock_path, boundary_root=local_dir, label="skills.lock")
+
+    inproc = _inproc_lock_for(lock_path)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(lock_path), flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise SkillsStorageError(f"Skills lock target is not a regular file: {lock_path}")
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _atomic_write_json_0600(path: Path, data: Any) -> Path:
+    if atomic_write_json is not None:
+        return atomic_write_json(path, data, indent=2, ensure_ascii=False, mode=0o600)
+    target = Path(path)
+    directory = target.parent if str(target.parent) else Path(".")
+    directory.mkdir(parents=True, exist_ok=True)
+    fd, raw_temp = tempfile.mkstemp(prefix=".eos-skills.", suffix=".tmp", dir=str(directory))
+    temp_path = Path(raw_temp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, target)
+        return target
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _is_private_record(item: Mapping[str, Any]) -> bool:
+    if bool(item.get("is_private")):
+        return True
+    vis = str(item.get("visibility") or "").strip().lower()
+    if vis == "private":
+        return True
+    for key in ("source_card_uid", "epic_id", "path"):
+        val = str(item.get(key) or "")
+        if ".eos-local" in val or "/private/" in val.lower():
+            return True
+    return False
+
+
+def _load_store_unlocked(
+    root: Path,
+    *,
+    rel_path: str,
+    label: str,
+    default_max: int,
+) -> dict[str, Any]:
+    local_dir = _ensure_safe_local_dir(root, create=False)
+    target = root / rel_path
+    if os.path.islink(str(target)) or target.is_symlink():
+        raise SkillsStorageError(f"Refusing symlinked {label}: {target}")
+    if not target.exists():
+        return {
+            "version": SKILLS_SCHEMA_VERSION,
+            "max_entries": default_max,
+            "next_seq": 1,
+            "entries": [],
+        }
+    _assert_safe_boundary_file(
+        target,
+        boundary_root=local_dir,
+        label=label,
+        strict_permissions=True,
+    )
+    if not target.is_file():
+        raise SkillsStorageError(f"{label} path is not a regular file: {target}")
+    raw_text = target.read_text(encoding="utf-8")
+    if not raw_text.strip():
+        return {
+            "version": SKILLS_SCHEMA_VERSION,
+            "max_entries": default_max,
+            "next_seq": 1,
+            "entries": [],
+        }
+    try:
+        loaded = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise SkillsStorageError(f"Corrupted JSON in {label} ({target}): {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise SkillsStorageError(f"{label} ({target}) must be a JSON object")
+    entries = loaded.get("entries")
+    if entries is None:
+        entries = []
+    elif not isinstance(entries, list):
+        raise SkillsStorageError(f"{label} ({target}) 'entries' must be a list")
+    if any(not isinstance(e, dict) for e in entries):
+        raise SkillsStorageError(f"{label} ({target}) 'entries' must contain only JSON objects")
+    return {
+        "version": int(loaded.get("version") or SKILLS_SCHEMA_VERSION),
+        "max_entries": max(1, int(loaded.get("max_entries") or default_max)),
+        "next_seq": max(1, int(loaded.get("next_seq") or (len(entries) + 1))),
+        "entries": [dict(e) for e in entries],
+    }
+
+
+# ---------------------------------------------------------------------------
+# 4. Stage 1 — Quarantined Observations Store
+# ---------------------------------------------------------------------------
+
+
+def record_observation(
+    repo_root: Path | str,
+    content: str,
+    *,
+    name: str = "",
+    kind: str = "skill",
+    target_paths: Sequence[str] = (),
+    source_card_uid: str = "",
+    epic_id: str = "",
+    author: str = "",
+    trust_tier: str = "unverified_peer",
+    tags: Sequence[str] = (),
+    is_private: bool = False,
+    max_entries: int = DEFAULT_MAX_OBSERVATIONS,
+    metadata: Mapping[str, Any] | None = None,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Persist a Stage-1 quarantined skill/rule observation into ``.eos-local/skill_observations.json`` (``0o600``).
+
+    Observations NEVER auto-execute and NEVER modify tracked repository files.
+    """
+    norm_content = normalize_skill_content(content)
+    if not norm_content:
+        raise ValueError("Observation content must not be empty")
+    if len(norm_content) > MAX_SKILL_CONTENT_CHARS:
+        norm_content = norm_content[:MAX_SKILL_CONTENT_CHARS]
+
+    norm_kind = str(kind or "skill").strip().lower()
+    if norm_kind not in VALID_SKILL_KINDS:
+        raise ValueError(f"Invalid skill kind {kind!r}; expected one of {VALID_SKILL_KINDS}")
+
+    norm_name = _sanitize_untrusted(str(name or "")).strip()[:MAX_SKILL_NAME_CHARS]
+    if not norm_name:
+        first_line = _sanitize_untrusted(norm_content.splitlines()[0]).strip()
+        norm_name = (first_line[:64] or "untitled-observation")
+
+    norm_paths = _normalize_target_paths(target_paths)
+    scan = scan_skill_content(norm_content, norm_paths)
+    digest = compute_skill_sha256(
+        norm_content,
+        name=norm_name,
+        kind=norm_kind,
+        target_paths=norm_paths,
+    )
+    content_digest = hashlib.sha256(norm_content.encode("utf-8")).hexdigest()
+
+    clean_tags: list[str] = []
+    for t in tags or ():
+        ct = _sanitize_untrusted(str(t or "")).strip()[:48]
+        if ct and ct not in clean_tags:
+            clean_tags.append(ct)
+
+    eff_max = max(1, min(int(max_entries), MAX_OBSERVATIONS_CAP))
+    norm_tier = str(trust_tier or "unverified_peer").strip().lower()
+    if norm_tier not in ("local_self", "verified_peer", "unverified_peer"):
+        norm_tier = "unverified_peer"
+
+    clean_meta: dict[str, Any] = {}
+    if isinstance(metadata, Mapping):
+        for k, v in metadata.items():
+            sk = _sanitize_untrusted(str(k or "")).strip()[:64]
+            if not sk:
+                continue
+            if isinstance(v, (bool, int, float)) or v is None:
+                clean_meta[sk] = v
+            else:
+                clean_meta[sk] = _sanitize_untrusted(str(v))[:240]
+
+    root = _resolve_repo_root(repo_root)
+    with skills_lock(root):
+        doc = _load_store_unlocked(
+            root,
+            rel_path=OBSERVATIONS_REL_PATH,
+            label="skill_observations.json",
+            default_max=eff_max,
+        )
+        seq = int(doc["next_seq"])
+        obs_id = f"OBS-{seq:04d}"
+        entry: dict[str, Any] = {
+            "seq": seq,
+            "observation_id": obs_id,
+            "name": norm_name,
+            "kind": norm_kind,
+            "status": "quarantined",
+            "content": norm_content,
+            "target_paths": norm_paths,
+            "sha256": digest,
+            "content_sha256": content_digest,
+            "source_card_uid": _sanitize_untrusted(source_card_uid).strip()[:128],
+            "epic_id": _sanitize_untrusted(epic_id).strip()[:64],
+            "author": _sanitize_untrusted(author).strip()[:64],
+            "trust_tier": norm_tier,
+            "tags": clean_tags[:16],
+            "is_private": bool(is_private),
+            "scan_summary": {
+                "clean": bool(scan["clean"]),
+                "trust_scan_clean": bool(scan["trust_scan_clean"]),
+                "touches_layer1_or_policy": bool(scan["touches_layer1_or_policy"]),
+                "findings": list(scan["findings"]),
+            },
+            "metadata": clean_meta,
+            "recorded_at": _sanitize_untrusted(timestamp).strip()[:40] if timestamp else _utc_iso(),
+            "admitted_skill_id": None,
+        }
+        entries: list[dict[str, Any]] = list(doc["entries"])
+        entries.append(entry)
+        if len(entries) > eff_max:
+            entries = entries[-eff_max:]
+        doc["entries"] = entries
+        doc["max_entries"] = eff_max
+        doc["next_seq"] = seq + 1
+        _atomic_write_json_0600(skill_observations_path(root), doc)
+        return dict(entry)
+
+
+def list_observations(
+    repo_root: Path | str,
+    *,
+    status: str | None = None,
+    kind: str | None = None,
+    epic_id: str | None = None,
+    exclude_private: bool = False,
+    include_fenced: bool = True,
+    limit: int = 50,
+) -> list[dict[str, Any]]:
+    """Return quarantined skill observations newest-first, respecting ``exclude_private`` and XML fencing."""
+    root = _resolve_repo_root(repo_root)
+    if status is not None and str(status).strip().lower() not in VALID_OBSERVATION_STATUSES:
+        raise ValueError(f"Invalid observation status {status!r}")
+    if kind is not None and str(kind).strip().lower() not in VALID_SKILL_KINDS:
+        raise ValueError(f"Invalid skill kind {kind!r}")
+
+    norm_status = str(status).strip().lower() if status is not None else None
+    norm_kind = str(kind).strip().lower() if kind is not None else None
+    obs_file = skill_observations_path(root)
+    if not obs_file.exists() and not obs_file.is_symlink():
+        _ensure_safe_local_dir(root, create=False)
+        return []
+
+    with skills_lock(root):
+        doc = _load_store_unlocked(
+            root,
+            rel_path=OBSERVATIONS_REL_PATH,
+            label="skill_observations.json",
+            default_max=DEFAULT_MAX_OBSERVATIONS,
+        )
+
+    out: list[dict[str, Any]] = []
+    for raw_entry in reversed(doc["entries"]):
+        if exclude_private and _is_private_record(raw_entry):
+            continue
+        if norm_status is not None and str(raw_entry.get("status") or "").lower() != norm_status:
+            continue
+        if norm_kind is not None and str(raw_entry.get("kind") or "").lower() != norm_kind:
+            continue
+        if epic_id and str(raw_entry.get("epic_id") or "") != epic_id:
+            continue
+        item = dict(raw_entry)
+        if include_fenced:
+            item["fenced_content"] = fence_skill_observation(
+                str(item.get("content") or ""),
+                author=str(item.get("author") or ""),
+                trust_tier=str(item.get("trust_tier") or "unverified_peer"),
+                observation_id=str(item.get("observation_id") or ""),
+                kind="skill_observation",
+            )
+        out.append(item)
+        if limit > 0 and len(out) >= limit:
+            break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 5. Stage 2 — Admitted Skill & Rule Library (SHA-256 Pinned)
+# ---------------------------------------------------------------------------
+
+
+def _is_bakeoff_improved(bakeoff_delta: float | int | None) -> tuple[bool, float | None]:
+    if bakeoff_delta is None or isinstance(bakeoff_delta, bool):
+        return (False, None)
+    try:
+        val = float(bakeoff_delta)
+    except (TypeError, ValueError):
+        return (False, None)
+    if not math.isfinite(val):
+        return (False, None)
+    return (val > 0.0, round(val, 6))
+
+
+def admit_skill(
+    repo_root: Path | str,
+    observation_id: str,
+    *,
+    verify_receipt_ok: bool,
+    bakeoff_delta: float | int | None,
+    human_approved: bool = False,
+    local_only: bool = True,
+    admitted_by: str = "",
+    verify_receipt_id: str = "",
+    bakeoff_report_id: str = "",
+    max_entries: int = DEFAULT_MAX_ADMITTED_SKILLS,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Promote a Stage-1 observation into ``.eos-local/admitted_skills.json`` (``0o600``).
+
+    Enforces:
+      - Live ``scan_skill_content()`` check (BiDi/traps & Layer-1/policy immutability)
+      - Verified ``epic.py verify`` receipt (``verify_receipt_ok=True``)
+      - Positive bake-off improvement proof (``bakeoff_delta > 0``)
+      - Canonical SHA-256 pinning
+      - Human approval or explicit ``local_only=True`` via ``evaluate_admitted_skill_gate()``
+    """
+    obs_id_clean = str(observation_id or "").strip()
+    if not obs_id_clean or not _SAFE_ID_RE.fullmatch(obs_id_clean):
+        raise ValueError(f"Invalid observation_id: {observation_id!r}")
+
+    eff_max = max(1, min(int(max_entries), MAX_ADMITTED_SKILLS_CAP))
+    root = _resolve_repo_root(repo_root)
+
+    with skills_lock(root):
+        obs_doc = _load_store_unlocked(
+            root,
+            rel_path=OBSERVATIONS_REL_PATH,
+            label="skill_observations.json",
+            default_max=DEFAULT_MAX_OBSERVATIONS,
+        )
+        obs_idx: int | None = None
+        obs_entry: dict[str, Any] | None = None
+        for idx, candidate in enumerate(obs_doc["entries"]):
+            if str(candidate.get("observation_id") or "") == obs_id_clean:
+                obs_idx = idx
+                obs_entry = dict(candidate)
+                break
+        if obs_entry is None or obs_idx is None:
+            raise SkillsNotFoundError(f"Unknown observation_id: {obs_id_clean!r}")
+
+        raw_content = str(obs_entry.get("content") or "")
+        norm_content = normalize_skill_content(raw_content)
+        norm_kind = str(obs_entry.get("kind") or "skill").strip().lower()
+        if norm_kind not in VALID_SKILL_KINDS:
+            norm_kind = "skill"
+        norm_name = str(obs_entry.get("name") or "").strip()[:MAX_SKILL_NAME_CHARS]
+        norm_paths = _normalize_target_paths(obs_entry.get("target_paths") or ())
+
+        # Re-scan raw content AND target paths live (never rely on cached scan_summary).
+        scan = scan_skill_content(raw_content, norm_paths)
+        sha256_digest = compute_skill_sha256(
+            norm_content,
+            name=norm_name,
+            kind=norm_kind,
+            target_paths=norm_paths,
+        )
+        content_sha256 = hashlib.sha256(norm_content.encode("utf-8")).hexdigest()
+        sha256_pinned = bool(norm_content) and bool(_SHA256_HEX_RE.fullmatch(sha256_digest))
+
+        has_verify = isinstance(verify_receipt_ok, bool) and verify_receipt_ok
+        bakeoff_improved, clean_delta = _is_bakeoff_improved(bakeoff_delta)
+        human_or_local = bool(human_approved) or bool(local_only)
+
+        allowed, reason = evaluate_admitted_skill_gate(
+            has_verify_receipt=has_verify,
+            bakeoff_improved=bakeoff_improved,
+            trust_scan_clean=bool(scan["trust_scan_clean"]),
+            sha256_pinned=sha256_pinned,
+            touches_layer1_or_policy=bool(scan["touches_layer1_or_policy"]),
+            human_approved_or_local_only=human_or_local,
+        )
+        if not allowed:
+            raise SkillsGateDeniedError(
+                f"Admitted skill gate denied {obs_id_clean!r}: {reason}",
+                reason=reason,
+                scan_report=scan,
+            )
+
+        skills_doc = _load_store_unlocked(
+            root,
+            rel_path=ADMITTED_SKILLS_REL_PATH,
+            label="admitted_skills.json",
+            default_max=eff_max,
+        )
+        seq = int(skills_doc["next_seq"])
+        skill_id = f"SKL-{seq:04d}"
+        now_iso = _sanitize_untrusted(timestamp).strip()[:40] if timestamp else _utc_iso()
+
+        admitted_entry: dict[str, Any] = {
+            "seq": seq,
+            "skill_id": skill_id,
+            "observation_id": obs_id_clean,
+            "name": norm_name,
+            "kind": norm_kind,
+            "status": "admitted",
+            "content": norm_content,
+            "target_paths": norm_paths,
+            "sha256": sha256_digest,
+            "content_sha256": content_sha256,
+            "has_verify_receipt": True,
+            "verify_receipt_id": _sanitize_untrusted(verify_receipt_id).strip()[:128],
+            "bakeoff_delta": clean_delta,
+            "bakeoff_improved": True,
+            "bakeoff_report_id": _sanitize_untrusted(bakeoff_report_id).strip()[:128],
+            "human_approved": bool(human_approved),
+            "local_only": bool(local_only),
+            "is_private": bool(_is_private_record(obs_entry)),
+            "epic_id": str(obs_entry.get("epic_id") or ""),
+            "source_card_uid": str(obs_entry.get("source_card_uid") or ""),
+            "tags": list(obs_entry.get("tags") or []),
+            "admitted_at": now_iso,
+            "admitted_by": _sanitize_untrusted(admitted_by).strip()[:64] or str(obs_entry.get("author") or "local"),
+            "revoked_at": None,
+            "revoked_by": "",
+            "revoked_reason": "",
+        }
+
+        skill_entries: list[dict[str, Any]] = list(skills_doc["entries"])
+        skill_entries.append(admitted_entry)
+        if len(skill_entries) > eff_max:
+            skill_entries = skill_entries[-eff_max:]
+        skills_doc["entries"] = skill_entries
+        skills_doc["max_entries"] = eff_max
+        skills_doc["next_seq"] = seq + 1
+        _atomic_write_json_0600(admitted_skills_path(root), skills_doc)
+
+        obs_entry["status"] = "admitted"
+        obs_entry["admitted_skill_id"] = skill_id
+        obs_entry["admitted_at"] = now_iso
+        obs_doc["entries"][obs_idx] = obs_entry
+        _atomic_write_json_0600(skill_observations_path(root), obs_doc)
+
+        return dict(admitted_entry)
+
+
+def list_admitted_skills(
+    repo_root: Path | str,
+    *,
+    include_revoked: bool = False,
+    kind: str | None = None,
+    exclude_private: bool = False,
+    include_fenced: bool = False,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """List SHA-256-pinned admitted skills/rules, respecting ``exclude_private``."""
+    root = _resolve_repo_root(repo_root)
+    if kind is not None and str(kind).strip().lower() not in VALID_SKILL_KINDS:
+        raise ValueError(f"Invalid skill kind {kind!r}")
+    norm_kind = str(kind).strip().lower() if kind is not None else None
+
+    skills_file = admitted_skills_path(root)
+    if not skills_file.exists() and not skills_file.is_symlink():
+        _ensure_safe_local_dir(root, create=False)
+        return []
+
+    with skills_lock(root):
+        doc = _load_store_unlocked(
+            root,
+            rel_path=ADMITTED_SKILLS_REL_PATH,
+            label="admitted_skills.json",
+            default_max=DEFAULT_MAX_ADMITTED_SKILLS,
+        )
+
+    out: list[dict[str, Any]] = []
+    for raw_entry in reversed(doc["entries"]):
+        if exclude_private and _is_private_record(raw_entry):
+            continue
+        st = str(raw_entry.get("status") or "").lower()
+        if not include_revoked and st == "revoked":
+            continue
+        if norm_kind is not None and str(raw_entry.get("kind") or "").lower() != norm_kind:
+            continue
+        item = dict(raw_entry)
+        if include_fenced:
+            item["fenced_content"] = fence_skill_observation(
+                str(item.get("content") or ""),
+                author=str(item.get("admitted_by") or ""),
+                trust_tier="verified_peer" if item.get("human_approved") else "unverified_peer",
+                observation_id=str(item.get("observation_id") or item.get("skill_id") or ""),
+                kind="admitted_skill",
+            )
+        out.append(item)
+        if limit > 0 and len(out) >= limit:
+            break
+    return out
+
+
+def verify_admitted_skills(
+    repo_root: Path | str,
+    *,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    """Re-hash and re-scan every admitted skill in ``.eos-local/admitted_skills.json``.
+
+    Flags any SHA-256 mismatch, content drift, trap injection, Layer-1 mutation,
+    or invalid storage state. Safe read-only check for ``DOC-17`` and startup context
+    (returns ``ok=True, verified_count=0`` when no admitted skills store exists yet).
+    """
+    root = _resolve_repo_root(repo_root)
+    try:
+        local_dir = _ensure_safe_local_dir(root, create=False)
+    except SkillsStorageError as exc:
+        return {
+            "ok": False,
+            "verified_count": 0,
+            "active_count": 0,
+            "revoked_count": 0,
+            "tampered": [{"skill_id": "*", "reasons": [str(exc)]}],
+            "errors": [str(exc)],
+            "verified_ids": [],
+        }
+
+    skills_file = root / ADMITTED_SKILLS_REL_PATH
+    if not skills_file.exists() and not skills_file.is_symlink():
+        return {
+            "ok": True,
+            "verified_count": 0,
+            "active_count": 0,
+            "revoked_count": 0,
+            "tampered": [],
+            "errors": [],
+            "verified_ids": [],
+        }
+
+    try:
+        with skills_lock(root):
+            _assert_safe_boundary_file(
+                skills_file,
+                boundary_root=local_dir,
+                label="admitted_skills.json",
+                strict_permissions=True,
+            )
+            doc = _load_store_unlocked(
+                root,
+                rel_path=ADMITTED_SKILLS_REL_PATH,
+                label="admitted_skills.json",
+                default_max=DEFAULT_MAX_ADMITTED_SKILLS,
+            )
+    except SkillsStorageError as exc:
+        return {
+            "ok": False,
+            "verified_count": 0,
+            "active_count": 0,
+            "revoked_count": 0,
+            "tampered": [{"skill_id": "*", "reasons": [str(exc)]}],
+            "errors": [str(exc)],
+            "verified_ids": [],
+        }
+
+    verified_count = 0
+    active_count = 0
+    revoked_count = 0
+    tampered: list[dict[str, Any]] = []
+    verified_ids: list[str] = []
+
+    for entry in doc["entries"]:
+        is_priv = _is_private_record(entry)
+        st = str(entry.get("status") or "").strip().lower()
+        if st == "revoked":
+            if not (exclude_private and is_priv):
+                revoked_count += 1
+            continue
+
+        reasons: list[str] = []
+        skill_id = str(entry.get("skill_id") or "").strip()
+        obs_id = str(entry.get("observation_id") or "").strip()
+        raw_content = entry.get("content")
+        if not isinstance(raw_content, str) or not normalize_skill_content(raw_content):
+            reasons.append("empty_or_invalid_content")
+            norm_content = ""
+        else:
+            norm_content = normalize_skill_content(raw_content)
+
+        if st != "admitted":
+            reasons.append(f"invalid_status:{st or 'missing'}")
+
+        raw_paths = entry.get("target_paths")
+        if raw_paths is not None and not isinstance(raw_paths, list):
+            reasons.append("invalid_target_paths_type")
+            norm_paths: list[str] = []
+        else:
+            norm_paths = _normalize_target_paths(raw_paths or ())
+
+        stored_sha = str(entry.get("sha256") or "").strip()
+        if not _SHA256_HEX_RE.fullmatch(stored_sha):
+            reasons.append("invalid_or_missing_sha256")
+        else:
+            expected_sha = compute_skill_sha256(
+                norm_content,
+                name=str(entry.get("name") or ""),
+                kind=str(entry.get("kind") or "skill"),
+                target_paths=norm_paths,
+            )
+            if stored_sha != expected_sha:
+                reasons.append("sha256_mismatch")
+
+        stored_content_sha = entry.get("content_sha256")
+        if stored_content_sha is not None:
+            expected_content_sha = hashlib.sha256(norm_content.encode("utf-8")).hexdigest()
+            if str(stored_content_sha).strip() != expected_content_sha:
+                reasons.append("content_sha256_mismatch")
+
+        scan = scan_skill_content(raw_content if isinstance(raw_content, str) else "", norm_paths)
+        if not scan["trust_scan_clean"]:
+            reasons.append("trust_trap_detected")
+        if scan["touches_layer1_or_policy"]:
+            reasons.append("layer1_immutable_violation")
+
+        has_verify = entry.get("has_verify_receipt") is True
+        bakeoff_ok, _ = _is_bakeoff_improved(entry.get("bakeoff_delta"))
+        human_or_local = bool(entry.get("human_approved")) or bool(entry.get("local_only"))
+        gate_ok, gate_reason = evaluate_admitted_skill_gate(
+            has_verify_receipt=has_verify,
+            bakeoff_improved=bakeoff_ok,
+            trust_scan_clean=bool(scan["trust_scan_clean"]),
+            sha256_pinned=bool(_SHA256_HEX_RE.fullmatch(stored_sha)) and ("sha256_mismatch" not in reasons),
+            touches_layer1_or_policy=bool(scan["touches_layer1_or_policy"]),
+            human_approved_or_local_only=human_or_local,
+        )
+        if not gate_ok and gate_reason not in reasons:
+            reasons.append(f"gate_denied:{gate_reason}")
+
+        if not (exclude_private and is_priv):
+            active_count += 1
+
+        if reasons:
+            tampered.append(
+                {
+                    "skill_id": "[redacted_private]" if (exclude_private and is_priv) else (skill_id or "?"),
+                    "observation_id": "[redacted_private]" if (exclude_private and is_priv) else obs_id,
+                    "reasons": reasons,
+                }
+            )
+        else:
+            if not (exclude_private and is_priv):
+                verified_count += 1
+                if skill_id:
+                    verified_ids.append(skill_id)
+
+    return {
+        "ok": len(tampered) == 0,
+        "verified_count": verified_count,
+        "active_count": active_count,
+        "revoked_count": revoked_count,
+        "tampered": tampered,
+        "errors": [f"{t['skill_id']}: {', '.join(t['reasons'])}" for t in tampered],
+        "verified_ids": verified_ids,
+    }
+
+
+def revoke_admitted_skill(
+    repo_root: Path | str,
+    skill_id: str,
+    *,
+    reason: str = "",
+    revoked_by: str = "",
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Revoke an admitted skill by ``skill_id`` and sync linked observation status atomically."""
+    sid_clean = str(skill_id or "").strip()
+    if not sid_clean or not _SAFE_ID_RE.fullmatch(sid_clean):
+        raise ValueError(f"Invalid skill_id: {skill_id!r}")
+
+    root = _resolve_repo_root(repo_root)
+    now_iso = _sanitize_untrusted(timestamp).strip()[:40] if timestamp else _utc_iso()
+    clean_reason = _sanitize_untrusted(reason).strip()[:240]
+    clean_actor = _sanitize_untrusted(revoked_by).strip()[:64]
+
+    with skills_lock(root):
+        skills_file = admitted_skills_path(root)
+        if not skills_file.exists() and not skills_file.is_symlink():
+            raise SkillsNotFoundError(f"Unknown skill_id: {sid_clean!r}")
+
+        skills_doc = _load_store_unlocked(
+            root,
+            rel_path=ADMITTED_SKILLS_REL_PATH,
+            label="admitted_skills.json",
+            default_max=DEFAULT_MAX_ADMITTED_SKILLS,
+        )
+        target_idx: int | None = None
+        target_entry: dict[str, Any] | None = None
+        for idx, candidate in enumerate(skills_doc["entries"]):
+            if str(candidate.get("skill_id") or "") == sid_clean:
+                target_idx = idx
+                target_entry = dict(candidate)
+                break
+        if target_entry is None or target_idx is None:
+            raise SkillsNotFoundError(f"Unknown skill_id: {sid_clean!r}")
+
+        target_entry["status"] = "revoked"
+        target_entry["revoked_at"] = now_iso
+        target_entry["revoked_by"] = clean_actor
+        target_entry["revoked_reason"] = clean_reason
+        skills_doc["entries"][target_idx] = target_entry
+        _atomic_write_json_0600(skills_file, skills_doc)
+
+        obs_id = str(target_entry.get("observation_id") or "")
+        obs_file = skill_observations_path(root)
+        if obs_id and obs_file.exists() and not obs_file.is_symlink():
+            obs_doc = _load_store_unlocked(
+                root,
+                rel_path=OBSERVATIONS_REL_PATH,
+                label="skill_observations.json",
+                default_max=DEFAULT_MAX_OBSERVATIONS,
+            )
+            changed = False
+            for idx, obs in enumerate(obs_doc["entries"]):
+                if str(obs.get("observation_id") or "") == obs_id:
+                    updated_obs = dict(obs)
+                    updated_obs["status"] = "revoked"
+                    updated_obs["revoked_at"] = now_iso
+                    obs_doc["entries"][idx] = updated_obs
+                    changed = True
+                    break
+            if changed:
+                _atomic_write_json_0600(obs_file, obs_doc)
+
+        return dict(target_entry)
+
+
+def get_skills_status(
+    repo_root: Path | str,
+    *,
+    exclude_private: bool = False,
+    limit: int = 20,
+) -> dict[str, Any]:
+    """Return bounded observations & SHA-256-verified admitted skills summary (MCP / CLI / DOC-17)."""
+    root = _resolve_repo_root(repo_root)
+    verification = verify_admitted_skills(root, exclude_private=exclude_private)
+
+    obs_error: str | None = None
+    all_obs: list[dict[str, Any]] = []
+    try:
+        all_obs = list_observations(
+            root,
+            exclude_private=exclude_private,
+            include_fenced=True,
+            limit=0,
+        )
+    except SkillsStorageError as exc:
+        obs_error = str(exc)
+
+    admitted_list: list[dict[str, Any]] = []
+    if verification["ok"] or not verification["errors"]:
+        try:
+            admitted_list = list_admitted_skills(
+                root,
+                include_revoked=False,
+                exclude_private=exclude_private,
+                include_fenced=True,
+                limit=limit,
+            )
+        except SkillsStorageError:
+            admitted_list = []
+
+    quarantined_count = sum(1 for o in all_obs if str(o.get("status") or "").lower() == "quarantined")
+    errors = list(verification["errors"])
+    if obs_error:
+        errors.append(obs_error)
+
+    bounded_obs = all_obs[:limit] if limit > 0 else all_obs
+    return {
+        "ok": bool(verification["ok"]) and obs_error is None,
+        "observations_count": len(all_obs),
+        "quarantined_count": quarantined_count,
+        "admitted_count": int(verification["active_count"]),
+        "verified_count": int(verification["verified_count"]),
+        "revoked_count": int(verification["revoked_count"]),
+        "tampered_count": len(verification["tampered"]),
+        "tampered": list(verification["tampered"]),
+        "errors": errors,
+        "verified_ids": list(verification["verified_ids"]),
+        "observations": bounded_obs,
+        "admitted_skills": admitted_list,
+        "exclude_private": bool(exclude_private),
+    }
+
+
+__all__ = [
+    "ADMITTED_SKILLS_REL_PATH",
+    "ADMITTED_SKILL_GATE_DECISIONS",
+    "DEFAULT_MAX_ADMITTED_SKILLS",
+    "DEFAULT_MAX_OBSERVATIONS",
+    "LAYER1_IMMUTABLE_PATH_PATTERNS",
+    "MAX_ADMITTED_SKILLS_CAP",
+    "MAX_OBSERVATIONS_CAP",
+    "OBSERVATIONS_REL_PATH",
+    "SKILLS_LOCK_REL_PATH",
+    "SKILLS_SCHEMA_VERSION",
+    "SkillsError",
+    "SkillsGateDeniedError",
+    "SkillsNotFoundError",
+    "SkillsStorageError",
+    "VALID_ADMITTED_STATUSES",
+    "VALID_OBSERVATION_STATUSES",
+    "VALID_SKILL_KINDS",
+    "admit_skill",
+    "admitted_skills_path",
+    "compute_skill_sha256",
+    "evaluate_admitted_skill_gate",
+    "fence_skill_observation",
+    "get_skills_status",
+    "list_admitted_skills",
+    "list_observations",
+    "normalize_skill_content",
+    "record_observation",
+    "revoke_admitted_skill",
+    "scan_skill_content",
+    "skill_observations_path",
+    "skills_lock",
+    "skills_lock_path",
+    "verify_admitted_skills",
+]
