@@ -96,7 +96,7 @@ def epic_id_re() -> re.Pattern[str]:
 
 CORE_STAGES: tuple[str, ...] = (
     "S1", "S2", "S3", "S4", "S5", "S6", "S7",
-    "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT",
+    "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT",
 )
 CORE_LEDGER_STAGES: frozenset[str] = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 _STAGE_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
@@ -105,7 +105,7 @@ _TYPED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
 
 def stage_regex_fragment(extra_stages: tuple[str, ...] = ()) -> str:
     """Return the regex alternation fragment for core + optional module stage prefixes."""
-    base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "PAP", "CRM", "IDE", "WCH", "NOT"]
+    base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT"]
     seen = set(base) | set(CORE_STAGES)
     for st in extra_stages:
         clean = str(st or "").strip().upper()
@@ -384,6 +384,7 @@ def map_legacy_status(raw: str) -> tuple[str, list[str]]:
 
 
 BUILTIN_STREAM_IDS: frozenset[str] = frozenset({
+    "inbox",
     "epics",
     "ideas",
     "crm",
@@ -2498,4 +2499,305 @@ def validate_budget_pacing_config(cfg: dict[str, Any] | None) -> list[str]:
                 pct_vals[pk] = float(pv)
     if pct_vals["amber_pct"] > pct_vals["orange_pct"] or pct_vals["orange_pct"] > pct_vals["red_pct"]:
         errors.append("budget_pacing thresholds must satisfy amber_pct <= orange_pct <= red_pct")
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# v1.8.0 Quarantined Inbox & Consumer Release Playbook Configs
+# ---------------------------------------------------------------------------
+
+DEFAULT_INBOX_RATE_LIMIT_PER_HOUR = 30
+MIN_INBOX_RATE_LIMIT_PER_HOUR = 1
+MAX_INBOX_RATE_LIMIT_PER_HOUR = 1000
+DEFAULT_INBOX_MAX_BODY_BYTES = 32_768
+MIN_INBOX_MAX_BODY_BYTES = 512
+MAX_INBOX_MAX_BODY_BYTES = 1_048_576
+
+VALID_RELEASE_PLAYBOOK_PROFILES: tuple[str, ...] = ("minimal", "standard", "high_assurance")
+_RELEASE_PLAYBOOK_PROFILE_RANK: dict[str, int] = {
+    "minimal": 0,
+    "standard": 1,
+    "high_assurance": 2,
+}
+
+
+def _safe_rel_inbox_path(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    clean = raw.strip()
+    if not clean or "\x00" in clean or clean.startswith(("/", "\\", "~")):
+        return None
+    if ".." in Path(clean).parts:
+        return None
+    return clean
+
+
+def _normalize_release_playbook_profile(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    s = str(raw).strip().lower().replace("-", "_")
+    return s if s in VALID_RELEASE_PLAYBOOK_PROFILES else None
+
+
+def load_inbox_config(
+    cfg: dict[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``inbox:`` block with permanent quarantine and monotonic clamping.
+
+    ``quarantine`` is ALWAYS forced ``True`` and ``auto_dispatch`` is ALWAYS forced
+    ``False`` regardless of repo config. ``master_policy.yaml`` can only tighten
+    ``enabled``, ``auto_route_allowlisted_intel``, ``rate_limit_per_hour``, and
+    ``max_body_bytes`` (symlinked ``EOS_GLOBAL_HOME`` / ``master_policy.yaml`` fails closed).
+    """
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_inb = raw_cfg.get("inbox")
+    inb = dict(raw_inb) if isinstance(raw_inb, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_inb_raw = mp.get("inbox")
+    mp_inb = dict(mp_inb_raw) if isinstance(mp_inb_raw, dict) else {}
+
+    enabled = True
+    if "enabled" in inb and inb["enabled"] is not None:
+        coerced_en = _coerce_opt_bool(inb["enabled"])
+        if coerced_en is not None:
+            enabled = coerced_en
+    if "enabled" in mp_inb and mp_inb["enabled"] is not None:
+        if _coerce_opt_bool(mp_inb["enabled"]) is False:
+            enabled = False
+
+    auto_route = False
+    if "auto_route_allowlisted_intel" in inb and inb["auto_route_allowlisted_intel"] is not None:
+        coerced_ar = _coerce_opt_bool(inb["auto_route_allowlisted_intel"])
+        if coerced_ar is not None:
+            auto_route = coerced_ar
+    if "auto_route_allowlisted_intel" in mp_inb and mp_inb["auto_route_allowlisted_intel"] is not None:
+        if _coerce_opt_bool(mp_inb["auto_route_allowlisted_intel"]) is False:
+            auto_route = False
+
+    rate_limit = _clamp_int_bound(
+        inb.get("rate_limit_per_hour"),
+        default=DEFAULT_INBOX_RATE_LIMIT_PER_HOUR,
+        minimum=MIN_INBOX_RATE_LIMIT_PER_HOUR,
+        maximum=MAX_INBOX_RATE_LIMIT_PER_HOUR,
+    )
+    if "rate_limit_per_hour" in mp_inb and mp_inb["rate_limit_per_hour"] is not None:
+        mp_rl = _clamp_int_bound(
+            mp_inb["rate_limit_per_hour"],
+            default=rate_limit,
+            minimum=MIN_INBOX_RATE_LIMIT_PER_HOUR,
+            maximum=MAX_INBOX_RATE_LIMIT_PER_HOUR,
+        )
+        rate_limit = min(rate_limit, mp_rl)
+
+    max_body_bytes = _clamp_int_bound(
+        inb.get("max_body_bytes"),
+        default=DEFAULT_INBOX_MAX_BODY_BYTES,
+        minimum=MIN_INBOX_MAX_BODY_BYTES,
+        maximum=MAX_INBOX_MAX_BODY_BYTES,
+    )
+    if "max_body_bytes" in mp_inb and mp_inb["max_body_bytes"] is not None:
+        mp_mb = _clamp_int_bound(
+            mp_inb["max_body_bytes"],
+            default=max_body_bytes,
+            minimum=MIN_INBOX_MAX_BODY_BYTES,
+            maximum=MAX_INBOX_MAX_BODY_BYTES,
+        )
+        max_body_bytes = min(max_body_bytes, mp_mb)
+
+    stream_path = _safe_rel_inbox_path(inb.get("stream_path")) or _safe_rel_inbox_path(inb.get("path"))
+
+    return {
+        "enabled": enabled,
+        "quarantine": True,
+        "auto_dispatch": False,
+        "auto_route_allowlisted_intel": auto_route,
+        "rate_limit_per_hour": rate_limit,
+        "max_body_bytes": max_body_bytes,
+        "stream_path": stream_path,
+    }
+
+
+def validate_inbox_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``inbox:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("inbox")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["inbox must be a mapping"]
+
+    errors: list[str] = []
+    for bk in ("enabled", "quarantine", "auto_dispatch", "auto_route_allowlisted_intel"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"inbox.{bk} must be a boolean")
+    if raw.get("auto_dispatch") is True:
+        errors.append("inbox.auto_dispatch cannot be true (triage_inbox is permanently quarantined)")
+    if raw.get("quarantine") is False:
+        errors.append("inbox.quarantine cannot be false")
+    for pk in ("stream_path", "path"):
+        if pk in raw and raw[pk] is not None:
+            if _safe_rel_inbox_path(raw[pk]) is None:
+                errors.append(f"inbox.{pk} must be a safe repo-relative path")
+    for ik in ("rate_limit_per_hour", "max_body_bytes"):
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int) or iv < 1:
+                errors.append(f"inbox.{ik} must be a positive integer")
+    return errors
+
+
+def load_release_playbook_config(
+    cfg: dict[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``release_playbook:`` block with monotonic assurance clamping.
+
+    ``master_policy.yaml`` can only raise the assurance ``profile`` or enable stricter
+    gates (``require_clean_tree``, ``require_head_pinned_receipts``, ``formal_qa``,
+    ``visual_qa``, ``i18n_sync``), never weaken them. Symlinked ``EOS_GLOBAL_HOME`` /
+    ``master_policy.yaml`` fails closed with ``EosConfigError``.
+    """
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_rp = raw_cfg.get("release_playbook")
+    rp = dict(raw_rp) if isinstance(raw_rp, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_rp_raw = mp.get("release_playbook")
+    mp_rp = dict(mp_rp_raw) if isinstance(mp_rp_raw, dict) else {}
+
+    profile = _normalize_release_playbook_profile(rp.get("profile")) or "standard"
+    mp_profile = _normalize_release_playbook_profile(mp_rp.get("profile"))
+    if mp_profile and _RELEASE_PLAYBOOK_PROFILE_RANK[mp_profile] > _RELEASE_PLAYBOOK_PROFILE_RANK[profile]:
+        profile = mp_profile
+
+    require_clean_tree = True
+    if "require_clean_tree" in rp and rp["require_clean_tree"] is not None:
+        coerced_ct = _coerce_opt_bool(rp["require_clean_tree"])
+        if coerced_ct is not None:
+            require_clean_tree = coerced_ct
+    if mp_rp.get("require_clean_tree") is True:
+        require_clean_tree = True
+
+    require_head_pinned = True
+    if "require_head_pinned_receipts" in rp and rp["require_head_pinned_receipts"] is not None:
+        coerced_hp = _coerce_opt_bool(rp["require_head_pinned_receipts"])
+        if coerced_hp is not None:
+            require_head_pinned = coerced_hp
+    if mp_rp.get("require_head_pinned_receipts") is True:
+        require_head_pinned = True
+
+    raw_fq = rp.get("formal_qa") if isinstance(rp.get("formal_qa"), dict) else {}
+    mp_fq = mp_rp.get("formal_qa") if isinstance(mp_rp.get("formal_qa"), dict) else {}
+
+    fq_enabled = False
+    if "enabled" in raw_fq and raw_fq["enabled"] is not None:
+        coerced_fq = _coerce_opt_bool(raw_fq["enabled"])
+        if coerced_fq is not None:
+            fq_enabled = coerced_fq
+    if mp_fq.get("enabled") is True:
+        fq_enabled = True
+
+    fq_tier = _normalize_release_playbook_profile(raw_fq.get("tier")) or (
+        str(raw_fq.get("tier") or "").strip().lower().replace("-", "_") or profile
+    )
+    mp_fq_tier = _normalize_release_playbook_profile(mp_fq.get("tier"))
+    if (
+        mp_fq_tier
+        and fq_tier in _RELEASE_PLAYBOOK_PROFILE_RANK
+        and _RELEASE_PLAYBOOK_PROFILE_RANK[mp_fq_tier] > _RELEASE_PLAYBOOK_PROFILE_RANK[fq_tier]
+    ):
+        fq_tier = mp_fq_tier
+    elif mp_fq_tier and fq_tier not in _RELEASE_PLAYBOOK_PROFILE_RANK:
+        fq_tier = mp_fq_tier
+
+    req_cm = False
+    if "require_cross_model_verifier" in raw_fq and raw_fq["require_cross_model_verifier"] is not None:
+        coerced_cm = _coerce_opt_bool(raw_fq["require_cross_model_verifier"])
+        if coerced_cm is not None:
+            req_cm = coerced_cm
+    if mp_fq.get("require_cross_model_verifier") is True:
+        req_cm = True
+
+    fq_commands = _normalize_str_list(raw_fq.get("commands"), lowercase=False)
+    for mp_cmd in _normalize_str_list(mp_fq.get("commands"), lowercase=False):
+        if mp_cmd not in fq_commands:
+            fq_commands.append(mp_cmd)
+
+    def _sub_enabled(key: str) -> bool:
+        val = False
+        sub = rp.get(key)
+        if isinstance(sub, dict) and sub.get("enabled") is not None:
+            c = _coerce_opt_bool(sub.get("enabled"))
+            if c is not None:
+                val = c
+        mp_sub = mp_rp.get(key)
+        if isinstance(mp_sub, dict) and mp_sub.get("enabled") is True:
+            val = True
+        return val
+
+    publish_channels = _normalize_str_list(rp.get("publish_channels"), lowercase=False)
+
+    return {
+        "profile": profile,
+        "require_clean_tree": require_clean_tree,
+        "require_head_pinned_receipts": require_head_pinned,
+        "formal_qa": {
+            "enabled": fq_enabled,
+            "tier": fq_tier,
+            "require_cross_model_verifier": req_cm,
+            "commands": fq_commands,
+        },
+        "visual_qa": {"enabled": _sub_enabled("visual_qa")},
+        "i18n_sync": {"enabled": _sub_enabled("i18n_sync")},
+        "publish_channels": publish_channels,
+    }
+
+
+def validate_release_playbook_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``release_playbook:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("release_playbook")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["release_playbook must be a mapping"]
+
+    errors: list[str] = []
+    if "profile" in raw and raw["profile"] is not None:
+        if not isinstance(raw["profile"], str) or _normalize_release_playbook_profile(raw["profile"]) is None:
+            errors.append("release_playbook.profile must be minimal, standard, or high_assurance")
+    for bk in ("require_clean_tree", "require_head_pinned_receipts"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"release_playbook.{bk} must be a boolean")
+    if "formal_qa" in raw and raw["formal_qa"] is not None:
+        fq = raw["formal_qa"]
+        if not isinstance(fq, dict):
+            errors.append("release_playbook.formal_qa must be a mapping")
+        else:
+            for bk in ("enabled", "require_cross_model_verifier"):
+                if bk in fq and fq[bk] is not None and not isinstance(fq[bk], bool):
+                    errors.append(f"release_playbook.formal_qa.{bk} must be a boolean")
+            if "tier" in fq and fq["tier"] is not None and not isinstance(fq["tier"], str):
+                errors.append("release_playbook.formal_qa.tier must be a string")
+            if "commands" in fq and fq["commands"] is not None:
+                cmds = fq["commands"]
+                if not isinstance(cmds, list) or not all(isinstance(c, str) and c.strip() for c in cmds):
+                    errors.append("release_playbook.formal_qa.commands must be a list of non-empty strings")
+    for sub_k in ("visual_qa", "i18n_sync"):
+        if sub_k in raw and raw[sub_k] is not None:
+            sub = raw[sub_k]
+            if not isinstance(sub, dict):
+                errors.append(f"release_playbook.{sub_k} must be a mapping")
+            elif "enabled" in sub and sub["enabled"] is not None and not isinstance(sub["enabled"], bool):
+                errors.append(f"release_playbook.{sub_k}.enabled must be a boolean")
+    if "publish_channels" in raw and raw["publish_channels"] is not None:
+        pc = raw["publish_channels"]
+        if not isinstance(pc, list) or not all(isinstance(c, str) and c.strip() for c in pc):
+            errors.append("release_playbook.publish_channels must be a list of non-empty strings")
     return errors

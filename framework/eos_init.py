@@ -177,8 +177,95 @@ _MANIFEST_STACK_MAP: tuple[tuple[str, str], ...] = (
     ("package.json", "javascript/typescript"),
     ("Cargo.toml", "rust"),
     ("go.mod", "go"),
+    ("pom.xml", "java/jvm"),
+    ("build.gradle", "java/jvm"),
+    ("build.gradle.kts", "java/jvm"),
+    ("CMakeLists.txt", "c/c++"),
+    ("meson.build", "c/c++"),
+    ("compile_commands.json", "c/c++"),
     ("Makefile", "make"),
 )
+
+_STACK_PROFILER_HINTS: dict[str, dict[str, Any]] = {
+    "python": {
+        "stack": "python",
+        "tools": ["cProfile", "py-spy"],
+        "commands": [
+            "python3 -m cProfile -s tottime <script.py>",
+            "py-spy top --pid <pid>",
+        ],
+        "hint": "Profile CPU hot paths with stdlib cProfile or py-spy before optimizing.",
+    },
+    "rust": {
+        "stack": "rust",
+        "tools": ["cargo-flamegraph", "criterion"],
+        "commands": [
+            "cargo flamegraph --bin <target>",
+            "cargo bench",
+        ],
+        "hint": "Capture flamegraphs with cargo-flamegraph and microbenchmark hot loops with criterion.",
+    },
+    "go": {
+        "stack": "go",
+        "tools": ["go test -cpuprofile", "pprof"],
+        "commands": [
+            "go test -cpuprofile=cpu.prof -bench=.",
+            "go tool pprof -http=:0 cpu.prof",
+        ],
+        "hint": "Collect CPU/alloc profiles via go test -cpuprofile and inspect with pprof.",
+    },
+    "javascript/typescript": {
+        "stack": "javascript/typescript",
+        "tools": ["--cpu-prof"],
+        "commands": [
+            "node --cpu-prof <entry.js>",
+            "node --cpu-prof --prof-process <isolate.log>",
+        ],
+        "hint": "Record V8 CPU profiles with node --cpu-prof before optimizing JS/TS hot paths.",
+    },
+    "java/jvm": {
+        "stack": "java/jvm",
+        "tools": ["async-profiler", "JFR"],
+        "commands": [
+            "asprof -d 30 -f profile.html <pid>",
+            "jcmd <pid> JFR.start duration=30s filename=rec.jfr",
+        ],
+        "hint": "Sample JVM CPU/allocations with async-profiler or Java Flight Recorder.",
+    },
+    "c/c++": {
+        "stack": "c/c++",
+        "tools": ["perf", "Instruments"],
+        "commands": [
+            "perf record -F 99 -g -- ./<bin> && perf report",
+            "xcrun xctrace record --template 'Time Profiler' --launch -- ./<bin>",
+        ],
+        "hint": "Profile native C/C++ binaries with Linux perf or macOS Instruments.",
+    },
+}
+
+
+def build_profiler_hints(
+    stacks: list[str] | tuple[str, ...],
+    *,
+    manifests: list[str] | tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    """Return zero-dependency multi-language profiler hints for detected repo stacks."""
+    hints: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    effective_stacks = list(stacks or [])
+    if "make" in effective_stacks and "c/c++" not in effective_stacks:
+        # Offer native perf/Instruments hint for Makefile-based native projects when no higher-level stack matched
+        if not any(s in _STACK_PROFILER_HINTS for s in effective_stacks):
+            effective_stacks.append("c/c++")
+    for raw_stack in effective_stacks:
+        key = str(raw_stack or "").strip().lower()
+        if key in _STACK_PROFILER_HINTS and key not in seen:
+            seen.add(key)
+            entry = dict(_STACK_PROFILER_HINTS[key])
+            entry["tools"] = list(entry["tools"])
+            entry["commands"] = list(entry["commands"])
+            hints.append(entry)
+    return hints
 
 _TODO_COMMENT_RE = re.compile(r"\b(TODO|FIXME)\b\s*:?\s*(.+)", re.IGNORECASE)
 _ROADMAP_CHECKBOX_RE = re.compile(r"^\s*[-*]\s+\[\s\]\s+(.+)$")
@@ -551,7 +638,11 @@ def _candidate_rule_paths(root: Path, detected_clients: list[dict[str, Any]]) ->
         _add("AGENTS.md")
     if (root / "CLAUDE.md").exists() or (root / "CLAUDE.md").is_symlink() or "claude" in detected_ids:
         _add("CLAUDE.md")
-    if (root / "GEMINI.md").exists() or (root / "GEMINI.md").is_symlink():
+    if (
+        (root / "GEMINI.md").exists()
+        or (root / "GEMINI.md").is_symlink()
+        or "gemini-cli" in detected_ids
+    ):
         _add("GEMINI.md")
     if (
         (root / ".cursor" / "rules" / "eos.mdc").exists()
@@ -688,6 +779,7 @@ def xray_repo(
         "docs_found": docs_info["docs_found"],
         "manifests": docs_info["manifests"],
         "stacks": docs_info["stacks"],
+        "profiler_hints": build_profiler_hints(docs_info["stacks"], manifests=docs_info["manifests"]),
         "roadmap_items": docs_info["roadmap_items"],
         "todo_scan_enabled": bool(scan_todos),
         "todo_files_scanned": files_scanned,
@@ -1555,6 +1647,14 @@ def format_init_summary(result: dict[str, Any]) -> str:
         lines.append(
             f"  Rule lint:      {lint_counts.get('errors', 0)} error(s), {lint_counts.get('warnings', 0)} warning(s)"
         )
+        if xray.get("profiler_hints"):
+            hint_strs = [
+                f"{h['stack']}: {', '.join(h['tools'])}"
+                for h in xray["profiler_hints"]
+                if isinstance(h, dict) and h.get("stack") and h.get("tools")
+            ]
+            if hint_strs:
+                lines.append(f"  Profiler hints: {'; '.join(hint_strs)}")
         if xray.get("todo_scan_enabled"):
             lines.append(
                 f"  TODO X-Ray:     {len(xray.get('todos') or [])} item(s) from {xray.get('todo_files_scanned', 0)} file(s)"
@@ -1586,6 +1686,7 @@ __all__ = [
     "VALID_INIT_GATE_DECISIONS",
     "VALID_INIT_MARKER_STATES",
     "VALID_INIT_MODES",
+    "build_profiler_hints",
     "build_rule_file_content",
     "build_verified_badge_snippet",
     "evaluate_init_target_gate",

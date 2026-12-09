@@ -107,6 +107,8 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_reflex.py",
     "eos_acp.py",
     "eos_skills.py",
+    "eos_intake.py",
+    "eos_factory.py",
     "_atomic.py",
     "site_assets/replay.html",
 )
