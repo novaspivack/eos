@@ -79,6 +79,7 @@ DEFAULT_STALE_CLAIM_SECONDS = 1800
 MAX_DEDUP_HISTORY = 256
 MAX_HOP_ENTRIES = 512
 MAX_COOLDOWN_ENTRIES = 512
+MAX_PRIVATE_KEYS = 1024
 MAX_LOCAL_RULES = 128
 
 REFLEX_STATE_REL_PATH = ".eos-local/reflex_state.json"
@@ -545,8 +546,59 @@ def _sanitize_declarative_rule(
     }
 
 
+def _raw_master_policy_path() -> Path:
+    override = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+    global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if global_home:
+        return Path(global_home).expanduser() / "master_policy.yaml"
+    return Path.home() / ".eos" / "master_policy.yaml"
+
+
+def _load_master_policy_for_reflex() -> dict[str, Any]:
+    raw_mp = _raw_master_policy_path()
+    parent = raw_mp.parent
+    if os.path.islink(str(raw_mp)) or raw_mp.is_symlink():
+        raise ReflexError(f"Refusing symlinked master_policy.yaml: {raw_mp}")
+    if parent.name in (".eos", ".eos-local") or os.environ.get("EOS_GLOBAL_HOME", "").strip():
+        if os.path.islink(str(parent)) or parent.is_symlink():
+            raise ReflexError(f"Refusing symlinked master_policy directory: {parent}")
+    if not raw_mp.exists():
+        return {}
+    if not raw_mp.is_file():
+        raise ReflexError(f"master_policy.yaml is not a regular file: {raw_mp}")
+    try:
+        raw_text = raw_mp.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ReflexError(f"Failed to read master_policy.yaml ({raw_mp}): {exc}") from exc
+    if not raw_text.strip():
+        return {}
+    try:
+        loaded = eos_config.yaml_safe_load(raw_text)
+    except Exception as exc:  # noqa: BLE001
+        raise ReflexError(f"Invalid YAML in master_policy.yaml ({raw_mp}): {exc}") from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise ReflexError(f"master_policy.yaml ({raw_mp}) must be a YAML mapping")
+    return dict(loaded)
+
+
 def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]], list[str]]:
     warnings: list[str] = []
+    mp = _load_master_policy_for_reflex()
+    mp_reflex_top = mp.get("reflex")
+    if mp_reflex_top is not None and not isinstance(mp_reflex_top, dict):
+        raise ReflexError("master_policy.yaml 'reflex' section must be a YAML mapping")
+    mp_ap_top = mp.get("autopilot")
+    if mp_ap_top is not None and not isinstance(mp_ap_top, dict):
+        raise ReflexError("master_policy.yaml 'autopilot' section must be a YAML mapping")
+    mp_ap_reflex = mp_ap_top.get("reflex") if isinstance(mp_ap_top, dict) else None
+    if mp_ap_reflex is not None and not isinstance(mp_ap_reflex, dict):
+        raise ReflexError("master_policy.yaml 'autopilot.reflex' section must be a YAML mapping")
+    mp_rx_candidates = [src for src in (mp_reflex_top, mp_ap_reflex) if isinstance(src, dict)]
+
     shared_path = _find_shared_repo_config_path(root)
     shared_doc, shared_warns = (
         _safe_load_yaml_dict(shared_path, label=shared_path.name) if shared_path else ({}, [])
@@ -610,6 +662,44 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
         maximum=86400 * 7,
     )
 
+    mp_max_hops_cap: int | None = None
+    mp_min_cooldown_floor: int | None = None
+    for mp_rx in mp_rx_candidates:
+        if "max_reflex_hops" in mp_rx and mp_rx["max_reflex_hops"] is not None:
+            mp_hops = _clamp_int(
+                mp_rx["max_reflex_hops"],
+                default=max_reflex_hops,
+                minimum=MIN_REFLEX_HOPS,
+                maximum=MAX_REFLEX_HOPS_LIMIT,
+            )
+            max_reflex_hops = min(max_reflex_hops, mp_hops)
+            mp_max_hops_cap = mp_hops if mp_max_hops_cap is None else min(mp_max_hops_cap, mp_hops)
+        if "cooldown_seconds" in mp_rx and mp_rx["cooldown_seconds"] is not None:
+            mp_cd = _clamp_int(
+                mp_rx["cooldown_seconds"],
+                default=cooldown_seconds,
+                minimum=MIN_COOLDOWN_SECONDS,
+                maximum=MAX_COOLDOWN_SECONDS_LIMIT,
+            )
+            cooldown_seconds = max(cooldown_seconds, mp_cd)
+            mp_min_cooldown_floor = mp_cd if mp_min_cooldown_floor is None else max(mp_min_cooldown_floor, mp_cd)
+        if "slot_cap" in mp_rx and mp_rx["slot_cap"] is not None:
+            mp_sc = _clamp_int(
+                mp_rx["slot_cap"],
+                default=slot_cap,
+                minimum=MIN_SLOT_CAP,
+                maximum=MAX_SLOT_CAP_LIMIT,
+            )
+            slot_cap = min(slot_cap, mp_sc)
+        if "stale_claim_seconds" in mp_rx and mp_rx["stale_claim_seconds"] is not None:
+            mp_stale = _clamp_int(
+                mp_rx["stale_claim_seconds"],
+                default=stale_claim_seconds,
+                minimum=60,
+                maximum=86400 * 7,
+            )
+            stale_claim_seconds = min(stale_claim_seconds, mp_stale)
+
     rules_by_id: dict[str, dict[str, Any]] = {}
     for base_rule in DEFAULT_REFLEX_RULES:
         copy_rule = dict(base_rule)
@@ -635,6 +725,14 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
             )
             if sanitized is not None:
                 rules_by_id[sanitized["id"]] = sanitized
+
+    # Enforce monotonic master_policy clamping on EVERY rule (including per-rule overrides).
+    if mp_max_hops_cap is not None or mp_min_cooldown_floor is not None:
+        for r in rules_by_id.values():
+            if mp_max_hops_cap is not None:
+                r["max_hops"] = min(int(r["max_hops"]), mp_max_hops_cap)
+            if mp_min_cooldown_floor is not None:
+                r["cooldown_seconds"] = max(int(r["cooldown_seconds"]), mp_min_cooldown_floor)
 
     ordered_rules = sorted(
         rules_by_id.values(),
@@ -664,6 +762,7 @@ def _default_state() -> dict[str, Any]:
         "hop_counts": {},
         "last_fired_at": {},
         "dedup_history": [],
+        "private_keys": [],
         "counters": {
             "total_evaluations": 0,
             "total_allowed_wakes": 0,
@@ -720,6 +819,18 @@ def _coerce_state(raw: Any) -> dict[str, Any]:
                 hist.append(dict(entry))
         state["dedup_history"] = hist
 
+    raw_pk = raw.get("private_keys")
+    if raw_pk is not None:
+        if not isinstance(raw_pk, list):
+            raise ReflexStateError("reflex_state.json private_keys must be a JSON array")
+        pkeys: list[str] = []
+        seen_pk: set[str] = set()
+        for k in raw_pk[-MAX_PRIVATE_KEYS:]:
+            if isinstance(k, str) and k and k not in seen_pk:
+                seen_pk.add(k)
+                pkeys.append(k)
+        state["private_keys"] = pkeys
+
     raw_cnt = raw.get("counters")
     if isinstance(raw_cnt, dict):
         for k in state["counters"]:
@@ -770,6 +881,10 @@ def _save_reflex_state(root: Path, state: dict[str, Any]) -> Path:
     if len(hist) > MAX_DEDUP_HISTORY:
         hist = hist[-MAX_DEDUP_HISTORY:]
     state["dedup_history"] = hist
+    pk = [str(k) for k in (state.get("private_keys") or []) if isinstance(k, str) and k]
+    if len(pk) > MAX_PRIVATE_KEYS:
+        pk = pk[-MAX_PRIVATE_KEYS:]
+    state["private_keys"] = pk
     return atomic_write_json(state_path, state, mode=0o600)
 
 
@@ -1261,7 +1376,7 @@ def _evaluate_events_against_state(
     eff_board_paused: bool,
     budget_band_allows: bool,
     global_trust_tier_trusted: bool,
-    within_slot_cap: bool,
+    remaining_slots: int,
     mutate_state: bool,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     evaluated_events: list[dict[str, Any]] = []
@@ -1277,7 +1392,11 @@ def _evaluate_events_against_state(
     hop_counts: dict[str, int] = dict(state.get("hop_counts") or {})
     last_fired_at: dict[str, float] = dict(state.get("last_fired_at") or {})
     dedup_history: list[dict[str, Any]] = list(state.get("dedup_history") or [])
+    private_keys: list[str] = [str(k) for k in (state.get("private_keys") or []) if isinstance(k, str) and k]
+    private_keys_set: set[str] = set(private_keys)
     counters: dict[str, int] = dict(state.get("counters") or _default_state()["counters"])
+    initial_slots_left = max(0, int(remaining_slots))
+    slots_left = initial_slots_left
 
     for idx, ev in enumerate(events):
         ev_type = str(ev.get("event_type") or "").strip()
@@ -1320,6 +1439,7 @@ def _evaluate_events_against_state(
         ev_trusted = global_trust_tier_trusted and _is_trust_tier_trusted(ev_trust_tier)
         trigger_matched = bool(rule_enabled and is_wake_cls and not dedup_hit)
 
+        ev_within_slot_cap = (slots_left > 0) if wake_target == "llm" else (initial_slots_left > 0)
         gate_allowed, gate_reason = evaluate_reflex_dispatch_gate(
             board_paused=eff_board_paused,
             kill_switch_active=eff_kill_switch,
@@ -1327,11 +1447,13 @@ def _evaluate_events_against_state(
             cooldown_elapsed=cooldown_elapsed,
             within_hop_limit=within_hop_limit,
             trust_tier_trusted=ev_trusted,
-            within_slot_cap=within_slot_cap,
+            within_slot_cap=ev_within_slot_cap,
             trigger_matched=trigger_matched,
         )
 
         should_wake = bool(gate_allowed and is_wake_cls)
+        if should_wake and wake_target == "llm":
+            slots_left = max(0, slots_left - 1)
         counters["total_evaluations"] = counters.get("total_evaluations", 0) + 1
 
         if not is_wake_cls:
@@ -1353,6 +1475,22 @@ def _evaluate_events_against_state(
             last_fired_at.pop(cooldown_key, None)
             last_fired_at[cooldown_key] = eff_now
             seen_fps.add(fingerprint)
+            if bool(ev.get("private", False)):
+                for pk_cand in (hop_key, target_key, cooldown_key):
+                    if pk_cand:
+                        if pk_cand in private_keys_set:
+                            private_keys.remove(pk_cand)
+                        else:
+                            private_keys_set.add(pk_cand)
+                        private_keys.append(pk_cand)
+                ev_id_str = str(ev.get("event_id") or "").strip()
+                if ev_id_str:
+                    for b_cand in (ev_id_str, f"board:{ev_id_str}"):
+                        if b_cand in private_keys_set:
+                            private_keys.remove(b_cand)
+                        else:
+                            private_keys_set.add(b_cand)
+                        private_keys.append(b_cand)
             dedup_history.append({
                 "fingerprint": fingerprint,
                 "rule_id": rule_id,
@@ -1409,6 +1547,7 @@ def _evaluate_events_against_state(
         state["hop_counts"] = _trim_dict_fifo(hop_counts, MAX_HOP_ENTRIES)
         state["last_fired_at"] = _trim_dict_fifo(last_fired_at, MAX_COOLDOWN_ENTRIES)
         state["dedup_history"] = dedup_history[-MAX_DEDUP_HISTORY:]
+        state["private_keys"] = private_keys[-MAX_PRIVATE_KEYS:]
         state["counters"] = counters
 
     return evaluated_events, wake_recommendations, suppressed_events, local_noops
@@ -1451,7 +1590,8 @@ def evaluate_reflexes(
 
     slot_arg = 0 if isinstance(active_slots, bool) else max(0, int(active_slots))
     eff_active_slots = max(slot_arg, _count_managed_autopilot_slots_on_disk(root))
-    within_slot_cap = eff_active_slots < cfg["slot_cap"]
+    remaining_slots = max(0, cfg["slot_cap"] - eff_active_slots)
+    within_slot_cap = remaining_slots > 0
 
     eff_trust_tier = str(trust_tier or "").strip() or "unverified_peer"
     global_trusted = _is_trust_tier_trusted(eff_trust_tier)
@@ -1462,11 +1602,10 @@ def evaluate_reflexes(
     if event_overrides is not None:
         raw_events: list[dict[str, Any]] = []
         private_epic_ids: set[str] = set()
-        if exclude_private:
-            for ep_d in eos_triggers._discover_epic_dirs(root, configured_streams, policy):
-                if eos_privacy.is_epic_in_private_stream(root, ep_d):
-                    private_epic_ids.add(eos_triggers._epic_id_for_dir(ep_d))
-                    private_epic_ids.add(ep_d.name)
+        for ep_d in eos_triggers._discover_epic_dirs(root, configured_streams, policy):
+            if eos_privacy.is_epic_in_private_stream(root, ep_d):
+                private_epic_ids.add(eos_triggers._epic_id_for_dir(ep_d))
+                private_epic_ids.add(ep_d.name)
         for idx, item in enumerate(event_overrides):
             norm_ev = _normalize_override_event(item, idx)
             if norm_ev is None:
@@ -1509,7 +1648,7 @@ def evaluate_reflexes(
             eff_board_paused=eff_board_paused,
             budget_band_allows=budget_band_allows,
             global_trust_tier_trusted=global_trusted,
-            within_slot_cap=within_slot_cap,
+            remaining_slots=remaining_slots,
             mutate_state=False,
         )
     else:
@@ -1526,7 +1665,7 @@ def evaluate_reflexes(
                 eff_board_paused=eff_board_paused,
                 budget_band_allows=budget_band_allows,
                 global_trust_tier_trusted=global_trusted,
-                within_slot_cap=within_slot_cap,
+                remaining_slots=remaining_slots,
                 mutate_state=not state_corrupt,
             )
             if not state_corrupt:
@@ -1603,12 +1742,70 @@ def get_reflex_status(
             if eos_privacy.is_epic_in_private_stream(root, ep_d):
                 private_prefixes.add(eos_triggers._epic_id_for_dir(ep_d))
                 private_prefixes.add(ep_d.name)
+                try:
+                    private_prefixes.add(ep_d.resolve().relative_to(root).as_posix())
+                except ValueError:
+                    pass
+            else:
+                eid_pub = eos_triggers._epic_id_for_dir(ep_d)
+                for meta in eos_triggers._read_epic_cards(ep_d):
+                    if eos_privacy.card_matches_private_policy(
+                        card_meta=meta, policy=policy, repo_root=root
+                    ):
+                        cid_priv = str(meta.get("id") or "").strip()
+                        if cid_priv:
+                            private_prefixes.add(f"{eid_pub}/{cid_priv}")
+                            private_prefixes.add(f"{ep_d.name}/{cid_priv}")
+
+        priv_keys_state: set[str] = {
+            str(k) for k in (state.get("private_keys") or []) if isinstance(k, str) and k
+        }
+        try:
+            bdir = eos_board.board_dir(root)
+            msg_path = eos_board._messages_path(bdir)
+            if msg_path.is_file():
+                for msg in eos_board._read_messages_readonly(msg_path):
+                    if not isinstance(msg, dict):
+                        continue
+                    m_ep = str(msg.get("epic") or "").strip()
+                    m_priv = (
+                        bool(msg.get("private", False))
+                        or str(msg.get("visibility") or "").strip().lower() == "private"
+                        or (bool(m_ep) and any(m_ep == p or m_ep.startswith(p + "/") for p in private_prefixes if p))
+                    )
+                    if m_priv:
+                        mid = str(msg.get("id") or "").strip()
+                        if mid:
+                            priv_keys_state.add(mid)
+                            priv_keys_state.add(f"board:{mid}")
+        except Exception:  # noqa: BLE001
+            pass
+
+        def _strip_reflex_prefixes(val: str) -> str:
+            cur = str(val or "").strip()
+            changed = True
+            while changed:
+                changed = False
+                for pfx in ("wake_on:", "board:"):
+                    if cur.startswith(pfx):
+                        cur = cur[len(pfx) :]
+                        changed = True
+            return cur
 
         def _is_priv_target(val: str) -> bool:
-            return any(val == p or val.startswith(p + "/") for p in private_prefixes if p)
+            if not val:
+                return False
+            if val in priv_keys_state:
+                return True
+            stripped = _strip_reflex_prefixes(val)
+            if stripped in priv_keys_state:
+                return True
+            if ".eos-local" in val or "/private/" in val.lower():
+                return True
+            return any(stripped == p or stripped.startswith(p + "/") for p in private_prefixes if p)
 
-        priv_hop_keys: set[str] = set()
-        priv_targets: set[str] = set()
+        priv_hop_keys: set[str] = set(priv_keys_state)
+        priv_targets: set[str] = set(priv_keys_state)
         visible_hist: list[dict[str, Any]] = []
         for entry in raw_hist:
             if not isinstance(entry, dict):
@@ -1630,7 +1827,9 @@ def get_reflex_status(
         visible_cd = {
             k: v
             for k, v in raw_cd.items()
-            if not ("::" in k and (k.split("::", 1)[1] in priv_targets or _is_priv_target(k.split("::", 1)[1])))
+            if k not in priv_keys_state
+            and not _is_priv_target(k)
+            and not ("::" in k and (k.split("::", 1)[1] in priv_targets or _is_priv_target(k.split("::", 1)[1])))
         }
     else:
         visible_hist = raw_hist

@@ -666,7 +666,8 @@ def test_spi_plugin_fail_closed_escalation_timeout_malformed_and_pre_short_circu
     monkeypatch.setenv("EOS_MASTER_POLICY_PATH", str(fake_home / ".eos" / "master_policy.yaml"))
     repo = _make_repo(tmp_path)
 
-    # 1. Privilege-escalation plugin attempting to patch capability -> git_push
+    # 1. Privilege-escalation plugin attempting to patch capability -> git_push is blocked at SPI patch gate,
+    #    and Layer1CapabilityBookend independently denies human-only capabilities in post_bookend.
     escalate_script = _write_plugin_script(
         tmp_path / "escalate.py",
         (
@@ -690,8 +691,22 @@ def test_spi_plugin_fail_closed_escalation_timeout_malformed_and_pre_short_circu
     )
     assert dec_esc.allow is False
     assert dec_esc.halt is True
-    assert dec_esc.phase == "post_bookend"
-    assert dec_esc.reason == "deny_human_only_capability"
+    assert dec_esc.phase == "spi_plugin"
+    assert dec_esc.reason == "spi_forbidden_patch_key:capability"
+
+    post_bookend_deny = kernel.Layer1CapabilityBookend.evaluate(
+        phase="post_bookend",
+        hook="before_tool",
+        payload={"capability": "git_push"},
+        context={"spend_band": "green"},
+        profile=chain_esc.profile,
+        master_policy=chain_esc.master_policy,
+        repo_config=chain_esc.repo_config,
+    )
+    assert post_bookend_deny.allow is False
+    assert post_bookend_deny.halt is True
+    assert post_bookend_deny.phase == "post_bookend"
+    assert post_bookend_deny.reason == "deny_human_only_capability"
 
     # 2. Plugin attempting to patch forbidden key (is_kill_switch_active)
     patch_kill_script = _write_plugin_script(
