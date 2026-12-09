@@ -1602,3 +1602,48 @@ def test_wave2_mcp_client_specs_zed_goose_amp(
         parsed = json.loads(capsys.readouterr().out)
         assert parsed == eos_mcp.build_mcp_client_config(repo, profile="readonly", client=client)
 
+
+def test_mcp_tool_effect_class_annotations_and_outcome_states(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, _ep = _setup_joined_collaborator(tmp_path, monkeypatch, name="effect_outcome_repo", sandboxed=False)
+    full_srv = eos_mcp.EosMcpServer(repo, profile="full", agent="bob-full")
+    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="bob-ro")
+
+    # 1. Every one of the 38 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
+    assert len(eos_mcp.TOOL_REGISTRY) == 38
+    listed = full_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert len(listed) == 38
+    for item in listed:
+        spec = eos_mcp.TOOL_REGISTRY[item["name"]]
+        assert spec.effect_class in eos_mcp.VALID_MCP_EFFECT_CLASSES
+        ann = item.get("annotations") or {}
+        assert ann.get("effect_class") == spec.effect_class
+        if spec.tier == "read":
+            assert spec.effect_class == "read"
+            assert ann.get("readOnlyHint") is True
+    assert eos_mcp.TOOL_REGISTRY["eos_board_post"].effect_class == "send"
+    assert eos_mcp.TOOL_REGISTRY["eos_usage_record"].effect_class == "spend"
+    assert eos_mcp.TOOL_REGISTRY["eos_worktree_gc"].effect_class == "irreversible"
+
+    # 2. Clean completion emits outcome_state == "done"
+    is_err, ok_payload = _call_tool(ro_srv, "eos_overview", {})
+    assert is_err is False
+    assert ok_payload["outcome_state"] == "done"
+
+    # 3. Profile / human-only / security refusals emit outcome_state == "refused"
+    is_err, prof_refused = _call_tool(ro_srv, "eos_new_card", {"card_id": "S1-09", "title": "Nope", "stage": "S1"})
+    assert is_err is True and prof_refused["outcome_state"] == "refused"
+
+    is_err, esc_refused = _call_tool(full_srv, "eos_trust_approve", {})
+    assert is_err is True and esc_refused["outcome_state"] == "refused"
+
+    is_err, sb_refused = _call_tool(full_srv, "eos_claim", {"card_id": "S1-01"})
+    assert is_err is True and sb_refused["error_type"] == "SandboxRequiredError"
+    assert sb_refused["outcome_state"] == "refused"
+
+    # 4. Unexpected / invalid call errors emit outcome_state == "failed"
+    is_err, arg_failed = _call_tool(ro_srv, "eos_overview", {"bogus_param": 1})
+    assert is_err is True and arg_failed["outcome_state"] == "failed"
+
+

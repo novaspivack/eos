@@ -126,6 +126,37 @@ VALID_MCP_GATE_DECISIONS: tuple[str, ...] = (
     "deny_profile",
     "deny_human_only",
 )
+VALID_MCP_EFFECT_CLASSES: tuple[str, ...] = (
+    "read",
+    "change",
+    "send",
+    "spend",
+    "irreversible",
+)
+VALID_MCP_OUTCOME_STATES: tuple[str, ...] = (
+    "done",
+    "refused",
+    "failed",
+    "cancelled",
+    "unknown",
+)
+_MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
+    {
+        "HumanOnlyEscapeDenied",
+        "ProfileDeniedError",
+        "PrivacyPolicyError",
+        "DangerousCardError",
+        "ConsentRequiredError",
+        "SandboxRequiredError",
+        "TamperedRepoError",
+        "QuotaExceededError",
+        "BoardPolicyError",
+        "BoardPausedError",
+        "RecallSecurityError",
+        "PersonaPermissionError",
+        "PermissionError",
+    }
+)
 @dataclass(frozen=True)
 class McpClientSpec:
     """Declarative configuration schema specification for one MCP client."""
@@ -505,6 +536,24 @@ class McpToolSpec:
     description: str
     input_schema: dict[str, Any]
     handler: Callable[["EosMcpServer", dict[str, Any]], dict[str, Any]]
+    effect_class: str = "read"
+
+
+def _classify_mcp_outcome_state(
+    error_type: str | None = None,
+    *,
+    is_error: bool = False,
+) -> str:
+    """Map an MCP tool invocation outcome to ``VALID_MCP_OUTCOME_STATES``."""
+    if not is_error:
+        return "done"
+    if error_type in _MCP_REFUSAL_ERROR_TYPES:
+        return "refused"
+    if error_type and "cancel" in error_type.lower():
+        return "cancelled"
+    if error_type:
+        return "failed"
+    return "unknown"
 
 
 def _schema(
@@ -5215,6 +5264,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",
+            effect_class="change",
             description="Create a new work or ledger card in an epic.",
             input_schema=_schema(
                 {
@@ -5252,6 +5302,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_bug",
             tier="cos_write",
+            effect_class="change",
             description="Create a first-class bug card (auto-generates BUG-NN if card_id is omitted).",
             input_schema=_schema(
                 {
@@ -5282,6 +5333,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_comment",
             tier="cos_write",
+            effect_class="change",
             description="Append a timestamped comment under ## Comments on any card without mutating claim state.",
             input_schema=_schema(
                 {
@@ -5297,6 +5349,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_inbox_add",
             tier="cos_write",
+            effect_class="change",
             description="Queue a directive, answer, follow-on, or note in Owner Inbox.",
             input_schema=_schema(
                 {
@@ -5318,6 +5371,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_inbox_ack",
             tier="cos_write",
+            effect_class="change",
             description="Acknowledge a processed Owner Inbox entry.",
             input_schema=_schema(
                 {
@@ -5333,6 +5387,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_board_post",
             tier="cos_write",
+            effect_class="send",
             description="Post a coordination message to .eos-board/, enforcing messaging and moderation governance.",
             input_schema=_schema(
                 {
@@ -5363,6 +5418,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_pause",
             tier="cos_write",
+            effect_class="change",
             description="Activate an emergency Metaswarm pause (blocks new claims/reservations and warns active swarms).",
             input_schema=_schema(
                 {
@@ -5376,6 +5432,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_resume",
             tier="cos_write",
+            effect_class="change",
             description="Lift an active Metaswarm pause (Leader-only in multi_user mode) and broadcast a resume note.",
             input_schema=_schema(
                 {
@@ -5388,6 +5445,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_checkpoint",
             tier="cos_write",
+            effect_class="change",
             description="Run an epic checkpoint (render, validate --strict, stamp STATE.md, check freshness and stale cards).",
             input_schema=_schema(
                 {
@@ -5399,6 +5457,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_usage_record",
             tier="cos_write",
+            effect_class="spend",
             description="Record a token/USD cost usage event in .eos-local/usage_ledger.json and enforce any per-card budget ceiling.",
             input_schema=_schema(
                 {
@@ -5415,6 +5474,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_sentinel_set",
             tier="cos_write",
+            effect_class="change",
             description="Atomically write a Swarm Chaining Sentinel (PENDING, READY, or BLOCKED) under gitignored .eos-board/sentinels/.",
             input_schema=_schema(
                 {
@@ -5439,6 +5499,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_adjudicate_conflict",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Deterministically adjudicate overlapping worktree/branch conflicts "
                 "(dependency order -> priority -> blast radius -> claim age), posting rebase directives "
@@ -5458,6 +5519,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_skeptic_audit",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Run Skeptic QA audit on done cards for fresh non-stale evidence, satisfied acceptance criteria, "
                 "closed remaining items, and recorded test runs."
@@ -5476,6 +5538,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_promote_card",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Atomically promote a deferred/todo card into another epic, setting promoted_from on the target card "
                 "and marking the source card moved with moved_to."
@@ -5499,6 +5562,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_rewind_card",
             tier="cos_write",
+            effect_class="change",
             description="Archive dirty attempt and cleanly rewind a claimed card to todo with redacted Negative Memory (never bypasses archive-before-reset or resets primary checkout).",
             input_schema=_schema(
                 {
@@ -5521,6 +5585,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_worktree_gc",
             tier="cos_write",
+            effect_class="irreversible",
             description="Non-destructively list (default dry_run=true) or remove clean, merged, unlocked, non-active worktrees (never uses --force).",
             input_schema=_schema(
                 {
@@ -5534,6 +5599,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_claim",
             tier="execution_claim",
+            effect_class="change",
             description="Atomically claim an unclaimed card for execution (full profile only; enforces all EOS zero-trust gates).",
             input_schema=_schema(
                 {
@@ -5564,6 +5630,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_release",
             tier="execution_claim",
+            effect_class="change",
             description="Atomically release a claimed card and update its status (todo, done, blocked, deferred).",
             input_schema=_schema(
                 {
@@ -5649,6 +5716,11 @@ class EosMcpServer:
                         "name": spec.name,
                         "description": spec.description,
                         "inputSchema": spec.input_schema,
+                        "annotations": {
+                            "effect_class": spec.effect_class,
+                            "readOnlyHint": spec.effect_class == "read",
+                            "destructiveHint": spec.effect_class == "irreversible",
+                        },
                     }
                 )
         return out
@@ -5659,11 +5731,18 @@ class EosMcpServer:
         message: str,
         *,
         extra: dict[str, Any] | None = None,
+        outcome_state: str | None = None,
     ) -> dict[str, Any]:
+        eff_outcome = (
+            outcome_state
+            if outcome_state in VALID_MCP_OUTCOME_STATES
+            else _classify_mcp_outcome_state(error_type, is_error=True)
+        )
         payload: dict[str, Any] = {
             "ok": False,
             "error_type": error_type,
             "message": message,
+            "outcome_state": eff_outcome,
         }
         if extra:
             payload.update(extra)
@@ -5741,11 +5820,17 @@ class EosMcpServer:
                     extra["details"] = exc.details
             return self._error_tool_result(type(exc).__name__, str(exc), extra=extra)
 
+        if isinstance(result, dict):
+            out_result = dict(result)
+            if out_result.get("outcome_state") not in VALID_MCP_OUTCOME_STATES:
+                out_result["outcome_state"] = "done"
+        else:
+            out_result = result
         return {
             "content": [
                 {
                     "type": "text",
-                    "text": json.dumps(result, indent=2, ensure_ascii=False, default=str),
+                    "text": json.dumps(out_result, indent=2, ensure_ascii=False, default=str),
                 }
             ],
             "isError": False,
@@ -6229,7 +6314,9 @@ __all__ = [
     "SUPPORTED_PROTOCOL_VERSIONS",
     "TOOL_REGISTRY",
     "VALID_MCP_CLIENTS",
+    "VALID_MCP_EFFECT_CLASSES",
     "VALID_MCP_GATE_DECISIONS",
+    "VALID_MCP_OUTCOME_STATES",
     "VALID_MCP_PROFILES",
     "VALID_MCP_TOOL_TIERS",
     "build_mcp_client_config",
