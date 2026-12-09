@@ -34,6 +34,7 @@ KNOWN_TLA_MODULES: tuple[str, ...] = (
     "EOSPortfolioCsrfIsolation",
     "EOSWorktreeRewind",
     "EOSAutopilotKillSwitch",
+    "EOSStaleLockRace",
 )
 
 

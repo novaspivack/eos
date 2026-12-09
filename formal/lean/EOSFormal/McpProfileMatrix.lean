@@ -7,12 +7,14 @@ namespace EOSFormal.McpProfileMatrix
 
 inductive McpProfile where
   | readonly
+  | inbox_only
   | cos
   | full
   deriving DecidableEq, Repr, BEq
 
 inductive McpToolTier where
   | read
+  | inbox_intake
   | cos_write
   | execution_claim
   | human_only_escape
@@ -25,17 +27,25 @@ inductive McpGateDecision where
   deriving DecidableEq, Repr, BEq
 
 /-- MCP tool gate decision table exported directly from
-    `eos_mcp.evaluate_mcp_tool_gate` (all 12 finite states). -/
+    `eos_mcp.evaluate_mcp_tool_gate` (all 20 finite states). -/
 def evaluateMcpToolGate : McpProfile → McpToolTier → McpGateDecision
   | McpProfile.readonly, McpToolTier.read => McpGateDecision.allow
+  | McpProfile.readonly, McpToolTier.inbox_intake => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.cos_write => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.execution_claim => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
+  | McpProfile.inbox_only, McpToolTier.read => McpGateDecision.deny_profile
+  | McpProfile.inbox_only, McpToolTier.inbox_intake => McpGateDecision.allow
+  | McpProfile.inbox_only, McpToolTier.cos_write => McpGateDecision.deny_profile
+  | McpProfile.inbox_only, McpToolTier.execution_claim => McpGateDecision.deny_profile
+  | McpProfile.inbox_only, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
   | McpProfile.cos, McpToolTier.read => McpGateDecision.allow
+  | McpProfile.cos, McpToolTier.inbox_intake => McpGateDecision.allow
   | McpProfile.cos, McpToolTier.cos_write => McpGateDecision.allow
   | McpProfile.cos, McpToolTier.execution_claim => McpGateDecision.deny_profile
   | McpProfile.cos, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
   | McpProfile.full, McpToolTier.read => McpGateDecision.allow
+  | McpProfile.full, McpToolTier.inbox_intake => McpGateDecision.allow
   | McpProfile.full, McpToolTier.cos_write => McpGateDecision.allow
   | McpProfile.full, McpToolTier.execution_claim => McpGateDecision.allow
   | McpProfile.full, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
@@ -45,23 +55,35 @@ theorem human_only_escape_always_denied (p : McpProfile) :
     evaluateMcpToolGate p McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
   cases p <;> decide
 
-/-- The `readonly` profile allows `read` and denies `cos_write`, `execution_claim`, and `human_only_escape`. -/
+/-- The `readonly` profile allows `read` and denies `inbox_intake`, `cos_write`, `execution_claim`, and `human_only_escape`. -/
 theorem readonly_only_allows_read :
     evaluateMcpToolGate McpProfile.readonly McpToolTier.read = McpGateDecision.allow ∧
+    evaluateMcpToolGate McpProfile.readonly McpToolTier.inbox_intake = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.readonly McpToolTier.cos_write = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.readonly McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.readonly McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
   decide
 
-/-- The `cos` profile allows `read` and `cos_write` while denying `execution_claim` and `human_only_escape`. -/
+/-- The `inbox_only` profile is strictly blind write-only: it allows ONLY `inbox_intake` and denies `read`, `cos_write`, `execution_claim`, and `human_only_escape`. -/
+theorem inbox_only_blind_write_only (t : McpToolTier) :
+    (evaluateMcpToolGate McpProfile.inbox_only t = McpGateDecision.allow ↔
+      t = McpToolTier.inbox_intake) ∧
+    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.read = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.cos_write = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
+  cases t <;> decide
+
+/-- The `cos` profile allows `read`, `inbox_intake`, and `cos_write` while denying `execution_claim` and `human_only_escape`. -/
 theorem cos_allows_read_and_cos_write_but_denies_claim :
     evaluateMcpToolGate McpProfile.cos McpToolTier.read = McpGateDecision.allow ∧
+    evaluateMcpToolGate McpProfile.cos McpToolTier.inbox_intake = McpGateDecision.allow ∧
     evaluateMcpToolGate McpProfile.cos McpToolTier.cos_write = McpGateDecision.allow ∧
     evaluateMcpToolGate McpProfile.cos McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.cos McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
   decide
 
-/-- The `full` profile allows every non-escape tier (`read`, `cos_write`, `execution_claim`) and denies `human_only_escape`. -/
+/-- The `full` profile allows every non-escape tier (`read`, `inbox_intake`, `cos_write`, `execution_claim`) and denies `human_only_escape`. -/
 theorem full_allows_non_escape_tiers_only (t : McpToolTier) :
     (t ≠ McpToolTier.human_only_escape →
       evaluateMcpToolGate McpProfile.full t = McpGateDecision.allow) ∧
@@ -74,9 +96,11 @@ theorem only_human_only_escape_returns_deny_human_only (p : McpProfile) (t : Mcp
     t = McpToolTier.human_only_escape := by
   cases p <;> cases t <;> decide
 
-/-- The `read` tier is allowed across all MCP profiles. -/
-theorem read_tier_allowed_in_all_profiles (p : McpProfile) :
-    evaluateMcpToolGate p McpToolTier.read = McpGateDecision.allow := by
+/-- The `read` tier is allowed across standard read-capable MCP profiles (`readonly`, `cos`, `full`) and denied in `inbox_only`. -/
+theorem read_tier_allowed_in_standard_profiles (p : McpProfile) :
+    (p ≠ McpProfile.inbox_only →
+      evaluateMcpToolGate p McpToolTier.read = McpGateDecision.allow) ∧
+    evaluateMcpToolGate McpProfile.inbox_only McpToolTier.read = McpGateDecision.deny_profile := by
   cases p <;> decide
 
 end EOSFormal.McpProfileMatrix
