@@ -13,7 +13,7 @@ Copy-ready, zero-dependency integration guides connecting coding IDEs, autonomou
 
 ## 1. Native IDE & CLI Agent Integrations
 
-Install the Global Trusted CLI once, then install any native IDE/client bundle (`antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, `zed`, `goose`, or `amp`):
+Install the Global Trusted CLI once, then install any native IDE/client bundle (`antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`) or configure `gemini-cli` (`--client gemini-cli`):
 
 ```sh
 # 1. Install ~/.eos/trusted/ and ~/.eos/bin/eos (one-time)
@@ -28,6 +28,7 @@ python3 scripts/install_plugin.py --target all --upgrade
 | **[Zed, Block Goose & Sourcegraph Amp Setup](wave2-clients-eos-setup.md)** | Native `--client zed\|goose\|amp` and `--target zed\|goose\|amp` bundles, `.rules` / `.goosehints` / `AGENTS.md` markers, and `eos_trust` trap rules. |
 | **[OpenCode Integration](opencode-eos-integration.md)** | `--target opencode`, `--client opencode` (`type: "local"`), `opencode.md` reversible markers, and `doctor` checks. |
 | **[Cline & Roo Code Integration](cline-roo-eos-integration.md)** | `--target cline` / `--target roo`, `.clinerules` / `.roo/rules/eos.md` reversible markers, and `mcpServers.eos` setup. |
+| **[Google Workspace Gemini & Gemini CLI](google-workspace-gemini-eos.md)** | `workspace.google.com/gemini` Studio Flows/Gems (`+eos-inbox`), `epic.py snapshot`, Apps Script `repository_dispatch`, and `--client gemini-cli`. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -53,6 +54,7 @@ python3 scripts/install_plugin.py --target all --upgrade
 | **[Alook & Discord Software Factory](alook-and-discord-factory.md)** | Live `#epic` rooms over `.eos-board/`, `eos_claim` / `epic.py verify --holdout` / `eos_check_pr_proof`, native worktrees, Typed Personas, and `<untrusted_peer_meta>` fencing. |
 | **[Repomix, DeepWiki & LangGraph (+ Recall)](code-graph-repomix-deepwiki-langgraph.md)** | Hybrid FTS5 `eos recall` / `eos_recall_related`, privacy-filtered `eos://` MCP resources, and `eos snapshot` SHA-256 bundles. |
 | **[Code-Graph & Agent Beacon Bridges](code-graph-eos-bridges.md)** | Companion `readonly` MCP resource bridge (`eos://decisions`, `eos://active-scope`, `eos://proof-packets`) for Repomix, DeepWiki, Agent Beacon, and LangGraph. |
+| **[SuperPlane `Verified by EOS` Integration](superplane-verified-by-eos.md)** | Wire `eos-pr-proof` as a required PR check in `.superplane/main.yml`. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -68,6 +70,9 @@ python3 scripts/install_plugin.py --target all --upgrade
 | **[Jira JQL GitHub Actions Sync](jira-jql-eos-sync.yml)** | Ready-to-copy GitHub Actions workflow for scheduled Jira JQL import/export. |
 | **[n8n Linear Sync Blueprint](n8n-eos-linear-sync.json)** | Importable n8n workflow verifying `X-EOS-Signature-256` webhooks and dispatching `repository_dispatch`. |
 | **[Outbound Webhooks Example](webhooks.example.yaml)** | Starter `.eos-local/webhooks.yaml` template (`0o600`). |
+| **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+eos-inbox[-<repo>]@<domain>` pull, `eos intake sync-email`, `$0` 60s `--watch-inbox`, and `_eos/AUTOMATIONS.md` recipe. |
+| **[Cloudflare Email Routing Worker](cloudflare-email-to-eos-inbox/README.md)** | Turnkey Cloudflare Email Worker (`worker.js`, `wrangler.toml.example`) with edge allowlist and HMAC-SHA256 replay protection. |
+| **[Recurring SRE Ops Round Automation](sre-ops-round-automation.md)** | Read-only multi-plane `sre-ops-round` `_eos/AUTOMATIONS.md` schedule template and clean chat handoff protocol. |
 | **[Hermes Plugin Catalog Entry](hermes-plugin-catalog-eos.yaml)** | Community catalog metadata for the pure-stdlib Hermes EOS plugin. |
 
 [↑ Back to Top](#table-of-contents)

@@ -4,7 +4,8 @@ title: "Opt-In EOS Autopilot Dispatcher (modules/autopilot/) — Deferred Part B
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_026_AUT/S1-02"
 owner: null
 depends_on: [IDE-18]
 decisions: []
@@ -13,7 +14,7 @@ evidence: []
 tags: [idea, autopilot, dispatch, multi-agent, module, deferred]
 created: "2026-12-08"
 created_by: owner
-updated: "2026-12-08"
+updated: "2026-12-09"
 ---
 
 # IDE-20-B — Opt-In `EOS Autopilot` Dispatcher (`modules/autopilot/`) — Part B
@@ -36,6 +37,7 @@ Deferred Part B of `IDE-20` (`EPIC_026_AUT/S1-02..S3-02`), intentionally held un
 ## History
 
 - 2026-12-08 19:43 ET — created (deferred) splitting Part B (`modules/autopilot/`) cleanly from promoted Part A (`IDE-20` → `EPIC_026_AUT/S1-01`).
+- 2026-12-09 — status deferred → moved (`moved_to: EPIC_026_AUT/S1-02`, shipped in `v1.7.0` as `EPIC_028_V17/S1-05`).
 
 ## Remaining
 

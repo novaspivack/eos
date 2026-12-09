@@ -350,6 +350,22 @@ def test_resources_list_and_privacy_filtered_reads_across_profiles_and_multi_use
         for profile in eos_mcp.VALID_MCP_PROFILES:
             srv = eos_mcp.EosMcpServer(repo, profile=profile, agent="tester")
 
+            if profile == "inbox_only":
+                res_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
+                assert res_list is not None
+                assert res_list["result"]["resources"] == []
+                denied = srv.handle_message(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 2,
+                        "method": "resources/read",
+                        "params": {"uri": "eos://overview"},
+                    }
+                )
+                assert denied is not None
+                assert denied["error"]["code"] == -32602
+                continue
+
             # resources/list exposes all 8 resources
             res_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "resources/list"})
             assert res_list is not None
@@ -465,7 +481,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
     repo.mkdir()
     resolved_repo = str(repo.resolve())
 
-    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo) + 3 Wave 2 (zed, goose, amp)
+    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo) + 3 Wave 2 (zed, goose, amp) + 1 v1.8 (gemini-cli)
     assert eos_mcp.VALID_MCP_CLIENTS == (
         "claude",
         "antigravity",
@@ -481,6 +497,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
         "zed",
         "goose",
         "amp",
+        "gemini-cli",
     )
     assert set(eos_mcp.MCP_CLIENT_SPECS.keys()) == set(eos_mcp.VALID_MCP_CLIENTS)
     for generic_only in ("factory", "jules"):

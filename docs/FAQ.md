@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 65 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, opt-in Autopilot & Layer-1 safety kernel (`eos dispatch`, `<= 5s` kill-switch, Green/Amber/Orange/Red budget pacing, `$0` reflexes, `eos skills`, `eos acp serve`), hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets & SuperPlane integration, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 72 most common questions about **EOS (Epic Operating System)** — covering quarantined `#1 Inbox` & Dual Email Bridge (`eos intake`, `<mailbox>+eos-inbox[-<repo>]@<domain>`, `inbox_only`), Doctor `DOC-18` stale Git lockfile cleanup (`--fix-stale-locks`), customizable Release Playbooks (`rel init-playbook`/`gate-check`), `/eos-design`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, opt-in Autopilot & Layer-1 safety kernel (`eos dispatch`, `<= 5s` kill-switch, Green/Amber/Orange/Red budget pacing, `$0` reflexes, `eos skills`, `eos acp serve`), hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets & SuperPlane integration, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -80,6 +80,14 @@ Practical, code-grounded answers to the 65 most common questions about **EOS (Ep
   63. [How do the Layer-1 Safety Kernel, Green/Amber/Orange/Red budget pacing, and stdio SPI plugins enforce limits?](#63-how-do-the-layer-1-safety-kernel-greenamberorangered-budget-pacing-and-stdio-spi-plugins-enforce-limits)
   64. [What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?](#64-what-are-the-0-reactive-reflex-tree-eos-reflex-and-admitted-skill-library-eos-skills)
   65. [What is the native ACP adapter (`eos acp serve`), and how does EOS work alongside SuperPlane or hosted CI pipelines?](#65-what-is-the-native-acp-adapter-eos-acp-serve-and-how-does-eos-work-alongside-superplane-or-hosted-ci-pipelines)
+- **[Quarantined `#1 Inbox`, `DOC-18`, Release Playbooks, Methodology Packs & Factory-as-Code (`v1.8.0`)](#quarantined-1-inbox-doc-18-release-playbooks-methodology-packs--factory-as-code-v180)**
+  66. [How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?](#66-how-do-stream-1-inbox-eos-intake-blind-inboxonly-mcp-and-topbar-attention-keep-external-drops-quarantined)
+  67. [How do the Dual Email Bridge (`<mailbox>+eos-inbox[-<repo>]@<domain>`), Push-on-Intake notices, and `$0` 60s `--watch-inbox` work?](#67-how-do-the-dual-email-bridge-mailboxeos-inbox-repodomain-push-on-intake-notices-and-0-60s---watch-inbox-work)
+  68. [How does Doctor `DOC-18` (`--fix-stale-locks`) safely remove stale `.git/*.lock` files without corrupting concurrent Git writes?](#68-how-does-doctor-doc-18---fix-stale-locks-safely-remove-stale-gitlock-files-without-corrupting-concurrent-git-writes)
+  69. [How do customizable consumer Release Playbooks (`epic.py rel init-playbook`) and `HEAD`-pinned formal QA (`rel gate-check`) work?](#69-how-do-customizable-consumer-release-playbooks-epicpy-rel-init-playbook-and-head-pinned-formal-qa-rel-gate-check-work)
+  70. [How do `/eos-design`, Hot-Path Speedup (`profile-guided-speedup`), Golden Eval Gates, Expand-Contract Migrations, and SRE Ops Rounds work?](#70-how-do-eos-design-hot-path-speedup-profile-guided-speedup-golden-eval-gates-expand-contract-migrations-and-sre-ops-rounds-work)
+  71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `eos_factory.yaml` (`eos factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-eosfactoryyaml-eos-factory-exportplanapply-add)
+  72. [How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with EOS?](#72-how-do-google-workspace-gemini-workspacegooglecomgemini-and-standalone---client-gemini-cli-integrate-with-eos)
 
 ---
 
@@ -1030,4 +1038,72 @@ Dirty worktrees are archived to `.eos-local/attempts/` via `eos rewind` before r
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 33 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Quarantined `#1 Inbox`, `DOC-18`, Release Playbooks, Methodology Packs & Factory-as-Code (`v1.8.0`)
+
+### 66. How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?
+
+EOS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic.py inbox` / `eos_inbox_add`) completely separate from external drops (`INB-YYYYMMDD-NNN.md` via `eos intake add|sync-email|triage` / `eos_intake_add`):
+
+- **Stream #1 `Inbox` & topbar `Attention`:** Built-in Stream #1 (`kind: triage_inbox`, `auto_dispatch: false`, `deletable: false`) owns untriaged external drops (`visibility: private`, `trust_tier: untrusted_external`), while the topbar `#topInboxBtn` button is visibly labeled **Attention** across all 14 locales.
+- **Hard quarantine across all dispatch paths:** `evaluate_inbox_quarantine_gate()` (`InboxQuarantineGateMatrix.lean`) blocks coding workers in `ready_cards`, `claim_card`, `eos_reflex`, and `autopilot` from auto-claiming or dispatching `INB-*` items until a human triages them (`promote --confirm`, `route`, or `drop` via CLI or Dashboard).
+- **Blind write-only `inbox_only` MCP profile:** Exposes **only** `eos_intake_add` (`1` tool), denying all `read`, `cos_write`, `execution_claim`, and `resources/list` access so external bots cannot read repo state or trigger `QueuePrecedenceError` DoS.
+
+---
+
+### 67. How do the Dual Email Bridge (`<mailbox>+eos-inbox[-<repo>]@<domain>`), Push-on-Intake notices, and `$0` 60s `--watch-inbox` work?
+
+- **Official address convention:** Route primary-repo drops to `<mailbox>+eos-inbox@<domain>` and multi-repo drops to `<mailbox>+eos-inbox-<repo>@<domain>` (keeping personal/research and organization/work accounts strictly separated in `0o600` `.eos-local/inbox_bridge.yaml`).
+- **Dual zero-server transports:** **Transport A** (`eos intake sync-email`) pulls `.eml`, `.mbox`, JSON, `stdin`, or local `pull_command_argv` (`shell=False`) enforcing `dkim=pass` AND (`spf=pass` OR `dmarc=pass`), sender allowlist, `<= 32 KiB` sanitization, and `4096`-ID dedup (`EmailIntakeGateMatrix.lean`). **Transport B** ([Cloudflare Email Worker](../examples/integrations/cloudflare-email-to-eos-inbox/README.md)) strips HTML/beacons at the edge and signs HMAC-SHA256 payloads (`<= 300s` replay window).
+- **Push-on-Intake + `$0` 60s fallback:** Every `INB-*` drop posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.eos-board/` (zero raw body text, `10s` coalescing) for instant `PreInvocation` pickup, backed by `$0` `eos board watch --wake-on-message --watch-inbox --inbox-poll-seconds 60` (`EXIT_NEW_INBOX_DROP = 13`, zero subprocesses). See the [Inbox Triage & Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).
+
+---
+
+### 68. How does Doctor `DOC-18` (`--fix-stale-locks`) safely remove stale `.git/*.lock` files without corrupting concurrent Git writes?
+
+- **Read-only diagnostics (`DOC-18`):** `epic.py doctor` scans allowlisted `.git/*.lock` and `.git/worktrees/*/index.lock` files `>= 120s` old with zero live writer (`lsof`/`ps`), warns on stuck `MERGE_HEAD`/`CHERRY_PICK_HEAD`/`REBASE_HEAD` states (never deleting them), checks broken worktree `gitdir` pointers, and surfaces dead local `in_progress` PIDs (`O(1)` lock pre-flight also runs on `claim`, `checkpoint`, and `worktree`).
+- **TOCTOU-safe `--fix-stale-locks` (never `--fix`):** Enforces `evaluate_stale_lock_gate()` (`StaleLockRemediationGateMatrix.lean`) and `EOSStaleLockRace.tla` — checking the allowlist, zero symlinks, `S_ISREG`, `st_nlink == 1`, `age >= 120s`, live-writer absence, and opening via `O_RDONLY | O_NOFOLLOW` + `fstat(fd)` `(st_dev, st_ino, st_mtime_ns)` match + writer re-check right before `unlink`.
+
+---
+
+### 69. How do customizable consumer Release Playbooks (`epic.py rel init-playbook`) and `HEAD`-pinned formal QA (`rel gate-check`) work?
+
+Enable `--with-module releases` and generate a tailored `release_playbook:` block (`minimal`, `standard`, or `high_assurance`) in `eos/eos_repo_config.yaml`:
+
+```sh
+# Preview or write a release playbook, then verify clean tree + HEAD-pinned receipts
+python3 eos/epic.py rel init-playbook --profile standard --write --json
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
+```
+
+`epic.py rel gate-check` calls `eos_proof.check_receipt_head_freshness()` (`ReleaseGateDriftMatrix.lean`), failing closed on dirty trees, missing/tampered SHA-256 receipts, post-verify `Git HEAD` drift, open `P0`/`P1` bugs or `SEV0`/`SEV1` incidents, missing `rollback_plan`, or missing cross-model sign-off when configured. See the [Releases & Postmortems Handbook](handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md).
+
+---
+
+### 70. How do `/eos-design`, Hot-Path Speedup (`profile-guided-speedup`), Golden Eval Gates, Expand-Contract Migrations, and SRE Ops Rounds work?
+
+`v1.8.0` rounds out the 10-phase factory lifecycle with pure-YAML templates (`10 -> 20`), loop blueprints (`5 -> 13`), and zero extra runtime dependencies:
+
+- **`/eos-design` (13th native slash command):** Skips `< 30 LOC` low-risk tweaks automatically, classifies non-trivial work (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`), opportunistically uses host UI skills if present, and runs `>= 2` role-matched cold critics ([Rigorous Design Handbook](handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
+- **Hot-Path Speedup (`profile-guided-speedup`):** Pairs `eos init` multi-language profiler hints (`cProfile`, `cargo-flamegraph`, `pprof`, `--cpu-prof`, `perf`) with measure-first Tier 0/1 optimization and quantitative Tier 2 Rust/JIT gating (`ast_purity == pure_cpu` and `self_cpu >= 10%`; [Hot-Path Speedup Handbook](handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)).
+- **Eval Gates, Expand-Contract Migrations, SRE Ops & Hygiene:** `eval-driven-feature` + [`eos-eval-regression-gate.yml`](../examples/ci/eos-eval-regression-gate.yml), `expand-contract-migration` + `migration-safety`, `incident-postmortem-loop` + [SRE & Incident Ops Handbook](handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), and `hygiene-and-docs-sweep` + [`eos-hygiene-docs-sweep.yml`](../examples/ci/eos-hygiene-docs-sweep.yml).
+
+---
+
+### 71. What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `eos_factory.yaml` (`eos factory export|plan|apply`) add?
+
+- **`epic.py ready --score` (`0–100`):** Deterministic `$0` readiness score (`owns_paths` +25, `## Acceptance` +25, resolved `depends_on` +20, zero `protected_paths`/`holdout.paths` conflict +15, zero recent verify-fail/rewind history +15) surfaced as `high` / `medium` / `draft` micro-pills on unclaimed `todo` cards in the Dashboard.
+- **PR Proof 1-line `Merge Confidence`:** Renders `Merge Confidence: HIGH|MEDIUM|LOW` in PR Proof comments, JSON (`eos_check_pr_proof`), and the Dashboard Card Inspector.
+- **Declarative `eos_factory.yaml` (`framework/eos_factory.py`):** `eos factory export|plan|apply` compiles single-file `eos_factory.yaml` (with `lifecycle_packs:` presets) atomically into `eos/eos_repo_config.yaml` with zero runtime dual-config drift and strict subordination to `~/.eos/master_policy.yaml` (`FactoryApplyPolicyMatrix.lean`).
+
+---
+
+### 72. How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with EOS?
+
+- **Google Workspace Gemini (`workspace.google.com/gemini`):** Wire Studio Flows and Gems into quarantined `#1 Inbox` via `<mailbox>+eos-inbox[-<repo>]@<domain>`, pin Workspace Docs/Sheets/Drive artifacts with `epic.py snapshot`, or trigger cloud-to-repo `repository_dispatch` from Google Apps Script ([Google Workspace Gemini Guide](../examples/integrations/google-workspace-gemini-eos.md)).
+- **Standalone Google Gemini CLI (`--client gemini-cli`):** One of `15` `--client` presets (`13` detected clients), generating `~/.gemini/settings.json` (`cos` or blind `inbox_only`) pointing to `~/.eos/bin/eos` plus reversible `<!-- eos:start -->` markers in `GEMINI.md` via `eos init`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 37 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

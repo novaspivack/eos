@@ -45,7 +45,7 @@ python3 eos/epic.py new S1-01 --epic specs/EPIC_001_APP --template crucible --va
 python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP --template human-gate --var gate_name="Production Launch"
 ```
 
-### All 10 Built-In Card Templates
+### All 20 Built-In Card Templates
 
 | Template | Default Stage | Variables (with Defaults) | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -59,6 +59,16 @@ python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP --template human-gate --
 | `autoresearch-run` | `EXP` | `wave="1"`, `hypothesis="Candidate Experiment"`, `metric_name="val_loss"`, `metric_direction="min"` | Karpathy-style mechanical-oracle AutoResearch candidate run (`_eos/experiments/ledger.jsonl`) |
 | `lean-sorry-fill` | `S2` | `lemma_name="TargetLemma"`, `lean_file="Proofs/TargetLemma.lean"` | Disjoint Lean 4 leaf proof card importing only frozen `*Defs.lean`/`*Stmt.lean` interfaces |
 | `lean-audit` | `S3` | `target="GoalTheorem"` | Smart-reviewer Lean 4 soundness, `#print axioms`, anti-vacuity, and dead-branch audit |
+| `perf-hotpath-audit` | `S1` | `target="Hot Path"`, `budget_ms="50"` | Profile-first baseline capture and Tier 0/1 algorithmic & I/O speedup audit |
+| `perf-rust-jit-eval` | `S2` | `target="Pure-CPU Kernel"` | Tier 2 Rust/JIT evaluation gated on `ast_purity == pure_cpu`, `self_cpu >= 10%`, and owner approval |
+| `security-audit-sweep` | `S2` | `target="Core Subsystem"` | Defensive static security audit and bug-class sweep |
+| `release-formal-qa` | `REL` | `release_tag="v0.1.0"`, `previous_tag="v0.0.0"`, `rollback_plan="Revert release commit"` | `releases`-module `HEAD`-pinned formal release QA gate |
+| `design-brief` | `S1` | `feature="Target Feature"`, `mode="product_workflow"` | `/eos-design` anti-bloat triage (`<30 LOC` skip) and 4-mode design brief |
+| `design-multi-critic` | `S1` | `feature="Target Feature"` | Role-matched cold critics (`>=2`: Principal Designer/Architect + First-Time Clueless User) |
+| `design-visual-review` | `S2` | `surface="UI Surface"` | Desktop (`1440×900`), Mobile (`390×844`), Light/Dark, and RTL (`ar`/`he`) visual verification |
+| `eval-regression-gate` | `S2` | `eval_suite="evals/run_golden_eval.py"`, `baseline_ref="HEAD~1"` | Fail-closed frozen golden eval quality, p95 latency, and cost regression gate |
+| `migration-safety` | `S2` | `migration_name="Schema Migration"` | Expand-contract phasing, lock-timeout/non-blocking indexes, backfill parity, and tested rollback |
+| `sre-ops-round` | `S2` | `environment="staging+prod"` | Strictly read-only multi-plane SRE health round quarantining net-new anomalies into `INC-*`/`BUG-*` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -82,7 +92,7 @@ python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --va
 python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true
 ```
 
-### All 5 Built-In Loop Blueprints
+### All 13 Built-In Loop Blueprints
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
 | :--- | :--- | :--- | :--- |
@@ -91,6 +101,16 @@ python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --va
 | `autoresearch` | `experiments` | `campaign="AutoResearch Campaign"`, `wave="1"`, `metric_name="val_loss"`, `metric_direction="min"` | Baseline & oracle SHA-256 lock → parallel `autoresearch-run` fan-out → ratchet eval → next-wave sentinel |
 | `lean-proof-campaign` | `lean` | `goal_theorem="MainTheorem"`, `namespace="Proofs"` | Frozen interface lock → `lean_dag` sync → parallel `lean-sorry-fill` leaves → `lean-audit` reviewers → Assembly + `#print axioms` gate |
 | `research-discovery` | `theory` | `topic="Research Hypothesis"` | Falsifiable hypothesis → prior art survey → adversarial critique → proof/simulation → `theory` premise/supersession check → freeze gate |
+| `profile-guided-speedup` | *(none)* | `target="Hot Path"`, `budget_ms="50"`, `include_native_eval="false"` | `perf-hotpath-audit` → Tier 0/1 optimization → conditional `perf-rust-jit-eval` (`when: include_native_eval=true`) → benchmark verify gate |
+| `verified-release` | `releases` | `release_tag="v0.1.0"`, `previous_tag="v0.0.0"`, `has_ui="false"`, `rollback_plan="Revert release commit"` | `release-formal-qa` → `rel gate-check` + `HEAD`-pinned receipts → conditional `visual-qa` → `human-gate` |
+| `rigorous-design-loop` | *(none)* | `feature="Target Feature"`, `mode="product_workflow"`, `surface="UI Surface"`, `has_ui="false"` | `design-brief` → `design-multi-critic` → implement → conditional `design-visual-review` → `human-gate` |
+| `system-redesign-audit` | *(none)* | `system="Target System"`, `mode="redesign_audit"`, `surface="UI Surface"`, `has_ui="false"` | Surface inventory & simplification brief → `design-multi-critic` → refactor → conditional `design-visual-review` → `human-gate` |
+| `eval-driven-feature` | *(none)* | `feature="AI Feature"`, `eval_suite="evals/run_golden_eval.py"`, `baseline_ref="HEAD~1"` | Baseline golden eval pin → implementation → `eval-regression-gate` → `cold-eye-align` → `human-gate` |
+| `expand-contract-migration` | *(none)* | `migration_name="Schema Migration"` | Expand schema + dual-write → backfill & parity verification → `migration-safety` → contract old column/path → `human-gate` |
+| `incident-postmortem-loop` | *(none)* | `environment="production"`, `incident_title="Service Incident"` | `sre-ops-round` → quarantine `INC-*`/`BUG-*` → fix + regression test → blameless postmortem & preventive check → `human-gate` |
+| `hygiene-and-docs-sweep` | *(none)* | `scope_label="Repository Sweep"` | Dependency/CVE audit → dead-code & stale flags → stale evidence check → full-file living-docs & Assistant Knowledge freshness audit → `human-gate` |
+
+**Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 
 [↑ Back to Top](#table-of-contents)
 

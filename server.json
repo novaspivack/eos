@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "Git-native coordination, Metaswarm messaging, and Chief of Staff MCP tools for AI agents.",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "epic-operating-system",
-      "version": "1.7.0",
+      "version": "1.8.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,10 +30,11 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: readonly (23 tools), cos (40 tools), or full (42 tools).",
+          "description": "Least-privilege MCP profile: readonly (23 tools), inbox_only (1 blind intake tool), cos (41 tools), or full (43 tools).",
           "default": "cos",
           "choices": [
             "readonly",
+            "inbox_only",
             "cos",
             "full"
           ]
@@ -52,12 +53,16 @@
             "tools": 23,
             "description": "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, and doctor inspection."
           },
+          "inbox_only": {
+            "tools": 1,
+            "description": "Blind write-only intake drop profile (eos_intake_add only; zero read or execution access)."
+          },
           "cos": {
-            "tools": 40,
-            "description": "Chief of Staff triage, carding, board steering, rewind, worktree GC, kill-switch, and verification."
+            "tools": 41,
+            "description": "Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, and verification."
           },
           "full": {
-            "tools": 42,
+            "tools": 43,
             "description": "Full local operator surface; human-only security escapes remain excluded."
           }
         }

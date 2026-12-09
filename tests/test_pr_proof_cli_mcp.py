@@ -128,11 +128,14 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     assert eos_mcp.TOOL_REGISTRY["eos_check_pr_proof"].input_schema["additionalProperties"] is False
     assert eos_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
 
-    for prof, expected_count in (("readonly", 23), ("cos", 40), ("full", 42)):
+    for prof, expected_count in (("readonly", 23), ("cos", 41), ("full", 43)):
         srv = eos_mcp.EosMcpServer(repo, profile=prof)
         listed = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         assert len(listed) == expected_count
         assert "eos_check_pr_proof" in {t["name"] for t in listed}
+    inbox_srv = eos_mcp.EosMcpServer(repo, profile="inbox_only")
+    inbox_listed = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
+    assert [t["name"] for t in inbox_listed] == ["eos_intake_add"]
 
     ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="ro-reviewer")
 

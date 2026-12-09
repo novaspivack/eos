@@ -54,7 +54,7 @@ The `releases` module introduces two dedicated card stages so release trains and
 
 ---
 
-## 3. Pre-Release Gate Enforcement
+## 3. Pre-Release Gate Enforcement & Customizable Consumer Release Playbook
 
 Instead of relying on memory before tagging a release, EOS enforces mechanical release blockers automatically. Both `epic.py validate` and `epic.py rel gate-check <REL-ID>` block marking a `REL-*` card `done` whenever any of the following blockers exist:
 
@@ -64,6 +64,16 @@ Instead of relying on memory before tagging a release, EOS enforces mechanical r
 | **Open `P0`/`P1` Bugs** | Any open `BUG-*` card in the epic or repository has `severity: P0` or `P1` |
 | **Open `SEV0`/`SEV1` Incidents** | Any open `INC-*` card in the epic or repository has `incident_severity: SEV0` or `SEV1` |
 | **Missing `rollback_plan`** | `rollback_plan` is missing or blank on the `REL-*` card |
+| **Dirty tree / `HEAD` drift (`release_playbook`)** | When `release_playbook:` (or `--strict-playbook`) is active, enforces clean working tree, valid SHA-256 verification receipts, `receipt_git_head == HEAD` (`eos_proof.check_receipt_head_freshness()`), and optional `Writer != Auditor` cross-model sign-off |
+
+### Customizing `release_playbook:` (`minimal` | `standard` | `high_assurance`)
+
+Consumer repositories can configure a minimal 4-gate release playbook (plus opt-in `formal_qa`, `visual_qa`, `i18n_sync`, and `publish_channels`) in `eos/eos_repo_config.yaml` via `epic.py rel init-playbook`:
+
+```sh
+# Preview or write a release_playbook section into eos/eos_repo_config.yaml
+python3 eos/epic.py rel init-playbook --profile standard --write --json
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -75,7 +85,7 @@ Use `epic.py rel` commands to verify release gates before tagging, generate stru
 
 ```sh
 # 1. Run mandatory gate checks on REL-01 (exits 0 when ready, 1 when blocked)
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
 
 # 2. Generate a structured CHANGELOG.md draft from done cards and decisions since v0.9.0
 python3 eos/epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md
@@ -107,7 +117,7 @@ python3 eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/p
 
 ## 6. Relationship to Core `epic.py release`
 
-Core EOS already uses `epic.py release <CARD_ID>` to atomically release a claimed agent lock on a work card. To preserve 100% backward compatibility with core `epic.py release`, all release-engineering commands live under the `epic.py rel` namespace (`draft`, `gate-check`, `postmortem`).
+Core EOS already uses `epic.py release <CARD_ID>` to atomically release a claimed agent lock on a work card. To preserve 100% backward compatibility with core `epic.py release`, all release-engineering commands live under the `epic.py rel` namespace (`draft`, `init-playbook`, `gate-check`, `postmortem`).
 
 [↑ Back to Top](#table-of-contents)
 

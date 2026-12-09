@@ -49,6 +49,8 @@ EOS provides two distinct orchestration layers that complement each other cleanl
 | **Primary job** | Human communication, mid-run steering, Sentinel handoffs, Dashboard mirroring, and dangling-file sweeps | Monotonic `~/.eos/master_policy.yaml` ceilings, conflict adjudication, Skeptic QA, and circuit-breaker auto-pause |
 | **Full guide** | This handbook | [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) |
 
+> **Antigravity `/goal` + `/swarm` Overnight Pattern *(Antigravity Only)*:** For unattended overnight multi-wave execution in Antigravity, use `/goal` as the outer relentless-completion wrapper with bounded `/swarm` waves inside it — guarded mechanically by EOS atomic `owns_paths` locks, SHA-256 `epic.py verify` receipts, `~/.eos/master_policy.yaml` budget caps + `<= 5s` kill-switch (`eos kill-switch trigger`), and `eos rewind` Negative Memory.
+
 [↑ Back to Top](#table-of-contents)
 
 ---

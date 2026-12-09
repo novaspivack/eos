@@ -3,9 +3,9 @@
 Configuration-only **Agent Plugins v1.0.0** package for **[EOS (Epic Operating System)](https://github.com/novaspivack/eos)** — compatible with **Nous Research Hermes Agent** and any Agent Plugins v1.0.0 harness.
 
 Provides:
-- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `eos` CLI (`eos mcp serve --profile cos` — 29 Chief of Staff tools; `readonly` 15 tools and `full` 31 tools are also supported).
+- **Stdio MCP Server (`mcp.json`):** Launches the user's locally installed `eos` CLI (`eos mcp serve --profile cos` — 41 Chief of Staff tools; `readonly` 23 tools, `inbox_only` 1 blind intake tool, and `full` 43 tools are also supported).
 - **Workflow Skill (`skills/eos-workflow/SKILL.md`):** On-demand execution protocol for EOS state rehydration, atomic work-card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
-- **12-Command `/eos` Skill Pack (`skills/eos*/SKILL.md`):** Portable skills for `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, and `/eos-harden`.
+- **13-Command `/eos` Skill Pack (`skills/eos*/SKILL.md`):** Portable skills for `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-design`, `/eos-audit`, and `/eos-harden`.
 
 ## Prerequisites
 
@@ -26,9 +26,10 @@ eos --version
 
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
-| **`readonly`** | 15 | Read-only portfolio, epic, card, board, and doctor inspection |
-| **`cos`** *(default)* | 29 | Chief of Staff triage, card creation/updates, board steering, and verification |
-| **`full`** | 31 | Full local operator surface (human-only security escapes remain excluded) |
+| **`readonly`** | 23 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, and doctor inspection |
+| **`inbox_only`** | 1 | Blind write-only intake drop profile (`eos_intake_add` only; zero read or execution access) |
+| **`cos`** *(default)* | 41 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, and verification |
+| **`full`** | 43 | Full local operator surface (human-only security escapes remain excluded) |
 
 ## Disclosure (Hermes Catalog Rule 13)
 
