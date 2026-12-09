@@ -126,6 +126,37 @@ VALID_MCP_GATE_DECISIONS: tuple[str, ...] = (
     "deny_profile",
     "deny_human_only",
 )
+VALID_MCP_EFFECT_CLASSES: tuple[str, ...] = (
+    "read",
+    "change",
+    "send",
+    "spend",
+    "irreversible",
+)
+VALID_MCP_OUTCOME_STATES: tuple[str, ...] = (
+    "done",
+    "refused",
+    "failed",
+    "cancelled",
+    "unknown",
+)
+_MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
+    {
+        "HumanOnlyEscapeDenied",
+        "ProfileDeniedError",
+        "PrivacyPolicyError",
+        "DangerousCardError",
+        "ConsentRequiredError",
+        "SandboxRequiredError",
+        "TamperedRepoError",
+        "QuotaExceededError",
+        "BoardPolicyError",
+        "BoardPausedError",
+        "RecallSecurityError",
+        "PersonaPermissionError",
+        "PermissionError",
+    }
+)
 @dataclass(frozen=True)
 class McpClientSpec:
     """Declarative configuration schema specification for one MCP client."""
@@ -244,6 +275,36 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             wrapper_path=("mcpServers", "eos"),
             default_config_hint="~/.roo/mcp_settings.json",
             rule_targets=(".roo/rules/eos.md",),
+        ),
+        McpClientSpec(
+            client_id="zed",
+            display_name="Zed",
+            wave=2,
+            config_format="json",
+            wrapper_path=("context_servers", "eos"),
+            command_mode="path_dict",
+            default_config_hint="~/.config/zed/settings.json",
+            rule_targets=(".rules",),
+        ),
+        McpClientSpec(
+            client_id="goose",
+            display_name="Block Goose",
+            wave=2,
+            config_format="yaml",
+            wrapper_path=("extensions", "eos"),
+            command_mode="cmd_args",
+            transport_fields={"name": "eos", "type": "stdio", "enabled": True},
+            default_config_hint="~/.config/goose/config.yaml",
+            rule_targets=(".goosehints",),
+        ),
+        McpClientSpec(
+            client_id="amp",
+            display_name="Sourcegraph Amp",
+            wave=2,
+            config_format="json",
+            wrapper_path=("amp.mcpServers", "eos"),
+            default_config_hint="~/.config/amp/settings.json",
+            rule_targets=("AGENTS.md",),
         ),
     )
 }
@@ -475,6 +536,24 @@ class McpToolSpec:
     description: str
     input_schema: dict[str, Any]
     handler: Callable[["EosMcpServer", dict[str, Any]], dict[str, Any]]
+    effect_class: str = "read"
+
+
+def _classify_mcp_outcome_state(
+    error_type: str | None = None,
+    *,
+    is_error: bool = False,
+) -> str:
+    """Map an MCP tool invocation outcome to ``VALID_MCP_OUTCOME_STATES``."""
+    if not is_error:
+        return "done"
+    if error_type in _MCP_REFUSAL_ERROR_TYPES:
+        return "refused"
+    if error_type and "cancel" in error_type.lower():
+        return "cancelled"
+    if error_type:
+        return "failed"
+    return "unknown"
 
 
 def _schema(
@@ -1865,6 +1944,204 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
         results["board"] = _strip_raw_messages(raw_board_hits)
 
     return results
+
+
+def _load_eos_recall() -> Any:
+    try:
+        import eos_recall  # noqa: PLC0415
+
+        return eos_recall
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_recall  # noqa: PLC0415
+
+        return eos_recall
+
+
+def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    query = str(args["query"]).strip()
+    if not query:
+        raise ValueError("query must not be empty")
+    epic_filter = str(args.get("epic") or "").strip() or None
+    no_decay = bool(args.get("no_decay", False))
+    semantic = bool(args.get("semantic", False))
+    limit = int(args.get("limit") or 12)
+    exclude_private_req = bool(args.get("exclude_private", False))
+
+    sec_ctx = _security_context(server.repo_root)
+    gate_verdict = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = gate_verdict == "filter_private"
+
+    recall_mod = _load_eos_recall()
+    raw_res = recall_mod.query_recall(
+        server.repo_root,
+        query,
+        epic=epic_filter,
+        no_decay=no_decay,
+        semantic=semantic,
+        limit=limit,
+        exclude_private=exclude_private,
+        is_static_export=False,
+        refresh=True,
+    )
+
+    epics_by_name = (
+        {ep.name: ep for ep in _discover_repo_epics(server.repo_root)}
+        if sec_ctx["multi_user"]
+        else {}
+    )
+    anchor_trust_by_doc: dict[str, tuple[str, str]] = {}
+    anchors_out: list[dict[str, Any]] = []
+    fenced_hits_out: list[dict[str, Any]] = []
+
+    for item in raw_res.get("anchors") or []:
+        if not isinstance(item, dict):
+            continue
+        item_out = dict(item)
+        author = str(item.get("author") or "").strip()
+        tier = "local_self"
+        if sec_ctx["multi_user"]:
+            ep_id = str(item.get("epic_id") or "").strip()
+            cid = str(item.get("card_id") or "").strip()
+            ep_obj = epics_by_name.get(ep_id)
+            parsed_c = None
+            if (
+                str(item.get("kind") or "") == "card"
+                and ep_obj is not None
+                and cid
+                and epic_mod.CARD_ID_RE.match(cid)
+            ):
+                c_path = ep_obj.work / f"{cid}.md"
+                if c_path.is_file():
+                    cand_c = epic_mod.parse_card(c_path)
+                    if not cand_c.error:
+                        parsed_c = cand_c
+            if parsed_c is not None and ep_obj is not None:
+                tier, author, _, _ = _compute_card_trust(
+                    parsed_c, ep_obj, server.repo_root, sec_ctx
+                )
+            else:
+                tier = eos_security.compute_trust_tier(
+                    author or None,
+                    sec_ctx["local_handle"] or None,
+                    sec_ctx["team_cfg"],
+                )
+                if sec_ctx["strict_authorship"] and tier == "local_self":
+                    tier = "unverified_peer"
+
+        raw_title = eos_proof.sanitize_public_text(
+            str(item.get("title") or ""), repo_root=server.repo_root
+        )
+        raw_snippet = eos_proof.sanitize_public_text(
+            str(item.get("snippet") or ""), repo_root=server.repo_root
+        )
+        if "rel_path" in item_out and isinstance(item_out["rel_path"], str):
+            item_out["rel_path"] = eos_proof.sanitize_public_text(
+                item_out["rel_path"], repo_root=server.repo_root
+            )
+        item_out["author"] = author
+        item_out["trust_tier"] = tier
+        if tier != "local_self":
+            item_out["peer_cannot_authorize_execution"] = True
+            item_out["title"] = eos_security.fence_untrusted(
+                raw_title, kind="recall_hit", author=author, trust_tier=tier
+            )
+            item_out["snippet"] = eos_security.fence_untrusted(
+                raw_snippet, kind="recall_hit", author=author, trust_tier=tier
+            )
+        else:
+            item_out["title"] = raw_title
+            item_out["snippet"] = raw_snippet
+
+        doc_id = str(item.get("doc_id") or "")
+        if doc_id:
+            anchor_trust_by_doc[doc_id] = (tier, author)
+        anchors_out.append(item_out)
+
+        raw_summary = (
+            f"[{item.get('kind', '')}:{item.get('card_id', '')}] {raw_title} — {raw_snippet}"
+        ).strip()
+        single_line = " ".join(raw_summary.splitlines())
+        if tier != "local_self":
+            fenced_text = eos_security.fence_untrusted(
+                single_line, kind="recall_hit", author=author, trust_tier=tier
+            )
+        else:
+            fenced_text = single_line
+        hit_entry: dict[str, Any] = {
+            "doc_id": doc_id,
+            "card_id": str(item.get("card_id") or ""),
+            "epic_id": str(item.get("epic_id") or ""),
+            "trust_tier": tier,
+            "author": author,
+            "fenced_text": fenced_text,
+        }
+        if tier != "local_self":
+            hit_entry["peer_cannot_authorize_execution"] = True
+        fenced_hits_out.append(hit_entry)
+
+    groups_out: dict[str, list[dict[str, Any]]] = {
+        k: []
+        for k in (
+            "shipped",
+            "active",
+            "waiting",
+            "standing_decisions",
+            "rejected_negative_memory",
+        )
+    }
+    for item_out in anchors_out:
+        gkey = str(item_out.get("group") or "")
+        if gkey in groups_out:
+            groups_out[gkey].append(item_out)
+
+    bridges_out: list[dict[str, Any]] = []
+    for br in raw_res.get("bridges") or []:
+        if not isinstance(br, dict):
+            continue
+        br_out = dict(br)
+        br_tier = "local_self"
+        br_author = ""
+        if sec_ctx["multi_user"]:
+            for nid in br.get("nodes") or []:
+                ntier, nauth = anchor_trust_by_doc.get(str(nid), ("local_self", ""))
+                if ntier != "local_self":
+                    br_tier = ntier
+                    br_author = nauth
+                    break
+        raw_path_text = eos_proof.sanitize_public_text(
+            str(br.get("path_text") or ""), repo_root=server.repo_root
+        )
+        br_out["trust_tier"] = br_tier
+        if br_tier != "local_self":
+            br_out["peer_cannot_authorize_execution"] = True
+            br_out["path_text"] = eos_security.fence_untrusted(
+                raw_path_text, kind="recall_hit", author=br_author, trust_tier=br_tier
+            )
+        else:
+            br_out["path_text"] = raw_path_text
+        bridges_out.append(br_out)
+
+    meta_out = _scrub_host_paths_obj(dict(raw_res.get("meta") or {}), server.repo_root)
+    meta_out["exclude_private"] = exclude_private
+    meta_out["resource_gate_verdict"] = gate_verdict
+    if any(a.get("trust_tier") != "local_self" for a in anchors_out):
+        meta_out["peer_cannot_authorize_execution"] = True
+
+    return {
+        "query": query,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "groups": groups_out,
+        "anchors": anchors_out,
+        "bridges": bridges_out,
+        "fenced_hits": fenced_hits_out,
+        "meta": meta_out,
+    }
 
 
 def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -4696,7 +4973,7 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
 
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (19 tools) ----
+        # ---- Tier: read (20 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",
@@ -4963,10 +5240,31 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_finops_leaderboard,
         ),
+        McpToolSpec(
+            name="eos_recall_related",
+            tier="read",
+            description=(
+                "Query the hybrid local recall index (dual-table FTS5 BM25 x recency decay, "
+                "optional loopback embeddings, and pre-BFS privacy-stripped 2-hop bridges)."
+            ),
+            input_schema=_schema(
+                {
+                    "query": {"type": "string", "description": "Search query text."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path filter."},
+                    "no_decay": {"type": "boolean", "description": "Disable 45-day recency decay (default: false)."},
+                    "semantic": {"type": "boolean", "description": "Enable optional Tier-2 local embeddings configured in .eos-local/recall.yaml (default: false)."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum anchor results to return (default: 12)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards (enforced true in readonly and multi_user modes)."},
+                },
+                required=["query"],
+            ),
+            handler=_tool_recall_related,
+        ),
         # ---- Tier: cos_write (16 tools) ----
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",
+            effect_class="change",
             description="Create a new work or ledger card in an epic.",
             input_schema=_schema(
                 {
@@ -5004,6 +5302,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_bug",
             tier="cos_write",
+            effect_class="change",
             description="Create a first-class bug card (auto-generates BUG-NN if card_id is omitted).",
             input_schema=_schema(
                 {
@@ -5034,6 +5333,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_comment",
             tier="cos_write",
+            effect_class="change",
             description="Append a timestamped comment under ## Comments on any card without mutating claim state.",
             input_schema=_schema(
                 {
@@ -5049,6 +5349,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_inbox_add",
             tier="cos_write",
+            effect_class="change",
             description="Queue a directive, answer, follow-on, or note in Owner Inbox.",
             input_schema=_schema(
                 {
@@ -5070,6 +5371,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_inbox_ack",
             tier="cos_write",
+            effect_class="change",
             description="Acknowledge a processed Owner Inbox entry.",
             input_schema=_schema(
                 {
@@ -5085,6 +5387,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_board_post",
             tier="cos_write",
+            effect_class="send",
             description="Post a coordination message to .eos-board/, enforcing messaging and moderation governance.",
             input_schema=_schema(
                 {
@@ -5115,6 +5418,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_pause",
             tier="cos_write",
+            effect_class="change",
             description="Activate an emergency Metaswarm pause (blocks new claims/reservations and warns active swarms).",
             input_schema=_schema(
                 {
@@ -5128,6 +5432,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_resume",
             tier="cos_write",
+            effect_class="change",
             description="Lift an active Metaswarm pause (Leader-only in multi_user mode) and broadcast a resume note.",
             input_schema=_schema(
                 {
@@ -5140,6 +5445,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_checkpoint",
             tier="cos_write",
+            effect_class="change",
             description="Run an epic checkpoint (render, validate --strict, stamp STATE.md, check freshness and stale cards).",
             input_schema=_schema(
                 {
@@ -5151,6 +5457,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_usage_record",
             tier="cos_write",
+            effect_class="spend",
             description="Record a token/USD cost usage event in .eos-local/usage_ledger.json and enforce any per-card budget ceiling.",
             input_schema=_schema(
                 {
@@ -5167,6 +5474,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_sentinel_set",
             tier="cos_write",
+            effect_class="change",
             description="Atomically write a Swarm Chaining Sentinel (PENDING, READY, or BLOCKED) under gitignored .eos-board/sentinels/.",
             input_schema=_schema(
                 {
@@ -5191,6 +5499,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_adjudicate_conflict",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Deterministically adjudicate overlapping worktree/branch conflicts "
                 "(dependency order -> priority -> blast radius -> claim age), posting rebase directives "
@@ -5210,6 +5519,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_skeptic_audit",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Run Skeptic QA audit on done cards for fresh non-stale evidence, satisfied acceptance criteria, "
                 "closed remaining items, and recorded test runs."
@@ -5228,6 +5538,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_promote_card",
             tier="cos_write",
+            effect_class="change",
             description=(
                 "Atomically promote a deferred/todo card into another epic, setting promoted_from on the target card "
                 "and marking the source card moved with moved_to."
@@ -5251,6 +5562,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_rewind_card",
             tier="cos_write",
+            effect_class="change",
             description="Archive dirty attempt and cleanly rewind a claimed card to todo with redacted Negative Memory (never bypasses archive-before-reset or resets primary checkout).",
             input_schema=_schema(
                 {
@@ -5273,6 +5585,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_worktree_gc",
             tier="cos_write",
+            effect_class="irreversible",
             description="Non-destructively list (default dry_run=true) or remove clean, merged, unlocked, non-active worktrees (never uses --force).",
             input_schema=_schema(
                 {
@@ -5286,6 +5599,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_claim",
             tier="execution_claim",
+            effect_class="change",
             description="Atomically claim an unclaimed card for execution (full profile only; enforces all EOS zero-trust gates).",
             input_schema=_schema(
                 {
@@ -5316,6 +5630,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
         McpToolSpec(
             name="eos_release",
             tier="execution_claim",
+            effect_class="change",
             description="Atomically release a claimed card and update its status (todo, done, blocked, deferred).",
             input_schema=_schema(
                 {
@@ -5401,6 +5716,11 @@ class EosMcpServer:
                         "name": spec.name,
                         "description": spec.description,
                         "inputSchema": spec.input_schema,
+                        "annotations": {
+                            "effect_class": spec.effect_class,
+                            "readOnlyHint": spec.effect_class == "read",
+                            "destructiveHint": spec.effect_class == "irreversible",
+                        },
                     }
                 )
         return out
@@ -5411,11 +5731,18 @@ class EosMcpServer:
         message: str,
         *,
         extra: dict[str, Any] | None = None,
+        outcome_state: str | None = None,
     ) -> dict[str, Any]:
+        eff_outcome = (
+            outcome_state
+            if outcome_state in VALID_MCP_OUTCOME_STATES
+            else _classify_mcp_outcome_state(error_type, is_error=True)
+        )
         payload: dict[str, Any] = {
             "ok": False,
             "error_type": error_type,
             "message": message,
+            "outcome_state": eff_outcome,
         }
         if extra:
             payload.update(extra)
@@ -5493,11 +5820,17 @@ class EosMcpServer:
                     extra["details"] = exc.details
             return self._error_tool_result(type(exc).__name__, str(exc), extra=extra)
 
+        if isinstance(result, dict):
+            out_result = dict(result)
+            if out_result.get("outcome_state") not in VALID_MCP_OUTCOME_STATES:
+                out_result["outcome_state"] = "done"
+        else:
+            out_result = result
         return {
             "content": [
                 {
                     "type": "text",
-                    "text": json.dumps(result, indent=2, ensure_ascii=False, default=str),
+                    "text": json.dumps(out_result, indent=2, ensure_ascii=False, default=str),
                 }
             ],
             "isError": False,
@@ -5952,6 +6285,11 @@ def build_mcp_client_config(
     entry: dict[str, Any] = dict(spec.transport_fields)
     if spec.command_mode == "argv":
         entry["command"] = [command, *args]
+    elif spec.command_mode == "path_dict":
+        entry["command"] = {"path": command, "args": args}
+    elif spec.command_mode == "cmd_args":
+        entry["cmd"] = command
+        entry["args"] = args
     else:
         entry["command"] = command
         entry["args"] = args
@@ -5976,7 +6314,9 @@ __all__ = [
     "SUPPORTED_PROTOCOL_VERSIONS",
     "TOOL_REGISTRY",
     "VALID_MCP_CLIENTS",
+    "VALID_MCP_EFFECT_CLASSES",
     "VALID_MCP_GATE_DECISIONS",
+    "VALID_MCP_OUTCOME_STATES",
     "VALID_MCP_PROFILES",
     "VALID_MCP_TOOL_TIERS",
     "build_mcp_client_config",
