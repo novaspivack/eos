@@ -1,0 +1,145 @@
+# Two-Stage Fork-PR Safe EOS Proof Commenter (Copy to .github/workflows/eos-pr-proof-fork-comment.yml)
+#
+# Security Invariants:
+# - Never uses `pull_request_target` with head checkout (prevents fork RCE / PwnRequest).
+# - Runs strictly via `workflow_run` on the trusted default branch with NO code checkout.
+# - Downloads ONLY the `eos-proof-packet` artifact, validates JSON schema, strips unsafe HTML/comments,
+#   enforces <= 65000 chars, and upserts `<!-- eos-pr-summary -->`.
+# - Zero `${{ github.event.* }}` interpolation inside `run:` scripts.
+name: EOS PR Proof Fork Commenter
+
+on:
+  workflow_run:
+    workflows: ["Verified by EOS"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment-fork-pr:
+    name: Post sanitized EOS Proof Packet on fork PR
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-pr-proof-fork-comment-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      pull-requests: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_RUN_ID: ${{ github.event.workflow_run.id }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download sanitized Proof Packet artifact and upsert PR comment
+        run: |
+          python - <<'PY'
+          import io
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+          import zipfile
+
+          MAX_COMMENT_CHARS = 65000
+          MARKER = "<!-- eos-pr-summary -->"
+
+          def sanitize_artifact_markdown(raw: str) -> str:
+              text = str(raw or "")
+              # Strip ANSI, control chars (except \n/\t), and Unicode bidi/tag chars
+              text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+              text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]", "", text)
+              # Strip active HTML tags and arbitrary HTML comments (keep only leading marker)
+              text = re.sub(r"<\s*(?:script|iframe|object|embed|style|svg)\b[^>]*>.*?<\s*/\s*(?:script|iframe|object|embed|style|svg)\s*>", "", text, flags=re.IGNORECASE | re.DOTALL)
+              text = re.sub(r"\bon[a-z]+\s*=", "data-stripped=", text, flags=re.IGNORECASE)
+              text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).lstrip()
+              body = f"{MARKER}\n{text}".strip() + "\n"
+              if len(body) > MAX_COMMENT_CHARS:
+                  suffix = "\n\n_(Proof Packet truncated deterministically to <= 65,000 chars.)_\n"
+                  body = body[: MAX_COMMENT_CHARS - len(suffix)].rstrip() + suffix
+              return body
+
+          run_id = os.environ.get("GH_RUN_ID", "").strip()
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          token = os.environ.get("GH_TOKEN", "").strip()
+          if not run_id or not gh_repo or not token:
+              print("Missing GH_RUN_ID, GH_REPOSITORY, or GH_TOKEN; skipping.", file=sys.stderr)
+              sys.exit(0)
+
+          api_base = f"https://api.github.com/repos/{gh_repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "eos-pr-proof-fork-comment",
+          }
+
+          art_req = urllib.request.Request(f"{api_base}/actions/runs/{run_id}/artifacts", headers=headers)
+          with urllib.request.urlopen(art_req, timeout=20) as resp:
+              artifacts = json.loads(resp.read().decode("utf-8")).get("artifacts") or []
+
+          target = next((a for a in artifacts if a.get("name") == "eos-proof-packet" and not a.get("expired")), None)
+          if target is None:
+              print("No eos-proof-packet artifact found on workflow_run; skipping.")
+              sys.exit(0)
+
+          dl_req = urllib.request.Request(target["archive_download_url"], headers=headers)
+          with urllib.request.urlopen(dl_req, timeout=30) as resp:
+              zip_bytes = resp.read()
+
+          packet = None
+          md_raw = ""
+          with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+              for info in zf.infolist():
+                  name = os.path.basename(info.filename)
+                  if ".." in info.filename or info.file_size > 2_000_000:
+                      continue
+                  if name == "eos-proof-packet.json":
+                      packet = json.loads(zf.read(info.filename).decode("utf-8"))
+                  elif name == "eos-proof-packet.md":
+                      md_raw = zf.read(info.filename).decode("utf-8")
+
+          if not isinstance(packet, dict) or packet.get("schema_version") != 1:
+              print("Invalid or missing eos-proof-packet.json schema; refusing to post.", file=sys.stderr)
+              sys.exit(1)
+
+          pr_number = packet.get("pr_number")
+          if isinstance(pr_number, bool) or not isinstance(pr_number, int) or pr_number <= 0:
+              print("No valid pr_number in eos-proof-packet.json; skipping.")
+              sys.exit(0)
+
+          comment_body = sanitize_artifact_markdown(md_raw or str(packet.get("markdown") or ""))
+          list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
+          existing_id = None
+          with urllib.request.urlopen(list_req, timeout=15) as resp:
+              comments = json.loads(resp.read().decode("utf-8"))
+              for c in comments:
+                  if (c.get("user") or {}).get("login") == "github-actions[bot]" and MARKER in str(c.get("body") or ""):
+                      existing_id = c.get("id")
+                      break
+
+          payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
+          if existing_id is not None:
+              req = urllib.request.Request(
+                  f"{api_base}/issues/comments/{existing_id}",
+                  data=payload_bytes,
+                  headers={**headers, "Content-Type": "application/json"},
+                  method="PATCH",
+              )
+          else:
+              req = urllib.request.Request(
+                  f"{api_base}/issues/{pr_number}/comments",
+                  data=payload_bytes,
+                  headers={**headers, "Content-Type": "application/json"},
+                  method="POST",
+              )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              print(f"Upserted fork PR Proof Packet comment (HTTP {resp.status})")
+          PY

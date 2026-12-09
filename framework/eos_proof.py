@@ -1,0 +1,1734 @@
+"""Offline-deterministic EOS PR Proof Packet & Blast-Radius Merge Gate engine.
+
+Pure Python 3.9+ stdlib + PyYAML + sibling ``framework/`` modules (zero network
+imports, zero ``framework/ -> modules/`` imports, zero ``shell=True``, zero locks).
+
+Provides:
+  - Pure formalizable 8-input / 8-verdict gate ``evaluate_pr_proof_gate()``.
+  - Declarative ``pr_proof:`` configuration parser (with ``protected_paths``
+    non-bypassability).
+  - Fail-closed PR diff parser (``--diff-file``, ``--stdin``, or local
+    ``git diff --name-only <base>...<head>`` with shallow-clone & traversal rejection).
+  - Blast-radius classifier against card ``owns_paths`` and ``security.protected_paths``.
+  - Tamper-evident receipt binding, SHA-256 verification, post-verify ``Git HEAD``
+    drift detection, PR-mutated receipt detection, and cross-model sign-off check.
+  - Sanitized, privacy-aware Markdown Proof Packet, Check-Run JSON, and Dashboard
+    proof-readiness projection.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+try:
+    import eos_device
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_device
+
+try:
+    import eos_diff
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_diff
+
+try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
+
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
+
+
+PR_COMMENT_MARKER: str = "<!-- eos-pr-summary -->"
+MAX_PR_COMMENT_CHARS: int = 65000
+SCHEMA_VERSION: int = 1
+
+PR_PROOF_GATE_VERDICTS: tuple[str, ...] = (
+    "fail_no_linked_cards",
+    "fail_protected_scope_creep",
+    "fail_incomplete_cards",
+    "fail_stale_or_invalid_evidence",
+    "fail_cross_model_signoff",
+    "fail_scope_creep",
+    "pass_with_scope_warning",
+    "pass_verified",
+)
+PR_PROOF_DECISIONS: tuple[str, ...] = PR_PROOF_GATE_VERDICTS
+
+PASSING_VERDICTS: frozenset[str] = frozenset({
+    "pass_verified",
+    "pass_with_scope_warning",
+})
+
+DEFAULT_ALLOWED_UNOWNED_GLOBS: tuple[str, ...] = (
+    "specs/**/_eos/generated/**",
+    "specs/**/evidence/**",
+)
+
+_BROAD_ROOT_WILDCARDS: frozenset[str] = frozenset({"", ".", "*", "**"})
+_DOCS_EXTENSIONS: frozenset[str] = frozenset({".md", ".rst", ".txt", ".adoc"})
+_CARD_ID_RE = re.compile(r"\b([A-Z][A-Z0-9]*-\d+)\b")
+_EPIC_CARD_ID_RE = re.compile(r"\b(EPIC_[A-Z0-9_]+|[A-Z0-9_]+)/([A-Z][A-Z0-9]*-\d+)\b")
+_UNCHECKED_BOX_RE = re.compile(r"(?m)^\s*[-*]\s+\[\s\]\s+")
+_CTRL_OR_BIDI_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+_HOST_HOME_PATH_RE = re.compile(
+    r"(?:/(?:Users|home)/[A-Za-z0-9._-]+(?:/[^\s`\"'<>)]*)?|[A-Za-z]:\\Users\\[^\s`\"'<>)]+)"
+)
+_EOS_LOCAL_PATH_RE = re.compile(r"(?:^|(?<=[\s`\"'=(]))(?:\./)?\.eos-local(?:/[^\s`\"'<>)]*)?")
+_SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/^{}~@:-]+$")
+_GIT_TIMEOUT_SECONDS: float = 15.0
+
+_VERIFY_RECEIPT_KV_RE: dict[str, re.Pattern[str]] = {
+    "card": re.compile(r"^Card:\s*(.+)$", re.MULTILINE),
+    "epic": re.compile(r"^Epic:\s*(.+)$", re.MULTILINE),
+    "agent": re.compile(r"^Agent:\s*(.+)$", re.MULTILINE),
+    "git_head": re.compile(r"^Git HEAD:\s*(.+)$", re.MULTILINE),
+    "command": re.compile(r"^Command:\s*(.+)$", re.MULTILINE),
+    "status": re.compile(r"^Status:\s*(.+)$", re.MULTILINE),
+    "exit_code": re.compile(r"^Exit Code:\s*(-?\d+)$", re.MULTILINE),
+    "finished": re.compile(r"^Finished \(UTC\):\s*(.+)$", re.MULTILINE),
+    "duration_s": re.compile(r"^Duration \(s\):\s*([0-9]+(?:\.[0-9]+)?)$", re.MULTILINE),
+}
+
+_WALK_SKIP_DIRS: frozenset[str] = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".eos-site",
+    ".eos-board",
+    ".eos-chat",
+    ".eos-local",
+    ".pytest_cache",
+    "__pycache__",
+    "node_modules",
+    "examples",
+    "eos",
+    ".lake",
+})
+
+_MODEL_FAMILY_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("claude", "claude"),
+    ("anthropic", "claude"),
+    ("gemini", "gemini"),
+    ("google", "gemini"),
+    ("gpt", "openai"),
+    ("openai", "openai"),
+    ("codex", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("llama", "llama"),
+    ("mistral", "mistral"),
+    ("deepseek", "deepseek"),
+    ("qwen", "qwen"),
+    ("grok", "grok"),
+    ("xai", "grok"),
+)
+
+
+class ProofPathError(ValueError):
+    """Raised when a PR diff path fails normalization or containment checks."""
+
+
+class ProofDiffError(RuntimeError):
+    """Raised when PR diff resolution fails (e.g. shallow clone or missing merge-base)."""
+
+    def __init__(self, message: str, *, code: str = "diff_unavailable") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _epic_mod():
+    try:
+        import epic as _ep
+        return _ep
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import epic as _ep
+        return _ep
+
+
+def evaluate_pr_proof_gate(
+    has_linked_cards: bool,
+    all_cards_done: bool,
+    receipts_valid_and_fresh: bool,
+    protected_outside_owns: bool,
+    non_protected_creep: bool,
+    strict_scope: bool,
+    require_cross_model: bool,
+    cross_model_distinct: bool,
+) -> str:
+    """Pure 256-state finite decision gate for EOS PR Proof merge verification.
+
+    Precedence (fail-closed):
+      1. No linked EOS cards -> ``fail_no_linked_cards``
+      2. Protected path modified outside card ``owns_paths`` -> ``fail_protected_scope_creep``
+      3. Any linked card incomplete / open deps / unchecked criteria -> ``fail_incomplete_cards``
+      4. Missing, spoofed, hash-mismatched, or HEAD-drifted receipt -> ``fail_stale_or_invalid_evidence``
+      5. Cross-model sign-off required but writer/auditor not distinct -> ``fail_cross_model_signoff``
+      6. Non-protected unowned edits under ``strict_scope`` -> ``fail_scope_creep``
+      7. Non-protected unowned edits without ``strict_scope`` -> ``pass_with_scope_warning``
+      8. All checks passed cleanly -> ``pass_verified``
+    """
+    if not bool(has_linked_cards):
+        return "fail_no_linked_cards"
+    if bool(protected_outside_owns):
+        return "fail_protected_scope_creep"
+    if not bool(all_cards_done):
+        return "fail_incomplete_cards"
+    if not bool(receipts_valid_and_fresh):
+        return "fail_stale_or_invalid_evidence"
+    if bool(require_cross_model) and not bool(cross_model_distinct):
+        return "fail_cross_model_signoff"
+    if bool(non_protected_creep) and bool(strict_scope):
+        return "fail_scope_creep"
+    if bool(non_protected_creep):
+        return "pass_with_scope_warning"
+    return "pass_verified"
+
+
+def _coerce_bool(val: Any, default: bool) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("1", "true", "yes", "on"):
+            return True
+        if low in ("0", "false", "no", "off"):
+            return False
+    return bool(val)
+
+
+def load_pr_proof_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
+    """Load ``pr_proof:`` policy configuration with safe fail-closed defaults."""
+    defaults: dict[str, Any] = {
+        "strict_scope": False,
+        "allowed_unowned_globs": list(DEFAULT_ALLOWED_UNOWNED_GLOBS),
+        "require_cross_model": False,
+        "require_head_match": True,
+        "allow_unlinked_prs": False,
+        "case_insensitive": False,
+    }
+    if not isinstance(cfg, dict):
+        return defaults
+
+    skeptic_cfg = eos_config.load_skeptic_config(cfg)
+    raw = cfg.get("pr_proof")
+    if not isinstance(raw, dict):
+        raw = {}
+
+    out = dict(defaults)
+    if "strict_scope" in raw and raw["strict_scope"] is not None:
+        out["strict_scope"] = _coerce_bool(raw["strict_scope"], False)
+
+    if "allowed_unowned_globs" in raw and raw["allowed_unowned_globs"] is not None:
+        raw_globs = raw["allowed_unowned_globs"]
+        if isinstance(raw_globs, (list, tuple)):
+            out["allowed_unowned_globs"] = eos_board.normalize_owned_paths(
+                [str(g) for g in raw_globs if g is not None and str(g).strip()]
+            )
+
+    if "require_cross_model" in raw and raw["require_cross_model"] is not None:
+        out["require_cross_model"] = _coerce_bool(raw["require_cross_model"], False)
+    elif skeptic_cfg.get("require_different_agent"):
+        out["require_cross_model"] = True
+
+    if "require_head_match" in raw and raw["require_head_match"] is not None:
+        out["require_head_match"] = _coerce_bool(raw["require_head_match"], True)
+
+    if "allow_unlinked_prs" in raw and raw["allow_unlinked_prs"] is not None:
+        out["allow_unlinked_prs"] = _coerce_bool(raw["allow_unlinked_prs"], False)
+
+    if "case_insensitive" in raw and raw["case_insensitive"] is not None:
+        out["case_insensitive"] = _coerce_bool(raw["case_insensitive"], False)
+
+    return out
+
+
+def sanitize_public_text(text: str | None, *, repo_root: Path | None = None) -> str:
+    """Strip host paths, ``.eos-local/`` paths, inline secrets, and control/bidi chars."""
+    if not text:
+        return ""
+    s = eos_security.sanitize_untrusted_text(str(text))
+    if repo_root is not None:
+        try:
+            res_root = str(repo_root.resolve())
+            if res_root and res_root != "/":
+                s = s.replace(res_root + "/", "").replace(res_root, "<repo>")
+        except OSError:
+            pass
+    s = _HOST_HOME_PATH_RE.sub("<host-path>", s)
+    s = _EOS_LOCAL_PATH_RE.sub("<local-only>", s)
+    s, _ = eos_diff.redact_diff_text(s)
+    return s
+
+
+def normalize_diff_path(raw: str, *, repo_root: Path | None = None) -> str:
+    """Validate and normalize a single PR diff path, rejecting escapes and control chars."""
+    if raw is None:
+        raise ProofPathError("Diff path cannot be None")
+    s = str(raw).strip()
+    if not s:
+        return ""
+    if _CTRL_OR_BIDI_RE.search(s):
+        raise ProofPathError("Diff path contains forbidden control or bidirectional characters")
+    if s.startswith(("/", "\\")) or _WINDOWS_DRIVE_RE.match(s):
+        raise ProofPathError(f"Absolute diff path is forbidden: {sanitize_public_text(s, repo_root=repo_root)!r}")
+
+    unix_like = s.replace("\\", "/")
+    raw_parts = [p for p in unix_like.split("/") if p]
+    if any(part == ".." for part in raw_parts):
+        raise ProofPathError(f"Parent traversal ('..') in diff path is forbidden: {s!r}")
+
+    norm = eos_board.normalize_owned_path(unix_like)
+    if not norm or norm in (".", "/"):
+        raise ProofPathError(f"Empty or root diff path is forbidden: {s!r}")
+
+    if repo_root is not None:
+        try:
+            resolved_root = repo_root.expanduser().resolve()
+            cur = resolved_root
+            for seg in norm.split("/"):
+                cur = cur / seg
+                if cur.is_symlink():
+                    target_resolved = cur.resolve()
+                    if target_resolved != resolved_root and not target_resolved.is_relative_to(resolved_root):
+                        raise ProofPathError(f"Symlink path escapes repository root: {norm!r}")
+            cand = resolved_root / norm
+            if cand.exists() or cand.is_symlink():
+                resolved_cand = cand.resolve()
+                if resolved_cand != resolved_root and not resolved_cand.is_relative_to(resolved_root):
+                    raise ProofPathError(f"Diff path resolves outside repository root: {norm!r}")
+        except ProofPathError:
+            raise
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ProofPathError(f"Cannot safely resolve diff path {norm!r}: {exc}") from exc
+
+    return norm
+
+
+def parse_diff_paths(raw_text: str, *, repo_root: Path | None = None) -> list[str]:
+    """Parse newline-separated PR file paths into deduplicated normalized repo-relative paths."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for line in str(raw_text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        norm = normalize_diff_path(stripped, repo_root=repo_root)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+def _validate_git_ref(ref: str, *, label: str) -> str:
+    clean = str(ref or "").strip()
+    if not clean:
+        raise ProofDiffError(f"Missing required git {label} ref", code="invalid_ref")
+    if clean.startswith("-") or _CTRL_OR_BIDI_RE.search(clean) or not _SAFE_GIT_REF_RE.fullmatch(clean):
+        raise ProofDiffError(f"Unsafe git {label} ref: {clean!r}", code="invalid_ref")
+    return clean
+
+
+def _run_git(
+    repo_root: Path,
+    args: list[str],
+    *,
+    timeout: float = _GIT_TIMEOUT_SECONDS,
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(repo_root), *args],
+        capture_output=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _is_git_repo(repo_root: Path) -> bool:
+    try:
+        proc = _run_git(repo_root, ["rev-parse", "--is-inside-work-tree"], timeout=5.0)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0 and proc.stdout.decode("utf-8", errors="replace").strip() == "true"
+
+
+def collect_git_diff_paths(
+    repo_root: Path | str,
+    base: str,
+    head: str = "HEAD",
+) -> list[str]:
+    """Collect changed file paths via ``git diff --name-only <base>...<head>`` (fail-closed on shallow clones)."""
+    root = Path(repo_root).expanduser().resolve()
+    base_ref = _validate_git_ref(base, label="base")
+    head_ref = _validate_git_ref(head, label="head")
+
+    if not _is_git_repo(root):
+        raise ProofDiffError(
+            "Repository is not a valid git working tree; pass --diff-file or run inside a git checkout.",
+            code="not_a_git_repo",
+        )
+
+    try:
+        shallow_proc = _run_git(root, ["rev-parse", "--is-shallow-repository"], timeout=5.0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProofDiffError(f"Failed checking shallow-clone state: {exc}", code="git_error") from exc
+    if shallow_proc.returncode != 0:
+        err = shallow_proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ProofDiffError(
+            f"Failed checking shallow-clone state ({err or 'git error'}); set fetch-depth: 0.",
+            code="git_error",
+        )
+    if shallow_proc.stdout.decode("utf-8", errors="replace").strip().lower() == "true":
+        raise ProofDiffError(
+            "Shallow git clone detected (--is-shallow-repository=true); set `fetch-depth: 0` in actions/checkout@v4 so merge-base and blast-radius diff can be verified.",
+            code="shallow_clone",
+        )
+
+    try:
+        mb_proc = _run_git(root, ["merge-base", base_ref, head_ref], timeout=10.0)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProofDiffError(f"Failed resolving git merge-base: {exc}", code="missing_merge_base") from exc
+    if mb_proc.returncode != 0 or not mb_proc.stdout.strip():
+        err = mb_proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ProofDiffError(
+            f"Cannot resolve merge-base between {base_ref!r} and {head_ref!r} ({err or 'missing history'}); set `fetch-depth: 0`.",
+            code="missing_merge_base",
+        )
+
+    try:
+        diff_proc = _run_git(
+            root,
+            ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{base_ref}...{head_ref}"],
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProofDiffError(f"Failed executing git diff: {exc}", code="git_diff_failed") from exc
+    if diff_proc.returncode != 0:
+        err = diff_proc.stderr.decode("utf-8", errors="replace").strip()
+        raise ProofDiffError(
+            f"git diff {base_ref}...{head_ref} failed ({err or 'exit non-zero'}).",
+            code="git_diff_failed",
+        )
+
+    raw_items = [
+        chunk.decode("utf-8", errors="replace")
+        for chunk in diff_proc.stdout.split(b"\x00")
+        if chunk
+    ]
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_items:
+        norm = normalize_diff_path(raw, repo_root=root)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+def _matches_any_pattern(
+    path_str: str,
+    patterns: list[str] | tuple[str, ...],
+    *,
+    case_insensitive: bool = False,
+    reject_broad_wildcards: bool = False,
+) -> bool:
+    norm_p = eos_board.normalize_owned_path(path_str)
+    if not norm_p:
+        return False
+    for raw_pat in patterns:
+        norm_pat = eos_board.normalize_owned_path(raw_pat)
+        if not norm_pat:
+            continue
+        if reject_broad_wildcards and norm_pat in _BROAD_ROOT_WILDCARDS:
+            continue
+        if eos_board.paths_overlap(norm_p, norm_pat, case_insensitive=case_insensitive):
+            return True
+        if not case_insensitive and eos_security._matches_protected_pattern(norm_p, norm_pat):
+            return True
+        if case_insensitive and eos_security._matches_protected_pattern(norm_p.lower(), norm_pat.lower()):
+            return True
+    return False
+
+
+def classify_blast_radius(
+    diff_paths: list[str],
+    owns_paths: list[str],
+    *,
+    protected_paths: tuple[str, ...] | list[str] | None = None,
+    allowed_unowned_globs: list[str] | tuple[str, ...] | None = None,
+    case_insensitive: bool = False,
+) -> dict[str, Any]:
+    """Classify changed PR paths into ``in_scope``, ``protected_escapes``, ``allowed_unowned``, and ``unowned_non_protected``.
+
+    Protected paths can NEVER be bypassed via ``allowed_unowned_globs``; they are
+    only permitted when explicitly covered by a linked card's ``owns_paths`` (excluding
+    overly-broad root wildcards like ``.``, ``*``, or ``**``).
+    """
+    prot_patterns = tuple(protected_paths) if protected_paths is not None else eos_security.DEFAULT_PROTECTED_PATHS
+    allow_globs = tuple(allowed_unowned_globs or ())
+    norm_owns = eos_board.normalize_owned_paths(owns_paths)
+
+    in_scope: list[str] = []
+    protected_escapes: list[str] = []
+    allowed_unowned: list[str] = []
+    unowned_non_protected: list[str] = []
+    sensitive_files: list[str] = []
+
+    for raw in diff_paths:
+        p = eos_board.normalize_owned_path(raw)
+        if not p:
+            continue
+        is_prot = _matches_any_pattern(p, prot_patterns, case_insensitive=case_insensitive)
+        is_sens = eos_diff.is_sensitive_path(p)
+        if is_sens:
+            sensitive_files.append(p)
+
+        # Protected paths require explicit non-root-wildcard ownership; non-protected paths
+        # match any valid owns_paths entry.
+        owned = _matches_any_pattern(
+            p,
+            norm_owns,
+            case_insensitive=case_insensitive,
+            reject_broad_wildcards=is_prot,
+        )
+        if owned:
+            in_scope.append(p)
+            continue
+
+        if is_prot:
+            protected_escapes.append(p)
+            continue
+
+        if _matches_any_pattern(p, allow_globs, case_insensitive=case_insensitive):
+            allowed_unowned.append(p)
+            continue
+
+        unowned_non_protected.append(p)
+
+    return {
+        "total_files": len(in_scope) + len(protected_escapes) + len(allowed_unowned) + len(unowned_non_protected),
+        "in_scope": in_scope,
+        "protected_escapes": protected_escapes,
+        "allowed_unowned": allowed_unowned,
+        "unowned_non_protected": unowned_non_protected,
+        "sensitive_files": sensitive_files,
+        "protected_outside_owns": bool(protected_escapes),
+        "non_protected_creep": bool(unowned_non_protected),
+    }
+
+
+def parse_verify_receipt(
+    receipt_path: Path,
+    raw_ref: str,
+    recorded_hash: str | None,
+    *,
+    expected_card_id: str | None = None,
+    expected_epic_name: str | None = None,
+) -> dict[str, Any] | None:
+    """Parse an EOS verification receipt log and verify card/epic binding, PASS/0, and SHA-256."""
+    if not receipt_path.is_file():
+        return None
+    try:
+        text = receipt_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+    is_receipt = (
+        receipt_path.name.startswith("verify-") and receipt_path.suffix == ".log"
+    ) or text.lstrip().startswith("EOS Verification Receipt")
+    if not is_receipt:
+        return None
+
+    card_m = _VERIFY_RECEIPT_KV_RE["card"].search(text)
+    epic_m = _VERIFY_RECEIPT_KV_RE["epic"].search(text)
+    agent_m = _VERIFY_RECEIPT_KV_RE["agent"].search(text)
+    head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(text)
+    cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(text)
+    status_m = _VERIFY_RECEIPT_KV_RE["status"].search(text)
+    exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(text)
+    fin_m = _VERIFY_RECEIPT_KV_RE["finished"].search(text)
+    dur_m = _VERIFY_RECEIPT_KV_RE["duration_s"].search(text)
+
+    parsed_card = card_m.group(1).strip() if card_m else None
+    parsed_epic = epic_m.group(1).strip() if epic_m else None
+    status = status_m.group(1).strip().upper() if status_m else "UNKNOWN"
+    exit_code = int(exit_m.group(1)) if exit_m else None
+    duration_s = float(dur_m.group(1)) if dur_m else None
+
+    epic_mod = _epic_mod()
+    actual_hash: str | None = None
+    try:
+        actual_hash = epic_mod.hash_evidence_target(receipt_path)
+    except Exception:
+        actual_hash = None
+
+    hash_matches = bool(recorded_hash and actual_hash and recorded_hash == actual_hash)
+    card_matches: bool | None = (
+        bool(parsed_card and parsed_card == expected_card_id)
+        if expected_card_id is not None
+        else None
+    )
+    epic_matches: bool | None = (
+        bool(parsed_epic and parsed_epic == expected_epic_name)
+        if expected_epic_name is not None
+        else None
+    )
+    status_pass = status == "PASS"
+    exit_code_zero = exit_code == 0
+
+    binding_ok = (card_matches is not False) and (epic_matches is not False)
+    valid = bool(status_pass and exit_code_zero and hash_matches and binding_ok)
+
+    return {
+        "ref": raw_ref,
+        "card_id": parsed_card,
+        "epic_name": parsed_epic,
+        "card_matches": card_matches,
+        "epic_matches": epic_matches,
+        "agent": agent_m.group(1).strip() if agent_m else None,
+        "status": status,
+        "exit_code": exit_code,
+        "command": sanitize_public_text(cmd_m.group(1).strip()) if cmd_m else None,
+        "finished_utc": fin_m.group(1).strip() if fin_m else None,
+        "duration_s": duration_s,
+        "git_head": head_m.group(1).strip() if head_m else None,
+        "sha256": actual_hash,
+        "recorded_sha256": recorded_hash,
+        "hash_matches": hash_matches,
+        "valid": valid,
+    }
+
+
+def _normalize_model_family(raw: str | None) -> str:
+    clean = str(raw or "").strip().lower()
+    if not clean:
+        return ""
+    tokens = re.split(r"[/:\s_-]+", clean)
+    for tok in tokens:
+        if not tok:
+            continue
+        for prefix, family in _MODEL_FAMILY_PREFIXES:
+            if tok == prefix or tok.startswith(prefix):
+                return family
+    return clean
+
+
+def _extract_audit_attribution(card: Any, epic_mod: Any) -> dict[str, Any]:
+    """Extract writer vs auditor agent and model-family attribution for cross-model checks."""
+    writer_agent = ""
+    for cand in (card.opt("completed_by"), card.opt("writer_agent"), card.opt("agent")):
+        val = str(cand or "").strip()
+        if val:
+            writer_agent = val
+            break
+    if not writer_agent:
+        hist_agents = epic_mod.agent_ids_in_history(card)
+        if hist_agents:
+            writer_agent = str(hist_agents[0]).strip()
+
+    auditor_agent = ""
+    for cand in (card.opt("skeptic_by"), card.opt("auditor_agent"), card.opt("reviewed_by")):
+        val = str(cand or "").strip()
+        if val:
+            auditor_agent = val
+            break
+    if not auditor_agent:
+        hist_txt = epic_mod.section_text(card.body, "History") or ""
+        m_sk = re.search(
+            r"(?:skeptic_by\s*=\s*|Skeptic QA\s*\(|audited by\s+|released\b[^\n]*\bby\s+)([A-Za-z0-9._@-]+)",
+            hist_txt,
+            re.IGNORECASE,
+        )
+        if m_sk:
+            auditor_agent = m_sk.group(1).strip().rstrip(".,;)")
+
+    writer_family = ""
+    for cand in (card.opt("writer_model_family"), card.opt("writer_model"), card.opt("model_family")):
+        fam = _normalize_model_family(cand)
+        if fam:
+            writer_family = fam
+            break
+    if not writer_family and writer_agent:
+        inferred = _normalize_model_family(writer_agent)
+        if inferred in {fam for _, fam in _MODEL_FAMILY_PREFIXES}:
+            writer_family = inferred
+
+    auditor_family = ""
+    for cand in (card.opt("auditor_model_family"), card.opt("auditor_model"), card.opt("reviewer_model")):
+        fam = _normalize_model_family(cand)
+        if fam:
+            auditor_family = fam
+            break
+    if not auditor_family and auditor_agent:
+        inferred = _normalize_model_family(auditor_agent)
+        if inferred in {fam for _, fam in _MODEL_FAMILY_PREFIXES}:
+            auditor_family = inferred
+
+    same_agent = bool(writer_agent and auditor_agent and writer_agent.lower() == auditor_agent.lower())
+    same_family = bool(writer_family and auditor_family and writer_family == auditor_family)
+
+    if not auditor_agent and not auditor_family:
+        cross_model_distinct = False
+        same_model_self_audit = True
+        reason = "no independent auditor recorded"
+    elif same_agent:
+        cross_model_distinct = False
+        same_model_self_audit = True
+        reason = f"self-audit ({writer_agent})"
+    elif writer_family and auditor_family:
+        if same_family:
+            cross_model_distinct = False
+            same_model_self_audit = True
+            reason = f"same model family ({writer_family})"
+        else:
+            cross_model_distinct = True
+            same_model_self_audit = False
+            reason = f"{writer_family} != {auditor_family}"
+    else:
+        # Both agents exist and are distinct, but model families are unspecified
+        cross_model_distinct = True
+        same_model_self_audit = False
+        reason = f"{writer_agent or 'writer'} != {auditor_agent or 'auditor'}"
+
+    return {
+        "writer_agent": writer_agent or None,
+        "writer_model_family": writer_family or None,
+        "auditor_agent": auditor_agent or None,
+        "auditor_model_family": auditor_family or None,
+        "cross_model_distinct": cross_model_distinct,
+        "same_model_self_audit": same_model_self_audit,
+        "summary": reason,
+    }
+
+
+def _discover_epics(repo_root: Path, epic_mod: Any) -> list[Any]:
+    root = repo_root.resolve()
+    epics: list[Any] = []
+    seen: set[Path] = set()
+    for dirpath, dirnames, _ in os.walk(root, followlinks=False):
+        cur = Path(dirpath)
+        if (cur / "_eos" / "EPIC.md").is_file() and (cur / "_eos" / "work").is_dir():
+            resolved = cur.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                try:
+                    epics.append(epic_mod.load_epic(resolved))
+                except epic_mod.EosError:
+                    pass
+            dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS and d != "_eos"]
+            continue
+        dirnames[:] = [d for d in dirnames if d not in _WALK_SKIP_DIRS]
+    epics.sort(key=lambda ep: str(ep.root))
+    return epics
+
+
+def _extract_pr_card_ids(pr_meta: dict[str, Any] | None) -> list[str]:
+    if not isinstance(pr_meta, dict):
+        return []
+    head_obj = pr_meta.get("head") if isinstance(pr_meta.get("head"), dict) else {}
+    blob = "\n".join([
+        str(pr_meta.get("title") or ""),
+        str(pr_meta.get("body") or ""),
+        str(head_obj.get("ref") or ""),
+    ])
+    found: list[str] = []
+    for m in _EPIC_CARD_ID_RE.finditer(blob):
+        qual = f"{m.group(1)}/{m.group(2)}"
+        if qual not in found:
+            found.append(qual)
+    for m in _CARD_ID_RE.finditer(blob):
+        cid = m.group(1)
+        if cid not in found:
+            found.append(cid)
+    return found
+
+
+def _commit_message_card_ids(repo_root: Path, base: str | None, head: str | None) -> list[str]:
+    if not base or not head or not _is_git_repo(repo_root):
+        return []
+    try:
+        base_ref = _validate_git_ref(base, label="base")
+        head_ref = _validate_git_ref(head, label="head")
+    except ProofDiffError:
+        return []
+    try:
+        proc = _run_git(repo_root, ["log", "--format=%s%n%b", f"{base_ref}..{head_ref}"], timeout=10.0)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if proc.returncode != 0:
+        return []
+    txt = proc.stdout.decode("utf-8", errors="replace")
+    return list(dict.fromkeys(_CARD_ID_RE.findall(txt)))
+
+
+def _check_git_head_drift(
+    repo_root: Path,
+    receipt_git_head: str | None,
+    head_ref: str,
+    card_owns_paths: list[str],
+    diff_paths: list[str],
+    *,
+    case_insensitive: bool = False,
+) -> tuple[bool, list[str], str | None]:
+    """Return ``(drifted, drifted_files, reason)`` checking commits from ``receipt_git_head..head_ref``."""
+    head_sha = str(receipt_git_head or "").strip()
+    if not head_sha or head_sha.lower() == "unknown":
+        return True, [], "missing receipt Git HEAD"
+    try:
+        safe_rec = _validate_git_ref(head_sha, label="receipt Git HEAD")
+        safe_head = _validate_git_ref(head_ref, label="head")
+    except ProofDiffError as exc:
+        return True, [], str(exc)
+
+    anc_proc = _run_git(repo_root, ["merge-base", "--is-ancestor", safe_rec, safe_head], timeout=10.0)
+    if anc_proc.returncode != 0:
+        return True, [], f"receipt Git HEAD {safe_rec[:12]} is not an ancestor of {safe_head}"
+
+    diff_proc = _run_git(
+        repo_root,
+        ["-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{safe_rec}..{safe_head}"],
+        timeout=10.0,
+    )
+    if diff_proc.returncode != 0:
+        return True, [], f"failed diffing {safe_rec[:12]}..{safe_head}"
+
+    changed_since = [
+        eos_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+        for chunk in diff_proc.stdout.split(b"\x00")
+        if chunk
+    ]
+    changed_since = [p for p in changed_since if p]
+    if not changed_since:
+        return False, [], None
+
+    norm_owns = eos_board.normalize_owned_paths(card_owns_paths)
+    drifted: list[str] = []
+    if norm_owns:
+        for p in changed_since:
+            if _matches_any_pattern(p, norm_owns, case_insensitive=case_insensitive):
+                drifted.append(p)
+    else:
+        pr_code_set = {
+            p for p in diff_paths
+            if "/_eos/" not in f"/{p}" and not p.startswith("_eos/")
+        }
+        for p in changed_since:
+            if p in pr_code_set:
+                drifted.append(p)
+
+    if drifted:
+        return True, drifted, f"{len(drifted)} file(s) changed after verify ({safe_rec[:12]}..{safe_head})"
+    return False, [], None
+
+
+def _is_receipt_or_status_mutated_in_pr(
+    ep: Any,
+    card: Any,
+    receipt_refs: list[str],
+    diff_paths: list[str],
+    *,
+    repo_root: Path,
+    base_ref: str | None,
+    has_git: bool,
+) -> bool:
+    rel_card = eos_board.normalize_owned_path(ep.display(card.path))
+    diff_set = set(diff_paths)
+    for ref in receipt_refs:
+        norm_ref = eos_board.normalize_owned_path(ref)
+        if norm_ref in diff_set or any(eos_board.paths_overlap(p, norm_ref, case_insensitive=False) for p in diff_paths):
+            return True
+
+    if rel_card in diff_set:
+        if has_git and base_ref:
+            try:
+                safe_base = _validate_git_ref(base_ref, label="base")
+                show_proc = _run_git(repo_root, ["show", f"{safe_base}:{rel_card}"], timeout=5.0)
+                if show_proc.returncode != 0:
+                    return True
+                old_txt = show_proc.stdout.decode("utf-8", errors="replace")
+                m_old = re.search(r"(?m)^status:\s*(\S+)", old_txt)
+                old_status = m_old.group(1).strip().strip("\"'") if m_old else ""
+                if old_status != card.status:
+                    return True
+            except ProofDiffError:
+                return True
+        else:
+            return True
+    return False
+
+
+def _is_card_or_epic_private(repo_root: Path, ep: Any, card: Any) -> bool:
+    vis = str(card.opt("visibility") or "").strip().lower()
+    if vis == "private":
+        return True
+    if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+        return True
+    if eos_privacy.card_matches_private_policy(card_meta=card.meta, repo_root=repo_root):
+        return True
+    return False
+
+
+def _count_history_retries(card: Any, epic_mod: Any) -> int:
+    hist_txt = epic_mod.section_text(card.body, "History") or ""
+    count = 0
+    for line in hist_txt.splitlines():
+        low = line.lower()
+        if ": fail (" in low or ": timeout (" in low or "reopened" in low:
+            count += 1
+    return count
+
+
+def _resolve_linked_cards(
+    repo_root: Path,
+    epic_mod: Any,
+    *,
+    epic_path: Path | str | None,
+    explicit_card_ids: list[str] | None,
+    pr_meta: dict[str, Any] | None,
+    auto_discover: bool,
+    diff_paths: list[str],
+    base_ref: str | None,
+    head_ref: str | None,
+) -> tuple[list[tuple[Any, Any]], list[str]]:
+    """Resolve ``[(Epic, Card), ...]`` plus any explicit missing-card error strings."""
+    epics: list[Any] = []
+    if epic_path is not None:
+        epics = [epic_mod.load_epic(epic_path)]
+    else:
+        epics = _discover_epics(repo_root, epic_mod)
+
+    loaded: list[tuple[Any, dict[str, Any]]] = []
+    for ep in epics:
+        try:
+            cards, errs = epic_mod.load_cards(ep)
+            if not errs:
+                loaded.append((ep, cards))
+        except Exception:
+            continue
+
+    resolved: list[tuple[Any, Any]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    missing_explicit: list[str] = []
+
+    def _add(ep: Any, card: Any) -> None:
+        key = (str(ep.root), card.id)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            resolved.append((ep, card))
+
+    if explicit_card_ids:
+        for raw_cid in explicit_card_ids:
+            cid = str(raw_cid or "").strip()
+            if not cid:
+                continue
+            matched = False
+            if "/" in cid:
+                ep_name, sub_id = cid.split("/", 1)
+                for ep, cards in loaded:
+                    if ep.name == ep_name and sub_id in cards and not getattr(cards[sub_id], "error", None):
+                        _add(ep, cards[sub_id])
+                        matched = True
+            else:
+                for ep, cards in loaded:
+                    if cid in cards and not getattr(cards[cid], "error", None):
+                        _add(ep, cards[cid])
+                        matched = True
+            if not matched:
+                missing_explicit.append(cid)
+        return resolved, missing_explicit
+
+    # 2. PR metadata (title/body/head.ref)
+    if pr_meta:
+        pr_cids = _extract_pr_card_ids(pr_meta)
+        for cand in pr_cids:
+            if "/" in cand:
+                ep_name, sub_id = cand.split("/", 1)
+                for ep, cards in loaded:
+                    if ep.name == ep_name and sub_id in cards and not getattr(cards[sub_id], "error", None):
+                        _add(ep, cards[sub_id])
+            else:
+                for ep, cards in loaded:
+                    if cand in cards and not getattr(cards[cand], "error", None):
+                        _add(ep, cards[cand])
+
+    if resolved:
+        return resolved, missing_explicit
+
+    # 3. Auto-discover from diff card paths, commit messages, or owns_paths overlap
+    if auto_discover:
+        diff_set = set(diff_paths)
+        for ep, cards in loaded:
+            for cid in sorted(cards.keys()):
+                c = cards[cid]
+                if getattr(c, "error", None):
+                    continue
+                rel_c = eos_board.normalize_owned_path(ep.display(c.path))
+                if rel_c in diff_set:
+                    _add(ep, c)
+
+        if not resolved:
+            msg_cids = _commit_message_card_ids(repo_root, base_ref, head_ref)
+            for cid in msg_cids:
+                for ep, cards in loaded:
+                    if cid in cards and not getattr(cards[cid], "error", None):
+                        _add(ep, cards[cid])
+
+        if not resolved and diff_paths:
+            for ep, cards in loaded:
+                for cid in sorted(cards.keys()):
+                    c = cards[cid]
+                    if getattr(c, "error", None):
+                        continue
+                    owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
+                    if not owns:
+                        continue
+                    if any(_matches_any_pattern(p, owns, reject_broad_wildcards=True) for p in diff_paths):
+                        _add(ep, c)
+
+    return resolved, missing_explicit
+
+
+def _verdict_label(verdict: str) -> str:
+    if verdict == "pass_verified":
+        return "PASS"
+    if verdict == "pass_with_scope_warning":
+        return "PASS (SCOPE WARNING)"
+    return "FAIL"
+
+
+def _truncate_markdown(md: str, max_chars: int) -> str:
+    if len(md) <= max_chars:
+        return md
+    suffix = "\n\n_(Proof Packet truncated deterministically to stay within GitHub's comment size limit.)_\n"
+    keep = max(0, max_chars - len(suffix))
+    return md[:keep].rstrip() + suffix
+
+
+def render_proof_packet_markdown(
+    result: dict[str, Any],
+    *,
+    max_chars: int = MAX_PR_COMMENT_CHARS,
+) -> str:
+    """Render a scannable, collapsible ``<!-- eos-pr-summary -->`` Markdown Proof Packet."""
+    verdict = str(result.get("verdict") or "fail_no_linked_cards")
+    label = _verdict_label(verdict)
+    epics = [str(e) for e in (result.get("epics") or []) if str(e).strip()]
+    epic_hdr = ", ".join(f"`{e}`" for e in epics) if epics else "_unlinked_"
+
+    cards = list(result.get("cards") or [])
+    done_count = sum(1 for c in cards if c.get("status") == "done")
+    total_cards = len(cards)
+
+    br = result.get("blast_radius") or {}
+    total_files = int(br.get("total_files") or 0)
+    in_scope = list(br.get("in_scope") or [])
+    prot_escapes = list(br.get("protected_escapes") or [])
+    unowned = list(br.get("unowned_non_protected") or [])
+    sensitive = list(br.get("sensitive_files") or [])
+
+    cm = result.get("cross_model") or {}
+    eff = result.get("efficiency") or {}
+    verify_s = float(eff.get("total_verify_duration_s") or 0.0)
+    retries = int(eff.get("retry_loops") or 0)
+
+    if cm.get("distinct"):
+        pairs = cm.get("pairs") or []
+        auditor_summary = pairs[0].get("summary") if pairs else "distinct writer != auditor"
+    elif cm.get("same_model_self_audit"):
+        auditor_summary = "Same-Model Self-Audit (non-blocking)" if not cm.get("required") else "Same-Model Self-Audit (FAIL: cross-model required)"
+    else:
+        auditor_summary = "unverified"
+
+    lines: list[str] = [
+        PR_COMMENT_MARKER,
+        f"### Verified by EOS — `{label}` ({epic_hdr})",
+        "",
+        (
+            f"- **Gate Verdict:** `{label}` (`{verdict}`) · "
+            f"**Cards:** `{done_count}/{total_cards} done` · "
+            f"**Blast Radius:** `{len(in_scope)}/{total_files} files in owns_paths ({len(prot_escapes)} protected escapes)`"
+        ),
+        (
+            f"- **Auditor Sign-Off:** `{auditor_summary}` · "
+            f"**Efficiency:** `{verify_s:.1f}s verify` · `{retries} retry loop(s)`"
+        ),
+    ]
+
+    if cm.get("same_model_self_audit") and not cm.get("required"):
+        lines.append(
+            "- **Notice — Same-Model Self-Audit:** Writer and auditor share the same model family "
+            "or no independent cross-model auditor was recorded (non-blocking under current policy)."
+        )
+
+    if result.get("diff_unavailable"):
+        lines.append(
+            f"- **Diff Error:** {sanitize_public_text(result.get('diff_error') or 'Git diff unavailable')}"
+        )
+
+    if eff.get("usage_included") and isinstance(eff.get("usage_24h"), dict):
+        u24 = eff["usage_24h"]
+        lines.append(
+            f"- **Aggregate 24h Usage:** `{int(u24.get('claims_24h') or 0)} claims` · "
+            f"`{int(u24.get('tokens_24h') or 0)} tokens` · "
+            f"`${float(u24.get('cost_usd_24h') or 0.0):.4f}`"
+        )
+
+    lines.extend([
+        "",
+        "<details>",
+        "<summary>Proof Packet Details (Receipts, Blast Radius & Remediation)</summary>",
+        "",
+    ])
+
+    if cards:
+        lines.extend([
+            "| Card | Title | Status | Verify Receipt | SHA-256 | HEAD Drift | Auditor |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        ])
+        for c in cards:
+            cid = f"`{c['id']}`"
+            title_cell = str(c.get("title") or "").replace("|", "\\|")
+            st = f"`{c.get('status') or 'unknown'}`"
+            recs = c.get("verify_receipts") or []
+            if recs:
+                r0 = recs[0]
+                ec = f"exit `{r0['exit_code']}`" if r0.get("exit_code") is not None else "exit `?`"
+                dur = f", `{r0['duration_s']:.1f}s`" if r0.get("duration_s") is not None else ""
+                rec_cell = f"`{r0.get('status')}` ({ec}{dur})"
+                sha_raw = str(r0.get("recorded_sha256") or r0.get("sha256") or "")
+                sha_cell = f"`{sha_raw[:16]}...`" if sha_raw else "_unhashed_"
+                if not r0.get("hash_matches"):
+                    sha_cell += " (mismatch)"
+            else:
+                rec_cell = "_none_"
+                sha_cell = "_none_"
+
+            if c.get("head_drifted"):
+                drifted = c.get("drifted_files") or []
+                drift_cell = f"`DRIFT ({len(drifted)})`" if drifted else "`DRIFT`"
+            else:
+                drift_cell = "`0 files drifted`"
+
+            aud = (c.get("cross_model") or {}).get("summary") or "_none_"
+            if c.get("is_private"):
+                aud = "[redacted]"
+            lines.append(f"| {cid} | {title_cell} | {st} | {rec_cell} | {sha_cell} | {drift_cell} | {aud} |")
+        lines.append("")
+
+    lines.extend([
+        "#### Blast Radius Audit",
+        f"- **In `owns_paths` ({len(in_scope)}):** " + (", ".join(f"`{p}`" for p in in_scope[:25]) if in_scope else "_none_"),
+        f"- **Protected-path escapes ({len(prot_escapes)}):** " + (", ".join(f"`{p}`" for p in prot_escapes[:25]) if prot_escapes else "_none_"),
+        f"- **Unowned files ({len(unowned)}):** " + (", ".join(f"`{p}`" for p in unowned[:25]) if unowned else "_none_"),
+    ])
+    if sensitive:
+        lines.append("- **Sensitive paths touched:** " + ", ".join(f"`{p}`" for p in sensitive[:25]))
+
+    remediation = list(result.get("remediation") or [])
+    if remediation:
+        lines.extend(["", "#### Remediation"])
+        for item in remediation:
+            lines.append(f"- {sanitize_public_text(item)}")
+
+    lines.extend([
+        "",
+        "</details>",
+        "",
+        "<sub>Verified deterministically by [EOS](https://github.com/novaspivack/eos) · Add `Verified by EOS` to any repo in 5 lines</sub>",
+        "",
+    ])
+    return _truncate_markdown("\n".join(lines), max_chars)
+
+
+def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
+    """Render a GitHub Check Run JSON payload from a ``run_pr_proof_check`` result."""
+    verdict = str(result.get("verdict") or "fail_no_linked_cards")
+    passed = bool(result.get("passed"))
+    label = _verdict_label(verdict)
+    br = result.get("blast_radius") or {}
+    prot = list(br.get("protected_escapes") or [])
+    unowned = list(br.get("unowned_non_protected") or [])
+
+    annotations: list[dict[str, Any]] = []
+    for path in prot[:25]:
+        annotations.append({
+            "path": path,
+            "start_line": 1,
+            "end_line": 1,
+            "annotation_level": "failure",
+            "message": f"Protected path {path!r} modified outside linked card owns_paths.",
+        })
+    for path in unowned[:25]:
+        annotations.append({
+            "path": path,
+            "start_line": 1,
+            "end_line": 1,
+            "annotation_level": "failure" if verdict == "fail_scope_creep" else "warning",
+            "message": f"File {path!r} modified outside linked card owns_paths.",
+        })
+
+    conclusion = "success" if passed else "failure"
+    cards = result.get("cards") or []
+    done_count = sum(1 for c in cards if c.get("status") == "done")
+    summary = (
+        f"Verdict: {verdict} | Cards: {done_count}/{len(cards)} done | "
+        f"In scope: {len(br.get('in_scope') or [])}/{int(br.get('total_files') or 0)} | "
+        f"Protected escapes: {len(prot)}"
+    )
+    return {
+        "name": "Verified by EOS",
+        "status": "completed",
+        "conclusion": conclusion,
+        "output": {
+            "title": f"Verified by EOS: {label}",
+            "summary": summary,
+            "text": str(result.get("markdown") or render_proof_packet_markdown(result)),
+            "annotations": annotations[:50],
+        },
+    }
+
+
+def _all_docs_only(diff_paths: list[str]) -> bool:
+    if not diff_paths:
+        return True
+    for p in diff_paths:
+        suf = PurePosixPath(p).suffix.lower()
+        if suf not in _DOCS_EXTENSIONS:
+            return False
+    return True
+
+
+def run_pr_proof_check(
+    repo_root: Path | str | None = None,
+    *,
+    epic_path: Path | str | None = None,
+    card_ids: list[str] | None = None,
+    pr_meta: dict[str, Any] | None = None,
+    pr_meta_file: Path | str | None = None,
+    auto_discover: bool = False,
+    diff_paths: list[str] | None = None,
+    diff_file: Path | str | None = None,
+    diff_text: str | None = None,
+    base: str | None = None,
+    head: str | None = None,
+    strict: bool = False,
+    strict_scope: bool | None = None,
+    require_cross_model: bool | None = None,
+    require_head_match: bool | None = None,
+    allow_unlinked_prs: bool | None = None,
+    include_usage: bool = False,
+) -> dict[str, Any]:
+    """Run the complete offline-deterministic EOS PR Proof Gate evaluation."""
+    epic_mod = _epic_mod()
+    if repo_root is not None:
+        eff_root = Path(repo_root).expanduser().resolve()
+    elif epic_path is not None:
+        ep_tmp = epic_mod.load_epic(epic_path)
+        eff_root = Path(ep_tmp.repo_root or ep_tmp.root).resolve()
+    else:
+        eff_root = Path.cwd().resolve()
+
+    cfg = eos_config.load_repo_config(repo_root=eff_root)
+    proof_cfg = load_pr_proof_config(cfg)
+    protected_paths = eos_config.get_protected_paths(cfg)
+
+    eff_strict_scope = proof_cfg["strict_scope"] if strict_scope is None else bool(strict_scope)
+    eff_require_cm = proof_cfg["require_cross_model"] if require_cross_model is None else bool(require_cross_model)
+    eff_require_head = proof_cfg["require_head_match"] if require_head_match is None else bool(require_head_match)
+    eff_allow_unlinked = proof_cfg["allow_unlinked_prs"] if allow_unlinked_prs is None else bool(allow_unlinked_prs)
+    case_insensitive = bool(proof_cfg.get("case_insensitive", False))
+    allowed_unowned = list(proof_cfg.get("allowed_unowned_globs") or [])
+
+    loaded_pr_meta = pr_meta
+    if loaded_pr_meta is None and pr_meta_file is not None:
+        meta_p = Path(pr_meta_file).expanduser().resolve()
+        loaded_pr_meta = json.loads(meta_p.read_text(encoding="utf-8"))
+
+    # 1. Resolve PR changed file paths (fail-closed on shallow clones or unsafe paths)
+    resolved_diff: list[str] = []
+    diff_unavailable = False
+    is_shallow_clone = False
+    diff_error: str | None = None
+    used_git_diff = False
+
+    try:
+        if diff_paths is not None:
+            for p in diff_paths:
+                norm = normalize_diff_path(p, repo_root=eff_root)
+                if norm and norm not in resolved_diff:
+                    resolved_diff.append(norm)
+        elif diff_file is not None:
+            df_path = Path(diff_file).expanduser().resolve()
+            resolved_diff = parse_diff_paths(df_path.read_text(encoding="utf-8"), repo_root=eff_root)
+        elif diff_text is not None:
+            resolved_diff = parse_diff_paths(diff_text, repo_root=eff_root)
+        elif base is not None:
+            used_git_diff = True
+            resolved_diff = collect_git_diff_paths(eff_root, base, head or "HEAD")
+        elif _is_git_repo(eff_root):
+            # Default to HEAD~1...HEAD only when explicitly inspecting git without diff_file;
+            # if base cannot be resolved, leave empty or handle cleanly.
+            used_git_diff = False
+    except ProofPathError as exc:
+        diff_unavailable = True
+        diff_error = sanitize_public_text(str(exc), repo_root=eff_root)
+    except ProofDiffError as exc:
+        diff_unavailable = True
+        is_shallow_clone = exc.code == "shallow_clone"
+        diff_error = sanitize_public_text(str(exc), repo_root=eff_root)
+
+    # 2. Resolve linked cards
+    linked, missing_explicit = _resolve_linked_cards(
+        eff_root,
+        epic_mod,
+        epic_path=epic_path,
+        explicit_card_ids=card_ids,
+        pr_meta=loaded_pr_meta,
+        auto_discover=auto_discover,
+        diff_paths=resolved_diff,
+        base_ref=base,
+        head_ref=head or "HEAD",
+    )
+
+    has_linked_cards = bool(linked) and not missing_explicit
+    combined_owns: list[str] = []
+    linked_meta_allowed = list(allowed_unowned)
+    for ep, c in linked:
+        for ow in eos_board.normalize_owned_paths(c.lst("owns_paths")):
+            if ow not in combined_owns:
+                combined_owns.append(ow)
+        card_rel = eos_board.normalize_owned_path(ep.display(c.path))
+        state_rel = eos_board.normalize_owned_path(ep.display(ep.eos / "STATE.md"))
+        for meta_rel in (card_rel, state_rel):
+            if meta_rel and meta_rel not in linked_meta_allowed:
+                linked_meta_allowed.append(meta_rel)
+
+    # 3. Blast-radius classification
+    blast_radius = classify_blast_radius(
+        resolved_diff,
+        combined_owns,
+        protected_paths=protected_paths,
+        allowed_unowned_globs=linked_meta_allowed,
+        case_insensitive=case_insensitive,
+    )
+    protected_outside_owns = bool(blast_radius["protected_outside_owns"])
+    non_protected_creep = bool(blast_radius["non_protected_creep"])
+
+    # 4. Evaluate each linked card: completeness, receipts, HEAD drift, cross-model
+    has_git = _is_git_repo(eff_root)
+    eff_head_ref = head or "HEAD"
+    if has_git and not used_git_diff:
+        # Verify whether eff_head_ref actually resolves to a commit (repo may have 0 commits)
+        rev_p = _run_git(eff_root, ["rev-parse", "--verify", eff_head_ref], timeout=5.0)
+        if rev_p.returncode != 0:
+            has_git = False
+
+    card_rows: list[dict[str, Any]] = []
+    all_cards_done = bool(linked) and not missing_explicit
+    receipts_valid_and_fresh = bool(linked) and not diff_unavailable
+    all_cross_model_distinct = bool(linked)
+    any_same_model_self_audit = False
+
+    total_receipts = 0
+    valid_receipts = 0
+    invalid_receipts = 0
+    drifted_receipts = 0
+    mutated_receipts = 0
+    total_verify_duration_s = 0.0
+    total_retry_loops = 0
+    remediation: list[str] = []
+
+    if diff_unavailable:
+        remediation.append(diff_error or "Resolve PR diff cleanly (ensure `fetch-depth: 0` on checkout).")
+    if missing_explicit:
+        all_cards_done = False
+        receipts_valid_and_fresh = False
+        remediation.append(f"Linked card ID(s) not found: {', '.join(missing_explicit)}.")
+    if not linked and not missing_explicit:
+        remediation.append("Link an EOS card ID (e.g. `S1-01`) in the PR title, body, or branch name.")
+
+    if protected_outside_owns:
+        remediation.append(
+            "Protected path(s) modified outside card `owns_paths`: "
+            + ", ".join(f"`{p}`" for p in blast_radius["protected_escapes"][:10])
+        )
+    if non_protected_creep:
+        remediation.append(
+            "Add unowned modified path(s) to card `owns_paths` or revert out-of-scope edits: "
+            + ", ".join(f"`{p}`" for p in blast_radius["unowned_non_protected"][:10])
+        )
+
+    cm_pairs: list[dict[str, Any]] = []
+    epics_seen: list[str] = []
+
+    for ep, card in linked:
+        if ep.name not in epics_seen:
+            epics_seen.append(ep.name)
+
+        is_priv = _is_card_or_epic_private(eff_root, ep, card)
+        raw_title = "[REDACTED PRIVATE CARD]" if is_priv else sanitize_public_text(card.title, repo_root=eff_root)
+        clean_title = " ".join(raw_title.splitlines()).strip()
+
+        # Card dependencies & checklist completeness
+        try:
+            ep_cards, _ = epic_mod.load_cards(ep)
+        except Exception:
+            ep_cards = {}
+        open_deps = [
+            dep for dep in card.deps
+            if dep in ep_cards and not getattr(ep_cards[dep], "error", None)
+            and ep_cards[dep].status not in ("done", "moved")
+        ]
+        acc_text = epic_mod.section_text(card.body, "Acceptance") or ""
+        rem_text = epic_mod.section_text(card.body, "Remaining") or ""
+        unchecked_acc = len(_UNCHECKED_BOX_RE.findall(acc_text))
+        unchecked_rem = len(_UNCHECKED_BOX_RE.findall(rem_text))
+        card_complete = (
+            card.status == "done"
+            and not open_deps
+            and unchecked_acc == 0
+            and unchecked_rem == 0
+        )
+        if not card_complete:
+            all_cards_done = False
+            remediation.append(
+                f"Complete `{card.id}` (`status={card.status}`, open_deps={len(open_deps)}, unchecked={unchecked_acc + unchecked_rem}) before merging."
+            )
+
+        ev_refs = list(card.lst("evidence"))
+        ev_hashes = dict(card.evidence_hashes)
+        card_receipts: list[dict[str, Any]] = []
+        card_receipt_refs: list[str] = []
+        card_head_drifted = False
+        card_drifted_files: list[str] = []
+
+        for raw_ev in ev_refs:
+            norm_ref = epic_mod.parse_evidence_ref(raw_ev) or raw_ev
+            resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or eff_root)
+            if resolved_ev is None:
+                continue
+            rec = parse_verify_receipt(
+                resolved_ev,
+                norm_ref,
+                ev_hashes.get(norm_ref),
+                expected_card_id=card.id,
+                expected_epic_name=ep.name,
+            )
+            if rec is None:
+                continue
+            total_receipts += 1
+            card_receipt_refs.append(norm_ref)
+            if rec.get("duration_s") is not None:
+                total_verify_duration_s += float(rec["duration_s"])
+            if rec["valid"]:
+                valid_receipts += 1
+            else:
+                invalid_receipts += 1
+
+            # Check Git HEAD drift when repo has git history and require_head_match is enabled
+            if eff_require_head and has_git and (used_git_diff or head is not None or (eff_root / ".git").exists()):
+                drifted, dfiles, drift_reason = _check_git_head_drift(
+                    eff_root,
+                    rec.get("git_head"),
+                    eff_head_ref,
+                    card.lst("owns_paths"),
+                    resolved_diff,
+                    case_insensitive=case_insensitive,
+                )
+                rec["head_drifted"] = drifted
+                rec["drifted_files"] = dfiles
+                rec["drift_reason"] = drift_reason
+                if drifted:
+                    card_head_drifted = True
+                    drifted_receipts += 1
+                    for df in dfiles:
+                        if df not in card_drifted_files:
+                            card_drifted_files.append(df)
+            else:
+                rec["head_drifted"] = False
+                rec["drifted_files"] = []
+                rec["drift_reason"] = None
+
+            if is_priv:
+                rec["command"] = "[redacted]"
+            card_receipts.append(rec)
+
+        card_receipts_ok = bool(card_receipts) and all(r["valid"] for r in card_receipts) and not card_head_drifted
+        if not card_receipts_ok:
+            receipts_valid_and_fresh = False
+            ep_rel = eos_board.normalize_owned_path(ep.display(ep.root))
+            remediation.append(
+                f"Run `python3 eos/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` to refresh verification receipt."
+            )
+
+        mutated_in_pr = _is_receipt_or_status_mutated_in_pr(
+            ep,
+            card,
+            card_receipt_refs,
+            resolved_diff,
+            repo_root=eff_root,
+            base_ref=base,
+            has_git=has_git,
+        )
+        if mutated_in_pr:
+            mutated_receipts += 1
+
+        cm_info = _extract_audit_attribution(card, epic_mod)
+        if not cm_info["cross_model_distinct"]:
+            all_cross_model_distinct = False
+        if cm_info["same_model_self_audit"]:
+            any_same_model_self_audit = True
+        cm_pairs.append({"card_id": card.id, **cm_info})
+
+        total_retry_loops += _count_history_retries(card, epic_mod)
+
+        card_rows.append({
+            "epic": ep.name,
+            "id": card.id,
+            "title": clean_title,
+            "stage": card.stage,
+            "status": card.status,
+            "is_private": is_priv,
+            "owns_paths": [] if is_priv else eos_board.normalize_owned_paths(card.lst("owns_paths")),
+            "open_deps": open_deps,
+            "unchecked_acceptance": unchecked_acc,
+            "unchecked_remaining": unchecked_rem,
+            "complete": card_complete,
+            "evidence": [] if is_priv else ev_refs,
+            "evidence_hashes": {} if is_priv else ev_hashes,
+            "verify_receipts": card_receipts,
+            "receipts_valid": card_receipts_ok,
+            "head_drifted": card_head_drifted,
+            "drifted_files": card_drifted_files,
+            "receipt_mutated_in_pr": mutated_in_pr,
+            "cross_model": cm_info,
+        })
+
+    if eff_require_cm and not all_cross_model_distinct:
+        remediation.append(
+            "Provide independent cross-model auditor sign-off (`skeptic_by` / `auditor_model_family` distinct from writer)."
+        )
+
+    verdict = evaluate_pr_proof_gate(
+        has_linked_cards=has_linked_cards,
+        all_cards_done=all_cards_done,
+        receipts_valid_and_fresh=receipts_valid_and_fresh,
+        protected_outside_owns=protected_outside_owns,
+        non_protected_creep=non_protected_creep,
+        strict_scope=eff_strict_scope,
+        require_cross_model=eff_require_cm,
+        cross_model_distinct=all_cross_model_distinct,
+    )
+
+    passed = (verdict in PASSING_VERDICTS) and not diff_unavailable
+    unlinked_docs_opt_out = (
+        verdict == "fail_no_linked_cards"
+        and eff_allow_unlinked
+        and not strict
+        and not diff_unavailable
+        and not protected_outside_owns
+        and _all_docs_only(resolved_diff)
+    )
+    if diff_unavailable:
+        exit_code = 1
+    elif strict:
+        exit_code = 0 if passed else 1
+    else:
+        exit_code = 0 if (passed or unlinked_docs_opt_out or not strict) else 1
+
+    eff_dict: dict[str, Any] = {
+        "total_verify_duration_s": round(total_verify_duration_s, 3),
+        "retry_loops": total_retry_loops,
+        "usage_included": bool(include_usage),
+    }
+    if include_usage:
+        try:
+            u24 = eos_device.summarize_rolling_24h_usage(eff_root)
+            eff_dict["usage_24h"] = {
+                "claims_24h": int(u24.get("claims_24h") or 0),
+                "tokens_24h": int(u24.get("tokens_24h") or 0),
+                "cost_usd_24h": round(float(u24.get("cost_usd_24h") or 0.0), 6),
+                "events_24h": int(u24.get("events_24h") or 0),
+            }
+        except Exception:
+            eff_dict["usage_24h"] = None
+
+    cm_notice = ""
+    if any_same_model_self_audit and not eff_require_cm:
+        cm_notice = "Same-Model Self-Audit: writer and auditor share the same model family or no independent auditor was recorded."
+
+    out: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "marker": PR_COMMENT_MARKER,
+        "verdict": verdict,
+        "passed": passed,
+        "exit_code": exit_code,
+        "strict": bool(strict),
+        "strict_scope": eff_strict_scope,
+        "require_cross_model": eff_require_cm,
+        "require_head_match": eff_require_head,
+        "allow_unlinked_prs": eff_allow_unlinked,
+        "epic": epics_seen[0] if len(epics_seen) == 1 else (", ".join(epics_seen) if epics_seen else None),
+        "epics": epics_seen,
+        "diff_unavailable": diff_unavailable,
+        "is_shallow_clone": is_shallow_clone,
+        "diff_error": diff_error,
+        "cards": card_rows,
+        "blast_radius": blast_radius,
+        "receipts": {
+            "total": total_receipts,
+            "valid": valid_receipts,
+            "invalid": invalid_receipts,
+            "drifted": drifted_receipts,
+            "mutated_in_pr": mutated_receipts,
+        },
+        "cross_model": {
+            "required": eff_require_cm,
+            "distinct": all_cross_model_distinct,
+            "same_model_self_audit": any_same_model_self_audit,
+            "notice": cm_notice,
+            "pairs": cm_pairs,
+        },
+        "efficiency": eff_dict,
+        "remediation": list(dict.fromkeys(remediation)),
+    }
+    out["markdown"] = render_proof_packet_markdown(out)
+    out["check_run"] = render_proof_packet_check_run(out)
+    return out
+
+
+def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
+    """Return strictly JSON-primitive PR Proof readiness summary for Dashboard and MCP."""
+    epic_mod = _epic_mod()
+    root = Path(repo_root).expanduser().resolve()
+    cfg = eos_config.load_repo_config(repo_root=root)
+    proof_cfg = load_pr_proof_config(cfg)
+    epics = _discover_epics(root, epic_mod)
+
+    card_items: list[dict[str, Any]] = []
+    done_cards = 0
+    ready_cards = 0
+    blocked_cards = 0
+    missing_receipts = 0
+    stale_or_invalid = 0
+    self_audit_cards = 0
+    cross_model_cards = 0
+
+    for ep in epics:
+        try:
+            cards, _ = epic_mod.load_cards(ep)
+        except Exception:
+            continue
+        for cid in sorted(cards.keys()):
+            c = cards[cid]
+            if getattr(c, "error", None):
+                continue
+            is_priv = _is_card_or_epic_private(root, ep, c)
+            title = "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
+                sanitize_public_text(c.title, repo_root=root).splitlines()
+            ).strip()
+
+            ev_refs = list(c.lst("evidence"))
+            ev_hashes = dict(c.evidence_hashes)
+            recs: list[dict[str, Any]] = []
+            for raw_ev in ev_refs:
+                norm_ref = epic_mod.parse_evidence_ref(raw_ev) or raw_ev
+                resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or root)
+                if resolved_ev is None:
+                    continue
+                rec = parse_verify_receipt(
+                    resolved_ev,
+                    norm_ref,
+                    ev_hashes.get(norm_ref),
+                    expected_card_id=c.id,
+                    expected_epic_name=ep.name,
+                )
+                if rec is not None:
+                    recs.append(rec)
+
+            has_receipt = bool(recs)
+            all_rec_valid = bool(recs) and all(bool(r["valid"]) for r in recs)
+            hash_ok = bool(recs) and all(bool(r["hash_matches"]) for r in recs)
+            owns = eos_board.normalize_owned_paths(c.lst("owns_paths"))
+            cm_info = _extract_audit_attribution(c, epic_mod)
+
+            issues: list[str] = []
+            if c.status != "done":
+                issues.append(f"status={c.status}")
+            else:
+                done_cards += 1
+
+            if not has_receipt:
+                issues.append("missing_verify_receipt")
+                missing_receipts += 1
+            elif not all_rec_valid:
+                issues.append("invalid_or_unhashed_receipt")
+                stale_or_invalid += 1
+
+            if not owns:
+                issues.append("empty_owns_paths")
+
+            if cm_info["cross_model_distinct"]:
+                cross_model_cards += 1
+            if cm_info["same_model_self_audit"]:
+                self_audit_cards += 1
+
+            proof_ready = (c.status == "done") and all_rec_valid and hash_ok
+            if proof_ready:
+                ready_cards += 1
+            else:
+                blocked_cards += 1
+
+            card_items.append({
+                "epic": ep.name,
+                "id": c.id,
+                "title": title,
+                "status": c.status,
+                "is_private": is_priv,
+                "proof_ready": proof_ready,
+                "has_valid_receipt": all_rec_valid,
+                "hash_matches": hash_ok,
+                "has_owns_paths": bool(owns),
+                "cross_model_distinct": bool(cm_info["cross_model_distinct"]),
+                "same_model_self_audit": bool(cm_info["same_model_self_audit"]),
+                "issues": issues,
+            })
+
+    return {
+        "total_cards": len(card_items),
+        "done_cards": done_cards,
+        "ready_cards": ready_cards,
+        "blocked_cards": blocked_cards,
+        "missing_receipts": missing_receipts,
+        "stale_or_invalid_receipts": stale_or_invalid,
+        "cross_model_cards": cross_model_cards,
+        "self_audit_cards": self_audit_cards,
+        "config": {
+            "strict_scope": bool(proof_cfg["strict_scope"]),
+            "require_cross_model": bool(proof_cfg["require_cross_model"]),
+            "require_head_match": bool(proof_cfg["require_head_match"]),
+            "allow_unlinked_prs": bool(proof_cfg["allow_unlinked_prs"]),
+        },
+        "cards": card_items,
+    }

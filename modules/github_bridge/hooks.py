@@ -27,7 +27,7 @@ def validate(epic: Any, cards: dict, rep: Any) -> None:
 
 
 def register_cli(subparsers: Any, common_parent: Any) -> None:
-    """Register ``epic.py gh ...`` subcommands."""
+    """Register ``epic.py gh ...`` subcommands (including ``check-pr``)."""
     bridge.register_cli(subparsers, common_parent)
 
 

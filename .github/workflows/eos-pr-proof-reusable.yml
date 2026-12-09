@@ -1,0 +1,83 @@
+# Reusable GitHub Workflow: Verified by EOS PR Proof Gate
+#
+# Call from any repository in 5 lines (.github/workflows/eos-pr-proof.yml):
+#   jobs:
+#     eos-proof:
+#       uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1
+name: EOS PR Proof Reusable
+
+on:
+  workflow_call:
+    inputs:
+      epic:
+        description: "Optional EOS epic directory (auto-discovers all epics when empty)"
+        required: false
+        type: string
+        default: ""
+      cards:
+        description: "Optional comma-separated EOS card IDs"
+        required: false
+        type: string
+        default: ""
+      strict:
+        description: "Fail closed (exit 1) when any PR Proof Gate check fails"
+        required: false
+        type: string
+        default: "true"
+      strict-scope:
+        description: "Fail on non-protected edits outside card owns_paths"
+        required: false
+        type: string
+        default: "false"
+      require-cross-model:
+        description: "Require distinct writer vs auditor model/agent sign-off"
+        required: false
+        type: string
+        default: "false"
+      fail-on-unlinked:
+        description: "Fail when strict=true and no EOS card is linked"
+        required: false
+        type: string
+        default: "true"
+      eos-version:
+        description: "Optional PyPI epic-operating-system version fallback"
+        required: false
+        type: string
+        default: ""
+      upsert-comment:
+        description: "Upsert <!-- eos-pr-summary --> comment on non-fork PRs"
+        required: false
+        type: string
+        default: "true"
+
+permissions: {}
+
+jobs:
+  pr-proof:
+    name: Verified by EOS
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-pr-proof-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    steps:
+      - name: Checkout repository (full history for merge-base & HEAD drift)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Verified by EOS Proof Check
+        uses: novaspivack/eos/actions/eos-proof-check@v1
+        with:
+          epic: ${{ inputs.epic }}
+          cards: ${{ inputs.cards }}
+          strict: ${{ inputs.strict }}
+          strict-scope: ${{ inputs.strict-scope }}
+          require-cross-model: ${{ inputs.require-cross-model }}
+          fail-on-unlinked: ${{ inputs.fail-on-unlinked }}
+          eos-version: ${{ inputs.eos-version }}
+          upsert-comment: ${{ inputs.upsert-comment }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

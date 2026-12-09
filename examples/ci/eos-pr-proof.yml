@@ -1,0 +1,12 @@
+# Verified by EOS — 5-Line PR Proof Gate Workflow (Copy to .github/workflows/eos-pr-proof.yml)
+name: Verified by EOS
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+jobs:
+  eos-proof:
+    uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1

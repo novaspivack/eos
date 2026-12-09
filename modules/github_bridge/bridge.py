@@ -33,6 +33,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
+import eos_proof  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
@@ -435,42 +436,21 @@ def import_issue(
         return _run_unlocked()
 
 
-def _parse_verify_receipt(receipt_path: Path, raw_ref: str, recorded_hash: str | None) -> dict[str, Any] | None:
-    if not receipt_path.is_file():
-        return None
-    try:
-        text = receipt_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    is_receipt = (
-        receipt_path.name.startswith("verify-") and receipt_path.suffix == ".log"
-    ) or text.lstrip().startswith("EOS Verification Receipt")
-    if not is_receipt:
-        return None
-
-    status_m = _VERIFY_RECEIPT_KV_RE["status"].search(text)
-    exit_m = _VERIFY_RECEIPT_KV_RE["exit_code"].search(text)
-    cmd_m = _VERIFY_RECEIPT_KV_RE["command"].search(text)
-    fin_m = _VERIFY_RECEIPT_KV_RE["finished"].search(text)
-    head_m = _VERIFY_RECEIPT_KV_RE["git_head"].search(text)
-
-    actual_hash: str | None = None
-    try:
-        actual_hash = epic_mod.hash_evidence_target(receipt_path)
-    except Exception:
-        actual_hash = None
-
-    return {
-        "ref": raw_ref,
-        "status": status_m.group(1).strip().upper() if status_m else "UNKNOWN",
-        "exit_code": int(exit_m.group(1)) if exit_m else None,
-        "command": cmd_m.group(1).strip() if cmd_m else None,
-        "finished_utc": fin_m.group(1).strip() if fin_m else None,
-        "git_head": head_m.group(1).strip() if head_m else None,
-        "sha256": actual_hash,
-        "recorded_sha256": recorded_hash,
-        "hash_matches": bool(recorded_hash and actual_hash and recorded_hash == actual_hash),
-    }
+def _parse_verify_receipt(
+    receipt_path: Path,
+    raw_ref: str,
+    recorded_hash: str | None,
+    *,
+    expected_card_id: str | None = None,
+    expected_epic_name: str | None = None,
+) -> dict[str, Any] | None:
+    return eos_proof.parse_verify_receipt(
+        receipt_path,
+        raw_ref,
+        recorded_hash,
+        expected_card_id=expected_card_id,
+        expected_epic_name=expected_epic_name,
+    )
 
 
 def format_pr_comment(
@@ -486,6 +466,7 @@ def format_pr_comment(
     cards, load_errs = epic_mod.load_cards(ep)
     if load_errs:
         raise epic_mod.EosError("; ".join(load_errs))
+    eff_root = Path(ep.repo_root or ep.root).resolve()
 
     rows: list[dict[str, Any]] = []
     for cid in clean_ids:
@@ -495,6 +476,7 @@ def format_pr_comment(
         if getattr(card, "error", None):
             raise epic_mod.EosError(f"{cid}: {card.error}")
 
+        is_priv = eos_proof._is_card_or_epic_private(eff_root, ep, card)
         ev_refs = list(card.lst("evidence"))
         ev_hashes = dict(card.evidence_hashes)
         receipts: list[dict[str, Any]] = []
@@ -502,41 +484,68 @@ def format_pr_comment(
             norm_ref = epic_mod.parse_evidence_ref(raw_ev) or raw_ev
             resolved = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root)
             if resolved is not None:
-                rec = _parse_verify_receipt(resolved, norm_ref, ev_hashes.get(norm_ref))
+                rec = _parse_verify_receipt(
+                    resolved,
+                    norm_ref,
+                    ev_hashes.get(norm_ref),
+                    expected_card_id=card.id,
+                    expected_epic_name=ep.name,
+                )
                 if rec is not None:
+                    if is_priv:
+                        rec["command"] = "[redacted]"
                     receipts.append(rec)
 
-        safe_title = " ".join(sanitize_external_text(card.title).splitlines()).strip()
+        cm_info = eos_proof._extract_audit_attribution(card, epic_mod)
+        safe_title = (
+            "[REDACTED PRIVATE CARD]"
+            if is_priv
+            else " ".join(eos_proof.sanitize_public_text(sanitize_external_text(card.title), repo_root=eff_root).splitlines()).strip()
+        )
         rows.append(
             {
                 "id": card.id,
                 "title": safe_title,
                 "stage": card.stage,
                 "status": card.status,
-                "evidence": ev_refs,
-                "evidence_hashes": ev_hashes,
+                "is_private": is_priv,
+                "owns_paths": [] if is_priv else list(card.lst("owns_paths")),
+                "evidence": [] if is_priv else ev_refs,
+                "evidence_hashes": {} if is_priv else ev_hashes,
                 "verify_receipts": receipts,
-                "external_refs": list(card.lst("external_refs")),
+                "cross_model": cm_info,
+                "external_refs": [] if is_priv else list(card.lst("external_refs")),
             }
         )
 
     done_count = sum(1 for r in rows if r["status"] == "done")
+    self_audit_cards = [r["id"] for r in rows if (r.get("cross_model") or {}).get("same_model_self_audit")]
     lines: list[str] = [
         PR_COMMENT_MARKER,
         f"### EOS Card & Verification Summary (`{ep.name}`)",
         "",
         f"- **Cards:** {len(rows)} ({done_count} `done`)",
+    ]
+    if self_audit_cards:
+        lines.append(
+            f"- **Notice — Same-Model Self-Audit:** `{', '.join(self_audit_cards)}` "
+            "(non-blocking unless cross-model sign-off is required)"
+        )
+    lines.extend([
         "",
         "| Card | Title | Status | Verify Receipt | Evidence Hashes (SHA-256) |",
         "| :--- | :--- | :--- | :--- | :--- |",
-    ]
+    ])
     for r in rows:
         escaped_title = r["title"].replace("|", "\\|")
         if r["verify_receipts"]:
             rec_parts = []
             for rec in r["verify_receipts"]:
                 ec = f"exit {rec['exit_code']}" if rec["exit_code"] is not None else "exit ?"
-                rec_parts.append(f"`{rec['status']}` ({ec})")
+                bind_note = ""
+                if rec.get("card_matches") is False or rec.get("epic_matches") is False:
+                    bind_note = " [binding mismatch]"
+                rec_parts.append(f"`{rec['status']}` ({ec}){bind_note}")
             verify_cell = ", ".join(rec_parts)
         else:
             verify_cell = "_none_"
@@ -556,7 +565,21 @@ def format_pr_comment(
             f"| `{r['id']}` | {escaped_title} | `{r['status']}` | {verify_cell} | {hash_cell} |"
         )
 
-    lines.append("")
+    lines.extend([
+        "",
+        "<details>",
+        "<summary>Proof Packet Details (Ownership, Receipt Binding & Auditor)</summary>",
+        "",
+    ])
+    for r in rows:
+        owns = ", ".join(f"`{p}`" for p in (r.get("owns_paths") or [])) or "_none_"
+        aud = "[redacted]" if r.get("is_private") else ((r.get("cross_model") or {}).get("summary") or "_none_")
+        lines.append(f"- **`{r['id']}`** · `owns_paths`: {owns} · Auditor: `{aud}`")
+    lines.extend([
+        "",
+        "</details>",
+        "",
+    ])
     markdown = "\n".join(lines)
     return {
         "marker": PR_COMMENT_MARKER,
@@ -738,16 +761,20 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
                 open_linked += 1
             if created_by == EXTERNAL_ISSUE_AUTHOR:
                 external_created += 1
+            is_priv = eos_proof._is_card_or_epic_private(root, ep, c)
             linked_rows.append(
                 {
                     "epic": ep.name,
                     "id": c.id,
-                    "title": " ".join(sanitize_external_text(c.title).splitlines()).strip(),
+                    "title": "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
+                        eos_proof.sanitize_public_text(sanitize_external_text(c.title), repo_root=root).splitlines()
+                    ).strip(),
                     "stage": c.stage,
                     "status": c.status,
+                    "is_private": is_priv,
                     "created_by": created_by,
-                    "github_urls": gh_urls,
-                    "issue_numbers": issue_nums,
+                    "github_urls": [] if is_priv else gh_urls,
+                    "issue_numbers": [] if is_priv else issue_nums,
                 }
             )
 
@@ -760,6 +787,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
             "external_github_created": external_created,
         },
         "linked_cards": linked_rows,
+        "proof_readiness": eos_proof.compute_proof_readiness_snapshot(root),
     }
 
 
@@ -827,11 +855,54 @@ def _handle_gh_sync_plan(args: argparse.Namespace, _epic_mod: Any) -> int:
     return 0
 
 
+def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
+    card_ids = [part.strip() for part in str(args.cards or "").split(",") if part.strip()] if args.cards else None
+    diff_text = sys.stdin.read() if getattr(args, "stdin", False) else None
+    eff_repo: Path | None = None
+    if getattr(args, "repo", None) is not None:
+        eff_repo = Path(args.repo).expanduser().resolve()
+    elif getattr(args, "epic", None):
+        ep_tmp = _epic_mod.load_epic(args.epic)
+        eff_repo = Path(ep_tmp.repo_root or ep_tmp.root).resolve()
+    else:
+        eff_repo = Path.cwd().resolve()
+
+    res = eos_proof.run_pr_proof_check(
+        eff_repo,
+        epic_path=getattr(args, "epic", None),
+        card_ids=card_ids,
+        pr_meta_file=getattr(args, "pr_meta_file", None),
+        auto_discover=bool(getattr(args, "auto_discover", False)),
+        diff_file=getattr(args, "diff_file", None),
+        diff_text=diff_text,
+        base=getattr(args, "base", None),
+        head=getattr(args, "head", None),
+        strict=bool(getattr(args, "strict", False)),
+        strict_scope=True if getattr(args, "strict_scope", False) else None,
+        require_cross_model=True if getattr(args, "require_cross_model", False) else None,
+        include_usage=bool(getattr(args, "include_usage", False)),
+    )
+
+    if getattr(args, "json_out", None) is not None:
+        out_p = Path(args.json_out).expanduser().resolve()
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        _epic_mod.atomic_write_text(out_p, json.dumps(res, indent=2) + "\n", encoding="utf-8")
+
+    fmt = str(getattr(args, "output_format", "md") or "md").strip().lower()
+    if fmt == "json":
+        print(json.dumps(res, indent=2))
+    elif fmt == "check-run":
+        print(json.dumps(res["check_run"], indent=2))
+    else:
+        print(res["markdown"], end="")
+    return int(res["exit_code"])
+
+
 def register_cli(subparsers: Any, common_parent: Any) -> None:
-    """Register ``epic.py gh import-issue | format-pr-comment | sync-plan``."""
+    """Register ``epic.py gh import-issue | format-pr-comment | sync-plan | check-pr``."""
     gh_p = subparsers.add_parser(
         "gh",
-        help="offline-deterministic GitHub Issues & PR bridge (import-issue, format-pr-comment, sync-plan)",
+        help="offline-deterministic GitHub Issues & PR bridge (import-issue, format-pr-comment, sync-plan, check-pr)",
     )
     gh_sub = gh_p.add_subparsers(dest="gh_cmd", required=True)
 
@@ -867,3 +938,25 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     sp_src.add_argument("--stdin", action="store_true", help="read JSON array of GitHub Issue objects from stdin")
     sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     sp.set_defaults(_module_handler=_handle_gh_sync_plan)
+
+    chk = gh_sub.add_parser(
+        "check-pr",
+        help="run EOS PR Proof Gate (blast-radius owns_paths, protected_paths, receipt/HEAD drift, cross-model sign-off)",
+    )
+    chk.add_argument("--epic", default=None, help="optional epic folder (discovers all repo epics when omitted)")
+    chk.add_argument("--repo", type=Path, default=None, help="optional repository root (defaults to owning epic repo or cwd)")
+    chk.add_argument("--cards", default=None, help="comma-separated EOS card IDs (e.g. S1-01,S1-02)")
+    chk.add_argument("--pr-meta-file", dest="pr_meta_file", type=Path, default=None, help="path to GitHub PR metadata JSON")
+    chk.add_argument("--auto-discover", dest="auto_discover", action="store_true", help="auto-discover linked cards from diff/commits")
+    diff_src = chk.add_mutually_exclusive_group()
+    diff_src.add_argument("--diff-file", dest="diff_file", type=Path, default=None, help="newline-separated changed paths file")
+    diff_src.add_argument("--stdin", action="store_true", help="read newline-separated changed paths from stdin")
+    chk.add_argument("--base", default=None, help="base git ref for `git diff --name-only <base>...<head>`")
+    chk.add_argument("--head", default=None, help="head git ref (default: HEAD)")
+    chk.add_argument("--strict", action="store_true", help="exit non-zero on any failing PR Proof Gate verdict")
+    chk.add_argument("--strict-scope", dest="strict_scope", action="store_true", help="fail on non-protected edits outside owns_paths")
+    chk.add_argument("--require-cross-model", dest="require_cross_model", action="store_true", help="require distinct writer vs auditor model/agent")
+    chk.add_argument("--include-usage", dest="include_usage", action="store_true", help="include numeric-only rolling 24h usage aggregates")
+    chk.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
+    chk.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
+    chk.set_defaults(_module_handler=_handle_gh_check_pr)

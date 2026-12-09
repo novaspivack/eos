@@ -1,0 +1,501 @@
+"""Comprehensive unit & integration tests for EOS PR Proof Gate (`framework/eos_proof.py` & `gh check-pr`)."""
+from __future__ import annotations
+
+import argparse
+import io
+import itertools
+import json
+import os
+import subprocess
+import sys
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+MODULES_GH = ROOT / "modules" / "github_bridge"
+for _p in (FRAMEWORK, MODULES_GH):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+import bridge as gh_bridge  # noqa: E402
+import eos_device  # noqa: E402
+import eos_proof  # noqa: E402
+import eos_security  # noqa: E402
+import epic as epic_mod  # noqa: E402
+import hooks as gh_hooks  # noqa: E402
+import install as installer  # noqa: E402
+
+
+def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=check,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _init_git_epic_repo(tmp_path: Path, name: str = "proof_repo") -> tuple[Path, Path]:
+    repo = tmp_path / name
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "tester@example.com")
+    _git(repo, "config", "user.name", "Tester")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n.eos-site/\n**/.eos.lock\n", encoding="utf-8")
+    installer.install(repo, modules=["github_bridge"])
+    ep_dir = repo / "specs" / "EPIC_001_TST"
+    epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Test PR Proof Epic", light=True)
+    (repo / "src").mkdir(exist_ok=True)
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v1'\n", encoding="utf-8")
+    (repo / "README.md").write_text("# Demo\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "initial commit")
+    return repo, ep_dir
+
+
+def _run_gh_cli(argv: list[str], *, stdin_text: str | None = None) -> tuple[int, str]:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--epic", required=True)
+    parser = argparse.ArgumentParser(prog="epic.py")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    gh_hooks.register_cli(sub, common)
+    args = parser.parse_args(argv)
+    buf = io.StringIO()
+    old_stdin = sys.stdin
+    try:
+        if stdin_text is not None:
+            sys.stdin = io.StringIO(stdin_text)
+        with redirect_stdout(buf):
+            rc = int(args._module_handler(args, epic_mod))
+    finally:
+        sys.stdin = old_stdin
+    return rc, buf.getvalue()
+
+
+def _make_done_verified_card(
+    repo: Path,
+    ep_dir: Path,
+    card_id: str = "S1-01",
+    *,
+    owns_paths: list[str] | None = None,
+    agent: str = "claude-coder",
+    skeptic_by: str = "gemini-verifier",
+    writer_model_family: str = "claude",
+    auditor_model_family: str = "gemini",
+) -> Path:
+    ep = epic_mod.load_epic(ep_dir)
+    cpath = epic_mod.new_card(
+        ep,
+        card_id,
+        f"Implement {card_id}",
+        "S1",
+        status="todo",
+        owns_paths=owns_paths if owns_paths is not None else ["src/app.py"],
+        acceptance="- [x] Tests pass",
+        extra_meta={
+            "writer_model_family": writer_model_family,
+            "auditor_model_family": auditor_model_family,
+        },
+    )
+    epic_mod.claim_card(ep, card_id, agent=agent)
+    ok_script = repo.parent / f"ok_verify_{repo.name}.py"
+    if not ok_script.exists():
+        ok_script.write_text("print('verified ok')\n", encoding="utf-8")
+    epic_mod.run_card_verification(ep, card_id, [sys.executable, str(ok_script)], agent=agent)
+    epic_mod.set_status(ep, card_id, "done", f"Completed by {agent}", agent=agent, skeptic_by=skeptic_by)
+    # Record skeptic_by in frontmatter if not already present (simulating skeptic attribution)
+    txt = cpath.read_text(encoding="utf-8")
+    lines = txt.splitlines()
+    _fm, _b, fm_end = epic_mod.split_front_matter(txt)
+    epic_mod.set_front_matter(lines, fm_end, {"skeptic_by": skeptic_by}, cpath.name)
+    epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
+    return cpath
+
+
+# ---------------------------------------------------------------------------
+# 1. Exhaustive 256-State Pure Gate Matrix
+# ---------------------------------------------------------------------------
+
+
+def test_evaluate_pr_proof_gate_all_256_states() -> None:
+    seen_verdicts: set[str] = set()
+    for bits in itertools.product((False, True), repeat=8):
+        (
+            has_linked,
+            all_done,
+            receipts_ok,
+            prot_creep,
+            non_prot_creep,
+            strict_scope,
+            req_cm,
+            cm_distinct,
+        ) = bits
+        verdict = eos_proof.evaluate_pr_proof_gate(*bits)
+        assert verdict in eos_proof.PR_PROOF_GATE_VERDICTS
+        seen_verdicts.add(verdict)
+
+        if not has_linked:
+            assert verdict == "fail_no_linked_cards"
+        elif prot_creep:
+            assert verdict == "fail_protected_scope_creep"
+        elif not all_done:
+            assert verdict == "fail_incomplete_cards"
+        elif not receipts_ok:
+            assert verdict == "fail_stale_or_invalid_evidence"
+        elif req_cm and not cm_distinct:
+            assert verdict == "fail_cross_model_signoff"
+        elif non_prot_creep and strict_scope:
+            assert verdict == "fail_scope_creep"
+        elif non_prot_creep:
+            assert verdict == "pass_with_scope_warning"
+        else:
+            assert verdict == "pass_verified"
+
+    assert seen_verdicts == set(eos_proof.PR_PROOF_GATE_VERDICTS)
+
+
+# ---------------------------------------------------------------------------
+# 2. Blast Radius, Protected Paths Non-Bypassability, Path Traversal & Symlinks
+# ---------------------------------------------------------------------------
+
+
+def test_blast_radius_protected_paths_cannot_be_bypassed_by_allowed_globs() -> None:
+    res = eos_proof.classify_blast_radius(
+        diff_paths=[
+            "src/app.py",
+            ".github/workflows/deploy.yml",
+            ".env.production",
+            "specs/EPIC_001_TST/evidence/verify-S1-01.log",
+            "docs/guide.md",
+        ],
+        owns_paths=["src/app.py"],
+        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+        allowed_unowned_globs=["**", ".github/**", ".env*", "specs/**/evidence/**"],
+    )
+    assert res["in_scope"] == ["src/app.py"]
+    assert sorted(res["protected_escapes"]) == [".env.production", ".github/workflows/deploy.yml"]
+    assert res["protected_outside_owns"] is True
+    assert res["allowed_unowned"] == ["specs/EPIC_001_TST/evidence/verify-S1-01.log", "docs/guide.md"]
+    assert res["non_protected_creep"] is False
+
+    # Broad root wildcards in owns_paths also cannot authorize protected paths
+    res_wild = eos_proof.classify_blast_radius(
+        diff_paths=[".github/workflows/ci.yml", "src/app.py"],
+        owns_paths=["**"],
+        protected_paths=eos_security.DEFAULT_PROTECTED_PATHS,
+    )
+    assert res_wild["protected_escapes"] == [".github/workflows/ci.yml"]
+    assert res_wild["in_scope"] == ["src/app.py"]
+
+
+def test_diff_path_rejects_traversal_absolute_control_chars_and_symlink_escapes(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    outside = tmp_path / "outside_secret.txt"
+    outside.write_text("secret", encoding="utf-8")
+    escape_link = repo / "escape_link"
+    try:
+        os.symlink(outside, escape_link)
+        symlink_supported = True
+    except (OSError, NotImplementedError):
+        symlink_supported = False
+
+    for bad in ("../secret.txt", "a/../../b.py", "/etc/passwd", "C:\\Windows\\win.ini", "bad\x00path.py", "bidi\u202epy"):
+        with pytest.raises(eos_proof.ProofPathError):
+            eos_proof.normalize_diff_path(bad, repo_root=repo)
+
+    if symlink_supported:
+        with pytest.raises(eos_proof.ProofPathError):
+            eos_proof.normalize_diff_path("escape_link", repo_root=repo)
+
+    assert eos_proof.normalize_diff_path("./src//app.py", repo_root=repo) == "src/app.py"
+
+
+# ---------------------------------------------------------------------------
+# 3. Shallow Clone Fail-Closed & Missing Merge-Base
+# ---------------------------------------------------------------------------
+
+
+def test_shallow_clone_and_missing_merge_base_fail_closed(tmp_path: Path) -> None:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "origin_repo")
+    _make_done_verified_card(repo, ep_dir, "S1-01", owns_paths=["src/app.py"])
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v2'\n", encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "second commit")
+
+    shallow = tmp_path / "shallow_clone"
+    subprocess.run(
+        ["git", "clone", "--depth=1", f"file://{repo}", str(shallow)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    res = eos_proof.run_pr_proof_check(
+        shallow,
+        epic_path=shallow / "specs" / "EPIC_001_TST",
+        card_ids=["S1-01"],
+        base="HEAD~1",
+        head="HEAD",
+        strict=False,
+    )
+    assert res["diff_unavailable"] is True
+    assert res["is_shallow_clone"] is True
+    assert res["passed"] is False
+    assert res["exit_code"] == 1
+    assert "fetch-depth: 0" in (res["diff_error"] or "")
+
+    # Non-shallow repo with non-existent base ref also fails closed
+    res_missing = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base="nonexistent_ref_xyz",
+        head="HEAD",
+        strict=True,
+    )
+    assert res_missing["diff_unavailable"] is True
+    assert res_missing["exit_code"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 4. Receipt Binding, SHA-256 Tampering, Post-Verify Git HEAD Drift & PR Mutation
+# ---------------------------------------------------------------------------
+
+
+def test_receipt_binding_spoofing_hash_mismatch_and_head_drift(tmp_path: Path) -> None:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "drift_repo")
+    base_sha = _git(repo, "rev-parse", "HEAD").stdout.strip()
+
+    # Branch change modifying src/app.py
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v2'\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "implement S1-01")
+
+    _make_done_verified_card(repo, ep_dir, "S1-01", owns_paths=["src/app.py"])
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "verify and mark S1-01 done")
+
+    # Clean pass (only _eos metadata changed after verify commit; src/app.py unchanged after verify)
+    res_ok = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base=base_sha,
+        head="HEAD",
+        strict=True,
+        require_cross_model=True,
+    )
+    assert res_ok["verdict"] == "pass_verified"
+    assert res_ok["passed"] is True
+    assert res_ok["exit_code"] == 0
+    assert res_ok["receipts"]["mutated_in_pr"] == 1
+
+    # Now mutate owned code AFTER verify without re-verifying -> HEAD drift!
+    (repo / "src" / "app.py").write_text("def hello():\n    return 'v3-unverified'\n", encoding="utf-8")
+    _git(repo, "add", "src/app.py")
+    _git(repo, "commit", "-qm", "post-verify edit")
+
+    res_drift = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        base=base_sha,
+        head="HEAD",
+        strict=True,
+    )
+    assert res_drift["verdict"] == "fail_stale_or_invalid_evidence"
+    assert res_drift["exit_code"] == 1
+    assert res_drift["cards"][0]["head_drifted"] is True
+    assert res_drift["cards"][0]["drifted_files"] == ["src/app.py"]
+
+    # Spoofed Card: header inside receipt log
+    rec_path = ep_dir / "evidence" / "verify-S1-01.log"
+    orig_txt = rec_path.read_text(encoding="utf-8")
+    rec_path.write_text(orig_txt.replace("Card: S1-01", "Card: S1-99"), encoding="utf-8")
+    parsed_spoof = gh_bridge._parse_verify_receipt(
+        rec_path,
+        "specs/EPIC_001_TST/evidence/verify-S1-01.log",
+        None,
+        expected_card_id="S1-01",
+        expected_epic_name="EPIC_001_TST",
+    )
+    assert parsed_spoof is not None
+    assert parsed_spoof["card_matches"] is False
+    assert parsed_spoof["valid"] is False
+
+
+# ---------------------------------------------------------------------------
+# 5. Cross-Model Sign-Off & Non-Blocking Same-Model Self-Audit Notice
+# ---------------------------------------------------------------------------
+
+
+def test_cross_model_and_non_blocking_same_model_self_audit_notice(tmp_path: Path) -> None:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "cm_repo")
+    _make_done_verified_card(
+        repo,
+        ep_dir,
+        "S1-01",
+        owns_paths=["src/app.py"],
+        agent="claude-dev",
+        skeptic_by="claude-review",
+        writer_model_family="claude",
+        auditor_model_family="claude",
+    )
+
+    # Non-blocking notice when require_cross_model is False
+    res_warn = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        strict=True,
+        require_cross_model=False,
+    )
+    assert res_warn["verdict"] == "pass_verified"
+    assert res_warn["exit_code"] == 0
+    assert res_warn["cross_model"]["same_model_self_audit"] is True
+    assert "Same-Model Self-Audit" in res_warn["cross_model"]["notice"]
+    assert "Same-Model Self-Audit" in res_warn["markdown"]
+
+    # Blocking fail when require_cross_model is True
+    res_fail = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        strict=True,
+        require_cross_model=True,
+    )
+    assert res_fail["verdict"] == "fail_cross_model_signoff"
+    assert res_fail["exit_code"] == 1
+
+
+# ---------------------------------------------------------------------------
+# 6. Private Card Redaction, Host-Path / .eos-local / Secret Scrubbing, Usage
+# ---------------------------------------------------------------------------
+
+
+def test_private_card_host_path_and_secret_redaction_in_proof_packet(tmp_path: Path) -> None:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "priv_repo")
+    ep = epic_mod.load_epic(ep_dir)
+    cpath = _make_done_verified_card(repo, ep_dir, "S1-01", owns_paths=["src/app.py"])
+    txt = cpath.read_text(encoding="utf-8")
+    lines = txt.splitlines()
+    _fm, _b, fm_end = epic_mod.split_front_matter(txt)
+    epic_mod.set_front_matter(
+        lines,
+        fm_end,
+        {
+            "visibility": "private",
+            "title": "TOP SECRET sk-1234567890abcdefghijklmnop /Users/alice/secret.txt",
+        },
+        cpath.name,
+    )
+    epic_mod.atomic_write_text(cpath, "\n".join(lines) + "\n", encoding="utf-8")
+
+    # Record a usage event with an actor handle that must NOT leak
+    eos_device.record_usage_event(
+        repo,
+        kind="claim",
+        card_uid="EPIC_001_TST/S1-01",
+        tokens=1500,
+        cost_usd=0.025,
+        actor="secret-human-handle",
+    )
+
+    res = eos_proof.run_pr_proof_check(
+        repo,
+        epic_path=ep_dir,
+        card_ids=["S1-01"],
+        diff_paths=["src/app.py"],
+        include_usage=True,
+    )
+    md = res["markdown"]
+    assert "[REDACTED PRIVATE CARD]" in md
+    assert "TOP SECRET" not in md
+    assert "sk-1234567890" not in md
+    assert "/Users/alice" not in md
+    assert ".eos-local" not in md
+    assert "secret-human-handle" not in md
+    assert res["efficiency"]["usage_24h"]["tokens_24h"] == 1500
+
+    # Also check sanitize_public_text directly
+    scrubbed = eos_proof.sanitize_public_text(
+        "Failed at /home/bob/proj/.eos-local/ledger.json with ghp_1234567890abcdefghijklmno",
+        repo_root=repo,
+    )
+    assert "/home/bob" not in scrubbed
+    assert ".eos-local" not in scrubbed
+    assert "ghp_1234567890" not in scrubbed
+
+
+# ---------------------------------------------------------------------------
+# 7. CLI `gh check-pr`, PR Meta Discovery, Formats, Config & `site_snapshot`
+# ---------------------------------------------------------------------------
+
+
+def test_cli_gh_check_pr_formats_discovery_and_site_snapshot(tmp_path: Path) -> None:
+    repo, ep_dir = _init_git_epic_repo(tmp_path, "cli_repo")
+    _make_done_verified_card(repo, ep_dir, "S1-01", owns_paths=["src/app.py"])
+
+    pr_meta = {
+        "number": 12,
+        "title": "feat: implement S1-01",
+        "body": "Links S1-01",
+        "head": {"ref": "feat/s1-01", "repo": {"fork": False}},
+    }
+    pr_meta_file = tmp_path / "pr.json"
+    pr_meta_file.write_text(json.dumps(pr_meta), encoding="utf-8")
+
+    diff_file = tmp_path / "diff.txt"
+    diff_file.write_text("src/app.py\nextra_unowned.py\n", encoding="utf-8")
+    json_out_file = tmp_path / "out" / "proof.json"
+
+    # 1. Warning pass (non-strict-scope)
+    rc, md_out = _run_gh_cli([
+        "gh", "check-pr",
+        "--repo", str(repo),
+        "--pr-meta-file", str(pr_meta_file),
+        "--diff-file", str(diff_file),
+        "--strict",
+        "--format", "md",
+        "--json-out", str(json_out_file),
+    ])
+    assert rc == 0
+    assert md_out.startswith("<!-- eos-pr-summary -->")
+    assert "PASS (SCOPE WARNING)" in md_out
+    assert json_out_file.is_file()
+    saved = json.loads(json_out_file.read_text(encoding="utf-8"))
+    assert saved["verdict"] == "pass_with_scope_warning"
+
+    # 2. Strict scope failure via --stdin
+    rc_strict, cr_out = _run_gh_cli(
+        [
+            "gh", "check-pr",
+            "--repo", str(repo),
+            "--auto-discover",
+            "--stdin",
+            "--strict",
+            "--strict-scope",
+            "--format", "check-run",
+        ],
+        stdin_text="src/app.py\nextra_unowned.py\n",
+    )
+    assert rc_strict == 1
+    cr = json.loads(cr_out)
+    assert cr["name"] == "Verified by EOS"
+    assert cr["conclusion"] == "failure"
+    assert any(a["path"] == "extra_unowned.py" for a in cr["output"]["annotations"])
+
+    # 3. site_snapshot exposes proof_readiness
+    snap = gh_hooks.site_snapshot(repo)
+    encoded = json.dumps(snap)
+    decoded = json.loads(encoded)
+    assert decoded["proof_readiness"]["total_cards"] == 1
+    assert decoded["proof_readiness"]["ready_cards"] == 1
+    assert decoded["proof_readiness"]["cards"][0]["id"] == "S1-01"

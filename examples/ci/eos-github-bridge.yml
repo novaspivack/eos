@@ -183,6 +183,7 @@ jobs:
       GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      EOS_PR_PROOF_STRICT: "false"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -205,6 +206,7 @@ jobs:
           import re
           import subprocess
           import sys
+          import urllib.error
           import urllib.request
           from pathlib import Path
 
@@ -240,25 +242,56 @@ jobs:
           )
           sections = []
           marker = "<!-- eos-pr-summary -->"
+          proof_strict = os.environ.get("EOS_PR_PROOF_STRICT", "false").strip().lower() in ("1", "true", "yes", "on")
+          base_sha = str((pr.get("base") or {}).get("sha") or "").strip()
+          head_sha = str((pr.get("head") or {}).get("sha") or "").strip()
+          strict_exit_code = 0
+
           for epic_dir in epics:
               matched = [cid for cid in referenced_ids if (epic_dir / "_eos" / "work" / f"{cid}.md").is_file()]
               if not matched:
                   continue
-              res = subprocess.run(
-                  [
-                      sys.executable,
-                      str(eos_cli),
-                      "gh",
-                      "format-pr-comment",
-                      "--epic",
-                      str(epic_dir),
-                      "--cards",
-                      ",".join(matched),
-                  ],
-                  text=True,
-                  check=True,
-                  capture_output=True,
-              )
+              if proof_strict and base_sha and head_sha:
+                  res = subprocess.run(
+                      [
+                          sys.executable,
+                          str(eos_cli),
+                          "gh",
+                          "check-pr",
+                          "--epic",
+                          str(epic_dir),
+                          "--cards",
+                          ",".join(matched),
+                          "--base",
+                          base_sha,
+                          "--head",
+                          head_sha,
+                          "--strict",
+                          "--format",
+                          "md",
+                      ],
+                      text=True,
+                      check=False,
+                      capture_output=True,
+                  )
+                  if res.returncode != 0:
+                      strict_exit_code = res.returncode
+              else:
+                  res = subprocess.run(
+                      [
+                          sys.executable,
+                          str(eos_cli),
+                          "gh",
+                          "format-pr-comment",
+                          "--epic",
+                          str(epic_dir),
+                          "--cards",
+                          ",".join(matched),
+                      ],
+                      text=True,
+                      check=True,
+                      capture_output=True,
+                  )
               body_part = res.stdout.strip()
               if body_part.startswith(marker):
                   body_part = body_part[len(marker):].lstrip()
@@ -268,12 +301,22 @@ jobs:
               print("Referenced card IDs were not found in any epic; skipping comment.")
               sys.exit(0)
 
-          comment_body = marker + "\n" + "\n\n---\n\n".join(sections) + "\n"
+          comment_body = (marker + "\n" + "\n\n---\n\n".join(sections) + "\n")[:65000]
+          head_repo = ((pr.get("head") or {}).get("repo") or {})
+          base_repo = ((pr.get("base") or {}).get("repo") or {})
+          is_fork = bool(head_repo.get("fork", False)) or (
+              bool(head_repo.get("full_name"))
+              and bool(base_repo.get("full_name"))
+              and head_repo.get("full_name") != base_repo.get("full_name")
+          )
           token = os.environ.get("GH_TOKEN", "").strip()
           gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          if is_fork:
+              print("Fork PR detected: skipping direct PR comment upsert (read-only GITHUB_TOKEN).")
+              sys.exit(strict_exit_code)
           if not token or not gh_repo:
               print(comment_body)
-              sys.exit(0)
+              sys.exit(strict_exit_code)
 
           api_base = f"https://api.github.com/repos/{gh_repo}"
           headers = {
@@ -281,33 +324,41 @@ jobs:
               "Accept": "application/vnd.github+json",
               "User-Agent": "eos-github-bridge",
           }
-          list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
-          existing_id = None
-          with urllib.request.urlopen(list_req, timeout=15) as resp:
-              comments = json.loads(resp.read().decode("utf-8"))
-              for c in comments:
-                  if (
-                      (c.get("user") or {}).get("login") == "github-actions[bot]"
-                      and marker in str(c.get("body") or "")
-                  ):
-                      existing_id = c.get("id")
-                      break
+          try:
+              list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
+              existing_id = None
+              with urllib.request.urlopen(list_req, timeout=15) as resp:
+                  comments = json.loads(resp.read().decode("utf-8"))
+                  for c in comments:
+                      if (
+                          (c.get("user") or {}).get("login") == "github-actions[bot]"
+                          and marker in str(c.get("body") or "")
+                      ):
+                          existing_id = c.get("id")
+                          break
 
-          payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
-          if existing_id is not None:
-              req = urllib.request.Request(
-                  f"{api_base}/issues/comments/{existing_id}",
-                  data=payload_bytes,
-                  headers={**headers, "Content-Type": "application/json"},
-                  method="PATCH",
-              )
-          else:
-              req = urllib.request.Request(
-                  f"{api_base}/issues/{pr_number}/comments",
-                  data=payload_bytes,
-                  headers={**headers, "Content-Type": "application/json"},
-                  method="POST",
-              )
-          with urllib.request.urlopen(req, timeout=15) as resp:
-              print(f"Upserted EOS PR summary comment (HTTP {resp.status})")
+              payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
+              if existing_id is not None:
+                  req = urllib.request.Request(
+                      f"{api_base}/issues/comments/{existing_id}",
+                      data=payload_bytes,
+                      headers={**headers, "Content-Type": "application/json"},
+                      method="PATCH",
+                  )
+              else:
+                  req = urllib.request.Request(
+                      f"{api_base}/issues/{pr_number}/comments",
+                      data=payload_bytes,
+                      headers={**headers, "Content-Type": "application/json"},
+                      method="POST",
+                  )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  print(f"Upserted EOS PR summary comment (HTTP {resp.status})")
+          except urllib.error.HTTPError as exc:
+              if exc.code == 403:
+                  print("WARN: HTTP 403 posting PR comment (read-only token).", file=sys.stderr)
+              else:
+                  raise
+          if strict_exit_code:
+              sys.exit(strict_exit_code)
           PY

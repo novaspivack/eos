@@ -1,0 +1,295 @@
+name: "Verified by EOS — PR Proof Check"
+description: "Run EOS PR Proof Gate (blast-radius owns_paths, protected_paths, receipt/HEAD drift, cross-model sign-off) and publish Proof Packet."
+author: "EOS"
+
+inputs:
+  epic:
+    description: "Optional path to a specific EOS epic directory (auto-discovers all repo epics when omitted)"
+    required: false
+    default: ""
+  cards:
+    description: "Optional comma-separated EOS card IDs (defaults to PR title/body/branch + auto-discovery)"
+    required: false
+    default: ""
+  strict:
+    description: "Fail closed (exit 1) when the PR Proof Gate returns a failing verdict"
+    required: false
+    default: "true"
+  strict-scope:
+    description: "Fail on non-protected files modified outside linked card owns_paths"
+    required: false
+    default: "false"
+  require-cross-model:
+    description: "Require distinct writer vs auditor agent/model family sign-off"
+    required: false
+    default: "false"
+  fail-on-unlinked:
+    description: "Fail when strict=true and no EOS card is linked to the PR"
+    required: false
+    default: "true"
+  eos-version:
+    description: "Optional PyPI epic-operating-system version fallback when eos/epic.py is not vendored"
+    required: false
+    default: ""
+  upsert-comment:
+    description: "Upsert <!-- eos-pr-summary --> PR comment directly on non-fork PRs"
+    required: false
+    default: "true"
+  base-ref:
+    description: "Optional git base ref override"
+    required: false
+    default: ""
+  head-ref:
+    description: "Optional git head ref override"
+    required: false
+    default: ""
+  github-token:
+    description: "GitHub token used to upsert PR summary comments on non-fork PRs"
+    required: false
+    default: "${{ github.token }}"
+
+outputs:
+  verdict:
+    description: "PR Proof Gate verdict (pass_verified, pass_with_scope_warning, or fail_*)"
+    value: ${{ steps.run_check.outputs.verdict }}
+  proof-json-path:
+    description: "Path to generated eos-proof-packet.json"
+    value: ${{ steps.run_check.outputs.proof-json-path }}
+  proof-md-path:
+    description: "Path to generated eos-proof-packet.md"
+    value: ${{ steps.run_check.outputs.proof-md-path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Run EOS PR Proof Gate
+      id: run_check
+      shell: bash
+      env:
+        PYTHONDONTWRITEBYTECODE: "1"
+        INPUT_EPIC: ${{ inputs.epic }}
+        INPUT_CARDS: ${{ inputs.cards }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_STRICT_SCOPE: ${{ inputs.strict-scope }}
+        INPUT_REQUIRE_CROSS_MODEL: ${{ inputs.require-cross-model }}
+        INPUT_FAIL_ON_UNLINKED: ${{ inputs.fail-on-unlinked }}
+        INPUT_EOS_VERSION: ${{ inputs.eos-version }}
+        INPUT_UPSERT_COMMENT: ${{ inputs.upsert-comment }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPOSITORY: ${{ github.repository }}
+        GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
+        RUNNER_TEMP_DIR: ${{ runner.temp }}
+      run: |
+        python3 - <<'PY'
+        import json
+        import os
+        import subprocess
+        import sys
+        import urllib.error
+        import urllib.request
+        from pathlib import Path
+
+        repo_root = Path(".").resolve()
+        temp_dir = Path(os.environ.get("RUNNER_TEMP_DIR") or "/tmp").resolve()
+        out_dir = temp_dir / "eos-proof"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        proof_json_path = out_dir / "eos-proof-packet.json"
+        proof_md_path = out_dir / "eos-proof-packet.md"
+
+        def _set_output(name: str, value: str) -> None:
+            gh_out = os.environ.get("GITHUB_OUTPUT")
+            if gh_out:
+                with open(gh_out, "a", encoding="utf-8") as fh:
+                    fh.write(f"{name}={value}\n")
+
+        def _append_summary(text: str) -> None:
+            summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+            if summary_path:
+                with open(summary_path, "a", encoding="utf-8") as fh:
+                    fh.write(text.rstrip() + "\n")
+
+        def _truthy(val: str) -> bool:
+            return str(val or "").strip().lower() in ("1", "true", "yes", "on")
+
+        # 1. Fail closed on shallow clones
+        shallow_proc = subprocess.run(
+            ["git", "rev-parse", "--is-shallow-repository"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if shallow_proc.returncode != 0 or shallow_proc.stdout.strip().lower() == "true":
+            msg = (
+                "ERROR: Shallow git clone detected (`git rev-parse --is-shallow-repository` returned "
+                f"{shallow_proc.stdout.strip()!r}). Set `fetch-depth: 0` on `actions/checkout@v4` "
+                "so merge-base and blast-radius diff can be verified."
+            )
+            print(msg, file=sys.stderr)
+            _set_output("verdict", "error_shallow_clone")
+            _append_summary(f"### Verified by EOS — `FAIL` (Shallow Clone)\n\n{msg}\n")
+            sys.exit(1)
+
+        # 2. Ensure PyYAML is available
+        try:
+            import yaml  # noqa: F401
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "pyyaml"], check=True)
+
+        # 3. Locate EOS CLI or fallback to epic-operating-system package
+        eos_cli = next(
+            (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+            None,
+        )
+        if eos_cli is not None:
+            base_cmd = [sys.executable, str(eos_cli)]
+        else:
+            eos_ver = os.environ.get("INPUT_EOS_VERSION", "").strip()
+            pkg_spec = f"epic-operating-system=={eos_ver}" if eos_ver else "epic-operating-system"
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", pkg_spec], check=True)
+            base_cmd = [sys.executable, "-m", "eos.epic"]
+
+        # 4. Prepare PR metadata & git refs
+        pr_raw = os.environ.get("GH_PR_JSON", "").strip()
+        pr_obj = json.loads(pr_raw) if pr_raw and pr_raw != "null" else {}
+        if not isinstance(pr_obj, dict):
+            pr_obj = {}
+
+        pr_meta_path = out_dir / "pr-meta.json"
+        pr_meta_path.write_text(json.dumps(pr_obj), encoding="utf-8")
+
+        base_ref = os.environ.get("INPUT_BASE_REF", "").strip()
+        head_ref = os.environ.get("INPUT_HEAD_REF", "").strip()
+        if not base_ref:
+            base_sha = str((pr_obj.get("base") or {}).get("sha") or "").strip()
+            base_branch = str((pr_obj.get("base") or {}).get("ref") or "").strip()
+            base_ref = base_sha or (f"origin/{base_branch}" if base_branch else "")
+        if not head_ref:
+            head_sha = str((pr_obj.get("head") or {}).get("sha") or "").strip()
+            head_ref = head_sha or "HEAD"
+
+        cmd = [*base_cmd, "gh", "check-pr", "--repo", str(repo_root), "--format", "json", "--json-out", str(proof_json_path)]
+        epic_in = os.environ.get("INPUT_EPIC", "").strip()
+        if epic_in:
+            cmd.extend(["--epic", epic_in])
+        cards_in = os.environ.get("INPUT_CARDS", "").strip()
+        if cards_in:
+            cmd.extend(["--cards", cards_in])
+        elif pr_obj:
+            cmd.extend(["--pr-meta-file", str(pr_meta_path), "--auto-discover"])
+        else:
+            cmd.append("--auto-discover")
+
+        if base_ref:
+            cmd.extend(["--base", base_ref, "--head", head_ref])
+        if _truthy(os.environ.get("INPUT_STRICT_SCOPE", "false")):
+            cmd.append("--strict-scope")
+        if _truthy(os.environ.get("INPUT_REQUIRE_CROSS_MODEL", "false")):
+            cmd.append("--require-cross-model")
+
+        proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, check=False)
+        if not proof_json_path.is_file():
+            print(proc.stdout)
+            print(proc.stderr, file=sys.stderr)
+            _set_output("verdict", "error_check_pr_failed")
+            sys.exit(proc.returncode or 1)
+
+        packet = json.loads(proof_json_path.read_text(encoding="utf-8"))
+        pr_number = pr_obj.get("number")
+        if pr_number is not None:
+            packet["pr_number"] = int(pr_number)
+            proof_json_path.write_text(json.dumps(packet, indent=2) + "\n", encoding="utf-8")
+
+        md_text = str(packet.get("markdown") or "")[:65000]
+        proof_md_path.write_text(md_text, encoding="utf-8")
+
+        verdict = str(packet.get("verdict") or "fail_no_linked_cards")
+        _set_output("verdict", verdict)
+        _set_output("proof-json-path", str(proof_json_path))
+        _set_output("proof-md-path", str(proof_md_path))
+        _append_summary(md_text)
+
+        # 5. Direct comment upsert ONLY for same-repo PRs (fork PRs upload artifact for workflow_run)
+        head_repo = ((pr_obj.get("head") or {}).get("repo") or {})
+        base_repo = ((pr_obj.get("base") or {}).get("repo") or {})
+        is_fork = bool(head_repo.get("fork", False)) or (
+            bool(head_repo.get("full_name"))
+            and bool(base_repo.get("full_name"))
+            and head_repo.get("full_name") != base_repo.get("full_name")
+        )
+        token = os.environ.get("GH_TOKEN", "").strip()
+        gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+        if _truthy(os.environ.get("INPUT_UPSERT_COMMENT", "true")) and pr_number:
+            if is_fork:
+                print("Fork PR detected (read-only token): skipping direct comment upsert; uploading eos-proof-packet artifact.")
+            elif token and gh_repo:
+                marker = "<!-- eos-pr-summary -->"
+                api_base = f"https://api.github.com/repos/{gh_repo}"
+                headers = {
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "User-Agent": "eos-proof-check",
+                }
+                try:
+                    list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
+                    existing_id = None
+                    with urllib.request.urlopen(list_req, timeout=15) as resp:
+                        comments = json.loads(resp.read().decode("utf-8"))
+                        for c in comments:
+                            if (c.get("user") or {}).get("login") == "github-actions[bot]" and marker in str(c.get("body") or ""):
+                                existing_id = c.get("id")
+                                break
+                    payload_bytes = json.dumps({"body": md_text}).encode("utf-8")
+                    if existing_id is not None:
+                        req = urllib.request.Request(
+                            f"{api_base}/issues/comments/{existing_id}",
+                            data=payload_bytes,
+                            headers={**headers, "Content-Type": "application/json"},
+                            method="PATCH",
+                        )
+                    else:
+                        req = urllib.request.Request(
+                            f"{api_base}/issues/{pr_number}/comments",
+                            data=payload_bytes,
+                            headers={**headers, "Content-Type": "application/json"},
+                            method="POST",
+                        )
+                    with urllib.request.urlopen(req, timeout=15) as resp:
+                        print(f"Upserted EOS Proof Packet comment (HTTP {resp.status})")
+                except urllib.error.HTTPError as exc:
+                    if exc.code == 403:
+                        print("WARN: HTTP 403 posting PR comment (read-only token); rely on uploaded eos-proof-packet artifact.", file=sys.stderr)
+                    else:
+                        raise
+
+        # 6. Compute final fail-closed exit code
+        strict_enabled = _truthy(os.environ.get("INPUT_STRICT", "true"))
+        fail_on_unlinked = _truthy(os.environ.get("INPUT_FAIL_ON_UNLINKED", "true"))
+        passed = bool(packet.get("passed"))
+        if packet.get("diff_unavailable"):
+            sys.exit(1)
+        if strict_enabled and not passed:
+            if verdict == "fail_no_linked_cards" and not fail_on_unlinked:
+                print("No linked EOS cards (fail-on-unlinked=false); exiting 0.")
+                sys.exit(0)
+            sys.exit(1)
+        sys.exit(0)
+        PY
+
+    - name: Upload sanitized Proof Packet artifact
+      if: always() && steps.run_check.outputs.proof-json-path != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: eos-proof-packet
+        path: |
+          ${{ steps.run_check.outputs.proof-json-path }}
+          ${{ steps.run_check.outputs.proof-md-path }}
+        retention-days: 7
+        if-no-files-found: ignore
