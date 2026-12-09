@@ -149,8 +149,15 @@ DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
     "enabled": False,
     "auto_on_done": False,
     "require_different_agent": False,
+    "require_different_model_family": False,
+    "allow_unknown_model_family": False,
+    "enforce_cross_model_attestation": True,
     "require_evidence_files": False,
     "preferred_model": "",
+    "allowed_writer_models": [],
+    "allowed_auditor_models": [],
+    "recommended_auditor_model": None,
+    "recommended_pairings": dict(eos_config.DEFAULT_RECOMMENDED_PAIRINGS),
     "reopen_on_defect": True,
     "open_bug_on_defect": True,
     "require_acceptance_section": True,
@@ -376,6 +383,182 @@ def evaluate_skeptic_done_gate(
     if not has_defects:
         return "pass_clean"
     return "reopen_on_defect" if reopen_on_defect else "warn_only"
+
+
+MODEL_FAMILIES: tuple[str, ...] = (
+    "anthropic_claude",
+    "google_gemini",
+    "openai",
+    "xai_grok",
+    "open_weights",
+    "unknown",
+)
+
+CROSS_MODEL_AUDIT_GATE_VERDICTS: tuple[str, ...] = (
+    "bypass_disabled",
+    "deny_skip_locked",
+    "allow_audited_skip",
+    "deny_missing_metadata",
+    "deny_attestation_conflict",
+    "deny_same_model_family",
+    "pass_cross_model",
+)
+CROSS_MODEL_AUDIT_DECISIONS: tuple[str, ...] = CROSS_MODEL_AUDIT_GATE_VERDICTS
+
+
+def normalize_model_family(raw_model_or_tool: Any) -> str:
+    """Normalize a raw model name, provider/model slug, or single-model CLI tool to a canonical family."""
+    clean = str(raw_model_or_tool or "").strip().lower()
+    if not clean:
+        return "unknown"
+    if clean in MODEL_FAMILIES:
+        return clean
+
+    tokens = [tok for tok in re.split(r"[/:\s._-]+", clean) if tok]
+    if not tokens:
+        return "unknown"
+
+    if "antigravity" in tokens and any(t in ("neon", "hydrogen", "carbon") for t in tokens):
+        return "google_gemini"
+
+    for tok in tokens:
+        if tok.startswith("claude") or tok.startswith("anthropic"):
+            return "anthropic_claude"
+    for tok in tokens:
+        if tok.startswith("gemini") or tok.startswith("google"):
+            return "google_gemini"
+    for tok in tokens:
+        if tok.startswith("gpt") or tok.startswith("codex") or tok.startswith("openai") or tok in ("o1", "o3", "o4"):
+            return "openai"
+    for tok in tokens:
+        if tok.startswith("grok") or tok.startswith("xai"):
+            return "xai_grok"
+    for tok in tokens:
+        if (
+            tok.startswith("deepseek")
+            or tok.startswith("qwen")
+            or tok.startswith("llama")
+            or tok.startswith("mistral")
+            or tok.startswith("ollama")
+        ):
+            return "open_weights"
+    return "unknown"
+
+
+def _tool_expected_model_family(raw_tool: Any) -> str | None:
+    """Return expected canonical family ONLY for single-vendor CLI tools (None for multi-model tools)."""
+    clean = str(raw_tool or "").strip().lower()
+    if not clean:
+        return None
+    tokens = [tok for tok in re.split(r"[/:\s._-]+", clean) if tok]
+    if not tokens:
+        return None
+    if "antigravity" in tokens:
+        if any(t in ("neon", "hydrogen", "carbon") for t in tokens):
+            return "google_gemini"
+        return None
+    if tokens[0] in ("opencode", "cursor", "windsurf", "cline", "roo", "devin", "openhands", "amp", "goose"):
+        return None
+    if any(t.startswith("claude") or t.startswith("anthropic") for t in tokens):
+        return "anthropic_claude"
+    if any(t.startswith("codex") or t.startswith("openai") for t in tokens):
+        return "openai"
+    if any(t.startswith("gemini") or t.startswith("google") for t in tokens):
+        return "google_gemini"
+    if any(t.startswith("grok") or t.startswith("xai") for t in tokens):
+        return "xai_grok"
+    return None
+
+
+def _model_matches_allowlist(raw_model: str, norm_family: str, allowlist: list[str]) -> bool:
+    """Check whether ``raw_model`` / ``norm_family`` satisfies an allowlist of models or canonical families."""
+    raw_low = str(raw_model or "").strip().lower()
+    if not raw_low and (not norm_family or norm_family == "unknown"):
+        return False
+    broad_aliases = {
+        "anthropic_claude",
+        "google_gemini",
+        "openai",
+        "xai_grok",
+        "open_weights",
+        "claude",
+        "anthropic",
+        "gemini",
+        "google",
+        "gpt",
+        "codex",
+        "grok",
+        "xai",
+        "ollama",
+    }
+    for entry in allowlist:
+        pat = str(entry or "").strip().lower()
+        if not pat:
+            continue
+        if pat == raw_low or (norm_family and norm_family != "unknown" and pat == norm_family):
+            return True
+        if raw_low and raw_low.startswith(pat):
+            return True
+        if pat in broad_aliases and norm_family != "unknown" and normalize_model_family(pat) == norm_family:
+            return True
+    return False
+
+
+def _recommend_auditor_hint(writer_family: str, sk_cfg: dict[str, Any]) -> str:
+    rec = str(sk_cfg.get("recommended_auditor_model") or "").strip()
+    if rec:
+        return f" (recommended auditor: {rec})"
+    pairings = sk_cfg.get("recommended_pairings")
+    if isinstance(pairings, dict) and writer_family in pairings:
+        target = pairings[writer_family]
+        if isinstance(target, list) and target:
+            return f" (recommended pairing for {writer_family}: {', '.join(str(x) for x in target)})"
+        if target:
+            return f" (recommended pairing for {writer_family}: {target})"
+    elif isinstance(pairings, list):
+        for item in pairings:
+            if isinstance(item, (list, tuple)) and len(item) == 2 and str(item[0]).strip().lower() == writer_family:
+                return f" (recommended pairing for {writer_family}: {item[1]})"
+            if isinstance(item, dict) and str(item.get("writer") or "").strip().lower() == writer_family:
+                aud = str(item.get("auditor") or "").strip()
+                if aud:
+                    return f" (recommended pairing for {writer_family}: {aud})"
+    pref = str(sk_cfg.get("preferred_model") or "").strip()
+    if pref:
+        return f" (preferred model: {pref})"
+    return ""
+
+
+def evaluate_cross_model_audit_gate(
+    require_cross_model: bool,
+    upstream_locked: bool,
+    skip_requested: bool,
+    has_writer_family: bool,
+    has_auditor_family: bool,
+    same_family: bool,
+    attestation_conflict: bool,
+) -> str:
+    """Pure 128-state finite decision gate for Cross-Model ``Writer != Auditor`` verification.
+
+    Precedence (fail-closed):
+      1. ``not require_cross_model`` -> ``"bypass_disabled"``
+      2. ``skip_requested`` -> ``"deny_skip_locked"`` if ``upstream_locked`` else ``"allow_audited_skip"``
+      3. ``not has_writer_family or not has_auditor_family`` -> ``"deny_missing_metadata"``
+      4. ``attestation_conflict`` -> ``"deny_attestation_conflict"``
+      5. ``same_family`` -> ``"deny_same_model_family"``
+      6. Otherwise -> ``"pass_cross_model"``
+    """
+    if not bool(require_cross_model):
+        return "bypass_disabled"
+    if bool(skip_requested):
+        return "deny_skip_locked" if bool(upstream_locked) else "allow_audited_skip"
+    if not bool(has_writer_family) or not bool(has_auditor_family):
+        return "deny_missing_metadata"
+    if bool(attestation_conflict):
+        return "deny_attestation_conflict"
+    if bool(same_family):
+        return "deny_same_model_family"
+    return "pass_cross_model"
 
 
 def _pos_int(raw: Any, default: int) -> int:
@@ -683,10 +866,15 @@ def _effective_policy_impl(
     _merge_cb_layer("project", proj_orch.get("circuit_breaker"))
 
     skeptic = dict(DEFAULT_SKEPTIC_CONFIG)
+    skeptic["allowed_writer_models"] = []
+    skeptic["allowed_auditor_models"] = []
+    skeptic["recommended_pairings"] = dict(eos_config.DEFAULT_RECOMMENDED_PAIRINGS)
     _SKEPTIC_KEYS = (
         "enabled",
         "auto_on_done",
         "require_different_agent",
+        "require_different_model_family",
+        "enforce_cross_model_attestation",
         "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
@@ -698,10 +886,13 @@ def _effective_policy_impl(
         "enabled",
         "auto_on_done",
         "require_different_agent",
+        "require_different_model_family",
+        "enforce_cross_model_attestation",
         "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
     )
+    allow_unknown_locked_false = False
 
     def _merge_skeptic_layer(
         layer_name: str,
@@ -710,12 +901,62 @@ def _effective_policy_impl(
         is_master: bool = False,
         meta_locked: set[str] | None = None,
     ) -> None:
+        nonlocal allow_unknown_locked_false
         if not isinstance(raw_sk, dict):
             raw_sk = {}
         if "preferred_model" in raw_sk and raw_sk["preferred_model"] is not None:
             pm = str(raw_sk["preferred_model"]).strip()
             if pm:
                 skeptic["preferred_model"] = pm
+        if "recommended_auditor_model" in raw_sk and raw_sk["recommended_auditor_model"] is not None:
+            rec_aud = str(raw_sk["recommended_auditor_model"]).strip()
+            if rec_aud:
+                skeptic["recommended_auditor_model"] = rec_aud
+        if "recommended_pairings" in raw_sk and raw_sk["recommended_pairings"] is not None:
+            rp = raw_sk["recommended_pairings"]
+            if isinstance(rp, dict):
+                skeptic["recommended_pairings"] = dict(rp)
+            elif isinstance(rp, list):
+                skeptic["recommended_pairings"] = list(rp)
+        for lkey in ("allowed_writer_models", "allowed_auditor_models"):
+            if lkey in raw_sk and isinstance(raw_sk[lkey], (list, tuple)):
+                clean_list = [str(x).strip() for x in raw_sk[lkey] if x is not None and str(x).strip()]
+                if is_master or not skeptic[lkey]:
+                    skeptic[lkey] = clean_list
+                elif clean_list:
+                    # Monotonic: project cannot widen an upstream allowlist
+                    allowed_low = {x.lower() for x in skeptic[lkey]}
+                    filtered = [x for x in clean_list if x.lower() in allowed_low]
+                    if len(filtered) != len(clean_list):
+                        clamps.append(
+                            {
+                                "field": f"skeptic.{lkey}",
+                                "layer": layer_name,
+                                "requested": clean_list,
+                                "effective": filtered or skeptic[lkey],
+                                "reason": f"{layer_name} cannot widen {lkey} set by Master or Parent",
+                            }
+                        )
+                    if filtered:
+                        skeptic[lkey] = filtered
+        if "allow_unknown_model_family" in raw_sk and raw_sk["allow_unknown_model_family"] is not None:
+            au_val = bool(eos_config._coerce_opt_bool(raw_sk["allow_unknown_model_family"]))
+            if is_master:
+                skeptic["allow_unknown_model_family"] = au_val
+                if not au_val:
+                    allow_unknown_locked_false = True
+            elif au_val and allow_unknown_locked_false:
+                clamps.append(
+                    {
+                        "field": "skeptic.allow_unknown_model_family",
+                        "layer": layer_name,
+                        "requested": True,
+                        "effective": False,
+                        "reason": f"{layer_name} cannot enable allow_unknown_model_family locked false by Master",
+                    }
+                )
+            else:
+                skeptic["allow_unknown_model_family"] = au_val
         for k in _SKEPTIC_KEYS:
             sk_key = f"skeptic.{k}"
             if meta_locked is not None:
@@ -1175,24 +1416,30 @@ def _audit_single_done_card(
     pol: dict[str, Any],
     *,
     skeptic_by: str | None = None,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_cross_model: bool = False,
+    notices_out: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     defects: list[dict[str, Any]] = []
     sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
     repo_root = ep.repo_root or ep.root
     uid = f"{ep.name}/{card.id}"
+    upstream_locked_set = set(pol.get("upstream_locked_true") or ())
 
     # 0. Optional independent-agent / cross-model separation check
+    worker_agents: list[str] = []
+    for cand_agent in (
+        card.opt("completed_by"),
+        card.opt("agent"),
+        *epic_mod.agent_ids_in_history(card),
+    ):
+        clean_w = str(cand_agent or "").strip()
+        if clean_w and clean_w.lower() not in {w.lower() for w in worker_agents}:
+            worker_agents.append(clean_w)
+    auditor = str(skeptic_by or "").strip()
+
     if sk_cfg.get("require_different_agent", False):
-        worker_agents: list[str] = []
-        for cand_agent in (
-            card.opt("completed_by"),
-            card.opt("agent"),
-            *epic_mod.agent_ids_in_history(card),
-        ):
-            clean_w = str(cand_agent or "").strip()
-            if clean_w and clean_w.lower() not in {w.lower() for w in worker_agents}:
-                worker_agents.append(clean_w)
-        auditor = str(skeptic_by or "").strip()
         pref_model = str(sk_cfg.get("preferred_model") or card.opt("reviewer_model") or "").strip()
         model_hint = f" (preferred model: {pref_model})" if pref_model else ""
         if not auditor:
@@ -1218,6 +1465,172 @@ def _audit_single_done_card(
                     ),
                 }
             )
+
+    # 0b. Cross-model Writer != Auditor gate & model allowlists
+    require_cross_model = bool(sk_cfg.get("require_different_model_family", False))
+    allow_unknown = bool(sk_cfg.get("allow_unknown_model_family", False))
+    enforce_attestation = bool(sk_cfg.get("enforce_cross_model_attestation", True))
+    cm_upstream_locked = "skeptic.require_different_model_family" in upstream_locked_set
+
+    raw_writer_model = str(
+        card.opt("writer_model_family")
+        or card.opt("writer_model")
+        or card.opt("model_family")
+        or ""
+    ).strip()
+    writer_tool = str(card.opt("writer_tool") or card.opt("session_tool") or "").strip()
+    if raw_writer_model:
+        writer_family = normalize_model_family(raw_writer_model)
+    elif writer_tool:
+        inferred_w = _tool_expected_model_family(writer_tool)
+        writer_family = inferred_w or "unknown"
+        if inferred_w:
+            raw_writer_model = writer_tool
+    else:
+        writer_family = "unknown"
+
+    raw_auditor_model = str(
+        auditor_model_family
+        or card.opt("auditor_model_family")
+        or card.opt("reviewer_model")
+        or ""
+    ).strip()
+    eff_auditor_tool = str(auditor_tool or card.opt("auditor_tool") or "").strip()
+    if raw_auditor_model:
+        auditor_family = normalize_model_family(raw_auditor_model)
+    elif eff_auditor_tool:
+        inferred_a = _tool_expected_model_family(eff_auditor_tool)
+        auditor_family = inferred_a or "unknown"
+        if inferred_a:
+            raw_auditor_model = eff_auditor_tool
+    else:
+        auditor_family = "unknown"
+
+    has_writer_family = bool(
+        writer_family != "unknown"
+        or (allow_unknown and bool(raw_writer_model) and raw_writer_model.lower() != "unknown")
+    )
+    has_auditor_family = bool(
+        auditor_family != "unknown"
+        or (allow_unknown and bool(raw_auditor_model) and raw_auditor_model.lower() != "unknown")
+    )
+
+    attestation_conflict = False
+    conflict_details: list[str] = []
+    if enforce_attestation:
+        exp_wt = _tool_expected_model_family(writer_tool)
+        if exp_wt and writer_family != "unknown" and writer_family != exp_wt:
+            attestation_conflict = True
+            conflict_details.append(f"writer_tool={writer_tool!r} expects {exp_wt}, got {writer_family}")
+        exp_at = _tool_expected_model_family(eff_auditor_tool)
+        if exp_at and auditor_family != "unknown" and auditor_family != exp_at:
+            attestation_conflict = True
+            conflict_details.append(f"auditor_tool={eff_auditor_tool!r} expects {exp_at}, got {auditor_family}")
+
+    if writer_family != "unknown" and auditor_family != "unknown":
+        same_family = writer_family == auditor_family
+    elif allow_unknown and raw_writer_model and raw_auditor_model:
+        same_family = raw_writer_model.lower() == raw_auditor_model.lower()
+    else:
+        same_family = False
+
+    cm_verdict = evaluate_cross_model_audit_gate(
+        require_cross_model,
+        cm_upstream_locked,
+        bool(skip_cross_model),
+        has_writer_family,
+        has_auditor_family,
+        same_family,
+        attestation_conflict,
+    )
+    hint = _recommend_auditor_hint(writer_family, sk_cfg)
+    if cm_verdict == "deny_skip_locked":
+        defects.append(
+            {
+                "code": "skip_cross_model_denied",
+                "severity": "high",
+                "message": (
+                    f"Cannot bypass cross-model audit on {card.id} via --skip-cross-model: "
+                    f"skeptic.require_different_model_family is locked by Master/Parent Policy."
+                ),
+            }
+        )
+    elif cm_verdict == "deny_missing_metadata":
+        missing_parts = []
+        if not has_writer_family:
+            missing_parts.append("writer_model_family")
+        if not has_auditor_family:
+            missing_parts.append("auditor_model_family")
+        defects.append(
+            {
+                "code": "missing_model_family_metadata",
+                "severity": "high",
+                "message": (
+                    f"Card {card.id} requires cross-model audit (skeptic.require_different_model_family is true), "
+                    f"but missing/unknown {', '.join(missing_parts)}{hint}."
+                ),
+            }
+        )
+    elif cm_verdict == "deny_attestation_conflict":
+        defects.append(
+            {
+                "code": "cross_model_attestation_conflict",
+                "severity": "high",
+                "message": (
+                    f"Cross-model attestation conflict on {card.id}: {'; '.join(conflict_details)}."
+                ),
+            }
+        )
+    elif cm_verdict == "deny_same_model_family":
+        disp_fam = writer_family if writer_family != "unknown" else raw_writer_model
+        defects.append(
+            {
+                "code": "same_model_family_denied",
+                "severity": "high",
+                "message": (
+                    f"Writer and Auditor share model family {disp_fam!r} on {card.id} "
+                    f"(skeptic.require_different_model_family is true){hint}."
+                ),
+            }
+        )
+    elif cm_verdict == "bypass_disabled" and notices_out is not None:
+        is_same_agent_self = bool(auditor and any(auditor.lower() == w.lower() for w in worker_agents))
+        if same_family or is_same_agent_self or (not has_auditor_family and not auditor):
+            notices_out.append(
+                {
+                    "uid": uid,
+                    "card_id": card.id,
+                    "code": "same_model_self_audit",
+                    "notice": "Same-Model Self-Audit",
+                    "writer_model_family": writer_family if writer_family != "unknown" else (raw_writer_model or None),
+                    "auditor_model_family": auditor_family if auditor_family != "unknown" else (raw_auditor_model or None),
+                }
+            )
+
+    allowed_writers = list(sk_cfg.get("allowed_writer_models") or [])
+    if allowed_writers and not _model_matches_allowlist(raw_writer_model, writer_family, allowed_writers):
+        defects.append(
+            {
+                "code": "disallowed_writer_model",
+                "severity": "high",
+                "message": (
+                    f"Writer model {raw_writer_model or writer_family!r} on {card.id} is not in "
+                    f"skeptic.allowed_writer_models ({', '.join(allowed_writers)})."
+                ),
+            }
+        )
+    allowed_auditors = list(sk_cfg.get("allowed_auditor_models") or [])
+    if allowed_auditors and not _model_matches_allowlist(raw_auditor_model, auditor_family, allowed_auditors):
+        defects.append(
+            {
+                "code": "disallowed_auditor_model",
+                "severity": "high",
+                "message": (
+                    f"Auditor model {raw_auditor_model or auditor_family!r} on {card.id} is not in "
+                    f"skeptic.allowed_auditor_models ({', '.join(allowed_auditors)})."
+                ),
+            }
+        )
 
     # 1. Open dependency check
     for dep in card.deps:
@@ -1365,11 +1778,14 @@ def skeptic_audit(
     reopen_on_defect: bool | None = None,
     open_bugs: bool | None = None,
     by: str = "skeptic-orchestrator",
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_cross_model: bool = False,
     master_policy_path: Path | str | None = None,
     allow_solo: bool = False,
     card_ids: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Run Skeptical QA audit over ``done`` cards for fresh evidence, acceptance, test runs, and agent separation."""
+    """Run Skeptical QA audit over ``done`` cards for fresh evidence, acceptance, test runs, and agent/model separation."""
     root = Path(repo_root).expanduser().resolve()
     pol = effective_policy(root, master_policy_path=master_policy_path)
     sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
@@ -1390,7 +1806,9 @@ def skeptic_audit(
             "reopened_cards": [],
             "bug_cards_created": [],
             "escalations": [],
+            "cross_model_notices": [],
             "require_different_agent": bool(sk_cfg.get("require_different_agent", False)),
+            "require_different_model_family": bool(sk_cfg.get("require_different_model_family", False)),
             "preferred_model": str(sk_cfg.get("preferred_model") or ""),
         }
 
@@ -1413,6 +1831,7 @@ def skeptic_audit(
     bug_auth = action_authority(pol, "regression_bug_card")
 
     findings: list[dict[str, Any]] = []
+    cross_model_notices: list[dict[str, Any]] = []
     audited_count = 0
     reopened_cards: list[dict[str, Any]] = []
     bug_cards_created: list[dict[str, Any]] = []
@@ -1428,8 +1847,34 @@ def skeptic_audit(
             if card.error or card.status != "done" or card.stage in ledger_stages:
                 continue
             audited_count += 1
-            defects = _audit_single_done_card(ep, card, cards, stale_uids, pol, skeptic_by=by)
+            defects = _audit_single_done_card(
+                ep,
+                card,
+                cards,
+                stale_uids,
+                pol,
+                skeptic_by=by,
+                auditor_model_family=auditor_model_family,
+                auditor_tool=auditor_tool,
+                skip_cross_model=skip_cross_model,
+                notices_out=cross_model_notices,
+            )
             if not defects:
+                if apply and sk_cfg.get("require_different_model_family", False) and skip_cross_model:
+                    actor_lbl = (by or "").strip() or "local-cli"
+                    epic_mod.add_card_comment_epic(
+                        ep,
+                        card.id,
+                        author=actor_lbl,
+                        message="[CROSS-MODEL AUDIT SKIPPED] Card passed with --skip-cross-model while require_different_model_family is enabled; requires cross-model review.",
+                    )
+                elif apply and (auditor_model_family or auditor_tool):
+                    epic_mod.record_card_auditor_metadata(
+                        ep,
+                        card.id,
+                        auditor_model_family=auditor_model_family,
+                        auditor_tool=auditor_tool,
+                    )
                 continue
             defect_summary = "; ".join(d["message"] for d in defects)
             finding = {
@@ -1461,12 +1906,13 @@ def skeptic_audit(
                     continue
 
                 if do_reopen:
-                    reopen_note = f"[Skeptic QA ({by}) reopened to todo: {defect_summary}]"
+                    auditor_lbl = (by or "").strip() or "skeptic-auto"
+                    reopen_note = f"[Skeptic QA ({auditor_lbl}) reopened to todo: {defect_summary}]"
                     epic_mod.set_status(ep, card.id, "todo", note=reopen_note, clear_agent=bool(card.opt("agent")))
                     epic_mod.add_card_comment_epic(
                         ep,
                         card.id,
-                        author=by,
+                        author=auditor_lbl,
                         message=f"Skeptic QA reopened card from done -> todo. Defects: {defect_summary}",
                     )
                     reopened_cards.append(
@@ -1504,7 +1950,7 @@ def skeptic_audit(
         try:
             eos_board.post_message(
                 root,
-                from_agent=by,
+                from_agent=(by or "").strip() or "skeptic-auto",
                 to=f"@{pol['root_human_handle']}",
                 kind="warning",
                 priority="high",
@@ -1525,7 +1971,9 @@ def skeptic_audit(
         "reopened_cards": reopened_cards,
         "bug_cards_created": bug_cards_created,
         "escalations": escalations,
+        "cross_model_notices": cross_model_notices,
         "require_different_agent": bool(sk_cfg.get("require_different_agent", False)),
+        "require_different_model_family": bool(sk_cfg.get("require_different_model_family", False)),
         "preferred_model": str(sk_cfg.get("preferred_model") or ""),
     }
 
@@ -1536,18 +1984,33 @@ def skeptic_audit_card(
     card_id: str,
     *,
     by: str | None = None,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_cross_model: bool = False,
     apply: bool = True,
     allow_solo: bool = True,
     open_bugs: bool = False,
 ) -> dict[str, Any]:
     """Run targeted Skeptic QA on a single ``done`` card (used by opt-in ``skeptic.auto_on_done``)."""
-    auditor = (by or "").strip() or "skeptic-auto"
+    clean_by = (by or "").strip()
+    if not clean_by:
+        pol = effective_policy(repo_root)
+        sk_cfg = pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG
+        if sk_cfg.get("require_different_agent", False) or sk_cfg.get("require_different_model_family", False):
+            auditor = ""
+        else:
+            auditor = "skeptic-auto"
+    else:
+        auditor = clean_by
     return skeptic_audit(
         repo_root,
         epic=epic_obj.root,
         apply=apply,
         open_bugs=open_bugs,
         by=auditor,
+        auditor_model_family=auditor_model_family,
+        auditor_tool=auditor_tool,
+        skip_cross_model=skip_cross_model,
         allow_solo=allow_solo,
         card_ids={card_id},
     )
@@ -2340,17 +2803,22 @@ def orchestrator_tick(
 __all__ = [
     "AUTHORITY_LEVELS",
     "AUTHORITY_RANK",
+    "CROSS_MODEL_AUDIT_DECISIONS",
+    "CROSS_MODEL_AUDIT_GATE_VERDICTS",
     "DEFAULT_AUTHORITY_MATRIX",
     "DEFAULT_CIRCUIT_BREAKER",
     "DEFAULT_SKEPTIC_CONFIG",
+    "MODEL_FAMILIES",
     "VALID_ORCHESTRATOR_GATE_DECISIONS",
     "VALID_ORCHESTRATOR_LEADER_TYPES",
     "action_authority",
     "adjudicate_conflict",
     "effective_policy",
+    "evaluate_cross_model_audit_gate",
     "evaluate_orchestrator_authority_gate",
     "is_root_human_escape",
     "min_authority",
+    "normalize_model_family",
     "orchestrator_status",
     "orchestrator_tick",
     "route_escalation",

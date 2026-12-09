@@ -64,12 +64,14 @@ exclude = [
 [tool.hatch.build.targets.wheel.force-include]
 "framework" = "eos_pkg/_framework"
 "modules" = "eos_pkg/_modules"
+"instructions" = "eos_pkg/_instructions"
 
 [tool.hatch.build.targets.sdist]
 include = [
     "/eos_pkg",
     "/framework",
     "/modules",
+    "/instructions",
     "/README.md",
     "/LICENSE",
     "/CHANGELOG.md",

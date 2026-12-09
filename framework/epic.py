@@ -119,7 +119,9 @@ REQUIRED_KEYS = (
 )
 OPTIONAL_KEYS = (
     "kind", "severity", "visibility",
-    "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model", "worktree", "branch", "owns_paths", "started",
+    "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "reviewer_model",
+    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
     "awaiting", "question", "tags", "issue",
@@ -132,17 +134,22 @@ KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONA
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
     "kind", "severity", "visibility",
-    "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model", "worktree", "branch",
+    "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "reviewer_model",
+    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
     "awaiting", "question", "hold_reason",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
 )
+VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborated", "self_reported")
 BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # agent / worktree / branch / started: who is working the card now (shown by `state`).
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
 FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason",
-    "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model", "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
+    "moved_to", "promoted_from", "owner", "agent", "completed_by", "reviewer_model",
+    "writer_model_family", "writer_tool", "auditor_model_family", "auditor_tool", "cross_model_attestation",
+    "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
@@ -723,6 +730,7 @@ def run_card_verification(
     timeout: int = 300,
     receipt_name: str | None = None,
     agent: str | None = None,
+    model_family: str | None = None,
 ) -> dict[str, Any]:
     """Execute a real local verification command, write a hashable receipt log, and attach it to ``card.evidence:``.
 
@@ -806,20 +814,49 @@ def run_card_verification(
     if len(stderr_txt) > _VERIFY_MAX_STREAM_CHARS:
         stderr_txt = "...[truncated head]...\n" + stderr_txt[-_VERIFY_MAX_STREAM_CHARS:]
 
+    import eos_orchestrator as _eos_orch
+
+    writer_model_raw = str(
+        model_family
+        or pre_card.opt("writer_model_family")
+        or ""
+    ).strip()
+    writer_tool_raw = str(pre_card.opt("writer_tool") or pre_card.opt("session_tool") or "").strip()
+    writer_fam = ""
+    if writer_model_raw:
+        writer_fam = _eos_orch.normalize_model_family(writer_model_raw)
+    elif writer_tool_raw:
+        writer_fam = _eos_orch._tool_expected_model_family(writer_tool_raw) or ""
+    auditor_fam = str(pre_card.opt("auditor_model_family") or pre_card.opt("reviewer_model") or "").strip()
+
+    header_lines = [
+        f"EOS Verification Receipt (v{EOS_VERSION})",
+        f"Card: {card_id}",
+        f"Epic: {epic_obj.name}",
+        f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}",
+        f"Git HEAD: {git_head}",
+    ]
+    if writer_model_raw:
+        header_lines.append(f"Writer Model: {writer_model_raw}")
+    if writer_fam and writer_fam != "unknown":
+        header_lines.append(f"Writer Model Family: {writer_fam}")
+    if writer_tool_raw:
+        header_lines.append(f"Writer Tool: {writer_tool_raw}")
+    if auditor_fam:
+        norm_af = _eos_orch.normalize_model_family(auditor_fam)
+        header_lines.append(f"Auditor Model Family: {norm_af if norm_af != 'unknown' else auditor_fam}")
+    header_lines.extend([
+        f"Command: {cmd_str}",
+        f"Status: {status_label}",
+        f"Exit Code: {exit_code}",
+        f"Started (UTC): {started_utc}",
+        f"Finished (UTC): {finished_utc}",
+        f"Duration (s): {duration_s}",
+    ])
     receipt_body = (
-        f"EOS Verification Receipt (v{EOS_VERSION})\n"
-        f"Card: {card_id}\n"
-        f"Epic: {epic_obj.name}\n"
-        f"Agent: {(agent or pre_card.opt('agent') or 'local').strip()}\n"
-        f"Git HEAD: {git_head}\n"
-        f"Command: {cmd_str}\n"
-        f"Status: {status_label}\n"
-        f"Exit Code: {exit_code}\n"
-        f"Started (UTC): {started_utc}\n"
-        f"Finished (UTC): {finished_utc}\n"
-        f"Duration (s): {duration_s}\n"
-        f"\n--- STDOUT ---\n{stdout_txt.rstrip()}\n"
-        f"\n--- STDERR ---\n{stderr_txt.rstrip()}\n"
+        "\n".join(header_lines)
+        + f"\n\n--- STDOUT ---\n{stdout_txt.rstrip()}\n"
+        + f"\n--- STDERR ---\n{stderr_txt.rstrip()}\n"
     )
     ev_dir.mkdir(parents=True, exist_ok=True)
     atomic_write_text(receipt_path, receipt_body, encoding="utf-8")
@@ -840,6 +877,9 @@ def run_card_verification(
         fm_updates: dict[str, Any] = {"updated": today_et()}
         if ev_changed:
             fm_updates["evidence"] = cur_ev
+        if model_family and str(model_family).strip():
+            norm_mf = _eos_orch.normalize_model_family(model_family)
+            fm_updates["writer_model_family"] = norm_mf if norm_mf != "unknown" else str(model_family).strip()
         set_front_matter(
             lines,
             fm_lines,
@@ -884,8 +924,176 @@ def run_card_verification(
         "timed_out": timed_out,
         "duration_s": duration_s,
         "git_head": git_head,
+        "writer_model": writer_model_raw or None,
+        "writer_model_family": writer_fam or None,
         "receipt_path": rel_receipt,
         "sha256": receipt_sha,
+    }
+
+
+_SAFE_GIT_REF_DRIFT_RE = re.compile(r"^[A-Za-z0-9._/^{}~@:-]+$")
+
+
+def _is_safe_git_ref_for_drift(ref: str) -> bool:
+    s = str(ref or "").strip()
+    if not s or s.startswith("-") or ".." in s:
+        return False
+    return bool(_SAFE_GIT_REF_DRIFT_RE.fullmatch(s))
+
+
+def check_receipt_head_drift(
+    epic_obj: "Epic",
+    card: "Card",
+    *,
+    repo_root: Path | None = None,
+    head_ref: str = "HEAD",
+    case_insensitive: bool = False,
+    check_all_if_no_owns: bool = False,
+) -> dict[str, Any]:
+    """Detect whether code matching ``card.owns_paths`` changed in git commits after ``verify-*.log`` ``Git HEAD``.
+
+    Reusable by ``epic.py stale --require-git-head-fresh``, ``streams.scan_repo_stale_evidence``,
+    and ``eos_proof``. Returns ``{"checked": bool, "drifted": bool, "drifted_files": list[str],
+    "receipt_git_heads": dict[str, str], "reasons": list[str]}``.
+    """
+    eff_root = (repo_root or epic_obj.repo_root or epic_obj.root).expanduser().resolve()
+    card_owns = _normalize_owned_paths(card.lst("owns_paths"))
+    verify_refs: list[tuple[str, Path]] = []
+    for raw_ev in card.lst("evidence"):
+        cand = parse_evidence_ref(raw_ev)
+        if not cand:
+            continue
+        if not re.match(r"^verify-.+\.log$", Path(cand).name, re.IGNORECASE):
+            continue
+        res_p = resolve_evidence_path(epic_obj, cand, repo_root=eff_root)
+        if res_p is not None and res_p.is_file():
+            verify_refs.append((cand, res_p))
+
+    if not verify_refs:
+        return {
+            "checked": False,
+            "drifted": False,
+            "drifted_files": [],
+            "receipt_git_heads": {},
+            "reasons": [],
+        }
+
+    try:
+        wt_chk = subprocess.run(
+            ["git", "-C", str(eff_root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if wt_chk.returncode != 0 or wt_chk.stdout.strip().lower() != "true":
+            return {
+                "checked": False,
+                "drifted": False,
+                "drifted_files": [],
+                "receipt_git_heads": {},
+                "reasons": [],
+            }
+    except OSError:
+        return {
+            "checked": False,
+            "drifted": False,
+            "drifted_files": [],
+            "receipt_git_heads": {},
+            "reasons": [],
+        }
+
+    if not _is_safe_git_ref_for_drift(head_ref):
+        return {
+            "checked": True,
+            "drifted": True,
+            "drifted_files": [],
+            "receipt_git_heads": {},
+            "reasons": [f"invalid target Git ref {head_ref!r} for receipt HEAD drift check"],
+        }
+
+    import eos_board as _eos_board
+
+    receipt_git_heads: dict[str, str] = {}
+    drifted_files: list[str] = []
+    reasons: list[str] = []
+
+    for cand, rec_path in verify_refs:
+        try:
+            txt = rec_path.read_text(encoding="utf-8", errors="replace")[:4096]
+        except OSError as exc:
+            reasons.append(f"unreadable verification receipt {cand}: {exc}")
+            continue
+        m_head = re.search(r"(?m)^Git HEAD:\s*(.+)$", txt)
+        rec_head = m_head.group(1).strip() if m_head else ""
+        receipt_git_heads[cand] = rec_head
+        if not rec_head or rec_head.lower() == "unknown":
+            if card_owns or check_all_if_no_owns:
+                reasons.append(f"verification receipt {cand} is missing a valid Git HEAD")
+            continue
+        if not _is_safe_git_ref_for_drift(rec_head):
+            reasons.append(f"verification receipt {cand} has invalid Git HEAD {rec_head!r}")
+            continue
+
+        anc_proc = subprocess.run(
+            ["git", "-C", str(eff_root), "merge-base", "--is-ancestor", rec_head, head_ref],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if anc_proc.returncode != 0:
+            reasons.append(
+                f"verification receipt {cand} Git HEAD {rec_head[:12]} is not an ancestor of {head_ref}"
+            )
+            continue
+
+        if not card_owns and not check_all_if_no_owns:
+            continue
+
+        diff_proc = subprocess.run(
+            ["git", "-C", str(eff_root), "-c", "core.quotepath=false", "diff", "--name-only", "-z", f"{rec_head}..{head_ref}"],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if diff_proc.returncode != 0:
+            reasons.append(f"failed diffing {rec_head[:12]}..{head_ref} for receipt {cand}")
+            continue
+
+        changed_since = [
+            _normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+            for chunk in diff_proc.stdout.split(b"\x00")
+            if chunk
+        ]
+        changed_since = [p for p in changed_since if p]
+        if not changed_since:
+            continue
+
+        matched_for_rec: list[str] = []
+        if card_owns:
+            for p in changed_since:
+                if any(_eos_board.paths_overlap(p, ow, case_insensitive=case_insensitive) for ow in card_owns):
+                    matched_for_rec.append(p)
+        elif check_all_if_no_owns:
+            for p in changed_since:
+                if "/_eos/" not in f"/{p}" and not p.startswith("_eos/") and "/evidence/" not in f"/{p}":
+                    matched_for_rec.append(p)
+
+        if matched_for_rec:
+            drifted_files.extend(matched_for_rec)
+            sample = ", ".join(matched_for_rec[:5])
+            reasons.append(
+                f"post-verify Git HEAD drift on {cand} ({rec_head[:12]}..{head_ref}): "
+                f"{len(matched_for_rec)} owned file(s) modified after verify ({sample})"
+            )
+
+    return {
+        "checked": True,
+        "drifted": bool(reasons),
+        "drifted_files": sorted(set(drifted_files)),
+        "receipt_git_heads": receipt_git_heads,
+        "reasons": reasons,
     }
 
 
@@ -2022,6 +2230,15 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if "visibility" in meta and meta["visibility"] is not None:
         if not isinstance(meta["visibility"], str) or meta["visibility"].strip().lower() not in VALID_VISIBILITIES:
             errs.append(f"{name}: 'visibility' {meta['visibility']!r} must be one of {', '.join(VALID_VISIBILITIES)} or null")
+    if "cross_model_attestation" in meta and meta["cross_model_attestation"] is not None:
+        if (
+            not isinstance(meta["cross_model_attestation"], str)
+            or meta["cross_model_attestation"].strip().lower() not in VALID_CROSS_MODEL_ATTESTATIONS
+        ):
+            errs.append(
+                f"{name}: 'cross_model_attestation' {meta['cross_model_attestation']!r} "
+                f"must be one of {', '.join(VALID_CROSS_MODEL_ATTESTATIONS)} or null"
+            )
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
     if "resources" in meta and meta["resources"] is not None:
@@ -2323,6 +2540,8 @@ def validate(
             isinstance(repo_cfg.get("orchestrator"), dict) and repo_cfg["orchestrator"].get("skeptic") is not None
         ):
             rep.errors.extend(eos_config.validate_skeptic_config(repo_cfg))
+        if "pr_proof" in repo_cfg and repo_cfg.get("pr_proof") is not None:
+            rep.errors.extend(eos_config.validate_pr_proof_config(repo_cfg))
 
     try:
         expected = render_all(epic, cards, follow=follow)
@@ -3592,6 +3811,11 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          clear_claimed_session: bool = False,
                          priority: int | None = None,
                          completed_by: str | None = None,
+                         writer_model_family: str | None = None,
+                         writer_tool: str | None = None,
+                         auditor_model_family: str | None = None,
+                         auditor_tool: str | None = None,
+                         cross_model_attestation: str | None = None,
                          rehash_evidence: bool = False) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
@@ -3740,11 +3964,32 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         eff_completed_by = (completed_by or agent or card.opt("agent") or "").strip() or None
         if eff_completed_by and (old != "done" or not card.opt("completed_by")):
             updates["completed_by"] = eff_completed_by
+        if auditor_model_family and str(auditor_model_family).strip():
+            updates["auditor_model_family"] = str(auditor_model_family).strip()
+        if auditor_tool and str(auditor_tool).strip():
+            updates["auditor_tool"] = str(auditor_tool).strip()
     elif old == "done" and status in ("todo", "in_progress"):
         if card.meta.get("evidence_hashes") is not None:
             updates["evidence_hashes"] = None
         if card.meta.get("completed_by") is not None:
             updates["completed_by"] = None
+        if card.meta.get("auditor_model_family") is not None:
+            updates["auditor_model_family"] = None
+        if card.meta.get("auditor_tool") is not None:
+            updates["auditor_tool"] = None
+    if writer_model_family and str(writer_model_family).strip():
+        updates["writer_model_family"] = str(writer_model_family).strip()
+    if writer_tool and str(writer_tool).strip():
+        updates["writer_tool"] = str(writer_tool).strip()
+    elif not clear_agent and (agent or status == "in_progress") and updates.get("session_tool"):
+        updates["writer_tool"] = updates["session_tool"]
+    if cross_model_attestation and str(cross_model_attestation).strip():
+        att_clean = str(cross_model_attestation).strip().lower()
+        if att_clean not in VALID_CROSS_MODEL_ATTESTATIONS:
+            raise EosError(
+                f"cross_model_attestation must be one of {', '.join(VALID_CROSS_MODEL_ATTESTATIONS)} (got {cross_model_attestation!r})"
+            )
+        updates["cross_model_attestation"] = att_clean
     set_front_matter(
         lines,
         fm_lines,
@@ -3790,12 +4035,63 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
     return path
 
 
+def _normalize_model_field_value(raw: str | None) -> str | None:
+    clean = str(raw or "").strip()
+    if not clean:
+        return None
+    import eos_orchestrator as _eos_orch
+
+    norm = _eos_orch.normalize_model_family(clean)
+    return norm if norm != "unknown" else clean
+
+
+def record_card_auditor_metadata(
+    epic: Epic,
+    card_id: str,
+    *,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    cross_model_attestation: str | None = None,
+) -> Path | None:
+    """Persist auditor model-family / tool metadata onto an existing card under ``epic_lock``."""
+    updates: dict[str, Any] = {}
+    norm_af = _normalize_model_field_value(auditor_model_family)
+    if norm_af:
+        updates["auditor_model_family"] = norm_af
+    clean_at = str(auditor_tool or "").strip()
+    if clean_at:
+        updates["auditor_tool"] = clean_at
+    if cross_model_attestation and str(cross_model_attestation).strip():
+        att_clean = str(cross_model_attestation).strip().lower()
+        if att_clean not in VALID_CROSS_MODEL_ATTESTATIONS:
+            raise EosError(
+                f"cross_model_attestation must be one of {', '.join(VALID_CROSS_MODEL_ATTESTATIONS)} (got {cross_model_attestation!r})"
+            )
+        updates["cross_model_attestation"] = att_clean
+    if not updates:
+        return None
+    with epic_lock(epic):
+        path = epic.work / f"{card_id}.md"
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        _fm, _b, fm_lines = split_front_matter(text)
+        updates["updated"] = today_et()
+        set_front_matter(lines, fm_lines, updates, path.name)
+        atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    return path
+
+
 def _maybe_run_auto_skeptic_on_done(
     epic: Epic,
     card_id: str,
     *,
     skeptic_by: str | None = None,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
     skip_skeptic: bool = False,
+    skip_cross_model: bool = False,
 ) -> dict[str, Any] | None:
     """Run opt-in Skeptic QA after a card transitions to ``done`` (runs outside ``epic_lock``)."""
     repo_root = epic.repo_root or epic.root
@@ -3862,6 +4158,9 @@ def _maybe_run_auto_skeptic_on_done(
         epic,
         card_id,
         by=(skeptic_by or "").strip() or None,
+        auditor_model_family=auditor_model_family,
+        auditor_tool=auditor_tool,
+        skip_cross_model=skip_cross_model,
         apply=True,
         allow_solo=True,
     )
@@ -3887,18 +4186,32 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                accept_worktree: str | None = None, session_tool: str | None = None,
                session_id: str | None = None, chat_title: str | None = None,
                skeptic_by: str | None = None, skip_skeptic: bool = False,
+               auditor_model_family: str | None = None, auditor_tool: str | None = None,
+               skip_cross_model: bool = False,
                rehash_evidence: bool = False) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line."""
+    norm_af = _normalize_model_field_value(auditor_model_family)
+    clean_at = str(auditor_tool or "").strip() or None
     with epic_lock(epic):
         updated_path = _set_status_unlocked(
             epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
             branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
             started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
             reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
-            session_id=session_id, chat_title=chat_title, rehash_evidence=rehash_evidence,
+            session_id=session_id, chat_title=chat_title,
+            auditor_model_family=norm_af, auditor_tool=clean_at,
+            rehash_evidence=rehash_evidence,
         )
     if status == "done":
-        _maybe_run_auto_skeptic_on_done(epic, card_id, skeptic_by=skeptic_by, skip_skeptic=skip_skeptic)
+        _maybe_run_auto_skeptic_on_done(
+            epic,
+            card_id,
+            skeptic_by=skeptic_by,
+            auditor_model_family=norm_af,
+            auditor_tool=clean_at,
+            skip_skeptic=skip_skeptic,
+            skip_cross_model=skip_cross_model,
+        )
     return updated_path
 
 
@@ -4483,6 +4796,8 @@ def claim_card(
     session_tool: str | None = None,
     session_id: str | None = None,
     chat_title: str | None = None,
+    model_family: str | None = None,
+    cross_model_attestation: str | None = None,
     owns_paths: list[str] | None = None,
     strict_paths: bool = False,
     allow_overlap: bool = False,
@@ -5127,6 +5442,24 @@ def claim_card(
                 eff_pid = owner_pid
                 if eff_pid is not None and (isinstance(eff_pid, bool) or not isinstance(eff_pid, int) or eff_pid <= 0):
                     raise EosError("--owner-pid must be a positive integer")
+                auto_tool_c, _auto_sid_c = detect_agent_session()
+                eff_w_tool = (session_tool or "").strip() or auto_tool_c or None
+                eff_w_mf = _normalize_model_field_value(model_family)
+                if not eff_w_mf and eff_w_tool:
+                    import eos_orchestrator as _eos_orch
+
+                    eff_w_mf = _eos_orch._tool_expected_model_family(eff_w_tool)
+                eff_att: str | None = None
+                if cross_model_attestation and str(cross_model_attestation).strip():
+                    eff_att = str(cross_model_attestation).strip().lower()
+                elif os.environ.get("EOS_DISPATCHER_ATTESTATION", "").strip().lower() == "dispatcher_observed":
+                    eff_att = "dispatcher_observed"
+                elif eff_w_mf or eff_w_tool:
+                    has_tr = any(p.is_file() for p in _local_transcript_candidates(caller_sid, eff_w_tool))
+                    if has_tr:
+                        eff_att = "transcript_corroborated"
+                    elif eff_w_mf:
+                        eff_att = "self_reported"
                 updated_path = _set_status_unlocked(
                     target_epic,
                     card_id,
@@ -5142,6 +5475,9 @@ def claim_card(
                     claim_epoch=next_epoch,
                     claimed_at=claimed_iso,
                     owner_pid=eff_pid,
+                    writer_model_family=eff_w_mf,
+                    writer_tool=eff_w_tool,
+                    cross_model_attestation=eff_att,
                     clear_claimed_session=(not was_already_claimed and not caller_sid),
                 )
                 break
@@ -5302,6 +5638,9 @@ def release_card(
     expected_claim_epoch: int | None = None,
     skeptic_by: str | None = None,
     skip_skeptic: bool = False,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_cross_model: bool = False,
     session_id: str | None = None,
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
@@ -5390,6 +5729,8 @@ def release_card(
                         file=sys.stderr,
                     )
         rel_agent = clean_agent or holder
+        norm_af = _normalize_model_field_value(auditor_model_family)
+        clean_at = str(auditor_tool or "").strip() or None
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -5399,6 +5740,8 @@ def release_card(
             clear_worktree=clear_worktree,
             accept_worktree=accept_worktree,
             completed_by=rel_agent if status == "done" else None,
+            auditor_model_family=norm_af if status == "done" else None,
+            auditor_tool=clean_at if status == "done" else None,
         )
 
     # Zero-nested-lock invariant: release epic_lock before acquiring board_lock.
@@ -5423,11 +5766,25 @@ def release_card(
         except Exception:  # noqa: BLE001
             pass
     if status == "done":
+        eff_skeptic_by: str | None = (skeptic_by or "").strip() or None
+        if eff_skeptic_by is None:
+            try:
+                import eos_orchestrator as _eos_orch
+
+                pol_r = _eos_orch.effective_policy(target_epic.repo_root or target_epic.root)
+                sk_r = pol_r.get("skeptic") or {}
+                if not sk_r.get("require_different_model_family", False) and not sk_r.get("require_different_agent", False):
+                    eff_skeptic_by = rel_agent
+            except Exception:
+                eff_skeptic_by = rel_agent
         _maybe_run_auto_skeptic_on_done(
             target_epic,
             card_id,
-            skeptic_by=skeptic_by or rel_agent,
+            skeptic_by=eff_skeptic_by,
+            auditor_model_family=norm_af,
+            auditor_tool=clean_at,
             skip_skeptic=skip_skeptic,
+            skip_cross_model=skip_cross_model,
         )
     return updated_path
 
@@ -9490,11 +9847,51 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `eos --repo <path> <cmd>`)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    ini = sub.add_parser("init", parents=[common], help="bootstrap _eos/ for a new or resumed epic from scripts/eos_templates/")
-    ini.add_argument("--id", required=True, help="epic id, for example EPIC_912_XYZ (the folder must be named EPIC_912_XYZ_<DESCRIPTION>)")
-    ini.add_argument("--title", required=True)
-    ini.add_argument("--scope", default="", help="one line for the EPIC.md front matter 'scope' (default: the title, to be replaced)")
-    ini.add_argument("--light", action="store_true", help="small epic: EPIC.md, DECISIONS.md, STATE.md and work/ only (no PLAN.md, LOG/, generated/, README.md)")
+    def _add_repo_init_flags(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--repo", type=Path, default=None, help="target repository root (defaults to current working directory)")
+        sp.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview 10-second repo X-Ray and planned changes without writing files")
+        sp.add_argument("--yes", "-y", action="store_true", help="apply onboarding non-interactively")
+        sp.add_argument("--trial", action="store_true", help="run onboarding on a local sibling clone (`../<repo>-eos-trial`) leaving the original repo untouched")
+        sp.add_argument("--uninstall", action="store_true", help="reversibly remove EOS markers and EOS runtime files while keeping specs/ intact")
+        sp.add_argument("--scan-todos", dest="scan_todos", action="store_true", help="opt-in bounded scan of source TODO/FIXME comments (secret-redacted)")
+        sp.add_argument("--cross-model", dest="cross_model", action="store_true", default=None, help="enable Cross-Model Writer != Auditor QA in generated eos_repo_config.yaml")
+        sp.add_argument("--no-cross-model", dest="cross_model", action="store_false", help="keep Cross-Model Writer != Auditor QA disabled in generated config")
+        sp.add_argument("--no-open", dest="no_open", action="store_true", help="do not auto-open the local EOS Dashboard in a browser after init")
+        sp.add_argument("--allow-non-git", dest="allow_non_git", action="store_true", help="allow repo onboarding outside a Git repository")
+        sp.add_argument("--port", type=int, default=8765, help="dashboard port when launching UI (default: 8765)")
+        sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ini = sub.add_parser("init", help="onboard a repository (`eos init`) or bootstrap _eos/ for an epic (`epic.py init --epic ... --id ... --title ...`)")
+    ini.add_argument("--epic", default=None, help="epic folder (for legacy epic bootstrap mode with --id and --title)")
+    ini.add_argument("--id", default=None, help="epic id, for example EPIC_912_XYZ (routes to epic bootstrap)")
+    ini.add_argument("--title", default=None, help="epic title (routes to epic bootstrap)")
+    ini.add_argument("--scope", default="", help="one line for the EPIC.md front matter 'scope' (epic bootstrap)")
+    ini.add_argument("--light", action="store_true", help="small epic: EPIC.md, DECISIONS.md, STATE.md and work/ only (epic bootstrap)")
+    _add_repo_init_flags(ini)
+
+    ini_ep = sub.add_parser("init-epic", parents=[common], help="bootstrap _eos/ for a new or resumed epic")
+    ini_ep.add_argument("--id", required=True, help="epic id, for example EPIC_912_XYZ (the folder must be named EPIC_912_XYZ_<DESCRIPTION>)")
+    ini_ep.add_argument("--title", required=True)
+    ini_ep.add_argument("--scope", default="", help="one line for the EPIC.md front matter 'scope' (default: the title, to be replaced)")
+    ini_ep.add_argument("--light", action="store_true", help="small epic: EPIC.md, DECISIONS.md, STATE.md and work/ only (no PLAN.md, LOG/, generated/, README.md)")
+
+    onb = sub.add_parser("onboard", help="10-second Repo X-Ray and reversible repository onboarding")
+    _add_repo_init_flags(onb)
+
+    xry = sub.add_parser("xray", help="read-only 10-second Repo X-Ray (or pass --yes to apply onboarding)")
+    _add_repo_init_flags(xry)
+
+    rpl = sub.add_parser("replay", help="compile a zero-CDN, zero-PII time-lapse HTML build movie and/or 1200x630 summary SVG card")
+    rpl.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rpl.add_argument("--epic", action="append", default=[], help="epic folder or ID to include (repeatable; default: all public epics)")
+    rpl.add_argument("--all", dest="all_epics", action="store_true", help="include all public epics in the repository")
+    rpl.add_argument("--out", type=Path, default=None, help="output path for HTML/JSON/SVG artifact")
+    rpl.add_argument("--svg-out", dest="svg_out", type=Path, default=None, help="optional output path for standalone 1200x630 summary SVG card")
+    rpl.add_argument("--format", dest="replay_format", choices=("html", "json", "svg"), default="html", help="primary output format (default: html)")
+    rpl.add_argument("--theme", choices=("auto", "light", "dark"), default="auto", help="color theme (auto|light|dark)")
+    rpl.add_argument("--include-cost", dest="include_cost", action="store_true", help="include aggregate recorded token/USD totals (opt-in)")
+    rpl.add_argument("--dry-run", dest="dry_run", action="store_true", help="compile and validate replay bundle without writing files")
+    rpl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     v = sub.add_parser("validate", parents=[common], help="check cards, decisions, EPIC.md front matter, coverage, STATE.md; warns when derived files are stale")
     v.add_argument("--decisions-base", default="HEAD", help="git revision DECISIONS.md must be append-only against (default HEAD)")
@@ -9517,6 +9914,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     st_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     st_ev.add_argument("--exclude-private", action="store_true", help="omit private streams when scanning (e.g. in CI)")
     st_ev.add_argument("--tracked-only", action="store_true", help="skip absolute machine-local paths and gitignored artifacts (for CI runners)")
+    st_ev.add_argument("--require-committed-receipts", dest="require_committed_receipts", action="store_true", help="flag done cards whose only verify-*.log receipts are gitignored or uncommitted")
+    st_ev.add_argument("--require-git-head-fresh", dest="require_git_head_fresh", action="store_true", help="flag done cards whose card.owns_paths changed in git commits after verify-*.log Git HEAD")
 
     snap = sub.add_parser("snapshot", parents=[common], help="pin an external non-repo input (API response, DB extract, model output) into <epic>/evidence/snapshots/ as a hash-tracked evidence artifact")
     snap.add_argument("name", help="snapshot name (e.g. api-rates, db-metrics, eval-output)")
@@ -9533,6 +9932,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ver.add_argument("--timeout", type=int, default=300, help="command timeout in seconds (default: 300)")
     ver.add_argument("--out", dest="receipt_out", default=None, help="optional receipt filename under <epic>/evidence/ (default: verify-<ID>.log)")
     ver.add_argument("--agent", default=None, help="optional agent identifier recorded in the receipt")
+    ver.add_argument("--model-family", dest="model_family", default=None, help="optional writer model or canonical model family recorded in the receipt")
     ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON receipt summary")
     ver.add_argument("verify_cmd", nargs="*", help="verification command after `--` (e.g. `-- pytest -q tests/test_auth.py`)")
 
@@ -9613,8 +10013,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                    help="needed to give a card whose status is moved any other status (it is closed here; the work lives in its moved_to)")
     s.add_argument("--skeptic-by", dest="skeptic_by", default=None,
                    help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
+    s.add_argument("--auditor-model-family", dest="auditor_model_family", default=None,
+                   help="auditor model or canonical model family for Cross-Model Writer != Auditor QA")
+    s.add_argument("--auditor-tool", dest="auditor_tool", default=None,
+                   help="auditor IDE/CLI tool name for cross-model provenance corroboration")
     s.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true",
                    help="bypass repo-level skeptic.auto_on_done (logged loudly to card Comments; denied if locked by Master Policy)")
+    s.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true",
+                   help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
     s.add_argument("--rehash-evidence", dest="rehash_evidence", action="store_true",
                    help="done -> done only: explicitly refresh recorded evidence_hashes (logged audibly as [EVIDENCE REHASHED] in History)")
 
@@ -9642,6 +10048,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cl.add_argument("--session-tool", help="override auto-detected AI tool (antigravity, cursor, claude-code, codex)")
     cl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     cl.add_argument("--chat-title", help="optional human-readable chat/session title")
+    cl.add_argument("--model-family", dest="model_family", default=None, help="writer model or canonical model family (e.g. claude-sonnet-4-5, google_gemini, openai)")
     cl.add_argument("--queue-rev", dest="expected_queue_rev", default=None, help="optional CAS check against current queue_rev")
     cl.add_argument("--ack-precedence", dest="ack_precedence", default=None, help="audited reason to override queue/inbox precedence gate")
     cl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
@@ -9660,7 +10067,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--expected-claim-epoch", dest="expected_claim_epoch", type=int, default=None, help="fail-closed CAS check against monotonic claim_epoch")
     rl.add_argument("--session-id", help="override auto-detected conversation/session ID")
     rl.add_argument("--skeptic-by", dest="skeptic_by", default=None, help="independent skeptic auditor ID when skeptic.auto_on_done + skeptic.require_different_agent are enabled")
+    rl.add_argument("--auditor-model-family", dest="auditor_model_family", default=None, help="auditor model or canonical model family for Cross-Model Writer != Auditor QA")
+    rl.add_argument("--auditor-tool", dest="auditor_tool", default=None, help="auditor IDE/CLI tool name for cross-model provenance corroboration")
     rl.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true", help="skip opt-in skeptic.auto_on_done check for this release")
+    rl.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true", help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
 
     ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
     ib_sub = ib.add_subparsers(dest="inbox_cmd", required=True)
@@ -10116,10 +10526,18 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         choices=("readonly", "cos", "full"),
         help="least-privilege MCP tool profile (default: cos)",
     )
+    import eos_mcp as _eos_mcp_cli
+
     mcp_cfg.add_argument(
         "--client",
         default="generic",
-        choices=("claude", "antigravity", "cursor", "devin", "openclaw", "vscode", "windsurf", "generic"),
+        choices=tuple(
+            getattr(
+                _eos_mcp_cli,
+                "VALID_MCP_CLIENTS",
+                ("claude", "antigravity", "cursor", "devin", "openclaw", "vscode", "windsurf", "generic"),
+            )
+        ),
         help="target MCP client format (default: generic)",
     )
     mcp_cfg.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
@@ -10285,6 +10703,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     orch_sk.add_argument("--no-reopen", dest="no_reopen", action="store_true", help="do not reopen flagged done cards when --apply is set")
     orch_sk.add_argument("--no-bugs", dest="no_bugs", action="store_true", help="do not create BUG cards when --apply is set")
     orch_sk.add_argument("--by", default="skeptic-orchestrator", help="skeptic agent identifier")
+    orch_sk.add_argument("--auditor-model-family", dest="auditor_model_family", default=None, help="auditor model or canonical model family for Cross-Model Writer != Auditor QA")
+    orch_sk.add_argument("--auditor-tool", dest="auditor_tool", default=None, help="auditor IDE/CLI tool name for cross-model provenance corroboration")
+    orch_sk.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true", help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
     orch_sk.add_argument("--solo", action="store_true", help="run Skeptic QA in solo mode even when orchestrator.enabled is false")
     orch_sk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -10354,11 +10775,143 @@ def main(argv: list[str] | None = None) -> int:
         mod_handler = getattr(args, "_module_handler", None)
         if callable(mod_handler):
             return int(mod_handler(args, sys.modules[__name__]))
-        if args.cmd == "init":
+        if args.cmd == "init-epic":
             written = init_epic(args.epic, args.id, args.title, args.light, args.scope)
             root = Path(args.epic).expanduser().resolve()
             print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
             print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
+            return 0
+        if args.cmd in ("init", "onboard", "xray"):
+            if args.cmd == "init" and (args.id is not None or args.title is not None or args.epic is not None):
+                missing = []
+                if not args.epic:
+                    missing.append("--epic")
+                if not args.id:
+                    missing.append("--id")
+                if not args.title:
+                    missing.append("--title")
+                if missing:
+                    print(
+                        f"epic.py init: error: legacy epic bootstrap requires {', '.join(missing)}",
+                        file=sys.stderr,
+                    )
+                    return 2
+                written = init_epic(args.epic, args.id, args.title, args.light, args.scope)
+                root = Path(args.epic).expanduser().resolve()
+                print(f"created {root / '_eos'} ({'light' if args.light else 'full'}): " + ", ".join(sorted(p.relative_to(root / '_eos').as_posix() for p in written)))
+                print("next: edit EPIC.md (scope, standing rules), then `epic.py new` for each work item, `epic.py validate`, and `epic.py render`.")
+                return 0
+            import eos_init as _eos_init
+
+            target_root = (args.repo if getattr(args, "repo", None) is not None else Path.cwd()).expanduser().resolve()
+            eff_dry_run = bool(getattr(args, "dry_run", False))
+            if args.cmd == "xray" and not getattr(args, "yes", False) and not getattr(args, "uninstall", False):
+                eff_dry_run = True
+            res = _eos_init.run_repo_init(
+                target_root,
+                dry_run=eff_dry_run,
+                yes=bool(getattr(args, "yes", False)),
+                trial=bool(getattr(args, "trial", False)),
+                uninstall=bool(getattr(args, "uninstall", False)),
+                scan_todos=bool(getattr(args, "scan_todos", False)),
+                cross_model=getattr(args, "cross_model", None),
+                no_open=bool(getattr(args, "no_open", False)),
+                allow_non_git=bool(getattr(args, "allow_non_git", False)),
+                port=int(getattr(args, "port", 8765) or 8765),
+            )
+            if getattr(args, "as_json", False):
+                print(json.dumps(res, indent=2, default=str))
+            else:
+                print(_eos_init.format_init_summary(res))
+                if not res.get("ok") and res.get("error"):
+                    print(f"error: {res['error']}", file=sys.stderr)
+            return int(res.get("exit_code", 0 if res.get("ok") else 1))
+        if args.cmd == "replay":
+            import eos_replay as _eos_replay
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.all_epics or not args.epic:
+                epic_dirs = None
+            else:
+                epic_dirs = []
+                discovered_map: dict[str, Path] | None = None
+                for raw_ep in args.epic:
+                    cand_p = Path(raw_ep)
+                    if cand_p.is_absolute() or (repo_root / cand_p).exists():
+                        epic_dirs.append(raw_ep)
+                    else:
+                        if discovered_map is None:
+                            discovered_map = {ep.root.name: ep.root for ep in _iter_repo_epics_for_board(repo_root)}
+                        matched_p = discovered_map.get(str(raw_ep).strip().rstrip("/"))
+                        epic_dirs.append(str(matched_p) if matched_p is not None else raw_ep)
+            bundle = _eos_replay.compile_replay_bundle(
+                repo_root,
+                epic_dirs=epic_dirs,
+                include_cost=bool(args.include_cost),
+                theme=args.theme,
+            )
+            primary_fmt = args.replay_format
+            if primary_fmt == "json":
+                primary_text = json.dumps(bundle, indent=2, ensure_ascii=False) + "\n"
+            elif primary_fmt == "svg":
+                primary_text = _eos_replay.render_replay_summary_svg(bundle, theme=args.theme)
+            else:
+                primary_text = _eos_replay.render_replay_html(bundle, theme=args.theme)
+            svg_text = (
+                _eos_replay.render_replay_summary_svg(bundle, theme=args.theme)
+                if args.svg_out is not None
+                else None
+            )
+
+            written_paths: list[str] = []
+            if not args.dry_run:
+                out_target = args.out
+                if out_target is None and args.svg_out is None and not args.as_json:
+                    out_target = repo_root / ".eos-site" / f"replay.{primary_fmt}"
+                if out_target is not None:
+                    out_p = out_target.expanduser()
+                    if out_p.is_symlink():
+                        raise EosError(f"Refusing to write replay output through symlink: {out_p}")
+                    out_p.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write_text(out_p, primary_text, encoding="utf-8")
+                    written_paths.append(str(out_p))
+                if args.svg_out is not None and svg_text is not None:
+                    svg_p = args.svg_out.expanduser()
+                    if svg_p.is_symlink():
+                        raise EosError(f"Refusing to write replay SVG through symlink: {svg_p}")
+                    svg_p.parent.mkdir(parents=True, exist_ok=True)
+                    atomic_write_text(svg_p, svg_text, encoding="utf-8")
+                    written_paths.append(str(svg_p))
+
+            if args.as_json:
+                if primary_fmt == "json" and args.out is None:
+                    print(json.dumps(bundle, indent=2, ensure_ascii=False))
+                else:
+                    print(
+                        json.dumps(
+                            {
+                                "ok": True,
+                                "format": primary_fmt,
+                                "theme": args.theme,
+                                "include_cost": bool(args.include_cost),
+                                "dry_run": bool(args.dry_run),
+                                "written_files": written_paths,
+                                "summary": bundle.get("summary") or {},
+                                "epics": bundle.get("epics") or [],
+                            },
+                            indent=2,
+                            ensure_ascii=False,
+                        )
+                    )
+            else:
+                summ = bundle.get("summary") or {}
+                tag = " (dry-run)" if args.dry_run else ""
+                dest_desc = ", ".join(written_paths) if written_paths else "(stdout/dry-run)"
+                print(
+                    f"replay{tag}: {summ.get('epics_total', 0)} epic(s), "
+                    f"{summ.get('cards_done', 0)}/{summ.get('cards_total', 0)} card(s) done, "
+                    f"{summ.get('events_count', 0)} event(s) -> {dest_desc}"
+                )
             return 0
         if args.cmd == "notify":
             import eos_webhooks as _eos_webhooks
@@ -10882,6 +11435,9 @@ def main(argv: list[str] | None = None) -> int:
                     reopen_on_defect=False if args.no_reopen else None,
                     open_bugs=False if args.no_bugs else None,
                     by=args.by,
+                    auditor_model_family=getattr(args, "auditor_model_family", None),
+                    auditor_tool=getattr(args, "auditor_tool", None),
+                    skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                     allow_solo=bool(args.solo),
                 )
                 if args.as_json:
@@ -11006,6 +11562,8 @@ def main(argv: list[str] | None = None) -> int:
                 exclude_private=args.exclude_private,
                 tracked_only=args.tracked_only,
                 require_hashes=bool(getattr(args, "require_hashes", False)),
+                require_committed_receipts=bool(getattr(args, "require_committed_receipts", False)),
+                require_git_head_fresh=bool(getattr(args, "require_git_head_fresh", False)),
                 warnings_out=unhashed_warnings,
                 epic_mod=sys.modules[__name__],
             )
@@ -12453,6 +13011,7 @@ def main(argv: list[str] | None = None) -> int:
                 session_tool=args.session_tool,
                 session_id=args.session_id,
                 chat_title=args.chat_title,
+                model_family=getattr(args, "model_family", None),
                 owns_paths=args.owns_paths or None,
                 strict_paths=args.strict_paths,
                 allow_overlap=args.allow_overlap,
@@ -12515,6 +13074,7 @@ def main(argv: list[str] | None = None) -> int:
                 timeout=args.timeout,
                 receipt_name=args.receipt_out,
                 agent=args.agent,
+                model_family=getattr(args, "model_family", None),
             )
             unread_dirs = _get_unread_coordinator_directives(epic)
             if args.as_json:
@@ -12549,6 +13109,9 @@ def main(argv: list[str] | None = None) -> int:
                 expected_claim_epoch=args.expected_claim_epoch,
                 skeptic_by=args.skeptic_by,
                 skip_skeptic=bool(args.skip_skeptic),
+                auditor_model_family=getattr(args, "auditor_model_family", None),
+                auditor_tool=getattr(args, "auditor_tool", None),
+                skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                 session_id=args.session_id,
             )
             print(f"released {args.id} → {args.status} ({epic.display(path)})")
@@ -12570,6 +13133,9 @@ def main(argv: list[str] | None = None) -> int:
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
                               session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title,
                               skeptic_by=args.skeptic_by, skip_skeptic=bool(args.skip_skeptic),
+                              auditor_model_family=getattr(args, "auditor_model_family", None),
+                              auditor_tool=getattr(args, "auditor_tool", None),
+                              skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                               rehash_evidence=bool(args.rehash_evidence))
             print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
             return 0

@@ -1606,6 +1606,13 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
+DEFAULT_RECOMMENDED_PAIRINGS: dict[str, str] = {
+    "google_gemini": "anthropic_claude",
+    "anthropic_claude": "google_gemini",
+    "openai": "anthropic_claude",
+}
+
+
 def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     """Parse optional ``skeptic:`` (or ``orchestrator.skeptic:``) settings with safe opt-in defaults.
 
@@ -1613,14 +1620,26 @@ def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     - ``enabled``: explicit solo opt-in to run ``orchestrator skeptic`` without enabling the full orchestrator
     - ``auto_on_done``: opt-in (default ``False``) to run Skeptic QA automatically when a card transitions to ``done``
     - ``require_different_agent``: opt-in (default ``False``) to reject/flag self-audit when the skeptic matches the card worker
+    - ``require_different_model_family``: opt-in (default ``False``) to enforce ``Writer != Auditor`` across model families
+    - ``allow_unknown_model_family``: opt-in (default ``False``) to allow unrecognized custom model names
+    - ``enforce_cross_model_attestation``: fail-closed (default ``True``) to reject declared family vs local tool conflicts
+    - ``allowed_writer_models`` / ``allowed_auditor_models``: optional allowlists of model IDs or canonical families
+    - ``recommended_auditor_model`` / ``recommended_pairings``: optional pairing hints surfaced on self-audit/same-family defects
     - ``preferred_model``: optional advisory model/provider name for independent skeptic/audit passes
     """
     defaults: dict[str, Any] = {
         "enabled": None,
         "auto_on_done": False,
         "require_different_agent": False,
+        "require_different_model_family": False,
+        "allow_unknown_model_family": False,
+        "enforce_cross_model_attestation": True,
         "require_evidence_files": False,
         "preferred_model": "",
+        "allowed_writer_models": [],
+        "allowed_auditor_models": [],
+        "recommended_auditor_model": None,
+        "recommended_pairings": dict(DEFAULT_RECOMMENDED_PAIRINGS),
         "reopen_on_defect": True,
         "open_bug_on_defect": True,
         "require_acceptance_section": True,
@@ -1644,6 +1663,9 @@ def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     for bkey in (
         "auto_on_done",
         "require_different_agent",
+        "require_different_model_family",
+        "allow_unknown_model_family",
+        "enforce_cross_model_attestation",
         "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
@@ -1659,6 +1681,33 @@ def load_skeptic_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         out["enabled"] = _coerce_opt_bool(merged_raw["enabled"])
     if "preferred_model" in merged_raw and merged_raw["preferred_model"] is not None:
         out["preferred_model"] = str(merged_raw["preferred_model"]).strip()
+    if "recommended_auditor_model" in merged_raw:
+        raw_rec = merged_raw["recommended_auditor_model"]
+        out["recommended_auditor_model"] = str(raw_rec).strip() or None if raw_rec is not None else None
+    for lkey in ("allowed_writer_models", "allowed_auditor_models"):
+        if lkey in merged_raw and merged_raw[lkey] is not None:
+            raw_list = merged_raw[lkey]
+            if isinstance(raw_list, (list, tuple)):
+                out[lkey] = [str(item).strip() for item in raw_list if item is not None and str(item).strip()]
+    if "recommended_pairings" in merged_raw and merged_raw["recommended_pairings"] is not None:
+        raw_pairings = merged_raw["recommended_pairings"]
+        if isinstance(raw_pairings, dict):
+            parsed_pairings: dict[str, Any] = {}
+            for pk, pv in raw_pairings.items():
+                if pk is None or pv is None:
+                    continue
+                k_clean = str(pk).strip()
+                if not k_clean:
+                    continue
+                if isinstance(pv, (list, tuple)):
+                    parsed_pairings[k_clean] = [str(x).strip() for x in pv if x is not None and str(x).strip()]
+                else:
+                    v_clean = str(pv).strip()
+                    if v_clean:
+                        parsed_pairings[k_clean] = v_clean
+            out["recommended_pairings"] = parsed_pairings
+        elif isinstance(raw_pairings, (list, tuple)):
+            out["recommended_pairings"] = list(raw_pairings)
     return out
 
 
@@ -1677,6 +1726,9 @@ def validate_skeptic_config(cfg: dict[str, Any] | None) -> list[str]:
         "enabled",
         "auto_on_done",
         "require_different_agent",
+        "require_different_model_family",
+        "allow_unknown_model_family",
+        "enforce_cross_model_attestation",
         "require_evidence_files",
         "reopen_on_defect",
         "open_bug_on_defect",
@@ -1693,6 +1745,79 @@ def validate_skeptic_config(cfg: dict[str, Any] | None) -> list[str]:
                 errors.append(f"{label}.{bk} must be a boolean")
         if "preferred_model" in blk and blk["preferred_model"] is not None and not isinstance(blk["preferred_model"], str):
             errors.append(f"{label}.preferred_model must be a string")
+        if (
+            "recommended_auditor_model" in blk
+            and blk["recommended_auditor_model"] is not None
+            and not isinstance(blk["recommended_auditor_model"], str)
+        ):
+            errors.append(f"{label}.recommended_auditor_model must be a string or null")
+        for lkey in ("allowed_writer_models", "allowed_auditor_models"):
+            if lkey in blk and blk[lkey] is not None:
+                val = blk[lkey]
+                if not isinstance(val, list) or not all(isinstance(x, str) and x.strip() for x in val):
+                    errors.append(f"{label}.{lkey} must be a list of non-empty strings")
+        if "recommended_pairings" in blk and blk["recommended_pairings"] is not None:
+            rp = blk["recommended_pairings"]
+            if isinstance(rp, dict):
+                for pk, pv in rp.items():
+                    if not isinstance(pk, str) or not pk.strip():
+                        errors.append(f"{label}.recommended_pairings keys must be non-empty strings")
+                    elif isinstance(pv, list):
+                        if not all(isinstance(x, str) and x.strip() for x in pv):
+                            errors.append(f"{label}.recommended_pairings[{pk!r}] list items must be non-empty strings")
+                    elif not isinstance(pv, str) or not pv.strip():
+                        errors.append(f"{label}.recommended_pairings[{pk!r}] must be a non-empty string or list of strings")
+            elif isinstance(rp, list):
+                for item in rp:
+                    if isinstance(item, (list, tuple)):
+                        if len(item) != 2 or not all(isinstance(x, str) and x.strip() for x in item):
+                            errors.append(f"{label}.recommended_pairings list pairs must be 2 non-empty strings")
+                    elif isinstance(item, dict):
+                        if not item:
+                            errors.append(f"{label}.recommended_pairings dict entries must be non-empty")
+                    else:
+                        errors.append(f"{label}.recommended_pairings list entries must be [writer, auditor] pairs or mappings")
+            else:
+                errors.append(f"{label}.recommended_pairings must be a mapping or list")
+    return errors
+
+
+def validate_pr_proof_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``pr_proof:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("pr_proof")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["pr_proof must be a mapping"]
+
+    errors: list[str] = []
+    bool_keys = (
+        "strict_scope",
+        "require_cross_model",
+        "require_head_match",
+        "allow_unlinked_prs",
+        "case_insensitive",
+    )
+    known_keys = set(bool_keys) | {"allowed_unowned_globs"}
+    unknown = sorted(k for k in raw if str(k) not in known_keys)
+    if unknown:
+        errors.append(f"pr_proof has unknown key(s): {', '.join(str(k) for k in unknown)}")
+    for bk in bool_keys:
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"pr_proof.{bk} must be a boolean")
+    if "allowed_unowned_globs" in raw and raw["allowed_unowned_globs"] is not None:
+        globs = raw["allowed_unowned_globs"]
+        if not isinstance(globs, list) or not all(isinstance(g, str) and g.strip() for g in globs):
+            errors.append("pr_proof.allowed_unowned_globs must be a list of non-empty glob strings")
+        else:
+            for g in globs:
+                norm_g = g.strip().replace("\\", "/")
+                if norm_g.startswith("/") or ".." in Path(norm_g).parts:
+                    errors.append(f"pr_proof.allowed_unowned_globs entry {g!r} must be a repo-relative path without '..'")
     return errors
 
 

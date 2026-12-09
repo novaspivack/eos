@@ -30,6 +30,20 @@ def resolve_framework_dir() -> Path:
     )
 
 
+def resolve_instructions_dir() -> Path:
+    """Locate the packaged ``_instructions`` directory (or repo ``instructions/`` in a checkout)."""
+    pkg_dir = Path(__file__).resolve().parent
+    bundled = pkg_dir / "_instructions"
+    if bundled.is_dir() and not bundled.is_symlink():
+        return bundled
+    checkout = pkg_dir.parent / "instructions"
+    if checkout.is_dir() and not checkout.is_symlink():
+        return checkout
+    raise FileNotFoundError(
+        f"EOS instructions directory not found under {bundled} or {checkout}"
+    )
+
+
 def _blocked_import_paths(argv: Sequence[str], cwd: str | None = None) -> set[str]:
     """Compute repository paths that must be excluded from ``sys.path`` before execution."""
     resolved_cwd = os.path.abspath(cwd if cwd is not None else os.getcwd())

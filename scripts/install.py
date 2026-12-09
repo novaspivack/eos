@@ -72,6 +72,31 @@ PRESERVED_ON_UPGRADE = frozenset({
     "allowed_signers",
 })
 
+_IGNORED_SOURCE_NAMES = frozenset({
+    ".DS_Store",
+    "Thumbs.db",
+    "desktop.ini",
+})
+
+REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
+    "epic.py",
+    "eos_proof.py",
+    "eos_clients.py",
+    "eos_init.py",
+    "eos_replay.py",
+    "site_assets/replay.html",
+)
+
+
+def _is_ignored_source_file(source: Path) -> bool:
+    return (
+        "__pycache__" in source.parts
+        or source.is_symlink()
+        or source.suffix in (".pyc", ".pyo")
+        or source.name in _IGNORED_SOURCE_NAMES
+        or source.name.startswith("._")
+    )
+
 
 def _atomic_copy_bytes(dest: Path, data: bytes) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -274,7 +299,7 @@ def _shipped_rel_paths(target: Path) -> list[str]:
     """Return sorted relative POSIX paths of shipped EOS files present in ``target``."""
     candidates: set[str] = set()
     for source in (ROOT / "framework").rglob("*"):
-        if "__pycache__" in source.parts or source.is_symlink() or not source.is_file():
+        if _is_ignored_source_file(source) or not source.is_file():
             continue
         rel_posix = source.relative_to(ROOT / "framework").as_posix()
         if not _is_excluded_from_manifest(rel_posix):
@@ -576,7 +601,7 @@ def install(destination, *, with_starter: bool = False, modules=()):
     destination.mkdir(parents=True, exist_ok=True)
     target.mkdir()  # exclusive ownership: fails if another installer created it
     for source in sorted((ROOT / 'framework').rglob('*')):
-        if '__pycache__' in source.parts or source.is_symlink():
+        if _is_ignored_source_file(source):
             continue
         relative = source.relative_to(ROOT / 'framework')
         dest = target / relative
@@ -654,7 +679,7 @@ def upgrade(
     preserved: list[str] = []
 
     for source in sorted((ROOT / 'framework').rglob('*')):
-        if '__pycache__' in source.parts or source.is_symlink():
+        if _is_ignored_source_file(source):
             continue
         relative = source.relative_to(ROOT / 'framework')
         rel_posix = relative.as_posix()

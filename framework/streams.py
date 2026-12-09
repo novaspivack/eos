@@ -991,6 +991,55 @@ def _is_epic_closed(epic_obj: Any) -> bool:
         return False
 
 
+_VERIFY_RECEIPT_NAME_RE = re.compile(r"^verify-.+\.log$", re.IGNORECASE)
+
+
+def _repo_rel_evidence_candidate(epic_obj: Any, repo_root: Path | None, candidate: str) -> str | None:
+    if repo_root is None:
+        return None
+    try:
+        cand_ep = (epic_obj.root / candidate).resolve()
+        if cand_ep.is_relative_to(repo_root.resolve()):
+            return cand_ep.relative_to(repo_root.resolve()).as_posix()
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _is_git_untracked_or_ignored(repo_root: Path, rel_paths: list[str]) -> bool:
+    """Return True if none of ``rel_paths`` is tracked in git index (or any is gitignored)."""
+    import subprocess
+
+    cands = [p for p in rel_paths if p]
+    if not cands:
+        return False
+    if any(_is_gitignored(repo_root, p) for p in cands):
+        return True
+    try:
+        git_dir_chk = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if git_dir_chk.returncode != 0 or git_dir_chk.stdout.strip().lower() != "true":
+            return False
+        for rel_p in cands:
+            ls_proc = subprocess.run(
+                ["git", "-C", str(repo_root), "ls-files", "--error-unmatch", "--", rel_p],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            if ls_proc.returncode == 0:
+                return False
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _check_card_evidence(
     epic_mod: Any,
     epic_obj: Any,
@@ -1000,6 +1049,7 @@ def _check_card_evidence(
     repo_root: Path | None = None,
     ignored_paths: set[str] | None = None,
     require_hashes: bool = False,
+    require_committed_receipts: bool = False,
     unhashed_out: list[str] | None = None,
     epic_closed: bool | None = None,
 ) -> tuple[bool, list[str]]:
@@ -1013,6 +1063,10 @@ def _check_card_evidence(
     is_done_card = getattr(card, "status", "") == "done"
     closed_flag = _is_epic_closed(epic_obj) if epic_closed is None else bool(epic_closed)
     epic_root_resolved = epic_obj.root.resolve()
+    verify_receipt_refs: list[str] = []
+    present_verify_receipts: list[str] = []
+    ignored_verify_receipts: list[str] = []
+    untracked_verify_receipts: list[str] = []
 
     def _verify_hash(raw_ref: str, cand_token: str, resolved_path: Path) -> None:
         if not is_done_card:
@@ -1061,6 +1115,9 @@ def _check_card_evidence(
         candidate = token
         if not candidate or ("/" not in candidate and not candidate.endswith((".md", ".json", ".py", ".txt", ".html", ".csv", ".yaml", ".yml", ".log"))):
             continue
+        is_verify_log = bool(_VERIFY_RECEIPT_NAME_RE.match(Path(candidate).name))
+        if is_verify_log:
+            verify_receipt_refs.append(candidate)
         # External user-config paths (e.g. ~/.gemini/...) are outside the repo; skip in CI tracked-only mode.
         cand_path = Path(candidate).expanduser()
         if cand_path.is_absolute():
@@ -1087,10 +1144,16 @@ def _check_card_evidence(
                 found_path = fallback_p
         if found_path is None:
             if tracked_only and repo_root is not None:
+                repo_rel_cand = _repo_rel_evidence_candidate(epic_obj, repo_root, candidate)
                 if ignored_paths is not None:
-                    if candidate in ignored_paths:
-                        continue
-                elif _is_gitignored(repo_root, candidate):
+                    is_ignored = candidate in ignored_paths or (repo_rel_cand is not None and repo_rel_cand in ignored_paths)
+                else:
+                    is_ignored = _is_gitignored(repo_root, candidate) or (
+                        repo_rel_cand is not None and _is_gitignored(repo_root, repo_rel_cand)
+                    )
+                if is_ignored:
+                    if is_verify_log:
+                        ignored_verify_receipts.append(candidate)
                     continue
             hint = ""
             if candidate.endswith(".py"):
@@ -1099,7 +1162,39 @@ def _check_card_evidence(
                     hint = f" (package split? found {pkg_init})"
             reasons.append(f"missing evidence path: {candidate}{hint}")
         else:
+            if is_verify_log:
+                present_verify_receipts.append(candidate)
+                if require_committed_receipts and repo_root is not None:
+                    rel_cands: list[str] = []
+                    try:
+                        res_f = found_path.resolve()
+                        res_r = repo_root.resolve()
+                        if res_f.is_relative_to(res_r):
+                            rel_cands.append(res_f.relative_to(res_r).as_posix())
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if candidate not in rel_cands:
+                        rel_cands.append(candidate)
+                    if _is_git_untracked_or_ignored(repo_root, rel_cands):
+                        untracked_verify_receipts.append(candidate)
             _verify_hash(raw, candidate, found_path)
+
+    if is_done_card and (require_hashes or require_committed_receipts) and verify_receipt_refs:
+        if tracked_only and ignored_verify_receipts and not present_verify_receipts:
+            reasons.append(
+                f"gitignored/untracked verification receipt(s) absent in tracked-only mode: "
+                f"{', '.join(ignored_verify_receipts)}"
+            )
+        elif (
+            require_committed_receipts
+            and untracked_verify_receipts
+            and len(untracked_verify_receipts) == len(present_verify_receipts)
+            and not ignored_verify_receipts
+        ):
+            reasons.append(
+                f"uncommitted/gitignored verification receipt(s) require committed proof: "
+                f"{', '.join(untracked_verify_receipts)}"
+            )
     return bool(reasons), reasons
 
 
@@ -3059,6 +3154,8 @@ def scan_repo_stale_evidence(
     exclude_private: bool = False,
     tracked_only: bool = False,
     require_hashes: bool = False,
+    require_committed_receipts: bool = False,
+    require_git_head_fresh: bool = False,
     warnings_out: list[dict[str, Any]] | None = None,
     epic_mod: Any = None,
 ) -> list[dict[str, Any]]:
@@ -3188,6 +3285,7 @@ def scan_repo_stale_evidence(
                     tracked_only=False,
                     repo_root=root,
                     require_hashes=require_hashes,
+                    require_committed_receipts=require_committed_receipts,
                     unhashed_out=unhashed_refs,
                 )
                 if unhashed_refs and warnings_out is not None:
@@ -3220,6 +3318,7 @@ def scan_repo_stale_evidence(
                     repo_root=root,
                     ignored_paths=set(),
                     require_hashes=require_hashes,
+                    require_committed_receipts=require_committed_receipts,
                     unhashed_out=unhashed_raw,
                 )
                 if is_stale_raw or unhashed_raw:
@@ -3227,6 +3326,9 @@ def scan_repo_stale_evidence(
                         if reason.startswith("missing evidence path: "):
                             cand = reason[len("missing evidence path: "):].split(" (package split?", 1)[0]
                             missing_rel_candidates.append(cand)
+                            repo_rel = _repo_rel_evidence_candidate(ep, root, cand)
+                            if repo_rel:
+                                missing_rel_candidates.append(repo_rel)
                     ordered_entries.append(("card", (stream_id, ep, card)))
 
     if tracked_only:
@@ -3245,6 +3347,7 @@ def scan_repo_stale_evidence(
                     repo_root=root,
                     ignored_paths=ignored,
                     require_hashes=require_hashes,
+                    require_committed_receipts=require_committed_receipts,
                     unhashed_out=unhashed_refs_t,
                 )
                 if unhashed_refs_t and warnings_out is not None:
@@ -3267,5 +3370,43 @@ def scan_repo_stale_evidence(
                         "reasons": stale_reasons,
                         "rel_path": _rel_display(card.path, root),
                     })
+
+    if require_git_head_fresh and hasattr(epic_mod, "check_receipt_head_drift"):
+        by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
+        for stream_id, ep_dir in epic_targets:
+            try:
+                ep = epic_mod.load_epic(ep_dir)
+                cards, _ = epic_mod.load_cards(ep)
+            except Exception:
+                continue
+            for cid, card in cards.items():
+                if card.error or card.status != "done":
+                    continue
+                if exclude_private and str(card.opt("visibility") or "").strip().lower() == "private":
+                    continue
+                if not card.lst("evidence"):
+                    continue
+                drift = epic_mod.check_receipt_head_drift(ep, card, repo_root=root)
+                if drift.get("drifted"):
+                    uid = f"{ep.name}/{cid}"
+                    drift_reasons = list(drift.get("reasons") or [])
+                    if uid in by_uid:
+                        existing_reasons = list(by_uid[uid].get("reasons") or [])
+                        for r in drift_reasons:
+                            if r not in existing_reasons:
+                                existing_reasons.append(r)
+                        by_uid[uid]["reasons"] = existing_reasons
+                    else:
+                        entry = {
+                            "uid": uid,
+                            "kind": "card",
+                            "epic_id": ep.name,
+                            "stream_id": stream_id,
+                            "title": card.title,
+                            "reasons": drift_reasons,
+                            "rel_path": _rel_display(card.path, root),
+                        }
+                        stale_evidence_out.append(entry)
+                        by_uid[uid] = entry
 
     return stale_evidence_out
