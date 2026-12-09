@@ -22,6 +22,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import socketserver
 import threading
@@ -304,22 +305,40 @@ def _compute_assets_sig(
     return (sigs[0], sigs[1])
 
 
+def _build_live_restart_command(ctx: "_RepoContext", *, port: int | None = None) -> str:
+    """Build a copy-pasteable local restart command anchored to ``ctx.repo_root`` (live localhost only)."""
+    repo_root = Path(ctx.repo_root).expanduser().resolve()
+    epic_rel = "framework/epic.py" if (repo_root / "framework" / "epic.py").is_file() else "eos/epic.py"
+    parts = [f"cd {shlex.quote(str(repo_root))} && python3 {epic_rel} site serve"]
+    if bool(getattr(ctx, "requested_writable", False) or getattr(ctx, "writable", False)):
+        parts.append("--writable")
+    if bool(getattr(ctx, "exclude_private", False)):
+        parts.append("--exclude-private")
+    if isinstance(port, int) and port > 0:
+        parts.append(f"--port {port}")
+    return " ".join(parts)
+
+
 def _compute_server_version_status(
     boot_version: str,
     boot_assets_sig: tuple[tuple[int, int], tuple[int, int]],
     *,
     version_file: Path | None = None,
     app_js_file: Path | None = None,
+    restart_command: str | None = None,
 ) -> dict[str, Any]:
     """Compare live server boot version/assets against current files on disk (zero network)."""
     disk_version = _read_disk_eos_version(version_file)
     cur_sig = _compute_assets_sig(version_file, app_js_file)
-    return {
+    out: dict[str, Any] = {
         "boot_version": boot_version,
         "disk_version": disk_version,
         "server_restart_required": bool(disk_version and disk_version != boot_version),
         "assets_changed": bool(cur_sig != boot_assets_sig),
     }
+    if restart_command:
+        out["restart_command"] = restart_command
+    return out
 
 
 def _parse_semver_tuple(ver: str) -> tuple[int, ...]:
@@ -5056,7 +5075,12 @@ def create_live_server(
                 return
             if route_path == "/api/snapshot.json":
                 snap_entry = ctx.get_snapshot_entry(force=force, lite=not full_mode)
-                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
+                srv_port = int(self.server.server_address[1]) if hasattr(self, "server") and getattr(self.server, "server_address", None) else None
+                svs = _compute_server_version_status(
+                    boot_eos_version,
+                    boot_assets_sig,
+                    restart_command=_build_live_restart_command(ctx, port=srv_port),
+                )
                 etag = snap_entry["etag"]
                 if svs["server_restart_required"] or svs["assets_changed"]:
                     etag_suffix = hashlib.sha256(json.dumps(svs, sort_keys=True).encode("utf-8")).hexdigest()[:8]
@@ -5080,7 +5104,12 @@ def create_live_server(
                 return
             if route_path == "/api/state":
                 snap = ctx.get_snapshot(force=force, lite=not full_mode)
-                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
+                srv_port = int(self.server.server_address[1]) if hasattr(self, "server") and getattr(self.server, "server_address", None) else None
+                svs = _compute_server_version_status(
+                    boot_eos_version,
+                    boot_assets_sig,
+                    restart_command=_build_live_restart_command(ctx, port=srv_port),
+                )
                 self._send_json(
                     200,
                     {
@@ -5843,7 +5872,12 @@ def create_live_server(
                 return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
-                svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
+                srv_port = int(self.server.server_address[1]) if hasattr(self, "server") and getattr(self.server, "server_address", None) else None
+                svs = _compute_server_version_status(
+                    boot_eos_version,
+                    boot_assets_sig,
+                    restart_command=_build_live_restart_command(ctx, port=srv_port),
+                )
                 self._send_json(
                     200,
                     {

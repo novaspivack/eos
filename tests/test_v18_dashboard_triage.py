@@ -897,3 +897,35 @@ def test_direct_to_you_read_stamp_and_unread_read_all_filters() -> None:
         for key in required_keys:
             assert key in cat and isinstance(cat[key], str) and cat[key].strip()
 
+
+def test_live_restart_command_includes_repo_root_and_actual_launcher(tmp_path: Path) -> None:
+    """Upgrade banner restart command anchors to exact repo_root and framework/ vs eos/ launcher."""
+    # 1. Consuming repo (eos/epic.py) with spaces in path
+    consumer = tmp_path / "my project"
+    (consumer / "eos").mkdir(parents=True)
+    (consumer / "eos" / "epic.py").write_text("# stub\n", encoding="utf-8")
+
+    class _DummyCtx:
+        def __init__(self, root: Path, writable: bool, exclude_private: bool = False) -> None:
+            self.repo_root = root
+            self.requested_writable = writable
+            self.writable = writable
+            self.exclude_private = exclude_private
+
+    cmd_consumer = eos_site._build_live_restart_command(_DummyCtx(consumer, writable=True), port=8765)
+    assert f"cd '{consumer.resolve()}' && python3 eos/epic.py site serve --writable --port 8765" == cmd_consumer
+
+    # 2. EOS source repo (framework/epic.py) with --exclude-private
+    eos_src = tmp_path / "eos_src"
+    (eos_src / "framework").mkdir(parents=True)
+    (eos_src / "framework" / "epic.py").write_text("# stub\n", encoding="utf-8")
+    cmd_src = eos_site._build_live_restart_command(_DummyCtx(eos_src, writable=True, exclude_private=True), port=8777)
+    assert f"cd {eos_src.resolve()} && python3 framework/epic.py site serve --writable --exclude-private --port 8777" == cmd_src
+
+    # 3. Frontend prefers svs.restart_command when supplied by live localhost server
+    app_js = (Path(__file__).resolve().parents[1] / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    assert "function getRestartServerCommand(svs)" in app_js
+    assert "svs.restart_command" in app_js
+    assert "getRestartServerCommand(svs)" in app_js
+
+

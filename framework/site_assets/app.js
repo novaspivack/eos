@@ -996,7 +996,10 @@
     banner.hidden = false;
   }
 
-  function getRestartServerCommand() {
+  function getRestartServerCommand(svs) {
+    if (svs && typeof svs.restart_command === "string" && svs.restart_command.trim()) {
+      return svs.restart_command.trim();
+    }
     let portFlag = "";
     if (_HAS_WINDOW && window.location && window.location.port) {
       portFlag = ` --port ${window.location.port}`;
@@ -1031,7 +1034,7 @@
       : t("upgrade.banner_body_assets");
     left.appendChild(bodySpan);
     left.appendChild(document.createTextNode(" "));
-    const cmd = getRestartServerCommand();
+    const cmd = getRestartServerCommand(svs);
     const codeEl = document.createElement("code");
     codeEl.className = "banner-cmd-code";
     codeEl.setAttribute("dir", "ltr");
