@@ -301,7 +301,7 @@ EOS splits MCP access into four progressive privilege tiers so monitoring agents
 | `eos_autopilot_status` | `read` | Yes | No | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
 | `eos_reflex_status` | `read` | Yes | No | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
 | `eos_skills_status` | `read` | Yes | No | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |
-| `eos_intake_add` | `inbox_intake` | No | Yes | Yes | Yes | `title` *(required)*, `body`, `suggested_stream`, `tags`, `external_ref` (blind write-only quarantined `INB-*` drop in Stream #1 `Inbox`) |
+| `eos_intake_add` | `inbox_intake` | No | Yes | Yes | Yes | `title` *(required)*, `body`, `sender`, `source_ref`, `suggested_stream`, `target_epic_hint`, `tags`, `attachments` (blind write-only quarantined `INB-*` drop in Stream #1 `Inbox`) |
 | `eos_new_card` | `cos_write` | No | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
 | `eos_bug` | `cos_write` | No | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
 | `eos_comment` | `cos_write` | No | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |

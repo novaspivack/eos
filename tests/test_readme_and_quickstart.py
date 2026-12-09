@@ -407,7 +407,8 @@ def test_all_docs_markdown_anchors_are_valid() -> None:
             if not frag:
                 continue
             resolved = (doc_path.parent / rel_part).resolve()
-            if resolved.is_file() and resolved.suffix.lower() == ".md":
+            if rel_part.lower().endswith(".md"):
+                assert resolved.is_file(), f"{rel_doc} links to missing markdown target {target!r}"
                 assert frag in _slugs_for(resolved), f"{rel_doc} links to missing anchor #{frag} in {rel_part}"
 
 

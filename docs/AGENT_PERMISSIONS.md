@@ -235,13 +235,14 @@ Start EOS's zero-dependency `stdio` MCP server locally on your machine with `--p
 ~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly
 ```
 
-The `--profile readonly` server exposes all 13 read-only EOS tools (zero writes):
+The `--profile readonly` server exposes all 23 read-only EOS tools (zero writes):
 
 | Tool Category | Exposed Read-Only Tools (`readonly` Profile) |
 | :--- | :--- |
-| **Epics, Cards & Search** | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search` |
-| **Board & Orchestrator** | `eos_board_snapshot`, `eos_sentinel_check`, `eos_orchestrator_tick` |
-| **Security, Trust & Quotas** | `eos_verify_repo`, `eos_trust_status`, `eos_usage_show` |
+| **Epics, Cards & Search** | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_recall_related` |
+| **Board, Orchestrator & Autopilot** | `eos_board_snapshot`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status` |
+| **Worktrees, Proofs & FinOps** | `eos_list_worktrees`, `eos_worktree_status`, `eos_get_card_dirty_diff`, `eos_check_pr_proof`, `eos_finops_leaderboard` |
+| **Security, Trust & Quotas** | `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_notify_status` |
 | **Validation, Rules & Ops** | `eos_validate`, `eos_check_rules`, `eos_ops_due` |
 
 *(See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md#choosing-a-profile-readonly-vs-inbox_only-vs-cos-vs-full) for parameter details and security guarantees.)*
