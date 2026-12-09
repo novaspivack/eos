@@ -184,6 +184,7 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "270",
         "NoCrossRepoCsrfMutation",
         "EOSWorktreeRewind.tla",
+        "EOSAutopilotKillSwitch.tla",
         "GovernanceMatrix.lean",
         "ControlLattice.lean",
         "ZeroTrustClaimMatrix.lean",
@@ -215,9 +216,14 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "WakeOnTriggerGateMatrix.lean",
         "BakeoffDispatchGateMatrix.lean",
         "OtlpReceiverGateMatrix.lean",
-        "214 public machine-checked `decide` theorems",
-        "238",
-        "264",
+        "AutopilotCapabilityGateMatrix.lean",
+        "BudgetPacingBandGateMatrix.lean",
+        "ReflexDispatchGateMatrix.lean",
+        "AdmittedSkillPromotionGateMatrix.lean",
+        "AutopilotDispatchGateMatrix.lean",
+        "258 public machine-checked `decide` theorems",
+        "285",
+        "319",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -226,6 +232,7 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "tests/test_worktree_rewind_chaos.py",
         "tests/test_top_finops_chaos.py",
         "tests/test_v160_formal_and_chaos.py",
+        "tests/test_v170_formal_and_chaos.py",
         "examples/collision-lab/metaswarm_sim.py",
         "623",
         "docs/VERIFICATION.md",
@@ -366,17 +373,17 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     import eos_config
     import eos_mcp
 
-    # Build full parser with all 7 optional modules enabled so lean/exp/rel/ops/gh/sync subcommands parse too
+    # Build full parser with all 8 optional modules enabled so dispatch/lean/exp/rel/ops/gh/sync subcommands parse too
     mod_repo = tmp_path / "doc_cli_repo"
     (mod_repo / "eos" / "modules").mkdir(parents=True)
-    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers"):
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers", "autopilot"):
         shutil.copytree(
             ROOT / "modules" / mod,
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
-        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers]\n",
+        "repo_id: doc-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers, autopilot]\n",
         encoding="utf-8",
     )
     eos_config.clear_module_hook_cache()
@@ -424,7 +431,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (20 total, including eos_list_worktrees, eos_worktree_status, eos_finops_leaderboard & eos_recall_related)
+    # README readonly MCP profile table must enumerate every read-tier tool (23 total, including eos_autopilot_status, eos_reflex_status & eos_skills_status)
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -432,7 +439,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 20
+    assert len(read_tools) == 23
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
 
@@ -456,17 +463,17 @@ def test_i18n_frontdoor_translations_sync_links_anchors_and_cli(tmp_path: Path) 
                 f"{src_name} language bar missing link to docs/i18n/{stem}.{lang}.md"
             )
 
-    # Build full CLI parser with all 7 optional modules enabled
+    # Build full CLI parser with all 8 optional modules enabled
     mod_repo = tmp_path / "i18n_cli_repo"
     (mod_repo / "eos" / "modules").mkdir(parents=True)
-    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers"):
+    for mod in ("theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers", "autopilot"):
         shutil.copytree(
             ROOT / "modules" / mod,
             mod_repo / "eos" / "modules" / mod,
             ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
         )
     (mod_repo / "eos" / "eos_repo_config.yaml").write_text(
-        "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers]\n",
+        "repo_id: i18n-cli\nmodules: [theory, lean, experiments, releases, ops, github_bridge, trackers, autopilot]\n",
         encoding="utf-8",
     )
     eos_config.clear_module_hook_cache()

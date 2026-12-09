@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to publish (e.g. v1.5.0)"
+        description: "Release tag to publish (e.g. v1.7.0)"
         required: true
         type: string
 
@@ -90,6 +90,7 @@ jobs:
           UPGRADE_BLOCK = (
               "### Sync Your Fork & Upgrade\n\n"
               "```sh\n"
+              "pip install -U epic-operating-system\n"
               "git fetch upstream && git merge upstream/main\n"
               "python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade\n"
               "python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins\n"
@@ -154,8 +155,15 @@ jobs:
               anchor = changelog_anchor(heading_text)
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
               ver = str(version or "").strip().lstrip("v")
+              intro = (
+                  "EOS is the open-source, Git-native software factory control plane for AI coding agents: "
+                  "a shared board, atomic card claims and file locks, and verify receipts, so Claude Code, "
+                  "Codex, Antigravity, Cursor, OpenClaw and other agents can work in parallel without colliding. "
+                  "It is local, free (AGPL-3.0), and needs no database or API keys.\n\n"
+              )
               return (
                   f"{VERIFIED_BADGE_MD}\n\n"
+                  f"{intro}"
                   f"## {heading_text}\n\n"
                   f"{section_body}\n\n"
                   f"Full changelog entry: [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"

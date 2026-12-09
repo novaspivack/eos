@@ -221,9 +221,9 @@ python3 eos/epic.py sim-lab --emit-template .eos-local/sim-lab-ci
 
 - **[Terminal Control Room & FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Full `eos top` keybindings, pricing overrides, and FinOps Leaderboard guide.
 - **[Native Git Worktrees, IDE Interop & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Linked worktree lifecycle, squash-merge gating, and Negative Memory rollbacks.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `38` MCP tools (`20`/`36`/`38`, including `eos_recall_related` + typed `effect_class` / `outcome_state`) and `14` `--client` presets (`zed`, `goose`, `amp`).
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `42` MCP tools (`23`/`40`/`42`, including `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger` + typed `effect_class` / `outcome_state`) and `14` `--client` presets (`zed`, `goose`, `amp`).
 - **[PR Proof Packets & Trust Handbook](PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)** — Holdout verification receipts, `Owned Files SHA-256`, and `Verified by EOS` CI checks.
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Native plugin installer targets (`zed`, `goose`, `amp`) and Factory/Jules/Repomix/DeepWiki/ACP recipes.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All `31` Lean 4 `decide` modules (`238` public theorems) and `5` TLA+ models (`10` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All `36` Lean 4 `decide` modules (`285` public theorems) and `6` TLA+ models (`12` configs).
 
 [↑ Back to Top](#table-of-contents)

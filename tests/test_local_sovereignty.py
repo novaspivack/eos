@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import site
 import stat
 import subprocess
 import sys
@@ -12,11 +13,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
+
+_USER_SITE = str(Path(yaml.__file__).resolve().parent.parent)
 
 import eos_board  # noqa: E402
 import eos_config  # noqa: E402
@@ -49,6 +53,10 @@ def _setup_repo(
 ) -> tuple[Path, Path, epic_mod.Epic]:
     fake_home = tmp_path / f"home_{name}"
     (fake_home / ".eos").mkdir(parents=True, exist_ok=True)
+    orig_pp = os.environ.get("PYTHONPATH", "")
+    extra_paths = [p for p in (_USER_SITE, site.getusersitepackages()) if p]
+    merged_pp = os.pathsep.join([*extra_paths, *([orig_pp] if orig_pp else [])])
+    monkeypatch.setenv("PYTHONPATH", merged_pp)
     monkeypatch.setenv("HOME", str(fake_home))
     monkeypatch.delenv(eos_config.CONFIG_ENV_VAR, raising=False)
     monkeypatch.delenv("EOS_GLOBAL_SETTINGS_PATH", raising=False)

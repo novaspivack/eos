@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 61 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 65 most common questions about **EOS (Epic Operating System)** — covering collisions, crash and retry-loop recovery, conversation forking safety, opt-in Autopilot & Layer-1 safety kernel (`eos dispatch`, `<= 5s` kill-switch, Green/Amber/Orange/Red budget pacing, `$0` reflexes, `eos skills`, `eos acp serve`), hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets & SuperPlane integration, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -75,6 +75,11 @@ Practical, code-grounded answers to the 61 most common questions about **EOS (Ep
   59. [How does `eos bakeoff` compare two models or role stacks fairly?](#59-how-does-eos-bakeoff-compare-two-models-or-role-stacks-fairly)
   60. [How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?](#60-how-do-holdout-scenarios-typed-personas-and-live-epic-factory-rooms-work)
   61. [What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?](#61-what-do-0-eos-sim-lab-eos-top---portfolio-and-otlpopencodedevin-finops-add)
+- **[Autopilot Safety Kernel, `$0` Reflexes, Admitted Skills & ACP (`v1.7.0`)](#autopilot-safety-kernel-0-reflexes-admitted-skills--acp-v170)**
+  62. [Is EOS Autopilot (`eos dispatch`) enabled by default, and how do I stop it in an emergency?](#62-is-eos-autopilot-eos-dispatch-enabled-by-default-and-how-do-i-stop-it-in-an-emergency)
+  63. [How do the Layer-1 Safety Kernel, Green/Amber/Orange/Red budget pacing, and stdio SPI plugins enforce limits?](#63-how-do-the-layer-1-safety-kernel-greenamberorangered-budget-pacing-and-stdio-spi-plugins-enforce-limits)
+  64. [What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?](#64-what-are-the-0-reactive-reflex-tree-eos-reflex-and-admitted-skill-library-eos-skills)
+  65. [What is the native ACP adapter (`eos acp serve`), and how does EOS work alongside SuperPlane or hosted CI pipelines?](#65-what-is-the-native-acp-adapter-eos-acp-serve-and-how-does-eos-work-alongside-superplane-or-hosted-ci-pipelines)
 
 ---
 
@@ -968,7 +973,7 @@ python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EP
 
 ### 61. What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?
 
-- **`$0` Digital-Twin Sim-Lab (`epic.py sim-lab`):** Executes 5 real-process end-to-end scenarios (`claim_contention`, `rewind_negative_memory`, `board_pause_and_budget`, `pr_proof_scope_creep`, `recall_triggers_and_bakeoff`) in `< 15s` at `$0.00` AI token cost from both source checkouts and `pip`/`uvx` wheels.
+- **`$0` Digital-Twin Sim-Lab (`epic.py sim-lab`):** Executes 6 real-process end-to-end scenarios (`claim_contention`, `rewind_negative_memory`, `board_pause_and_budget`, `pr_proof_scope_creep`, `recall_triggers_and_bakeoff`, `autopilot_safety_cycle`) in `< 15s` at `$0.00` AI token cost from both source checkouts and `pip`/`uvx` wheels.
 - **Multi-Repo `eos top --portfolio`:** Monitors multiple local repositories in one pure-stdlib terminal cockpit (`--repos ...`, respecting `exclude_private` and `sanitize_terminal_text()`).
 - **FinOps v2 (OTLP, OpenCode & Devin):** Adds opt-in loopback-only OTLP HTTP/JSON reception (`epic.py usage otlp-listen`, `127.0.0.1`/`::1`, bearer auth, `512 KiB` / `500`-span / `60 rps` limits, PII scrubbing), isolated OpenCode read-only SQLite ingestion (`?mode=ro` + `PRAGMA query_only=ON`), and explicit Cognition Devin `--acus` recording.
 
@@ -982,4 +987,47 @@ python3 eos/epic.py top --portfolio --once --plain
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 32 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Autopilot Safety Kernel, `$0` Reflexes, Admitted Skills & ACP (`v1.7.0`)
+
+### 62. Is EOS Autopilot (`eos dispatch`) enabled by default, and how do I stop it in an emergency?
+
+**No — Autopilot is strictly opt-in and off by default.** `modules/autopilot/` only activates if you explicitly install it (`--with-module autopilot`) and enable `autopilot` in `eos/eos_repo_config.yaml` ([Autopilot & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+
+To halt all running Autopilot workers immediately (via CLI, MCP `eos_kill_switch_trigger`, or the Dashboard **Modules → Autopilot** **Emergency Stop** button):
+
+```sh
+# Pause the board, write .eos-local/kill_switch.json, and SIGTERM->SIGKILL managed PGIDs in <= 5s
+python3 eos/epic.py kill-switch trigger --actor owner --reason "Emergency stop" --json
+```
+
+Dirty worktrees are archived to `.eos-local/attempts/` via `eos rewind` before reset so no local progress is lost.
+
+---
+
+### 63. How do the Layer-1 Safety Kernel, Green/Amber/Orange/Red budget pacing, and stdio SPI plugins enforce limits?
+
+`framework/eos_autopilot_kernel.py` enforces **Layer-1 mechanical gates** (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`) that runners, reflexes, and skills can never bypass:
+
+- **Monotonic capability clamping:** `basic` and `engineer` profiles (plus local custom profiles) are monotonically clamped by `~/.eos/master_policy.yaml`, `protected_paths`, `holdout.paths`, and `HUMAN_ONLY_CAPABILITIES`. Explicit `allow: []` in `master_policy.yaml` fails closed to zero allowed capabilities.
+- **Green / Amber / Orange / Red pacing:** `<60%` daily budget allows full workers (`green`), `60–80%` downshifts to `1` worker (`amber`), `80–95%` freezes all new launches (`orange`), and `>=95%` or kill-switch/cap breach triggers an immediate `hard_halt` (`red`).
+- **Out-of-process stdio JSON-RPC SPI:** Custom lifecycle hooks (`on_wakeup`, `before_tool`, `after_tool`, `on_obstacle`, `on_finish`) run in isolated subprocesses wrapped by non-removable Layer-1 bookends with scrubbed `FORBIDDEN_CREDENTIAL_ENVS`, bounded streaming readers, and zero in-process `importlib` plugin loading.
+
+---
+
+### 64. What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?
+
+- **Zero-Token Reactive Reflex Tree (`framework/eos_reflex.py`):** Evaluates ready cards, unread `@mentions`, verify/CI failures, and budget alerts locally at `$0.00` token cost. LLMs wake only on `addressed` or `failed` events (`approval` routes strictly to Owner Inbox; `local_noop` noise is suppressed) under `evaluate_reflex_dispatch_gate()` (cooldown, hop cap, per-batch `slot_cap`, and `master_policy.yaml` clamps).
+- **Admitted Skill & Rule Library (`framework/eos_skills.py`):** Raw observations (`eos skills observe`) stay quarantined in `.eos-local/skill_observations.json` (`0o600`, fenced in `<untrusted_skill_observation>`). Promotion via `eos skills admit` requires a passing `epic.py verify` receipt, positive `eos bakeoff` improvement, clean trap/BiDi scan, and SHA-256 content pinning, while hard-blocking any target path (including directory globs like `framework/**`) touching Layer-1 safety files or `protected_paths`.
+
+---
+
+### 65. What is the native ACP adapter (`eos acp serve`), and how does EOS work alongside SuperPlane or hosted CI pipelines?
+
+- **Native EOS ACP Adapter (`framework/eos_acp.py`):** Serves Agent Client Protocol (`stdio` JSON-RPC 2.0) alongside MCP (`eos mcp serve`) for Zed and ACP-compatible editors with least-privilege `--mode readonly|cos|full` session clamps and `--exclude-private` isolation.
+- **SuperPlane & hosted workflow integration:** EOS is local, free (AGPL-3.0), and Git-native — it coordinates the agents you already run inside your repo without a server or database. If your team uses **SuperPlane 1.1** (or GitHub Actions) for hosted PR pipelines, you can wire **`Verified by EOS`** (`eos-pr-proof`) directly as a required check in `.superplane/main.yml` — see [SuperPlane × Verified by EOS](../examples/integrations/superplane-verified-by-eos.md).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 33 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
