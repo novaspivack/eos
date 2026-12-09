@@ -4621,6 +4621,7 @@ def claim_card(
         )
 
     budget_exceeded_err: eos_device.CardBudgetExceededError | None = None
+    budget_exceeded_eval: dict[str, Any] | None = None
     updated_path: Path | None = None
     for _attempt in range(5):
         need_profile_reload = False
@@ -4990,6 +4991,7 @@ def claim_card(
                             "exceeded_overridden" if override_quota else "exceeded",
                         )
                         if b_decision == "deny_quota_exceeded":
+                            budget_exceeded_eval = budget_eval
                             budget_exceeded_err = eos_device.CardBudgetExceededError(
                                 card_id,
                                 budget_reasons,
@@ -5154,6 +5156,14 @@ def claim_card(
                 board_root, allow_detect=False
             )
     if budget_exceeded_err is not None:
+        if isinstance(budget_exceeded_eval, dict) and budget_exceeded_eval.get("should_escalate"):
+            escalate_card_budget_breach(
+                board_root,
+                target_epic,
+                card_id,
+                budget_exceeded_eval,
+                actor=local_handle or clean_agent,
+            )
         _emit_webhook_best_effort(
             board_root,
             "budget_exceeded",

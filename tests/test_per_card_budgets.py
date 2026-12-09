@@ -257,6 +257,43 @@ def test_claim_and_usage_cli_enforce_card_budget_and_escalate(tmp_path: Path) ->
     assert r_claim_ok.returncode == 0, r_claim_ok.stderr
 
 
+def test_claim_budget_breach_escalates_owner_inbox_and_preserves_worktree(tmp_path: Path) -> None:
+    """Direct claim breach under pause_and_escalate writes deduplicated Owner Inbox item and never touches worktree files."""
+    repo, ep_dir = _init_repo(tmp_path)
+    _set_card_budget(
+        ep_dir,
+        "S1-01",
+        {"max_tokens": 5000, "on_exceed": "pause_and_escalate"},
+    )
+    # Seed YAML tokens already at 100%+ so claim fails directly without a prior usage record call
+    card_path = ep_dir / "_eos" / "work" / "S1-01.md"
+    raw = card_path.read_text(encoding="utf-8")
+    card_path.write_text(raw.replace("status: todo\n", "status: todo\ntokens: 6000\n", 1), encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "seed S1-01 over-budget card")
+
+    # Simulate an in-progress dirty file in the repo/worktree
+    dirty_file = repo / "wip_feature.py"
+    dirty_file.write_text("# nearly done\nVALUE = 42\n", encoding="utf-8")
+
+    r1 = _run_epic(repo, "claim", "S1-01", "--agent", "worker-1", "--epic", str(ep_dir))
+    assert r1.returncode == 1
+    assert "Per-card budget exceeded" in r1.stderr
+
+    # Second breach attempt deduplicates rather than spamming Owner Inbox
+    r2 = _run_epic(repo, "claim", "S1-01", "--agent", "worker-1", "--epic", str(ep_dir))
+    assert r2.returncode == 1
+
+    ep = epic_mod.load_epic(ep_dir)
+    inbox = epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+    budget_escs = [i for i in inbox if "[Budget Escalation]" in str(i.get("message") or "")]
+    assert len(budget_escs) == 1
+    assert budget_escs[0]["card"] == "S1-01"
+
+    # Dirty worktree edits remain completely untouched on disk
+    assert dirty_file.read_text(encoding="utf-8") == "# nearly done\nVALUE = 42\n"
+
+
 def test_mcp_cannot_bypass_per_card_budget(tmp_path: Path) -> None:
     repo, ep_dir = _init_repo(tmp_path)
     _set_card_budget(ep_dir, "S1-01", {"max_tokens": 5000, "on_exceed": "block"})
