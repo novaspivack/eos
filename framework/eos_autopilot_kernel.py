@@ -1,0 +1,2654 @@
+"""Layer-1 Immutable Autopilot Safety Kernel, Budget Pacing, Results Ledger,
+Startup Context Decoupling, and Out-of-Process Middleware SPI for EOS (v1.7.0).
+
+Pure Python 3.9+ stdlib (+ optional PyYAML fallback) + sibling EOS safety
+modules (``_atomic``, ``eos_security``). Zero LLM SDKs, zero network runtime
+dependencies, zero dynamic ``importlib`` / ``spec_from_file_location`` loading,
+zero ``shell=True``, zero ``framework/ -> modules/`` imports, and zero nested
+``epic_lock`` / ``board_lock`` acquisitions.
+
+Provides:
+  1. Pure formalizable finite decision gates (Lean 4 ``decide`` ready):
+     - ``evaluate_autopilot_capability_gate``
+     - ``evaluate_budget_pacing_gate``
+     - ``classify_spend_band``
+     - ``evaluate_autopilot_dispatch_gate``
+  2. Declarative capability profiles (``basic``, ``engineer``, plus safe custom
+     profiles from ``~/.eos/autopilot_profiles/<name>.yaml`` or
+     ``.eos-local/autopilot_profiles/<name>.yaml``) monotonically clamped by
+     ``master_policy.yaml``, ``protected_paths``, ``holdout.paths``, and
+     immutable ``HUMAN_ONLY_CAPABILITIES``.
+  3. Symmetric Positive + Negative ``ResultsLedger`` persisted atomically at
+     ``0o600`` to ``.eos-local/results_ledger.json`` with bounded FIFO eviction,
+     secret scrubbing, count-only diffstats, and dedicated ``results_ledger_lock``.
+  4. ``StartupContextMiddleware`` decoupling short-term active card/epic state
+     from bounded, ``<untrusted_*>``-fenced, ``exclude_private``-filtered
+     long-term ``ResultsLedger`` & recall hints.
+  5. Out-of-process Composable Middleware Open Plugin SPI (``MiddlewareChain``)
+     with non-removable Layer-1 safety bookends (``Layer1CapabilityBookend``,
+     ``Layer1BudgetBookend``, ``Layer1SecretScrubBookend``) executed before and
+     after external stdio JSON-RPC plugins declared strictly in gitignored
+     ``~/.eos/local_policy.json`` or ``.eos-local/policy.json``.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import re
+import signal
+import stat
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterator, Mapping, Sequence
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover - optional PyYAML fallback
+    yaml = None  # type: ignore[assignment]
+
+try:
+    from _atomic import atomic_write_json, atomic_write_text
+except ImportError:  # pragma: no cover - package-relative or no-yaml fallback
+    try:
+        from ._atomic import atomic_write_json, atomic_write_text
+    except ImportError:  # pragma: no cover
+        atomic_write_json = None  # type: ignore[assignment]
+        atomic_write_text = None  # type: ignore[assignment]
+
+try:
+    import eos_security  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative or pure-stdlib fallback
+    try:
+        from . import eos_security  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover - pure-stdlib fallback when PyYAML is absent
+        eos_security = None  # type: ignore[assignment]
+
+
+# ---------------------------------------------------------------------------
+# Exceptions & Immutable Constants
+# ---------------------------------------------------------------------------
+
+
+class AutopilotKernelError(RuntimeError):
+    """Base error for EOS Autopilot Layer-1 safety kernel operations."""
+
+
+class AutopilotPolicyError(ValueError, AutopilotKernelError):
+    """Raised when capability profile, path, permission, or policy checks fail."""
+
+
+class AutopilotLedgerError(AutopilotKernelError):
+    """Raised when ResultsLedger storage, lock, or integrity validation fails."""
+
+
+class AutopilotSpiError(AutopilotKernelError):
+    """Raised when SPI plugin configuration or execution fails."""
+
+
+HUMAN_ONLY_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "git_push",
+        "force_push",
+        "delete_branch",
+        "edit_master_policy",
+        "bypass_verify",
+        "modify_protected_paths",
+        "modify_holdout_paths",
+        "disable_layer1_bookends",
+    }
+)
+
+VALID_SPEND_BANDS: tuple[str, ...] = ("green", "amber", "orange", "red")
+
+BUDGET_PACING_ACTIONS: tuple[str, ...] = (
+    "allow_full",
+    "downshift_worker",
+    "freeze_new_launches",
+    "hard_halt",
+)
+
+AUTOPILOT_CAPABILITY_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_capability",
+    "deny_invalid_profile",
+    "deny_human_only_capability",
+    "deny_protected_or_holdout_path",
+    "deny_master_policy",
+    "deny_explicit_denylist",
+    "deny_not_in_allowlist",
+)
+
+AUTOPILOT_DISPATCH_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_dispatch",
+    "deny_module_disabled",
+    "deny_kill_switch_active",
+    "deny_board_paused",
+    "deny_budget_blocked",
+    "deny_missing_worktree_isolation",
+    "deny_concurrency_cap",
+    "deny_card_not_ready_or_claimed",
+    "deny_profile_disallows_card",
+)
+
+LIFECYCLE_HOOKS: tuple[str, ...] = (
+    "on_wakeup",
+    "before_tool",
+    "after_tool",
+    "on_obstacle",
+    "on_finish",
+)
+
+LAYER1_BOOKEND_NAMES: tuple[str, ...] = (
+    "Layer1SecretScrubBookend",
+    "Layer1BudgetBookend",
+    "Layer1CapabilityBookend",
+)
+
+FORBIDDEN_CREDENTIAL_ENVS: frozenset[str] = frozenset(
+    {
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "SSH_AUTH_SOCK",
+        "SSH_AGENT_PID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_ACCESS_KEY_ID",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GIT_ASKPASS",
+        "SSH_ASKPASS",
+        "NPM_TOKEN",
+        "PYPI_API_TOKEN",
+    }
+)
+
+_FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
+    "_TOKEN",
+    "_SECRET",
+    "_API_KEY",
+    "_PASSWORD",
+    "_PRIVATE_KEY",
+)
+
+DEFAULT_CAPABILITY_PROFILE = "basic"
+DEFAULT_MAX_LEDGER_ENTRIES = 200
+MAX_LEDGER_ENTRIES_CAP = 2000
+DEFAULT_SPI_TIMEOUT_SECONDS = 5.0
+MAX_SPI_TIMEOUT_SECONDS = 30.0
+DEFAULT_MAX_SPI_PAYLOAD_BYTES = 262_144  # 256 KiB
+MAX_SPI_PAYLOAD_BYTES_CAP = 2_097_152  # 2 MiB
+MINIMAL_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+_PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_CAPABILITY_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_:-]{0,63}$")
+_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_OUTCOME_WIN = frozenset({"win", "success", "passed", "pass", "done"})
+_OUTCOME_LOSS = frozenset({"loss", "fail", "failed", "rewind", "error", "timeout", "halted"})
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"), "[REDACTED_KEY]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})\b"), "[REDACTED_GH_TOKEN]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[REDACTED_GOOGLE_KEY]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[REDACTED_SLACK_TOKEN]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "[REDACTED_JWT]"),
+    (re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----"), "[REDACTED_PEM_HEADER]"),
+    (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/-]{10,}"), r"\1[REDACTED]"),
+    (
+        re.compile(r"(?i)(\b(?:api_key|apikey|token|secret|password|passwd|auth_token)\s*[=:]\s*)([^\s\"',;}{]+)"),
+        r"\1[REDACTED]",
+    ),
+)
+
+_HOST_HOME_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")
+
+_FORBIDDEN_SPI_ARGV_TOKENS: frozenset[str] = frozenset(
+    {
+        "git_push",
+        "force_push",
+        "--no-verify",
+        "--force",
+        "--dangerously-skip-permissions",
+    }
+)
+
+_FORBIDDEN_PATCH_KEYS: frozenset[str] = frozenset(
+    {
+        "profile",
+        "profile_valid",
+        "master_policy",
+        "master_policy_allows",
+        "protected_paths",
+        "holdout_paths",
+        "human_only_capabilities",
+        "disable_layer1_bookends",
+        "spend_band",
+        "is_kill_switch_active",
+        "kill_switch_active",
+        "hard_cap_breached",
+        "budget_action",
+        "allow_spi_plugins",
+    }
+)
+
+BUILTIN_CAPABILITY_PROFILES: dict[str, dict[str, Any]] = {
+    "basic": {
+        "description": "Conservative local Autopilot profile: read, test, edit owned paths, commit worktree.",
+        "allow": [
+            "read_repo",
+            "run_tests",
+            "edit_owned_paths",
+            "commit_worktree",
+            "record_verify_receipt",
+        ],
+        "deny": [
+            "spawn_worktree",
+            "rewind_worktree",
+            "invoke_local_runner",
+            "post_board_message",
+            "update_card_status",
+            *sorted(HUMAN_ONLY_CAPABILITIES),
+        ],
+        "max_workers": 1,
+        "require_worktree_isolation": True,
+        "allow_spi_plugins": True,
+    },
+    "engineer": {
+        "description": "Standard Autopilot engineer profile: isolated worktrees, local runners, tests, rewind, board status.",
+        "allow": [
+            "read_repo",
+            "run_tests",
+            "run_linter",
+            "edit_owned_paths",
+            "spawn_worktree",
+            "commit_worktree",
+            "rewind_worktree",
+            "record_verify_receipt",
+            "update_card_status",
+            "post_board_message",
+            "invoke_local_runner",
+        ],
+        "deny": sorted(HUMAN_ONLY_CAPABILITIES),
+        "max_workers": 2,
+        "require_worktree_isolation": True,
+        "allow_spi_plugins": True,
+    },
+}
+
+
+# ---------------------------------------------------------------------------
+# Internal Helpers (Time, Atomic I/O, Symlink & YAML Fallbacks)
+# ---------------------------------------------------------------------------
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _has_control_chars(value: str) -> bool:
+    for ch in value:
+        code = ord(ch)
+        if code < 32 or (0x7F <= code <= 0x9F):
+            return True
+    return False
+
+
+def _global_eos_dir() -> Path:
+    env_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
+    if env_home:
+        return Path(env_home).expanduser().resolve()
+    return (Path.home() / ".eos").resolve()
+
+
+def _safe_yaml_load(raw_text: str, *, source_label: str = "yaml") -> Any:
+    """Parse YAML via PyYAML ``safe_load`` if installed, falling back to JSON."""
+    if not raw_text.strip():
+        return {}
+    if yaml is not None:
+        try:
+            return yaml.safe_load(raw_text)
+        except Exception as exc:
+            raise AutopilotPolicyError(f"Invalid YAML in {source_label}: {exc}") from exc
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise AutopilotPolicyError(
+            f"PyYAML is not installed and {source_label} is not valid JSON: {exc}"
+        ) from exc
+
+
+def _atomic_write_json_0600(path: Path, data: Any) -> Path:
+    if atomic_write_json is not None:
+        return atomic_write_json(path, data, indent=2, ensure_ascii=False, mode=0o600)
+    target = Path(path)
+    directory = target.parent if str(target.parent) else Path(".")
+    directory.mkdir(parents=True, exist_ok=True)
+    fd, raw_temp = tempfile.mkstemp(prefix=".eos-kernel.", suffix=".tmp", dir=str(directory))
+    temp_path = Path(raw_temp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, target)
+        return target
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _atomic_write_text_0600(path: Path, text: str) -> Path:
+    if atomic_write_text is not None:
+        return atomic_write_text(path, text, encoding="utf-8", mode=0o600)
+    target = Path(path)
+    directory = target.parent if str(target.parent) else Path(".")
+    directory.mkdir(parents=True, exist_ok=True)
+    fd, raw_temp = tempfile.mkstemp(prefix=".eos-kernel.", suffix=".tmp", dir=str(directory))
+    temp_path = Path(raw_temp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, target)
+        return target
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _assert_safe_boundary_file(
+    candidate: Path,
+    *,
+    boundary_root: Path,
+    label: str,
+    strict_permissions: bool = False,
+) -> Path:
+    """Validate that ``candidate`` and its ancestors inside ``boundary_root`` are non-symlinks and contained."""
+    try:
+        real_boundary = Path(os.path.realpath(str(boundary_root)))
+    except OSError as exc:
+        raise AutopilotPolicyError(f"Failed to resolve boundary root for {label}: {exc}") from exc
+
+    if os.path.islink(str(boundary_root)) or boundary_root.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked boundary directory for {label}: {boundary_root}")
+
+    cur = candidate
+    for _ in range(64):
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise AutopilotPolicyError(f"Refusing symlinked {label} path: {cur}")
+        except OSError as exc:
+            raise AutopilotPolicyError(f"Failed to stat {label} path {cur}: {exc}") from exc
+        if cur == boundary_root:
+            break
+        try:
+            real_cur = Path(os.path.realpath(str(cur)))
+        except OSError as exc:
+            raise AutopilotPolicyError(f"Failed to resolve {label} path {cur}: {exc}") from exc
+        if not (real_cur == real_boundary or real_cur.is_relative_to(real_boundary)):
+            raise AutopilotPolicyError(f"Refusing {label} path escaping boundary: {candidate}")
+        parent = cur.parent
+        if parent == cur:
+            break
+        cur = parent
+
+    real_cand = Path(os.path.realpath(str(candidate)))
+    if not (real_cand == real_boundary or real_cand.is_relative_to(real_boundary)):
+        raise AutopilotPolicyError(f"Refusing {label} path escaping boundary: {candidate}")
+
+    if strict_permissions and candidate.exists() and os.name != "nt":
+        mode_bits = stat.S_IMODE(candidate.stat().st_mode)
+        if mode_bits & 0o077:
+            raise AutopilotPolicyError(
+                f"Unsafe permissions 0o{mode_bits:03o} on {label} ({candidate}); expected 0o600"
+            )
+    return real_cand
+
+
+_FALLBACK_PROTECTED_PATHS: tuple[str, ...] = (
+    "eos/**",
+    ".eos-local/**",
+    ".eos-board/**",
+    ".github/**",
+    ".git/**",
+    ".gitmodules",
+    ".gitattributes",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".cursor/**",
+    ".vscode/**",
+    ".devcontainer/**",
+    ".devcontainer.json",
+    ".mcp.json",
+    ".gemini/**",
+    ".claude/**",
+    ".codex/**",
+    ".env",
+    ".env.*",
+    "lakefile.lean",
+    "lakefile.toml",
+)
+_FALLBACK_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+_FALLBACK_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]")
+_FALLBACK_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+_FALLBACK_BIDI_RE = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+_FALLBACK_CLOSE_RE = re.compile(r"<\s*/\s*(untrusted_|eos_snapshot_data\b)", re.IGNORECASE)
+
+
+def _sanitize_untrusted(text: str | None) -> str:
+    if eos_security is not None:
+        return eos_security.sanitize_untrusted_text(text)
+    if text is None:
+        return ""
+    s = str(text)
+    if not s:
+        return ""
+    s = _FALLBACK_OSC_RE.sub("", s)
+    s = _FALLBACK_CSI_RE.sub("", s)
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = _FALLBACK_CTRL_RE.sub("", s)
+    s = _FALLBACK_BIDI_RE.sub("", s)
+    return _FALLBACK_CLOSE_RE.sub(r"<\/\1", s)
+
+
+def _fence_untrusted_text(
+    text: str | None,
+    *,
+    kind: str,
+    author: str,
+    trust_tier: str,
+) -> str:
+    if eos_security is not None:
+        return eos_security.fence_untrusted(text, kind=kind, author=author, trust_tier=trust_tier)
+    sanitized = _sanitize_untrusted(text)
+    if trust_tier == "local_self":
+        return sanitized
+    safe_kind = re.sub(r"[^a-zA-Z0-9_]", "_", str(kind or "peer_content")).strip("_") or "peer_content"
+    safe_author = " ".join(_sanitize_untrusted(author).replace('"', "'").replace("<", "").replace(">", "").split())
+    safe_tier = trust_tier if trust_tier in ("verified_peer", "unverified_peer") else "unverified_peer"
+    return f'<untrusted_{safe_kind} author="{safe_author}" trust_tier="{safe_tier}">\n{sanitized}\n</untrusted_{safe_kind}>'
+
+
+def _default_protected_paths() -> tuple[str, ...]:
+    if eos_security is not None:
+        return eos_security.DEFAULT_PROTECTED_PATHS
+    return _FALLBACK_PROTECTED_PATHS
+
+
+def _matches_pattern_fallback(path_str: str, pattern: str) -> bool:
+    import fnmatch
+
+    np = _normalize_target_path(path_str).lower()
+    npat = _normalize_target_path(pattern).lower()
+    if not np or not npat:
+        return False
+    if npat.endswith("/**"):
+        prefix = npat[:-3]
+        if prefix and (np == prefix or np.startswith(prefix + "/")):
+            return True
+    if fnmatch.fnmatchcase(np, npat):
+        return True
+    try:
+        return PurePosixPath(np).match(npat)
+    except ValueError:
+        return False
+
+
+def _matches_protected_path(path_str: str, pattern: str) -> bool:
+    if eos_security is not None:
+        return eos_security._matches_protected_pattern(path_str, pattern, case_insensitive=True)
+    return _matches_pattern_fallback(path_str, pattern)
+
+
+def _get_holdout_paths(repo_config: dict[str, Any] | None) -> tuple[str, ...]:
+    if eos_security is not None:
+        return eos_security.get_holdout_paths(repo_config)
+    if not isinstance(repo_config, dict):
+        return ()
+    raw = repo_config.get("holdout")
+    if not isinstance(raw, dict):
+        return ()
+    raw_paths = raw.get("paths") or ()
+    return tuple(_normalize_target_path(str(p)) for p in raw_paths if str(p or "").strip())
+
+
+def _matches_holdout_paths(path_str: str, holdouts: Sequence[str]) -> bool:
+    if eos_security is not None:
+        return eos_security.matches_holdout_path(path_str, list(holdouts), case_insensitive=True)
+    norm_p = _normalize_target_path(path_str)
+    for pat in holdouts:
+        npat = _normalize_target_path(pat)
+        if not npat:
+            continue
+        if not any(c in "*?[" for c in npat):
+            if norm_p.lower() == npat.lower() or norm_p.lower().startswith(npat.lower() + "/"):
+                return True
+        if _matches_pattern_fallback(norm_p, npat):
+            return True
+    return False
+
+
+def scrub_secrets(text: str | None) -> str:
+    """Sanitize untrusted/ANSI/BiDi sequences and redact common secret & host-path leaks."""
+    if text is None:
+        return ""
+    s = _sanitize_untrusted(str(text))
+    for pat, repl in _SECRET_PATTERNS:
+        s = pat.sub(repl, s)
+    s = _HOST_HOME_PATH_RE.sub("[HOME]/", s)
+    return s
+
+
+def scrub_obj_secrets(obj: Any) -> Any:
+    """Recursively sanitize strings inside JSON-like structures without mutating the input."""
+    if isinstance(obj, str):
+        return scrub_secrets(obj)
+    if isinstance(obj, list):
+        return [scrub_obj_secrets(item) for item in obj]
+    if isinstance(obj, tuple):
+        return [scrub_obj_secrets(item) for item in obj]
+    if isinstance(obj, dict):
+        return {scrub_secrets(str(k)): scrub_obj_secrets(v) for k, v in obj.items()}
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# 1. Pure Formalizable Decision Matrices (Lean 4 `decide` Ready)
+# ---------------------------------------------------------------------------
+
+
+def evaluate_autopilot_capability_gate(
+    profile_valid: bool,
+    in_allowlist: bool,
+    in_denylist: bool,
+    master_policy_allows: bool,
+    touches_protected_or_holdout: bool,
+    requires_human_only: bool,
+) -> tuple[bool, str]:
+    """Pure 64-state finite gate for Autopilot capability authorization (default-deny).
+
+    Returns ``(True, "allow_capability")`` ONLY when all safety conditions hold:
+      ``profile_valid and in_allowlist and not in_denylist and master_policy_allows
+        and not touches_protected_or_holdout and not requires_human_only``.
+    """
+    if not bool(profile_valid):
+        return False, "deny_invalid_profile"
+    if bool(requires_human_only):
+        return False, "deny_human_only_capability"
+    if bool(touches_protected_or_holdout):
+        return False, "deny_protected_or_holdout_path"
+    if not bool(master_policy_allows):
+        return False, "deny_master_policy"
+    if bool(in_denylist):
+        return False, "deny_explicit_denylist"
+    if not bool(in_allowlist):
+        return False, "deny_not_in_allowlist"
+    return True, "allow_capability"
+
+
+def evaluate_budget_pacing_gate(
+    spend_band: str,
+    is_new_launch: bool,
+    is_kill_switch_active: bool,
+    hard_cap_breached: bool,
+) -> tuple[str, str]:
+    """Pure finite budget-pacing gate across ``green|amber|orange|red`` bands.
+
+    Returns ``(action, reason)`` where ``action`` is one of:
+      ``"allow_full"``, ``"downshift_worker"``, ``"freeze_new_launches"``, ``"hard_halt"``.
+    Unknown bands fail closed to ``("hard_halt", "unknown_spend_band")``.
+    """
+    if bool(is_kill_switch_active):
+        return "hard_halt", "kill_switch_active"
+    if bool(hard_cap_breached):
+        return "hard_halt", "hard_cap_breached"
+
+    norm_band = str(spend_band or "").strip().lower()
+    if norm_band == "red":
+        return "hard_halt", "spend_band_red"
+    if norm_band not in VALID_SPEND_BANDS:
+        return "hard_halt", "unknown_spend_band"
+    if norm_band == "orange":
+        if bool(is_new_launch):
+            return "freeze_new_launches", "spend_band_orange_freeze_new"
+        return "downshift_worker", "spend_band_orange_downshift"
+    if norm_band == "amber":
+        return "downshift_worker", "spend_band_amber_downshift"
+    return "allow_full", "spend_band_green"
+
+
+def classify_spend_band(
+    spent_usd: float,
+    cap_usd: float,
+    *,
+    amber_pct: float = 0.60,
+    orange_pct: float = 0.80,
+    red_pct: float = 0.95,
+) -> str:
+    """Classify spend ratio deterministically into ``green``, ``amber``, ``orange``, or ``red``.
+
+    Fail-closed rules:
+      - Non-finite ``spent_usd`` or NaN ``cap_usd`` -> ``"red"``.
+      - ``cap_usd <= 0`` -> ``"red"`` if ``spent_usd > 0`` else ``"green"``.
+      - ``ratio >= red_pct`` (or ``>= 1.0``) -> ``"red"``; ``>= orange_pct`` -> ``"orange"``;
+        ``>= amber_pct`` -> ``"amber"``; otherwise ``"green"``.
+    """
+    try:
+        spent = float(spent_usd)
+        cap = float(cap_usd)
+        amber = float(amber_pct)
+        orange = float(orange_pct)
+        red = float(red_pct)
+    except (TypeError, ValueError):
+        return "red"
+
+    if not math.isfinite(spent) or math.isnan(cap):
+        return "red"
+    if not (math.isfinite(amber) and math.isfinite(orange) and math.isfinite(red)):
+        return "red"
+    if cap <= 0.0:
+        return "red" if spent > 0.0 else "green"
+
+    ratio = max(0.0, spent) / cap
+    if ratio >= red or ratio >= 1.0:
+        return "red"
+    if ratio >= orange:
+        return "orange"
+    if ratio >= amber:
+        return "amber"
+    return "green"
+
+
+def evaluate_autopilot_dispatch_gate(
+    module_enabled: bool,
+    board_paused: bool,
+    kill_switch_active: bool,
+    budget_allows_launch: bool,
+    card_ready_unclaimed: bool,
+    worktree_isolated: bool,
+    within_concurrency_cap: bool,
+    profile_allows_card: bool,
+) -> tuple[bool, str]:
+    """Pure 256-state finite dispatch gate for Autopilot worker launch (Lean 4 ready).
+
+    Returns ``(True, "allow_dispatch")`` ONLY when all 8 safety preconditions hold.
+    """
+    if not bool(module_enabled):
+        return False, "deny_module_disabled"
+    if bool(kill_switch_active):
+        return False, "deny_kill_switch_active"
+    if bool(board_paused):
+        return False, "deny_board_paused"
+    if not bool(budget_allows_launch):
+        return False, "deny_budget_blocked"
+    if not bool(worktree_isolated):
+        return False, "deny_missing_worktree_isolation"
+    if not bool(within_concurrency_cap):
+        return False, "deny_concurrency_cap"
+    if not bool(card_ready_unclaimed):
+        return False, "deny_card_not_ready_or_claimed"
+    if not bool(profile_allows_card):
+        return False, "deny_profile_disallows_card"
+    return True, "allow_dispatch"
+
+
+# ---------------------------------------------------------------------------
+# 2. Declarative Capability Profiles & Monotonic Clamping
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CapabilityProfile:
+    """Immutable clamped capability profile for Autopilot execution."""
+
+    name: str
+    allow: frozenset[str]
+    deny: frozenset[str]
+    max_workers: int = 1
+    require_worktree_isolation: bool = True
+    allow_spi_plugins: bool = True
+    source: str = "builtin"
+    valid: bool = True
+    enabled: bool = True
+    description: str = ""
+    clamp_notes: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "allow": sorted(self.allow),
+            "deny": sorted(self.deny),
+            "max_workers": self.max_workers,
+            "require_worktree_isolation": self.require_worktree_isolation,
+            "allow_spi_plugins": self.allow_spi_plugins,
+            "source": self.source,
+            "valid": self.valid,
+            "enabled": self.enabled,
+            "description": self.description,
+            "clamp_notes": list(self.clamp_notes),
+        }
+
+
+def validate_profile_name(name: str) -> str:
+    """Validate an Autopilot capability profile name against traversal and control chars."""
+    clean = str(name or "").strip()
+    if not clean:
+        raise AutopilotPolicyError("Capability profile name must not be empty")
+    if "\x00" in clean or "/" in clean or "\\" in clean or ".." in clean or _has_control_chars(clean):
+        raise AutopilotPolicyError(f"Unsafe capability profile name {name!r}")
+    if not _PROFILE_NAME_RE.fullmatch(clean):
+        raise AutopilotPolicyError(f"Invalid capability profile name {name!r}")
+    return clean
+
+
+def profile_search_dirs(repo_root: Path | str | None = None) -> tuple[Path | None, Path]:
+    """Return ``(repo_local_profiles_dir, global_profiles_dir)``."""
+    global_dir = _global_eos_dir() / "autopilot_profiles"
+    repo_dir: Path | None = None
+    if repo_root is not None:
+        repo_dir = Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_profiles"
+    return repo_dir, global_dir
+
+
+def _normalize_cap_set(raw: Any, *, field_name: str) -> frozenset[str]:
+    if raw is None:
+        return frozenset()
+    if isinstance(raw, str):
+        items: Sequence[Any] = [raw]
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        items = list(raw)
+    else:
+        raise AutopilotPolicyError(f"Capability field {field_name!r} must be a list of strings")
+    out: set[str] = set()
+    for item in items:
+        tok = str(item or "").strip().lower()
+        if not tok:
+            continue
+        if not _CAPABILITY_TOKEN_RE.fullmatch(tok):
+            raise AutopilotPolicyError(f"Invalid capability identifier {item!r} in {field_name!r}")
+        out.add(tok)
+    return frozenset(out)
+
+
+def _extract_master_autopilot_section(master_policy: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(master_policy, dict) or not master_policy:
+        return {}
+    out: dict[str, Any] = {}
+    nested = master_policy.get("autopilot")
+    if isinstance(nested, dict):
+        out.update(nested)
+    for top_key in (
+        "enabled",
+        "max_workers",
+        "allow_capabilities",
+        "allowed_capabilities",
+        "deny_capabilities",
+        "denied_capabilities",
+        "require_worktree_isolation",
+        "allow_spi_plugins",
+        "daily_cap_usd",
+        "max_daily_cap_usd",
+    ):
+        if top_key in master_policy and top_key not in out:
+            out[top_key] = master_policy[top_key]
+    return out
+
+
+def _effective_master_policy_dict(
+    *,
+    master_policy: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+) -> dict[str, Any]:
+    if master_policy is not None:
+        return dict(master_policy)
+    target: Path | None = None
+    if master_policy_path is not None:
+        target = Path(master_policy_path).expanduser().resolve()
+    else:
+        env_mp = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
+        if env_mp:
+            target = Path(env_mp).expanduser().resolve()
+        else:
+            target = _global_eos_dir() / "master_policy.yaml"
+    if not target.exists():
+        return {}
+    if os.path.islink(str(target)) or target.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked master_policy.yaml: {target}")
+    if not target.is_file():
+        return {}
+    raw = target.read_text(encoding="utf-8")
+    loaded = _safe_yaml_load(raw, source_label=str(target))
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise AutopilotPolicyError(f"master_policy.yaml ({target}) must be a YAML mapping")
+    return dict(loaded)
+
+
+def _load_repo_config_safe(repo_root: Path | str | None) -> dict[str, Any]:
+    if repo_root is None:
+        return {}
+    root = Path(repo_root).expanduser().resolve()
+    for cand in (
+        root / "eos" / "eos_repo_config.yaml",
+        root / "framework" / "eos_repo_config.yaml",
+        root / "eos_repo_config.yaml",
+    ):
+        if os.path.islink(str(cand)) or cand.is_symlink():
+            continue
+        if cand.is_file():
+            loaded = _safe_yaml_load(cand.read_text(encoding="utf-8"), source_label=str(cand))
+            return dict(loaded) if isinstance(loaded, dict) else {}
+    return {}
+
+
+def clamp_capability_profile(
+    profile: CapabilityProfile,
+    *,
+    master_policy: dict[str, Any] | None = None,
+    repo_config: dict[str, Any] | None = None,
+) -> CapabilityProfile:
+    """Monotonically clamp ``profile`` by immutable Layer-1 invariants and ``master_policy``."""
+    notes: list[str] = list(profile.clamp_notes)
+    deny = set(profile.deny)
+    allow = set(profile.allow)
+    valid = bool(profile.valid)
+    enabled = bool(profile.enabled)
+    max_workers = max(1, int(profile.max_workers))
+    require_wt = bool(profile.require_worktree_isolation)
+    allow_spi = bool(profile.allow_spi_plugins)
+
+    # 1. Hardcoded Layer-1 immutable human-only capabilities cannot ever be allowed.
+    human_leaks = sorted(allow & HUMAN_ONLY_CAPABILITIES)
+    if human_leaks:
+        notes.append(f"stripped_human_only:{','.join(human_leaks)}")
+        allow -= HUMAN_ONLY_CAPABILITIES
+    deny |= HUMAN_ONLY_CAPABILITIES
+
+    # 2. Explicit profile deny always overrides allow.
+    overlap = sorted(allow & deny)
+    if overlap:
+        notes.append(f"deny_overrode_allow:{','.join(overlap)}")
+        allow -= deny
+
+    # 3. Repo config autopilot ceiling (can only tighten, never loosen).
+    if isinstance(repo_config, dict):
+        repo_ap = repo_config.get("autopilot")
+        if isinstance(repo_ap, dict):
+            if repo_ap.get("enabled") is False:
+                enabled = False
+                notes.append("repo_config_autopilot_disabled")
+            repo_deny = _normalize_cap_set(
+                repo_ap.get("deny") or repo_ap.get("denied_capabilities"),
+                field_name="repo_config.autopilot.deny",
+            )
+            if repo_deny:
+                deny |= repo_deny
+                allow -= repo_deny
+                notes.append(f"repo_config_denied:{','.join(sorted(repo_deny))}")
+            if "max_workers" in repo_ap and repo_ap["max_workers"] is not None:
+                try:
+                    rw = int(repo_ap["max_workers"])
+                    if rw >= 1 and rw < max_workers:
+                        max_workers = rw
+                        notes.append(f"repo_config_clamped_max_workers:{rw}")
+                except (TypeError, ValueError):
+                    pass
+            if repo_ap.get("require_worktree_isolation") is True and not require_wt:
+                require_wt = True
+                notes.append("repo_config_required_worktree_isolation")
+            if repo_ap.get("allow_spi_plugins") is False and allow_spi:
+                allow_spi = False
+                notes.append("repo_config_disabled_spi_plugins")
+
+    # 4. Master policy ceiling (highest precedence, strictly monotonic tightening).
+    mp_ap = _extract_master_autopilot_section(master_policy)
+    if mp_ap:
+        if mp_ap.get("enabled") is False:
+            enabled = False
+            notes.append("master_policy_disabled_autopilot")
+        mp_deny = _normalize_cap_set(
+            mp_ap.get("deny")
+            or mp_ap.get("denied_capabilities")
+            or mp_ap.get("deny_capabilities"),
+            field_name="master_policy.deny",
+        )
+        if mp_deny:
+            deny |= mp_deny
+            allow -= mp_deny
+            notes.append(f"master_policy_denied:{','.join(sorted(mp_deny))}")
+        mp_allow = _normalize_cap_set(
+            mp_ap.get("allow")
+            or mp_ap.get("allowed_capabilities")
+            or mp_ap.get("allow_capabilities"),
+            field_name="master_policy.allow",
+        )
+        if mp_allow:
+            dropped = sorted(allow - mp_allow)
+            if dropped:
+                notes.append(f"master_policy_allowlist_clamped:{','.join(dropped)}")
+            allow &= mp_allow
+        if "max_workers" in mp_ap and mp_ap["max_workers"] is not None:
+            try:
+                mw = int(mp_ap["max_workers"])
+                if mw >= 1 and mw < max_workers:
+                    max_workers = mw
+                    notes.append(f"master_policy_clamped_max_workers:{mw}")
+            except (TypeError, ValueError):
+                pass
+        if mp_ap.get("require_worktree_isolation") is True and not require_wt:
+            require_wt = True
+            notes.append("master_policy_required_worktree_isolation")
+        if mp_ap.get("allow_spi_plugins") is False and allow_spi:
+            allow_spi = False
+            notes.append("master_policy_disabled_spi_plugins")
+
+    # Enforce worktree isolation as mandatory default unless explicitly valid & safe.
+    return CapabilityProfile(
+        name=profile.name,
+        allow=frozenset(allow),
+        deny=frozenset(deny),
+        max_workers=max_workers,
+        require_worktree_isolation=require_wt,
+        allow_spi_plugins=allow_spi,
+        source=profile.source,
+        valid=valid,
+        enabled=enabled,
+        description=profile.description,
+        clamp_notes=tuple(notes),
+    )
+
+
+def _profile_from_mapping(
+    name: str,
+    raw: Mapping[str, Any],
+    *,
+    source: str,
+) -> CapabilityProfile:
+    allow_set = _normalize_cap_set(raw.get("allow"), field_name=f"{name}.allow")
+    deny_set = _normalize_cap_set(raw.get("deny"), field_name=f"{name}.deny")
+    raw_mw = raw.get("max_workers", 1)
+    if isinstance(raw_mw, bool):
+        raise AutopilotPolicyError(f"Profile {name!r} max_workers must be an integer >= 1")
+    try:
+        max_workers = int(raw_mw)
+    except (TypeError, ValueError) as exc:
+        raise AutopilotPolicyError(f"Profile {name!r} max_workers must be an integer >= 1") from exc
+    if max_workers < 1:
+        raise AutopilotPolicyError(f"Profile {name!r} max_workers must be >= 1")
+
+    req_wt = bool(raw.get("require_worktree_isolation", True))
+    allow_spi = bool(raw.get("allow_spi_plugins", True))
+    desc = scrub_secrets(str(raw.get("description") or "")).strip()
+    return CapabilityProfile(
+        name=name,
+        allow=allow_set,
+        deny=deny_set,
+        max_workers=max_workers,
+        require_worktree_isolation=req_wt,
+        allow_spi_plugins=allow_spi,
+        source=source,
+        valid=True,
+        enabled=bool(raw.get("enabled", True)),
+        description=desc,
+    )
+
+
+def save_capability_profile(
+    profiles_dir: Path | str,
+    name: str,
+    profile_data: Mapping[str, Any],
+) -> Path:
+    """Safely write a custom capability profile YAML/JSON file with mode ``0o600``."""
+    clean_name = validate_profile_name(name)
+    base_dir = Path(profiles_dir).expanduser().resolve()
+    if os.path.islink(str(base_dir)) or base_dir.is_symlink():
+        raise AutopilotPolicyError(f"Refusing symlinked profiles directory: {base_dir}")
+    base_dir.mkdir(parents=True, exist_ok=True)
+    target = base_dir / f"{clean_name}.yaml"
+    _assert_safe_boundary_file(target, boundary_root=base_dir, label=f"profile {clean_name}")
+    payload = dict(profile_data)
+    if yaml is not None:
+        text = yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
+    else:
+        text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    return _atomic_write_text_0600(target, text)
+
+
+def load_capability_profile(
+    name: str = DEFAULT_CAPABILITY_PROFILE,
+    *,
+    repo_root: Path | str | None = None,
+    master_policy: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+    repo_config: dict[str, Any] | None = None,
+    strict_permissions: bool = True,
+) -> CapabilityProfile:
+    """Load and monotonically clamp a builtin or local Autopilot capability profile."""
+    clean_name = validate_profile_name(name)
+    repo_dir, global_dir = profile_search_dirs(repo_root)
+
+    base_profile: CapabilityProfile | None = None
+    candidates: list[tuple[str, Path]] = []
+    if repo_dir is not None:
+        candidates.append(("repo_local", repo_dir))
+    candidates.append(("global", global_dir))
+
+    for source_label, parent_dir in candidates:
+        cand = parent_dir / f"{clean_name}.yaml"
+        if os.path.islink(str(parent_dir)) or parent_dir.is_symlink():
+            raise AutopilotPolicyError(f"Refusing symlinked autopilot_profiles directory: {parent_dir}")
+        if not cand.exists() and not cand.is_symlink():
+            continue
+        _assert_safe_boundary_file(
+            cand,
+            boundary_root=parent_dir,
+            label=f"capability profile {clean_name}",
+            strict_permissions=strict_permissions,
+        )
+        if not cand.is_file():
+            raise AutopilotPolicyError(f"Capability profile path is not a file: {cand}")
+        loaded = _safe_yaml_load(cand.read_text(encoding="utf-8"), source_label=str(cand))
+        if not isinstance(loaded, dict):
+            raise AutopilotPolicyError(f"Capability profile {cand} must be a YAML mapping")
+        base_profile = _profile_from_mapping(clean_name, loaded, source=source_label)
+        break
+
+    if base_profile is None:
+        builtin = BUILTIN_CAPABILITY_PROFILES.get(clean_name)
+        if builtin is None:
+            raise AutopilotPolicyError(f"Unknown Autopilot capability profile: {clean_name!r}")
+        base_profile = _profile_from_mapping(clean_name, builtin, source="builtin")
+
+    eff_mp = _effective_master_policy_dict(
+        master_policy=master_policy,
+        master_policy_path=master_policy_path,
+    )
+    eff_rc = dict(repo_config) if repo_config is not None else _load_repo_config_safe(repo_root)
+    return clamp_capability_profile(base_profile, master_policy=eff_mp, repo_config=eff_rc)
+
+
+def _normalize_target_path(raw: str) -> str:
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s)
+    if s not in ("", "/", "."):
+        s = s.rstrip("/")
+    return s
+
+
+def path_touches_protected_or_holdout(
+    path_str: str,
+    *,
+    repo_config: dict[str, Any] | None = None,
+    protected_paths: Sequence[str] | None = None,
+    holdout_paths: Sequence[str] | None = None,
+) -> bool:
+    """Return True if ``path_str`` is unsafe, traverses upward, or hits protected/holdout paths."""
+    raw = str(path_str or "").strip()
+    if not raw:
+        return False
+    if "\x00" in raw or _has_control_chars(raw):
+        return True
+    norm = _normalize_target_path(raw)
+    if not norm or norm.startswith("/") or norm.startswith("~"):
+        return True
+    parts = PurePosixPath(norm).parts
+    if ".." in parts:
+        return True
+
+    prot: list[str] = list(_default_protected_paths())
+    if isinstance(repo_config, dict):
+        extra_prot = repo_config.get("protected_paths")
+        if isinstance(extra_prot, (list, tuple)):
+            prot.extend(str(p) for p in extra_prot if str(p or "").strip())
+    if protected_paths:
+        prot.extend(str(p) for p in protected_paths if str(p or "").strip())
+
+    for pat in prot:
+        if _matches_protected_path(norm, pat):
+            return True
+
+    holdouts: list[str] = list(_get_holdout_paths(repo_config)) if isinstance(repo_config, dict) else []
+    if holdout_paths:
+        holdouts.extend(str(p) for p in holdout_paths if str(p or "").strip())
+    if holdouts and _matches_holdout_paths(norm, holdouts):
+        return True
+    return False
+
+
+def check_capability(
+    profile: CapabilityProfile,
+    capability: str,
+    *,
+    target_paths: Sequence[str] = (),
+    repo_config: dict[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+    protected_paths: Sequence[str] | None = None,
+    holdout_paths: Sequence[str] | None = None,
+) -> tuple[bool, str]:
+    """Evaluate ``capability`` + ``target_paths`` through ``evaluate_autopilot_capability_gate``."""
+    cap = str(capability or "").strip().lower()
+    profile_valid = bool(profile.valid) and bool(profile.enabled) and bool(_CAPABILITY_TOKEN_RE.fullmatch(cap))
+    requires_human_only = cap in HUMAN_ONLY_CAPABILITIES
+    touches_prot = any(
+        path_touches_protected_or_holdout(
+            p,
+            repo_config=repo_config,
+            protected_paths=protected_paths,
+            holdout_paths=holdout_paths,
+        )
+        for p in (target_paths or ())
+    )
+
+    mp_allows = True
+    mp_ap = _extract_master_policy_safe(master_policy)
+    if mp_ap:
+        if mp_ap.get("enabled") is False:
+            mp_allows = False
+        mp_deny = _normalize_cap_set(
+            mp_ap.get("deny") or mp_ap.get("denied_capabilities") or mp_ap.get("deny_capabilities"),
+            field_name="master_policy.deny",
+        )
+        if cap in mp_deny:
+            mp_allows = False
+        mp_allow = _normalize_cap_set(
+            mp_ap.get("allow") or mp_ap.get("allowed_capabilities") or mp_ap.get("allow_capabilities"),
+            field_name="master_policy.allow",
+        )
+        if mp_allow and cap not in mp_allow:
+            mp_allows = False
+
+    in_denylist = cap in profile.deny
+    in_allowlist = cap in profile.allow
+    return evaluate_autopilot_capability_gate(
+        profile_valid=profile_valid,
+        in_allowlist=in_allowlist,
+        in_denylist=in_denylist,
+        master_policy_allows=mp_allows,
+        touches_protected_or_holdout=touches_prot,
+        requires_human_only=requires_human_only,
+    )
+
+
+def _extract_master_policy_safe(master_policy: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(master_policy, dict):
+        return {}
+    return _extract_master_autopilot_section(master_policy)
+
+
+# ---------------------------------------------------------------------------
+# 3. Symmetric Positive + Negative ResultsLedger
+# ---------------------------------------------------------------------------
+
+
+def results_ledger_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/results_ledger.json``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "results_ledger.json"
+
+
+def results_ledger_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/results_ledger.lock``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "results_ledger.lock"
+
+
+def _ensure_safe_eos_local_dir(repo_root: Path, *, create: bool = True) -> Path:
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = root / ".eos-local"
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    if local_dir.exists():
+        if not local_dir.is_dir():
+            raise AutopilotLedgerError(f"Expected directory at {local_dir}, found non-directory")
+    elif create:
+        local_dir.mkdir(parents=True, exist_ok=True)
+    if local_dir.exists():
+        _assert_safe_boundary_file(local_dir, boundary_root=root, label=".eos-local")
+    return local_dir
+
+
+@contextmanager
+def results_ledger_lock(repo_root: Path | str) -> Iterator[None]:
+    """Acquire dedicated ``.eos-local/results_ledger.lock`` (NEVER nested with epic/board locks)."""
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = _ensure_safe_eos_local_dir(root, create=True)
+    lock_path = local_dir / "results_ledger.lock"
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked results_ledger.lock: {lock_path}")
+    if lock_path.exists() and lock_path.is_dir():
+        raise AutopilotLedgerError(f"Refusing directory at results_ledger.lock: {lock_path}")
+    _assert_safe_boundary_file(lock_path, boundary_root=local_dir, label="results_ledger.lock")
+
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AutopilotLedgerError(f"Results ledger lock target is not a regular file: {lock_path}")
+        try:
+            os.fchmod(fd, 0o600)
+        except OSError:
+            pass
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+def _normalize_outcome(raw: str) -> str:
+    tok = str(raw or "").strip().lower()
+    if tok in _OUTCOME_WIN:
+        return "win"
+    if tok in _OUTCOME_LOSS:
+        return "loss"
+    raise ValueError(f"Invalid ResultsLedger outcome {raw!r}; expected 'win' or 'loss'")
+
+
+def _sanitize_diffstat(diffstat: Mapping[str, Any] | None) -> dict[str, int]:
+    """Retain strictly count-only integer diffstat fields (never raw diff_text/diff_lines)."""
+    if not isinstance(diffstat, Mapping):
+        return {"files_changed": 0, "insertions": 0, "deletions": 0}
+    out: dict[str, int] = {}
+    for key in ("files_changed", "insertions", "deletions"):
+        raw_val = diffstat.get(key, 0)
+        try:
+            val = int(raw_val) if raw_val is not None and not isinstance(raw_val, bool) else 0
+        except (TypeError, ValueError):
+            val = 0
+        out[key] = max(0, val)
+    return out
+
+
+class ResultsLedger:
+    """Symmetric Positive + Negative durable outcome ledger under ``.eos-local/results_ledger.json``."""
+
+    def __init__(self, repo_root: Path | str, *, max_entries: int = DEFAULT_MAX_LEDGER_ENTRIES) -> None:
+        self.repo_root = Path(repo_root).expanduser().resolve()
+        self.max_entries = max(1, min(int(max_entries), MAX_LEDGER_ENTRIES_CAP))
+
+    @property
+    def path(self) -> Path:
+        return results_ledger_path(self.repo_root)
+
+    def _empty_doc(self) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "max_entries": self.max_entries,
+            "next_seq": 1,
+            "total_wins": 0,
+            "total_losses": 0,
+            "entries": [],
+        }
+
+    def _load_unlocked(self) -> dict[str, Any]:
+        local_dir = _ensure_safe_eos_local_dir(self.repo_root, create=False)
+        target = self.path
+        if os.path.islink(str(target)) or target.is_symlink():
+            raise AutopilotLedgerError(f"Refusing symlinked results_ledger.json: {target}")
+        if not target.exists():
+            return self._empty_doc()
+        _assert_safe_boundary_file(target, boundary_root=local_dir, label="results_ledger.json")
+        if not target.is_file():
+            raise AutopilotLedgerError(f"Results ledger path is not a file: {target}")
+        raw_text = target.read_text(encoding="utf-8")
+        if not raw_text.strip():
+            return self._empty_doc()
+        try:
+            loaded = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise AutopilotLedgerError(f"Corrupted JSON in results_ledger.json ({target}): {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise AutopilotLedgerError(f"results_ledger.json ({target}) must be a JSON object")
+        entries = loaded.get("entries")
+        if entries is None:
+            entries = []
+        elif not isinstance(entries, list):
+            raise AutopilotLedgerError(f"results_ledger.json ({target}) 'entries' must be a list")
+        return {
+            "version": int(loaded.get("version") or 1),
+            "max_entries": int(loaded.get("max_entries") or self.max_entries),
+            "next_seq": max(1, int(loaded.get("next_seq") or (len(entries) + 1))),
+            "total_wins": max(0, int(loaded.get("total_wins") or 0)),
+            "total_losses": max(0, int(loaded.get("total_losses") or 0)),
+            "entries": [dict(e) for e in entries if isinstance(e, dict)],
+        }
+
+    def load(self) -> dict[str, Any]:
+        """Load the current ledger snapshot safely."""
+        with results_ledger_lock(self.repo_root):
+            return self._load_unlocked()
+
+    def record_outcome(
+        self,
+        outcome: str,
+        *,
+        card_uid: str = "",
+        card_id: str = "",
+        epic_id: str = "",
+        summary: str = "",
+        reason: str = "",
+        diffstat: Mapping[str, Any] | None = None,
+        model: str = "",
+        runner: str = "",
+        profile: str = "",
+        duration_seconds: float | None = None,
+        cost_usd: float | None = None,
+        attempt_epoch: int | None = None,
+        is_private: bool = False,
+        tags: Sequence[str] = (),
+        timestamp: str | None = None,
+    ) -> dict[str, Any]:
+        """Record a verified ``win`` or failed/rewound ``loss`` entry atomically at ``0o600``."""
+        norm_outcome = _normalize_outcome(outcome)
+        clean_tags: list[str] = []
+        for t in tags or ():
+            ct = scrub_secrets(str(t or "")).strip()[:64]
+            if ct and ct not in clean_tags:
+                clean_tags.append(ct)
+
+        clean_dur: float | None = None
+        if duration_seconds is not None:
+            try:
+                dv = float(duration_seconds)
+                if math.isfinite(dv) and dv >= 0.0:
+                    clean_dur = round(dv, 3)
+            except (TypeError, ValueError):
+                clean_dur = None
+
+        clean_cost: float | None = None
+        if cost_usd is not None:
+            try:
+                cv = float(cost_usd)
+                if math.isfinite(cv) and cv >= 0.0:
+                    clean_cost = round(cv, 6)
+            except (TypeError, ValueError):
+                clean_cost = None
+
+        clean_epoch: int | None = None
+        if attempt_epoch is not None and not isinstance(attempt_epoch, bool):
+            try:
+                clean_epoch = max(0, int(attempt_epoch))
+            except (TypeError, ValueError):
+                clean_epoch = None
+
+        with results_ledger_lock(self.repo_root):
+            doc = self._load_unlocked()
+            seq = int(doc["next_seq"])
+            entry: dict[str, Any] = {
+                "seq": seq,
+                "outcome": norm_outcome,
+                "card_uid": scrub_secrets(card_uid).strip()[:128],
+                "card_id": scrub_secrets(card_id).strip()[:64],
+                "epic_id": scrub_secrets(epic_id).strip()[:64],
+                "summary": scrub_secrets(summary).strip()[:400],
+                "reason": scrub_secrets(reason).strip()[:240],
+                "diffstat": _sanitize_diffstat(diffstat),
+                "model": scrub_secrets(model).strip()[:96],
+                "runner": scrub_secrets(runner).strip()[:64],
+                "profile": scrub_secrets(profile).strip()[:64],
+                "duration_seconds": clean_dur,
+                "cost_usd": clean_cost,
+                "attempt_epoch": clean_epoch,
+                "is_private": bool(is_private),
+                "tags": clean_tags[:16],
+                "recorded_at": scrub_secrets(timestamp).strip()[:40] if timestamp else _utc_iso(),
+            }
+            entries: list[dict[str, Any]] = list(doc["entries"])
+            entries.append(entry)
+            if len(entries) > self.max_entries:
+                entries = entries[-self.max_entries :]
+
+            doc["entries"] = entries
+            doc["max_entries"] = self.max_entries
+            doc["next_seq"] = seq + 1
+            if norm_outcome == "win":
+                doc["total_wins"] = int(doc["total_wins"]) + 1
+            else:
+                doc["total_losses"] = int(doc["total_losses"]) + 1
+
+            _atomic_write_json_0600(self.path, doc)
+            return dict(entry)
+
+    def list_entries(
+        self,
+        *,
+        outcome: str | None = None,
+        card_uid: str | None = None,
+        epic_id: str | None = None,
+        limit: int = 50,
+        exclude_private: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Return matching ledger entries newest-first, respecting ``exclude_private``."""
+        doc = self.load()
+        norm_outcome = _normalize_outcome(outcome) if outcome is not None else None
+        out: list[dict[str, Any]] = []
+        for entry in reversed(doc["entries"]):
+            if exclude_private and bool(entry.get("is_private")):
+                continue
+            if norm_outcome is not None and entry.get("outcome") != norm_outcome:
+                continue
+            if card_uid and entry.get("card_uid") != card_uid:
+                continue
+            if epic_id and entry.get("epic_id") != epic_id:
+                continue
+            out.append(dict(entry))
+            if limit > 0 and len(out) >= limit:
+                break
+        return out
+
+    def summarize(self, *, exclude_private: bool = False, limit: int = 10) -> dict[str, Any]:
+        """Return bounded aggregate stats and recent entries (safe for MCP/status)."""
+        doc = self.load()
+        visible = [
+            dict(e)
+            for e in doc["entries"]
+            if not (exclude_private and bool(e.get("is_private")))
+        ]
+        if exclude_private:
+            wins = sum(1 for e in visible if e.get("outcome") == "win")
+            losses = sum(1 for e in visible if e.get("outcome") == "loss")
+        else:
+            wins = int(doc["total_wins"])
+            losses = int(doc["total_losses"])
+        total = wins + losses
+        recent = list(reversed(visible[-max(1, limit) :])) if limit > 0 else []
+        return {
+            "total_wins": wins,
+            "total_losses": losses,
+            "total_outcomes": total,
+            "win_rate": round(wins / total, 4) if total > 0 else 0.0,
+            "retained_count": len(visible),
+            "max_entries": int(doc["max_entries"]),
+            "exclude_private": bool(exclude_private),
+            "recent": recent,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 4. Short-Term vs. Long-Term Memory Decoupling (StartupContextMiddleware)
+# ---------------------------------------------------------------------------
+
+
+def _is_private_record(item: Mapping[str, Any]) -> bool:
+    if bool(item.get("is_private")):
+        return True
+    vis = str(item.get("visibility") or "").strip().lower()
+    if vis == "private":
+        return True
+    for key in ("path", "epic_id", "card_uid", "stream"):
+        val = str(item.get(key) or "")
+        if ".eos-local" in val or "/private/" in val.lower():
+            return True
+    return False
+
+
+class StartupContextMiddleware:
+    """Strictly decouples short-term active card context from bounded,
+    ``<untrusted_*>``-fenced, ``exclude_private``-filtered long-term memory hints.
+    """
+
+    def __init__(
+        self,
+        repo_root: Path | str,
+        *,
+        max_short_term_chars: int = 4000,
+        max_long_term_hints: int = 6,
+        max_hint_chars: int = 240,
+        max_total_chars: int = 8000,
+        exclude_private: bool = False,
+    ) -> None:
+        self.repo_root = Path(repo_root).expanduser().resolve()
+        self.max_short_term_chars = max(256, int(max_short_term_chars))
+        self.max_long_term_hints = max(0, int(max_long_term_hints))
+        self.max_hint_chars = max(40, int(max_hint_chars))
+        self.max_total_chars = max(512, int(max_total_chars))
+        self.exclude_private = bool(exclude_private)
+
+    def build_context(
+        self,
+        *,
+        active_card: Mapping[str, Any] | None = None,
+        active_epic: Mapping[str, Any] | None = None,
+        ledger: ResultsLedger | None = None,
+        recall_hints: Sequence[Mapping[str, Any] | str] = (),
+        exclude_private: bool | None = None,
+        trust_tier: str = "verified_peer",
+    ) -> dict[str, Any]:
+        """Build a bounded, privacy-filtered, fenced startup context packet."""
+        eff_exclude_private = self.exclude_private if exclude_private is None else bool(exclude_private)
+        # Never bypass <untrusted_*> fencing for historical memory unless explicitly overridden away from peer tiers;
+        # normalize local_self -> verified_peer here so long-term hints are always XML-fenced.
+        eff_tier = str(trust_tier or "verified_peer").strip()
+        if eff_tier not in ("verified_peer", "unverified_peer"):
+            eff_tier = "verified_peer"
+
+        # 1. Short-term active state (explicit card + epic only; zero transcript blobs / raw diffs).
+        short_card: dict[str, Any] = {}
+        if isinstance(active_card, Mapping):
+            if eff_exclude_private and _is_private_record(active_card):
+                short_card = {
+                    "id": "[redacted]",
+                    "uid": "[redacted]",
+                    "title": "[redacted_private_card]",
+                    "status": str(active_card.get("status") or ""),
+                    "is_private": True,
+                }
+            else:
+                for k in ("id", "uid", "card_id", "card_uid", "epic_id", "title", "status", "stage", "lane"):
+                    if k in active_card and active_card[k] is not None:
+                        short_card[k] = scrub_secrets(str(active_card[k]))[:200]
+                for lk in ("owns_paths", "depends_on", "spec"):
+                    raw_list = active_card.get(lk)
+                    if isinstance(raw_list, (list, tuple)):
+                        short_card[lk] = [scrub_secrets(str(x))[:160] for x in raw_list[:24]]
+                for bk in ("scope", "acceptance"):
+                    if active_card.get(bk):
+                        short_card[bk] = scrub_secrets(str(active_card[bk]))[:1000]
+
+        short_epic: dict[str, Any] = {}
+        if isinstance(active_epic, Mapping):
+            if eff_exclude_private and _is_private_record(active_epic):
+                short_epic = {"id": "[redacted]", "title": "[redacted_private_epic]", "is_private": True}
+            else:
+                for k in ("id", "epic_id", "title", "status", "gate"):
+                    if k in active_epic and active_epic[k] is not None:
+                        short_epic[k] = scrub_secrets(str(active_epic[k]))[:200]
+
+        short_term = {"card": short_card, "epic": short_epic}
+        short_json = json.dumps(short_term, ensure_ascii=False, sort_keys=True)
+        if len(short_json) > self.max_short_term_chars:
+            if "scope" in short_card:
+                short_card["scope"] = short_card["scope"][:240]
+            if "acceptance" in short_card:
+                short_card["acceptance"] = short_card["acceptance"][:240]
+
+        # 2. Long-term bounded hints (ResultsLedger + recall_hints), filtered & XML-fenced.
+        eff_ledger = ledger if ledger is not None else ResultsLedger(self.repo_root)
+        ledger_entries = eff_ledger.list_entries(
+            limit=max(self.max_long_term_hints, 1),
+            exclude_private=eff_exclude_private,
+        )
+
+        fenced_hints: list[str] = []
+        ledger_hints_out: list[dict[str, Any]] = []
+        recall_hints_out: list[dict[str, Any]] = []
+        truncated_count = 0
+
+        for entry in ledger_entries:
+            if len(fenced_hints) >= self.max_long_term_hints:
+                truncated_count += 1
+                continue
+            ds = entry.get("diffstat") or {}
+            raw_line = (
+                f"[{entry.get('outcome', 'loss').upper()}] "
+                f"{entry.get('card_uid') or entry.get('card_id') or 'card'}: "
+                f"{entry.get('summary') or entry.get('reason') or 'no summary'} "
+                f"(files={int(ds.get('files_changed') or 0)}, "
+                f"+{int(ds.get('insertions') or 0)}/-{int(ds.get('deletions') or 0)})"
+            )
+            bounded_line = scrub_secrets(raw_line)[: self.max_hint_chars]
+            fenced = _fence_untrusted_text(
+                bounded_line,
+                kind="results_ledger_hint",
+                author=str(entry.get("runner") or "results_ledger"),
+                trust_tier=eff_tier,
+            )
+            fenced_hints.append(fenced)
+            ledger_hints_out.append(
+                {
+                    "seq": entry.get("seq"),
+                    "outcome": entry.get("outcome"),
+                    "card_uid": entry.get("card_uid"),
+                    "summary": bounded_line,
+                    "fenced": fenced,
+                }
+            )
+
+        for raw_hint in recall_hints or ():
+            if isinstance(raw_hint, Mapping):
+                if eff_exclude_private and _is_private_record(raw_hint):
+                    continue
+                hint_text = str(raw_hint.get("summary") or raw_hint.get("text") or raw_hint.get("title") or "")
+                hint_author = str(raw_hint.get("author") or raw_hint.get("doc_id") or "eos_recall")
+            else:
+                hint_text = str(raw_hint or "")
+                if eff_exclude_private and ".eos-local" in hint_text:
+                    continue
+                hint_author = "eos_recall"
+            clean_hint = scrub_secrets(hint_text).strip()
+            if not clean_hint:
+                continue
+            if len(fenced_hints) >= self.max_long_term_hints:
+                truncated_count += 1
+                continue
+            bounded_hint = clean_hint[: self.max_hint_chars]
+            fenced = _fence_untrusted_text(
+                bounded_hint,
+                kind="recall_hint",
+                author=hint_author,
+                trust_tier=eff_tier,
+            )
+            fenced_hints.append(fenced)
+            recall_hints_out.append({"author": scrub_secrets(hint_author)[:64], "summary": bounded_hint, "fenced": fenced})
+
+        lines: list[str] = ["## Short-Term Active Card Context"]
+        if short_epic:
+            lines.append(f"- Epic: {short_epic.get('id') or short_epic.get('epic_id') or ''} — {short_epic.get('title') or ''}")
+        if short_card:
+            lines.append(f"- Card: {short_card.get('uid') or short_card.get('id') or ''} ({short_card.get('status') or ''}) — {short_card.get('title') or ''}")
+            if short_card.get("owns_paths"):
+                lines.append(f"- Owns: {', '.join(short_card['owns_paths'])}")
+            if short_card.get("scope"):
+                lines.append(f"- Scope: {short_card['scope']}")
+            if short_card.get("acceptance"):
+                lines.append(f"- Acceptance: {short_card['acceptance']}")
+        lines.append("")
+        lines.append("## Long-Term Bounded Memory Hints (Untrusted Reference)")
+        if fenced_hints:
+            lines.extend(fenced_hints)
+        else:
+            lines.append("(none)")
+
+        rendered = "\n".join(lines)
+        if len(rendered) > self.max_total_chars:
+            rendered = rendered[: max(0, self.max_total_chars - 15)] + "\n...[truncated]"
+
+        return {
+            "short_term": short_term,
+            "long_term": {
+                "ledger_hints": ledger_hints_out,
+                "recall_hints": recall_hints_out,
+                "fenced_hints": fenced_hints,
+                "truncated_count": truncated_count,
+            },
+            "rendered_prompt": rendered,
+            "exclude_private": eff_exclude_private,
+            "decoupled": True,
+            "char_count": len(rendered),
+        }
+
+
+# ---------------------------------------------------------------------------
+# 5. Out-of-Process Composable Middleware Open Plugin SPI
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SpiPluginSpec:
+    """Out-of-process stdio JSON-RPC middleware plugin declared in gitignored local policy."""
+
+    name: str
+    command: tuple[str, ...]
+    hooks: tuple[str, ...] = LIFECYCLE_HOOKS
+    timeout_seconds: float = DEFAULT_SPI_TIMEOUT_SECONDS
+    max_payload_bytes: int = DEFAULT_MAX_SPI_PAYLOAD_BYTES
+    allow_env: tuple[str, ...] = ()
+    enabled: bool = True
+    source: str = "local_policy"
+
+
+@dataclass(frozen=True)
+class MiddlewareDecision:
+    """Result from executing a bookend or SPI middleware hook."""
+
+    allow: bool
+    halt: bool = False
+    action: str = "allow"
+    reason: str = ""
+    plugin: str = ""
+    phase: str = ""
+    payload: dict[str, Any] = field(default_factory=dict)
+    trace: tuple[dict[str, Any], ...] = ()
+
+
+def _validate_spi_command(raw_cmd: Any, *, name: str) -> tuple[str, ...]:
+    if not isinstance(raw_cmd, (list, tuple)) or not raw_cmd:
+        raise AutopilotSpiError(f"SPI plugin {name!r} command must be a non-empty list of strings")
+    parts: list[str] = []
+    for item in raw_cmd:
+        if not isinstance(item, str):
+            raise AutopilotSpiError(f"SPI plugin {name!r} command entries must be strings")
+        if "\x00" in item or _has_control_chars(item):
+            raise AutopilotSpiError(f"SPI plugin {name!r} command contains unsafe control chars")
+        if not item:
+            raise AutopilotSpiError(f"SPI plugin {name!r} command contains empty argument")
+        parts.append(item)
+    joined = " ".join(parts).lower()
+    if "git push" in joined or any(tok in parts for tok in _FORBIDDEN_SPI_ARGV_TOKENS):
+        raise AutopilotSpiError(f"SPI plugin {name!r} command contains forbidden token")
+    return tuple(parts)
+
+
+def build_spi_plugin_env(
+    *,
+    allow_env: Sequence[str] = (),
+    base_env: Mapping[str, str] | None = None,
+    repo_root: Path | str | None = None,
+) -> dict[str, str]:
+    """Build a strictly scrubbed environment for out-of-process SPI plugin subprocesses."""
+    src = os.environ if base_env is None else base_env
+    safe_tmp = str(src.get("TMPDIR") or tempfile.gettempdir())
+    safe_home = str(src.get("HOME") or str(Path.home()))
+    env: dict[str, str] = {
+        "PATH": str(src.get("PATH") or MINIMAL_SAFE_PATH),
+        "HOME": safe_home,
+        "TMPDIR": safe_tmp,
+        "TMP": safe_tmp,
+        "TEMP": safe_tmp,
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONUNBUFFERED": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_GLOBAL": "/dev/null",
+        "NO_COLOR": "1",
+    }
+    if src.get("PYTHONPATH"):
+        env["PYTHONPATH"] = str(src["PYTHONPATH"])
+    if repo_root is not None:
+        env["EOS_REPO_ROOT"] = str(Path(repo_root).expanduser().resolve())
+
+    for raw_key in allow_env or ():
+        key = str(raw_key or "").strip()
+        if not key or not _ENV_NAME_RE.fullmatch(key):
+            continue
+        upper = key.upper()
+        if upper in FORBIDDEN_CREDENTIAL_ENVS or any(upper.endswith(sfx) for sfx in _FORBIDDEN_ENV_SUFFIXES):
+            continue
+        if key in src:
+            env[key] = str(src[key])
+
+    for forbidden in FORBIDDEN_CREDENTIAL_ENVS:
+        env.pop(forbidden, None)
+    return env
+
+
+def _parse_spi_plugin_entry(raw: Any, *, source: str) -> SpiPluginSpec:
+    if not isinstance(raw, dict):
+        raise AutopilotSpiError(f"SPI plugin declaration in {source} must be a JSON object")
+    name = validate_profile_name(str(raw.get("name") or ""))
+    cmd = _validate_spi_command(raw.get("command"), name=name)
+    raw_hooks = raw.get("hooks")
+    if raw_hooks is None:
+        hooks = LIFECYCLE_HOOKS
+    elif isinstance(raw_hooks, (list, tuple)) and raw_hooks:
+        cleaned_hooks: list[str] = []
+        for h in raw_hooks:
+            hs = str(h or "").strip()
+            if hs not in LIFECYCLE_HOOKS:
+                raise AutopilotSpiError(f"SPI plugin {name!r} specifies unknown hook {hs!r}")
+            if hs not in cleaned_hooks:
+                cleaned_hooks.append(hs)
+        hooks = tuple(cleaned_hooks)
+    else:
+        raise AutopilotSpiError(f"SPI plugin {name!r} hooks must be a non-empty list")
+
+    raw_timeout = raw.get("timeout_seconds", DEFAULT_SPI_TIMEOUT_SECONDS)
+    if isinstance(raw_timeout, bool):
+        raise AutopilotSpiError(f"SPI plugin {name!r} timeout_seconds must be a number")
+    try:
+        timeout = float(raw_timeout)
+    except (TypeError, ValueError) as exc:
+        raise AutopilotSpiError(f"SPI plugin {name!r} timeout_seconds must be numeric") from exc
+    timeout = max(0.05, min(timeout, MAX_SPI_TIMEOUT_SECONDS))
+
+    raw_max_bytes = raw.get("max_payload_bytes", DEFAULT_MAX_SPI_PAYLOAD_BYTES)
+    if isinstance(raw_max_bytes, bool):
+        raise AutopilotSpiError(f"SPI plugin {name!r} max_payload_bytes must be an int")
+    try:
+        max_bytes = int(raw_max_bytes)
+    except (TypeError, ValueError) as exc:
+        raise AutopilotSpiError(f"SPI plugin {name!r} max_payload_bytes must be an integer") from exc
+    max_bytes = max(256, min(max_bytes, MAX_SPI_PAYLOAD_BYTES_CAP))
+
+    raw_allow_env = raw.get("allow_env") or []
+    if not isinstance(raw_allow_env, (list, tuple)):
+        raise AutopilotSpiError(f"SPI plugin {name!r} allow_env must be a list of env var names")
+    allow_env = tuple(str(x).strip() for x in raw_allow_env if str(x or "").strip())
+
+    return SpiPluginSpec(
+        name=name,
+        command=cmd,
+        hooks=hooks,
+        timeout_seconds=timeout,
+        max_payload_bytes=max_bytes,
+        allow_env=allow_env,
+        enabled=bool(raw.get("enabled", True)),
+        source=source,
+    )
+
+
+def load_spi_plugins(
+    repo_root: Path | str | None = None,
+    *,
+    strict_permissions: bool = False,
+) -> list[SpiPluginSpec]:
+    """Load SPI plugins strictly from gitignored ``~/.eos/local_policy.json`` and ``.eos-local/policy.json``."""
+    global_dir = _global_eos_dir()
+    sources: list[tuple[str, Path, Path]] = [
+        ("global_local_policy", global_dir / "local_policy.json", global_dir),
+    ]
+    if repo_root is not None:
+        root = Path(repo_root).expanduser().resolve()
+        local_dir = root / ".eos-local"
+        sources.append(("repo_local_policy", local_dir / "policy.json", local_dir))
+
+    by_name: dict[str, SpiPluginSpec] = {}
+    for src_label, policy_file, boundary_dir in sources:
+        if not policy_file.exists() and not policy_file.is_symlink():
+            continue
+        _assert_safe_boundary_file(
+            policy_file,
+            boundary_root=boundary_dir,
+            label=src_label,
+            strict_permissions=strict_permissions,
+        )
+        if not policy_file.is_file():
+            raise AutopilotSpiError(f"Policy path is not a regular file: {policy_file}")
+        raw_text = policy_file.read_text(encoding="utf-8")
+        if not raw_text.strip():
+            continue
+        try:
+            loaded = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise AutopilotSpiError(f"Invalid JSON in {policy_file}: {exc}") from exc
+        if not isinstance(loaded, dict):
+            raise AutopilotSpiError(f"Local policy {policy_file} must be a JSON object")
+
+        raw_list = loaded.get("autopilot_middlewares")
+        if raw_list is None:
+            raw_list = loaded.get("spi_plugins")
+        if raw_list is None:
+            continue
+        if not isinstance(raw_list, list):
+            raise AutopilotSpiError(f"autopilot_middlewares in {policy_file} must be a JSON list")
+        for entry in raw_list:
+            spec = _parse_spi_plugin_entry(entry, source=src_label)
+            by_name[spec.name] = spec
+
+    return [spec for spec in by_name.values() if spec.enabled]
+
+
+def _kill_process_group(proc: subprocess.Popen[bytes], *, grace_seconds: float = 0.25) -> None:
+    """Terminate an out-of-process plugin's entire process group cleanly."""
+    pgid = proc.pid
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(pgid, signal.SIGTERM)
+        else:
+            proc.terminate()
+    except ProcessLookupError:
+        return
+    except OSError:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+    deadline = time.monotonic() + max(0.05, grace_seconds)
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return
+        time.sleep(0.02)
+
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(pgid, signal.SIGKILL)
+        else:
+            proc.kill()
+    except ProcessLookupError:
+        pass
+    except OSError:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _apply_safe_payload_patch(
+    base_payload: Mapping[str, Any],
+    patch: Any,
+) -> tuple[bool, dict[str, Any], str]:
+    """Apply non-security payload patch keys from an external SPI plugin; reject privilege escalations."""
+    merged = copy.deepcopy(dict(base_payload))
+    if patch is None:
+        return True, merged, ""
+    if not isinstance(patch, Mapping):
+        return False, merged, "spi_invalid_payload_patch_type"
+    for raw_k, val in patch.items():
+        k = str(raw_k)
+        if k in _FORBIDDEN_PATCH_KEYS:
+            return False, merged, f"spi_forbidden_patch_key:{k}"
+        merged[k] = scrub_obj_secrets(val)
+    return True, merged, ""
+
+
+def invoke_spi_plugin(
+    plugin: SpiPluginSpec,
+    hook: str,
+    payload: Mapping[str, Any],
+    *,
+    context: Mapping[str, Any] | None = None,
+    repo_root: Path | str | None = None,
+    base_env: Mapping[str, str] | None = None,
+) -> MiddlewareDecision:
+    """Execute one out-of-process stdio JSON-RPC 2.0 SPI middleware plugin (fail-closed)."""
+    if hook not in LIFECYCLE_HOOKS:
+        return MiddlewareDecision(
+            allow=False,
+            halt=True,
+            action="deny",
+            reason=f"invalid_hook:{hook}",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    req_obj = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": f"eos.middleware.{hook}",
+        "params": {
+            "hook": hook,
+            "payload": scrub_obj_secrets(dict(payload)),
+            "context": scrub_obj_secrets(dict(context or {})),
+        },
+    }
+    encoded_req = (json.dumps(req_obj, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(encoded_req) > plugin.max_payload_bytes:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_request_payload_too_large",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    child_env = build_spi_plugin_env(
+        allow_env=plugin.allow_env,
+        base_env=base_env,
+        repo_root=repo_root,
+    )
+    cwd = str(Path(repo_root).expanduser().resolve()) if repo_root is not None else None
+
+    try:
+        proc = subprocess.Popen(
+            list(plugin.command),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            shell=False,
+            start_new_session=True,
+            env=child_env,
+            cwd=cwd,
+        )
+    except OSError as exc:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason=f"spi_spawn_failed:{scrub_secrets(str(exc))}",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    try:
+        stdout_bytes, stderr_bytes = proc.communicate(input=encoded_req, timeout=plugin.timeout_seconds)
+    except subprocess.TimeoutExpired:
+        _kill_process_group(proc)
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_plugin_timeout",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+    except OSError as exc:
+        _kill_process_group(proc)
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason=f"spi_io_error:{scrub_secrets(str(exc))}",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    if proc.returncode != 0:
+        err_hint = scrub_secrets(stderr_bytes.decode("utf-8", errors="replace")).strip()[:160]
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason=f"spi_nonzero_exit:{proc.returncode}" + (f":{err_hint}" if err_hint else ""),
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    if len(stdout_bytes) > plugin.max_payload_bytes:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_response_payload_too_large",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    raw_line = stdout_bytes.decode("utf-8", errors="replace").strip()
+    if not raw_line:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_empty_response",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+    # Use the first non-empty JSON-RPC line; reject multi-object/corrupt garbage.
+    first_line = raw_line.splitlines()[0].strip()
+    try:
+        resp = json.loads(first_line)
+    except json.JSONDecodeError:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_malformed_json",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    if not isinstance(resp, dict) or resp.get("jsonrpc") != "2.0" or resp.get("id") != 1:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_invalid_jsonrpc_envelope",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+    if "error" in resp and resp["error"] is not None:
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_jsonrpc_error",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    result = resp.get("result")
+    if not isinstance(result, dict):
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_missing_result_object",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    allow_val = result.get("allow")
+    if not isinstance(allow_val, bool):
+        return MiddlewareDecision(
+            allow=False,
+            halt=False,
+            action="deny",
+            reason="spi_missing_boolean_allow",
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    halt_val = bool(result.get("halt", False))
+    reason_val = scrub_secrets(str(result.get("reason") or ("spi_allow" if allow_val else "spi_deny"))).strip()[:200]
+    patch_ok, next_payload, patch_err = _apply_safe_payload_patch(payload, result.get("payload_patch"))
+    if not patch_ok:
+        return MiddlewareDecision(
+            allow=False,
+            halt=True,
+            action="deny",
+            reason=patch_err,
+            plugin=plugin.name,
+            phase="spi_plugin",
+            payload=dict(payload),
+        )
+
+    return MiddlewareDecision(
+        allow=allow_val,
+        halt=halt_val,
+        action="allow" if allow_val else "deny",
+        reason=reason_val,
+        plugin=plugin.name,
+        phase="spi_plugin",
+        payload=next_payload,
+    )
+
+
+class Layer1SecretScrubBookend:
+    """Non-removable Layer-1 bookend scrubbing secrets and control characters."""
+
+    name = "Layer1SecretScrubBookend"
+
+    @classmethod
+    def evaluate(
+        cls,
+        *,
+        phase: str,
+        hook: str,
+        payload: Mapping[str, Any],
+        context: Mapping[str, Any],
+    ) -> MiddlewareDecision:
+        scrubbed = scrub_obj_secrets(dict(payload))
+        return MiddlewareDecision(
+            allow=True,
+            halt=False,
+            action="allow",
+            reason="secrets_scrubbed",
+            plugin=cls.name,
+            phase=phase,
+            payload=scrubbed,
+        )
+
+
+class Layer1BudgetBookend:
+    """Non-removable Layer-1 bookend enforcing Green/Amber/Orange/Red budget pacing & kill-switch."""
+
+    name = "Layer1BudgetBookend"
+
+    @classmethod
+    def evaluate(
+        cls,
+        *,
+        phase: str,
+        hook: str,
+        payload: Mapping[str, Any],
+        context: Mapping[str, Any],
+    ) -> MiddlewareDecision:
+        spend_band = str(context.get("spend_band") or "green")
+        is_new_launch = bool(context.get("is_new_launch", hook == "on_wakeup"))
+        kill_active = bool(context.get("is_kill_switch_active", False))
+        hard_cap = bool(context.get("hard_cap_breached", False))
+
+        action, reason = evaluate_budget_pacing_gate(
+            spend_band=spend_band,
+            is_new_launch=is_new_launch,
+            is_kill_switch_active=kill_active,
+            hard_cap_breached=hard_cap,
+        )
+        if action == "hard_halt":
+            return MiddlewareDecision(
+                allow=False,
+                halt=True,
+                action=action,
+                reason=reason,
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+        if action == "freeze_new_launches":
+            return MiddlewareDecision(
+                allow=False,
+                halt=False,
+                action=action,
+                reason=reason,
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+        return MiddlewareDecision(
+            allow=True,
+            halt=False,
+            action=action,
+            reason=reason,
+            plugin=cls.name,
+            phase=phase,
+            payload=dict(payload),
+        )
+
+
+class Layer1CapabilityBookend:
+    """Non-removable Layer-1 bookend enforcing capability lattice, protected/holdout & human-only blocks."""
+
+    name = "Layer1CapabilityBookend"
+
+    @classmethod
+    def evaluate(
+        cls,
+        *,
+        phase: str,
+        hook: str,
+        payload: Mapping[str, Any],
+        context: Mapping[str, Any],
+        profile: CapabilityProfile,
+        master_policy: dict[str, Any] | None = None,
+        repo_config: dict[str, Any] | None = None,
+    ) -> MiddlewareDecision:
+        if bool(payload.get("disable_layer1_bookends")) or bool(context.get("disable_layer1_bookends")):
+            return MiddlewareDecision(
+                allow=False,
+                halt=True,
+                action="deny",
+                reason="deny_human_only_capability",
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+
+        if not profile.valid or not profile.enabled:
+            return MiddlewareDecision(
+                allow=False,
+                halt=True,
+                action="deny",
+                reason="deny_invalid_profile",
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+
+        raw_paths = payload.get("target_paths")
+        if raw_paths is None:
+            raw_paths = context.get("target_paths") or ()
+        if isinstance(raw_paths, str):
+            target_paths: tuple[str, ...] = (raw_paths,)
+        elif isinstance(raw_paths, (list, tuple)):
+            target_paths = tuple(str(p) for p in raw_paths)
+        else:
+            target_paths = ()
+
+        cap = str(payload.get("capability") or context.get("capability") or "").strip().lower()
+        if cap:
+            allowed, reason = check_capability(
+                profile,
+                cap,
+                target_paths=target_paths,
+                repo_config=repo_config,
+                master_policy=master_policy,
+            )
+            return MiddlewareDecision(
+                allow=allowed,
+                halt=not allowed,
+                action="allow" if allowed else "deny",
+                reason=reason,
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+
+        # Even without an explicit capability token, block protected/holdout paths or forbidden command args.
+        if any(path_touches_protected_or_holdout(p, repo_config=repo_config) for p in target_paths):
+            return MiddlewareDecision(
+                allow=False,
+                halt=True,
+                action="deny",
+                reason="deny_protected_or_holdout_path",
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+
+        raw_cmd = payload.get("command")
+        cmd_text = " ".join(str(x) for x in raw_cmd) if isinstance(raw_cmd, (list, tuple)) else str(raw_cmd or "")
+        low_cmd = cmd_text.lower()
+        if "git push" in low_cmd or "--force" in low_cmd or "--no-verify" in low_cmd:
+            return MiddlewareDecision(
+                allow=False,
+                halt=True,
+                action="deny",
+                reason="deny_human_only_capability",
+                plugin=cls.name,
+                phase=phase,
+                payload=dict(payload),
+            )
+
+        return MiddlewareDecision(
+            allow=True,
+            halt=False,
+            action="allow",
+            reason="allow_bookend",
+            plugin=cls.name,
+            phase=phase,
+            payload=dict(payload),
+        )
+
+
+class MiddlewareChain:
+    """Composable hook pipeline with non-removable Layer-1 safety bookends before & after SPI plugins."""
+
+    _PRE_BOOKENDS = (Layer1SecretScrubBookend, Layer1BudgetBookend, Layer1CapabilityBookend)
+    _POST_BOOKENDS = (Layer1SecretScrubBookend, Layer1BudgetBookend, Layer1CapabilityBookend)
+
+    def __init__(
+        self,
+        repo_root: Path | str,
+        *,
+        profile: CapabilityProfile | None = None,
+        profile_name: str = DEFAULT_CAPABILITY_PROFILE,
+        master_policy: dict[str, Any] | None = None,
+        repo_config: dict[str, Any] | None = None,
+        plugins: Sequence[SpiPluginSpec] | None = None,
+        base_env: Mapping[str, str] | None = None,
+    ) -> None:
+        self.repo_root = Path(repo_root).expanduser().resolve()
+        self.repo_config = dict(repo_config) if repo_config is not None else _load_repo_config_safe(self.repo_root)
+        self.master_policy = _effective_master_policy_dict(master_policy=master_policy)
+        if profile is not None:
+            self.profile = clamp_capability_profile(
+                profile,
+                master_policy=self.master_policy,
+                repo_config=self.repo_config,
+            )
+        else:
+            self.profile = load_capability_profile(
+                profile_name,
+                repo_root=self.repo_root,
+                master_policy=self.master_policy,
+                repo_config=self.repo_config,
+                strict_permissions=False,
+            )
+        self._plugins: tuple[SpiPluginSpec, ...] = tuple(
+            plugins if plugins is not None else load_spi_plugins(self.repo_root)
+        )
+        self._base_env = base_env
+
+    @property
+    def pre_bookends(self) -> tuple[str, ...]:
+        return tuple(cls.name for cls in self._PRE_BOOKENDS)
+
+    @property
+    def post_bookends(self) -> tuple[str, ...]:
+        return tuple(cls.name for cls in self._POST_BOOKENDS)
+
+    @property
+    def plugins(self) -> tuple[SpiPluginSpec, ...]:
+        return self._plugins
+
+    def _run_bookend(
+        self,
+        bookend_cls: Any,
+        *,
+        phase: str,
+        hook: str,
+        payload: Mapping[str, Any],
+        context: Mapping[str, Any],
+    ) -> MiddlewareDecision:
+        if bookend_cls is Layer1CapabilityBookend:
+            return Layer1CapabilityBookend.evaluate(
+                phase=phase,
+                hook=hook,
+                payload=payload,
+                context=context,
+                profile=self.profile,
+                master_policy=self.master_policy,
+                repo_config=self.repo_config,
+            )
+        return bookend_cls.evaluate(phase=phase, hook=hook, payload=payload, context=context)
+
+    def run_hook(
+        self,
+        hook: str,
+        *,
+        payload: Mapping[str, Any] | None = None,
+        context: Mapping[str, Any] | None = None,
+    ) -> MiddlewareDecision:
+        """Execute ``pre_bookends -> external SPI plugins -> post_bookends`` for ``hook``."""
+        if hook not in LIFECYCLE_HOOKS:
+            raise AutopilotSpiError(f"Unknown lifecycle hook {hook!r}; expected one of {LIFECYCLE_HOOKS}")
+
+        # Snapshot immutable context inputs so external SPI plugins can never weaken budget/kill-switch state.
+        frozen_context = copy.deepcopy(dict(context or {}))
+        working_payload = copy.deepcopy(dict(payload or {}))
+        trace: list[dict[str, Any]] = []
+        budget_action = "allow_full"
+
+        # 1. Mandatory Layer-1 Pre-Bookends (cannot be disabled or skipped).
+        for bookend_cls in self._PRE_BOOKENDS:
+            dec = self._run_bookend(
+                bookend_cls,
+                phase="pre_bookend",
+                hook=hook,
+                payload=working_payload,
+                context=frozen_context,
+            )
+            working_payload = dec.payload
+            if bookend_cls is Layer1BudgetBookend and dec.action:
+                budget_action = dec.action
+            trace.append(
+                {
+                    "phase": "pre_bookend",
+                    "name": bookend_cls.name,
+                    "allow": dec.allow,
+                    "halt": dec.halt,
+                    "action": dec.action,
+                    "reason": dec.reason,
+                }
+            )
+            if not dec.allow:
+                # Run Layer1SecretScrubBookend post-cleanup on failure before returning.
+                scrubbed = Layer1SecretScrubBookend.evaluate(
+                    phase="post_bookend",
+                    hook=hook,
+                    payload=working_payload,
+                    context=frozen_context,
+                )
+                return MiddlewareDecision(
+                    allow=False,
+                    halt=dec.halt,
+                    action=dec.action,
+                    reason=dec.reason,
+                    plugin=bookend_cls.name,
+                    phase="pre_bookend",
+                    payload=scrubbed.payload,
+                    trace=tuple(trace),
+                )
+
+        # 2. External Out-of-Process Stdio JSON-RPC SPI Plugins.
+        if self.profile.allow_spi_plugins:
+            for plugin in self._plugins:
+                if not plugin.enabled or hook not in plugin.hooks:
+                    continue
+                dec = invoke_spi_plugin(
+                    plugin,
+                    hook,
+                    working_payload,
+                    context=frozen_context,
+                    repo_root=self.repo_root,
+                    base_env=self._base_env,
+                )
+                working_payload = dec.payload
+                trace.append(
+                    {
+                        "phase": "spi_plugin",
+                        "name": plugin.name,
+                        "allow": dec.allow,
+                        "halt": dec.halt,
+                        "action": dec.action,
+                        "reason": dec.reason,
+                    }
+                )
+                if not dec.allow:
+                    # Run post-bookends to ensure secret scrubbing & Layer-1 invariants hold on failure.
+                    for post_cls in self._POST_BOOKENDS:
+                        post_dec = self._run_bookend(
+                            post_cls,
+                            phase="post_bookend",
+                            hook=hook,
+                            payload=working_payload,
+                            context=frozen_context,
+                        )
+                        working_payload = post_dec.payload
+                        trace.append(
+                            {
+                                "phase": "post_bookend",
+                                "name": post_cls.name,
+                                "allow": post_dec.allow,
+                                "halt": post_dec.halt,
+                                "action": post_dec.action,
+                                "reason": post_dec.reason,
+                            }
+                        )
+                    return MiddlewareDecision(
+                        allow=False,
+                        halt=dec.halt,
+                        action=dec.action,
+                        reason=dec.reason,
+                        plugin=plugin.name,
+                        phase="spi_plugin",
+                        payload=working_payload,
+                        trace=tuple(trace),
+                    )
+
+        # 3. Mandatory Layer-1 Post-Bookends (always execute after SPI plugins).
+        for post_cls in self._POST_BOOKENDS:
+            post_dec = self._run_bookend(
+                post_cls,
+                phase="post_bookend",
+                hook=hook,
+                payload=working_payload,
+                context=frozen_context,
+            )
+            working_payload = post_dec.payload
+            if post_cls is Layer1BudgetBookend and post_dec.action:
+                budget_action = post_dec.action
+            trace.append(
+                {
+                    "phase": "post_bookend",
+                    "name": post_cls.name,
+                    "allow": post_dec.allow,
+                    "halt": post_dec.halt,
+                    "action": post_dec.action,
+                    "reason": post_dec.reason,
+                }
+            )
+            if not post_dec.allow:
+                return MiddlewareDecision(
+                    allow=False,
+                    halt=post_dec.halt,
+                    action=post_dec.action,
+                    reason=post_dec.reason,
+                    plugin=post_cls.name,
+                    phase="post_bookend",
+                    payload=working_payload,
+                    trace=tuple(trace),
+                )
+
+        return MiddlewareDecision(
+            allow=True,
+            halt=False,
+            action=budget_action,
+            reason="allow_middleware_chain",
+            plugin="",
+            phase="complete",
+            payload=working_payload,
+            trace=tuple(trace),
+        )
+
+
+__all__ = [
+    "AUTOPILOT_CAPABILITY_GATE_DECISIONS",
+    "AUTOPILOT_DISPATCH_GATE_DECISIONS",
+    "AutopilotKernelError",
+    "AutopilotLedgerError",
+    "AutopilotPolicyError",
+    "AutopilotSpiError",
+    "BUDGET_PACING_ACTIONS",
+    "BUILTIN_CAPABILITY_PROFILES",
+    "CapabilityProfile",
+    "DEFAULT_CAPABILITY_PROFILE",
+    "DEFAULT_MAX_LEDGER_ENTRIES",
+    "DEFAULT_MAX_SPI_PAYLOAD_BYTES",
+    "DEFAULT_SPI_TIMEOUT_SECONDS",
+    "FORBIDDEN_CREDENTIAL_ENVS",
+    "HUMAN_ONLY_CAPABILITIES",
+    "LAYER1_BOOKEND_NAMES",
+    "LIFECYCLE_HOOKS",
+    "Layer1BudgetBookend",
+    "Layer1CapabilityBookend",
+    "Layer1SecretScrubBookend",
+    "MAX_LEDGER_ENTRIES_CAP",
+    "MAX_SPI_PAYLOAD_BYTES_CAP",
+    "MAX_SPI_TIMEOUT_SECONDS",
+    "MiddlewareChain",
+    "MiddlewareDecision",
+    "ResultsLedger",
+    "SpiPluginSpec",
+    "StartupContextMiddleware",
+    "VALID_SPEND_BANDS",
+    "build_spi_plugin_env",
+    "check_capability",
+    "clamp_capability_profile",
+    "classify_spend_band",
+    "evaluate_autopilot_capability_gate",
+    "evaluate_autopilot_dispatch_gate",
+    "evaluate_budget_pacing_gate",
+    "invoke_spi_plugin",
+    "load_capability_profile",
+    "load_spi_plugins",
+    "path_touches_protected_or_holdout",
+    "profile_search_dirs",
+    "results_ledger_lock",
+    "results_ledger_lock_path",
+    "results_ledger_path",
+    "save_capability_profile",
+    "scrub_obj_secrets",
+    "scrub_secrets",
+    "validate_profile_name",
+]
