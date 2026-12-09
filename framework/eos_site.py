@@ -6084,6 +6084,9 @@ def create_live_server(
                 except StreamCrudError as exc:
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
                     return
+                except eos_privacy.PrivacyPolicyError as exc:
+                    self._send_json(400, {"error": exc.decision or "privacy_policy_error", "message": str(exc)})
+                    return
                 self._send_json(200, res)
                 return
 
@@ -6101,6 +6104,9 @@ def create_live_server(
                     res = _delete_custom_stream(ctx, body, epic_mod=epic_mod)
                 except StreamCrudError as exc:
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except eos_privacy.PrivacyPolicyError as exc:
+                    self._send_json(400, {"error": exc.decision or "privacy_policy_error", "message": str(exc)})
                     return
                 self._send_json(200, res)
                 return

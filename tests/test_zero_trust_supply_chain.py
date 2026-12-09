@@ -935,7 +935,13 @@ def test_write_safe_devcontainer_passes_verify_repo_security(
     assert "--memory=4g" in dc_data["runArgs"]
     assert "initializeCommand" not in dc_data
     assert dc_data.get("privileged") is not True
-    assert dc_data.get("mounts") == []
+    mounts = dc_data.get("mounts")
+    assert isinstance(mounts, list) and len(mounts) >= 1
+    assert (
+        "source=${localWorkspaceFolder}/.eos-local,target=/workspace/.eos-local,type=bind,readonly"
+        in mounts
+    )
+    assert all(m.startswith("source=${localWorkspaceFolder}/.eos-local") for m in mounts)
     assert "/.eos-sandbox-verified" in dockerfile.read_text(encoding="utf-8")
 
     # Generated .eos-local/devcontainer passes verify_repo_security() with zero critical findings

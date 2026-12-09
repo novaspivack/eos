@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.1 capabilities."""
-    assert EOS_VERSION == "1.5.1"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.5.2 capabilities."""
+    assert EOS_VERSION == "1.5.2"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -94,6 +94,8 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
         "build_verified_badge_snippet()",
         "GITHUB_STEP_SUMMARY",
+        "is_epic_meta_private()",
+        "sanitize_archive_entry_for_private()",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
@@ -109,9 +111,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.1?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.5.2?", writable=False)
     for needle in (
         EOS_VERSION,
+        "Security Audit & Cross-Seam Privacy Hardening",
         "Universal `Verified by EOS` Badges",
         "GITHUB_STEP_SUMMARY",
         "eos_worktree",

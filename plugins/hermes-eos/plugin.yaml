@@ -1,5 +1,5 @@
 name: eos
-version: "1.5.1"
+version: "1.5.2"
 requires_hermes: ">=0.21.6"
 description: "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
 author: Nova Spivack

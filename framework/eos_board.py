@@ -2374,7 +2374,10 @@ def post_message(
 
     root = resolve_primary_repo_root(repo_root)
     eff_host = (host or "").strip() or _current_host()
-    eff_sid = (session_id or "").strip() or None
+    if session_id is None:
+        eff_sid = _detect_env_session_id() or None
+    else:
+        eff_sid = str(session_id).strip() or None
     now = _utc_now()
     msg_id = f"MSG-{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
 

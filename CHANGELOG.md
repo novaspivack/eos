@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.2 — 2026-12-09
+
+Ships **EOS v1.5.2** (100% Free / AGPL-3.0) — **Comprehensive Multi-Plane Security Audit, Cross-Seam Privacy Hardening & Correctness Release** (verified to `0 P0, 0 P1, 0 P2` across 8 cold cross-model verification rounds):
+
+### Security & Privacy Hardening
+- **Unified End-to-End `exclude_private` Parity (`framework/eos_privacy.py`, `framework/streams.py`, `framework/eos_mcp.py`, `framework/eos_site.py`, `framework/eos_control.py`, `modules/github_bridge/`, `modules/trackers/`):**
+  - Added shared `eos_privacy.is_epic_meta_private()` honoring `EPIC.md` `private: true` / `visibility: private` across `is_epic_in_private_stream()`, MCP tools/resources, `eos rewind`, `eos proof`, `github_bridge`, and `trackers`.
+  - Enforced `evaluate_mcp_resource_gate()` across `eos_ready`, `eos_card_read`, `eos_search` (including `scope="board"`), `eos_get_card_dirty_diff`, `eos_board_snapshot`, `eos://board`, and `_tool_overview` `board_summary`.
+  - Added `streams.sanitize_archive_entry_for_private()` and `redact_board_snapshot_for_private()` covering `presence`, `recently_completed`, `reservations`, `messages`, `moderation_queue` (`pending_moderation`-only counts), `human_attention_items` (`unread` parity), `control` (`reason`, `resume_message`, `checkins`, `paused_by`, `resumed_by`), `collect_chronology()`, and mixed vs. purely-private archives (with post-filter pagination on `/api/board/archive`).
+  - Unified `_is_path_in_private_scope()` across `GET /api/doc`, `_card_access_forbidden_reason()`, and mutating card HTTP routes (`/reclaim`, `/edit`, `/comment`, `/reorder`, `/action`), plus canonical worktree path resolution and consistent `?repo=` routing (`404 unknown_repo`).
+- **Multi-User Prompt-Injection Fencing & Sandbox Parity (`framework/eos_mcp.py`, `framework/eos_sandbox.py`, `framework/eos_security.py`, `framework/eos_trust.py`, `modules/trackers/observability.py`):**
+  - Hardened `_fence_peer_meta_value()` (removing `<untrusted_` prefix bypass), checked `from_user`/`user_handle` before `agent`/`from_agent` across board/moderation/checkin/reservation records, fenced reservation `note`/`reason`, archive `reason`/`preview`, `control.checkins[*].summary`, and `_tool_overview` `pause_reason`, and exposed `visibility` on `eos_bug` schema and `exclude_private` on `eos_board_snapshot` schema.
+  - Mounted `${localWorkspaceFolder}/.eos-local` `readonly` (with RW overlays for `sandbox-home` and `usage_ledger.json`) in `write_safe_devcontainer()`, matching `build_docker_run_args()`.
+  - Hardened protected-path matching to case-insensitive + structural leading-literal-segment `is_broad_wildcard_pattern()` (blocking `**/.github/**`, `**/**`, `*/**`, `**/*.*`), lowercased Lean trap checks, boundary-checked external `.git` `gitdir:` pointers, guarded symlink targets across `eos_privacy`, `eos_diff`, `eos_rewind`, `eos_trust` (`OFFICIAL_SIGNERS`), and `scripts/install_global.py`, and added phone/address/Luhn credit-card scrubbing to `observability.scrub_observability_text()`.
+
+### Fixed
+- **Proof Gate, Orchestrator, Board, Worktrees, Doctor & CI Workflows (`framework/eos_proof.py`, `framework/eos_orchestrator.py`, `framework/eos_board.py`, `framework/eos_worktree.py`, `framework/eos_doctor.py`, `framework/epic.py`, `actions/eos-proof-check/action.yml`, `examples/ci/eos-pr-proof-fork-comment.yml`):**
+  - Required `Owned Files SHA-256` unconditionally on 1-commit `HEAD` drift waiver (including deleted owned files), computed `HEAD~1..HEAD` / root diff when `check-pr` runs without `--base`, flagged missing `evidence:` files consistently across `eos_proof`, `github_bridge`, `eos_site`, and `eos_mcp`, surfaced `mutated_receipts` callouts in Proof Packet Markdown, resolved `merge-base` against `origin/<default_branch>` on zero-SHA direct pushes, and bounded ZIP download/decompression bytes in `eos-pr-proof-fork-comment.yml`.
+  - Fixed `orchestrator_tick()` to remediate Skeptic findings across all epics (instead of breaking after the first), unified `Writer != Auditor` attribution/allowlist checks between `eos_orchestrator` and `eos_proof`, and enforced `parent -> project` monotonicity on `allow_unknown_model_family: false`.
+  - Made lock-free board readers strictly non-mutating (`allow_repair=False`), added monotonic cursor + unknown-ID guards to `ack_human_attention()`, prevented empty `session_id` presence updates from overwriting keyed sessions (`:nosid`), prevented `gc_worktrees()` from running global `git worktree prune` when an active prunable worktree was skipped, added TLS re-entrancy refcounting to `epic_lock()`, fixed `doctor --no-global --strict` (`DOC-03`/`DOC-04` symmetry + `global_home`), and moved `DOC-09` out of `if check_epics:`.
+- **Dashboard JS/RTL, TUI, Onboarding, Replay & FinOps (`framework/site_assets/app.js`, `eos-widget.js`, `framework/eos_init.py`, `framework/eos_top.py`, `framework/eos_replay.py`, `framework/eos_finops.py`):**
+  - Invalidated `worktreesRepo`/`finopsRepo` caches on snapshot refresh/mutations, fixed RTL Kanban column resize drag direction and RTL widget Gantt tracks, escaped `target.epic_id` with `CSS.escape`, bounded `docCache` and hardened `sanitizeEmbedBaseUrl`/`buildEmbedSnippets`.
+  - Upgraded `eos init` `build_verified_badge_snippet()` for `ssh://` ports and HTTPS userinfo remotes, hardened `eos top` C1/CSI escape handling and config watching, fixed `eos replay` newest-2000 board telemetry + ambiguous short card ID isolation, and added optional `cache_write_per_1m` (`1.25x` Claude fallback) in FinOps pricing.
+
 ## 1.5.1 — 2026-12-09
 
 Ships **EOS v1.5.1** (100% Free / AGPL-3.0) — **Universal `Verified by EOS` Badges for Direct Pushes, GitHub Releases & `README.md`s**:
