@@ -1,0 +1,16 @@
+name: security-audit-sweep
+title: "Defensive Security Audit & Bug-Class Sweep: {{target}}"
+description: "Static boundary audit across trust tiers, auth/CSRF, path containment, injection fencing, and supply-chain pinning."
+stage: S2
+kind: task
+tags: [security, audit, hardening]
+vars:
+  target: "Target Subsystem"
+scope: |
+  Run a strictly defensive security audit and bug-class sweep on {{target}}:
+  1. Audit trust boundaries, authentication/CSRF checks, path/symlink containment, deserialization safety, secret/PII redaction, and prompt-injection fencing.
+  2. Verify zero unsafe fallbacks, zero shell=True injection surfaces, and pinned supply-chain refs/checksums.
+  3. Sweep every sibling module/surface for any uncovered defect class and add positive + negative regression tests.
+acceptance: |
+  All P0/P1/P2 security findings fixed or explicitly carded, sibling surfaces swept, and security regression tests + static ratchets pass 100%.
+key_facts: "Template: security-audit-sweep"

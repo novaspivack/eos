@@ -1,0 +1,43 @@
+name: profile-guided-speedup
+title: "Profile-Guided Hot-Path Speedup Loop"
+description: "Tier 0 Profiling -> Tier 1 Algorithmic/I/O Speedup -> Conditional Tier 2 Rust/JIT Eval -> Security Sweep -> Benchmark Gate -> Human Gate."
+vars:
+  target: "Critical Hot Path"
+  budget_ms: "10"
+  include_native_eval: "false"
+cards:
+  - key: baseline_profile
+    template: perf-hotpath-audit
+    stage: S1
+    title: "Tier 0/1 Profile & Algorithmic Speedup: {{target}}"
+  - key: tier1_implement
+    stage: S1
+    title: "Apply Tier 1 Algorithmic, Caching & Batching Speedups: {{target}}"
+    depends_on: [baseline_profile]
+    tags: [performance, tier-1]
+    scope: "Implement Tier 1 algorithmic, allocation, caching, or vectorized batch wins for {{target}} targeting <= {{budget_ms}} ms with zero behavioral drift."
+    acceptance: "Tier 1 changes pass all correctness tests and reduce latency/allocations vs Tier 0 baseline."
+  - key: native_jit_eval
+    template: perf-rust-jit-eval
+    stage: S2
+    when: "include_native_eval=true"
+    title: "Tier 2 Native Rust/JIT Evaluation Gate: {{target}}"
+    depends_on: [tier1_implement]
+  - key: security_sweep
+    template: security-audit-sweep
+    stage: S2
+    title: "Security & Safety Sweep on Optimized Path: {{target}}"
+    depends_on: [tier1_implement, native_jit_eval]
+  - key: benchmark_gate
+    stage: S3
+    title: "Verify Longitudinal Benchmark Ratchet & Tests: {{target}}"
+    depends_on: [security_sweep]
+    tags: [performance, benchmark, ratchet]
+    scope: "Run repeatable benchmark suite for {{target}}, record before/after metrics, and confirm zero correctness or security regressions."
+    acceptance: "Target meets <= {{budget_ms}} ms budget (or documented improvement) with full test suite and benchmark receipt verified."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Speedup & Native Dependency Gate: {{target}}"
+    depends_on: [benchmark_gate]
+    question: "Approve {{target}} speedup benchmarks (and any Tier 2 native/JIT addition if evaluated)?"

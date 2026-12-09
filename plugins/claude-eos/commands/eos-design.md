@@ -1,0 +1,16 @@
+---
+description: Run EOS Rigorous Design Loop — anti-bloat triage (<30 LOC skip), 4-mode classification, optional host design skill, >=2 role-matched cold critics, visual QA, and owner/skeptic sign-off.
+---
+
+# /eos-design — Rigorous Multi-Critic Design Loop
+
+Target design/feature/surface: `$ARGUMENTS`
+
+1. **Step 0a — Anti-Bloat Triage Gate:** If the change is `< 30 LOC` (copy tweak, minor polish, zero new UI/API/schema), skip the multi-critic loop and execute directly as a normal scoped card. Otherwise continue (or apply `rigorous-design-loop` / `system-redesign-audit` via `epic.py blueprint apply`).
+2. **Step 0b — 4-Mode Classification:** Classify into `visual_ui`, `product_workflow`, `system_api_data`, or `redesign_audit`.
+3. **Step 0c — Optional Host Design Skill Offer:** Opportunistically offer/load an available host visual design skill (e.g., `modern-web-guidance`) for UI modes — zero hard dependency.
+4. **Step 1 — Role-Matched Cold Critics (`>= 2`):** Run at least 2 independent read-only cold critics matching the mode:
+   - `visual_ui` / `product_workflow`: **Principal UI/UX Designer** + **First-Time Clueless User**.
+   - `system_api_data` / `redesign_audit`: **Principal Systems Architect** + **First-Time Clueless User / Operator** (plus Security Critic if trust boundaries apply).
+5. **Step 2 — Tension Synthesis & Visual QA:** Synthesize tensions into a minimal design brief, implement cleanly, and if UI is touched inspect live Desktop (`1440x900`) and Mobile (`390x844`) Light/Dark/RTL screenshots (`0` console/4xx/5xx errors, `0` overflow).
+6. **Step 3 — Owner / Skeptic Sign-Off:** Persist resolved contracts in specs / `_eos/DECISIONS.md`, run `epic.py render --epic <EPIC_DIR>`, `epic.py verify`, and `epic.py orchestrator skeptic --solo --epic <EPIC_DIR>`, and list genuine unresolved tradeoffs under `## Decisions for you`.

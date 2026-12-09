@@ -1,0 +1,119 @@
+# Google Workspace Gemini (`workspace.google.com/gemini`) & Gemini CLI Integration Guide
+
+Connect **Google Workspace Gemini** (`workspace.google.com/gemini` — Workspace Studio Flows, Gems, Gmail/Docs/Sheets/Drive agents) and standalone **Google Gemini CLI** to **EOS (Epic Operating System)** safely, with **zero open ports**, strict account isolation, and quarantined `#1 Inbox` intake.
+
+## Table of Contents
+
+1. [Three Zero-Port Workspace Gemini Integration Patterns](#1-three-zero-port-workspace-gemini-integration-patterns)
+2. [Pattern A: Workspace Studio Flows / Gems -> Email-to-Inbox Bridge](#2-pattern-a-workspace-studio-flows--gems---email-to-inbox-bridge)
+3. [Pattern B: Workspace Docs, Sheets & Drive -> `epic.py snapshot` Provenance](#3-pattern-b-workspace-docs-sheets--drive---epicpy-snapshot-provenance)
+4. [Pattern C: Google Apps Script -> Zero-Port GitHub `repository_dispatch`](#4-pattern-c-google-apps-script---zero-port-github-repository_dispatch)
+5. [Standalone Google Gemini CLI (`--client gemini-cli`) Setup](#5-standalone-google-gemini-cli---client-gemini-cli-setup)
+
+---
+
+## 1. Three Zero-Port Workspace Gemini Integration Patterns
+
+| Pattern | Source in Google Workspace | EOS Entrypoint | Trust & Quarantine Model |
+| :--- | :--- | :--- | :--- |
+| **A. Email-to-Inbox Bridge** | Workspace Studio Flows, Gems, or scheduled Gmail summaries | `<mailbox>+eos-inbox[-<repo>]@<domain>` -> `eos intake sync-email` | Quarantined `#1 Inbox` (`INB-*`, `auto_dispatch: false`, `trust_tier: untrusted_external`, `<untrusted_external>` fencing) |
+| **B. Snapshot Provenance** | Workspace Gemini-authored Docs, Sheets, or Drive exports | `epic.py snapshot <name> --from-file ... --source workspace-gemini` | SHA-256 pinned in `<epic>/evidence/snapshots/` and linked to card `evidence:` |
+| **C. GitHub `repository_dispatch`** | Google Apps Script / Workspace automation webhook | `examples/ci/eos-intake.yml` (`event_type: eos-intake`) | Cloud-to-repo intake when workstation is offline; sanitized `<untrusted_external_intake>` |
+
+---
+
+## 2. Pattern A: Workspace Studio Flows / Gems -> Email-to-Inbox Bridge
+
+Use a **Google Workspace Studio Flow** or **Gem** (`workspace.google.com/gemini`) to summarize customer feedback, meeting action items, or research alerts and email them directly to your repo's EOS intake alias:
+
+- **Primary repo:** `<mailbox>+eos-inbox@<domain>`
+- **Multi-repo:** `<mailbox>+eos-inbox-<repo>@<domain>`
+
+1. Configure `.eos-local/inbox_bridge.yaml` (`0600`, gitignored) with `expected_recipient_alias`, `sender_allowlist`, `require_dkim_and_spf_or_dmarc: true`, and `account_profile`.
+2. **Account Isolation:** Keep personal/research Workspace accounts strictly separated from corporate/org domains using distinct mailboxes and `sender_allowlist` entries.
+3. Pull and triage locally into quarantined `#1 Inbox`:
+
+```sh
+# Pull verified Workspace Gemini emails into quarantined INB-* cards
+python3 eos/epic.py intake sync-email --json
+
+# Review suggest-only stream routing hints (never auto-dispatched to code streams)
+python3 eos/epic.py intake triage --json
+```
+
+New drops post a strictly **metadata-only** `<untrusted_intake_notice>` to `.eos-board/` (and wake `epic.py board watch --wake-on-message --watch-inbox` with exit `13`) without ever leaking raw email body text into cross-chat hooks.
+
+---
+
+## 3. Pattern B: Workspace Docs, Sheets & Drive -> `epic.py snapshot` Provenance
+
+When Workspace Gemini helps draft a product brief in **Google Docs** or an evaluation table in **Google Sheets**, export the file (`md`, `csv`, `json`, or `txt`) locally and pin a cryptographic SHA-256 snapshot into your epic before referencing it:
+
+```sh
+python3 eos/epic.py snapshot workspace-gemini-brief \
+  --epic specs/EPIC_001_APP \
+  --from-file ~/Downloads/gemini-brief.md \
+  --format text \
+  --source workspace-gemini \
+  --card S1-01 \
+  --json
+```
+
+EOS records the immutable SHA-256 digest in `<epic>/evidence/snapshots/`, ensuring local cards never rely on silently mutated cloud documents.
+
+---
+
+## 4. Pattern C: Google Apps Script -> Zero-Port GitHub `repository_dispatch`
+
+When your workstation is offline, a **Google Apps Script** triggered by a Workspace Form, Sheet edit, or time-based schedule can post directly to GitHub's `repository_dispatch` API, handled by [`examples/ci/eos-intake.yml`](../ci/eos-intake.yml):
+
+```javascript
+function sendToEosIntake() {
+  const props = PropertiesService.getScriptProperties();
+  const token = props.getProperty("GITHUB_EOS_INTAKE_PAT"); // Store fine-grained PAT in Script Properties
+  const ownerRepo = props.getProperty("GITHUB_OWNER_REPO"); // e.g. "acme/my-repo"
+
+  const payload = {
+    event_type: "eos-intake",
+    client_payload: {
+      mode: "card", // "card" | "inbox" | "snapshot"
+      source: "workspace-gemini-apps-script",
+      title: "Review Workspace Gemini weekly triage brief",
+      body: "Summary generated by Workspace Gemini Studio flow.",
+      tags: ["workspace-gemini", "intake"]
+    }
+  };
+
+  UrlFetchApp.fetch("https://api.github.com/repos/" + ownerRepo + "/dispatches", {
+    method: "post",
+    contentType: "application/json",
+    headers: {
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json"
+    },
+    payload: JSON.stringify(payload)
+  });
+}
+```
+
+> Store tokens strictly in `PropertiesService.getScriptProperties()` (never hardcode secrets in scripts) and prefer private companion repos for sensitive Workspace content.
+
+---
+
+## 5. Standalone Google Gemini CLI (`--client gemini-cli`) Setup
+
+For local **Google Gemini CLI** (`~/.gemini/settings.json` + repo `GEMINI.md`), use EOS's Global Trusted CLI and native `--client gemini-cli` preset:
+
+```sh
+# 1. Install the Global Trusted CLI (~/.eos/trusted/ + ~/.eos/bin/eos) once
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. Generate ~/.gemini/settings.json mcpServers.eos config (Chief of Staff profile)
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client gemini-cli --agent gemini-cos
+
+# 3. Or use the strictly blind write-only inbox_only profile for untrusted drop bots
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile inbox_only --client gemini-cli --agent gemini-intake-bot
+```
+
+- Run `eos init` in your repo to inject reversible EOS rule markers cleanly into `GEMINI.md`.
+- Keep `.gemini/settings.json` in your user home (`~/.gemini/settings.json`) rather than committing executable MCP commands into shared repos (`eos verify-repo --strict` flags repo-local `.gemini/settings.json` host-exec traps).

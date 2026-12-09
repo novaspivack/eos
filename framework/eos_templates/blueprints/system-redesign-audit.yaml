@@ -1,0 +1,42 @@
+name: system-redesign-audit
+title: "System Redesign & Simplification Audit Loop"
+description: "Redesign Brief -> Cold Architecture & Usability Critics -> Cross-Seam Hunt -> Optional Visual Review -> Remediation Plan -> Human Gate."
+vars:
+  system: "Target System"
+  mode: "redesign_audit"
+  surface: "Target UI Surface"
+  has_ui: "false"
+cards:
+  - key: audit_brief
+    template: design-brief
+    stage: S1
+    title: "Redesign Audit Scope & Invariants: {{system}}"
+  - key: cold_critics
+    template: design-multi-critic
+    stage: S1
+    title: "Cold Architecture & Usability Critics: {{system}}"
+    depends_on: [audit_brief]
+  - key: cross_seam
+    template: cross-seam-hunt
+    stage: S2
+    title: "Cross-Seam Entropy & Coupling Hunt: {{system}}"
+    depends_on: [cold_critics]
+  - key: visual_review
+    template: design-visual-review
+    stage: S2
+    when: "has_ui=true"
+    title: "Visual Surface Friction Review: {{surface}}"
+    depends_on: [cross_seam]
+  - key: remediation_plan
+    stage: S3
+    title: "Prioritized Simplification & Migration Plan: {{system}}"
+    depends_on: [cross_seam, visual_review]
+    tags: [design, redesign, roadmap]
+    scope: "Synthesize critic and cross-seam findings for {{system}} into a phased, backwards-compatible simplification and remediation roadmap."
+    acceptance: "Prioritized remediation plan recorded with zero unaddressed P0/P1 architectural seams."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Redesign Audit & Remediation Plan: {{system}}"
+    depends_on: [remediation_plan]
+    question: "Approve {{system}} redesign audit findings and phased remediation roadmap?"

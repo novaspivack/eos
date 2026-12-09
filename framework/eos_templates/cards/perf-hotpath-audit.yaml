@@ -1,0 +1,17 @@
+name: perf-hotpath-audit
+title: "Hot-Path Profiling & Tier 0/1 Speedup Audit: {{target}}"
+description: "Profile-guided baseline capture and Tier 0/1 algorithmic, I/O, and allocation optimization before considering native code."
+stage: S1
+kind: task
+tags: [performance, profiling, hotpath]
+vars:
+  target: "Critical Hot Path"
+  budget_ms: "10"
+scope: |
+  Execute profile-guided optimization on {{target}} (target latency budget <= {{budget_ms}} ms):
+  1. Tier 0 — Measure First: run a real profiler (`cProfile`/`py-spy`, `cargo flamegraph`, `perf`, `pprof`, or `clinic`) and record baseline p50/p95/p99 latency, throughput, allocations, and `self_cpu` share.
+  2. Tier 1 — Algorithmic & Data-Layout Wins: eliminate quadratic loops, redundant allocations, N+1 I/O, serialization overhead, or unbatched calls; apply caching or vectorized/batch primitives where appropriate.
+  3. Record before/after numbers in `perf_history.jsonl` (or pinned evidence snapshot) and verify whether `ast_purity == pure_cpu` AND `self_cpu >= 10%` still holds after Tier 1.
+acceptance: |
+  Baseline and post-Tier-1 profiler metrics recorded cleanly, latency/throughput improves against {{budget_ms}} ms budget with zero correctness regression, and Tier 2 eligibility is documented from measured data.
+key_facts: "Template: perf-hotpath-audit (Tier 0/1 first; native Tier 2 gated on ast_purity == pure_cpu and self_cpu >= 10%)"

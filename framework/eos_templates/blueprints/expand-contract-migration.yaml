@@ -1,0 +1,37 @@
+name: expand-contract-migration
+title: "Expand-Contract Zero-Downtime Migration Loop"
+description: "Expand Schema/Dual-Write -> Backfill & Parity -> Migration Safety Gate -> Contract Cleanup -> Human Gate."
+vars:
+  migration_name: "Schema Migration"
+cards:
+  - key: expand_phase
+    stage: S1
+    title: "Expand Phase (Additive Schema & Dual-Write): {{migration_name}}"
+    tags: [migration, expand]
+    scope: "Add strictly additive/nullable schema elements, explicit lock_timeout, non-blocking indexes, and dual-write compatibility for {{migration_name}}."
+    acceptance: "Additive migration applies cleanly without blocking reads/writes; N-1 application compatibility verified."
+  - key: backfill_parity
+    stage: S1
+    title: "Idempotent Backfill & Read/Write Parity: {{migration_name}}"
+    depends_on: [expand_phase]
+    tags: [migration, backfill, parity]
+    scope: "Execute idempotent batched backfill for {{migration_name}} and verify parity between legacy and new schema shapes."
+    acceptance: "Backfill completed 100% with verified zero-drift parity across legacy and new shapes."
+  - key: safety_gate
+    template: migration-safety
+    stage: S2
+    title: "Migration Safety & Rollback Gate: {{migration_name}}"
+    depends_on: [backfill_parity]
+  - key: contract_phase
+    stage: S3
+    title: "Contract Phase (Retire Legacy Path): {{migration_name}}"
+    depends_on: [safety_gate]
+    tags: [migration, contract]
+    scope: "After verifying zero legacy readers/writers remain across active deploys, safely contract deprecated schema paths for {{migration_name}}."
+    acceptance: "Legacy paths retired cleanly with zero regressions and verified rollback/restore readiness."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Migration Completion: {{migration_name}}"
+    depends_on: [contract_phase]
+    question: "Approve final contract cleanup and closure for {{migration_name}}?"

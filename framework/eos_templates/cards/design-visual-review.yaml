@@ -1,0 +1,16 @@
+name: design-visual-review
+title: "Multi-Viewport & RTL Visual Design Review: {{surface}}"
+description: "Live Desktop (1440x900) and Mobile (390x844) Light/Dark/RTL inspection with zero console errors and zero overflow."
+stage: S2
+kind: task
+tags: [design, visual-qa, ui]
+vars:
+  surface: "Target UI Surface"
+scope: |
+  Perform live visual design QA on {{surface}} after implementation:
+  1. Render and inspect Desktop (`1440x900`) and Mobile (`390x844`) across Light & Dark themes and LTR + RTL (`ar`/`he`) layouts.
+  2. Verify visual hierarchy, spacing, contrast, touch-target sizing, progressive disclosure, zero clipped text, and `0` horizontal overflow.
+  3. Assert `0` browser console errors and `0` 4xx/5xx network responses, inspecting captured PNGs directly via file read.
+acceptance: |
+  All Desktop/Mobile/Light/Dark/RTL screenshots inspected directly with zero visual defects, zero console/network errors, and zero horizontal overflow.
+key_facts: "Template: design-visual-review (1440x900 + 390x844, Light/Dark, LTR/RTL)"

@@ -1,0 +1,39 @@
+name: hygiene-and-docs-sweep
+title: "Repository Hygiene, CVE & Living-Docs Freshness Loop"
+description: "Dependency/CVE Audit -> Dead-Code & Stale Flags -> Stale Evidence Check -> Living-Docs & Assistant Knowledge Audit -> Human Gate."
+vars:
+  scope_label: "Repository Hygiene"
+cards:
+  - key: dep_cve_audit
+    stage: S1
+    title: "Dependency, Lockfile & CVE Audit: {{scope_label}}"
+    tags: [hygiene, security, dependencies]
+    scope: "Audit runtime/dev dependencies, lockfiles, CVEs, and 40-char SHA pinning on GitHub Actions for {{scope_label}}."
+    acceptance: "Dependency and supply-chain findings documented with remediation or explicit owner approval recorded."
+  - key: dead_code_flags
+    stage: S1
+    title: "Dead-Code, Stale Flag & Orphan Asset Sweep: {{scope_label}}"
+    depends_on: [dep_cve_audit]
+    tags: [hygiene, cleanup]
+    scope: "Identify unused exports, retired feature flags, and stale scratch/config artifacts (never delete files autonomously without explicit owner approval)."
+    acceptance: "Dead-code and stale-flag inventory verified; approved cleanups tested with zero regressions."
+  - key: stale_evidence
+    stage: S2
+    title: "Stale Evidence, Doctor & Backlog Sweep: {{scope_label}}"
+    depends_on: [dep_cve_audit]
+    tags: [hygiene, doctor, stale]
+    scope: "Run `epic.py stale --strict --check-backlog`, `epic.py doctor --strict`, and `epic.py check-privacy --strict`; resolve stale cards or locks."
+    acceptance: "`stale --strict`, `doctor --strict`, and `check-privacy --strict` pass with zero errors."
+  - key: docs_freshness
+    stage: S2
+    title: "Living-Docs, README & Assistant Knowledge Freshness Audit: {{scope_label}}"
+    depends_on: [dead_code_flags, stale_evidence]
+    tags: [hygiene, docs, i18n]
+    scope: "Verify README, QUICKSTART, handbooks, CHANGELOG, and assistant knowledge match live code/CLI/MCP counts and broken links = 0."
+    acceptance: "All living docs and assistant knowledge verified fresh against live implementation with zero drift."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Approve Hygiene & Docs Sweep: {{scope_label}}"
+    depends_on: [docs_freshness]
+    question: "Approve {{scope_label}} hygiene sweep and documentation updates?"

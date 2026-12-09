@@ -1,0 +1,16 @@
+name: sre-ops-round
+title: "Read-Only Multi-Plane SRE & Ops Health Round: {{environment}}"
+description: "Correlate live errors, metrics, and CI against recent main commits and quarantine net-new defects into INC-*/BUG-* cards."
+stage: S2
+kind: task
+tags: [sre, ops, observability]
+vars:
+  environment: "staging/prod"
+scope: |
+  Run a read-only multi-plane SRE & Ops health round for {{environment}}:
+  1. Inspect live error tracking, host/deploy health, edge/DNS status, worker queues, and recent GitHub Actions CI runs (read-only; NEVER mutate production state autonomously).
+  2. Correlate anomalies against recent `main` commits and existing open `INC-*`/`BUG-*` cards to avoid duplicates.
+  3. Quarantine net-new actionable issues into scoped `INC-*` or `BUG-*` cards with scrubbed snapshots (`epic.py snapshot` / `epic.py intake add`), escalating genuine human decisions cleanly.
+acceptance: |
+  All planes inspected read-only, net-new defects quarantined into scrubbed INC-*/BUG-* cards with commit correlation, and zero unauthorized live mutations performed.
+key_facts: "Template: sre-ops-round (read-only sweep on {{environment}})"

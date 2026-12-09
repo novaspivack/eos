@@ -893,6 +893,7 @@ EXPECTED_SLASH_COMMANDS: tuple[str, ...] = (
     "eos-top",
     "eos-plan",
     "eos-crucible",
+    "eos-design",
     "eos-audit",
     "eos-harden",
 )
@@ -972,7 +973,7 @@ def test_install_plugin_slash_commands_and_non_clobber_upgrade(tmp_path: Path, t
     else:
         custom_cmd = None
 
-    # 1. Initial install lays down all 12 slash commands
+    # 1. Initial install lays down all 13 slash commands
     inst = _run_installer(["--target", target, "--prefix", str(prefix), "--eos-home", str(eos_home), "--json"])
     assert inst.returncode == 0, inst.stdout + inst.stderr
     inst_data = json.loads(inst.stdout)
