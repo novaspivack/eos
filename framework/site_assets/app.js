@@ -3443,9 +3443,165 @@
         </div>`
       : "";
 
+    const readyScoreDetailsHtml = it.item_kind === "card" ? renderReadyScoreDetailsHtml(it) : "";
+    const inboxTriageHtml = it.item_kind === "card" ? renderInboxTriagePanelHtml(it, SNAP) : "";
     const proofPanelHtml = it.item_kind === "card" ? renderProofReadinessCardPanelHtml(it, SNAP) : "";
-    const bodyHtml = `${claimedBannerHtml}${actionsHtml}${formHtml}${warningHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const bodyHtml = `${claimedBannerHtml}${inboxTriageHtml}${actionsHtml}${formHtml}${warningHtml}${readyScoreDetailsHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
+
+    if (state.activeInspectorForm === "triage") {
+      const triageHost = document.getElementById("inboxTriagePanel");
+      if (triageHost && typeof triageHost.scrollIntoView === "function") {
+        triageHost.scrollIntoView({ block: "nearest" });
+      }
+      const firstCtl = document.getElementById("inboxPromoteEpicSel") || document.getElementById("inboxDropRationaleInput");
+      if (firstCtl && typeof firstCtl.focus === "function") {
+        try { firstCtl.focus(); } catch (_e) {}
+      }
+    }
+
+    const inboxDropChips = document.querySelectorAll("[data-inbox-drop-chip]");
+    const inboxDropInput = document.getElementById("inboxDropRationaleInput");
+    if (inboxDropChips && inboxDropChips.forEach && inboxDropInput) {
+      inboxDropChips.forEach((chip) => {
+        chip.addEventListener("click", () => {
+          inboxDropInput.value = chip.dataset.inboxDropChip || chip.textContent || "";
+          if (typeof inboxDropInput.focus === "function") inboxDropInput.focus();
+        });
+      });
+    }
+
+    const inboxPromoteForm = document.getElementById("inboxPromoteForm");
+    if (inboxPromoteForm) {
+      inboxPromoteForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (!RUNTIME.writable || !RUNTIME.inbox_promote_api) {
+          showToast(t("inbox.readonly_hint"), "warn");
+          return;
+        }
+        const fd = new FormData(inboxPromoteForm);
+        const toEpic = String(fd.get("to_epic") || "").trim();
+        const stage = String(fd.get("stage") || "S1").trim() || "S1";
+        const note = String(fd.get("note") || "").trim();
+        const confirmChk = document.getElementById("inboxPromoteConfirmChk");
+        const needsConfirm = Boolean(confirmChk);
+        const confirmed = needsConfirm ? Boolean(confirmChk.checked) : true;
+        if (needsConfirm && !confirmed) {
+          showToast(t("inbox.promote_confirm_required"), "warn");
+          return;
+        }
+        if (!toEpic) return;
+        const submitBtn = document.getElementById("inboxPromoteSubmitBtn");
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.inbox_promote_api, {
+            card_id: it.id,
+            to_epic: toEpic,
+            stage,
+            note,
+            confirm: confirmed,
+            by: getLocalHandle(),
+          });
+          if (!res.ok || !data || data.ok === false) {
+            showToast((data && (data.message || data.error)) || t("inbox.action_failed"), "error");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+          }
+          await _applyControlResponse(data, toEpic);
+          state.activeInspectorForm = null;
+          const destUid = (data.result && data.result.dest_uid) || toEpic;
+          showToast(t("inbox.promote_success", { card: it.id, dest: destUid }), "ok");
+          if (destUid && itemByUid(destUid)) {
+            openItemInspector(destUid);
+          } else if (inspectorDialog && inspectorDialog.open) {
+            inspectorDialog.close();
+          }
+        } catch (_err) {
+          showToast(t("inbox.action_unreachable"), "error");
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+
+    const inboxRouteForm = document.getElementById("inboxRouteForm");
+    if (inboxRouteForm) {
+      inboxRouteForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (!RUNTIME.writable || !RUNTIME.inbox_route_api) {
+          showToast(t("inbox.readonly_hint"), "warn");
+          return;
+        }
+        const fd = new FormData(inboxRouteForm);
+        const toStream = String(fd.get("to_stream") || "").trim();
+        if (!toStream) return;
+        const submitBtn = document.getElementById("inboxRouteSubmitBtn");
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.inbox_route_api, {
+            card_id: it.id,
+            to_stream: toStream,
+            by: getLocalHandle(),
+          });
+          if (!res.ok || !data || data.ok === false) {
+            showToast((data && (data.message || data.error)) || t("inbox.action_failed"), "error");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+          }
+          await _applyControlResponse(data, it.epic_id);
+          state.activeInspectorForm = null;
+          showToast(t("inbox.route_success", { card: it.id, stream: toStream }), "ok");
+          const destUid = (data.result && data.result.dest_uid) || "";
+          if (destUid && itemByUid(destUid)) {
+            openItemInspector(destUid);
+          } else if (inspectorDialog && inspectorDialog.open) {
+            inspectorDialog.close();
+          }
+        } catch (_err) {
+          showToast(t("inbox.action_unreachable"), "error");
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
+
+    const inboxDropForm = document.getElementById("inboxDropForm");
+    if (inboxDropForm) {
+      inboxDropForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        if (!RUNTIME.writable || !RUNTIME.inbox_drop_api) {
+          showToast(t("inbox.readonly_hint"), "warn");
+          return;
+        }
+        const fd = new FormData(inboxDropForm);
+        const rationale = String(fd.get("rationale") || "").trim();
+        if (!rationale) {
+          showToast(t("inbox.drop_rationale_required"), "warn");
+          return;
+        }
+        const submitBtn = document.getElementById("inboxDropSubmitBtn");
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+          const { res, data } = await apiPostJson(RUNTIME.inbox_drop_api, {
+            card_id: it.id,
+            rationale,
+            by: getLocalHandle(),
+          });
+          if (!res.ok || !data || data.ok === false) {
+            showToast((data && (data.message || data.error)) || t("inbox.action_failed"), "error");
+            if (submitBtn) submitBtn.disabled = false;
+            return;
+          }
+          await _applyControlResponse(data, it.epic_id);
+          state.activeInspectorForm = null;
+          showToast(t("inbox.drop_success", { card: it.id }), "ok");
+          if (inspectorDialog && inspectorDialog.open) {
+            inspectorDialog.close();
+          }
+        } catch (_err) {
+          showToast(t("inbox.action_unreachable"), "error");
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      });
+    }
 
     let dirtyDiffLoaded = false;
     async function loadDirtyDiff(forceReload) {
@@ -4223,8 +4379,210 @@
     return slug;
   }
 
+  function isInboxStream(stream) {
+    if (!stream || typeof stream !== "object") return false;
+    const sid = String(stream.id || "").trim().toLowerCase();
+    const kind = String(stream.kind || "").trim().toLowerCase();
+    return sid === "inbox" || kind === "triage_inbox";
+  }
+
+  function isInboxItem(it) {
+    if (!it || typeof it !== "object" || it.item_kind !== "card") return false;
+    const sid = String(it.stream_id || "").trim().toLowerCase();
+    const cid = String(it.id || "").trim().toUpperCase();
+    return sid === "inbox" || it.quarantine === true || cid.startsWith("INB-");
+  }
+
+  function isInboxOpenItem(it) {
+    return isInboxItem(it) && !["done", "moved", "dropped"].includes(String(it.status || "").toLowerCase());
+  }
+
+  function getEligibleInboxPromoteEpics(snap) {
+    const s = snap || SNAP || {};
+    const streamsById = new Map((Array.isArray(s.streams) ? s.streams : []).map((st) => [st && st.id, st]));
+    return (Array.isArray(s.epics) ? s.epics : []).filter((ep) => {
+      if (!ep || !ep.id) return false;
+      if (ep.id === "EPIC_000_INB" || String(ep.stream_id || "").toLowerCase() === "inbox") return false;
+      const st = streamsById.get(ep.stream_id);
+      if (st && isInboxStream(st)) return false;
+      return true;
+    });
+  }
+
+  function getEligibleInboxRouteStreams(snap) {
+    const s = snap || SNAP || {};
+    return (Array.isArray(s.streams) ? s.streams : []).filter((st) => {
+      if (!st || !st.id) return false;
+      if (isInboxStream(st)) return false;
+      const kind = String(st.kind || "").trim().toLowerCase();
+      if (kind === "knowledge_graph" || kind === "kg") return false;
+      return true;
+    });
+  }
+
+  function renderReadyScorePillHtml(it) {
+    if (!it || it.item_kind !== "card" || it.claimed) return "";
+    if (String(it.status || "").toLowerCase() !== "todo") return "";
+    const rs = it.readiness_score;
+    if (!rs || typeof rs.score !== "number" || !Number.isFinite(rs.score)) return "";
+    const score = Math.max(0, Math.min(100, Math.round(rs.score)));
+    const band = score >= 80 ? "high" : score >= 50 ? "medium" : "draft";
+    const bandLabel = band === "high" ? t("ready_score.band_high") : band === "medium" ? t("ready_score.band_medium") : t("ready_score.band_draft");
+    const cls = band === "high" ? "is-high" : band === "medium" ? "is-medium" : "is-draft";
+    const prefix = band === "medium" ? "⚠ " : "";
+    return `<span class="pill ready-score-pill ${cls}" data-ready-score="${score}" data-ready-band="${band}" title="${esc(t("ready_score.pill_title", { score, band: bandLabel }))}">${prefix}${esc(t("ready_score.micro_pill", { score }))}</span>`;
+  }
+
+  function renderReadyScoreDetailsHtml(it) {
+    if (!it || it.item_kind !== "card" || it.claimed) return "";
+    if (String(it.status || "").toLowerCase() !== "todo") return "";
+    const rs = it.readiness_score;
+    if (!rs || typeof rs.score !== "number" || !Number.isFinite(rs.score)) return "";
+    const score = Math.max(0, Math.min(100, Math.round(rs.score)));
+    const band = score >= 80 ? "high" : score >= 50 ? "medium" : "draft";
+    const bandLabel = band === "high" ? t("ready_score.band_high") : band === "medium" ? t("ready_score.band_medium") : t("ready_score.band_draft");
+    const cls = band === "high" ? "is-high" : band === "medium" ? "is-medium" : "is-draft";
+    const factorLabels = {
+      owns_paths: t("ready_score.factor_owns_paths"),
+      acceptance: t("ready_score.factor_acceptance"),
+      depends_on: t("ready_score.factor_depends_on"),
+      protected_paths: t("ready_score.factor_protected_paths"),
+      verify_history: t("ready_score.factor_verify_history"),
+    };
+    const factors = Array.isArray(rs.factors) ? rs.factors : [];
+    const factorRowsHtml = factors.length
+      ? factors
+          .map((f) => {
+            const passed = Boolean(f && f.passed);
+            const lbl = factorLabels[f && f.key] || String((f && f.key) || "");
+            const pts = Number((f && f.points) || 0);
+            const maxPts = Number((f && f.max_points) || 0);
+            return `<div class="readiness-factor-row ${passed ? "is-pass" : "is-miss"}">
+              <span class="readiness-factor-mark" aria-hidden="true">${passed ? "✓" : "✕"}</span>
+              <span class="readiness-factor-label">${esc(lbl)}</span>
+              <span class="pill pill-mono">+${pts}/${maxPts}</span>
+            </div>`;
+          })
+          .join("")
+      : (Array.isArray(rs.reasons) ? rs.reasons : [])
+          .map((r) => `<div class="readiness-factor-row"><span class="readiness-factor-label">${esc(r)}</span></div>`)
+          .join("");
+    return `
+      <details class="dirty-diff-panel readiness-score-panel" id="inspReadyScoreDetails">
+        <summary class="dirty-diff-summary">
+          <span class="dirty-diff-summary-left">
+            <span class="dirty-diff-summary-caret" aria-hidden="true">▸</span>
+            <span>📊 ${esc(t("ready_score.panel_title", { score }))}</span>
+          </span>
+          <span class="pill ready-score-pill ${cls}">${esc(bandLabel)} · ${score}/100</span>
+        </summary>
+        <div class="dirty-diff-body readiness-factor-list">
+          ${factorRowsHtml}
+        </div>
+      </details>
+    `;
+  }
+
+  function renderInboxTriagePanelHtml(it, snap) {
+    if (!isInboxOpenItem(it)) return "";
+    const isUntrusted = String(it.trust_tier || "").toLowerCase() === "untrusted_external" || Boolean(it.quarantine);
+    const epics = getEligibleInboxPromoteEpics(snap);
+    const routeStreams = getEligibleInboxRouteStreams(snap);
+    const stages = ["S1", "S2", "BUG", "S0"];
+    const chips = [
+      t("inbox.chip_duplicate"),
+      t("inbox.chip_out_of_scope"),
+      t("inbox.chip_stale"),
+      t("inbox.chip_spam"),
+    ];
+    const canWrite = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.inbox_promote_api && !it.claimed);
+    const highlightCls = state.activeInspectorForm === "triage" ? " is-highlighted" : "";
+    return `
+      <section class="inbox-triage-drawer${highlightCls}" id="inboxTriagePanel" aria-label="${esc(t("inbox.triage_panel_title"))}">
+        <div class="inbox-triage-head">
+          <div class="inbox-triage-title-row">
+            <strong>🛡 ${esc(t("inbox.triage_panel_title"))}</strong>
+            ${it.source_channel ? `<span class="pill pill-mono">${esc(t("inbox.source_channel_label", { channel: it.source_channel }))}</span>` : ""}
+            ${isUntrusted ? `<span class="pill pill-held">${esc(t("inbox.trust_tier_untrusted"))}</span>` : ""}
+          </div>
+          <span class="pill inbox-quarantine-badge">🛡 ${esc(t("inbox.quarantine_badge"))}</span>
+        </div>
+        ${
+          !canWrite
+            ? `<div class="sm-hint">${esc(t("inbox.readonly_hint"))}</div>`
+            : `<div class="inbox-triage-grid">
+                <form class="inbox-triage-section" id="inboxPromoteForm">
+                  <div class="inbox-triage-sec-title">✨ ${esc(t("inbox.promote_heading"))}</div>
+                  <div class="inbox-triage-fields">
+                    <label class="inbox-field-label">
+                      <span>${esc(t("inbox.promote_epic_label"))}</span>
+                      <select id="inboxPromoteEpicSel" name="to_epic" required ${epics.length === 0 ? "disabled" : ""}>
+                        ${
+                          epics.length
+                            ? epics.map((ep) => `<option value="${esc(ep.id)}">${esc(ep.id)}${ep.title ? ` — ${esc(ep.title)}` : ""}</option>`).join("")
+                            : `<option value="">${esc(t("inbox.promote_no_epics"))}</option>`
+                        }
+                      </select>
+                    </label>
+                    <label class="inbox-field-label">
+                      <span>${esc(t("inbox.promote_stage_label"))}</span>
+                      <select id="inboxPromoteStageSel" name="stage">
+                        ${stages.map((st) => `<option value="${esc(st)}">${esc(st)}</option>`).join("")}
+                      </select>
+                    </label>
+                  </div>
+                  <input type="text" id="inboxPromoteNoteInput" name="note" placeholder="${esc(t("inbox.promote_note_placeholder"))}">
+                  ${
+                    isUntrusted
+                      ? `<label class="inbox-confirm-row">
+                          <input type="checkbox" id="inboxPromoteConfirmChk" name="confirm">
+                          <span>${esc(t("inbox.promote_confirm_label"))}</span>
+                        </label>`
+                      : ""
+                  }
+                  <button type="submit" id="inboxPromoteSubmitBtn" class="btn btn-primary btn-sm inbox-action-btn" ${epics.length === 0 ? "disabled" : ""}>✨ ${esc(t("inbox.promote_btn"))}</button>
+                </form>
+
+                <form class="inbox-triage-section" id="inboxRouteForm">
+                  <div class="inbox-triage-sec-title">📂 ${esc(t("inbox.route_heading"))}</div>
+                  <label class="inbox-field-label">
+                    <span>${esc(t("inbox.route_stream_label"))}</span>
+                    <select id="inboxRouteStreamSel" name="to_stream" required ${routeStreams.length === 0 ? "disabled" : ""}>
+                      ${
+                        routeStreams.length
+                          ? routeStreams.map((st) => `<option value="${esc(st.id)}" ${it.suggested_stream === st.id ? "selected" : ""}>${esc(st.title || st.id)} (${esc(st.id)})</option>`).join("")
+                          : `<option value="">${esc(t("inbox.route_no_streams"))}</option>`
+                      }
+                    </select>
+                  </label>
+                  <button type="submit" id="inboxRouteSubmitBtn" class="btn btn-sm inbox-action-btn" ${routeStreams.length === 0 ? "disabled" : ""}>📂 ${esc(t("inbox.move_to_stream_btn"))}</button>
+                </form>
+
+                <div class="inbox-triage-section">
+                  <div class="inbox-triage-sec-title">⏳ ${esc(t("inbox.snooze_heading"))}</div>
+                  ${
+                    RUNTIME.card_snooze_api
+                      ? `<button type="button" id="inboxSnooze7dBtn" class="btn btn-sm inbox-action-btn" data-snooze-card="${esc(it.uid)}">⏳ ${esc(t("inbox.snooze_7d_btn"))}</button>`
+                      : ""
+                  }
+                </div>
+
+                <form class="inbox-triage-section" id="inboxDropForm">
+                  <div class="inbox-triage-sec-title">🗑 ${esc(t("inbox.drop_heading"))}</div>
+                  <div class="inbox-triage-chips">
+                    ${chips.map((ch) => `<button type="button" class="inbox-chip-btn" data-inbox-drop-chip="${esc(ch)}">${esc(ch)}</button>`).join("")}
+                  </div>
+                  <input type="text" id="inboxDropRationaleInput" name="rationale" required placeholder="${esc(t("inbox.drop_rationale_placeholder"))}">
+                  <button type="submit" id="inboxDropSubmitBtn" class="btn btn-danger btn-sm inbox-action-btn">🗑 ${esc(t("inbox.drop_btn"))}</button>
+                </form>
+              </div>`
+        }
+      </section>
+    `;
+  }
+
   function isStreamDeletable(stream) {
-    return Boolean(stream && stream.deletable === true);
+    return Boolean(stream && !isInboxStream(stream) && stream.deletable === true);
   }
 
   function getDefaultStreamColor(existingStreams) {
@@ -4236,6 +4594,7 @@
     const epicList = Array.isArray(epics) ? epics : null;
     const list = (Array.isArray(streams) ? streams : []).filter((s) => {
       if (!s || !s.id || s.id === sourceStreamId) return false;
+      if (isInboxStream(s)) return false;
       if (!EPIC_BACKED_STREAM_KINDS.has(String(s.kind || ""))) return false;
       if (epicList) {
         return epicList.some((e) => e && e.stream_id === s.id);
@@ -7359,11 +7718,50 @@
     `;
   }
 
+  function resolveCardMergeConfidence(row, prConfig, cls) {
+    if (row && row.merge_confidence && typeof row.merge_confidence === "object") {
+      const lvl = String(row.merge_confidence.level || "LOW").trim().toUpperCase();
+      if (lvl === "HIGH" || lvl === "MEDIUM" || lvl === "LOW") {
+        return {
+          level: lvl,
+          summary_line: String(row.merge_confidence.summary_line || ""),
+          primary_blocker: row.merge_confidence.primary_blocker ? String(row.merge_confidence.primary_blocker) : null,
+        };
+      }
+    }
+    const cfg = prConfig || {};
+    const statusCls = cls || classifyCardProofReadiness(row, cfg);
+    if (statusCls.code === "pass") {
+      if (statusCls.sameModelNotice && !cfg.require_cross_model) {
+        return {
+          level: "MEDIUM",
+          summary_line: t("proof.same_model_notice"),
+          primary_blocker: null,
+        };
+      }
+      return {
+        level: "HIGH",
+        summary_line: statusCls.label,
+        primary_blocker: null,
+      };
+    }
+    return {
+      level: "LOW",
+      summary_line: statusCls.label,
+      primary_blocker: statusCls.label,
+    };
+  }
+
   function renderProofReadinessCardPanelHtml(it, snap) {
     const row = findCardProofReadiness(snap, it);
     if (!row) return "";
     const pr = getProofReadinessData(snap);
     const cls = classifyCardProofReadiness(row, pr.config);
+    const mc = resolveCardMergeConfidence(row, pr.config, cls);
+    const mcLow = mc.level.toLowerCase();
+    const mcPillCls = mc.level === "HIGH" ? "pill-ready" : mc.level === "MEDIUM" ? "pill-deferred" : "pill-danger";
+    const mcLevelLabel = mcLow === "high" ? t("proof.confidence_high") : mcLow === "medium" ? t("proof.confidence_medium") : t("proof.confidence_low");
+    const mcBadgeLabel = t("proof.confidence_badge", { level: mcLevelLabel });
     const checks = [
       {
         label: t("proof.check_receipt"),
@@ -7393,6 +7791,9 @@
     const selfAuditHtml = cls.sameModelNotice
       ? `<div class="proof-notice-banner">⚠ <strong>${esc(t("proof.same_model_notice"))}</strong> — ${esc(t("proof.same_model_notice_desc"))}</div>`
       : "";
+    const mcSummaryHtml = mc.summary_line
+      ? `<div class="proof-confidence-line"><strong>${esc(t("proof.confidence_summary_label"))}:</strong> <span>${esc(mc.summary_line)}</span></div>`
+      : "";
     return `
       <details class="dirty-diff-panel proof-readiness-panel" id="inspProofReadinessDetails">
         <summary class="dirty-diff-summary">
@@ -7401,11 +7802,13 @@
             <span>🛡 ${esc(t("proof.readiness_title"))}</span>
           </span>
           <span class="proof-summary-pills">
+            <span class="pill proof-confidence-pill ${esc(mcPillCls)}" title="${esc(mc.summary_line || mcBadgeLabel)}">${esc(mcBadgeLabel)}</span>
             ${cls.sameModelNotice ? `<span class="pill pill-deferred">${esc(t("proof.same_model_notice"))}</span>` : ""}
             <span class="pill ${esc(cls.pillClass)}">${esc(cls.label)}</span>
           </span>
         </summary>
         <div class="dirty-diff-body proof-readiness-body">
+          ${mcSummaryHtml}
           <div class="proof-checks-row">
             ${checks.map((c) => `<span class="pill ${c.ok ? "pill-ready" : "pill-todo"}">${esc(c.label)}: ${esc(c.val)}</span>`).join("")}
           </div>
@@ -8529,7 +8932,21 @@
         </div>`
       : "";
 
-    return `${kpisHtml}${relPanel}${incPanel}${bugsPanel}`;
+    const playbookPanel = `
+      <div class="panel" style="margin-bottom:14px">
+        <div class="proof-snippet-head">
+          <strong>🛡 ${esc(t("releases.playbook_title"))}</strong>
+          <button type="button" class="btn btn-sm" data-copy-text="python3 eos/epic.py rel gate-check">${esc(t("releases.copy_gate_cmd_btn"))}</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px">${esc(t("releases.playbook_hint"))}</div>
+        <div class="proof-cmd-row" dir="ltr" style="margin-top:8px">
+          <span style="font-size:11px;color:var(--text-muted);margin-inline-end:8px">${esc(t("releases.gate_check_cmd_label"))}:</span>
+          <code class="proof-cmd-code" dir="ltr">python3 eos/epic.py rel gate-check</code>
+        </div>
+      </div>
+    `;
+
+    return `${kpisHtml}${playbookPanel}${relPanel}${incPanel}${bugsPanel}`;
   }
 
   function renderOpsModuleBody(modData) {
@@ -12722,18 +13139,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       <div class="stream-grid">
         ${streams
           .map(
-            (s) => `<button type="button" class="stream-tile" style="--stream-color:${esc(s.color)}" data-goto-stream="${esc(s.id)}">
+            (s) => {
+              const isInb = isInboxStream(s);
+              const sTitle = s.id === "inbox" ? t("inbox.stream_title") : s.title;
+              const untriagedCount = isInb
+                ? (SNAP.items || []).filter((it) => it && it.stream_id === s.id && !["done", "moved", "dropped"].includes(String(it.status || "").toLowerCase())).length
+                : 0;
+              return `<button type="button" class="stream-tile" style="--stream-color:${esc(s.color)}" data-goto-stream="${esc(s.id)}">
           <div class="stream-tile-top">
-            <span class="stream-tile-title">${esc(s.title)}</span>
-            <span class="pill">${s.item_count}</span>
+            <span class="stream-tile-title">${esc(sTitle)}</span>
+            <span class="pill">${isInb ? esc(t("inbox.untriaged_count", { count: untriagedCount })) : s.item_count}</span>
           </div>
           <div class="k-card-meta">
             <span class="pill pill-mono">${esc(s.category)}</span>
+            ${isInb ? `<span class="pill inbox-quarantine-badge">🛡 ${esc(t("inbox.quarantine_badge"))}</span>` : ""}
             ${renderPrivacyBadgeHtml(Boolean(s.private), { short: true })}
             ${s.source_missing ? `<span class="pill pill-danger">${esc(t("overview.missing_source"))}</span>` : ""}
           </div>
           ${s.description ? `<p class="stream-tile-desc">${esc(s.description)}</p>` : ""}
-        </button>`
+        </button>`;
+            }
           )
           .join("")}
       </div>
@@ -12874,16 +13299,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const liveness = it.claimed ? evaluateCardClaimLiveness(it) : { stalled: false, longLock: false, reason: "" };
 
     const quickActions = it.item_kind === "card" && RUNTIME.writable
-      ? `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
-          ${
-            it.claimed
-              ? `${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="message_agent" data-card-uid="${esc(cardUid)}">💬 @${esc(it.claimed_by || "agent")}</button>` : ""}`
-              : `${RUNTIME.card_edit_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="edit" data-card-uid="${esc(cardUid)}">✏️ ${esc(t("common.edit"))}</button>` : ""}`
-          }
-          ${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="discuss_board" data-card-uid="${esc(cardUid)}">💬 ${esc(t("kanban.discuss_btn"))}</button>` : ""}
-          ${RUNTIME.card_comment_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="comment" data-card-uid="${esc(cardUid)}">📝 ${esc(t("kanban.comment_btn"))}</button>` : ""}
-          ${it.claimed && liveness.stalled && RUNTIME.card_reclaim_api ? `<button type="button" class="k-card-qbtn" style="color:var(--danger);border-color:var(--danger)" data-reclaim-card="${esc(cardUid)}">${esc(t("kanban.reclaim_btn"))}</button>` : ""}
-        </div>`
+      ? isInboxItem(it)
+        ? `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
+            <button type="button" class="k-card-qbtn k-card-qbtn-triage" data-card-quick-action="triage" data-card-uid="${esc(cardUid)}">✨ ${esc(t("inbox.btn_triage"))}</button>
+            ${RUNTIME.card_snooze_api ? `<button type="button" class="k-card-qbtn" data-snooze-card="${esc(cardUid)}">⏳ ${esc(t("inbox.btn_snooze"))}</button>` : ""}
+          </div>`
+        : `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
+            ${
+              it.claimed
+                ? `${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="message_agent" data-card-uid="${esc(cardUid)}">💬 @${esc(it.claimed_by || "agent")}</button>` : ""}`
+                : `${RUNTIME.card_edit_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="edit" data-card-uid="${esc(cardUid)}">✏️ ${esc(t("common.edit"))}</button>` : ""}`
+            }
+            ${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="discuss_board" data-card-uid="${esc(cardUid)}">💬 ${esc(t("kanban.discuss_btn"))}</button>` : ""}
+            ${RUNTIME.card_comment_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="comment" data-card-uid="${esc(cardUid)}">📝 ${esc(t("kanban.comment_btn"))}</button>` : ""}
+            ${it.claimed && liveness.stalled && RUNTIME.card_reclaim_api ? `<button type="button" class="k-card-qbtn" style="color:var(--danger);border-color:var(--danger)" data-reclaim-card="${esc(cardUid)}">${esc(t("kanban.reclaim_btn"))}</button>` : ""}
+          </div>`
       : "";
 
     return `<article role="button" tabindex="0" class="${cardClasses.join(" ")}"
@@ -12924,6 +13354,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       ${it.claimed ? `<div style="font-size:11.5px;color:var(--claimed);font-weight:600;margin-bottom:5px">${esc(t("kanban.locked_by_hint", { actor: it.claimed_by }))}</div>` : ""}
       ${it.excerpt ? `<p class="k-card-excerpt">${esc(it.excerpt)}</p>` : ""}
       <div class="k-card-meta">
+        ${renderReadyScorePillHtml(it)}
         ${it.epic_id ? `<span class="pill pill-mono" title="${esc(it.epic_id)}">${esc(it.epic_id)}</span>` : ""}
         ${it.hold ? `<span class="pill pill-held">${esc(t("card.paused_on_hold"))}</span>` : ""}
         ${renderCardWakeChipHtml(it)}
@@ -13310,7 +13741,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         streamId: s.id,
         stream: s,
         deletable: isStreamDeletable(s),
-        title: s.title,
+        title: s.id === "inbox" ? t("inbox.stream_title") : s.title,
         color: s.color,
         items: sortKanbanItems(filtered.filter((it) => it.stream_id === s.id)),
       }));
@@ -13368,7 +13799,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>
           <select id="kStreamSel" aria-label="${esc(t("kanban.filter_stream_aria"))}">
             <option value="all">${esc(t("kanban.all_streams_opt", { count: streams.length }))}</option>
-            ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kanbanStream === s.id ? "selected" : ""}>${esc(s.title)} (${s.item_count})</option>`).join("")}
+            ${streams.map((s) => `<option value="${esc(s.id)}" ${state.kanbanStream === s.id ? "selected" : ""}>${esc(s.id === "inbox" ? t("inbox.stream_title") : s.title)} (${s.item_count})</option>`).join("")}
           </select>
           <select id="kEpicSel" aria-label="${esc(t("kanban.filter_epic_aria"))}">
             <option value="all">${esc(t("kanban.all_epics_opt", { count: epics.length }))}</option>
@@ -13480,10 +13911,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     if (Number.isFinite(w) && w >= 260 && w <= 720) savedWidth = w;
                   } catch (e) {}
                   const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
-                  return `<div class="kanban-col" data-kcol-key="${esc(col.key)}" data-kcol-virtual="${col.isVirtual ? "1" : "0"}"${widthAttr}>
+                  const isInbCol = Boolean(col.stream && isInboxStream(col.stream));
+                  const untriagedInbCount = isInbCol
+                    ? col.items.filter((it) => !["done", "moved", "dropped"].includes(String(it.status || "").toLowerCase())).length
+                    : 0;
+                  return `<div class="kanban-col${isInbCol ? " is-inbox-col" : ""}" data-kcol-key="${esc(col.key)}" data-kcol-virtual="${col.isVirtual ? "1" : "0"}"${widthAttr}>
             <div class="kanban-col-header" draggable="true" data-kcol-drag="${esc(col.key)}" style="--col-color:${esc(col.color)}" title="${esc(t("kanban.drag_col_title"))}">
               <span class="kanban-col-title" title="${esc(col.title)}">${esc(col.title)}</span>
-              <span class="pill">${col.items.length}</span>
+              ${
+                isInbCol
+                  ? `<span class="pill pill-held" data-inbox-untriaged-badge="1">${esc(t("inbox.untriaged_count", { count: untriagedInbCount }))}</span>`
+                  : `<span class="pill">${col.items.length}</span>`
+              }
               <span class="toolbar-group k-col-hdr-actions">
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="-1" ${vIdx === 0 ? "disabled" : ""} title="${esc(t("kanban.move_left_title"))}" aria-label="${esc(t("kanban.move_left_aria", { title: col.title }))}">←</button>
                 <button type="button" class="k-col-icon-btn" data-kcol-move="${esc(col.key)}" data-kcol-dir="1" ${vIdx === visibleCols.length - 1 ? "disabled" : ""} title="${esc(t("kanban.move_right_title"))}" aria-label="${esc(t("kanban.move_right_aria", { title: col.title }))}">→</button>
@@ -13494,7 +13933,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 }
                 <button type="button" class="k-col-icon-btn" data-kcol-hide="${esc(col.key)}" title="${esc(t("kanban.hide_col_title", { title: col.title }))}" aria-label="${esc(t("kanban.hide_col_title", { title: col.title }))}">✕</button>
               </span>
-              ${state.kanbanMode === "stream" && col.stream ? `<div class="kanban-col-privacy-row">${renderPrivacyBadgeHtml(Boolean(col.stream.private), { short: true })}</div>` : ""}
+              ${state.kanbanMode === "stream" && col.stream ? `<div class="kanban-col-privacy-row">${isInbCol ? `<span class="pill inbox-quarantine-badge">🛡 ${esc(t("inbox.quarantine_badge"))}</span>` : ""}${renderPrivacyBadgeHtml(Boolean(col.stream.private), { short: true })}</div>` : ""}
             </div>
             <div class="kanban-col-body" data-virtual-col="${col.isVirtual ? "1" : "0"}">
               ${
@@ -20650,6 +21089,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderAutopilotModuleBody,
       fetchAutopilotStatus,
       submitAutopilotKillSwitch,
+      isInboxStream,
+      isInboxItem,
+      isInboxOpenItem,
+      isStreamDeletable,
+      getEligibleReassignTargetStreams,
+      getEligibleInboxPromoteEpics,
+      getEligibleInboxRouteStreams,
+      renderReadyScorePillHtml,
+      renderReadyScoreDetailsHtml,
+      renderInboxTriagePanelHtml,
+      resolveCardMergeConfidence,
+      renderKanbanCard,
+      renderKanban,
+      renderReleasesModuleBody,
+      openItemInspector,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

@@ -82,6 +82,10 @@ try:
     import eos_trust
 except ImportError:  # pragma: no cover
     eos_trust = None  # type: ignore[assignment]
+try:
+    import eos_intake
+except ImportError:  # pragma: no cover
+    eos_intake = None  # type: ignore[assignment]
 import streams
 
 
@@ -576,6 +580,113 @@ def _load_all_i18n_bundles(locales_meta: list[dict[str, str]]) -> dict[str, dict
     return bundles
 
 
+def _build_proof_confidence_report(
+    cards: list[dict[str, Any]],
+    cfg_raw: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a synthetic PR Proof report dict from ``proof_readiness`` cards for ``compute_merge_confidence``."""
+    req_cm = bool(cfg_raw.get("require_cross_model", False))
+    req_signed = bool(cfg_raw.get("require_signed_commits", False))
+    rep_cards: list[dict[str, Any]] = []
+    any_blocked = False
+    all_cm_distinct = True
+    any_self_audit = False
+    total_receipts = 0
+    invalid_receipts = 0
+    drifted_receipts = 0
+    prot_escapes: list[str] = []
+
+    for c in cards:
+        issues = [str(x) for x in (c.get("issues") or [])]
+        has_rec = bool(c.get("has_valid_receipt"))
+        hash_ok = bool(c.get("hash_matches"))
+        head_drifted = "head_drifted" in issues
+        missing_ev = [iss for iss in issues if iss in ("missing_verify_receipt", "missing_evidence_file")]
+        has_missing_rec = "missing_verify_receipt" in issues
+        if "protected_path" in issues:
+            prot_escapes.append(str(c.get("id") or "card"))
+        if not bool(c.get("proof_ready")):
+            any_blocked = True
+        if not bool(c.get("cross_model_distinct")):
+            all_cm_distinct = False
+        if bool(c.get("same_model_self_audit")):
+            any_self_audit = True
+        if not has_missing_rec:
+            total_receipts += 1
+            if not (has_rec and hash_ok):
+                invalid_receipts += 1
+            if head_drifted:
+                drifted_receipts += 1
+        rep_cards.append({
+            "id": c.get("id"),
+            "status": c.get("status"),
+            "complete": str(c.get("status") or "").strip().lower() in ("done", "moved"),
+            "receipts_valid": has_rec and hash_ok,
+            "head_drifted": head_drifted,
+            "missing_evidence": missing_ev,
+            "verify_receipts": [] if has_missing_rec else [{
+                "valid": has_rec,
+                "hash_matches": hash_ok,
+                "head_drifted": head_drifted,
+            }],
+        })
+
+    passed = (not any_blocked) and (not prot_escapes) and (not req_cm or all_cm_distinct)
+    return {
+        "verdict": "pass_verified" if passed else "fail_incomplete_cards",
+        "overall_status": "pass_verified" if passed else "fail_incomplete_cards",
+        "passed": passed,
+        "require_cross_model": req_cm,
+        "require_signed_commits": req_signed,
+        "signed_commits": {"enabled": req_signed, "ok": True, "failed": []} if req_signed else {},
+        "blast_radius": {
+            "protected_escapes": prot_escapes,
+            "protected_outside_owns": bool(prot_escapes),
+            "unowned_non_protected": [str(c.get("id") or "card") for c in cards if "empty_owns_paths" in (c.get("issues") or [])],
+        },
+        "receipts": {
+            "total": total_receipts,
+            "invalid": invalid_receipts,
+            "drifted": drifted_receipts,
+            "mutated_in_pr": 0,
+        },
+        "cross_model": {
+            "required": req_cm,
+            "distinct": all_cm_distinct if cards else True,
+            "same_model_self_audit": any_self_audit,
+        },
+        "cards": rep_cards,
+    }
+
+
+def _sanitize_merge_confidence(
+    raw_mc: Any,
+    repo_root: Path,
+) -> dict[str, Any]:
+    mc = dict(raw_mc) if isinstance(raw_mc, Mapping) else {}
+    lvl = str(mc.get("level") or "LOW").strip().upper()
+    if lvl not in ("HIGH", "MEDIUM", "LOW"):
+        lvl = "LOW"
+    summary_line = eos_proof.sanitize_public_text(str(mc.get("summary_line") or ""), repo_root=repo_root)
+    primary_blocker = mc.get("primary_blocker")
+    clean_blocker = (
+        eos_proof.sanitize_public_text(str(primary_blocker), repo_root=repo_root)
+        if primary_blocker
+        else None
+    )
+    reasons = [
+        eos_proof.sanitize_public_text(str(r), repo_root=repo_root)
+        for r in (mc.get("reasons") or [])
+        if str(r or "").strip()
+    ]
+    return {
+        "level": lvl,
+        "summary_line": summary_line,
+        "primary_blocker": clean_blocker,
+        "reasons": reasons,
+    }
+
+
 def _sanitize_proof_readiness_payload(
     raw: dict[str, Any],
     repo_root: Path,
@@ -590,6 +701,8 @@ def _sanitize_proof_readiness_payload(
             private_epics.update(eos_control._find_configured_private_epic_names(repo_root))
         except Exception:  # noqa: BLE001
             pass
+
+    cfg_raw = raw.get("config") if isinstance(raw.get("config"), dict) else {}
 
     cards_out: list[dict[str, Any]] = []
     for row in raw_cards:
@@ -608,6 +721,14 @@ def _sanitize_proof_readiness_payload(
             eos_proof.sanitize_public_text(str(iss), repo_root=repo_root)
             for iss in (row.get("issues") or [])
         ]
+        raw_card_mc = row.get("merge_confidence")
+        if isinstance(raw_card_mc, Mapping) and "level" in raw_card_mc and "summary_line" in raw_card_mc:
+            cleaned_row["merge_confidence"] = _sanitize_merge_confidence(raw_card_mc, repo_root)
+        else:
+            card_rep = _build_proof_confidence_report([cleaned_row], cfg_raw)
+            cleaned_row["merge_confidence"] = _sanitize_merge_confidence(
+                eos_proof.compute_merge_confidence(card_rep), repo_root
+            )
         cards_out.append(cleaned_row)
 
     done_cards = sum(1 for c in cards_out if c.get("status") == "done")
@@ -620,7 +741,13 @@ def _sanitize_proof_readiness_payload(
     )
     cross_model_cards = sum(1 for c in cards_out if c.get("cross_model_distinct"))
     self_audit_cards = sum(1 for c in cards_out if c.get("same_model_self_audit"))
-    cfg_raw = raw.get("config") if isinstance(raw.get("config"), dict) else {}
+
+    raw_top_mc = raw.get("merge_confidence")
+    if isinstance(raw_top_mc, Mapping) and "level" in raw_top_mc and "summary_line" in raw_top_mc and not exclude_private:
+        top_mc = _sanitize_merge_confidence(raw_top_mc, repo_root)
+    else:
+        top_rep = _build_proof_confidence_report(cards_out, cfg_raw)
+        top_mc = _sanitize_merge_confidence(eos_proof.compute_merge_confidence(top_rep), repo_root)
 
     out: dict[str, Any] = {
         "total_cards": len(cards_out),
@@ -631,6 +758,7 @@ def _sanitize_proof_readiness_payload(
         "stale_or_invalid_receipts": stale_or_invalid,
         "cross_model_cards": cross_model_cards,
         "self_audit_cards": self_audit_cards,
+        "merge_confidence": top_mc,
         "config": {
             "strict_scope": bool(cfg_raw.get("strict_scope", False)),
             "require_cross_model": bool(cfg_raw.get("require_cross_model", False)),
@@ -649,6 +777,12 @@ def _sanitize_proof_readiness_payload(
         out["stale_or_invalid_receipts"] = 0
         out["cross_model_cards"] = 0
         out["self_audit_cards"] = 0
+        out["merge_confidence"] = {
+            "level": "LOW",
+            "summary_line": "Merge Confidence: LOW — redacted by secret hygiene filter.",
+            "primary_blocker": "redacted by secret hygiene filter",
+            "reasons": ["redacted by secret hygiene filter"],
+        }
     return out
 
 
@@ -754,13 +888,34 @@ def _enrich_snapshot_execution_metadata(
     epic_mod: Any | None = None,
     *,
     include_worktree_paths: bool = False,
+    repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Attach accurate ``execution_started_at``, ``execution_finished_at``, and claim metadata."""
+    """Attach accurate ``execution_started_at``, ``execution_finished_at``, ``readiness_score``, and claim metadata."""
     if epic_mod is None:
         import epic as epic_mod
 
     items = snapshot.get("items") if isinstance(snapshot.get("items"), list) else []
     enriched_by_uid: dict[str, dict[str, Any]] = {}
+
+    cards_by_uid: dict[str, dict[str, Any]] = {}
+    cards_by_id: dict[str, dict[str, Any]] = {}
+    for raw_it in items:
+        if not isinstance(raw_it, dict) or raw_it.get("item_kind") != "card":
+            continue
+        r_uid = str(raw_it.get("uid") or "").strip()
+        r_id = str(raw_it.get("id") or "").strip()
+        if r_uid:
+            cards_by_uid[r_uid] = raw_it
+        if r_id and r_id not in cards_by_id:
+            cards_by_id[r_id] = raw_it
+
+    resolved_root = Path(repo_root).expanduser().resolve() if repo_root else None
+    repo_cfg = None
+    if resolved_root is not None:
+        try:
+            repo_cfg = eos_config.load_repo_config(repo_root=resolved_root)
+        except Exception:  # noqa: BLE001
+            repo_cfg = None
 
     for it in items:
         if not isinstance(it, dict) or it.get("item_kind") != "card":
@@ -787,6 +942,7 @@ def _enrich_snapshot_execution_metadata(
         claimed_by_val = _normalize_agent_handle(it.get("claimed_by"))
         owner_val = _normalize_agent_handle(it.get("owner"))
         history_agent = ""
+        parsed_card_obj = None
 
         p_str = str(it.get("path") or "").strip()
         if p_str:
@@ -794,6 +950,7 @@ def _enrich_snapshot_execution_metadata(
             if p_obj.is_file():
                 try:
                     c_obj = epic_mod.parse_card(p_obj)
+                    parsed_card_obj = c_obj
                     if not claimed_session_id:
                         claimed_session_id = str(c_obj.opt("claimed_session_id") or "").strip()
                     if not worktree_val:
@@ -822,6 +979,19 @@ def _enrich_snapshot_execution_metadata(
                             done_cands.append(ts_u)
                 except Exception:  # noqa: BLE001
                     pass
+
+        if status == "todo" and not bool(it.get("claimed", False)):
+            if not isinstance(it.get("readiness_score"), dict):
+                it["readiness_score"] = eos_control.compute_card_readiness_score(
+                    parsed_card_obj if parsed_card_obj is not None else it,
+                    cards_by_id=cards_by_id,
+                    cards_by_uid=cards_by_uid,
+                    repo_root=resolved_root,
+                    cfg=repo_cfg,
+                    epic_id=str(it.get("epic_id") or "") or None,
+                )
+        else:
+            it.pop("readiness_score", None)
 
         exec_started = min(start_cands) if start_cands else ""
         if not exec_started:
@@ -955,6 +1125,7 @@ def site_snapshot(
         snapshot,
         epic_mod=epic_mod,
         include_worktree_paths=include_worktree_paths,
+        repo_root=repo_root,
     )
 
 
@@ -1030,6 +1201,9 @@ def render_site_html(
         "wake_triggers_api": f"{prefix}/wake-triggers" if is_live else None,
         "card_wake_api": f"{prefix}/card/wake" if is_write else None,
         "card_snooze_api": f"{prefix}/card/snooze" if is_write else None,
+        "inbox_promote_api": f"{prefix}/inbox/promote" if is_write else None,
+        "inbox_route_api": f"{prefix}/inbox/route" if is_write else None,
+        "inbox_drop_api": f"{prefix}/inbox/drop" if is_write else None,
         "bakeoffs_api": f"{prefix}/bakeoffs" if is_live else None,
         "privacy_streams_api": f"{prefix}/privacy/streams" if is_live else None,
         "card_move_private_api": f"{prefix}/card/move-to-private" if is_write else None,
@@ -6976,6 +7150,211 @@ def create_live_server(
                 ctx.invalidate_cache()
                 fresh = ctx.get_snapshot(force=True, lite=True)
                 self._send_json(200, {"ok": True, "result": snooze_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/inbox/promote":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "promote inbox drops")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_inb = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_inb.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "promote inbox drops")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                if ctx.exclude_private:
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden_path",
+                            "message": "Inbox triage mutations are disabled when exclude_private is active.",
+                        },
+                    )
+                    return
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                to_epic = str(body.get("to_epic") or body.get("epic_id") or body.get("epic") or "").strip()
+                if not card_id or not to_epic:
+                    self._send_json(
+                        400,
+                        {"error": "missing_inbox_promote_params", "message": "card_id and to_epic are required."},
+                    )
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in to_epic for ch in ("\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_selector", "message": "Invalid card_id or to_epic selector."})
+                    return
+                raw_confirm = body.get("confirm", False)
+                if not isinstance(raw_confirm, bool):
+                    self._send_json(400, {"error": "invalid_confirm", "message": "confirm must be a boolean."})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    promote_res = eos_control.promote_inbox_card(
+                        ctx.repo_root,
+                        card_id=card_id,
+                        to_epic=to_epic,
+                        stage=str(body.get("stage") or "S1").strip() or "S1",
+                        new_id=str(body.get("new_id") or "").strip() or None,
+                        lane=str(body.get("lane") or "").strip() or None,
+                        gate=str(body.get("gate") or "").strip() or None,
+                        visibility=str(body.get("visibility") or "").strip() or None,
+                        confirm=raw_confirm,
+                        note=str(body.get("note") or ""),
+                        by_handle=actor_handle,
+                        epic_mod=epic_mod,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "inbox_promote_failed", "message": str(exc)})
+                    return
+                streams.clear_caches()
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": promote_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/inbox/route":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "route inbox drops")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_inb_r = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_inb_r.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "route inbox drops")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                if ctx.exclude_private:
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden_path",
+                            "message": "Inbox triage mutations are disabled when exclude_private is active.",
+                        },
+                    )
+                    return
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                to_stream = str(body.get("to_stream") or body.get("target_stream_id") or body.get("stream_id") or "").strip()
+                if not card_id or not to_stream:
+                    self._send_json(
+                        400,
+                        {"error": "missing_inbox_route_params", "message": "card_id and to_stream are required."},
+                    )
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")) or any(ch in to_stream for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_selector", "message": "Invalid card_id or to_stream selector."})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    route_res = eos_control.route_inbox_card(
+                        ctx.repo_root,
+                        card_id=card_id,
+                        to_stream=to_stream,
+                        visibility=str(body.get("visibility") or "").strip() or None,
+                        note=str(body.get("note") or ""),
+                        by_handle=actor_handle,
+                        epic_mod=epic_mod,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "inbox_route_failed", "message": str(exc)})
+                    return
+                streams.clear_caches()
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": route_res, "snapshot": fresh})
+                return
+
+            if route_path == "/api/inbox/drop":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "drop inbox drops")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_inb_d = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_inb_d.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "drop inbox drops")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                if ctx.exclude_private:
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden_path",
+                            "message": "Inbox triage mutations are disabled when exclude_private is active.",
+                        },
+                    )
+                    return
+                card_id = str(body.get("card_id") or body.get("card") or "").strip()
+                rationale = str(body.get("rationale") or body.get("reason") or "").strip()
+                if not card_id or not rationale:
+                    self._send_json(
+                        400,
+                        {"error": "missing_inbox_drop_params", "message": "card_id and rationale are required."},
+                    )
+                    return
+                if any(ch in card_id for ch in ("/", "\\", "..", "\x00")):
+                    self._send_json(400, {"error": "invalid_selector", "message": "Invalid card_id selector."})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+                try:
+                    drop_res = eos_control.drop_inbox_card(
+                        ctx.repo_root,
+                        card_id=card_id,
+                        rationale=rationale,
+                        by_handle=actor_handle,
+                        epic_mod=epic_mod,
+                    )
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except (epic_mod.EosError, ValueError) as exc:
+                    self._send_json(400, {"error": "inbox_drop_failed", "message": str(exc)})
+                    return
+                streams.clear_caches()
+                ctx.invalidate_cache()
+                fresh = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(200, {"ok": True, "result": drop_res, "snapshot": fresh})
                 return
 
             if route_path == "/api/card/edit":
