@@ -95,7 +95,12 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
     "effective_date": DEFAULT_PRICING_EFFECTIVE_DATE,
     "stale_after_days": DEFAULT_PRICING_STALE_AFTER_DAYS,
     "devin_acu_usd": 2.25,
+    "default_acu_usd": 2.25,
     "models": {
+        "devin": {
+            "acu_usd": 2.25,
+            "billing_mode": "api",
+        },
         "claude-sonnet-4-5": {
             "input_per_1m": 3.0,
             "output_per_1m": 15.0,
@@ -409,6 +414,8 @@ def _normalize_pricing_model_entry(raw: Any, *, origin: str) -> dict[str, Any]:
     }
     if cache_write_rate is not None:
         out_entry["cache_write_per_1m"] = cache_write_rate
+    if "acu_usd" in raw and raw.get("acu_usd") is not None:
+        out_entry["acu_usd"] = 0.0 if mode in ("subscription", "local") else _nonneg_float(raw.get("acu_usd"))
     return out_entry
 
 
@@ -455,7 +462,16 @@ def load_pricing_table(repo_root: Path | str | None = None) -> dict[str, Any]:
 
     effective_date = str(DEFAULT_PRICING_FALLBACK.get("effective_date") or DEFAULT_PRICING_EFFECTIVE_DATE)
     stale_after_days = _nonneg_int(DEFAULT_PRICING_FALLBACK.get("stale_after_days")) or DEFAULT_PRICING_STALE_AFTER_DAYS
-    devin_acu_usd = _nonneg_float(DEFAULT_PRICING_FALLBACK.get("devin_acu_usd"))
+    devin_acu_usd = _nonneg_float(
+        DEFAULT_PRICING_FALLBACK.get("devin_acu_usd")
+        if "devin_acu_usd" in DEFAULT_PRICING_FALLBACK
+        else DEFAULT_PRICING_FALLBACK.get("default_acu_usd")
+    )
+    default_acu_usd = _nonneg_float(
+        DEFAULT_PRICING_FALLBACK.get("default_acu_usd")
+        if "default_acu_usd" in DEFAULT_PRICING_FALLBACK
+        else devin_acu_usd
+    )
     devin_acu_origin = "default_fallback"
 
     for layer_origin, layer in (("user_global", global_raw), ("repo_local", local_raw)):
@@ -470,15 +486,34 @@ def load_pricing_table(repo_root: Path | str | None = None) -> dict[str, Any]:
             parsed_days = _nonneg_int(layer.get("stale_after_days"))
             if parsed_days > 0:
                 stale_after_days = parsed_days
-        if "devin_acu_usd" in layer and layer["devin_acu_usd"] is not None:
-            devin_acu_usd = _nonneg_float(layer.get("devin_acu_usd"))
-            devin_acu_origin = layer_origin
         models_block = layer.get("models")
+        layer_set_devin_model = False
         if isinstance(models_block, dict):
             for raw_name, raw_cfg in models_block.items():
                 key = str(raw_name or "").strip().lower()
                 if key:
-                    merged_models[key] = _normalize_pricing_model_entry(raw_cfg, origin=layer_origin)
+                    norm_entry = _normalize_pricing_model_entry(raw_cfg, origin=layer_origin)
+                    merged_models[key] = norm_entry
+                    if key in ("devin", "devin-acu") and "acu_usd" in norm_entry:
+                        devin_acu_usd = _nonneg_float(norm_entry.get("acu_usd"))
+                        devin_acu_origin = layer_origin
+                        layer_set_devin_model = True
+        for acu_key in ("default_acu_usd", "acu_usd", "devin_acu_usd"):
+            if acu_key in layer and layer[acu_key] is not None:
+                parsed_acu = _nonneg_float(layer.get(acu_key))
+                devin_acu_usd = parsed_acu
+                if acu_key == "default_acu_usd":
+                    default_acu_usd = parsed_acu
+                devin_acu_origin = layer_origin
+                if not layer_set_devin_model:
+                    merged_models["devin"] = {
+                        "input_per_1m": 0.0,
+                        "output_per_1m": 0.0,
+                        "cache_read_per_1m": 0.0,
+                        "billing_mode": "api",
+                        "acu_usd": parsed_acu,
+                        "_origin": layer_origin,
+                    }
 
     return {
         "source": source,
@@ -487,6 +522,7 @@ def load_pricing_table(repo_root: Path | str | None = None) -> dict[str, Any]:
         "effective_date": effective_date,
         "stale_after_days": stale_after_days,
         "devin_acu_usd": devin_acu_usd,
+        "default_acu_usd": default_acu_usd,
         "devin_acu_origin": devin_acu_origin,
         "models": merged_models,
     }
@@ -571,6 +607,17 @@ def _match_pricing_model(
     return "", None
 
 
+def _validate_nonneg_finite_acus(acus: Any) -> float:
+    if acus is None:
+        return 0.0
+    if isinstance(acus, bool) or not isinstance(acus, (int, float)):
+        raise ValueError("acus must be a finite non-negative number.")
+    val = float(acus)
+    if not math.isfinite(val) or val < 0.0:
+        raise ValueError("acus must be a finite non-negative number.")
+    return val
+
+
 def estimate_event_cost(
     repo_root: Path | str | None = None,
     *,
@@ -586,29 +633,59 @@ def estimate_event_cost(
     now_epoch: float | None = None,
 ) -> dict[str, Any]:
     """Estimate USD cost and ``cost_source`` from pricing overrides or fallback rates."""
+    eff_acus = _validate_nonneg_finite_acus(acus)
     table = pricing_table if pricing_table is not None else load_pricing_table(repo_root)
     staleness = check_pricing_staleness(table, now_epoch=now_epoch)
     warnings: list[str] = list(staleness["warnings"])
     clean_tool = str(tool or "").strip().lower()
+    models = table.get("models") if isinstance(table.get("models"), dict) else {}
 
-    if clean_tool == "devin" and _nonneg_float(acus) > 0.0:
-        acu_rate = _nonneg_float(table.get("devin_acu_usd"))
-        acu_origin = str(table.get("devin_acu_origin") or "default_fallback")
-        cost_usd = round(_nonneg_float(acus) * acu_rate, 6)
+    if eff_acus > 0.0 and (clean_tool == "devin" or not str(model or "").strip()):
+        matched_acu_key, matched_acu_entry = _match_pricing_model(models, model=model, tool=tool)
+        if matched_acu_entry is not None and "acu_usd" in matched_acu_entry:
+            acu_rate = _nonneg_float(matched_acu_entry.get("acu_usd"))
+            acu_origin = str(matched_acu_entry.get("_origin") or "default_fallback")
+            acu_billing = str(matched_acu_entry.get("billing_mode") or "api").strip().lower()
+        else:
+            raw_rate = table.get("devin_acu_usd") if "devin_acu_usd" in table else table.get("default_acu_usd")
+            acu_rate = _nonneg_float(raw_rate)
+            acu_origin = str(table.get("devin_acu_origin") or "default_fallback")
+            acu_billing = "api"
+        cost_usd = 0.0 if acu_billing in ("subscription", "local") else round(eff_acus * acu_rate, 6)
         uses_fb = acu_origin == "default_fallback" or staleness["is_stale"]
         if acu_origin == "default_fallback" and not staleness["uses_fallback"]:
             warnings.append("Using DEFAULT_PRICING_FALLBACK devin_acu_usd rate (cost_source='estimated_fallback').")
         return {
             "cost_usd": cost_usd,
             "cost_source": "estimated_fallback" if uses_fb else "user_pricing_table",
-            "billing_mode": "api",
-            "matched_model": "devin-acu",
+            "billing_mode": acu_billing,
+            "matched_model": matched_acu_key or "devin-acu",
             "pricing_warnings": list(dict.fromkeys(warnings)),
         }
 
-    models = table.get("models") if isinstance(table.get("models"), dict) else {}
     matched_key, entry = _match_pricing_model(models, model=model, tool=tool)
+    if (
+        entry is not None
+        and matched_key == "devin"
+        and eff_acus == 0.0
+        and str(entry.get("billing_mode") or "api").strip().lower() == "api"
+        and _nonneg_float(entry.get("input_per_1m")) == 0.0
+        and _nonneg_float(entry.get("output_per_1m")) == 0.0
+    ):
+        entry = None
     if entry is None:
+        if eff_acus > 0.0:
+            raw_rate = table.get("default_acu_usd") if "default_acu_usd" in table else table.get("devin_acu_usd")
+            acu_rate = _nonneg_float(raw_rate)
+            acu_origin = str(table.get("devin_acu_origin") or "default_fallback")
+            uses_fb = acu_origin == "default_fallback" or staleness["is_stale"]
+            return {
+                "cost_usd": round(eff_acus * acu_rate, 6),
+                "cost_source": "estimated_fallback" if uses_fb else "user_pricing_table",
+                "billing_mode": "api",
+                "matched_model": "devin-acu",
+                "pricing_warnings": list(dict.fromkeys(warnings)),
+            }
         warnings.append(
             f"No pricing rate found for model={model!r} tool={tool!r}; tagged cost_source='unattributed'."
         )
@@ -680,6 +757,7 @@ def _empty_rollup() -> dict[str, Any]:
             "total_tokens": 0,
             "total_cost_usd": 0.0,
             "total_wall_seconds": 0.0,
+            "total_acus": 0.0,
             "total_events": 0,
         },
     }
@@ -822,6 +900,7 @@ def archive_pruned_events(
                     "cache_read_tokens": 0,
                     "cost_usd": 0.0,
                     "wall_seconds": 0.0,
+                    "acus": 0.0,
                     "event_count": 0,
                     "claim_count": 0,
                     "first_ts_epoch": None,
@@ -835,6 +914,7 @@ def archive_pruned_events(
             ev_cache = _nonneg_int(ev.get("cache_read_tokens"))
             ev_cost = _nonneg_float(ev.get("cost_usd"))
             ev_wall = _nonneg_float(ev.get("wall_seconds"))
+            ev_acus = _nonneg_float(ev.get("acus"))
             ev_ts = ev.get("ts_epoch")
             if isinstance(ev_ts, bool) or not isinstance(ev_ts, (int, float)) or not math.isfinite(float(ev_ts)):
                 ev_ts = _parse_iso_epoch(ev.get("ts"))
@@ -847,6 +927,7 @@ def archive_pruned_events(
             bucket["cache_read_tokens"] = _nonneg_int(bucket.get("cache_read_tokens")) + ev_cache
             bucket["cost_usd"] = round(_nonneg_float(bucket.get("cost_usd")) + ev_cost, 6)
             bucket["wall_seconds"] = round(_nonneg_float(bucket.get("wall_seconds")) + ev_wall, 6)
+            bucket["acus"] = round(_nonneg_float(bucket.get("acus")) + ev_acus, 6)
             bucket["event_count"] = _nonneg_int(bucket.get("event_count")) + 1
             if str(meta["kind"]).lower() == "claim":
                 bucket["claim_count"] = _nonneg_int(bucket.get("claim_count")) + 1
@@ -860,6 +941,7 @@ def archive_pruned_events(
             total_tokens = sum(_nonneg_int(b.get("tokens")) for b in buckets.values())
             total_cost = round(sum(_nonneg_float(b.get("cost_usd")) for b in buckets.values()), 6)
             total_wall = round(sum(_nonneg_float(b.get("wall_seconds")) for b in buckets.values()), 6)
+            total_acus = round(sum(_nonneg_float(b.get("acus")) for b in buckets.values()), 6)
             total_events = sum(_nonneg_int(b.get("event_count")) for b in buckets.values())
             rollup_out = {
                 "version": 1,
@@ -871,6 +953,7 @@ def archive_pruned_events(
                     "total_tokens": total_tokens,
                     "total_cost_usd": total_cost,
                     "total_wall_seconds": total_wall,
+                    "total_acus": total_acus,
                     "total_events": total_events,
                 },
             }
@@ -1155,6 +1238,7 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "tokens": eff_tok,
             "cost_usd": _nonneg_float(bucket.get("cost_usd")),
             "wall_seconds": _nonneg_float(bucket.get("wall_seconds")),
+            "acus": _nonneg_float(bucket.get("acus")),
             "event_count": ev_count,
             "claim_count": _nonneg_int(bucket.get("claim_count")),
             "ts_epoch": bucket.get("last_ts_epoch") if bucket.get("last_ts_epoch") is not None else 0.0,
@@ -1194,6 +1278,7 @@ def _combine_rollup_and_ledger_records(repo_root: Path) -> tuple[list[dict[str, 
             "tokens": eff_tok,
             "cost_usd": _nonneg_float(ev.get("cost_usd")),
             "wall_seconds": _nonneg_float(ev.get("wall_seconds")),
+            "acus": _nonneg_float(ev.get("acus")),
             "event_count": 1,
             "claim_count": 1 if kind == "claim" else 0,
             "ts_epoch": float(ts_ep),
@@ -1288,6 +1373,7 @@ def compute_finops_leaderboard(
                 "unattributed_cost_usd": 0.0,
                 "estimated_cost_usd": 0.0,
                 "total_tokens": 0,
+                "total_acus": 0.0,
                 "claim_count": 0,
                 "retry_loop_stalls": 0,
                 "cards_touched": set(),
@@ -1325,6 +1411,7 @@ def compute_finops_leaderboard(
     summary_unattributed_cost = 0.0
     summary_estimated_cost = 0.0
     summary_total_tokens = 0
+    summary_total_acus = 0.0
     summary_claims = 0
     summary_stalls = 0
     summary_cards_touched: set[str] = set()
@@ -1366,9 +1453,12 @@ def compute_finops_leaderboard(
         ev_tok = rec["tokens"]
         ev_cost = rec["cost_usd"]
         ev_wall = rec["wall_seconds"]
+        ev_acus = _nonneg_float(rec.get("acus"))
         grp["total_tokens"] += ev_tok
+        grp["total_acus"] += ev_acus
         stg["total_tokens"] += ev_tok
         summary_total_tokens += ev_tok
+        summary_total_acus += ev_acus
 
         grp["claim_count"] += rec["claim_count"]
         summary_claims += rec["claim_count"]
@@ -1516,6 +1606,7 @@ def compute_finops_leaderboard(
             "unattributed_cost_usd": u_cost,
             "estimated_cost_usd": round(grp["estimated_cost_usd"], 6),
             "total_tokens": grp["total_tokens"],
+            "total_acus": round(grp["total_acus"], 6),
             "first_pass_verify_rate": fp_rate,
             "retry_loop_rate": retry_rate,
             "median_cycle_seconds": med_cycle,
@@ -1566,6 +1657,7 @@ def compute_finops_leaderboard(
         "estimated_cost_usd": round(summary_estimated_cost, 6),
         "total_cost_usd": round(summary_verified_cost + summary_rework_cost + summary_unattributed_cost, 6),
         "total_tokens": summary_total_tokens,
+        "total_acus": round(summary_total_acus, 6),
         "first_pass_verify_rate": round(len(summary_first_pass) / sum_att, 4) if sum_att > 0 else None,
         "retry_loop_rate": round(min(1.0, summary_stalls / sum_claim_denom), 4) if sum_claim_denom > 0 else 0.0,
         "median_cycle_seconds": round(float(statistics.median(summary_cycle_times)), 3)
@@ -1725,6 +1817,61 @@ def format_share_card(
     return _sanitize_share_text(rendered, private_terms=private_terms, escape_pipes=False)
 
 
+def record_explicit_usage(
+    repo_root: Path | str,
+    *,
+    kind: str = "usage",
+    card_uid: str = "",
+    tokens: int | None = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    cost_usd: float | None = None,
+    actor: str = "",
+    tool: str = "",
+    model: str = "",
+    model_family: str = "",
+    runner: str = "",
+    wall_seconds: float = 0.0,
+    stage: str = "",
+    session_id: str = "",
+    claim_epoch: int = 0,
+    attempt_outcome: str = "active",
+    source_fingerprint: str = "",
+    acus: float = 0.0,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Record an explicit FinOps usage event (including finite ``acus >= 0``)."""
+    _validate_nonneg_finite_acus(acus)
+    try:
+        import eos_finops_parsers
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_finops_parsers
+    return eos_finops_parsers.record_explicit_usage(
+        repo_root,
+        kind=kind,
+        card_uid=card_uid,
+        tokens=tokens,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cost_usd=cost_usd,
+        actor=actor,
+        tool=tool,
+        model=model,
+        model_family=model_family,
+        runner=runner,
+        wall_seconds=wall_seconds,
+        stage=stage,
+        session_id=session_id,
+        claim_epoch=claim_epoch,
+        attempt_outcome=attempt_outcome,
+        source_fingerprint=source_fingerprint,
+        acus=acus,
+        now_epoch=now_epoch,
+    )
+
+
 __all__ = [
     "DEFAULT_MIN_SAMPLE_CARDS",
     "DEFAULT_PRICING_EFFECTIVE_DATE",
@@ -1747,4 +1894,5 @@ __all__ = [
     "load_finops_rollup",
     "load_pricing_table",
     "local_pricing_path",
+    "record_explicit_usage",
 ]
