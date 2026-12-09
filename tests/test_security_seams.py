@@ -282,7 +282,7 @@ def test_validate_ssh_pub_key_strict_allowlist_and_wire_blob() -> None:
 
 def test_known_modules_bug_moved_to_and_typed_card_schema(tmp_path: Path) -> None:
     # Single KNOWN_MODULES registry consumed by install.py
-    assert set(eos_config.KNOWN_MODULES) == {"theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers"}
+    assert set(eos_config.KNOWN_MODULES) == {"theory", "lean", "experiments", "releases", "ops", "github_bridge", "trackers", "autopilot"}
     assert set(installer.MODULES.keys()) == set(eos_config.KNOWN_MODULES)
 
     # Pre-existing defect fixed: BUG is accepted in moved_to_re() and CARD_ID_REF_RE
