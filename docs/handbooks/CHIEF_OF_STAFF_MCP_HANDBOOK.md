@@ -9,7 +9,7 @@ Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator d
 3. [Generating Client Configuration in One Command](#generating-client-configuration-in-one-command)
 4. [Step-by-Step Setup by Client and Framework](#step-by-step-setup-by-client-and-framework)
 5. [Multi-Repo Portfolio Chief of Staff Setup](#multi-repo-portfolio-chief-of-staff-setup)
-6. [Choosing a Profile: readonly vs. cos vs. full](#choosing-a-profile-readonly-vs-cos-vs-full)
+6. [Choosing a Profile: readonly vs. inbox_only vs. cos vs. full](#choosing-a-profile-readonly-vs-inbox_only-vs-cos-vs-full)
 7. [Built-In Resources and Chief of Staff Prompts](#built-in-resources-and-chief-of-staff-prompts)
 8. [Browser Desktop Alerts & Chief of Staff Mobile/Email Alert Bridges](#browser-desktop-alerts--chief-of-staff-mobileemail-alert-bridges)
 9. [Zero-Trust Boundaries and Security Guarantees](#zero-trust-boundaries-and-security-guarantees)
@@ -79,6 +79,7 @@ Choose the `--client` preset that matches your assistant or IDE:
 | `amp` | `amp.mcpServers` | Sourcegraph Amp |
 | `openclaw` | `mcp.servers` (`"transport": "stdio"`, `"disabled": false`) | OpenClaw |
 | `vscode` | `servers` (`"type": "stdio"`) | VS Code / GitHub Copilot |
+| `gemini-cli` | `mcpServers` (`~/.gemini/settings.json`) | Standalone Gemini CLI (pairs with reversible `GEMINI.md` markers) |
 | `generic` | `mcpServers` | Repomix, DeepWiki, Factory, Jules, LangGraph, and custom `stdio` MCP tools |
 
 To launch the server directly for manual testing or custom process supervisors:
@@ -275,50 +276,51 @@ EOS splits MCP access into four progressive privilege tiers so monitoring agents
 
 ### Complete Tool Matrix
 
-| Tool Name | Tier | `readonly` | `cos` | `full` | Key Parameters / Notes |
-| :--- | :--- | :---: | :---: | :---: | :--- |
-| `eos_overview` | `read` | Yes | Yes | Yes | `epic`, `exclude_private`, `lite` |
-| `eos_ready` | `read` | Yes | Yes | Yes | `epic`, `lane`, `stream`, `fit_local` |
-| `eos_card_read` | `read` | Yes | Yes | Yes | `card_id` *(required)*, `epic`, `include_brief` |
-| `eos_search` | `read` | Yes | Yes | Yes | `query` *(required)*, `scope`, `epic`, `exclude_private`, `include_archive`, `limit` |
-| `eos_board_snapshot` | `read` | Yes | Yes | Yes | `message_limit`, `for_agent`, `unread_only` |
-| `eos_verify_repo` | `read` | Yes | Yes | Yes | `strict` |
-| `eos_trust_status` | `read` | Yes | Yes | Yes | `{}` |
-| `eos_usage_show` | `read` | Yes | Yes | Yes | `{}` |
-| `eos_validate` | `read` | Yes | Yes | Yes | `epic`, `strict`, `decisions_base` |
-| `eos_check_rules` | `read` | Yes | Yes | Yes | `strict` |
-| `eos_sentinel_check` | `read` | Yes | Yes | Yes | `slug`, `require_ci`, `verify_head` |
-| `eos_orchestrator_tick` | `read` | Yes | Yes | Yes | `epic`, `include_policy`, `ci_failures`, `tamper_alerts`, `max_stall_minutes`, `protected_path_edits` (always read-only) |
-| `eos_ops_due` | `read` | Yes | Yes | Yes | `days`, `include_closed`, `exclude_private` (CRM/outreach due radar; PII-masked in `readonly`) |
-| `eos_notify_status` | `read` | Yes | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
-| `eos_get_card_dirty_diff` | `read` | Yes | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
-| `eos_check_pr_proof` | `read` | Yes | Yes | Yes | `epic`, `cards`, `diff_paths`, `diff_file`, `base`, `head`, `auto_discover`, `strict`, `strict_scope`, `require_cross_model`, `require_head_match`, `allow_unlinked_prs`, `include_markdown` |
-| `eos_list_worktrees` | `read` | Yes | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_eos/` check) |
-| `eos_worktree_status` | `read` | Yes | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
-| `eos_finops_leaderboard` | `read` | Yes | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
-| `eos_recall_related` | `read` | Yes | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
-| `eos_autopilot_status` | `read` | Yes | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
-| `eos_reflex_status` | `read` | Yes | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
-| `eos_skills_status` | `read` | Yes | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |
-| `eos_new_card` | `cos_write` | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
-| `eos_bug` | `cos_write` | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
-| `eos_comment` | `cos_write` | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
-| `eos_inbox_add` | `cos_write` | No | Yes | Yes | `message` *(required)*, `kind` (`directive`, `answer`, `follow_on`, `note`), `shared` |
-| `eos_inbox_ack` | `cos_write` | No | Yes | Yes | `entry_id` *(required)*, `by`, `note` |
-| `eos_board_post` | `cos_write` | No | Yes | Yes | `message` *(required)*, `to`, `kind`, `reply_to`, `done` |
-| `eos_pause` | `cos_write` | No | Yes | Yes | `message` *(required)*, `by` |
-| `eos_resume` | `cos_write` | No | Yes | Yes | `message`, `by` *(Leader-only in `multi_user`)* |
-| `eos_checkpoint` | `cos_write` | No | Yes | Yes | `epic` |
-| `eos_usage_record` | `cos_write` | No | Yes | Yes | `tokens` *(required)*, `cost_usd`, `card_id`, `kind` |
-| `eos_sentinel_set` | `cos_write` | No | Yes | Yes | `slug`, `status` *(required)*, `head_sha`, `ci_verified_green`, `high_water_marks` |
-| `eos_adjudicate_conflict` | `cos_write` | No | Yes | Yes | `epic`, `card_a`, `card_b`, `candidates`, `apply` |
-| `eos_skeptic_audit` | `cos_write` | No | Yes | Yes | `epic`, `apply`, `reopen_on_defect`, `open_bugs` |
-| `eos_promote_card` | `cos_write` | No | Yes | Yes | `src_card_id`, `from_epic`, `to_epic` *(required)*; `new_id`, `stage`, `gate`, `lane`, `note`, `dry_run` |
-| `eos_worktree_gc` | `cos_write` | No | Yes | Yes | `confirm`, `target_branch` (`--dry-run` default; removes clean, merged, unlocked, inactive trees only when `confirm: true`) |
-| `eos_rewind_card` | `cos_write` | No | Yes | Yes | `card_id` *(required)*; `epic`, `reason`, `failure_category`, `keep_worktree`, `expected_claim_epoch`, `verify_log_path` |
-| `eos_kill_switch_trigger` | `cos_write` | No | Yes | Yes | `reason` *(required)*; `actor`, `grace_seconds`, `terminate_processes` (`effect_class: "irreversible"`, `<= 5s` global kill-switch + board pause) |
-| `eos_claim` | `execution_claim` | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
-| `eos_release` | `execution_claim` | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
+| Tool Name | Tier | `readonly` | `inbox_only` | `cos` | `full` | Key Parameters / Notes |
+| :--- | :--- | :---: | :---: | :---: | :---: | :--- |
+| `eos_overview` | `read` | Yes | No | Yes | Yes | `epic`, `exclude_private`, `lite` |
+| `eos_ready` | `read` | Yes | No | Yes | Yes | `epic`, `lane`, `stream`, `fit_local` |
+| `eos_card_read` | `read` | Yes | No | Yes | Yes | `card_id` *(required)*, `epic`, `include_brief` |
+| `eos_search` | `read` | Yes | No | Yes | Yes | `query` *(required)*, `scope`, `epic`, `exclude_private`, `include_archive`, `limit` |
+| `eos_board_snapshot` | `read` | Yes | No | Yes | Yes | `message_limit`, `for_agent`, `unread_only` |
+| `eos_verify_repo` | `read` | Yes | No | Yes | Yes | `strict` |
+| `eos_trust_status` | `read` | Yes | No | Yes | Yes | `{}` |
+| `eos_usage_show` | `read` | Yes | No | Yes | Yes | `{}` |
+| `eos_validate` | `read` | Yes | No | Yes | Yes | `epic`, `strict`, `decisions_base` |
+| `eos_check_rules` | `read` | Yes | No | Yes | Yes | `strict` |
+| `eos_sentinel_check` | `read` | Yes | No | Yes | Yes | `slug`, `require_ci`, `verify_head` |
+| `eos_orchestrator_tick` | `read` | Yes | No | Yes | Yes | `epic`, `include_policy`, `ci_failures`, `tamper_alerts`, `max_stall_minutes`, `protected_path_edits` (always read-only) |
+| `eos_ops_due` | `read` | Yes | No | Yes | Yes | `days`, `include_closed`, `exclude_private` (CRM/outreach due radar; PII-masked in `readonly`) |
+| `eos_notify_status` | `read` | Yes | No | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
+| `eos_get_card_dirty_diff` | `read` | Yes | No | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
+| `eos_check_pr_proof` | `read` | Yes | No | Yes | Yes | `epic`, `cards`, `diff_paths`, `diff_file`, `base`, `head`, `auto_discover`, `strict`, `strict_scope`, `require_cross_model`, `require_head_match`, `allow_unlinked_prs`, `include_markdown` |
+| `eos_list_worktrees` | `read` | Yes | No | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_eos/` check) |
+| `eos_worktree_status` | `read` | Yes | No | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
+| `eos_finops_leaderboard` | `read` | Yes | No | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
+| `eos_recall_related` | `read` | Yes | No | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
+| `eos_autopilot_status` | `read` | Yes | No | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
+| `eos_reflex_status` | `read` | Yes | No | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
+| `eos_skills_status` | `read` | Yes | No | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |
+| `eos_intake_add` | `inbox_intake` | No | Yes | Yes | Yes | `title` *(required)*, `body`, `suggested_stream`, `tags`, `external_ref` (blind write-only quarantined `INB-*` drop in Stream #1 `Inbox`) |
+| `eos_new_card` | `cos_write` | No | No | Yes | Yes | `card_id`, `title`, `stage` *(required)*; enforces `DangerousCardError` & pause gate |
+| `eos_bug` | `cos_write` | No | No | Yes | Yes | `title` *(required)*; auto-generates `BUG-NN` if `card_id` omitted |
+| `eos_comment` | `cos_write` | No | No | Yes | Yes | `card_id`, `message` *(required)*; works even on claimed cards |
+| `eos_inbox_add` | `cos_write` | No | No | Yes | Yes | `message` *(required)*, `kind` (`directive`, `answer`, `follow_on`, `note`), `shared` |
+| `eos_inbox_ack` | `cos_write` | No | No | Yes | Yes | `entry_id` *(required)*, `by`, `note` |
+| `eos_board_post` | `cos_write` | No | No | Yes | Yes | `message` *(required)*, `to`, `kind`, `reply_to`, `done` |
+| `eos_pause` | `cos_write` | No | No | Yes | Yes | `message` *(required)*, `by` |
+| `eos_resume` | `cos_write` | No | No | Yes | Yes | `message`, `by` *(Leader-only in `multi_user`)* |
+| `eos_checkpoint` | `cos_write` | No | No | Yes | Yes | `epic` |
+| `eos_usage_record` | `cos_write` | No | No | Yes | Yes | `tokens` *(required)*, `cost_usd`, `card_id`, `kind` |
+| `eos_sentinel_set` | `cos_write` | No | No | Yes | Yes | `slug`, `status` *(required)*, `head_sha`, `ci_verified_green`, `high_water_marks` |
+| `eos_adjudicate_conflict` | `cos_write` | No | No | Yes | Yes | `epic`, `card_a`, `card_b`, `candidates`, `apply` |
+| `eos_skeptic_audit` | `cos_write` | No | No | Yes | Yes | `epic`, `apply`, `reopen_on_defect`, `open_bugs` |
+| `eos_promote_card` | `cos_write` | No | No | Yes | Yes | `src_card_id`, `from_epic`, `to_epic` *(required)*; `new_id`, `stage`, `gate`, `lane`, `note`, `dry_run` |
+| `eos_worktree_gc` | `cos_write` | No | No | Yes | Yes | `confirm`, `target_branch` (`--dry-run` default; removes clean, merged, unlocked, inactive trees only when `confirm: true`) |
+| `eos_rewind_card` | `cos_write` | No | No | Yes | Yes | `card_id` *(required)*; `epic`, `reason`, `failure_category`, `keep_worktree`, `expected_claim_epoch`, `verify_log_path` |
+| `eos_kill_switch_trigger` | `cos_write` | No | No | Yes | Yes | `reason` *(required)*; `actor`, `grace_seconds`, `terminate_processes` (`effect_class: "irreversible"`, `<= 5s` global kill-switch + board pause) |
+| `eos_claim` | `execution_claim` | No | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
+| `eos_release` | `execution_claim` | No | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 
 [↑ Back to Top](#table-of-contents)
 

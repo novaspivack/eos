@@ -236,12 +236,13 @@ def test_server_version_status_detection_and_export_exclusion(tmp_path: Path, mo
         assert st == 200
         assert state_data["ok"] is True
         svs = state_data["server_version_status"]
-        assert svs == {
-            "boot_version": "1.4.0",
-            "disk_version": "1.4.0",
-            "server_restart_required": False,
-            "assets_changed": False,
-        }
+        assert svs["boot_version"] == "1.4.0"
+        assert svs["disk_version"] == "1.4.0"
+        assert svs["server_restart_required"] is False
+        assert svs["assets_changed"] is False
+        assert isinstance(svs.get("restart_command"), str)
+        assert "site serve" in svs["restart_command"]
+        assert str(repo.resolve()) in svs["restart_command"]
 
         # Upgrade eos_version.py on disk -> server_restart_required flips True
         fake_ver.write_text('EOS_VERSION = "1.5.0"\n', encoding="utf-8")

@@ -244,7 +244,7 @@ The `--profile readonly` server exposes all 13 read-only EOS tools (zero writes)
 | **Security, Trust & Quotas** | `eos_verify_repo`, `eos_trust_status`, `eos_usage_show` |
 | **Validation, Rules & Ops** | `eos_validate`, `eos_check_rules`, `eos_ops_due` |
 
-*(See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md#choosing-a-profile-readonly-vs-cos-vs-full) for parameter details and security guarantees.)*
+*(See the [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md#choosing-a-profile-readonly-vs-inbox_only-vs-cos-vs-full) for parameter details and security guarantees.)*
 
 ### Option B — Public GitHub Sources Only (No Local Access)
 

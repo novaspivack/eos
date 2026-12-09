@@ -6,7 +6,7 @@ Find past shipped work, standing decisions, and negative memory across your repo
 
 1. [Hybrid Anchor-and-Bridge Local Recall (`eos recall`)](#1-hybrid-anchor-and-bridge-local-recall-eos-recall)
 2. [Mechanical `wake_on:` Conditional Triggers (`DOC-16`)](#2-mechanical-wake_on-conditional-triggers-doc-16)
-3. [Role-Stack Bake-Off Engine & 1200×630 Scorecards (`eos bakeoff`)](#3-role-stack-bake-off-engine--1200x630-scorecards-eos-bakeoff)
+3. [Role-Stack Bake-Off Engine & 1200×630 Scorecards (`eos bakeoff`)](#3-role-stack-bake-off-engine--1200630-scorecards-eos-bakeoff)
 4. [Holdout Scenarios, Typed Personas & Live `#epic` Factory Rooms](#4-holdout-scenarios-typed-personas--live-epic-factory-rooms)
 5. [Multi-Repo `eos top --portfolio` & FinOps v2 (OTLP, OpenCode & Devin)](#5-multi-repo-eos-top---portfolio--finops-v2-otlp-opencode--devin)
 6. [Wheel-Packaged `$0` Digital-Twin Sim-Lab (`eos sim-lab`)](#6-wheel-packaged-0-digital-twin-sim-lab-eos-sim-lab)

@@ -6,7 +6,7 @@ This handbook covers Git-native release engineering (`REL-*`), mandatory pre-rel
 
 1. [Overview & Installation](#1-overview--installation)
 2. [Stages & Typed Card Schema](#2-stages--typed-card-schema)
-3. [Pre-Release Gate Enforcement](#3-pre-release-gate-enforcement)
+3. [Pre-Release Gate Enforcement & Customizable Consumer Release Playbook](#3-pre-release-gate-enforcement--customizable-consumer-release-playbook)
 4. [CLI Workflow (`epic.py rel ...`)](#4-cli-workflow-epicpy-rel-)
 5. [Blameless Postmortems (`INC-*`)](#5-blameless-postmortems-inc-)
 6. [Relationship to Core `epic.py release`](#6-relationship-to-core-epicpy-release)

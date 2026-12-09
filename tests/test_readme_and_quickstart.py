@@ -381,6 +381,36 @@ def test_core_docs_have_no_broken_anchors_relative_links_or_list_errors() -> Non
         assert not in_fence, f"{rel_doc} has an unclosed fenced code block"
 
 
+def test_all_docs_markdown_anchors_are_valid() -> None:
+    """Ratchet: every internal and cross-file #anchor across docs/**/*.md (excl. i18n) must resolve."""
+    slug_cache: dict[Path, set[str]] = {}
+
+    def _slugs_for(path: Path) -> set[str]:
+        if path not in slug_cache:
+            slug_cache[path] = {s for _, _, s, _ in _extract_headings(path.read_text(encoding="utf-8"))}
+        return slug_cache[path]
+
+    for doc_path in sorted((ROOT / "docs").rglob("*.md")):
+        if "i18n" in doc_path.relative_to(ROOT / "docs").parts:
+            continue
+        rel_doc = doc_path.relative_to(ROOT).as_posix()
+        text = doc_path.read_text(encoding="utf-8")
+        own_slugs = _slugs_for(doc_path)
+        for _label, target in _extract_markdown_links(text):
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            if target.startswith("#"):
+                anchor = target[1:]
+                assert anchor in own_slugs, f"{rel_doc} has broken internal anchor #{anchor}"
+                continue
+            rel_part, _, frag = target.partition("#")
+            if not frag:
+                continue
+            resolved = (doc_path.parent / rel_part).resolve()
+            if resolved.is_file() and resolved.suffix.lower() == ".md":
+                assert frag in _slugs_for(resolved), f"{rel_doc} links to missing anchor #{frag} in {rel_part}"
+
+
 def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -> None:
     import epic
     import eos_blueprints
