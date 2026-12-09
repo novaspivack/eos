@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.7.0 capabilities."""
-    assert EOS_VERSION == "1.7.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.8.0 capabilities."""
+    assert EOS_VERSION == "1.8.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -37,9 +37,10 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py sync",
         "epic.py dispatch",
         "epic.py acp serve",
+        "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "36 Lean 4 modules with 285 public theorems (`258` public machine-checked `decide` theorems",
+        "41 Lean 4 modules with 325 public theorems (`297` public machine-checked `decide` theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -65,8 +66,14 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "ReflexDispatchGateMatrix.lean",
         "AdmittedSkillPromotionGateMatrix.lean",
         "AutopilotDispatchGateMatrix.lean",
+        "InboxQuarantineGateMatrix.lean",
+        "EmailIntakeGateMatrix.lean",
+        "StaleLockRemediationGateMatrix.lean",
+        "ReleaseGateDriftMatrix.lean",
+        "FactoryApplyPolicyMatrix.lean",
         "EOSWorktreeRewind.tla",
         "EOSAutopilotKillSwitch.tla",
+        "EOSStaleLockRace.tla",
         "framework/eos_privacy.py",
         "framework/eos_diff.py",
         "framework/eos_backlog.py",
@@ -83,11 +90,13 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "framework/eos_reflex.py",
         "framework/eos_skills.py",
         "framework/eos_acp.py",
+        "framework/eos_intake.py",
+        "framework/eos_factory.py",
         "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
         "examples/integrations/superplane-verified-by-eos.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-17",
+        "DOC-01`..`DOC-18",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
         "eos_check_pr_proof",
@@ -99,6 +108,8 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "eos_reflex_status",
         "eos_skills_status",
         "eos_kill_switch_trigger",
+        "eos_intake_add",
+        "inbox_only",
         "eos_worktree_gc",
         "eos_rewind_card",
         "eos://proof-packets",
@@ -108,14 +119,19 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client devin",
         "--client opencode",
         "--client zed",
+        "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "33` step-by-step operational handbooks",
+        "37` step-by-step operational handbooks",
         "WORKTREE_AND_REWIND_HANDBOOK.md",
         "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
         "POWER_WORKFLOWS_HANDBOOK.md",
         "RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md",
         "AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md",
+        "INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md",
+        "HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md",
+        "RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md",
+        "SRE_AND_INCIDENT_OPS_HANDBOOK.md",
         "TRACKER_AND_CRM_BRIDGE_HANDBOOK.md",
         "PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md",
         "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md",
@@ -138,7 +154,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     snap = streams_mod.collect_repo_snapshot(repo, epic_mod=epic_mod)
 
     # 1. Version / What's New
-    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.7.0?", writable=False)
+    res_ver = eos_control.handle_chat_message(repo, snap, "What's new in EOS v1.8.0?", writable=False)
     for needle in (
         EOS_VERSION,
         "Autopilot & Safety Kernel",
@@ -161,22 +177,23 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-17",
-        "`23` readonly / `40` cos / `42` full",
-        "36 Lean 4",
-        "258",
-        "285",
-        "6 TLA+",
-        "14` `--client` presets",
+        "DOC-01`..`DOC-18",
+        "`23` readonly / `1` inbox_only / `41` cos / `43` full",
+        "41 Lean 4",
+        "297",
+        "325",
+        "7 TLA+",
+        "15` `--client` presets",
         "8` `eos://` resources",
         "eos_recall_related",
+        "eos_intake_add",
         "epic-operating-system",
         "plugins/agent-plugin/",
         "modules/trackers/",
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "33 operational handbooks",
+        "37 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 

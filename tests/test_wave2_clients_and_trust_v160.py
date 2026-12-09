@@ -80,6 +80,7 @@ def test_wave2_clients_registered_readonly_detection_and_offline(tmp_path: Path)
         "zed",
         "goose",
         "amp",
+        "gemini-cli",
     )
     assert eos_clients.supported_clients() == expected_ids
     assert tuple(s.client_id for s in eos_clients.CLIENT_DETECTION_SPECS) == expected_ids

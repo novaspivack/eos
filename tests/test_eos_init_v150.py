@@ -100,6 +100,7 @@ def test_eos_clients_detection_is_readonly_and_covers_all_9_clients(tmp_path: Pa
         "zed",
         "goose",
         "amp",
+        "gemini-cli",
     )
     assert tuple(s.client_id for s in eos_clients.CLIENT_DETECTION_SPECS) == expected_ids
 

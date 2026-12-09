@@ -668,8 +668,9 @@ def test_marketplace_manifests_across_ecosystems():
     assert pkg["runtimeHint"] == "uvx"
     assert pkg["transport"]["type"] == "stdio"
     assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 23
-    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 40
-    assert pkg["metadata"]["profiles"]["full"]["tools"] == 42
+    assert pkg["metadata"]["profiles"]["inbox_only"]["tools"] == 1
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 41
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 43
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "<!-- mcp-name: io.github.novaspivack/eos -->" in readme_text

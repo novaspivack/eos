@@ -44,10 +44,10 @@ Only active release lines receive security fixes and manifest updates.
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.7.x` | Yes | Current active release line (`v1.7.0`) |
-| `1.6.x` | Yes | Security fixes backported while `1.6.x` is active |
-| `1.5.x` | No | Upgrade to `1.7.x` |
-| `<= 1.4.x` | No | Please upgrade to `1.7.x` |
+| `1.8.x` | Yes | Current active release line (`v1.8.0`) |
+| `1.7.x` | Yes | Security fixes backported while `1.7.x` is active |
+| `1.6.x` | No | Upgrade to `1.8.x` |
+| `<= 1.5.x` | No | Please upgrade to `1.8.x` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -201,13 +201,14 @@ Three additional runtime guards stop malicious peer content and runaway spend:
 
 `framework/eos_mcp.py` exposes local EOS operations over `stdio` JSON-RPC 2.0 (`stdout` carries strictly JSON-RPC frames; `stderr` carries diagnostics only). Every tool call passes through `evaluate_mcp_tool_gate`, which is machine-checked in Lean 4 (`McpProfileMatrix.lean`). See the [Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) for client setup.
 
-### Three Least-Privilege Profiles
+### Four Least-Privilege Profiles
 
 | Profile | Tool Count | Permitted Tools & Resources | Enforcement Notes |
 | :--- | :--- | :--- | :--- |
 | **`readonly`** | `23` tools | `eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due` (PII-redacted), `eos_notify_status`, `eos_get_card_dirty_diff` (bounded & secret-redacted), `eos_check_pr_proof`, `eos_list_worktrees`, `eos_worktree_status`, `eos_finops_leaderboard`, plus `8` privacy-filtered read-only resources (`eos://overview`, `eos://board`, `eos://trust`, `eos://usage`, `eos://decisions`, `eos://proof-packets`, `eos://active-scope`, `eos://finops`). | Zero writes; `eos_search`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_finops_leaderboard`, and `eos://` resources exclude private streams and redact host paths. |
-| **`cos`** *(default)* | `40` tools | All `readonly` tools plus `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, `eos_promote_card`, `eos_worktree_gc`, `eos_rewind_card`, and `eos_kill_switch_trigger`. | Cannot claim code locks; enforces `DangerousCardError` with `auto_approve_dangerous=False`; `eos_kill_switch_trigger` carries `effect_class: "irreversible"`. |
-| **`full`** | `42` tools | All `cos` tools plus `eos_claim` and `eos_release`. | Enforces `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError`, with `override_quota=False` and `accept_remote_card=False`. |
+| **`inbox_only`** | `1` tool | `eos_intake_add` (`inbox_intake` tier only; zero `read`, `cos_write`, `execution_claim`, or `resources/list` exposure). | Strictly blind write-only drop channel for external email bridges, Workspace Gemini flows, and intake bots; lands solely in quarantined Stream #1 `Inbox` (`INB-*`, `auto_dispatch: false`, `trust_tier: untrusted_external`) and scrubs repo paths from errors. |
+| **`cos`** *(default)* | `41` tools | All `readonly` tools plus `eos_intake_add`, `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, `eos_promote_card`, `eos_worktree_gc`, `eos_rewind_card`, and `eos_kill_switch_trigger`. | Cannot claim code locks; enforces `DangerousCardError` with `auto_approve_dangerous=False`; `eos_kill_switch_trigger` carries `effect_class: "irreversible"`. |
+| **`full`** | `43` tools | All `cos` tools plus `eos_claim` and `eos_release`. | Enforces `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError`, with `override_quota=False` and `accept_remote_card=False`. |
 
 ### User Client Registration & Human-Only Security Escapes
 

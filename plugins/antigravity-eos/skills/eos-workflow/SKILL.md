@@ -104,3 +104,12 @@ Whenever referencing, listing, or reporting on an epic, spec, or release in chat
 1. A crisp **1-sentence catchphrase** explaining what it is about so humans never have to decode bare IDs.
 2. **Plain-English bullet points** summarizing what it does.
 3. A compact **drill-down footer** containing the epic/card ID, a clickable local Dashboard link (e.g., `http://127.0.0.1:8765/#epic=<EPIC_ID>`) or file link, and a copyable CLI inspection command (`python3 eos/epic.py status --epic specs/<EPIC_ID>`).
+
+## 8. Antigravity `/goal` + `/swarm` Overnight Pattern *(Antigravity Only)*
+
+*(Applicable strictly in **Antigravity**; non-Antigravity IDEs ignore this section.)*
+
+For unattended or overnight multi-wave runs in Antigravity, pair `/goal` as the **outer relentless-completion wrapper** with bounded `/swarm` waves inside it:
+- **Outer `/goal` loop:** Owns overall milestone completion, pre-dispatch card claims on the primary checkout, `epic.py checkpoint`, Sentinel chaining (`epic.py sentinel`), and final Gate 5 verification — refusing to stop early until all target cards and gates pass.
+- **Inner bounded `/swarm` waves:** Execute disjoint file-scoped cards (`owns_paths`) in isolated worktrees/workspaces and verify every card via SHA-256 `epic.py verify` receipts.
+- **Mechanical guardrails:** Daily spend and capability limits stay monotonically clamped by `~/.eos/master_policy.yaml` + the `<= 5s` global kill-switch (`eos kill-switch trigger`), while failed attempts roll back safely with `eos rewind` Negative Memory.
