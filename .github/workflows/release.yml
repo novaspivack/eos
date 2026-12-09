@@ -1,0 +1,394 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.5.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Create GitHub Release & Announce
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      discussions: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_EVENT_NAME: ${{ github.event_name }}
+      GH_REF_NAME: ${{ github.ref_name }}
+      GH_INPUT_TAG: ${{ inputs.tag }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Validate release tag format
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          event_name = os.environ.get("GH_EVENT_NAME", "").strip()
+          raw_tag = (
+              os.environ.get("GH_INPUT_TAG", "").strip()
+              if event_name == "workflow_dispatch"
+              else os.environ.get("GH_REF_NAME", "").strip()
+          )
+          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", raw_tag):
+              print(
+                  f"Invalid release tag {raw_tag!r}: expected strict semver tag matching ^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          print(f"Validated release tag: {raw_tag}")
+          PY
+
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Publish GitHub Release and post Discussion #5 announcement
+        run: |
+          python3 - <<'PY'
+          from __future__ import annotations
+
+          import json
+          import os
+          import pathlib
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+          from typing import Any, Callable
+
+          TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
+          DISCUSSION_NUMBER = 5
+          MAX_DISCUSSION_BODY_CHARS = 60000
+          UPGRADE_BLOCK = (
+              "### Sync Your Fork & Upgrade\n\n"
+              "```sh\n"
+              "git fetch upstream && git merge upstream/main\n"
+              "python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade\n"
+              "python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins\n"
+              "```"
+          )
+
+
+          def validate_release_tag(raw_tag: str) -> str:
+              tag = str(raw_tag or "").strip()
+              if not TAG_RE.fullmatch(tag):
+                  raise ValueError(
+                      f"Invalid release tag {tag!r}: must match ^v[0-9]+\\.[0-9]+\\.[0-9]+$"
+                  )
+              return tag
+
+
+          def resolve_release_tag(event_name: str, ref_name: str, input_tag: str) -> str:
+              raw = input_tag if str(event_name or "").strip() == "workflow_dispatch" else ref_name
+              return validate_release_tag(raw)
+
+
+          def changelog_anchor(heading_text: str) -> str:
+              slug = heading_text.strip().lower()
+              slug = re.sub(r"[^a-z0-9 -]", "", slug)
+              return slug.replace(" ", "-")
+
+
+          def extract_changelog_section(changelog_text: str, version: str) -> tuple[str, str]:
+              ver = str(version or "").strip().lstrip("v")
+              if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", ver):
+                  raise ValueError(f"Invalid version {version!r}")
+              heading_pat = re.compile(rf"^##\s+({re.escape(ver)}(?:\s+.*)?)$")
+              next_heading_pat = re.compile(r"^##\s+\S")
+
+              lines = changelog_text.splitlines()
+              start_idx: int | None = None
+              heading_text = ""
+              for idx, line in enumerate(lines):
+                  m = heading_pat.match(line)
+                  if m:
+                      start_idx = idx
+                      heading_text = m.group(1).strip()
+                      break
+
+              if start_idx is None:
+                  raise ValueError(f"Could not find '## {ver} — YYYY-MM-DD' section in CHANGELOG.md")
+
+              body_lines: list[str] = []
+              for line in lines[start_idx + 1 :]:
+                  if next_heading_pat.match(line):
+                      break
+                  body_lines.append(line)
+
+              section_body = "\n".join(body_lines).strip()
+              if not section_body:
+                  raise ValueError(f"CHANGELOG.md section for {ver} is empty")
+              return heading_text, section_body
+
+
+          def build_release_body(changelog_text: str, version: str, repo: str) -> str:
+              heading_text, section_body = extract_changelog_section(changelog_text, version)
+              anchor = changelog_anchor(heading_text)
+              changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
+              return (
+                  f"## {heading_text}\n\n"
+                  f"{section_body}\n\n"
+                  f"Full changelog entry: [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"
+                  f"{UPGRADE_BLOCK}\n"
+              )
+
+
+          def build_discussion_comment(
+              tag: str,
+              repo: str,
+              release_url: str,
+              heading_text: str,
+              section_body: str,
+          ) -> str:
+              anchor = changelog_anchor(heading_text)
+              changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
+              header = (
+                  f"## EOS {tag} Released\n\n"
+                  f"**Release:** {release_url}\n"
+                  f"**Changelog:** [`CHANGELOG.md#{anchor}`]({changelog_url})\n\n"
+              )
+              footer = f"\n\n{UPGRADE_BLOCK}\n"
+              budget = MAX_DISCUSSION_BODY_CHARS - len(header) - len(footer)
+              trimmed_body = section_body.strip()
+              if budget > 0 and len(trimmed_body) > budget:
+                  suffix = "\n\n_(Truncated; see full release notes on the release page.)_"
+                  trimmed_body = trimmed_body[: max(0, budget - len(suffix))].rstrip() + suffix
+              return f"{header}{trimmed_body}{footer}"
+
+
+          def has_release_comment(comments: list[dict[str, Any]], tag: str) -> bool:
+              pat = re.compile(rf"releases/tag/{re.escape(tag)}(?![0-9A-Za-z._-])")
+              return any(pat.search(str(c.get("body") or "")) for c in comments if isinstance(c, dict))
+
+
+          def _api_json(
+              url: str,
+              token: str,
+              *,
+              method: str = "GET",
+              payload: dict[str, Any] | None = None,
+              timeout: int = 20,
+          ) -> dict[str, Any]:
+              headers = {
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/vnd.github+json",
+                  "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "eos-release-workflow",
+              }
+              data: bytes | None = None
+              if payload is not None:
+                  data = json.dumps(payload).encode("utf-8")
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  raw = resp.read().decode("utf-8")
+              return json.loads(raw) if raw else {}
+
+
+          def upsert_github_release(
+              repo: str,
+              tag: str,
+              body: str,
+              token: str,
+              *,
+              request_fn: Callable[..., dict[str, Any]] = _api_json,
+          ) -> dict[str, Any]:
+              api_base = f"https://api.github.com/repos/{repo}"
+              payload = {
+                  "tag_name": tag,
+                  "name": f"EOS {tag}",
+                  "body": body,
+                  "draft": False,
+                  "prerelease": False,
+                  "make_latest": "true",
+              }
+              existing_id: int | None = None
+              try:
+                  existing = request_fn(f"{api_base}/releases/tags/{tag}", token, method="GET")
+                  if isinstance(existing, dict) and existing.get("id") is not None:
+                      existing_id = int(existing["id"])
+              except urllib.error.HTTPError as exc:
+                  if exc.code != 404:
+                      detail = exc.read().decode("utf-8", errors="replace")
+                      raise RuntimeError(
+                          f"GitHub Release lookup failed ({exc.code}): {detail}"
+                      ) from exc
+
+              if existing_id is not None:
+                  return request_fn(
+                      f"{api_base}/releases/{existing_id}",
+                      token,
+                      method="PATCH",
+                      payload=payload,
+                  )
+              return request_fn(
+                  f"{api_base}/releases",
+                  token,
+                  method="POST",
+                  payload=payload,
+              )
+
+
+          def _graphql(
+              query: str,
+              variables: dict[str, Any],
+              token: str,
+              *,
+              request_fn: Callable[..., dict[str, Any]] = _api_json,
+          ) -> dict[str, Any]:
+              resp = request_fn(
+                  "https://api.github.com/graphql",
+                  token,
+                  method="POST",
+                  payload={"query": query, "variables": variables},
+              )
+              if resp.get("errors"):
+                  raise RuntimeError(f"GitHub GraphQL error: {resp['errors']}")
+              return resp.get("data") or {}
+
+
+          def post_discussion_announcement(
+              repo: str,
+              tag: str,
+              comment_body: str,
+              token: str,
+              *,
+              discussion_number: int = DISCUSSION_NUMBER,
+              request_fn: Callable[..., dict[str, Any]] = _api_json,
+          ) -> dict[str, Any] | None:
+              owner, name = repo.split("/", 1)
+              fetch_query = """
+              query($owner: String!, $name: String!, $number: Int!, $after: String) {
+                repository(owner: $owner, name: $name) {
+                  discussion(number: $number) {
+                    id
+                    url
+                    comments(first: 100, after: $after) {
+                      pageInfo {
+                        hasNextPage
+                        endCursor
+                      }
+                      nodes {
+                        id
+                        body
+                      }
+                    }
+                  }
+                }
+              }
+              """
+              discussion_id: str | None = None
+              all_comments: list[dict[str, Any]] = []
+              after: str | None = None
+              while True:
+                  data = _graphql(
+                      fetch_query,
+                      {"owner": owner, "name": name, "number": discussion_number, "after": after},
+                      token,
+                      request_fn=request_fn,
+                  )
+                  disc = ((data.get("repository") or {}).get("discussion"))
+                  if not isinstance(disc, dict) or not disc.get("id"):
+                      raise RuntimeError(
+                          f"Discussion #{discussion_number} not found in repository {repo}"
+                      )
+                  discussion_id = str(disc["id"])
+                  comments_conn = disc.get("comments") or {}
+                  nodes = comments_conn.get("nodes") or []
+                  all_comments.extend(n for n in nodes if isinstance(n, dict))
+                  page_info = comments_conn.get("pageInfo") or {}
+                  if not page_info.get("hasNextPage"):
+                      break
+                  after = page_info.get("endCursor")
+                  if not after:
+                      break
+
+              if has_release_comment(all_comments, tag):
+                  print(
+                      f"Discussion #{discussion_number} already contains announcement for {tag}; skipping duplicate post."
+                  )
+                  return None
+
+              add_mutation = """
+              mutation($discussionId: ID!, $body: String!) {
+                addDiscussionComment(input: {discussionId: $discussionId, body: $body}) {
+                  comment {
+                    id
+                    url
+                  }
+                }
+              }
+              """
+              mut_data = _graphql(
+                  add_mutation,
+                  {"discussionId": discussion_id, "body": comment_body},
+                  token,
+                  request_fn=request_fn,
+              )
+              return ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+
+
+          def main() -> int:
+              event_name = os.environ.get("GH_EVENT_NAME", "")
+              ref_name = os.environ.get("GH_REF_NAME", "")
+              input_tag = os.environ.get("GH_INPUT_TAG", "")
+              repo = os.environ.get("GH_REPOSITORY", "").strip()
+              token = os.environ.get("GH_TOKEN", "").strip()
+
+              if not repo or "/" not in repo or not token:
+                  print("Missing GH_REPOSITORY or GH_TOKEN", file=sys.stderr)
+                  return 1
+
+              tag = resolve_release_tag(event_name, ref_name, input_tag)
+              version = tag[1:]
+              changelog_text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+              heading_text, section_body = extract_changelog_section(changelog_text, version)
+              release_body = build_release_body(changelog_text, version, repo)
+
+              release_obj = upsert_github_release(repo, tag, release_body, token)
+              release_url = str(
+                  release_obj.get("html_url") or f"https://github.com/{repo}/releases/tag/{tag}"
+              )
+              print(f"Published GitHub Release {tag}: {release_url}")
+
+              comment_body = build_discussion_comment(
+                  tag=tag,
+                  repo=repo,
+                  release_url=release_url,
+                  heading_text=heading_text,
+                  section_body=section_body,
+              )
+              comment_obj = post_discussion_announcement(repo, tag, comment_body, token)
+              if comment_obj is not None:
+                  print(
+                      f"Posted Discussion #{DISCUSSION_NUMBER} comment: {comment_obj.get('url', '')}"
+                  )
+              return 0
+
+
+          if __name__ == "__main__":
+              sys.exit(main())
+          PY

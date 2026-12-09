@@ -1,0 +1,294 @@
+"""Tests for tag-triggered Release workflow and PyPI/MCP release chaining."""
+from __future__ import annotations
+
+import io
+import json
+import re
+import sys
+import urllib.error
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+if str(FRAMEWORK) not in sys.path:
+    sys.path.insert(0, str(FRAMEWORK))
+
+import eos_doctor  # noqa: E402
+
+RELEASE_WF = ROOT / ".github" / "workflows" / "release.yml"
+PUBLISH_PYPI_WF = ROOT / ".github" / "workflows" / "publish-pypi.yml"
+PINNED_SHA_USES_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
+
+
+def _extract_embedded_python(run_script: str) -> str:
+    m = re.search(r"python3?\s+- <<'PY'\n(.*?)\n\s*PY\b", run_script, re.DOTALL)
+    assert m, "Could not locate embedded python heredoc in run script"
+    raw_lines = m.group(1).splitlines()
+    non_empty = [ln for ln in raw_lines if ln.strip()]
+    indent = min(len(ln) - len(ln.lstrip(" ")) for ln in non_empty)
+    return "\n".join(ln[indent:] if len(ln) >= indent else "" for ln in raw_lines) + "\n"
+
+
+def _load_release_module() -> dict[str, Any]:
+    doc = yaml.safe_load(RELEASE_WF.read_text(encoding="utf-8"))
+    steps = doc["jobs"]["release"]["steps"]
+    publish_step = next(st for st in steps if "Publish GitHub Release" in str(st.get("name") or ""))
+    src = _extract_embedded_python(str(publish_step["run"]))
+    ns: dict[str, Any] = {"__name__": "release_workflow_step"}
+    exec(compile(src, str(RELEASE_WF), "exec"), ns)  # noqa: S102
+    return ns
+
+
+def test_release_and_publish_pypi_workflow_schemas_and_security_invariants() -> None:
+    assert RELEASE_WF.is_file(), f"Missing {RELEASE_WF}"
+    assert PUBLISH_PYPI_WF.is_file(), f"Missing {PUBLISH_PYPI_WF}"
+
+    rel_raw = RELEASE_WF.read_text(encoding="utf-8")
+    pypi_raw = PUBLISH_PYPI_WF.read_text(encoding="utf-8")
+    rel_doc = yaml.safe_load(rel_raw)
+    pypi_doc = yaml.safe_load(pypi_raw)
+
+    assert isinstance(rel_doc, dict)
+    assert isinstance(pypi_doc, dict)
+
+    # 1. Release workflow metadata, triggers, and least-privilege permissions
+    assert rel_doc["name"] == "Release"
+    rel_on = rel_doc.get("on", rel_doc.get(True))
+    assert rel_on["push"]["tags"] == ["v*.*.*"]
+    tag_input = rel_on["workflow_dispatch"]["inputs"]["tag"]
+    assert tag_input["required"] is True
+    assert tag_input["type"] == "string"
+    assert "pull_request_target" not in rel_on
+    assert rel_doc["permissions"] == {"contents": "read"}
+
+    rel_job = rel_doc["jobs"]["release"]
+    assert rel_job["permissions"] == {"contents": "write", "discussions": "write"}
+
+    # 2. Publish-to-PyPI workflow triggers, conclusion guard, head_sha checkout, and skip-existing
+    pypi_on = pypi_doc.get("on", pypi_doc.get(True))
+    assert pypi_on["release"]["types"] == ["published"]
+    assert "workflow_dispatch" in pypi_on
+    assert pypi_on["workflow_run"] == {"workflows": ["Release"], "types": ["completed"]}
+    assert pypi_doc["permissions"] == {"contents": "read"}
+
+    build_job = pypi_doc["jobs"]["build-and-smoke"]
+    assert (
+        build_job["if"]
+        == "${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}"
+    )
+    checkout_step = build_job["steps"][0]
+    assert checkout_step["uses"].startswith("actions/checkout@")
+    assert checkout_step["with"]["ref"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
+
+    publish_job = pypi_doc["jobs"]["publish-pypi"]
+    pypi_publish_step = next(
+        st for st in publish_job["steps"] if str(st.get("uses") or "").startswith("pypa/gh-action-pypi-publish@")
+    )
+    assert pypi_publish_step["with"]["skip-existing"] is True
+
+    # 3. Every `uses:` action across both workflows is pinned to a 40-char commit SHA
+    #    and ZERO `${{ github.event.* }}` or `${{ inputs.* }}` appear in `run:` scripts.
+    for wf_path, doc in ((RELEASE_WF, rel_doc), (PUBLISH_PYPI_WF, pypi_doc)):
+        for job_id, job in doc["jobs"].items():
+            for idx, step in enumerate(job.get("steps") or []):
+                uses = step.get("uses")
+                if uses is not None:
+                    assert PINNED_SHA_USES_RE.fullmatch(str(uses).strip()), (
+                        f"Unpinned action in {wf_path} jobs.{job_id}.steps[{idx}]: {uses!r}"
+                    )
+                run_body = step.get("run")
+                if isinstance(run_body, str):
+                    assert "${{ github.event." not in run_body, (
+                        f"Unsafe github.event.* interpolation in run: of {wf_path} jobs.{job_id}.steps[{idx}]"
+                    )
+                    assert "${{ inputs." not in run_body, (
+                        f"Unsafe inputs.* interpolation in run: of {wf_path} jobs.{job_id}.steps[{idx}]"
+                    )
+
+
+def test_doc13_passes_on_repository_workflows() -> None:
+    findings = eos_doctor._scan_github_workflow_hygiene(ROOT)
+    rel_or_pypi = [
+        f
+        for f in findings
+        if f.get("path") in {".github/workflows/release.yml", ".github/workflows/publish-pypi.yml"}
+    ]
+    assert rel_or_pypi == [], f"Unexpected DOC-13 findings: {rel_or_pypi}"
+    assert not any(f.get("code") == "DOC-13" and f.get("severity") == "error" for f in findings), findings
+
+
+def test_release_tag_validation_and_resolution() -> None:
+    ns = _load_release_module()
+    validate_release_tag = ns["validate_release_tag"]
+    resolve_release_tag = ns["resolve_release_tag"]
+
+    assert validate_release_tag("v1.5.0") == "v1.5.0"
+    assert validate_release_tag(" v0.1.0 ") == "v0.1.0"
+    assert resolve_release_tag("push", "refs/tags/v1.5.0".split("/")[-1], "") == "v1.5.0"
+    assert resolve_release_tag("workflow_dispatch", "main", "v1.5.0") == "v1.5.0"
+
+    for bad in ("", "1.5.0", "v1.5", "v1.5.0-rc1", "v1.5.0+build1", "v1.5.0; id", "v١.٢.٣"):
+        with pytest.raises(ValueError, match="Invalid release tag"):
+            validate_release_tag(bad)
+
+
+def test_changelog_extraction_and_release_body_against_real_changelog() -> None:
+    ns = _load_release_module()
+    extract_changelog_section = ns["extract_changelog_section"]
+    build_release_body = ns["build_release_body"]
+
+    changelog_text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+
+    heading_140, body_140 = extract_changelog_section(changelog_text, "1.4.0")
+    assert heading_140 == "1.4.0 — 2026-12-09"
+    assert "EOS Proof Packets" in body_140
+    assert "## 1.3.2" not in body_140
+
+    # Also verifies middle and final EOF sections extract cleanly without spillover
+    heading_010, body_010 = extract_changelog_section(changelog_text, "0.1.0")
+    assert heading_010.startswith("0.1.0")
+    assert len(body_010) > 0
+
+    release_body = build_release_body(changelog_text, "1.4.0", "novaspivack/eos")
+    assert "## 1.4.0 — 2026-12-09" in release_body
+    assert "CHANGELOG.md#140--2026-12-09" in release_body
+    assert "### Sync Your Fork & Upgrade" in release_body
+    assert "git fetch upstream && git merge upstream/main" in release_body
+    assert "scripts/install.py --destination /path/to/your-repo --upgrade" in release_body
+    assert "scripts/install_global.py --upgrade --upgrade-plugins" in release_body
+
+    with pytest.raises(ValueError, match="99.99.99"):
+        extract_changelog_section(changelog_text, "99.99.99")
+
+
+def test_upsert_github_release_creates_and_updates_as_latest() -> None:
+    ns = _load_release_module()
+    upsert_github_release = ns["upsert_github_release"]
+
+    calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    def fake_create_req(url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        calls.append((method, url, payload))
+        if method == "GET":
+            raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=io.BytesIO(b"{}"))
+        return {"id": 101, "html_url": "https://github.com/novaspivack/eos/releases/tag/v1.5.0"}
+
+    res_create = upsert_github_release(
+        "novaspivack/eos", "v1.5.0", "body", "tok", request_fn=fake_create_req
+    )
+    assert res_create["id"] == 101
+    assert calls[0][0] == "GET"
+    assert calls[1][0] == "POST"
+    assert calls[1][1].endswith("/repos/novaspivack/eos/releases")
+    assert calls[1][2]["make_latest"] == "true"
+    assert calls[1][2]["draft"] is False
+    assert calls[1][2]["prerelease"] is False
+
+    update_calls: list[tuple[str, str, dict[str, Any] | None]] = []
+
+    def fake_update_req(url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        update_calls.append((method, url, payload))
+        if method == "GET":
+            return {"id": 777}
+        return {"id": 777, "html_url": "https://github.com/novaspivack/eos/releases/tag/v1.5.0"}
+
+    res_update = upsert_github_release(
+        "novaspivack/eos", "v1.5.0", "updated body", "tok", request_fn=fake_update_req
+    )
+    assert res_update["id"] == 777
+    assert update_calls[1][0] == "PATCH"
+    assert update_calls[1][1].endswith("/repos/novaspivack/eos/releases/777")
+    assert update_calls[1][2]["make_latest"] == "true"
+
+
+def test_discussion_announcement_is_idempotent_across_paginated_comments() -> None:
+    ns = _load_release_module()
+    post_discussion_announcement = ns["post_discussion_announcement"]
+    build_discussion_comment = ns["build_discussion_comment"]
+
+    comment_body = build_discussion_comment(
+        tag="v1.5.0",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.5.0",
+        heading_text="1.5.0 — 2026-12-09",
+        section_body="- Automated release workflow.",
+    )
+    assert "releases/tag/v1.5.0" in comment_body
+    assert "### Sync Your Fork & Upgrade" in comment_body
+
+    # 1. Not yet posted (and v1.5.00 must NOT falsely match v1.5.0) -> posts mutation
+    posted_mutations: list[dict[str, Any]] = []
+
+    def fake_req_post(url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        assert url == "https://api.github.com/graphql"
+        variables = (payload or {}).get("variables") or {}
+        if "addDiscussionComment" in str((payload or {}).get("query")):
+            posted_mutations.append(variables)
+            return {"data": {"addDiscussionComment": {"comment": {"id": "C_NEW", "url": "https://example/c"}}}}
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {"id": "C_1", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.5.00"}
+                            ],
+                        },
+                    }
+                }
+            }
+        }
+
+    res = post_discussion_announcement("novaspivack/eos", "v1.5.0", comment_body, "tok", request_fn=fake_req_post)
+    assert res == {"id": "C_NEW", "url": "https://example/c"}
+    assert len(posted_mutations) == 1
+    assert posted_mutations[0]["discussionId"] == "DISC_5"
+
+    # 2. Already posted on page 2 -> skips addDiscussionComment
+    def fake_req_skip(url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        variables = (payload or {}).get("variables") or {}
+        assert "addDiscussionComment" not in str((payload or {}).get("query"))
+        if variables.get("after") is None:
+            return {
+                "data": {
+                    "repository": {
+                        "discussion": {
+                            "id": "DISC_5",
+                            "url": "https://github.com/novaspivack/eos/discussions/5",
+                            "comments": {
+                                "pageInfo": {"hasNextPage": True, "endCursor": "CUR_1"},
+                                "nodes": [{"id": "C_1", "body": "Older v1.4.0 announcement"}],
+                            },
+                        }
+                    }
+                }
+            }
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [
+                                {
+                                    "id": "C_2",
+                                    "body": "Announcing https://github.com/novaspivack/eos/releases/tag/v1.5.0",
+                                }
+                            ],
+                        },
+                    }
+                }
+            }
+        }
+
+    skipped = post_discussion_announcement("novaspivack/eos", "v1.5.0", comment_body, "tok", request_fn=fake_req_skip)
+    assert skipped is None
