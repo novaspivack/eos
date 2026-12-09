@@ -1,0 +1,210 @@
+# EOS CI Failure -> Quarantined BUG-* Card Intake (Copy-Pasteable Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/eos-ci-bug-intake.yml
+#
+# Prerequisites:
+# - Enable the optional `trackers` module (`modules: [trackers]` in `eos/eos_repo_config.yaml`,
+#   installed via `python3 scripts/install.py --destination . --upgrade --with-module trackers`).
+# - Update `workflows: ["CI"]` below to match the exact workflow name(s) you want to monitor.
+#
+# Security & Concurrency Invariants:
+# - Never uses `pull_request_target` or checks out untrusted fork PR code (prevents PwnRequest RCE).
+# - For `workflow_run`, only processes failures from the same repository (skips fork PR runs).
+# - Serialized `concurrency` (`cancel-in-progress: false`) so concurrent CI failures never race on BUG-* IDs.
+# - Least-privilege `permissions`: top-level `{}`; job-level `actions: read` + `contents: write`.
+# - All event and input values are passed strictly via `env:`, never interpolated inline inside `run:`.
+# - Uses `fetch-depth: 0` and stages only `specs/` / `_eos/` (never `git add -A`).
+name: EOS CI Bug Intake
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Failed GitHub Actions run ID to import"
+        required: true
+        type: string
+      epic:
+        description: "Optional repo-relative epic directory (defaults to first non-example epic)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  ci-bug-intake:
+    name: Import failed CI run into quarantined EOS BUG card
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-ci-bug-intake-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_EVENT_NAME: ${{ github.event_name }}
+      GH_WORKFLOW_RUN_JSON: ${{ toJson(github.event.workflow_run) }}
+      GH_DISPATCH_RUN_ID: ${{ inputs.run_id }}
+      GH_TARGET_EPIC: ${{ inputs.epic }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository (full history for EOS validation safety)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade pyyaml
+
+      - name: Fetch failed job logs and import quarantined BUG-* card(s)
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import urllib.error
+          import urllib.request
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          if eos_cli is None:
+              print("ERROR: Could not locate eos/epic.py or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          requested_epic = os.environ.get("GH_TARGET_EPIC", "").strip()
+          if requested_epic:
+              epic_dir = (repo_root / requested_epic).resolve()
+              if not epic_dir.is_relative_to(repo_root) or not (epic_dir / "_eos" / "EPIC.md").is_file():
+                  print(f"ERROR: Invalid epic path {requested_epic!r}", file=sys.stderr)
+                  sys.exit(1)
+          else:
+              epics = sorted(
+                  p.parent.parent
+                  for p in repo_root.rglob("_eos/EPIC.md")
+                  if ".git" not in p.parts and "examples" not in p.parts
+              )
+              if not epics:
+                  print("No EOS epics found; skipping.")
+                  sys.exit(0)
+              epic_dir = epics[0]
+
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          token = os.environ.get("GH_TOKEN", "").strip()
+          event_name = os.environ.get("GH_EVENT_NAME", "").strip()
+
+          if event_name == "workflow_dispatch":
+              run_id = os.environ.get("GH_DISPATCH_RUN_ID", "").strip()
+              wf_run = {}
+          else:
+              wf_run = json.loads(os.environ.get("GH_WORKFLOW_RUN_JSON", "{}") or "{}")
+              run_id = str(wf_run.get("id") or "").strip()
+
+          if not run_id or not gh_repo or not token:
+              print("Missing run_id, GH_REPOSITORY, or GH_TOKEN; skipping.", file=sys.stderr)
+              sys.exit(0)
+
+          api_base = f"https://api.github.com/repos/{gh_repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "eos-ci-bug-intake",
+          }
+
+          if not wf_run:
+              run_req = urllib.request.Request(f"{api_base}/actions/runs/{run_id}", headers=headers)
+              with urllib.request.urlopen(run_req, timeout=20) as resp:
+                  wf_run = json.loads(resp.read().decode("utf-8"))
+
+          jobs_req = urllib.request.Request(f"{api_base}/actions/runs/{run_id}/jobs?per_page=100", headers=headers)
+          with urllib.request.urlopen(jobs_req, timeout=20) as resp:
+              jobs = json.loads(resp.read().decode("utf-8")).get("jobs") or []
+
+          failed_jobs = [j for j in jobs if str(j.get("conclusion") or "").lower() == "failure"]
+          if not failed_jobs:
+              print(f"No failed jobs found for run {run_id}; skipping.")
+              sys.exit(0)
+
+          intake_items = []
+          for job in failed_jobs[:10]:
+              job_id = job.get("id")
+              job_name = str(job.get("name") or f"job-{job_id}")
+              log_excerpt = ""
+              if job_id is not None:
+                  try:
+                      log_req = urllib.request.Request(f"{api_base}/actions/jobs/{job_id}/logs", headers=headers)
+                      with urllib.request.urlopen(log_req, timeout=20) as log_resp:
+                          log_text = log_resp.read().decode("utf-8", errors="replace")
+                          log_excerpt = log_text[-20000:]
+                  except urllib.error.HTTPError as exc:
+                      log_excerpt = f"Failed to fetch job log (HTTP {exc.code})."
+              failed_step = next(
+                  (str(st.get("name") or "") for st in (job.get("steps") or []) if str(st.get("conclusion") or "").lower() == "failure"),
+                  "",
+              )
+              intake_items.append(
+                  {
+                      "run_id": run_id,
+                      "workflow": str(wf_run.get("name") or "CI"),
+                      "job": job_name,
+                      "step": failed_step,
+                      "branch": str(wf_run.get("head_branch") or ""),
+                      "sha": str(wf_run.get("head_sha") or "")[:12],
+                      "conclusion": str(job.get("conclusion") or "failure"),
+                      "html_url": str(job.get("html_url") or wf_run.get("html_url") or ""),
+                      "log_excerpt": log_excerpt or f"Job {job_name} failed without log output.",
+                  }
+              )
+
+          proc = subprocess.run(
+              [
+                  sys.executable,
+                  str(eos_cli),
+                  "sync",
+                  "import",
+                  "--provider",
+                  "ci-log",
+                  "--epic",
+                  str(epic_dir),
+                  "--stdin",
+                  "--json",
+              ],
+              input=json.dumps({"items": intake_items}),
+              text=True,
+              check=True,
+              capture_output=True,
+          )
+          print(proc.stdout)
+          PY
+
+      - name: Commit and push quarantined BUG-* card(s)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d specs ] && git add -- specs/
+          [ -d _eos ] && git add -- _eos/
+          if git diff --cached --quiet; then
+            echo "No staged EOS bug-intake changes to commit."
+            exit 0
+          fi
+          git commit -m "eos(ci-intake): import failed CI run as quarantined BUG card"
+          git push

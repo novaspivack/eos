@@ -1,16 +1,34 @@
-# EOS GitHub Actions CI Template
+# EOS GitHub Actions CI Templates
 
-This folder contains a drop-in GitHub Actions workflow template (`eos-validate.yml`) that any project using EOS can copy to run strict epic validation, evidence freshness checks, and rule-conflict linting automatically on every pull request.
+Drop-in GitHub Actions workflow templates for running strict **EOS (Epic Operating System)** validation, publishing **Verified by EOS** pull-request proof packets (including safe fork PR commenting), bridging GitHub issues, and turning failed CI runs into quarantined `BUG-*` cards.
 
 ## Table of Contents
 
-1. [Quick Setup](#quick-setup)
-2. [What This Workflow Checks](#what-this-workflow-checks)
-3. [Customization Options](#customization-options)
+1. [Available CI Workflow Templates](#1-available-ci-workflow-templates)
+2. [Strict Epic & Evidence Validation (`eos-validate.yml`)](#2-strict-epic--evidence-validation-eos-validateyml)
+3. [Verified by EOS 5-Line PR Proof Gate (`eos-pr-proof.yml`)](#3-verified-by-eos-5-line-pr-proof-gate-eos-pr-proofyml)
+4. [Two-Stage Fork-PR Safe Proof Commenter (`eos-pr-proof-fork-comment.yml`)](#4-two-stage-fork-pr-safe-proof-commenter-eos-pr-proof-fork-commentyml)
+5. [CI Failure to Quarantined `BUG-*` Card Intake (`eos-ci-bug-intake.yml`)](#5-ci-failure-to-quarantined-bug--card-intake-eos-ci-bug-intakeyml)
+6. [Security Hygiene and Customization (`DOC-13`)](#6-security-hygiene-and-customization-doc-13)
 
 ---
 
-## Quick Setup
+## 1. Available CI Workflow Templates
+
+| Template File | Purpose | Key Trigger & Security Model |
+| :--- | :--- | :--- |
+| [`eos-validate.yml`](eos-validate.yml) | Strict epic schema, evidence freshness, and rule-conflict checks. | `pull_request` + `push` (`main`), `contents: read`, `fetch-depth: 0`. |
+| [`eos-pr-proof.yml`](eos-pr-proof.yml) | 5-line **Verified by EOS** PR proof gate calling the reusable workflow. | `pull_request`, least-privilege `contents: read`, `pull-requests: write`, `checks: write`. |
+| [`eos-pr-proof-fork-comment.yml`](eos-pr-proof-fork-comment.yml) | Safe two-stage fork-PR Proof Packet commenter. | `workflow_run` (`NO` checkout, `NO` `pull_request_target`), SHA-verified PR targeting. |
+| [`eos-ci-bug-intake.yml`](eos-ci-bug-intake.yml) | Turns failing CI runs into scrubbed, quarantined `BUG-*` cards. | `workflow_run` (same-repo failures) + `workflow_dispatch`, `env:`-bound payloads only. |
+| [`eos-github-bridge.yml`](eos-github-bridge.yml) | Syncs labeled GitHub issues to EOS cards and posts PR card summaries. | `issues` + `pull_request`, serialized `concurrency`, `env:`-bound JSON. |
+| [`eos-intake.yml`](eos-intake.yml) | Webhook intake (`card`, `inbox`, `snapshot`) via `repository_dispatch`. | `repository_dispatch`, `<untrusted_external_intake>` quarantine fencing. |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Strict Epic & Evidence Validation (`eos-validate.yml`)
 
 Copy `eos-validate.yml` into your repository's `.github/workflows/` directory and commit it:
 
@@ -19,11 +37,7 @@ mkdir -p .github/workflows
 cp /path/to/eos/examples/ci/eos-validate.yml .github/workflows/eos-validate.yml
 ```
 
-Once pushed, GitHub Actions runs EOS validation on every pull request and every push to `main`.
-
----
-
-## What This Workflow Checks
+Once pushed, GitHub Actions runs three checks on every pull request and push to `main`:
 
 | Step | Command | What It Catches |
 | :--- | :--- | :--- |
@@ -33,14 +47,84 @@ Once pushed, GitHub Actions runs EOS validation on every pull request and every 
 
 > **Why `fetch-depth: 0` is important:** `validate --strict` compares `_eos/DECISIONS.md` against Git history to confirm past decisions were never silently altered. Full Git history lets that check work accurately in CI.
 
+[↑ Back to Top](#table-of-contents)
+
 ---
 
-## Customization Options
+## 3. Verified by EOS 5-Line PR Proof Gate (`eos-pr-proof.yml`)
 
-- **Different EOS directory:** If you installed EOS outside `eos/`, replace `eos/epic.py` with your tool path.
-- **Different default branch:** Change `branches: [main]` if your repository uses another primary branch.
-- **Post-Upgrade Doctor in CI:** To also catch `.gitignore` drift or forgotten stale `awaiting` cards on PRs, add a step running:
+Use [`eos-pr-proof.yml`](eos-pr-proof.yml) when you want an instant **Verified by EOS** GitHub Actions check on every PR with minimal YAML boilerplate:
+
+```sh
+mkdir -p .github/workflows
+cp /path/to/eos/examples/ci/eos-pr-proof.yml .github/workflows/eos-pr-proof.yml
+```
+
+The 5-line job delegates directly to `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1`:
+
+- Verifies linked EOS cards, SHA-256 `verify-*.log` receipts, blast-radius `owns_paths` coverage, and optional cross-model Writer != Auditor checks (`eos gh check-pr --strict`).
+- Writes a concise **Verified by EOS** summary to the Actions job summary and uploads the `eos-proof-packet` artifact (`eos-proof-packet.json` + `eos-proof-packet.md`).
+- Upserts the `<!-- eos-pr-summary -->` PR comment on same-repository PRs and cleanly skips direct comment writes on read-only fork PRs.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Two-Stage Fork-PR Safe Proof Commenter (`eos-pr-proof-fork-comment.yml`)
+
+For open-source repositories accepting external fork PRs, pair `eos-pr-proof.yml` with [`eos-pr-proof-fork-comment.yml`](eos-pr-proof-fork-comment.yml):
+
+```sh
+mkdir -p .github/workflows
+cp /path/to/eos/examples/ci/eos-pr-proof-fork-comment.yml .github/workflows/eos-pr-proof-fork-comment.yml
+```
+
+How the two-stage security model prevents `pull_request_target` / PwnRequest exploits:
+
+- **Stage 1 (`eos-pr-proof.yml`):** Runs in the unprivileged `pull_request` context with read-only permissions for forks and uploads the `eos-proof-packet` artifact.
+- **Stage 2 (`eos-pr-proof-fork-comment.yml`):** Triggers via `workflow_run` (`workflows: ["Verified by EOS"]`) on the trusted default branch with **no `actions/checkout`**, **no `contents` permission**, and **no `pull_request_target`**.
+- **Strict artifact & PR verification:** Validates `eos-proof-packet.json` (`schema_version == 1`), verifies the PR number against `workflow_run.head_sha` and live GitHub PR state, strips ANSI/control/BiDi/active HTML/comments, caps output at `65,000` chars, and upserts `<!-- eos-pr-summary -->`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. CI Failure to Quarantined `BUG-*` Card Intake (`eos-ci-bug-intake.yml`)
+
+Copy [`eos-ci-bug-intake.yml`](eos-ci-bug-intake.yml) to turn failed same-repository CI runs automatically into scrubbed, quarantined `BUG-*` cards (requires the optional `trackers` module):
+
+```sh
+# 1. Ensure the optional trackers module is installed in your repo
+python3 /path/to/eos/scripts/install.py --destination . --upgrade --with-module trackers
+
+# 2. Copy the CI bug-intake workflow
+mkdir -p .github/workflows
+cp /path/to/eos/examples/ci/eos-ci-bug-intake.yml .github/workflows/eos-ci-bug-intake.yml
+```
+
+Key behaviors:
+
+- **Safe trigger boundary:** Runs on `workflow_run` (`conclusion == 'failure'` from the same repository only — skipping fork PRs) or manual `workflow_dispatch` (`run_id`).
+- **Scrubbed quarantine intake:** Fetches failed job logs via GitHub REST API and pipes JSON into `epic.py sync import --provider ci-log --stdin --json`, which scrubs DSNs/cookies/auth headers/DB URLs/tokens/PII, fences `<untrusted_external>`, pins a scrubbed snapshot under `evidence/snapshots/`, and adds a reproduction `## Acceptance` checklist.
+- **Scoped commits only:** Stages only `specs/` and `_eos/` (never `git add -A`) under serialized `concurrency`.
+
+See the [Sentry, Datadog & CI Log Bug-Intake Guide](../integrations/sentry-ci-bug-intake.md) for local `gh run view --log-failed` one-liners and Sentry/Datadog recipes.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 6. Security Hygiene and Customization (`DOC-13`)
+
+Every EOS workflow template follows the `DOC-13` invariants enforced automatically by `epic.py doctor`:
+
+- **Zero `pull_request_target` + head checkout:** Never combine `pull_request_target` with checking out `github.event.pull_request.head.*` or `github.head_ref`.
+- **Zero inline event interpolation in `run:`:** Always bind `${{ github.event.* }}` and `${{ inputs.* }}` through `env:` variables before reading them in shell or Python steps.
+- **Full history (`fetch-depth: 0`):** Always pass `fetch-depth: 0` to `actions/checkout` on any validation, stale, diff, or proof workflow.
+- **Post-upgrade Doctor in CI:** Add this step to catch `.gitignore` drift, malformed rule markers (`DOC-14`), or workflow security regressions (`DOC-13`):
 
 ```sh
 python eos/epic.py doctor --no-global --strict
 ```
+
+[↑ Back to Top](#table-of-contents)
