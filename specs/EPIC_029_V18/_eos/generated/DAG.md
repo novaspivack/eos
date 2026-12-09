@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S3-03](../work/S3-03.md) — v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full-File Assistant Knowledge Audit, Rules, 14 docs/i18n/ SHA-256 Sync & IDE-20-B Reconciliation · gate G3
+- [S3-04](../work/S3-04.md) — Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.8.0 Release · gate G3
 
 ## Blocked
 
@@ -26,13 +26,13 @@ All 5 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 3; open cards upstream of them: 0.
+Open cards on this gate: 1 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S3-03 (in_progress) → S3-04 (todo)
+Longest open chain (1 cards): S3-04 (in_progress)
 
 ### Longest open chain overall
 
-2 cards: S3-03 (in_progress) → S3-04 (todo)
+1 cards: S3-04 (in_progress)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -43,8 +43,6 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_03["S3-03 · v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full…"]:::in_progress
-    S3_04["S3-04 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::todo
+    S3_04["S3-04 · Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual…"]:::in_progress
   end
-  S3_03 --> S3_04
 ```

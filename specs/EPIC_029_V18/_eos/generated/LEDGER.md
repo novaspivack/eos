@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
 | S2 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| S3 | 1 | 1 | 0 | 2 | 0 | 0 | 0 | 4 |
-| **Total** | **1** | **1** | **0** | **11** | **0** | **0** | **0** | **13** |
+| S3 | 0 | 1 | 0 | 3 | 0 | 0 | 0 | 4 |
+| **Total** | **0** | **1** | **0** | **12** | **0** | **0** | **0** | **13** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 029_000_V18_MASTER_ORCHESTRATION | 029_000_V18_MASTER_ORCHESTRATION: 11 of 13 done | — | — | S1-01, S1-02, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S2-04, S3-01, S3-02, S3-03, S3-04 |
+| 029_000_V18_MASTER_ORCHESTRATION | 029_000_V18_MASTER_ORCHESTRATION: 12 of 13 done | — | — | S1-01, S1-02, S1-04, S1-05, S1-06, S2-01, S2-02, S2-03, S2-04, S3-01, S3-02, S3-03, S3-04 |
 
 ## Cards
 
@@ -46,5 +46,5 @@
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | Unified epic.py CLI Wiring (intake, board watch --watch-inbox, ready --score, factory, doctor --fix-stale-locks, O(1) Preflight) | done | — | cli-wiring | — | G2 | S1-02, S1-05, S2-01, S2-02, S2-04 |
 | [S3-02](../work/S3-02.md) | 5 New Lean 4 decide Matrices (36->41) + 20-State McpProfileMatrix, EOSStaleLockRace.tla (6->7), 5 AST Ratchets & Seeded Chaos Fuzzing | done | — | formal-verification | — | G3 | S2-01, S2-02, S2-04, S3-01 |
-| [S3-03](../work/S3-03.md) | v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full-File Assistant Knowledge Audit, Rules, 14 docs/i18n/ SHA-256 Sync & IDE-20-B Reconciliation | in_progress | — | docs-and-manifests | — | G3 | S1-06, S2-03, S3-02 |
-| [S3-04](../work/S3-04.md) | Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.8.0 Release | todo | — | release-verification | — | G3 | S3-03 |
+| [S3-03](../work/S3-03.md) | v1.8.0 Manifests (13 Files), 4 New Handbooks (33->37), Full-File Assistant Knowledge Audit, Rules, 14 docs/i18n/ SHA-256 Sync & IDE-20-B Reconciliation | done | — | docs-and-manifests | — | G3 | S1-06, S2-03, S3-02 |
+| [S3-04](../work/S3-04.md) | Cold Cross-Model @verifier (0 P0/P1/P2), Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.8.0 Release | in_progress | — | release-verification | — | G3 | S3-03 |

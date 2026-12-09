@@ -22,22 +22,22 @@ Configuring MCP servers, workflow skills, and always-on rules manually across mu
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
-| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md` + 12 `/eos*` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
-| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 12 `commands/eos*.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
-| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, 12 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
+| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md` + 13 `/eos*` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
+| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 13 `commands/eos*.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
+| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, 13 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
 | **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
-| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 12 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
+| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 13 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
 | **`cline`** | `~/.cline` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.eos-plugin.json` | Existing `.clinerules` or MCP settings |
 | **`roo`** | `~/.roo` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.eos-plugin.json` | Existing `.roo/rules/` or MCP settings |
 | **`zed`** | `~/.config/zed` | `eos-mcp.snippet.json` (`context_servers.eos`), `skills/eos-workflow/SKILL.md`, `eos-zed.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `.rules` |
 | **`goose`** | `~/.config/goose` | `eos-mcp.snippet.yaml` (`extensions.eos`), `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-goose.snippet.md`, `.eos-plugin.json` | Existing `config.yaml`, `.goosehints` |
 | **`amp`** | `~/.amp` | `eos-mcp.snippet.json` (`amp.mcpServers.eos`), `skills/eos-workflow/SKILL.md`, `eos-amp.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `AGENTS.md` |
 
-The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill and the 12-command `/eos` Slash Command Pack so everyday non-EOS chats stay fast.
+The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill and the 13-command `/eos` Slash Command Pack so everyday non-EOS chats stay fast.
 
-### Native `/eos` Slash Command Pack (12 Commands)
+### Native `/eos` Slash Command Pack (13 Commands)
 
-`install_plugin.py` ships 12 focused slash commands — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
+`install_plugin.py` ships 13 focused slash commands — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
 
 | Command | Purpose |
 | :--- | :--- |
@@ -53,6 +53,7 @@ The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and 
 | **`/eos-crucible`** | Multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions |
 | **`/eos-audit`** | Cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit citing `path:line` (`P0`/`P1`/`P2`) |
 | **`/eos-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
+| **`/eos-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
 
 ### Three-Layer Zero-Conflict Architecture
 
@@ -178,7 +179,7 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 23 tools / `cos` 40 tools / `full` 42 tools, `8` `eos://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 23 tools / `inbox_only` 1 tool / `cos` 41 tools / `full` 43 tools, `8` `eos://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 

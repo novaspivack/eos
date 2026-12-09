@@ -2519,6 +2519,8 @@ def _dry_run_sync_email_inbox(
             a_ok, a_ver = eos_intake.verify_email_auth(item.get("auth"))
         else:
             a_ok, a_ver = False, {"dkim": "none", "spf": "none", "dmarc": "none"}
+        raw_src = str(item.get("source_channel") or "email_cloudflare").strip().lower()
+        norm_src = raw_src if raw_src in ("email_gmail", "email_cloudflare") else "email_cloudflare"
         return {
             "sender": (s_addr or s_raw).strip().lower(),
             "recipients": recips,
@@ -2530,7 +2532,7 @@ def _dry_run_sync_email_inbox(
             "html_body": str(item.get("html_body") or item.get("html") or ""),
             "suggested_stream": item.get("suggested_stream"),
             "account_profile": str(item.get("account_profile") or "").strip(),
-            "source_channel": str(item.get("source_channel") or "email_cloudflare").strip().lower(),
+            "source_channel": norm_src,
             "hmac_envelope": item.get("hmac_envelope"),
         }
 
@@ -2627,47 +2629,12 @@ def _dry_run_sync_email_inbox(
 
     would_ingest: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
-    sec_env = str(cfg.get("hmac_secret_env") or "").strip()
     for idx, rec in enumerate(records):
-        src_channel = str(rec.get("source_channel") or "email_gmail").strip().lower()
-        env_chk = rec.get("hmac_envelope")
-        auth_ok = bool(rec.get("auth_passed", False))
-        nonce_key: str | None = None
-
-        if sec_env and src_channel == "email_cloudflare" and not isinstance(env_chk, dict):
-            auth_ok = False
-        elif env_chk is not None and not isinstance(env_chk, dict):
-            auth_ok = False
-        elif isinstance(env_chk, dict):
-            secret = os.environ.get(sec_env, "") if sec_env else ""
-            payload_raw = env_chk.get("payload")
-            if not isinstance(payload_raw, str):
-                auth_ok = False
-            else:
-                ok_hmac, _ = eos_intake.verify_cloudflare_hmac_envelope(
-                    payload_raw.encode("utf-8"),
-                    signature_header=str(env_chk.get("signature") or ""),
-                    timestamp_header=env_chk.get("timestamp") or 0,
-                    nonce=str(env_chk.get("nonce") or ""),
-                    secret=secret,
-                    replay_window_seconds=int(cfg["replay_window_seconds"]),
-                    now_ts=now_ts,
-                )
-                if not ok_hmac:
-                    auth_ok = False
-                else:
-                    try:
-                        signed_obj = json.loads(payload_raw)
-                    except (ValueError, TypeError):
-                        signed_obj = None
-                    if not isinstance(signed_obj, dict):
-                        auth_ok = False
-                    else:
-                        # Bind strictly to verified signed JSON payload; never inspect unsigned outer fields.
-                        rec = _normalize_dry_run_json_item(signed_obj)
-                        auth_ok = bool(rec.get("auth_passed", False))
-                        if env_chk.get("nonce"):
-                            nonce_key = f"nonce:{hashlib.sha256(str(env_chk['nonce']).encode('utf-8')).hexdigest()}"
+        rec, auth_ok, nonce_key, _hmac_reason = eos_intake.resolve_verified_email_record(
+            rec,
+            cfg,
+            now_ts=now_ts,
+        )
 
         sender = str(rec.get("sender") or "")
         subject = str(rec.get("subject") or "(no subject)")

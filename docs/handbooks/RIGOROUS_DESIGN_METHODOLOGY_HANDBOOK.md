@@ -5,7 +5,7 @@ This handbook documents EOS's **13th native slash command** (`/eos-design`) and 
 ## Table of Contents
 
 1. [Overview & Anti-Bloat Triage Gate](#1-overview--anti-bloat-triage-gate)
-2. [4-Mode Design Classification](#2-4-mode-classification)
+2. [4-Mode Design Classification](#2-4-mode-design-classification)
 3. [Optional Host Design Skill Integration](#3-optional-host-design-skill-integration)
 4. [Role-Matched Cold Critics (`>= 2`)](#4-role-matched-cold-critics--2)
 5. [YAML Templates & Blueprints (`rigorous-design-loop`, `system-redesign-audit`)](#5-yaml-templates--blueprints-rigorous-design-loop-system-redesign-audit)

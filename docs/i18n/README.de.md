@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 333c51bb91a4a553ae8ad4ce4d7af10a549b1493226642daba84e8cab8dd6aaf -->
+<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
 
 # EOS: die Open-Source-, Git-native KI-Software-Factory-Control-Plane
 
@@ -43,10 +43,10 @@ python3 eos/epic.py site serve --writable --port 8765
 > [!NOTE]
 > **Neu in `v1.8.0` — Inbox-to-Ship KI-Fabrik, Dual-E-Mail-Bridge, rigoroses `/eos-design` & Release-Playbook-Automation (100 % Open Source / AGPL-3.0)**
 >
-> - **Zero-Token-Aufnahme & Dual-E-Mail-Bridge (`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`):** Sende Mobilnotizen, Webhooks, Cloudflare-Email-Worker-Weiterleitungen oder Google-Workspace-Gemini-E-Mails in eine SHA-256-Quarantäne-Spur — mit Push-on-Intake-Board-Hinweis, `$0` 60s-`--watch-inbox`-Fallback, blindem Nur-Schreiben-Profil `inbox_only` (`eos_intake_add`) und koordinatorbeschränktem `eos reflex triage-inbox` ([Handbuch für Posteingangs-Triage & E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)).
+> - **Zero-Token-Aufnahme & Dual-E-Mail-Bridge (`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`):** Sende Mobilnotizen, Webhooks, Cloudflare-Email-Worker-Weiterleitungen oder Google-Workspace-Gemini-E-Mails in eine SHA-256-Quarantäne-Spur — mit Push-on-Intake-Board-Hinweis, `$0` 60s-`eos board watch --watch-inbox`-Fallback, blindem Nur-Schreiben-Profil `inbox_only` (`eos_intake_add`) sowie `eos intake triage` + vorschlagsbasiertem `eos reflex eval` ([Handbuch für Posteingangs-Triage & E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)).
 > - **Factory-Schleife, Vorlagen & Blueprints (`eos_factory.py`):** Deklarative `eos_factory.yaml`-Policy, Auto-Verify und **Merge Confidence**-Scoring über **20 YAML-Kartenvorlagen** (`10 -> 20`) und **13 Schleifen-Blueprints** (`5 -> 13`), ergänzt durch die neuen Handbücher [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) und [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) ([Vorlagen- & Blueprints-Handbuch](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
-> - **Rigorose Designmethodik (`/eos-design`):** **13 native `/eos*`-Slash-Befehle** umfassen nun `/eos-design` (`architect | ux | harden | critic`) mit Multi-Persona-Kritik und optionalem `modern-web-guidance` ([Handbuch für rigorose Designmethodik](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
-> - **Sichere Lock-Bereinigung (`DOC-18` + `reclaim --fix-stale-locks`) & Release-Gate-Automation:** Erkennt und bereinigt verwaiste PID-/Stale-Locks atomar mit `EOSStaleLockRace.tla` (`7` TLA+-Modelle / `14` Configs) sowie `rel init-playbook` / `rel gate-check` ([Releases- & Postmortems-Handbuch](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
+> - **Rigorose Designmethodik (`/eos-design`):** **13 native `/eos*`-Slash-Befehle** umfassen nun `/eos-design` (`visual_ui | product_workflow | system_api_data | redesign_audit`) mit Multi-Persona-Kritik und optionalem `modern-web-guidance` ([Handbuch für rigorose Designmethodik](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
+> - **Sichere Lock-Bereinigung (`DOC-18` + `eos doctor --fix-stale-locks`) & Release-Gate-Automation:** Erkennt und bereinigt verwaiste PID-/Stale-Locks atomar mit `EOSStaleLockRace.tla` (`7` TLA+-Modelle / `14` Configs) sowie `rel init-playbook` / `rel gate-check` ([Releases- & Postmortems-Handbuch](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
 > - **Eigenständiges `gemini-cli`-Preset & formale Härtung:** **15 `--client`-MCP-Presets** (inkl. `gemini-cli`), **43 typisierte MCP-Tools** (`23` readonly / `1` `inbox_only` / `41` cos / `43` full), **18 Doctor-Prüfungen** (`DOC-01`..`DOC-18`), **41 Lean-4-Module / 325 öffentliche Theoreme** (`297` öffentliche `decide`, `359` gesamt, `0 sorry`, `0 axiom`), **37 Betriebshandbücher**, **72 F&A** und **14-Sprachen-RTL-UI** mit **`1,954` Schlüsseln/Sprache**.
 >
 > <details>

@@ -69,9 +69,9 @@ Practical, code-grounded answers to the 72 most common questions about **EOS (Ep
   54. [How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?](#54-how-does-empirical-finops-eos-usage-work-and-how-do-i-override-pricing-or-use-subscriptionlocal-modes)
   55. [How does opt-in signed commit verification work?](#55-how-does-opt-in-signed-commit-verification-work)
   56. [What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?](#56-what-are-count-only-diffstats-on-reclaim-and-rewind-and-why-do-they-omit-filenames)
-- **[Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab](#hybrid-recall-wakeon-triggers-bake-offs-factory-rooms--sim-lab)**
+- **[Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab](#hybrid-recall-wake_on-triggers-bake-offs-factory-rooms--sim-lab)**
   57. [How does `eos recall` find past decisions and negative memory without leaking private streams?](#57-how-does-eos-recall-find-past-decisions-and-negative-memory-without-leaking-private-streams)
-  58. [Can `wake_on:` triggers auto-claim or mutate cards without human approval?](#58-can-wakeon-triggers-auto-claim-or-mutate-cards-without-human-approval)
+  58. [Can `wake_on:` triggers auto-claim or mutate cards without human approval?](#58-can-wake_on-triggers-auto-claim-or-mutate-cards-without-human-approval)
   59. [How does `eos bakeoff` compare two models or role stacks fairly?](#59-how-does-eos-bakeoff-compare-two-models-or-role-stacks-fairly)
   60. [How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?](#60-how-do-holdout-scenarios-typed-personas-and-live-epic-factory-rooms-work)
   61. [What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?](#61-what-do-0-eos-sim-lab-eos-top---portfolio-and-otlpopencodedevin-finops-add)
@@ -81,12 +81,12 @@ Practical, code-grounded answers to the 72 most common questions about **EOS (Ep
   64. [What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?](#64-what-are-the-0-reactive-reflex-tree-eos-reflex-and-admitted-skill-library-eos-skills)
   65. [What is the native ACP adapter (`eos acp serve`), and how does EOS work alongside SuperPlane or hosted CI pipelines?](#65-what-is-the-native-acp-adapter-eos-acp-serve-and-how-does-eos-work-alongside-superplane-or-hosted-ci-pipelines)
 - **[Quarantined `#1 Inbox`, `DOC-18`, Release Playbooks, Methodology Packs & Factory-as-Code (`v1.8.0`)](#quarantined-1-inbox-doc-18-release-playbooks-methodology-packs--factory-as-code-v180)**
-  66. [How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?](#66-how-do-stream-1-inbox-eos-intake-blind-inboxonly-mcp-and-topbar-attention-keep-external-drops-quarantined)
+  66. [How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?](#66-how-do-stream-1-inbox-eos-intake-blind-inbox_only-mcp-and-topbar-attention-keep-external-drops-quarantined)
   67. [How do the Dual Email Bridge (`<mailbox>+eos-inbox[-<repo>]@<domain>`), Push-on-Intake notices, and `$0` 60s `--watch-inbox` work?](#67-how-do-the-dual-email-bridge-mailboxeos-inbox-repodomain-push-on-intake-notices-and-0-60s---watch-inbox-work)
   68. [How does Doctor `DOC-18` (`--fix-stale-locks`) safely remove stale `.git/*.lock` files without corrupting concurrent Git writes?](#68-how-does-doctor-doc-18---fix-stale-locks-safely-remove-stale-gitlock-files-without-corrupting-concurrent-git-writes)
   69. [How do customizable consumer Release Playbooks (`epic.py rel init-playbook`) and `HEAD`-pinned formal QA (`rel gate-check`) work?](#69-how-do-customizable-consumer-release-playbooks-epicpy-rel-init-playbook-and-head-pinned-formal-qa-rel-gate-check-work)
   70. [How do `/eos-design`, Hot-Path Speedup (`profile-guided-speedup`), Golden Eval Gates, Expand-Contract Migrations, and SRE Ops Rounds work?](#70-how-do-eos-design-hot-path-speedup-profile-guided-speedup-golden-eval-gates-expand-contract-migrations-and-sre-ops-rounds-work)
-  71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `eos_factory.yaml` (`eos factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-eosfactoryyaml-eos-factory-exportplanapply-add)
+  71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `eos_factory.yaml` (`eos factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-eos_factoryyaml-eos-factory-exportplanapply-add)
   72. [How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with EOS?](#72-how-do-google-workspace-gemini-workspacegooglecomgemini-and-standalone---client-gemini-cli-integrate-with-eos)
 
 ---

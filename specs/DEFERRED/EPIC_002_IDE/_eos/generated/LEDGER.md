@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 2 | 0 | 19 | 21 |
-| **Total** | **0** | **0** | **0** | **0** | **2** | **0** | **19** | **21** |
+| IDE | 0 | 0 | 0 | 0 | 1 | 0 | 20 | 21 |
+| **Total** | **0** | **0** | **0** | **0** | **1** | **0** | **20** | **21** |
 
 ## Spec coverage
 
@@ -43,4 +43,4 @@
 | [IDE-18](../work/IDE-18.md) | First-Class Native Git Worktree Engine, IDE Worktree Interop (Antigravity/Claude/Cursor/Devin) & eos rewind Negative-Memory Time-Travel | moved | — | — | — | — | — |
 | [IDE-19](../work/IDE-19.md) | Universal Coding-Agent Ecosystem Expansion (OpenCode, OpenHands, Cline/Roo, Factory, Jules, Amp, Goose, Zed, Sentry/CI Bug Intake & Code-Graph Bridges) | moved | — | — | — | — | — |
 | [IDE-20](../work/IDE-20.md) | Opt-In EOS Autopilot (eos dispatch Multi-Agent Factory) & Mechanical Cross-Model Adversarial Verification Gate (Writer != Auditor) | moved | — | — | — | — | IDE-15, IDE-18 |
-| [IDE-20-B](../work/IDE-20-B.md) | Opt-In EOS Autopilot Dispatcher (modules/autopilot/) — Deferred Part B of IDE-20 | deferred | — | — | — | — | IDE-18 |
+| [IDE-20-B](../work/IDE-20-B.md) | Opt-In EOS Autopilot Dispatcher (modules/autopilot/) — Deferred Part B of IDE-20 | moved | — | — | — | — | IDE-18 |

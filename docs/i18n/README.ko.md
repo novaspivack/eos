@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 333c51bb91a4a553ae8ad4ce4d7af10a549b1493226642daba84e8cab8dd6aaf -->
+<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: 오픈소스, Git 네이티브 AI 소프트웨어 팩토리 컨트롤 플레인
 
@@ -53,10 +53,10 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 **`v1.8.0`: Inbox-to-Ship AI 팩토리, 이중 이메일 브리지, 엄격한 `/eos-design` 및 릴리스 플레이북 자동화** ([`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09) · [수신함 및 이메일 브리지 핸드북](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [엄격한 설계 방법론 핸드북](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)):
 
-- **제로 토큰 수신함 & 이중 이메일 브리지 (`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`):** 모바일 메모, 웹훅, Cloudflare Email Worker 전달, Google Workspace Gemini 이메일을 SHA-256 격리 레인으로 수집하며, 수신 시 보드 푸시 알림, `$0` 60초 `--watch-inbox` 폴백, 블라인드 쓰기 전용 `inbox_only` MCP 프로필(`eos_intake_add`), 코디네이터 전용 `eos reflex triage-inbox`를 지원합니다([수신함 및 이메일 브리지 핸드북](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)).
+- **제로 토큰 수신함 & 이중 이메일 브리지 (`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`):** 모바일 메모, 웹훅, Cloudflare Email Worker 전달, Google Workspace Gemini 이메일을 SHA-256 격리 레인으로 수집하며, 수신 시 보드 푸시 알림, `$0` 60초 `eos board watch --watch-inbox` 폴백, 블라인드 쓰기 전용 `inbox_only` MCP 프로필(`eos_intake_add`), `eos intake triage` + 제안 전용 `eos reflex eval`을 지원합니다([수신함 및 이메일 브리지 핸드북](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)).
 - **팩토리 루프, 템플릿 및 블루프린트 (`eos_factory.py`):** **20개 YAML 카드 템플릿**(`10 -> 20`)과 **13개 루프 블루프린트**(`5 -> 13`) 전반에 걸쳐 저장소 네이티브 `eos_factory.yaml` 정책, 자동 검증 및 **병합 신뢰도(Merge Confidence)** 점수를 제공하며 [핫 패스 프로파일링 및 가속](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)과 [SRE 및 인시던트 운영](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) 핸드북을 추가했습니다([템플릿, 블루프린트 및 덱 핸드북](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
-- **엄격한 설계 방법론 (`/eos-design`):** **13개 네이티브 `/eos*` 슬래시 명령**에 `/eos-design` (`architect | ux | harden | critic`)을 추가하여 멀티 페르소나 적대적 리뷰와 선택적 `modern-web-guidance`를 제공합니다([엄격한 설계 핸드북](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
-- **안전한 잠금 복구 (`DOC-18` + `reclaim --fix-stale-locks`) 및 릴리스 게이트 자동화:** `EOSStaleLockRace.tla`(`7`개 TLA+ 모델 / `14`개 구성)와 `rel init-playbook` / `rel gate-check`를 통해 고아 PID/오래된 잠금을 안전하고 원자적으로 회수합니다([릴리스 및 포스트모템 핸드북](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
+- **엄격한 설계 방법론 (`/eos-design`):** **13개 네이티브 `/eos*` 슬래시 명령**에 `/eos-design` (`visual_ui | product_workflow | system_api_data | redesign_audit`)을 추가하여 멀티 페르소나 적대적 리뷰와 선택적 `modern-web-guidance`를 제공합니다([엄격한 설계 핸드북](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
+- **안전한 잠금 복구 (`DOC-18` + `eos doctor --fix-stale-locks`) 및 릴리스 게이트 자동화:** `EOSStaleLockRace.tla`(`7`개 TLA+ 모델 / `14`개 구성)와 `rel init-playbook` / `rel gate-check`를 통해 고아 PID/오래된 잠금을 안전하고 원자적으로 회수합니다([릴리스 및 포스트모템 핸드북](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
 - **독립형 Gemini CLI 프리셋 및 정형 하드닝:** **15개 `--client` MCP 프리셋**(독립형 `gemini-cli` 추가), **43개 타입화 MCP 도구**(`23` readonly / `1` `inbox_only` / `41` cos / `43` full), **18개 Doctor 점검**(`DOC-01`..`DOC-18`), **41개 Lean 4 모듈 / 325개 공개 정리**(`297`개 공개 `decide`, 총 `359`개, `0 sorry`, `0 axiom`), **37개 운영 핸드북**, **72개 FAQ**, 로케일당 **`1,954`개 키**의 14개 언어 RTL UI.
 
 <details>

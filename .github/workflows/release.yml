@@ -150,7 +150,12 @@ jobs:
               return heading_text, section_body
 
 
-          MD_LINK_RE = re.compile(r"(!?\[[^\]]*\])\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)")
+          MD_TOKEN_RE = re.compile(
+              r"(!?\[(?:[^\[\]\r\n`]|`[^`\r\n]*`)*\]\((?:[^()\r\n]|\([^()\r\n]*\))+\)|`+[^`\r\n]*?`+)"
+          )
+          MD_LINK_RE = re.compile(
+              r"^(!?\[(?:[^\[\]\r\n`]|`[^`\r\n]*`)*\])\(((?:[^()\r\n]|\([^()\r\n]*\))+)\)$"
+          )
           URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
           FENCE_LINE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
           TITLE_RANGE_RE = re.compile(
@@ -206,19 +211,25 @@ jobs:
                   return markdown_text
 
               def _rewrite_segment(segment: str) -> str:
-                  def _repl(match: re.Match[str]) -> str:
+                  def _repl(token_match: re.Match[str]) -> str:
+                      token = token_match.group(0)
+                      if token.startswith("`"):
+                          return token
+                      match = MD_LINK_RE.match(token)
+                      if not match:
+                          return token
                       prefix = match.group(1)
                       inner = match.group(2)
                       stripped = inner.lstrip()
                       leading_ws = inner[: len(inner) - len(stripped)]
                       if not stripped:
-                          return match.group(0)
+                          return token
 
                       wrapped = False
                       if stripped.startswith("<"):
                           close_idx = stripped.find(">")
                           if close_idx == -1:
-                              return match.group(0)
+                              return token
                           target = stripped[1:close_idx].strip()
                           rest = stripped[close_idx + 1 :]
                           wrapped = True
@@ -233,7 +244,7 @@ jobs:
                           or target.startswith("//")
                           or URI_SCHEME_RE.match(target)
                       ):
-                          return match.group(0)
+                          return token
 
                       split_frag = re.split(r"([#?].*)", target, maxsplit=1)
                       raw_path = split_frag[0]
@@ -244,7 +255,7 @@ jobs:
                           clean_path = clean_path[2:]
                       clean_path = clean_path.lstrip("/")
                       if not clean_path or ".." in clean_path.split("/"):
-                          return match.group(0)
+                          return token
 
                       if prefix.startswith("!"):
                           absolute_url = (
@@ -257,7 +268,7 @@ jobs:
                       rebuilt_target = f"<{absolute_url}>" if wrapped else absolute_url
                       return f"{prefix}({leading_ws}{rebuilt_target}{rest})"
 
-                  return MD_LINK_RE.sub(_repl, segment)
+                  return MD_TOKEN_RE.sub(_repl, segment)
 
               out_lines: list[str] = []
               in_fence = False
@@ -280,12 +291,7 @@ jobs:
                   if in_fence:
                       out_lines.append(line)
                       continue
-                  parts = re.split(r"(`+[^`]*?`+)", line)
-                  rebuilt = "".join(
-                      part if idx % 2 == 1 else _rewrite_segment(part)
-                      for idx, part in enumerate(parts)
-                  )
-                  out_lines.append(rebuilt)
+                  out_lines.append(_rewrite_segment(line))
               return "".join(out_lines)
 
 

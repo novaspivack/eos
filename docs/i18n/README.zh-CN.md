@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 333c51bb91a4a553ae8ad4ce4d7af10a549b1493226642daba84e8cab8dd6aaf -->
+<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：开源、Git 原生的 AI 软件工厂控制面
 
@@ -53,10 +53,10 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 **`v1.8.0`：从收件箱到交付的 AI 软件工厂、双模式邮件桥接、严谨 `/eos-design` 与发布剧本自动化**（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09) · [收件箱与邮件桥接手册](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [严谨设计方法论手册](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）：
 
-- **零 Token 收件箱接入与双模式邮件桥接（`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`）：** 通过移动端随手记、Webhook、Cloudflare Email Worker 转发或 Google Workspace Gemini 邮件将外部输入投递至 SHA-256 隔离检疫通道——配备接入即推送通知、`$0` 60 秒 `--watch-inbox` 轮询兜底、只写盲投 `inbox_only` MCP 配置（`eos_intake_add`）以及仅限协调器执行的 `eos reflex triage-inbox`（[收件箱与邮件桥接手册](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)）。
+- **零 Token 收件箱接入与双模式邮件桥接（`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`）：** 通过移动端随手记、Webhook、Cloudflare Email Worker 转发或 Google Workspace Gemini 邮件将外部输入投递至 SHA-256 隔离检疫通道——配备接入即推送通知、`$0` 60 秒 `eos board watch --watch-inbox` 轮询兜底、只写盲投 `inbox_only` MCP 配置（`eos_intake_add`）以及 `eos intake triage` + 仅建议的 `eos reflex eval`（[收件箱与邮件桥接手册](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)）。
 - **工厂闭环、模板与蓝图扩充（`eos_factory.py`）：** 配置仓库原生工厂策略（`eos_factory.yaml`）、自动验证以及跨越 **20 个 YAML 卡片模板**（`10 -> 20`）和 **13 个循环蓝图**（`5 -> 13`）的 **Merge Confidence（合并置信度）** 评分，并新增[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)及[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)手册（[模板、蓝图与展示板手册](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)）。
-- **严谨设计方法论（`/eos-design`）：** **13 条原生 `/eos*` 斜杠命令**新增 `/eos-design`（`architect | ux | harden | critic`），内置多角色对抗评审与可选 `modern-web-guidance`（[严谨设计手册](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）。
-- **安全锁修复（`DOC-18` + `reclaim --fix-stale-locks`）与发布门禁自动化：** 通过 `EOSStaleLockRace.tla`（`7` 个 TLA+ 模型 / `14` 套配置）与 `rel init-playbook` / `rel gate-check` 安全识别并原子回收孤立 PID/陈旧锁（[发布与复盘手册](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)）。
+- **严谨设计方法论（`/eos-design`）：** **13 条原生 `/eos*` 斜杠命令**新增 `/eos-design`（`visual_ui | product_workflow | system_api_data | redesign_audit`），内置多角色对抗评审与可选 `modern-web-guidance`（[严谨设计手册](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）。
+- **安全锁修复（`DOC-18` + `eos doctor --fix-stale-locks`）与发布门禁自动化：** 通过 `EOSStaleLockRace.tla`（`7` 个 TLA+ 模型 / `14` 套配置）与 `rel init-playbook` / `rel gate-check` 安全识别并原子回收孤立 PID/陈旧锁（[发布与复盘手册](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)）。
 - **独立 Gemini CLI 预设与形式化加固：** **15 个 `--client` MCP 预设**（新增独立 `gemini-cli`）、**43 个类型化 MCP 工具**（`23` 只读 / `1` `inbox_only` / `41` 幕僚长 / `43` 完整）、**18 项 Doctor 体检**（`DOC-01`..`DOC-18`）、**41 个 Lean 4 模块 / 325 条公开定理**（`297` 条公开 `decide`，共 `359` 条，`0 sorry`、`0 axiom`）、**37 篇操作手册**、**72 条 FAQ**，以及每语言 **`1,954` 个词条**的 14 语言 RTL 界面。
 
 <details>

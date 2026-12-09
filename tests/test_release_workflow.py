@@ -635,8 +635,8 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
     build_release_body = ns["build_release_body"]
 
     sample_section = (
-        "- Read [Handbooks](docs/handbooks/README.md) and [FAQ](./docs/FAQ.md#install).\n"
-        "- Full history in [CHANGELOG](CHANGELOG.md#180--2026-12-09) and [Root](/README.md \"Top\").\n"
+        "- Read [Handbooks](docs/handbooks/README.md), [`INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md`](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), and [FAQ](./docs/FAQ.md#install).\n"
+        "- Full history in [`CHANGELOG.md#180--2026-12-09`](CHANGELOG.md#180--2026-12-09) and [Root](/README.md \"Top\").\n"
         "- Image: ![Arch](docs/images/dashboard-overview.png)\n"
         "- Preserved: [External](https://example.com/a), [Anchor](#top), "
         "[Mail](mailto:hi@example.com), [Escape](../outside.md), `[Code](docs/skip.md)`.\n"
@@ -647,8 +647,15 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
 
     rewritten = rewrite_relative_repo_links(sample_section, "novaspivack/eos")
     assert "[Handbooks](https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md)" in rewritten
+    assert (
+        "[`INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md`]"
+        "(https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)"
+    ) in rewritten
     assert "[FAQ](https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install)" in rewritten
-    assert "[CHANGELOG](https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09)" in rewritten
+    assert (
+        "[`CHANGELOG.md#180--2026-12-09`]"
+        "(https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09)"
+    ) in rewritten
     assert '[Root](https://github.com/novaspivack/eos/blob/main/README.md "Top")' in rewritten
     assert "![Arch](https://raw.githubusercontent.com/novaspivack/eos/main/docs/images/dashboard-overview.png)" in rewritten
     assert "[External](https://example.com/a)" in rewritten
@@ -669,10 +676,28 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
     assert "](docs/" not in non_code_comment
     assert "](CHANGELOG.md" not in non_code_comment
     assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in comment
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in comment
     assert "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#180--2026-12-09" in comment
 
     synthetic_changelog = f"# Changelog\n\n## 1.8.0 — 2026-12-09\n\n{sample_section}"
     release_body = build_release_body(synthetic_changelog, "1.8.0", "novaspivack/eos")
     assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/README.md" in release_body
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in release_body
     assert "https://github.com/novaspivack/eos/blob/main/docs/FAQ.md#install" in release_body
+
+    # Also verify against the real CHANGELOG.md 1.8.0 section (no relative docs/ links left behind)
+    real_changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    real_heading, real_section = ns["extract_changelog_section"](real_changelog, "1.8.0")
+    real_release = build_release_body(real_changelog, "1.8.0", "novaspivack/eos")
+    real_disc = build_discussion_comment(
+        tag="v1.8.0",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.8.0",
+        heading_text=real_heading,
+        section_body=real_section,
+    )
+    assert "](docs/" not in real_release
+    assert "](docs/" not in real_disc
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_release
+    assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_disc
 

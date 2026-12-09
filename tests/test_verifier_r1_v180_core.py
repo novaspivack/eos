@@ -685,6 +685,45 @@ def test_p1_1_dry_run_sync_email_inbox_requires_hmac_and_ignores_unsigned_outer_
     assert cli_payload["counts"]["would_ingest"] == 1
     assert cli_payload["would_ingest"][0]["subject"] == "Signed Subject"
 
+    # P2-1 Round-2 parity: unknown source_channel must normalize to email_cloudflare (requiring HMAC)
+    # and whitespace-padded nonce must hash identically to stripped nonce in dedup_set.
+    dedup_path = repo / ".eos-local" / "inbox_dedup.json"
+    dedup_path.write_text(
+        json.dumps({"ids": [f"nonce:{hashlib.sha256(b'nonce-ws').hexdigest()}"]}),
+        encoding="utf-8",
+    )
+    parity_records = [
+        {
+            "source_channel": "custom_unrecognized_channel",
+            "sender": "trusted@example.com",
+            "recipient": "nova+eos-inbox-eos@example.com",
+            "subject": "Unknown Channel Missing HMAC",
+            "message_id": "<unknown-chan@example.com>",
+            "authentication_results": "dkim=pass; dmarc=pass",
+            "body": "Should fail closed without hmac_envelope",
+        },
+        {
+            "source_channel": "email_cloudflare",
+            "sender": "ignored@example.com",
+            "recipient": "nova+eos-inbox-eos@example.com",
+            "subject": "Padded Nonce Replay",
+            "message_id": "<padded-nonce@example.com>",
+            "authentication_results": "dkim=pass; dmarc=pass",
+            "body": "Should hit nonce dedup after strip()",
+            "hmac_envelope": {
+                **_sign_cf_envelope(signed_valid, secret, now_ts, "nonce-ws"),
+                "nonce": "  nonce-ws  ",
+            },
+        },
+    ]
+    parity_json = tmp_path / "cf_dry_run_parity.json"
+    parity_json.write_text(json.dumps(parity_records), encoding="utf-8")
+    parity_res = epic_mod._dry_run_sync_email_inbox(repo, from_json=parity_json, now_ts=float(now_ts))
+    assert parity_res["counts"]["would_ingest"] == 0
+    assert parity_res["counts"]["rejected"] == 2
+    assert parity_res["rejected"][0]["decision"] == "deny_auth_failed"
+    assert parity_res["rejected"][1]["decision"] == "deny_replayed"
+
 
 def test_verifier_r1_ast_ratchets_pass() -> None:
     errs: list[str] = []

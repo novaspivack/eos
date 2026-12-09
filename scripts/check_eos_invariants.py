@@ -3247,15 +3247,17 @@ def check_v180_verifier_r1_core_ratchets(
         if dry_fn is None:
             errors.append("v1.8.0 verifier-r1 ratchet violation: missing _dry_run_sync_email_inbox() in framework/epic.py")
         else:
-            if not (_has_call_name(dry_fn, "verify_cloudflare_hmac_envelope") and _has_call_name(dry_fn, "loads")):
+            delegates = _has_call_name(dry_fn, "resolve_verified_email_record")
+            inline_ok = (
+                _has_call_name(dry_fn, "verify_cloudflare_hmac_envelope")
+                and _has_call_name(dry_fn, "loads")
+                and _has_str_const(dry_fn, "email_cloudflare")
+                and _has_str_const(dry_fn, "hmac_secret_env")
+            )
+            if not (delegates or inline_ok):
                 errors.append(
-                    "v1.8.0 verifier-r1 ratchet violation: _dry_run_sync_email_inbox() must verify HMAC envelope "
-                    "and parse verified payload via json.loads()"
-                )
-            if not (_has_str_const(dry_fn, "email_cloudflare") and _has_str_const(dry_fn, "hmac_secret_env")):
-                errors.append(
-                    "v1.8.0 verifier-r1 ratchet violation: _dry_run_sync_email_inbox() must require hmac_envelope "
-                    "for email_cloudflare when hmac_secret_env is configured"
+                    "v1.8.0 verifier-r1 ratchet violation: _dry_run_sync_email_inbox() must delegate to "
+                    "eos_intake.resolve_verified_email_record() or verify HMAC envelope inline"
                 )
 
     # 2. framework/eos_proof.py & modules/releases/releases.py strict_head=True + master_policy propagation

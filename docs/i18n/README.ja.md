@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 333c51bb91a4a553ae8ad4ce4d7af10a549b1493226642daba84e8cab8dd6aaf -->
+<!-- eos-i18n-source-sha256: ad86b25349a63cbd27ca0e7dd54ec2be5fafae627f3778c7de64dd56b045bec6 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：オープンソース・Git ネイティブの AI ソフトウェアファクトリー・コントロールプレーン
 
@@ -53,10 +53,10 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 
 **`v1.8.0`：Inbox-to-Ship AI ファクトリー、デュアルメールブリッジ、厳密 `/eos-design` & リリースプレイブック自動化**（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09) · [受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [厳密設計手法ハンドブック](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）：
 
-- **ゼロトークン受信 & デュアルメールブリッジ（`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`）：** モバイルメモ、Webhook、Cloudflare Email Worker 転送、Google Workspace Gemini メールを SHA-256 検疫レーンに投入 — Push-on-Intake ボード通知、`$0` 60 秒 `--watch-inbox` フォールバック、書き込み専用 `inbox_only` MCP プロファイル（`eos_intake_add`）、コーディネーター限定 `eos reflex triage-inbox` を搭載（[受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)）。
+- **ゼロトークン受信 & デュアルメールブリッジ（`eos intake` + `<mailbox>+eos-inbox[-<repo>]@<domain>`）：** モバイルメモ、Webhook、Cloudflare Email Worker 転送、Google Workspace Gemini メールを SHA-256 検疫レーンに投入 — Push-on-Intake ボード通知、`$0` 60 秒 `eos board watch --watch-inbox` フォールバック、書き込み専用 `inbox_only` MCP プロファイル（`eos_intake_add`）、`eos intake triage` + 提案専用の `eos reflex eval` を搭載（[受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)）。
 - **ファクトリーループ、テンプレート & ブループリント（`eos_factory.py`）：** リポジトリネイティブの `eos_factory.yaml` ポリシー、自動 verify、**Merge Confidence** スコアリングを **20 個の YAML カードテンプレート**（`10 -> 20`）と **13 個のループブループリント**（`5 -> 13`）で提供し、[ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) と [SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) の新ハンドブックを収録（[テンプレート・ブループリント & デッキハンドブック](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)）。
-- **厳密設計手法（`/eos-design`）：** **13 個のネイティブ `/eos*` スラッシュコマンド**に `/eos-design`（`architect | ux | harden | critic`）を追加し、マルチペルソナ敵対的レビューと任意の `modern-web-guidance` に対応（[厳密設計ハンドブック](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）。
-- **安全なロック修復（`DOC-18` + `reclaim --fix-stale-locks`）& リリースゲート自動化：** `EOSStaleLockRace.tla`（`7` TLA+ モデル / `14` 設定）と `rel init-playbook` / `rel gate-check` で孤立 PID／古いロックを安全かつアトミックに回収（[リリース & ポストモーテムハンドブック](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)）。
+- **厳密設計手法（`/eos-design`）：** **13 個のネイティブ `/eos*` スラッシュコマンド**に `/eos-design`（`visual_ui | product_workflow | system_api_data | redesign_audit`）を追加し、マルチペルソナ敵対的レビューと任意の `modern-web-guidance` に対応（[厳密設計ハンドブック](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)）。
+- **安全なロック修復（`DOC-18` + `eos doctor --fix-stale-locks`）& リリースゲート自動化：** `EOSStaleLockRace.tla`（`7` TLA+ モデル / `14` 設定）と `rel init-playbook` / `rel gate-check` で孤立 PID／古いロックを安全かつアトミックに回収（[リリース & ポストモーテムハンドブック](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)）。
 - **スタンドアロン Gemini CLI プリセット & 形式的堅牢化：** **15 個の `--client` MCP プリセット**（`gemini-cli` 追加）、**43 個の型付き MCP ツール**（`23` readonly / `1` `inbox_only` / `41` cos / `43` full）、**18 項目 Doctor**（`DOC-01`..`DOC-18`）、**41 の Lean 4 モジュール / 325 の公開定理**（公開 `decide` `297`、計 `359`、`0 sorry`、`0 axiom`）、**37 の運用ハンドブック**、**72 問の FAQ**、および **`1,954` キー／言語**の 14 言語 RTL UI。
 
 <details>

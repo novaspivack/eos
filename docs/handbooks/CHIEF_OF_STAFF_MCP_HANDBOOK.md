@@ -262,15 +262,16 @@ A single Chief of Staff agent can supervise your entire portfolio at once. Regis
 
 ---
 
-## Choosing a Profile: readonly vs. cos vs. full
+## Choosing a Profile: readonly vs. inbox_only vs. cos vs. full
 
-EOS splits MCP access into three progressive privilege tiers so monitoring agents cannot mutate state and orchestration agents cannot steal work cards from coding swarms. Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, `0 sorry`, `0 axiom`):
+EOS splits MCP access into four progressive privilege tiers so monitoring agents cannot mutate state, external drop bots remain strictly blind write-only, and orchestration agents cannot steal work cards from coding swarms. Every `tools/call` invokes `evaluate_mcp_tool_gate(profile, tool_tier)` — machine-checked in Lean 4 (`formal/lean/EOSFormal/McpProfileMatrix.lean`, 20 states, `0 sorry`, `0 axiom`):
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
 | **`readonly`** | `read` | `23` tools | Executive briefings, hybrid recall (`eos_recall_related`), Autopilot/Reflex/Skills inspection (`eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`cos`** *(default)* | `read` + `cos_write` | `40` tools | Chief of Staff orchestration — carding work, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`eos_kill_switch_trigger`), and checkpoints |
-| **`full`** | `read` + `cos_write` + `execution_claim` | `42` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`inbox_only`** | `inbox_intake` | `1` tool | Blind write-only external intake (`eos_intake_add` only) — drops quarantined `INB-*` items into Stream #1 `Inbox` while denying all reads, `cos_write`, `execution_claim`, and `human_only_escape` |
+| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `41` tools | Chief of Staff orchestration — carding work, quarantined intake drops, atomic card promotion, safe worktree GC & `eos rewind`, comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`eos_kill_switch_trigger`), and checkpoints |
+| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `43` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 ### Complete Tool Matrix
 

@@ -33,11 +33,18 @@ EXPECTED_DEMO_SCREENSHOTS = (
 
 
 def _strip_inline_markdown(text: str) -> str:
-    # Convert [label](url) -> label, strip backticks and emphasis markers
+    # Convert [label](url) -> label, preserve underscores inside backticks, strip emphasis markers
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
-    text = text.replace("`", "")
-    text = re.sub(r"[*_~]+", "", text)
-    return text.strip()
+    parts = re.split(r"(`[^`]*`)", text)
+    out: list[str] = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            out.append(part.strip("`"))
+        else:
+            cleaned = re.sub(r"[*~]+", "", part)
+            cleaned = re.sub(r"(?<!\w)_+|_+(?!\w)", "", cleaned)
+            out.append(cleaned)
+    return "".join(out).strip()
 
 
 def _github_slug(heading_text: str, seen_counts: dict[str, int]) -> str:
