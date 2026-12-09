@@ -61,6 +61,26 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_trust
 
 try:
+    import eos_autopilot_kernel
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_autopilot_kernel
+
+try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
+    import eos_reflex
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_reflex
+
+try:
+    import eos_skills
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_skills
+
+try:
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_worktree
@@ -1620,6 +1640,336 @@ def _scan_wake_triggers_doc16(root: Path) -> tuple[list[dict[str, Any]], dict[st
     return findings, summary
 
 
+_AUTOPILOT_LOCAL_FILES_DOC17: tuple[str, ...] = (
+    "kill_switch.json",
+    "results_ledger.json",
+    "reflex_state.json",
+    "skill_observations.json",
+    "admitted_skills.json",
+    "policy.json",
+)
+
+
+def _is_pid_alive_doc17(pid: int) -> bool:
+    """Return True if local OS process ``pid`` exists (and is not a Linux zombie)."""
+    if pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+    proc_stat = Path(f"/proc/{pid}/stat")
+    try:
+        if proc_stat.is_file():
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                rest = raw[rparen + 2 :].split()
+                if rest and rest[0] == "Z":
+                    return False
+    except OSError:
+        pass
+    return True
+
+
+def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run strictly read-only DOC-17 Autopilot Kernel, Reflex, Admitted Skills & Kill-Switch scan."""
+    findings: list[dict[str, Any]] = []
+    local_dir = root / ".eos-local"
+    local_dir_is_symlink = os.path.islink(str(local_dir)) or local_dir.is_symlink()
+
+    summary: dict[str, Any] = {
+        "kill_switch_active": False,
+        "admitted_skills_ok": True,
+        "admitted_skills_verified": 0,
+        "reflex_state_corrupt": False,
+        "reflex_saturated_targets": [],
+        "orphaned_autopilot_pids": [],
+        "permission_warnings": [],
+    }
+
+    if local_dir_is_symlink:
+        findings.append(
+            {
+                "code": "DOC-17",
+                "category": "autopilot_local_symlink",
+                "severity": "error",
+                "path": ".eos-local",
+                "summary": "Local Autopilot state directory `.eos-local` is a symlink (fail-closed).",
+                "recommendation": "Remove the `.eos-local` symlink and use a real directory owned by the local user.",
+            }
+        )
+        return findings, summary
+
+    # 1. File permissions & symlink hygiene on .eos-local/ Autopilot artifacts
+    symlinked_files: set[str] = set()
+    broad_perm_files: set[str] = set()
+    if local_dir.is_dir():
+        for fname in _AUTOPILOT_LOCAL_FILES_DOC17:
+            cand = local_dir / fname
+            rel_p = f".eos-local/{fname}"
+            if os.path.islink(str(cand)) or cand.is_symlink():
+                symlinked_files.add(fname)
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "autopilot_local_symlink",
+                        "severity": "warning",
+                        "path": rel_p,
+                        "summary": f"Autopilot local file `{rel_p}` is a symlink (refused by fail-closed guards).",
+                        "recommendation": f"Remove the symlink `{rel_p}` and let EOS recreate it as a regular 0o600 file.",
+                    }
+                )
+                continue
+            if cand.is_file() and os.name != "nt":
+                try:
+                    mode_bits = cand.stat().st_mode & 0o777
+                except OSError:
+                    continue
+                if mode_bits & 0o077:
+                    broad_perm_files.add(fname)
+                    summary["permission_warnings"].append(rel_p)
+                    findings.append(
+                        {
+                            "code": "DOC-17",
+                            "category": "autopilot_local_permissions",
+                            "severity": "warning",
+                            "path": rel_p,
+                            "summary": (
+                                f"Autopilot local file `{rel_p}` has broad permissions "
+                                f"(0o{mode_bits:03o}; expected 0o600)."
+                            ),
+                            "recommendation": f"Tighten permissions with `chmod 600 {rel_p}`.",
+                            "details": {"mode_octal": f"0o{mode_bits:03o}"},
+                        }
+                    )
+
+    # 2. Kill-switch state (warning if active; error if JSON corrupted)
+    ks_path = local_dir / "kill_switch.json"
+    if ks_path.exists() and "kill_switch.json" not in symlinked_files:
+        try:
+            ks_state = eos_board.get_kill_switch_state(root)
+            summary["kill_switch_active"] = bool(ks_state.get("active", False))
+            if ks_state.get("corrupted"):
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "kill_switch_corrupt",
+                        "severity": "error",
+                        "path": ".eos-local/kill_switch.json",
+                        "summary": str(ks_state.get("reason") or "Corrupt .eos-local/kill_switch.json (fail-closed active)."),
+                        "recommendation": "Inspect `.eos-local/kill_switch.json` and run `python3 eos/epic.py kill-switch clear --reason \"...\"` once verified safe.",
+                    }
+                )
+            elif ks_state.get("active"):
+                reason = str(ks_state.get("reason") or "no reason recorded")
+                actor = str(ks_state.get("actor") or "unknown")
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "kill_switch_active",
+                        "severity": "warning",
+                        "path": ".eos-local/kill_switch.json",
+                        "summary": f"Global Autopilot kill-switch is currently ACTIVE (actor={actor}, reason={reason}).",
+                        "recommendation": (
+                            "Confirm the incident is resolved, then run `python3 eos/epic.py kill-switch clear --reason \"...\"` "
+                            "and `python3 eos/epic.py board resume`."
+                        ),
+                        "details": {
+                            "actor": actor,
+                            "reason": reason,
+                            "triggered_at": ks_state.get("triggered_at"),
+                        },
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "kill_switch_corrupt",
+                    "severity": "error",
+                    "path": ".eos-local/kill_switch.json",
+                    "summary": f"Failed to inspect `.eos-local/kill_switch.json`: {exc}",
+                    "recommendation": "Inspect `.eos-local/kill_switch.json` for valid JSON.",
+                }
+            )
+
+    # 3. Admitted skills SHA-256 verification & skill_observations integrity
+    skills_path = local_dir / "admitted_skills.json"
+    if skills_path.exists() and "admitted_skills.json" not in symlinked_files:
+        ver = eos_skills.verify_admitted_skills(root, exclude_private=False)
+        summary["admitted_skills_verified"] = int(ver.get("verified_count") or 0)
+        if not ver.get("ok") or ver.get("tampered"):
+            tampered = list(ver.get("tampered") or [])
+            only_perm_err = (
+                "admitted_skills.json" in broad_perm_files
+                and tampered
+                and all(
+                    t.get("skill_id") == "*"
+                    and all("Unsafe permissions" in str(r) for r in (t.get("reasons") or []))
+                    for t in tampered
+                )
+            )
+            if not only_perm_err:
+                summary["admitted_skills_ok"] = False
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "admitted_skills_tampered",
+                        "severity": "error",
+                        "path": ".eos-local/admitted_skills.json",
+                        "summary": (
+                            f"Admitted skills SHA-256/safety verification failed ({len(tampered)} entry/entries): "
+                            f"{'; '.join(ver.get('errors') or [])[:240]}"
+                        ),
+                        "recommendation": "Run `python3 eos/epic.py skills verify` and revoke any tampered skills with `eos skills revoke <SKILL_ID>`.",
+                        "details": {"tampered": tampered[:10]},
+                    }
+                )
+
+    obs_path = local_dir / "skill_observations.json"
+    if obs_path.exists() and "skill_observations.json" not in symlinked_files:
+        try:
+            eos_skills.list_observations(root, limit=1, include_fenced=False)
+        except Exception as exc:  # noqa: BLE001
+            if "Unsafe permissions" not in str(exc):
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "skill_observations_corrupt",
+                        "severity": "error",
+                        "path": ".eos-local/skill_observations.json",
+                        "summary": f"Skill observations store `.eos-local/skill_observations.json` is invalid: {exc}",
+                        "recommendation": "Inspect `.eos-local/skill_observations.json` and repair or reset malformed JSON.",
+                    }
+                )
+
+    # 4. ResultsLedger integrity
+    ledger_path = local_dir / "results_ledger.json"
+    if ledger_path.exists() and "results_ledger.json" not in symlinked_files:
+        try:
+            eos_autopilot_kernel.ResultsLedger(root).load()
+        except Exception as exc:  # noqa: BLE001
+            if "Unsafe permissions" not in str(exc):
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "results_ledger_corrupt",
+                        "severity": "error",
+                        "path": ".eos-local/results_ledger.json",
+                        "summary": f"Autopilot ResultsLedger `.eos-local/results_ledger.json` is invalid: {exc}",
+                        "recommendation": "Inspect `.eos-local/results_ledger.json` for JSON corruption.",
+                    }
+                )
+
+    # 5. Reflex state corruption & hop-storm saturation
+    try:
+        rstat = eos_reflex.get_reflex_status(root, exclude_private=False)
+        if rstat.get("state_corrupt") and "reflex_state.json" not in symlinked_files:
+            summary["reflex_state_corrupt"] = True
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "reflex_state_corrupt",
+                    "severity": "error",
+                    "path": ".eos-local/reflex_state.json",
+                    "summary": "Local reflex state `.eos-local/reflex_state.json` is corrupted or unreadable.",
+                    "recommendation": "Run `python3 eos/epic.py reflex reset` after inspecting `.eos-local/reflex_state.json`.",
+                }
+            )
+        for cw in rstat.get("config_warnings") or []:
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "reflex_config_warning",
+                    "severity": "warning",
+                    "path": ".eos-local/reflex.yaml",
+                    "summary": f"Reflex configuration warning: {cw}",
+                    "recommendation": "Inspect `.eos-local/reflex.yaml` and remove invalid or forbidden executable rule keys.",
+                }
+            )
+        max_hops = int((rstat.get("config") or {}).get("max_reflex_hops") or eos_reflex.DEFAULT_MAX_REFLEX_HOPS)
+        hop_counts = rstat.get("hop_counts") or {}
+        saturated = [
+            (str(k), int(v))
+            for k, v in hop_counts.items()
+            if isinstance(v, int) and not isinstance(v, bool) and int(v) >= max_hops
+        ]
+        if saturated:
+            summary["reflex_saturated_targets"] = [{"target": k, "hops": v} for k, v in saturated[:20]]
+            sample_t = ", ".join(f"{k} ({v}/{max_hops})" for k, v in saturated[:5])
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "reflex_hop_storm_saturated",
+                    "severity": "warning",
+                    "path": ".eos-local/reflex_state.json",
+                    "summary": f"{len(saturated)} reflex target(s) reached hop-limit saturation ({sample_t}).",
+                    "recommendation": "Resolve the underlying recurring trigger failure, then run `python3 eos/epic.py reflex reset`.",
+                    "details": {
+                        "max_reflex_hops": max_hops,
+                        "saturated_targets": summary["reflex_saturated_targets"],
+                    },
+                }
+            )
+    except Exception as exc:  # noqa: BLE001
+        findings.append(
+            {
+                "code": "DOC-17",
+                "category": "reflex_status_error",
+                "severity": "warning",
+                "path": ".eos-local/reflex_state.json",
+                "summary": f"Failed to inspect local reflex state: {exc}",
+                "recommendation": "Inspect `.eos-local/reflex_state.json` and `.eos-local/reflex.yaml`.",
+            }
+        )
+
+    # 6. Orphaned dead Autopilot PIDs in .eos-board/presence.json
+    try:
+        agents = eos_board.list_agent_registry(root, include_inactive=True, exclude_private=False)
+        orphans: list[dict[str, Any]] = []
+        for rec in agents:
+            if rec.get("managed_by_autopilot") is not True:
+                continue
+            st = str(rec.get("status") or "").strip().lower()
+            if st not in ("active", "paused"):
+                continue
+            pid = rec.get("pid")
+            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
+                if not _is_pid_alive_doc17(pid):
+                    orphans.append(
+                        {
+                            "agent": str(rec.get("agent") or ""),
+                            "pid": pid,
+                            "pgid": rec.get("pgid"),
+                            "status": st,
+                        }
+                    )
+        if orphans:
+            summary["orphaned_autopilot_pids"] = orphans[:20]
+            sample_o = ", ".join(f"{o['agent']} (pid={o['pid']})" for o in orphans[:5])
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "orphaned_autopilot_pid",
+                    "severity": "warning",
+                    "path": ".eos-board/presence.json",
+                    "summary": f"{len(orphans)} managed Autopilot agent(s) in presence.json have dead PIDs ({sample_o}).",
+                    "recommendation": "Clear stale Autopilot presence or run `python3 eos/epic.py kill-switch trigger --reason \"reap stale\"` + `clear`.",
+                    "details": {"orphans": orphans[:20]},
+                }
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
+    return findings, summary
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -2231,9 +2581,23 @@ def run_doctor(
             details=wk_finding.get("details") if isinstance(wk_finding.get("details"), dict) else None,
         )
 
+    # 16. Autopilot Kernel, Reflex, Admitted Skills & Kill-Switch health check (DOC-17, read-only)
+    autopilot_findings, autopilot_summary = _scan_autopilot_health_doc17(root)
+    for ap_finding in autopilot_findings:
+        _add(
+            code=str(ap_finding.get("code") or "DOC-17"),
+            category=str(ap_finding.get("category") or "autopilot_health"),
+            severity=str(ap_finding.get("severity") or "warning"),
+            path=str(ap_finding.get("path") or ".eos-local"),
+            summary=str(ap_finding.get("summary") or ""),
+            recommendation=str(ap_finding.get("recommendation") or ""),
+            auto_fixable=False,
+            details=ap_finding.get("details") if isinstance(ap_finding.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 17)
+        for idx in range(1, 18)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -2263,6 +2627,7 @@ def run_doctor(
         "checks_executed": checks_executed,
         "finops_pricing_status": finops_pricing_status,
         "wake_on_summary": wake_on_summary,
+        "autopilot_summary": autopilot_summary,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }
