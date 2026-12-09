@@ -451,6 +451,13 @@
     bakeoffsError: "",
     bakeoffsRepo: null,
     bakeoffSelectedId: "",
+    autopilotData: null,
+    autopilotLoading: false,
+    autopilotError: "",
+    autopilotRepo: null,
+    autopilotKillReason: "",
+    autopilotKillConfirm: false,
+    autopilotKillSubmitting: false,
     roomChannel: "all",
     boardReplyEpic: "",
     templatesCatalog: null,
@@ -4830,6 +4837,13 @@
     state.bakeoffsError = "";
     state.bakeoffsRepo = null;
     state.bakeoffSelectedId = "";
+    state.autopilotData = null;
+    state.autopilotLoading = false;
+    state.autopilotError = "";
+    state.autopilotRepo = null;
+    state.autopilotKillReason = "";
+    state.autopilotKillConfirm = false;
+    state.autopilotKillSubmitting = false;
     state.roomChannel = "all";
     state.boardReplyEpic = "";
   }
@@ -5050,6 +5064,7 @@
     syncAlertsToggleButton();
     syncBoardTab();
     syncFinopsTab();
+    if (typeof syncAutopilotControlPill === "function") syncAutopilotControlPill();
     if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
   }
 
@@ -5346,6 +5361,7 @@
     ops: "modules.ops",
     github_bridge: "modules.github_bridge",
     trackers: "modules.trackers",
+    autopilot: "modules.autopilot",
   };
 
   function formatModuleLabel(modName) {
@@ -5369,6 +5385,7 @@
     metaMods.forEach(add);
     dataMods.forEach(add);
     if (SNAP && SNAP.reasoning) add("theory");
+    if (RUNTIME && RUNTIME.autopilot_status_api) add("autopilot");
     return out;
   }
 
@@ -8746,7 +8763,14 @@
     const mod = String(modName || "").trim();
     const metaMods = (s.meta && Array.isArray(s.meta.enabled_modules)) ? s.meta.enabled_modules : [];
     const dataMods = (s.modules && typeof s.modules === "object") ? Object.keys(s.modules) : [];
-    const mods = Array.from(new Set([...metaMods, ...dataMods, ...(s.reasoning ? ["theory"] : [])].filter(Boolean)));
+    const mods = Array.from(
+      new Set([
+        ...metaMods,
+        ...dataMods,
+        ...(s.reasoning ? ["theory"] : []),
+        ...(RUNTIME && RUNTIME.autopilot_status_api ? ["autopilot"] : []),
+      ].filter(Boolean))
+    );
     const modSelectorHtml = mods.length > 1
       ? `<div class="segmented" role="group" aria-label="${esc(t("modules.switch_aria"))}">
           ${mods.map((m) => `<button type="button" data-switch-mod="${esc(m)}" aria-pressed="${m === mod}">${esc(formatModuleLabel(m))}</button>`).join("")}
@@ -8755,7 +8779,9 @@
 
     const modData = (s.modules && s.modules[mod]) || null;
     let bodyHtml = "";
-    if (!modData && mod !== "theory") {
+    if (mod === "autopilot") {
+      bodyHtml = renderAutopilotModuleBody(state.autopilotData);
+    } else if (!modData && mod !== "theory") {
       bodyHtml = `<div class="panel"><div class="empty-state">${esc(t("modules.generic.enabled_in_config", { module: mod }))}</div></div>`;
     } else if (mod === "lean") {
       bodyHtml = renderLeanModuleBody(modData);
@@ -8796,7 +8822,23 @@
       return true;
     }
 
+    if (mod === "autopilot") {
+      const activeRepo = getActiveRepoId();
+      if (
+        RUNTIME.autopilot_status_api &&
+        state.autopilotRepo !== activeRepo &&
+        !state.autopilotLoading &&
+        !state.autopilotError
+      ) {
+        void fetchAutopilotStatus(false);
+      }
+    }
+
     el.innerHTML = buildModuleViewHtml(mod, s);
+
+    if (mod === "autopilot") {
+      bindAutopilotModuleEvents(el);
+    }
 
     el.querySelectorAll("[data-switch-mod]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -17877,6 +17919,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           state.worktreesError = "";
           state.finopsRepo = null;
           state.finopsError = "";
+          state.autopilotRepo = null;
+          state.autopilotError = "";
         }
         SNAP = next;
         if (!force) checkAndFireDesktopAlerts(prevSnapCopy, SNAP);
@@ -18329,6 +18373,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (h && h !== state.tab) setTab(h, false);
     });
 
+    if (RUNTIME.autopilot_status_api) {
+      const apPill = _HAS_DOCUMENT ? document.getElementById("autopilotStatusPill") : null;
+      if (apPill && !apPill.dataset.boundAutopilotPill) {
+        apPill.dataset.boundAutopilotPill = "1";
+        apPill.addEventListener("click", () => {
+          state.activeModule = "autopilot";
+          setTab("module");
+        });
+      }
+      void fetchAutopilotStatus(false);
+    }
+
     if (LIVE_API) {
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden && state.autoRefresh) {
@@ -18342,6 +18398,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         setInterval(() => {
           if (!document.hidden && (state.tab === "board" || state.tab === "overview")) refreshBoardLive();
         }, 3000);
+      }
+      if (RUNTIME.autopilot_status_api) {
+        setInterval(() => {
+          if (!document.hidden && state.autoRefresh && state.tab === "module" && state.activeModule === "autopilot") {
+            void fetchAutopilotStatus(true);
+          }
+        }, 5000);
       }
     }
   }
@@ -19958,6 +20021,508 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
+  // --- v1.7.0: Autopilot & Safety Kernel Control Panel ---
+  const escHtml = esc;
+
+  function _normalizeAutopilotBand(rawBand) {
+    const b = String(rawBand || "green").trim().toLowerCase();
+    return (b === "amber" || b === "orange" || b === "red") ? b : "green";
+  }
+
+  function formatAutopilotBandLabel(band) {
+    const b = _normalizeAutopilotBand(band);
+    if (b === "amber") return t("autopilot.band_amber");
+    if (b === "orange") return t("autopilot.band_orange");
+    if (b === "red") return t("autopilot.band_red");
+    return t("autopilot.band_green");
+  }
+
+  function formatAutopilotActionLabel(action) {
+    const a = String(action || "allow_full").trim().toLowerCase();
+    if (a === "downshift_worker") return t("autopilot.action_downshift_worker");
+    if (a === "freeze_new_launches") return t("autopilot.action_freeze_new_launches");
+    if (a === "hard_halt") return t("autopilot.action_hard_halt");
+    return t("autopilot.action_allow_full");
+  }
+
+  function syncAutopilotControlPill() {
+    if (!_HAS_DOCUMENT) return;
+    const pill = document.getElementById("autopilotStatusPill");
+    if (!pill) return;
+    const data = state.autopilotData;
+    if (!RUNTIME || !RUNTIME.autopilot_status_api || !data) {
+      pill.hidden = true;
+      return;
+    }
+    const ks = data.kill_switch || {};
+    const budget = data.budget || {};
+    const agents = Array.isArray(data.agents) ? data.agents : [];
+    const band = _normalizeAutopilotBand(budget.spend_band);
+    const spent = Number(budget.spent_usd || 0);
+    const isActive = Boolean(ks.active) || band !== "green" || agents.length > 0 || spent > 0;
+    if (!isActive) {
+      pill.hidden = true;
+      return;
+    }
+    pill.hidden = false;
+    pill.classList.remove("is-green", "is-amber", "is-orange", "is-red");
+    if (ks.active) {
+      pill.classList.add("is-red");
+      pill.textContent = `🛑 ${t("autopilot.pill_kill_active")}`;
+    } else {
+      const ratioVal = Number(budget.ratio || 0);
+      const pct = typeof budget.pct === "number" ? budget.pct : Math.round(Math.max(0, Math.min(100, ratioVal * 100)) * 10) / 10;
+      pill.classList.add(`is-${band}`);
+      pill.textContent = t("autopilot.pill_budget", {
+        band: formatAutopilotBandLabel(band),
+        pct: formatLocalizedNumber(pct),
+      });
+    }
+  }
+
+  async function fetchAutopilotStatus(force) {
+    if (!RUNTIME || !RUNTIME.autopilot_status_api) return null;
+    const activeRepo = getActiveRepoId();
+    if (!force && state.autopilotData && state.autopilotRepo === activeRepo) {
+      syncAutopilotControlPill();
+      return state.autopilotData;
+    }
+    if (state.autopilotLoading) return null;
+    state.autopilotLoading = true;
+    state.autopilotError = "";
+    try {
+      const res = await fetch(RUNTIME.autopilot_status_api, { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data || data.ok === false) {
+        state.autopilotError = (data && data.message) || t("autopilot.load_failed");
+        return null;
+      }
+      state.autopilotData = data;
+      state.autopilotRepo = activeRepo;
+      syncAutopilotControlPill();
+      return data;
+    } catch (_err) {
+      state.autopilotError = t("autopilot.load_failed");
+      return null;
+    } finally {
+      state.autopilotLoading = false;
+      syncAutopilotControlPill();
+      if (_HAS_DOCUMENT && state.tab === "module" && state.activeModule === "autopilot") {
+        const host = document.getElementById("panel-module");
+        if (host) renderModuleView("autopilot", host, SNAP, { setTab, renderReasoning });
+      }
+    }
+  }
+
+  async function submitAutopilotKillSwitch(action) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.autopilot_kill_switch_api) return null;
+    const act = String(action || "").trim().toLowerCase();
+    if (act === "trigger" && !state.autopilotKillConfirm) {
+      showToast(t("autopilot.kill_confirm_required"), "warn");
+      return null;
+    }
+    if (state.autopilotKillSubmitting) return null;
+    state.autopilotKillSubmitting = true;
+    try {
+      const payload = {
+        action: act,
+        reason: String(state.autopilotKillReason || "").trim(),
+        grace_seconds: 5.0,
+      };
+      const { res, data } = await apiPostJson(RUNTIME.autopilot_kill_switch_api, payload);
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && data.message) || t("autopilot.kill_action_failed"), "danger");
+        return null;
+      }
+      if (data.status && typeof data.status === "object") {
+        state.autopilotData = data.status;
+        state.autopilotRepo = getActiveRepoId();
+      }
+      if (act === "trigger") {
+        state.autopilotKillConfirm = false;
+        showToast(t("autopilot.kill_triggered_toast"), "warn");
+      } else {
+        state.autopilotKillReason = "";
+        showToast(t("autopilot.kill_cleared_toast"), "ok");
+      }
+      syncAutopilotControlPill();
+      if (_HAS_DOCUMENT && state.tab === "module" && state.activeModule === "autopilot") {
+        const host = document.getElementById("panel-module");
+        if (host) renderModuleView("autopilot", host, SNAP, { setTab, renderReasoning });
+      }
+      void refreshSnapshot(true);
+      return data;
+    } catch (_err) {
+      showToast(t("autopilot.kill_action_failed"), "danger");
+      return null;
+    } finally {
+      state.autopilotKillSubmitting = false;
+    }
+  }
+
+  function renderAutopilotModuleBody(dataOpt) {
+    const data = dataOpt && typeof dataOpt === "object" ? dataOpt : state.autopilotData;
+    const headerBar = `
+      <div class="panel" style="margin-block-end:14px">
+        <div class="ap-card-head">
+          <div>
+            <h2 class="ap-card-title">${escHtml(t("autopilot.panel_title"))}</h2>
+            <div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.subtitle"))}</div>
+          </div>
+          ${RUNTIME && RUNTIME.autopilot_status_api
+            ? `<button type="button" class="btn btn-sm" id="apRefreshBtn" data-ap-refresh="1">↻ ${escHtml(t("common.refresh"))}</button>`
+            : ""}
+        </div>
+      </div>
+    `;
+
+    if ((!RUNTIME || !RUNTIME.autopilot_status_api) && !data) {
+      return `${headerBar}<div class="dirty-diff-banner is-warn">${escHtml(t("autopilot.live_required"))}</div>`;
+    }
+    if (state.autopilotLoading && !data) {
+      return `${headerBar}<div class="panel"><div class="empty-state">${escHtml(t("autopilot.loading"))}</div></div>`;
+    }
+    if (state.autopilotError && !data) {
+      return `${headerBar}<div class="dirty-diff-banner is-danger">${escHtml(state.autopilotError)}</div>`;
+    }
+
+    const ap = data || {};
+    const ks = ap.kill_switch || {};
+    const budget = ap.budget || {};
+    const agents = Array.isArray(ap.agents) ? ap.agents : [];
+    const reflex = ap.reflex || {};
+    const skills = ap.skills || {};
+    const ledger = ap.ledger || {};
+    const profiles = Array.isArray(ap.profiles) ? ap.profiles : [];
+
+    // 1. Budget Pacing Gauge
+    const band = _normalizeAutopilotBand(budget.spend_band);
+    const bandLabel = formatAutopilotBandLabel(band);
+    const actionLabel = formatAutopilotActionLabel(budget.action);
+    const ratioVal = Number(budget.ratio || 0);
+    const pct = typeof budget.pct === "number" ? budget.pct : Math.round(Math.max(0, Math.min(100, ratioVal * 100)) * 10) / 10;
+    const spentNum = Number(budget.spent_usd || 0);
+    const spentStr = Number.isFinite(spentNum) ? spentNum.toFixed(2) : "0.00";
+    const hasCap = budget.cap_usd !== null && budget.cap_usd !== undefined && Number.isFinite(Number(budget.cap_usd));
+    const capStr = hasCap ? Number(budget.cap_usd).toFixed(2) : "";
+    const budgetMeta = hasCap
+      ? t("autopilot.budget_spent_cap", { spent: spentStr, cap: capStr })
+      : t("autopilot.budget_uncapped", { spent: spentStr });
+
+    const budgetCardHtml = `
+      <div class="ap-card">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.budget_title"))}</h3>
+          <span class="pill ap-band-pill is-${escHtml(band)}">${escHtml(bandLabel)}</span>
+        </div>
+        <div class="ap-gauge-track" role="progressbar" aria-valuenow="${escHtml(String(pct))}" aria-valuemin="0" aria-valuemax="100">
+          <div class="ap-gauge-fill is-${escHtml(band)}" style="width:${escHtml(String(Math.max(0, Math.min(100, pct))))}%"></div>
+        </div>
+        <div class="ap-meta-row">
+          <span>${escHtml(budgetMeta)}</span>
+          <span class="pill pill-mono">${escHtml(actionLabel)}</span>
+        </div>
+        ${budget.reason ? `<div style="font-size:12px;color:var(--text-secondary)">${escHtml(String(budget.reason))}</div>` : ""}
+      </div>
+    `;
+
+    // 2. Global Kill-Switch
+    const ksActive = Boolean(ks.active);
+    const canWriteKs = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.autopilot_kill_switch_api);
+    const ksDesc = ksActive
+      ? t("autopilot.kill_active_desc", {
+          actor: String(ks.actor || "system"),
+          time: String(ks.triggered_at || ks.updated_at || "—"),
+          reason: String(ks.reason || "—"),
+        })
+      : t("autopilot.kill_standby_desc");
+
+    const ksControlsHtml = canWriteKs
+      ? `<div class="ap-kill-controls">
+          <label for="apKillReasonInput" style="font-size:12px;font-weight:600">${escHtml(t("autopilot.kill_reason_label"))}</label>
+          <input id="apKillReasonInput" type="text" class="ap-kill-input" value="${escHtml(state.autopilotKillReason || "")}" placeholder="${escHtml(t("autopilot.kill_reason_placeholder"))}" autocomplete="off">
+          ${ksActive
+            ? `<div class="ap-kill-actions">
+                <button type="button" id="apKillClearBtn" class="btn btn-sm btn-primary"${state.autopilotKillSubmitting ? " disabled" : ""}>${escHtml(t("autopilot.kill_btn_clear"))}</button>
+              </div>`
+            : `<div class="ap-kill-actions">
+                <label class="checkbox-label" style="font-size:12px">
+                  <input id="apKillConfirmChk" type="checkbox"${state.autopilotKillConfirm ? " checked" : ""}>
+                  <span>${escHtml(t("autopilot.kill_confirm_chk"))}</span>
+                </label>
+                <button type="button" id="apKillTriggerBtn" class="btn btn-sm ap-kill-btn"${state.autopilotKillSubmitting ? " disabled" : ""}>🛑 ${escHtml(t("autopilot.kill_btn_trigger"))}</button>
+              </div>`}
+        </div>`
+      : `<div style="font-size:12px;color:var(--text-secondary)">${escHtml(t("autopilot.kill_readonly_note"))}</div>`;
+
+    const killCardHtml = `
+      <div class="ap-card ap-kill-card${ksActive ? " is-active" : ""}">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.kill_title"))}</h3>
+          <span class="pill ${ksActive ? "pill-danger" : "pill-ready"}">${escHtml(ksActive ? t("autopilot.kill_active_badge") : t("autopilot.kill_armed_badge"))}</span>
+        </div>
+        ${ks.corrupted ? `<div class="dirty-diff-banner is-danger">${escHtml(t("autopilot.kill_corrupted_note"))}</div>` : ""}
+        <div style="font-size:12.5px;color:var(--text-primary);overflow-wrap:anywhere">${escHtml(ksDesc)}</div>
+        ${ksControlsHtml}
+      </div>
+    `;
+
+    // 3. Active Agent Registry
+    const agentsBodyHtml = agents.length
+      ? `<div class="ap-table-wrap">
+          <table class="ap-table">
+            <thead>
+              <tr>
+                <th>${escHtml(t("autopilot.col_agent"))}</th>
+                <th>${escHtml(t("autopilot.col_profile"))}</th>
+                <th>${escHtml(t("autopilot.col_runner"))}</th>
+                <th>${escHtml(t("autopilot.col_band"))}</th>
+                <th>${escHtml(t("autopilot.col_pid"))}</th>
+                <th>${escHtml(t("autopilot.col_status"))}</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${agents
+                .map((ag) => {
+                  const aBand = ag.budget_band ? _normalizeAutopilotBand(ag.budget_band) : "";
+                  const pidStr = ag.pid != null ? `${ag.pid}${ag.pgid != null ? ` / ${ag.pgid}` : ""}` : "—";
+                  const managedLbl = ag.managed_by_autopilot ? t("autopilot.agent_managed") : t("autopilot.agent_external");
+                  return `<tr>
+                    <td><strong>${escHtml(String(ag.agent || ag.key || "—"))}</strong></td>
+                    <td><span class="pill pill-mono">${escHtml(String(ag.profile || "—"))}</span></td>
+                    <td>${escHtml(String(ag.runner || ag.tool || "—"))}</td>
+                    <td>${aBand ? `<span class="pill ap-band-pill is-${escHtml(aBand)}">${escHtml(formatAutopilotBandLabel(aBand))}</span>` : "—"}</td>
+                    <td class="pill-mono">${escHtml(pidStr)}</td>
+                    <td><span class="pill">${escHtml(String(ag.status || "active"))}</span> <span class="pill pill-mono">${escHtml(managedLbl)}</span></td>
+                  </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>`
+      : `<div class="empty-state">${escHtml(t("autopilot.agents_empty"))}</div>`;
+
+    const agentsPanelHtml = `
+      <div class="ap-card" style="margin-block-end:14px">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.agents_title"))}</h3>
+          <span class="pill">${escHtml(formatLocalizedNumber(agents.length))}</span>
+        </div>
+        ${agentsBodyHtml}
+      </div>
+    `;
+
+    // 4. Zero-Token Reflex Tree & Admitted Skills
+    const reflexCfg = reflex.config || {};
+    const reflexRules = Array.isArray(reflex.rules) ? reflex.rules : [];
+    const reflexCnt = reflex.counters || {};
+    const reflexStatsText = t("autopilot.reflex_stats", {
+      evals: formatLocalizedNumber(Number(reflexCnt.total_evaluations || 0)),
+      wakes: formatLocalizedNumber(Number(reflexCnt.total_allowed_wakes || 0)),
+      suppressed: formatLocalizedNumber(Number(reflexCnt.total_suppressed || 0)),
+      hops: formatLocalizedNumber(Number(reflexCnt.total_hop_blocks || 0)),
+      cooldowns: formatLocalizedNumber(Number(reflexCnt.total_cooldown_blocks || 0)),
+    });
+    const reflexRulesHtml = reflexRules.length
+      ? `<div class="ap-list">
+          ${reflexRules
+            .map((r) => {
+              const clsTok = String(r.wake_classification || r.classification || "addressed");
+              const cdVal = Number(r.cooldown_seconds != null ? r.cooldown_seconds : (reflexCfg.cooldown_seconds || 0));
+              const hopVal = Number(r.max_hops != null ? r.max_hops : (reflexCfg.max_reflex_hops || 0));
+              const metaTxt = t("autopilot.reflex_rule_meta", {
+                classification: clsTok,
+                cooldown: formatLocalizedNumber(cdVal),
+                hops: formatLocalizedNumber(hopVal),
+              });
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(r.id || r.name || "rule"))}</strong>
+                  <span class="pill pill-mono">${escHtml(String(r.event_type || "*"))}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">${escHtml(metaTxt)}</div>
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : `<div class="empty-state">${escHtml(t("autopilot.reflex_empty"))}</div>`;
+
+    const reflexCardHtml = `
+      <div class="ap-card">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.reflex_title"))}</h3>
+          <span class="pill pill-mono">${escHtml(t("autopilot.reflex_rules_count", {
+            enabled: formatLocalizedNumber(Number(reflexCfg.enabled_rules_count || 0)),
+            total: formatLocalizedNumber(Number(reflexCfg.rules_count || reflexRules.length)),
+          }))}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary)">${escHtml(reflexStatsText)}</div>
+        ${reflexRulesHtml}
+      </div>
+    `;
+
+    const admittedSkills = Array.isArray(skills.admitted_skills) ? skills.admitted_skills : [];
+    const observations = Array.isArray(skills.observations) ? skills.observations : [];
+    const verifiedSet = new Set(Array.isArray(skills.verified_ids) ? skills.verified_ids : []);
+    const tamperedIds = new Set(
+      (Array.isArray(skills.tampered) ? skills.tampered : []).map((it) => (typeof it === "string" ? it : String((it && it.skill_id) || "")))
+    );
+    const skillsSummaryText = t("autopilot.skills_summary", {
+      admitted: formatLocalizedNumber(Number(skills.admitted_count || admittedSkills.length)),
+      verified: formatLocalizedNumber(Number(skills.verified_count || 0)),
+      quarantined: formatLocalizedNumber(Number(skills.quarantined_count || 0)),
+      tampered: formatLocalizedNumber(Number(skills.tampered_count || 0)),
+    });
+    const skillRowsHtml = [
+      ...admittedSkills.map((sk) => {
+        const sid = String(sk.skill_id || sk.id || "skill");
+        const isTampered = tamperedIds.has(sid);
+        const isVerified = verifiedSet.has(sid) && !isTampered;
+        const badgeHtml = isTampered
+          ? `<span class="pill pill-danger">${escHtml(t("autopilot.skill_tampered_badge"))}</span>`
+          : `<span class="pill ${isVerified ? "pill-ready" : "pill-mono"}">${escHtml(t("autopilot.skill_verified_badge"))}</span>`;
+        return `<div class="ap-list-row">
+          <div class="ap-list-row-head">
+            <strong>${escHtml(String(sk.name || sid))}</strong>
+            ${badgeHtml}
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary)" class="pill-mono">${escHtml(String(sk.sha256 || "").slice(0, 16))}</div>
+        </div>`;
+      }),
+      ...observations.map((obs) => {
+        const oid = String(obs.observation_id || obs.skill_id || "obs");
+        return `<div class="ap-list-row">
+          <div class="ap-list-row-head">
+            <span>${escHtml(String(obs.title || obs.summary || oid))}</span>
+            <span class="pill pill-held">${escHtml(t("autopilot.skill_quarantined_badge"))}</span>
+          </div>
+        </div>`;
+      }),
+    ].join("");
+
+    const skillsCardHtml = `
+      <div class="ap-card">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.skills_title"))}</h3>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary)">${escHtml(skillsSummaryText)}</div>
+        ${skillRowsHtml ? `<div class="ap-list">${skillRowsHtml}</div>` : `<div class="empty-state">${escHtml(t("autopilot.skills_empty"))}</div>`}
+      </div>
+    `;
+
+    // 5. ResultsLedger & Capability Profiles
+    const wins = Number(ledger.total_wins || 0);
+    const losses = Number(ledger.total_losses || 0);
+    const winRatePct = Math.round(Number(ledger.win_rate || 0) * 1000) / 10;
+    const ledgerRecent = Array.isArray(ledger.recent) ? ledger.recent : [];
+    const ledgerSummaryText = t("autopilot.ledger_summary", {
+      wins: formatLocalizedNumber(wins),
+      losses: formatLocalizedNumber(losses),
+      rate: formatLocalizedNumber(winRatePct),
+    });
+    const ledgerRowsHtml = ledgerRecent.length
+      ? `<div class="ap-list">
+          ${ledgerRecent
+            .map((entry) => {
+              const isWin = String(entry.outcome || "").toLowerCase() === "win";
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <span class="pill ${isWin ? "pill-ready" : "pill-danger"}">${escHtml(isWin ? t("autopilot.outcome_win") : t("autopilot.outcome_loss"))}</span>
+                  <span class="pill pill-mono">${escHtml(String(entry.card_uid || entry.card_id || "—"))}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-primary)">${escHtml(String(entry.summary || entry.reason || "—"))}</div>
+                <div style="font-size:11px;color:var(--text-muted)">${escHtml(String(entry.recorded_at || ""))}</div>
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : `<div class="empty-state">${escHtml(t("autopilot.ledger_empty"))}</div>`;
+
+    const ledgerCardHtml = `
+      <div class="ap-card">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.ledger_title"))}</h3>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary)">${escHtml(ledgerSummaryText)}</div>
+        ${ledgerRowsHtml}
+      </div>
+    `;
+
+    const profilesRowsHtml = profiles.length
+      ? `<div class="ap-list">
+          ${profiles
+            .map((pr) => {
+              const metaTxt = t("autopilot.profiles_meta", {
+                allow: formatLocalizedNumber(Number(pr.allow_count || 0)),
+                deny: formatLocalizedNumber(Number(pr.deny_count || 0)),
+                workers: formatLocalizedNumber(Number(pr.max_workers || 1)),
+              });
+              return `<div class="ap-list-row">
+                <div class="ap-list-row-head">
+                  <strong>${escHtml(String(pr.name || "profile"))}</strong>
+                  <span class="pill pill-mono">${escHtml(String(pr.source || "builtin"))}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text-secondary)">${escHtml(metaTxt)}</div>
+                ${pr.description ? `<div style="font-size:11.5px;color:var(--text-muted)">${escHtml(String(pr.description))}</div>` : ""}
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+    const profilesCardHtml = `
+      <div class="ap-card">
+        <div class="ap-card-head">
+          <h3 class="ap-card-title">${escHtml(t("autopilot.profiles_title"))}</h3>
+          <span class="pill">${escHtml(formatLocalizedNumber(profiles.length))}</span>
+        </div>
+        ${profilesRowsHtml}
+      </div>
+    `;
+
+    return `
+      ${headerBar}
+      <div class="ap-grid-2">${budgetCardHtml}${killCardHtml}</div>
+      ${agentsPanelHtml}
+      <div class="ap-grid-2">${reflexCardHtml}${skillsCardHtml}</div>
+      <div class="ap-grid-2">${ledgerCardHtml}${profilesCardHtml}</div>
+    `;
+  }
+
+  function bindAutopilotModuleEvents(containerEl) {
+    if (!containerEl) return;
+    const refBtn = containerEl.querySelector("#apRefreshBtn");
+    if (refBtn) {
+      refBtn.addEventListener("click", () => {
+        void fetchAutopilotStatus(true);
+      });
+    }
+    const reasonInput = containerEl.querySelector("#apKillReasonInput");
+    if (reasonInput) {
+      reasonInput.addEventListener("input", () => {
+        state.autopilotKillReason = reasonInput.value;
+      });
+    }
+    const confirmChk = containerEl.querySelector("#apKillConfirmChk");
+    if (confirmChk) {
+      confirmChk.addEventListener("change", () => {
+        state.autopilotKillConfirm = Boolean(confirmChk.checked);
+      });
+    }
+    const triggerBtn = containerEl.querySelector("#apKillTriggerBtn");
+    if (triggerBtn) {
+      triggerBtn.addEventListener("click", () => {
+        void submitAutopilotKillSwitch("trigger");
+      });
+    }
+    const clearBtn = containerEl.querySelector("#apKillClearBtn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        void submitAutopilotKillSwitch("clear");
+      });
+    }
+  }
+
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
       resolveTrustTier,
@@ -20079,6 +20644,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       getCardWakeTriggerInfo,
       buildFactoryRoomChannels,
       renderBoard,
+      formatAutopilotBandLabel,
+      formatAutopilotActionLabel,
+      syncAutopilotControlPill,
+      renderAutopilotModuleBody,
+      fetchAutopilotStatus,
+      submitAutopilotKillSwitch,
       __EOS_I18N_API__,
       __EOS_POPOUT_API__,
       setTestSnapshot: (nextSnap) => {

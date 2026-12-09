@@ -3179,6 +3179,12 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **Autopilot & Safety Kernel (`v1.7.0`, `framework/eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py`, `eos_acp.py`, `eos_device.py`, `eos_board.py`):**\n"
+                "  - **Global `<=5s` Kill-Switch (`eos_board.trigger_kill_switch` / `clear_kill_switch`, `POST /api/autopilot/kill-switch`):** Immediately pauses the board and signals managed Autopilot process groups (`SIGTERM` -> `SIGKILL` within `<=5s`), fail-closed on `.eos-local/kill_switch.json`.\n"
+                "  - **Green/Amber/Orange/Red Budget Pacing (`eos_device.get_current_budget_band`, `evaluate_budget_pacing_gate()`):** `<60%` (`allow_full`), `60–80%` (`downshift_worker`), `80–95%` (`freeze_new_launches`), `>=95%` (`hard_halt`).\n"
+                "  - **Zero-Token `$0` Reflex Tree (`framework/eos_reflex.py`):** Deterministic `$0` event routing (`addressed|failed|approval`) with bounded hops, cooldowns, and dedup.\n"
+                "  - **Admitted Skills & Quarantined Observations (`framework/eos_skills.py`):** XML-fenced quarantined observations vs. SHA-256-verified admitted skills.\n"
+                "  - **ACP Local Transport & ResultsLedger (`framework/eos_acp.py`, `ResultsLedger`):** Local stdio/loopback JSON-RPC (`eos acp`) + symmetric Positive/Negative `ResultsLedger`, Capability Profiles (`basic|engineer`), and Dashboard **Autopilot & Safety** module (`GET /api/autopilot/status`).\n"
                 "- **Hybrid Anchor-and-Bridge Local Recall (`v1.6.0`, `framework/eos_recall.py`, `DOC-16`):** SQLite FTS5 dual-table (`fts_public` / `fts_private`) + 45-day recency decay (`--no-decay`) + pre-BFS private-stripped 2-hop graph bridges + optional loopback-only embeddings, returning 5 grouped status sections (**Shipped**, **Active**, **Waiting**, **Standing Decisions**, **Rejected / Negative Memory**) via `eos recall`, `GET /api/recall`, Dashboard **Recall** drawer, and MCP `eos_recall_related`.\n"
                 "- **Mechanical `wake_on:` Conditional Triggers (`v1.6.0`, `framework/eos_triggers.py`):** Local read-only trigger evaluation (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`, `snoozed_until`) that surfaces ready-to-wake cards without auto-claiming, paired with Dashboard `⏳` / `⚡` chips and 1-click **Wake to Todo** (`POST /api/card/wake`) / **Snooze 7d** (`POST /api/card/snooze`).\n"
                 "- **Role-Stack Bake-Off Engine & Scorecard (`v1.6.0`, `framework/eos_bakeoff.py`):** `eos bakeoff compare|run` grades two isolated worktrees/role-stacks from the same base commit and renders a privacy-scrubbed `1200x630` SVG + Markdown Scorecard (`GET /api/bakeoffs` + FinOps tab preview).\n"
@@ -3198,6 +3204,80 @@ def _local_grounded_chat(
                 "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization ratchet (`check_dashboard_i18n_parity()` across all `14` languages in `locales.json`, `1,828` keys/locale + RTL + Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard, Upgrade/Asset-Reload banner, Active Epics Progress & Live Swarm strips), **8-language front-door docs** (`README.md` + `QUICKSTART.md` in English + 7 languages under `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Subway/Grid/Gantt Progress Maps, Custom Kanban Streams, and **32 operational handbooks**.\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts (including `--holdout` + Typed Personas `can_edit_code: false`), `epic.py snapshot` external pinning, Post-Upgrade Doctor (`DOC-01`..`DOC-16`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, per-card budgets, `$0` `epic.py sim-lab`, and **31 Lean 4 modules / 238 public theorems (`214` public machine-checked `decide` theorems, `264` total, `0 sorry`, `0 axiom`)** + **5 TLA+ models** (`10` configs).\n"
                 "- **Universal Ecosystem Bridges & MCP (`v1.2.0`–`v1.6.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & multi-IDE plugin installer (`scripts/install_plugin.py --target all --upgrade` & `install_global.py --upgrade --upgrade-plugins`), **12-command native `/eos` Slash Command Pack** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden` across Antigravity, Claude Code, Cursor, and OpenCode), optional `github_bridge` module (`epic.py gh`), and native Chief of Staff MCP (`eos mcp serve`, `38` total tools: `20` readonly / `36` cos / `38` full with typed `effect_class` & `outcome_state`, `8` `eos://` resources, and `14` `--client` presets including `zed`, `goose`, and `amp`)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    # --- Focused topic answers for v1.7.0 Autopilot & Safety Kernel ---
+    if re.search(r"\b(?:kill[-_ ]switch|emergency\s+stop|trigger_kill_switch|clear_kill_switch)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Global `<=5s` Kill-Switch (`framework/eos_board.py`, `POST /api/autopilot/kill-switch`):**\n"
+                "- **How It Works:** Writes `.eos-local/kill_switch.json` (`0o600`, symlink-guarded, fail-closed on corruption), immediately pauses the board, and sends `SIGTERM` followed by `SIGKILL` (within `<=5s` grace) only to managed Autopilot process groups (`managed_by_autopilot=True` with valid `pid`/`pgid`, never self/parent/system PIDs).\n"
+                "- **Dashboard & CLI:** Use the 1-click **Emergency Stop (<=5s)** / **Clear & Resume** controls in the Dashboard **Autopilot & Safety** module (requires `--writable` + CSRF) or inspect live status via `GET /api/autopilot/status`."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:budget\s+pacing|spend\s+band|pacing\s+gauge|downshift_worker|freeze_new_launches|hard_halt|allow_full)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Green / Amber / Orange / Red Budget Pacing (`framework/eos_device.py`, `framework/eos_autopilot_kernel.py`):**\n"
+                "- **4 Spend Bands:** **Green** (`<60%` → `allow_full`), **Amber** (`60–80%` → `downshift_worker`), **Orange** (`80–95%` → `freeze_new_launches`), and **Red** (`>=95%` or hard cap / kill-switch active → `hard_halt`).\n"
+                "- **Live Visibility:** `get_current_budget_band()` combines rolling 24h usage with effective daily caps and surfaces the color-coded Budget Pacing Gauge in the Dashboard **Autopilot & Safety** module and control-bar pill."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:reflex(?:\s+tree)?|eos_reflex)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Zero-Token `$0` Reflex Tree (`framework/eos_reflex.py`):**\n"
+                "- **Deterministic `$0` Routing:** Evaluates local events (`addressed`, `failed`, `approval`, and local no-ops) through `evaluate_reflex_dispatch_gate()` with zero LLM token burn.\n"
+                "- **Loop & Cost Protection:** Enforces per-target hop limits, cooldown windows, deduplication history, and immediate suppression whenever the global kill-switch or board pause is active."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:admitted\s+skills?|skill\s+observations?|quarantined\s+observations?|eos_skills)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Admitted Skills & Quarantined Observations (`framework/eos_skills.py`):**\n"
+                "- **Quarantine vs. Admission:** Raw learned patterns are stored as quarantined observations (XML-fenced via `fence_skill_observation()`), while admitted skills require human admission and SHA-256 integrity verification (`verify_admitted_skills()`).\n"
+                "- **Tamper Detection:** Any SHA-256 mismatch or modification to immutable Layer-1 protected paths fails closed in `evaluate_admitted_skill_gate()` and surfaces a `TAMPERED` alert in the Dashboard."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:eos\s+acp|eos_acp|agent\s+client\s+protocol|acp)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Local ACP Transport (`framework/eos_acp.py`, `eos acp`):**\n"
+                "- **Strict Local Boundary:** Implements a zero-dependency local JSON-RPC 2.0 Agent Client Protocol adapter (`initialize`, `session/new`, `session/prompt`, `session/cancel`) over stdio or loopback-only transport.\n"
+                "- **Safety Enforcement:** Every ACP prompt dispatch passes through the Autopilot Safety Kernel (capability profile clamping, budget pacing, kill-switch check, and `StartupContextMiddleware` privacy fencing)."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:autopilot|safety\s+kernel|capability\s+profiles?|results\s*ledger|v1\.7\.0|1\.7\.0)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Autopilot & Safety Kernel (`v1.7.0`, `framework/eos_autopilot_kernel.py`):**\n"
+                "- **Capability Profiles & Protected Paths:** Monotonically clamps `basic` and `engineer` profiles (`clamp_capability_profile()`) against master policy, repo config, and immutable/holdout paths.\n"
+                "- **Budget Pacing & `<=5s` Kill-Switch:** Tracks Green/Amber/Orange/Red spend bands (`eos_device.get_current_budget_band()`) and supports 1-click emergency stop (`POST /api/autopilot/kill-switch`).\n"
+                "- **Zero-Token `$0` Reflex Tree, Admitted Skills, ACP & ResultsLedger:** Combines `$0` reflex routing (`eos_reflex.py`), SHA-256-verified admitted skills (`eos_skills.py`), local ACP transport (`eos_acp.py`), and symmetric Positive/Negative `ResultsLedger` win/loss memory in the Dashboard **Autopilot & Safety** module (`GET /api/autopilot/status`)."
             ),
             "proposals": [],
             "writable": writable,
@@ -3496,6 +3576,7 @@ def _local_grounded_chat(
         "eos-audit", "eos-harden",
         "recall", "wake_on", "snooze", "bakeoff", "bake-off", "otlp", "zed", "goose", "amp",
         "sim-lab", "holdout", "persona", "factory room", "portfolio",
+        "autopilot", "kill-switch", "kill switch", "budget pacing", "reflex", "admitted skills", "acp", "resultsledger", "v1.7.0",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

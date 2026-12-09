@@ -108,6 +108,38 @@ def _load_eos_bakeoff() -> Any | None:
     except ImportError:  # pragma: no cover
         return None
 
+
+def _load_eos_device() -> Any | None:
+    try:
+        import eos_device as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_eos_reflex() -> Any | None:
+    try:
+        import eos_reflex as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_eos_skills() -> Any | None:
+    try:
+        import eos_skills as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _load_eos_autopilot_kernel() -> Any | None:
+    try:
+        import eos_autopilot_kernel as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
 class LocalActorError(Exception):
     """Raised when a POST body's actor handle mismatches local_handle in multi_user mode."""
 
@@ -994,6 +1026,8 @@ def render_site_html(
         "board_pause_api": f"{prefix}/board/pause" if is_write else None,
         "board_resume_api": f"{prefix}/board/resume" if is_write else None,
         "board_archive_api": f"{prefix}/board/archive" if is_write else None,
+        "autopilot_status_api": f"{prefix}/autopilot/status" if is_live else None,
+        "autopilot_kill_switch_api": f"{prefix}/autopilot/kill-switch" if is_write else None,
         "i18n_api": f"{prefix}/i18n" if is_live else None,
     }
 
@@ -1743,6 +1777,212 @@ def _collect_orchestrator_payload(repo_root: Path) -> dict[str, Any]:
     except Exception:  # noqa: BLE001
         pass
     return default_payload
+
+
+def _sanitize_kill_switch_payload(raw_ks: dict[str, Any] | None) -> dict[str, Any]:
+    ks = dict(raw_ks or {})
+    ks.pop("path", None)
+    reason_txt = str(ks.get("reason") or "")
+    clear_reason_txt = str(ks.get("clear_reason") or "")
+    if eos_rewind is not None:
+        reason_txt = eos_rewind.strip_host_paths(reason_txt)
+        clear_reason_txt = eos_rewind.strip_host_paths(clear_reason_txt)
+    ks["reason"] = reason_txt
+    ks["clear_reason"] = clear_reason_txt
+    return {
+        "schema_version": int(ks.get("schema_version") or 1),
+        "active": bool(ks.get("active", False)),
+        "exists": bool(ks.get("exists", False)),
+        "corrupted": bool(ks.get("corrupted", False)),
+        "is_symlink": bool(ks.get("is_symlink", False)),
+        "actor": str(ks.get("actor") or ""),
+        "reason": str(ks.get("reason") or ""),
+        "triggered_at": ks.get("triggered_at"),
+        "grace_seconds": float(ks.get("grace_seconds") or 5.0),
+        "cleared_by": str(ks.get("cleared_by") or ""),
+        "cleared_at": ks.get("cleared_at"),
+        "clear_reason": str(ks.get("clear_reason") or ""),
+        "terminated": list(ks.get("terminated") or []),
+        "escalated_sigkill": list(ks.get("escalated_sigkill") or []),
+        "skipped_unmanaged": list(ks.get("skipped_unmanaged") or []),
+        "elapsed_ms": float(ks.get("elapsed_ms") or 0.0),
+        "updated_at": ks.get("updated_at"),
+    }
+
+
+def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
+    repo_root = ctx.repo_root
+    excl_priv = bool(ctx.exclude_private)
+
+    # 1. Kill-switch state
+    try:
+        ks_raw = eos_board.get_kill_switch_state(repo_root)
+        kill_switch = _sanitize_kill_switch_payload(ks_raw)
+    except Exception as exc:  # noqa: BLE001
+        kill_switch = {
+            "active": True,
+            "corrupted": True,
+            "reason": str(exc)[:240],
+            "terminated": [],
+            "escalated_sigkill": [],
+            "skipped_unmanaged": [],
+        }
+
+    # 2. Budget pacing state
+    eos_dev_mod = _load_eos_device()
+    budget: dict[str, Any] = {
+        "spent_usd": 0.0,
+        "cap_usd": None,
+        "ratio": 0.0,
+        "pct": 0.0,
+        "spend_band": "red" if kill_switch.get("active") else "green",
+        "action": "hard_halt" if kill_switch.get("active") else "allow_full",
+        "reason": "",
+        "kill_switch_active": bool(kill_switch.get("active", False)),
+        "hard_cap_breached": False,
+    }
+    if eos_dev_mod is not None:
+        try:
+            raw_budget = eos_dev_mod.get_current_budget_band(repo_root)
+            ratio_val = float(raw_budget.get("ratio") or 0.0)
+            budget = {
+                **raw_budget,
+                "pct": round(max(0.0, min(100.0, ratio_val * 100.0)), 1),
+            }
+        except Exception as exc:  # noqa: BLE001
+            budget["error"] = str(exc)[:240]
+
+    # 3. Active Agent Registry
+    agents: list[dict[str, Any]] = []
+    try:
+        raw_agents = eos_board.list_agent_registry(
+            repo_root,
+            include_inactive=False,
+            exclude_private=excl_priv,
+        )
+        for rec in raw_agents:
+            if not isinstance(rec, dict):
+                continue
+            item = dict(rec)
+            if excl_priv:
+                item.pop("worktree", None)
+                item.pop("host", None)
+                item.pop("user", None)
+            agents.append(item)
+    except Exception:  # noqa: BLE001
+        agents = []
+
+    # 4. Zero-Token Reflex status
+    eos_ref_mod = _load_eos_reflex()
+    reflex: dict[str, Any] = {
+        "ok": False,
+        "config": {"rules_count": 0, "enabled_rules_count": 0},
+        "rules": [],
+        "hop_counts": {},
+        "last_fired_at": {},
+        "recent_events": [],
+        "counters": {},
+    }
+    if eos_ref_mod is not None:
+        try:
+            reflex = eos_ref_mod.get_reflex_status(repo_root, exclude_private=excl_priv)
+        except Exception as exc:  # noqa: BLE001
+            reflex["error"] = str(exc)[:240]
+
+    # 5. Admitted Skills & Observations
+    eos_sk_mod = _load_eos_skills()
+    skills: dict[str, Any] = {
+        "ok": False,
+        "observations_count": 0,
+        "quarantined_count": 0,
+        "admitted_count": 0,
+        "verified_count": 0,
+        "revoked_count": 0,
+        "tampered_count": 0,
+        "tampered": [],
+        "errors": [],
+        "verified_ids": [],
+        "observations": [],
+        "admitted_skills": [],
+    }
+    if eos_sk_mod is not None:
+        try:
+            skills = eos_sk_mod.get_skills_status(repo_root, exclude_private=excl_priv, limit=20)
+        except Exception as exc:  # noqa: BLE001
+            skills["errors"] = [str(exc)[:240]]
+
+    # 6. ResultsLedger & Capability Profiles
+    eos_kern_mod = _load_eos_autopilot_kernel()
+    ledger: dict[str, Any] = {
+        "total_wins": 0,
+        "total_losses": 0,
+        "total_outcomes": 0,
+        "win_rate": 0.0,
+        "retained_count": 0,
+        "recent": [],
+        "exclude_private": excl_priv,
+    }
+    profiles: list[dict[str, Any]] = []
+    if eos_kern_mod is not None:
+        try:
+            ledger = eos_kern_mod.ResultsLedger(repo_root).summarize(
+                exclude_private=excl_priv,
+                limit=15,
+            )
+        except Exception as exc:  # noqa: BLE001
+            ledger["error"] = str(exc)[:240]
+
+        profile_names: set[str] = set(getattr(eos_kern_mod, "BUILTIN_CAPABILITY_PROFILES", {}).keys())
+        if not excl_priv:
+            try:
+                repo_prof_dir, _ = eos_kern_mod.profile_search_dirs(repo_root)
+                if repo_prof_dir is not None and repo_prof_dir.is_dir() and not repo_prof_dir.is_symlink():
+                    for pfile in sorted(repo_prof_dir.glob("*.yaml")):
+                        if pfile.is_file() and not pfile.is_symlink():
+                            profile_names.add(pfile.stem)
+            except Exception:  # noqa: BLE001
+                pass
+        for pname in sorted(profile_names):
+            try:
+                prof_obj = eos_kern_mod.load_capability_profile(
+                    pname,
+                    repo_root=repo_root,
+                    strict_permissions=False,
+                )
+                profiles.append({
+                    "name": prof_obj.name,
+                    "source": prof_obj.source,
+                    "description": prof_obj.description,
+                    "enabled": bool(prof_obj.enabled),
+                    "valid": bool(prof_obj.valid),
+                    "max_workers": int(prof_obj.max_workers),
+                    "require_worktree_isolation": bool(prof_obj.require_worktree_isolation),
+                    "allow_count": len(prof_obj.allow),
+                    "deny_count": len(prof_obj.deny),
+                    "allow": sorted(prof_obj.allow),
+                    "deny": sorted(prof_obj.deny),
+                })
+            except Exception as exc:  # noqa: BLE001
+                profiles.append({
+                    "name": pname,
+                    "valid": False,
+                    "enabled": False,
+                    "error": str(exc)[:200],
+                })
+
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "writable": ctx.writable,
+        "exclude_private": excl_priv,
+        "kill_switch": kill_switch,
+        "budget": budget,
+        "agents": agents,
+        "reflex": reflex,
+        "skills": skills,
+        "ledger": ledger,
+        "profiles": profiles,
+    }
 
 
 _STREAM_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
@@ -5060,6 +5300,18 @@ def create_live_server(
                     head_only=head_only,
                 )
                 return
+            if route_path == "/api/autopilot/status":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                ap_payload = _collect_autopilot_status_payload(target_ctx)
+                self._send_json(200, ap_payload, head_only=head_only)
+                return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
                 svs = _compute_server_version_status(boot_eos_version, boot_assets_sig)
@@ -6017,6 +6269,84 @@ def create_live_server(
                 self._send_json(
                     200,
                     {"ok": True, **res, "board": ctx.collect_enriched_board()},
+                )
+                return
+
+            if route_path == "/api/autopilot/kill-switch":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "control the Autopilot kill-switch")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                body_repo = str(body.get("repo") or "").strip()
+                qs_ks = urllib.parse.parse_qs(parsed.query)
+                if body_repo and not parsed.path.startswith("/api/repos/") and not (qs_ks.get("repo") or [""])[0].strip():
+                    found_ctx = repo_registry.get(body_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": body_repo})
+                        return
+                    if found_ctx is not ctx:
+                        ctx = found_ctx
+                        if not ctx.writable:
+                            self._send_readonly_error(ctx, "control the Autopilot kill-switch")
+                            return
+                        if not self._check_csrf(ctx):
+                            return
+                ks_action = str(body.get("action") or "").strip().lower()
+                if ks_action not in ("trigger", "clear"):
+                    self._send_json(
+                        400,
+                        {"error": "invalid_action", "message": "action must be 'trigger' or 'clear'."},
+                    )
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                raw_reason = str(body.get("reason") or "").strip()
+                if ks_action == "trigger":
+                    raw_grace = body.get("grace_seconds", 5.0)
+                    if isinstance(raw_grace, bool):
+                        self._send_json(400, {"error": "invalid_grace_seconds", "message": "grace_seconds must be a finite number."})
+                        return
+                    try:
+                        grace_val = float(raw_grace) if raw_grace not in (None, "") else 5.0
+                    except (TypeError, ValueError):
+                        self._send_json(400, {"error": "invalid_grace_seconds", "message": "grace_seconds must be a finite number."})
+                        return
+                    eff_reason = raw_reason or "Emergency stop triggered from EOS Dashboard"
+                    try:
+                        ks_res = eos_board.trigger_kill_switch(
+                            ctx.repo_root,
+                            actor=actor_handle,
+                            reason=eff_reason,
+                            grace_seconds=grace_val,
+                            terminate_processes=True,
+                        )
+                    except (eos_board.BoardPolicyError, ValueError) as exc:
+                        self._send_json(400, {"error": "kill_switch_failed", "message": str(exc)})
+                        return
+                else:
+                    eff_reason = raw_reason or "Kill-switch cleared from EOS Dashboard"
+                    try:
+                        ks_res = eos_board.clear_kill_switch(
+                            ctx.repo_root,
+                            actor=actor_handle,
+                            reason=eff_reason,
+                        )
+                    except (eos_board.BoardPolicyError, ValueError) as exc:
+                        self._send_json(400, {"error": "kill_switch_failed", "message": str(exc)})
+                        return
+                ctx.invalidate_cache()
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "action": ks_action,
+                        "repo_id": ctx.repo_id,
+                        "kill_switch": _sanitize_kill_switch_payload(ks_res),
+                        "status": _collect_autopilot_status_payload(ctx),
+                    },
                 )
                 return
 
