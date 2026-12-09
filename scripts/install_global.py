@@ -31,6 +31,7 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from eos_version import EOS_VERSION  # noqa: E402
+from eos_trust import CORE_REQUIRED_EOS_FILES  # noqa: E402
 import install_plugin  # noqa: E402
 
 OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
@@ -193,6 +194,11 @@ def install_global_eos(
                 _atomic_write_bytes(dest, mod_src.read_bytes(), mode=0o444)
 
     manifest = _build_official_manifest(trusted_dir)
+    missing_core = [f for f in CORE_REQUIRED_EOS_FILES if f not in manifest["file_sha256"]]
+    if missing_core:
+        raise RuntimeError(
+            f"Refusing global EOS install: missing required core runtime file(s) in {trusted_dir}: {', '.join(missing_core)}"
+        )
     manifest_path = trusted_dir / "OFFICIAL_MANIFEST.json"
     _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
 

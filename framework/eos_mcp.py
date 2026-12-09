@@ -79,6 +79,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_finops
 
 try:
+    import eos_intake
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_intake
+
+try:
     import eos_proof
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_proof
@@ -129,9 +134,10 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import streams as streams_mod
 
 
-VALID_MCP_PROFILES: tuple[str, ...] = ("readonly", "cos", "full")
+VALID_MCP_PROFILES: tuple[str, ...] = ("readonly", "inbox_only", "cos", "full")
 VALID_MCP_TOOL_TIERS: tuple[str, ...] = (
     "read",
+    "inbox_intake",
     "cos_write",
     "execution_claim",
     "human_only_escape",
@@ -150,6 +156,7 @@ VALID_MCP_EFFECT_CLASSES: tuple[str, ...] = (
 )
 VALID_MCP_OUTCOME_STATES: tuple[str, ...] = (
     "done",
+    "applied",
     "refused",
     "failed",
     "cancelled",
@@ -169,6 +176,9 @@ _MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
         "BoardPausedError",
         "RecallSecurityError",
         "PersonaPermissionError",
+        "IntakeQuarantineError",
+        "IntakeRateLimitError",
+        "IntakeConfigError",
         "PermissionError",
     }
 )
@@ -320,6 +330,15 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             wrapper_path=("amp.mcpServers", "eos"),
             default_config_hint="~/.config/amp/settings.json",
             rule_targets=("AGENTS.md",),
+        ),
+        McpClientSpec(
+            client_id="gemini-cli",
+            display_name="Google Gemini CLI",
+            wave=3,
+            config_format="json",
+            wrapper_path=("mcpServers", "eos"),
+            default_config_hint="~/.gemini/settings.json",
+            rule_targets=("GEMINI.md",),
         ),
     )
 }
@@ -490,16 +509,19 @@ _HEADER_LENGTH_RE = re.compile(r"^content-length\s*:\s*(\d+)\s*$", re.IGNORECASE
 
 
 def evaluate_mcp_tool_gate(profile: str, tool_tier: str) -> str:
-    """Pure finite decision function for MCP profile least-privilege enforcement.
+    """Pure 20-state finite decision function for MCP profile least-privilege enforcement.
 
     Exported into Lean 4 (``EOSFormal/McpProfileMatrix.lean``) by
     ``scripts/export_eos_tables_to_lean.py``.
 
     Invariants:
       - ``human_only_escape`` is ALWAYS ``"deny_human_only"`` across every profile.
-      - ``read`` is ``"allow"`` across every profile.
-      - ``cos_write`` is ``"allow"`` for ``cos`` and ``full``, ``"deny_profile"`` for ``readonly``.
-      - ``execution_claim`` is ``"allow"`` only for ``full``, ``"deny_profile"`` for ``readonly`` and ``cos``.
+      - ``inbox_only`` is strictly blind write-only: ``"allow"`` ONLY for ``inbox_intake``,
+        ``"deny_profile"`` for ``read``, ``cos_write``, and ``execution_claim``.
+      - ``read`` is ``"allow"`` for ``readonly``, ``cos``, and ``full``.
+      - ``inbox_intake`` is ``"allow"`` for ``inbox_only``, ``cos``, and ``full``; ``"deny_profile"`` for ``readonly``.
+      - ``cos_write`` is ``"allow"`` for ``cos`` and ``full``, ``"deny_profile"`` for ``readonly`` and ``inbox_only``.
+      - ``execution_claim`` is ``"allow"`` only for ``full``, ``"deny_profile"`` for ``readonly``, ``inbox_only``, and ``cos``.
     """
     if profile not in VALID_MCP_PROFILES:
         raise ValueError(f"Invalid MCP profile: {profile!r}")
@@ -508,8 +530,12 @@ def evaluate_mcp_tool_gate(profile: str, tool_tier: str) -> str:
 
     if tool_tier == "human_only_escape":
         return "deny_human_only"
+    if profile == "inbox_only":
+        return "allow" if tool_tier == "inbox_intake" else "deny_profile"
     if tool_tier == "read":
         return "allow"
+    if tool_tier == "inbox_intake":
+        return "allow" if profile in ("inbox_only", "cos", "full") else "deny_profile"
     if tool_tier == "cos_write":
         return "allow" if profile in ("cos", "full") else "deny_profile"
     if tool_tier == "execution_claim":
@@ -643,6 +669,11 @@ def _validate_tool_arguments(schema: dict[str, Any], arguments: Any) -> list[str
                 for idx, item in enumerate(val):
                     if not isinstance(item, str):
                         errors.append(f"Argument {key!r}[{idx}] must be a string")
+                        break
+            elif item_spec.get("type") == "object":
+                for idx, item in enumerate(val):
+                    if not isinstance(item, dict):
+                        errors.append(f"Argument {key!r}[{idx}] must be an object")
                         break
         elif expected_type == "object":
             if not isinstance(val, dict):
@@ -2913,6 +2944,44 @@ def _tool_inbox_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
     return {"ok": True, "epic": ep.name, "entry": entry}
 
 
+def _tool_intake_add(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    eff_cfg = epic_mod._effective_repo_config(server.repo_root)
+    inb_cfg = eos_config.load_inbox_config(eff_cfg)
+    if not inb_cfg.get("enabled", True):
+        raise PermissionError("Quarantined inbox intake is disabled by repository or master policy")
+
+    sender = str(args.get("sender") or "").strip() or server.agent
+    tags = args.get("tags")
+    clean_tags = [str(t).strip() for t in tags if isinstance(t, str) and t.strip()] if isinstance(tags, list) else None
+    attachments = args.get("attachments") if isinstance(args.get("attachments"), list) else None
+
+    res = eos_intake.create_intake_drop(
+        server.repo_root,
+        title=args["title"],
+        body=str(args.get("body") or ""),
+        source_channel="mcp",
+        sender=sender,
+        source_ref=str(args.get("source_ref") or ""),
+        suggested_stream=args.get("suggested_stream"),
+        attachments=attachments,
+        tags=clean_tags,
+        max_body_bytes=int(inb_cfg.get("max_body_bytes") or eos_intake.DEFAULT_MAX_BODY_BYTES),
+        rate_limit_per_hour=int(inb_cfg.get("rate_limit_per_hour") or eos_intake.DEFAULT_RATE_LIMIT_PER_HOUR),
+        target_epic_hint=args.get("target_epic_hint"),
+    )
+    return {
+        "ok": True,
+        "card_id": res["card_id"],
+        "source_channel": res.get("source_channel", "mcp"),
+        "trust_tier": res.get("trust_tier", "untrusted_external"),
+        "quarantine": True,
+        "hold": True,
+        "auto_dispatch": False,
+        "truncated": bool(res.get("truncated", False)),
+        "outcome_state": "applied",
+    }
+
+
 def _tool_inbox_ack(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, _ = _resolve_epic_and_card(server.repo_root, args.get("epic"))
     by = str(args.get("by") or "").strip() or server.agent
@@ -3953,6 +4022,37 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         "efficiency": dict(res.get("efficiency") or {}),
         "remediation": remediation_out,
     }
+    raw_mc = res.get("merge_confidence")
+    if isinstance(raw_mc, dict):
+        mc_out = dict(raw_mc)
+        if mc_out.get("summary_line"):
+            mc_out["summary_line"] = _scrub_private_refs(
+                mc_out["summary_line"],
+                server.repo_root,
+                redacted_epic_names,
+                private_rel_prefixes,
+                extra_private_terms,
+            )
+        if mc_out.get("primary_blocker"):
+            mc_out["primary_blocker"] = _scrub_private_refs(
+                mc_out["primary_blocker"],
+                server.repo_root,
+                redacted_epic_names,
+                private_rel_prefixes,
+                extra_private_terms,
+            )
+        if isinstance(mc_out.get("reasons"), list):
+            mc_out["reasons"] = [
+                _scrub_private_refs(
+                    r,
+                    server.repo_root,
+                    redacted_epic_names,
+                    private_rel_prefixes,
+                    extra_private_terms,
+                )
+                for r in mc_out["reasons"]
+            ]
+        out["merge_confidence"] = mc_out
     if bool(args.get("include_markdown", True)):
         rendered_md = eos_proof.render_proof_packet_markdown(out)
         out["markdown"] = _scrub_private_refs(
@@ -6041,6 +6141,30 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_skills_status,
         ),
+        # ---- Tier: inbox_intake (1 blind write-only tool) ----
+        McpToolSpec(
+            name="eos_intake_add",
+            tier="inbox_intake",
+            effect_class="change",
+            description=(
+                "Drop a quarantined INB-* item into the #1 Inbox stream (strictly fenced untrusted_external, "
+                "auto_dispatch=false, hold=true) without exposing repo reads."
+            ),
+            input_schema=_schema(
+                {
+                    "title": {"type": "string", "description": "Short title for the quarantined inbox drop."},
+                    "body": {"type": "string", "description": "Optional body text (sanitized, capped, and fenced as untrusted_external)."},
+                    "sender": {"type": "string", "description": "Optional sender identifier (defaults to server agent)."},
+                    "source_ref": {"type": "string", "description": "Optional external reference ID or URL."},
+                    "suggested_stream": {"type": "string", "description": "Optional advisory target stream hint."},
+                    "target_epic_hint": {"type": "string", "description": "Optional advisory epic ID hint for metadata-only board notice."},
+                    "tags": {"type": "array", "items": {"type": "string"}, "description": "Optional tags."},
+                    "attachments": {"type": "array", "items": {"type": "object"}, "description": "Optional attachment metadata objects (filename, content_type, size_bytes, sha256)."},
+                },
+                required=["title"],
+            ),
+            handler=_tool_intake_add,
+        ),
         # ---- Tier: cos_write (17 tools) ----
         McpToolSpec(
             name="eos_new_card",
@@ -6877,12 +7001,28 @@ class EosMcpServer:
             elif method == "tools/call":
                 result = self._handle_tools_call(params)
             elif method == "resources/list":
-                result = {"resources": [dict(r) for r in _RESOURCE_URIS]}
+                if self.profile == "inbox_only":
+                    result = {"resources": []}
+                else:
+                    result = {"resources": [dict(r) for r in _RESOURCE_URIS]}
             elif method == "resources/read":
+                if self.profile == "inbox_only":
+                    raise _JsonRpcError(
+                        -32602,
+                        "ProfileDeniedError: resources/read is not permitted under MCP profile 'inbox_only'",
+                    )
                 result = self._handle_resources_read(params)
             elif method == "prompts/list":
-                result = {"prompts": [dict(p) for p in _PROMPT_DEFS.values()]}
+                if self.profile == "inbox_only":
+                    result = {"prompts": []}
+                else:
+                    result = {"prompts": [dict(p) for p in _PROMPT_DEFS.values()]}
             elif method == "prompts/get":
+                if self.profile == "inbox_only":
+                    raise _JsonRpcError(
+                        -32602,
+                        "ProfileDeniedError: prompts/get is not permitted under MCP profile 'inbox_only'",
+                    )
                 result = self._handle_prompts_get(params)
             else:
                 raise _JsonRpcError(-32601, f"Method not found: {method!r}")

@@ -157,6 +157,16 @@ CLIENT_DETECTION_SPECS: tuple[ClientDetectionSpec, ...] = (
         repo_rule_path="AGENTS.md",
         rule_mode="marker",
     ),
+    ClientDetectionSpec(
+        client_id="gemini-cli",
+        display_name="Google Gemini CLI",
+        repo_markers=(".gemini/settings.json",),
+        home_markers=(".gemini/settings.json", ".gemini/GEMINI.md"),
+        plugin_target=None,
+        plugin_prefix_rel=None,
+        repo_rule_path="GEMINI.md",
+        rule_mode="marker",
+    ),
 )
 
 CLIENT_SPECS_BY_ID: dict[str, ClientDetectionSpec] = {

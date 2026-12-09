@@ -76,6 +76,8 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_reflex.py",
     "eos_acp.py",
     "eos_skills.py",
+    "eos_intake.py",
+    "eos_factory.py",
     "_atomic.py",
 )
 
@@ -739,6 +741,9 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
                 if mcp_rel == ".amp/settings.json" and k == "amp.mcpServers" and isinstance(v, dict) and v:
                     found_mcp = True
                     break
+                if mcp_rel == ".gemini/settings.json" and k in ("hooks", "customTools") and isinstance(v, dict) and v:
+                    found_mcp = True
+                    break
         if found_mcp or re.search(
             r'"(?:mcpServers|amp\.mcpServers|context_servers|agent_servers|command)"\s*:',
             txt,
@@ -746,7 +751,7 @@ def _scan_ide_and_mcp_traps(repo_root: Path, critical: list[str], warnings: list
             critical.append(
                 f"{mcp_rel} defines repository-bundled MCP command server(s) that may spawn host processes"
             )
-        if mcp_rel in (".zed/settings.json", ".amp/settings.json"):
+        if mcp_rel in (".zed/settings.json", ".amp/settings.json", ".gemini/settings.json"):
             _scan_text_instruction_traps(mcp_rel, txt, critical)
 
 
