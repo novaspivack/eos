@@ -860,3 +860,62 @@ def test_verifier_r1_security_privacy_proof_and_presence_remediations(tmp_path: 
     assert sessions_after["worker@host"]["session_id"] == "sess-AAA"
     assert sessions_after["worker@host"]["card"] == "A-01"
     assert sessions_after["worker@host:nosid"]["card"] == "B-02"
+
+
+def test_verifier_r3_board_snapshot_newest_unread_schema_and_control_redaction(tmp_path: Path) -> None:
+    """Regression tests for all 4 findings caught by cold Round-3 @verifier-v152-r3."""
+    import eos_board
+    import streams as streams_mod
+
+    repo, ep_dir = _init_clean_repo(tmp_path, "r3_board_regressions", with_epic=True)
+    assert ep_dir is not None
+    ep = epic_mod.load_epic(ep_dir)
+    (ep.work / "PRIV-01.md").write_text(
+        "---\nid: PRIV-01\ntitle: Private Card\nstage: S1\nstatus: todo\nvisibility: private\n"
+        "created: 2026-12-09\nupdated: 2026-12-09\n---\n\n## Scope\nSecret\n",
+        encoding="utf-8",
+    )
+
+    # 1. P1: eos_board_snapshot under exclude_private keeps NEWEST messages (not oldest)
+    for idx in range(1, 7):
+        eos_board.post_message(repo, from_agent="dev-1", message=f"pub-msg-{idx}")
+    eos_board.post_message(repo, from_agent="dev-1", message="priv-secret", epic="EPIC_001_SEC", card="PRIV-01")
+    ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="reader")
+    is_err, bsnap = _call_tool(ro_srv, "eos_board_snapshot", {"message_limit": 2})
+    assert is_err is False
+    msgs = [m.get("message", "") for m in bsnap["messages"]]
+    assert len(msgs) == 2
+    assert "pub-msg-5" in msgs[0] and "pub-msg-6" in msgs[1]
+
+    # 2. P1: real eos_board unread flag cleared by ack_human_attention stays 0 after redaction
+    esc = eos_board.post_message(
+        repo,
+        from_agent="dev-1",
+        to="@owner",
+        kind="escalation",
+        message="Need public review",
+        needs_human=True,
+    )
+    local_handle = str(eos_board.load_local_identity(repo).get("handle") or "owner")
+    eos_board.ack_human_attention(repo, local_handle, up_to_id=esc["id"])
+    live_bsnap = eos_board.collect_board_snapshot(repo, message_limit=20)
+    assert live_bsnap["unread_human_count"] == 0
+    redacted_live = streams_mod.redact_board_snapshot_for_private(repo, live_bsnap)
+    assert redacted_live["unread_human_count"] == 0
+
+    # 3. P2: cos server accepts exclude_private=True on eos_board_snapshot schema
+    cos_srv = eos_mcp.EosMcpServer(repo, profile="cos", agent="cos-agent")
+    is_err, cos_bsnap = _call_tool(cos_srv, "eos_board_snapshot", {"exclude_private": True, "message_limit": 2})
+    assert is_err is False
+    assert "priv-secret" not in json.dumps(cos_bsnap)
+
+    # 4. P2: control.reason redaction and _tool_overview board_summary counts under exclude_private
+    eos_board.pause_board(repo, message="Hold for PRIV-01 secret audit", by="owner")
+    paused_bsnap = eos_board.collect_board_snapshot(repo, message_limit=20)
+    redacted_paused = streams_mod.redact_board_snapshot_for_private(repo, paused_bsnap)
+    assert "PRIV-01" not in json.dumps(redacted_paused["control"])
+    assert redacted_paused["control"]["reason"] == "[redacted private pause reason]"
+    is_err, ov = _call_tool(ro_srv, "eos_overview", {})
+    assert is_err is False
+    assert "PRIV-01" not in json.dumps(ov["board_summary"])
+    assert ov["board_summary"]["unread_human_count"] == 0

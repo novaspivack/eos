@@ -1191,6 +1191,12 @@ def _tool_overview(
             or Path(str(e.get("rel_path") or "")).name == norm
         ]
     board_snap = eos_board.collect_board_snapshot(server.repo_root, message_limit=10)
+    if exclude_private:
+        board_snap = streams_mod.redact_board_snapshot_for_private(
+            server.repo_root,
+            board_snap,
+            config_path=_resolve_repo_cfg_path(server.repo_root),
+        )
     control = board_snap.get("control") or {}
     inbox_items = [
         _fence_inbox_entry(e, sec_ctx)
@@ -1894,7 +1900,7 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                     for k in ("epic", "card", "message", "raw_message", "target", "rel_path")
                 )
             )
-        ][:message_limit]
+        ][-max(1, message_limit):]
         snap = streams_mod.redact_board_snapshot_for_private(
             server.repo_root,
             snap,
@@ -4682,6 +4688,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "message_limit": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Max recent active messages (default: 50)."},
                     "for_agent": {"type": "string", "description": "Optional agent ID to filter/annotate messages."},
                     "unread_only": {"type": "boolean", "description": "Only return unread messages for for_agent."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards from board activity and messages (default: false)."},
                 }
             ),
             handler=_tool_board_snapshot,

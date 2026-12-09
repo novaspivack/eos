@@ -1316,13 +1316,24 @@ def redact_board_snapshot_for_private(
     if isinstance(redacted.get("human_attention_items"), list):
         redacted["unread_human_count"] = sum(
             1 for row in redacted["human_attention_items"]
-            if isinstance(row, dict) and not bool(row.get("read", False))
+            if isinstance(row, dict)
+            and (bool(row.get("unread")) if "unread" in row else not bool(row.get("read", False)))
         )
     if isinstance(redacted.get("presence"), list):
         redacted["active_count"] = sum(
             1 for row in redacted["presence"]
-            if isinstance(row, dict) and row.get("status") == "active"
+            if isinstance(row, dict)
+            and bool(row.get("is_active", row.get("status") in ("active", "paused")))
         )
+    ctrl_b = redacted.get("control")
+    if isinstance(ctrl_b, dict):
+        ctrl_copy = dict(ctrl_b)
+        if is_board_record_private(ctrl_copy, scope):
+            if ctrl_copy.get("reason"):
+                ctrl_copy["reason"] = "[redacted private pause reason]"
+            if ctrl_copy.get("paused_by") and is_board_record_private({"message": ctrl_copy.get("paused_by")}, scope):
+                ctrl_copy["paused_by"] = "[redacted]"
+        redacted["control"] = ctrl_copy
     msgs_b = redacted.get("messages")
     if isinstance(msgs_b, list):
         kept_msgs = [row for row in msgs_b if not is_board_record_private(row, scope)]
