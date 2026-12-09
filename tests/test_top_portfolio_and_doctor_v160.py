@@ -90,6 +90,16 @@ def _init_clean_repo(
         owns_paths=["app/main.py"],
         scope="Baseline work",
     )
+    sub_env = dict(os.environ)
+    sub_env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
+    subprocess.run(
+        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(ep.root)],
+        cwd=str(repo),
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     _git(repo, "add", ".")
     _git(repo, "commit", "-m", "initial commit")
     return repo, ep
@@ -378,6 +388,16 @@ def test_doctor_doc16_wake_on_health_and_no_global_isolation(
             "status: deferred\nwake_on:\n  date: '2020-01-01'\n",
         ),
         encoding="utf-8",
+    )
+    sub_env = dict(os.environ)
+    sub_env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
+    subprocess.run(
+        [sys.executable, str(repo / "eos" / "epic.py"), "render", "--epic", str(ep.root)],
+        cwd=str(repo),
+        env=sub_env,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     before_ready = c_ready.read_text(encoding="utf-8")
 
