@@ -4,17 +4,13 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane knowledge-factory
-
-#### Stream (no stream)
-
-- [S2-05](../work/S2-05.md) — Git-Native Knowledge Factory & Semantic Graph Reasoning (governs, ttl_expired, impact, eos_skills Layer-1 immutability & Templates) · gate G2A
+_None._
 
 ## In progress
 
-- [S2-01a](../work/S2-01a.md) — Unified Governance Engine (eos_mandates.py + eos_orchestrator.py), Default Constitution Layer 0.5, Decision Ledger & Causal Rollback Planner · gate G2A
-- [S2-01c](../work/S2-01c.md) — O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_recall.py, SCHEMA_VERSION=2) · gate G2A
-- [S2-02](../work/S2-02.md) — Offline-Deterministic GitHub Community Watcher, Quarantined Ingestion, Reply & Auto-PR Payload Bridge · gate G2A
+- [S2-01b](../work/S2-01b.md) — Two-Tier Firewall (PRIV-05), Zero-False-Positive Privacy Defaults, Cloudflare Worker HMAC Update, Zero-PII Ship-to-Notify & Git-Base acceptance_sha256 Proof Guard · gate G2B
+- [S2-03](../work/S2-03.md) — Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines, 4-Phase Journal, Oscillation/Diff-Size Breakers, Multi-Wave + Cross-Model Verifier & Guarded Auto-PR · gate G2B
+- [S2-06](../work/S2-06.md) — Partitioned Watch-and-Act Reflex Engine (Isolated card_hops Namespace, Global Wakes/Min Bucket & Governance/Decision Wiring) · gate G2B
 
 ## Blocked
 
@@ -28,31 +24,29 @@ All 6 cards on this gate are done or dropped.
 
 ### G2A
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-01a (in_progress)
+All 4 cards on this gate are done or dropped.
 
 ### G2B
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 3.
+Open cards on this gate: 3 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S2-01a (in_progress) → S2-01b (todo)
+Longest open chain (1 cards): S2-01b (in_progress)
 
 ### G2C
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 7.
+Open cards on this gate: 1 of 1; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo)
+Longest open chain (2 cards): S2-01b (in_progress) → S2-04 (todo)
 
 ### G3
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 8.
+Open cards on this gate: 5 of 5; open cards upstream of them: 4.
 
-Longest open chain (7 cards): S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+Longest open chain (6 cards): S2-01b (in_progress) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ### Longest open chain overall
 
-7 cards: S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+6 cards: S2-01b (in_progress) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -63,14 +57,10 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S2 [S2]
-    S2_01a["S2-01a · Unified Governance Engine (eos_mandates.py + eos_orchestrat…"]:::in_progress
-    S2_01b["S2-01b · Two-Tier Firewall (PRIV-05), Zero-False-Positive Privacy De…"]:::todo
-    S2_01c["S2-01c · O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_…"]:::in_progress
-    S2_02["S2-02 · Offline-Deterministic GitHub Community Watcher, Quarantined…"]:::in_progress
-    S2_03["S2-03 · Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines,…"]:::todo
+    S2_01b["S2-01b · Two-Tier Firewall (PRIV-05), Zero-False-Positive Privacy De…"]:::in_progress
+    S2_03["S2-03 · Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines,…"]:::in_progress
     S2_04["S2-04 · Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga,…"]:::todo
-    S2_05["S2-05 · Git-Native Knowledge Factory & Semantic Graph Reasoning (go…"]:::todo
-    S2_06["S2-06 · Partitioned Watch-and-Act Reflex Engine (Isolated card_hops…"]:::todo
+    S2_06["S2-06 · Partitioned Watch-and-Act Reflex Engine (Isolated card_hops…"]:::in_progress
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50…"]:::todo
@@ -79,18 +69,9 @@ graph TD
     S3_04["S3-04 · v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml…"]:::todo
     S3_05["S3-05 · Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD),…"]:::todo
   end
-  S2_01a --> S2_01b
-  S2_01c --> S2_01b
-  S2_01a --> S2_03
-  S2_02 --> S2_03
-  S2_01a --> S2_04
   S2_01b --> S2_04
-  S2_01c --> S2_04
-  S2_02 --> S2_04
   S2_03 --> S2_04
-  S2_05 --> S2_04
   S2_06 --> S2_04
-  S2_01a --> S2_06
   S2_04 --> S3_01
   S2_04 --> S3_02
   S3_01 --> S3_03
