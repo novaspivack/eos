@@ -14,6 +14,7 @@ EOS is not just a CLI—it is a **shared operating contract** between humans, Gi
 8. [When to Run `check-rules` (Onboarding, Metaswarms, and CI)](#8-when-to-run-check-rules-onboarding-metaswarms-and-ci)
 9. [Avoiding Always-On Rule Eviction (The 3-Layer Rule Pattern)](#9-avoiding-always-on-rule-eviction-the-3-layer-rule-pattern)
 10. [Honest Boundaries: Heuristics vs. Semantic Review](#10-honest-boundaries-heuristics-vs-semantic-review)
+11. [Related Documentation](#related-documentation)
 
 ---
 
@@ -227,7 +228,7 @@ Most AI coding tools enforce a hidden character or token ceiling on always-on ru
 - **What it excels at:** Catching concrete mechanical clashes (`RL-01`..`RL-04`), common multi-agent footguns (`RL-05`..`RL-06`), unguarded external memory duplication (`RL-07`), IDE context bloat (`RL-08`), unwired repos, and duplicate spec filenames (`RL-09`) in milliseconds with near-zero false positives.
 - **What it cannot catch alone:** Subtle natural-language contradictions phrased in domain jargon (for example, a prose guideline that indirectly implies skipping human review gates). That is why `epic.py check-rules` pairs with the **standing semantic conflict-detection rule** in [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md): whenever an agent notices a subtle contradiction during work, it surfaces the clash to the user with a recommended fix and waits for approval before editing either rule file.
 
-### Further Reading
+## Related Documentation
 
 - [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
 - [EOS User Guide](../USER_GUIDE.md)

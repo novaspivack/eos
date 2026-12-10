@@ -8,8 +8,9 @@ This handbook explains how to run disciplined, profile-guided performance optimi
 2. [Zero-Dep Profiler Hints (`eos init --xray`)](#2-zero-dep-profiler-hints-eos-init---xray)
 3. [Pure-YAML Templates & `profile-guided-speedup` Blueprint](#3-pure-yaml-templates--profile-guided-speedup-blueprint)
 4. [Quantitative Tier 2 Criteria (When Rust / JIT Is Justified)](#4-quantitative-tier-2-criteria-when-rust--jit-is-justified)
-5. [Longitudinal Ratchet & Parity Verification](#5-longitudinal-ratchet--parity-verification)
-6. [Related Documentation](#6-related-documentation)
+5. [Worked `cProfile` & Tier 0/1 Speedup Example](#5-worked-cprofile--tier-01-speedup-example)
+6. [Longitudinal Ratchet, Troubleshooting & Parity Verification](#6-longitudinal-ratchet-troubleshooting--parity-verification)
+7. [Related Documentation](#7-related-documentation)
 
 ---
 
@@ -83,21 +84,80 @@ Never introduce a Rust/C/JIT dependency for I/O-bound code, CLI startup scripts,
 
 ---
 
-## 5. Longitudinal Ratchet & Parity Verification
+## 5. Worked `cProfile` & Tier 0/1 Speedup Example
 
-Prevent performance regressions from creeping back in after optimization:
+A real profiling session always starts by capturing call counts and cumulative time on a realistic benchmark fixture (never guessing from microbenchmarks). Below is a compact Python `cProfile` harness and the exact pattern that eliminates repeated config/YAML I/O inside loops:
 
-1. **Pin baseline & post-fix benchmark snapshots** (`epic.py snapshot`) and record real benchmark verification receipts via `epic.py verify <ID> --epic <EPIC_DIR> -- <benchmark_cmd>`.
-2. **Track longitudinal trends:** Append structured `{commit_sha, target, p50_ms, p95_ms, p99_ms, rss_mb}` entries to a repo benchmark ledger (e.g., `perf_history.jsonl`) or pair with `eos-eval-regression-gate.yml` in CI.
-3. **Verify zero semantic drift:** Run full correctness + property/fuzz suites alongside performance benchmarks before marking `perf-hotpath-audit` or `perf-rust-jit-eval` `done`.
+```sh
+# 1. Profile a hot snapshot or parser call and inspect top cumulative bottlenecks
+python3 -c '
+import cProfile, pstats, sys
+sys.path.insert(0, "framework")
+import streams
+pr = cProfile.Profile()
+pr.enable()
+streams.collect_repo_snapshot(".", lite=True)
+pr.disable()
+pstats.Stats(pr).sort_stats("cumtime").print_stats(15)
+'
+
+# 2. Record p50/p95 wall-clock timing across cold and warm passes
+python3 -c '
+import statistics, sys, time
+sys.path.insert(0, "framework")
+import streams
+times = []
+for _ in range(5):
+    streams.clear_caches()
+    t0 = time.perf_counter()
+    streams.collect_repo_snapshot(".", lite=True)
+    times.append((time.perf_counter() - t0) * 1000)
+print(f"cold p50={statistics.median(times):.2f}ms")
+'
+```
+
+### Common Tier 0/1 Bottleneck Patterns & Fixes
+
+| Symptom in `cProfile` | Root Cause | Tier 0/1 Fix |
+| :--- | :--- | :--- |
+| `yaml.load` / `load_repo_config` called `1,000+` times | Re-parsing YAML configs or `EPIC.md` inside an inner per-card loop | Hoist config/policy reads outside the loop; memoize by `(path, mtime_ns, size, ino)` within a single snapshot pass |
+| `subprocess.run(["git", ...])` dominates `select.poll` | Per-item `git rev-parse` or `git check-ignore` invocations | Batch via `git check-ignore --stdin -z` or resolve `.git` `gitdir:` pointers directly in Python |
+| `Path.resolve()` / `posix.lstat` > 20% of CPU | Re-resolving already-canonical paths inside tight loops | Resolve `repo_root` and base storage roots once per pass and reuse string-prefix relative checks |
+| Cold CLI startup > 40 ms | Building 200+ `argparse` subparsers and `gettext.find()` before dispatch | Lazy-construct only the target subparser unless `--help` or an unknown command is passed |
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 6. Related Documentation
+## 6. Longitudinal Ratchet, Troubleshooting & Parity Verification
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full list of all `20` templates and `13` loop blueprints.
+Prevent performance regressions from creeping back in after optimization:
+
+1. **Pin baseline & post-fix benchmark snapshots** (`epic.py snapshot`) and record real benchmark verification receipts via `epic.py verify <ID> --epic <EPIC_DIR> -- <benchmark_cmd>`.
+2. **Track longitudinal trends:** Append structured `{commit_sha, target, p50_ms, p95_ms, p99_ms, rss_mb}` entries to a repo benchmark ledger (e.g., `perf_history.jsonl`) or pair with `eos-eval-regression-gate.yml` in CI.
+3. **Verify zero semantic drift:** Run full correctness + differential parity assertions (comparing optimized output against uncached baseline output on edge cases) before marking `perf-hotpath-audit` or `perf-rust-jit-eval` `done`.
+
+```sh
+# Verify parity and latency ratchet tests, then record a card verification receipt
+python3 -m pytest -q tests/test_v191_perf_and_blueprints.py
+python3 eos/epic.py verify S2-04 --epic specs/EPIC_001_PERF -- python3 -m pytest -q tests/test_v191_perf_and_blueprints.py
+```
+
+### Troubleshooting
+
+| Issue | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| Warm run fast, cold run slow | In-memory cache hides per-call YAML/subprocess storms on cold start | Always benchmark with `clear_caches()` between iterations (`cold p50`) |
+| Optimization breaks live-edit detection | Memo cache lacks `mtime_ns` / `size` or cross-call invalidation | Scope cache to one pass or validate `_stat_sig(path)` on every hit |
+| `perf-rust-jit-eval` rejected at review | Hotspot is I/O-bound (`ast_purity != pure_cpu`) or `< 10%` `self_cpu` | Keep optimization in Tier 0/1 stdlib/algorithmic improvements |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 7. Related Documentation
+
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full list of all `23` templates, `14` loop blueprints, and `9` mandate presets.
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Mechanical-oracle beam/greedy optimization loops (`--with-module experiments`).
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** · **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)**
 

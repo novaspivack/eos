@@ -14,6 +14,7 @@ Modern AI coding agents can ship multi-file features in minutes—and introduce 
 8. [Step-by-Step Guide: Adding Formal Verification to Your Epic](#step-by-step-guide-adding-formal-verification-to-your-epic)
 9. [Copy-Paste EOS Formal Verification Card Template](#copy-paste-eos-formal-verification-card-template)
 10. [Honest Operational Boundaries](#honest-operational-boundaries)
+11. [Related Documentation](#related-documentation)
 
 ---
 
@@ -379,5 +380,16 @@ Even a green formal suite has explicit operational limits (see [Architecture](..
 - **Bounded model checking vs. unbounded production:** TLC proves properties up to the finite constants in `.cfg` (for example, 2 agents and `MaxEpoch = 2`). Larger actor counts or unmodeled semantics (such as NFS/SMB locking vs. local POSIX `flock`) fall outside the model.
 - **Model-to-code fidelity:** A TLA+ `.tla` file is only as honest as its `Models:` mapping. That is why EOS enforces `Models:` headers in `check_eos_invariants.py`, pairs every `_Fixed` spec with a failing `_Buggy*` counterexample, and auto-exports Lean 4 tables directly from Python instead of trusting hand-copied constants.
 - **Workflow receipts are not proofs:** A card marked `done` in `_eos/work/` records workflow state—not mathematical truth or release approval. Always verify actual command output, `stale --strict`, and `docs/VERIFICATION.md` records.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Related Documentation
+
+- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — When to pair Crucibles and Cross-Seam Bug Hunts with `formal-verify`.
+- **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Running multi-agent Lean 4 theorem-proving campaigns (`--with-module lean`).
+- **[Templates, Blueprints & Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Using the `formal-verify` template and `hardened-epic` blueprint.
+- **[Architecture](../ARCHITECTURE.md)** · **[Security Model](../../SECURITY.md)** · **[Verification Record](../VERIFICATION.md)**
 
 [↑ Back to Top](#table-of-contents)

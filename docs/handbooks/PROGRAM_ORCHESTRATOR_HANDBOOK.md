@@ -15,6 +15,7 @@ Unlike the automated policy, tick, and Skeptic engine documented in the [Metaswa
 7. [Uncommitted-Work Handoff & Dangling-Files Sweep](#7-uncommitted-work-handoff--dangling-files-sweep)
 8. [Multi-User & Multi-Device "Running State of Play" Rollups](#8-multi-user--multi-device-running-state-of-play-rollups)
 9. [Copy-Ready Universal Program Orchestrator Launch Prompt Template](#9-copy-ready-universal-program-orchestrator-launch-prompt-template)
+10. [Related Documentation](#related-documentation)
 
 ---
 
@@ -337,7 +338,7 @@ Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this
 - **Dangling-Files Sweep:** After an execution swarm finishes and pushes, check `git status` and `--kind handoff` messages; commit explicit `ready-to-commit` handoffs in a clean separate scoped commit, and escalate any unexplained dirty files under `## Decisions for you`.
 ```
 
-### Further Reading
+## Related Documentation
 
 - [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
 - [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)

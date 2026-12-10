@@ -1,16 +1,18 @@
 name: lean-audit
 title: "Lean 4 Soundness, Anti-Vacuity & Load-Bearing Audit: {{target}}"
-description: "Smart-reviewer audit verifying #print axioms, anti-vacuity, signature lock, and load-bearing reachability."
+description: "Smart-reviewer audit verifying #print axioms, anti-vacuity, signature lock, and load-bearing reachability (recommended module: lean)."
 stage: S3
 kind: task
 tags: [lean, audit, smart-reviewer]
+recommended_modules: [lean]
 vars:
   target: "GoalTheorem"
 scope: |
-  Audit Lean 4 proofs for `{{target}}` via `epic.py lean audit`:
-  1. Verify zero `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `@[implemented_by]`, `@[extern]`, or `Lean.ofReduceBool`.
-  2. Check `#print axioms {{target}}` is a subset of `{propext, Classical.choice, Quot.sound}`.
-  3. Verify zero vacuous/tautological statements (`False -> P`, contradictory hypotheses) and prune dead branches via `epic.py lean prune`.
+  Audit Lean 4 proofs for `{{target}}` via `epic.py lean audit` (requires optional `lean` module enabled via `--with-module lean`):
+  1. Verify zero `sorry`, `admit`, `axiom`, `native_decide`, `unsafe`, `@[implemented_by]`, `@[extern]`, guillemet/Unicode cheats, or `Lean.ofReduceBool`.
+  2. Check `#print axioms {{target}}` is a subset of `{propext, Classical.choice, Quot.sound}` and confirm `lake build` exits `0`.
+  3. Verify zero vacuous/tautological statements (`False -> P`, contradictory hypotheses, unused premises) and inspect frozen `*Defs.lean` / `*Stmt.lean` signature hashes.
+  4. Prune dead proof branches non-destructively via `epic.py lean prune` and verify backward reachability to `{{target}}`.
 acceptance: |
-  `epic.py lean audit` passes cleanly for `{{target}}` with standard axioms only, zero vacuity warnings, and load-bearing graph verified.
-key_facts: "Template: lean-audit ({{target}})"
+  `epic.py lean audit` and `lake build` pass cleanly for `{{target}}` with standard axioms only, zero vacuity warnings, untouched frozen interfaces, and load-bearing graph verified.
+key_facts: "Template: lean-audit ({{target}}, recommended module: lean)"

@@ -7,7 +7,11 @@ tags: [showcase, ui, optional]
 vars:
   feature: "UI Milestone"
 scope: |
-  Capture verified UI screenshots for {{feature}} and build a self-contained zero-CDN Highlight Deck via `epic.py showcase build --epic <EPIC_DIR>`.
+  Capture final verified UI screenshots for {{feature}} and build a self-contained zero-CDN Highlight Deck via `epic.py showcase build --epic <EPIC_DIR>`:
+  1. Capture clean screenshots across required viewports and locales: Desktop (`1440x900` Light & Dark), Mobile (`390x844`, `scrollWidth <= innerWidth`), and RTL (`ar` / `he` when localized).
+  2. Visually inspect every PNG directly (`read_file`) to confirm zero console errors, zero 4xx/5xx responses, zero clipped text, and clean hierarchy.
+  3. Author `captions.json` (mapping filenames or ordered entries with `title`, `caption`, `card_id`, `viewport`, `theme`) alongside the PNGs under your screenshots directory.
+  4. Run `epic.py showcase build --epic <EPIC_DIR> --shots <DIR> --out <DECK_HTML>` (never store final decks in `/tmp`) and verify keyboard navigation + lightbox rendering.
 acceptance: |
-  Self-contained zero-CDN HTML Highlight Deck generated with verified screenshots, captions, card IDs, and strict XSS escaping.
+  Self-contained zero-CDN HTML Highlight Deck generated from visually inspected PNGs with `captions.json` metadata, card IDs, and strict HTML/XSS escaping.
 key_facts: "Template: ui-showcase-deck (opt-in for UI epics)"

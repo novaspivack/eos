@@ -15,6 +15,7 @@ Configure EOS's outer-loop **Metaswarm Master Orchestrator** (`framework/eos_orc
 7. [Watchdog Tick, Cron & MCP Setup](#watchdog-tick-cron--mcp-setup)
 8. [Deterministic Worktree Conflict Adjudication](#deterministic-worktree-conflict-adjudication)
 9. [Skeptic QA Audit & Circuit-Breaker Auto-Pause](#skeptic-qa-audit--circuit-breaker-auto-pause)
+10. [Related Documentation](#related-documentation)
 
 ---
 
@@ -328,7 +329,7 @@ During `orchestrator tick --apply`, the orchestrator automatically trips `circui
 | **Claim Stall Timeout** | `stall_timeout_minutes` exceeded on a claimed card (default `60m`) |
 | **Blocked Chaining Sentinels** | Any `BLOCKED` Swarm Chaining Sentinel present under `.eos-board/sentinels/` |
 
-### Further Reading
+## Related Documentation
 
 - [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)
 - [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)

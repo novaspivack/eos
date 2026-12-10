@@ -22,7 +22,7 @@ EOS enforces a strict **Non-Autopilot Zero-Tax invariant**: if you use EOS stric
 
 - **Zero overhead by default:** Standard `claim`, `release`, `ready`, `doctor`, and the Dashboard run without governance banners or policy modals when governance is unconfigured (`is_governance_configured()` returns `False`).
 - **Silent-when-unconfigured `DOC-19`:** Doctor check `DOC-19` verifies governance hygiene, `PRIV-05` private-department isolation, `0o600` ledger permissions, and orphaned Autopilot crash journals — emitting zero findings on standard Non-Autopilot repositories.
-- **Instant opt-in via `/eos-govern` or CLI:** Activate governance whenever you want bounded autonomous execution, Shadow Policy simulation, or formal `DEC-*` decision locks via `/eos-govern` or `epic.py mandate`.
+- **Instant opt-in via `/eos-govern` or CLI:** Activate governance whenever you want bounded autonomous execution, Shadow Policy simulation, or formal `DEC-*` decision locks via the `/eos-govern` slash command or the `epic.py mandate` (policy/constitution) and `epic.py decide` (`DEC-*` ledger/rollback) CLI subcommands.
 
 ```sh
 # Inspect live governance state (shows silent/unconfigured on standard repos)

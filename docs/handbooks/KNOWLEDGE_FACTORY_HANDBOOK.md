@@ -48,7 +48,39 @@ python3 eos/epic.py knowledge check --epic specs/EPIC_001_KFL --json
 
 # 3. Inspect downstream blast radius before modifying a governing knowledge card
 python3 eos/epic.py knowledge impact KFL-01 --epic specs/EPIC_001_KFL --json
+
+# 4. Flag superseded or outdated knowledge with explicit lineage
+python3 eos/epic.py knowledge flag KFL-01 --classification superseded --superseded-by KFL-02 --reason "Replaced by v2 rate-limit policy" --epic specs/EPIC_001_KFL --json
 ```
+
+### Example `KFL-*` Card Front Matter
+
+```yaml
+---
+id: KFL-01
+title: "API Rate Limits & Retry Contract"
+stage: KFL
+status: done
+knowledge_kind: domain_knowledge   # skill | domain_knowledge | data_access
+governs:
+  - "framework/eos_control.py"
+  - "docs/API.md"
+valid_until: "2027-12-31"
+ttl_days: 90
+supersedes: []
+evidence:
+  - "tests/test_control_plane_and_chat.py"
+---
+```
+
+### Options Reference (`epic.py knowledge flag`)
+
+| Flag | Values / Type | Purpose |
+| :--- | :--- | :--- |
+| `--classification` | `outdated \| contradicted \| superseded \| low_salience` | Required reason category recorded by the knowledge curation gate |
+| `--superseded-by` | Card ID(s) | Links the newer replacement `KFL-*` card (required when superseding) |
+| `--reason` | `str` | Concise rationale appended to the audit trail |
+| `--confirm` | boolean flag | Explicit human confirmation required for permanent archival transitions |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -93,6 +125,28 @@ Multi-repo teams can express explicit cross-repository card dependencies (`cross
 - **Canonical Ref Syntax:** Reference upstream cards using `<repo-slug>:<CARD_ID>` (or `<repo-slug>/<EPIC_ID>:<CARD_ID>`) validated by `parse_cross_repo_ref()`.
 - **Symlink-Free Local Registry (`load_user_repo_registry`):** Resolves `<repo-slug>` strictly from your local user registry (`~/.eos/repos.yaml` or `~/.eos/repos.json`, verified symlink-free and never auto-fetching remote URLs).
 - **Cycle, Max-Depth & Privacy Enforcement (`CrossRepoLinkGateMatrix.lean`):** `detect_cross_repo_cycles()` catches cross-repo dependency cycles and excessive chain depth during `epic.py validate --strict`, while `evaluate_cross_repo_link_gate()` blocks leaking private foreign card titles or bodies into public repositories (`_is_foreign_card_private()`).
+
+### Example `~/.eos/repos.yaml` Cross-Repo Registry
+
+```yaml
+repos:
+  core-api:
+    path: /path/to/core-api
+    default_branch: main
+  shared-specs:
+    path: /path/to/shared-specs
+    visibility: public
+```
+
+Cards in a downstream repository can then reference `core-api:S1-04` (or `core-api/EPIC_002_API:S1-04`) under `cross_repo_depends_on:` and verify status via `epic.py validate --strict`.
+
+### Troubleshooting
+
+| Issue | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| `data_access` card rejected by `validate` | `visibility: private` missing on sensitive data playbook | Add `visibility: private` to card front matter and keep out of tracked exports |
+| `eos knowledge check` flags `ttl_expired` | Card passed `valid_until` or `ttl_days` window | Review evidence, create superseding `KFL-*` card with `supersedes:`, or renew TTL |
+| Cross-repo ref fails to resolve | Missing entry in `~/.eos/repos.yaml` or symlinked path | Register a real non-symlink local path in `~/.eos/repos.yaml` |
 
 [↑ Back to Top](#table-of-contents)
 

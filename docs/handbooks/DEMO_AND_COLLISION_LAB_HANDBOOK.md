@@ -13,6 +13,7 @@ Want to explore EOS on a realistic 16-epic project—and stress-test its anti-co
 5. [Running the Automated Multi-Process Race and Scale Benchmarks](#5-running-the-automated-multi-process-race-and-scale-benchmarks)
 6. [Live Multi-IDE Stress Tests (Real Concurrent Chats)](#6-live-multi-ide-stress-tests-real-concurrent-chats)
 7. [Resetting or Disposing of Your Playground Safely](#7-resetting-or-disposing-of-your-playground-safely)
+8. [Related Documentation](#related-documentation)
 
 ---
 
@@ -192,7 +193,7 @@ git checkout -- examples/showcase-demo
 
 - **Disposing of `/tmp/eos-collision-lab`:** Because it lives in a throwaway directory outside your real repositories, you can ignore it or clean it up manually whenever you finish.
 
-### Further Reading
+## Related Documentation
 
 - [Demo Project README](../../examples/showcase-demo/README.md)
 - [Collision Lab README](../../examples/collision-lab/README.md)

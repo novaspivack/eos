@@ -13,6 +13,7 @@ When multiple AI coding agents, IDEs, worktrees, or remote teammates share a rep
 7. [Stale Evidence and Append-Only Decisions Failures](#stale-evidence-and-append-only-decisions-failures)
 8. [Overlapping Owned Paths, Duplicate IDs and Interrupted Writes](#overlapping-owned-paths-duplicate-ids-and-interrupted-writes)
 9. [Honest Operational Boundaries](#honest-operational-boundaries)
+10. [Related Documentation](#related-documentation)
 
 ---
 
@@ -416,5 +417,16 @@ python3 eos/paper_trail.py recover --epic <EPIC_DIR>
 - **Local POSIX `flock` only:** Card locks, `claim_epoch` CAS, and `_atomic.py` guarantees apply to local POSIX filesystems (macOS and Linux). They are **not** validated on distributed/network filesystems (NFS/SMB) or native Windows locking.
 - **Cross-machine locking is eventual:** Across separate laptops or cloud nodes syncing via `epic.py board sync` (`refs/eos/board` or `refs/eos/users/<handle>`), two offline peers can claim the same card before syncing; EOS detects and surfaces conflicts deterministically (`claim_epoch`, `renumber`, `reclaim`, `inbox resolve`) rather than pretending to provide distributed consensus.
 - **Multi-file checkpoints are coordinated single-writer:** Keep one checkpoint coordinator per epic and maintain Git history/backups (see [Architecture](../ARCHITECTURE.md), [User Guide](../USER_GUIDE.md), and [FAQ](../FAQ.md)).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Related Documentation
+
+- **[SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)** — Strictly read-only multi-plane SRE rounds and incident quarantine.
+- **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Rolling back failed card attempts cleanly via `eos rewind`.
+- **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Preventing claim collisions across concurrent local chats and IDEs.
+- **[Security Model](../../SECURITY.md)** · **[Architecture](../ARCHITECTURE.md)** · **[User Guide](../USER_GUIDE.md)** · **[FAQ](../FAQ.md)**
 
 [↑ Back to Top](#table-of-contents)

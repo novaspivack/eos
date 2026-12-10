@@ -13,6 +13,7 @@ Publish a zero-PII public progress portal for open-source engineering campaigns 
 7. [GitHub Issue Application Intake Template](#github-issue-application-intake-template)
 8. [Contributor SSH Proof-of-Possession Onboarding](#contributor-ssh-proof-of-possession-onboarding)
 9. [Leader Review and Member Departure Lifecycle](#leader-review-and-member-departure-lifecycle)
+10. [Related Documentation](#related-documentation)
 
 ---
 
@@ -394,7 +395,7 @@ python3 eos/epic.py team leave --reason "Rotating off campaign"
 
 All three lifecycle escapes (`accept-application`, `decline-application`, and `team leave`) are strictly human-only (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`EOSCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS.
 
-### Further Reading
+## Related Documentation
 
 - [Security Policy](../../SECURITY.md)
 - [EOS User Guide](../USER_GUIDE.md)

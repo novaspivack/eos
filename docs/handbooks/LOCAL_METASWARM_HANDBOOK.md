@@ -16,6 +16,7 @@ Run multiple AI coding sessions in parallel on the same repository and epic — 
 10. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
 11. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
 12. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+13. [Related Documentation](#related-documentation)
 
 ---
 
@@ -693,7 +694,7 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 - **No distributed locking across separate machines locally:** Single-machine Metaswarms enjoy machine-checked `EOSClaimReorder.tla` (`11,448` states) guarantees and pass the 6-process OS collision simulator ([Collision Lab](../../examples/collision-lab/README.md)). Once you add a second laptop or remote cloud pod, use cross-device sync (see the [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
 - **Explicit override escapes exist:** Passing `--allow-overlap` or `--ack-precedence` is intentionally permitted for human/coordinator judgment calls and is logged to card history and the board.
 
-### Further Reading
+## Related Documentation
 
 - [EOS User Guide](../USER_GUIDE.md)
 - [EOS FAQ](../FAQ.md)

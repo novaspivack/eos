@@ -22,7 +22,7 @@ cards:
     title: "Stale Evidence, Doctor & Backlog Sweep: {{scope_label}}"
     depends_on: [dep_cve_audit]
     tags: [hygiene, doctor, stale]
-    scope: "Run `epic.py stale --strict --check-backlog`, `epic.py doctor --strict`, and `epic.py check-privacy --strict`; resolve stale cards or locks."
+    scope: "Run `epic.py stale --strict --check-backlog`, `epic.py doctor --strict`, `epic.py check-privacy --strict`, and (in EOS repos) `scripts/check_eos_invariants.py`; resolve stale cards or locks."
     acceptance: "`stale --strict`, `doctor --strict`, and `check-privacy --strict` pass with zero errors."
   - key: docs_freshness
     stage: S2

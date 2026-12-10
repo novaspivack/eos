@@ -279,8 +279,20 @@ def registration_problems(epic,data):
 
 def scope_problems(epic,data):
     # Coverage of whole source collections, including newly added legacy rows.
-    from paper_reconcile import collection_ids
-    current=collection_ids(root(epic)); saved={c['id'] for c in data['historical_cases']}
+    try:
+        from paper_reconcile import collection_ids
+        current=set(collection_ids(root(epic)) or ())
+    except ImportError:
+        manifest=directory(epic)/'collection_ids.json'
+        if manifest.is_file():
+            try:
+                loaded=json.loads(manifest.read_text(encoding='utf-8'))
+                if isinstance(loaded,list):current={str(x) for x in loaded}
+                elif isinstance(loaded,dict) and isinstance(loaded.get('ids'),list):current={str(x) for x in loaded['ids']}
+                else:return ['INVALID_COLLECTION_IDS_MANIFEST: expected JSON list or {"ids": [...]}']
+            except (OSError,ValueError) as exc:return [f'UNREADABLE_COLLECTION_IDS_MANIFEST: {exc}']
+        else:current=set()
+    saved={c['id'] for c in (data.get('historical_cases') or ())}
     return [f'UNRECONCILED_NEW_RECORD: {x}' for x in sorted(current-saved)]
 
 def paper_view(epic,data,value,freshness=None,registration=None,scope=None,history_freshness=None):

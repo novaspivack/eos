@@ -1,6 +1,6 @@
 name: profile-guided-speedup
 title: "Profile-Guided Hot-Path Speedup Loop"
-description: "Tier 0 Profiling -> Tier 1 Algorithmic/I/O Speedup -> Conditional Tier 2 Rust/JIT Eval -> Security Sweep -> Benchmark Gate -> Human Gate."
+description: "Tier 0 Profiling -> Tier 1 Algorithmic/I/O Speedup -> Conditional Tier 2 Rust/JIT Eval (when include_native_eval=true) -> Security Sweep -> Benchmark Gate -> Human Gate. Vars: budget_ms (target latency), include_native_eval (true | false controls native_jit_eval)."
 vars:
   target: "Critical Hot Path"
   budget_ms: "10"

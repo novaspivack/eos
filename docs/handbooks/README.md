@@ -183,7 +183,7 @@ python3 framework/epic.py sim-lab --json
 20. **[Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)** — Tour the bundled 16-epic Demo Project, test read-only MCP safely, and run the 4-process / 6-coordinator Collision Lab and 50-epic scale benchmark.
 21. **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Instantiate `23` pure-YAML card templates, `9` governance mandate templates, `14` atomic nested-loop blueprints (including Knowledge Curator Loop, Hot-Path Speedup, Rigorous Design, Eval Regression Gate, Expand-Contract Migrations, SRE Ops/Postmortem, and Hygiene/Docs Sweep), and optional zero-CDN UI Highlight Decks.
 22. **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — Author, type, stage, project into snapshots, and SHA-256 package your own optional EOS modules.
-23. **[Releases & Postmortems Handbook](RELEASES_AND_POSTMORTEMS_HANDBOOK.md)** — Use `--with-module releases` for customizable release playbooks (`rel init-playbook`), `HEAD`-pinned formal QA (`rel gate-check`), release train cards, auto-changelogs, and blameless postmortems.
+23. **[Releases & Postmortems Handbook](RELEASES_AND_POSTMORTEMS_HANDBOOK.md)** — Use `--with-module releases` for customizable release playbooks (`rel init-playbook`), `HEAD`-pinned formal QA (`rel gate-check`), release train cards, auto-changelogs, and blameless postmortems. See also **[EOS Release Playbook (Gates 0–6)](../RELEASE_PLAYBOOK.md)**.
 
 ### Research, Lean 4, AutoResearch, CRM & Non-Code Knowledge Management
 
@@ -265,6 +265,6 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-*See also: [README](../../README.md) · [Quick Start](../../QUICKSTART.md) · [Platform Architecture Map](../PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](../COMPARISON_MATRIX.md) · [FAQ](../FAQ.md) · [Vocabulary](../VOCABULARY.md) · [User Guide](../USER_GUIDE.md) · [Architecture](../ARCHITECTURE.md) · [Security Model](../../SECURITY.md) · [Verification](../VERIFICATION.md)*
+*See also: [README](../../README.md) · [Quick Start](../../QUICKSTART.md) · [Release Playbook](../RELEASE_PLAYBOOK.md) · [Platform Architecture Map](../PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](../COMPARISON_MATRIX.md) · [FAQ](../FAQ.md) · [Vocabulary](../VOCABULARY.md) · [User Guide](../USER_GUIDE.md) · [Architecture](../ARCHITECTURE.md) · [Security Model](../../SECURITY.md) · [Verification](../VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)

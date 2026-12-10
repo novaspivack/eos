@@ -1,17 +1,19 @@
 name: lean-sorry-fill
 title: "Lean 4 Leaf Proof Fill: {{lemma_name}}"
-description: "Disjoint leaf proof card importing only frozen interfaces (*Defs.lean / *Stmt.lean) with exclusive owns_paths."
+description: "Disjoint leaf proof card importing only frozen interfaces (*Defs.lean / *Stmt.lean) with exclusive owns_paths (recommended module: lean)."
 stage: S2
 kind: task
 tags: [lean, proof, fast-prover]
+recommended_modules: [lean]
 vars:
   lemma_name: "TargetLemma"
   lean_file: "Proofs/TargetLemma.lean"
 scope: |
-  Prove `{{lemma_name}}` inside `{{lean_file}}` importing only frozen `*Defs.lean` / `*Stmt.lean` interfaces:
-  1. Do NOT modify any frozen interface or theorem signature under `lean.locked_paths`.
-  2. Discharge all `sorry` goals cleanly without introducing custom `axiom`, `admit`, `native_decide`, `unsafe`, or `@[extern]`.
-  3. Verify `lake build` compiles `{{lean_file}}` cleanly.
+  Prove `{{lemma_name}}` inside `{{lean_file}}` importing only frozen `*Defs.lean` / `*Stmt.lean` interfaces (with `--with-module lean` enabled for `lean sync` / `lean.locked_paths` checks):
+  1. Do NOT modify any frozen interface or theorem signature under `lean.locked_paths` (`owns_paths` must remain disjoint from sibling proof cards).
+  2. Discharge all `sorry` goals cleanly without introducing custom `axiom`, `admit`, `native_decide`, `unsafe`, `@[implemented_by]`, or `@[extern]`.
+  3. Verify `lake build` compiles `{{lean_file}}` cleanly and run `#print axioms {{lemma_name}}` to confirm standard axioms only.
+  4. Avoid vacuous hypotheses or unused premises so the downstream `lean-audit` card passes on first review.
 acceptance: |
-  `{{lean_file}}` compiles with 0 sorry, 0 custom axioms, and untouched frozen interface files.
-key_facts: "Template: lean-sorry-fill ({{lean_file}})"
+  `{{lean_file}}` compiles cleanly via `lake build` with 0 sorry, standard axioms only, zero vacuity issues, and untouched frozen interface files.
+key_facts: "Template: lean-sorry-fill ({{lean_file}}, recommended module: lean)"

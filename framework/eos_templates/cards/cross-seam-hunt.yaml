@@ -7,10 +7,12 @@ tags: [cross-seam, security, qa]
 vars:
   subsystem: "Subsystem Boundaries"
 scope: |
-  Audit all subsystem seams around {{subsystem}}:
-  1. Check auth/RBAC, path containment, serialization, cache invalidation, and error-propagation boundaries.
-  2. Sweep sibling modules for every defect class found.
-  3. Add positive and negative regression tests for each closed seam.
+  Audit all subsystem seams around {{subsystem}} by reading real caller-to-callee paths end-to-end:
+  1. **Auth, RBAC & Trust Boundaries:** Verify CSRF/Host checks, path containment (`is_relative_to`, symlink rejection), and private-stream redaction on every entry point.
+  2. **Contract Drift & Serialization:** Check schema/type parity between backend JSON payloads, CLI flags, MCP tool schemas, and frontend DOM consumers (no dropped keys or silent coercions).
+  3. **Cache & Lifecycle Invalidation:** Verify mtime/SHA cache keys, lock ordering, partial-write rollback, and stale-read recovery across concurrent callers.
+  4. **Error Propagation & Sibling Sweep:** Confirm failures surface loudly (no silent `null`/`[]`/`200 OK` masking) and sweep all sibling modules for every defect class uncovered.
+  5. **Regression Tests:** Add both positive and adversarial negative tests for each closed seam.
 acceptance: |
-  All discovered cross-seam defects fixed or explicitly carded, with regression tests passing 100%.
+  All discovered cross-seam defects fixed or explicitly carded with dependencies wired, sibling surfaces swept, and positive + negative regression tests passing 100%.
 key_facts: "Template: cross-seam-hunt"

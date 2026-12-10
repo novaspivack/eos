@@ -4,6 +4,7 @@ description: "Karpathy-style mechanical-oracle experiment run over declared edit
 stage: EXP
 kind: task
 tags: [autoresearch, experiments]
+required_modules: [experiments]
 vars:
   wave: "1"
   hypothesis: "Candidate Experiment"
@@ -15,9 +16,10 @@ extra_meta:
   metric_direction: "{{metric_direction}}"
 scope: |
   Execute an isolated AutoResearch candidate run for Wave {{wave}} testing {{hypothesis}}:
-  1. Verify locked mechanical oracle SHA-256 before running evaluation.
-  2. Modify only declared editable_paths inside a disposable branch/worktree (never `git reset --hard` on main).
-  3. Record candidate metric ({{metric_name}}, direction={{metric_direction}}), params, and verdict in `_eos/experiments/ledger.jsonl`.
+  1. Verify locked mechanical oracle SHA-256 and baseline card status before running evaluation.
+  2. Modify only declared `editable_paths` inside a disposable branch/worktree (never `git reset --hard` on main).
+  3. Record deterministic seed/hyperparameters, candidate metric (`{{metric_name}}`, direction=`{{metric_direction}}`), and keep/discard verdict in `_eos/experiments/ledger.jsonl` via `epic.py exp evaluate`.
+  4. Revert or isolate rejected candidate edits cleanly so discarded runs leave zero untracked workspace drift.
 acceptance: |
-  Candidate evaluated against unchanged mechanical oracle and logged to `_eos/experiments/ledger.jsonl` with reproducible diff.
-key_facts: "Template: autoresearch-run (Wave {{wave}})"
+  Candidate evaluated against unchanged mechanical oracle, compared to Wave {{wave}} baseline, and logged to `_eos/experiments/ledger.jsonl` with reproducible diff and keep/discard verdict.
+key_facts: "Template: autoresearch-run (Wave {{wave}}, requires module: experiments)"

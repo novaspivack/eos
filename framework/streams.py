@@ -11,6 +11,7 @@ Stdlib + PyYAML only; never mutates repository files.
 from __future__ import annotations
 
 import collections
+import contextlib
 import copy
 import hashlib
 import json
@@ -20,7 +21,7 @@ import re
 import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 from zoneinfo import ZoneInfo
 
 import yaml
@@ -222,6 +223,222 @@ _CARD_CACHE: dict[str, tuple[tuple[int, int, int], Any, list[dict[str, Any]], li
 _DECISIONS_CACHE: dict[str, tuple[tuple[int, int, int], list[Any], list[str]]] = {}
 _EPIC_INGEST_CACHE: dict[tuple[Any, ...], tuple[Any, ...]] = {}
 _MAX_STREAM_CACHE = 4096
+
+_SNAPSHOT_TLS = threading.local()
+_SNAPSHOT_PATCH_LOCK = threading.RLock()
+_SNAPSHOT_PATCH_DEPTH = 0
+_SNAPSHOT_PATCH_ORIGS: dict[tuple[Any, str], Any] = {}
+
+
+def _repo_config_stat_sig(
+    path: Path | None = None,
+    repo_root: Path | None = None,
+) -> Any:
+    if path is not None:
+        return ("path", _stat_sig(Path(path)))
+    if repo_root is not None:
+        rr = Path(repo_root)
+        return (
+            "root",
+            _stat_sig(rr / "eos" / "eos_repo_config.yaml"),
+            _stat_sig(rr / "framework" / "eos_repo_config.yaml"),
+        )
+    return ("none", None)
+
+
+@contextlib.contextmanager
+def _snapshot_scoped_caches(
+    epic_mod: Any,
+) -> Iterator[None]:
+    """Memoize repeated read-only config/module/root/mandate lookups within one snapshot pass.
+
+    Thread-safe via ``threading.local()``: concurrent threads keep isolated
+    caches, disk-backed lookups validate ``_stat_sig`` on every hit, and zero
+    cross-call state survives after exiting the context manager.
+    """
+    global _SNAPSHOT_PATCH_DEPTH
+    prev_cache = getattr(_SNAPSHOT_TLS, "cache", None)
+    local_cache: dict[Any, Any] = {} if prev_cache is None else prev_cache
+    _SNAPSHOT_TLS.cache = local_cache
+
+    with _SNAPSHOT_PATCH_LOCK:
+        if _SNAPSHOT_PATCH_DEPTH == 0:
+            orig_load_repo_config = eos_config.load_repo_config
+            orig_enabled_modules = eos_config.enabled_modules
+            orig_module_hooks_by_name = eos_config.module_hooks_by_name
+            orig_all_stages = eos_config.all_stages
+            orig_all_ledger_stages = eos_config.all_ledger_stages
+            _SNAPSHOT_PATCH_ORIGS[(eos_config, "load_repo_config")] = orig_load_repo_config
+            _SNAPSHOT_PATCH_ORIGS[(eos_config, "enabled_modules")] = orig_enabled_modules
+            _SNAPSHOT_PATCH_ORIGS[(eos_config, "module_hooks_by_name")] = orig_module_hooks_by_name
+            _SNAPSHOT_PATCH_ORIGS[(eos_config, "all_stages")] = orig_all_stages
+            _SNAPSHOT_PATCH_ORIGS[(eos_config, "all_ledger_stages")] = orig_all_ledger_stages
+
+            def _cached_load_repo_config(
+                path: Path | None = None,
+                *,
+                repo_root: Path | None = None,
+            ) -> dict[str, Any]:
+                c = getattr(_SNAPSHOT_TLS, "cache", None)
+                if c is None:
+                    return orig_load_repo_config(path, repo_root=repo_root)
+                sig = _repo_config_stat_sig(path, repo_root)
+                key = ("load_repo_config", str(path) if path is not None else "", str(repo_root) if repo_root is not None else "")
+                hit = c.get(key)
+                if hit is not None and hit[0] == sig:
+                    return dict(hit[1])
+                res = orig_load_repo_config(path, repo_root=repo_root)
+                c[key] = (sig, res)
+                return dict(res) if isinstance(res, dict) else res
+
+            def _cached_enabled_modules(
+                *,
+                repo_root: Path | None = None,
+                config: dict[str, Any] | None = None,
+            ) -> list[str]:
+                c = getattr(_SNAPSHOT_TLS, "cache", None)
+                if c is None or config is not None:
+                    return orig_enabled_modules(repo_root=repo_root, config=config)
+                sig = _repo_config_stat_sig(None, repo_root)
+                key = ("enabled_modules", str(repo_root) if repo_root is not None else "")
+                hit = c.get(key)
+                if hit is not None and hit[0] == sig:
+                    return list(hit[1])
+                res = orig_enabled_modules(repo_root=repo_root, config=config)
+                c[key] = (sig, tuple(res))
+                return list(res)
+
+            def _cached_module_hooks_by_name(
+                *,
+                repo_root: Path | None = None,
+                config: dict[str, Any] | None = None,
+            ) -> list[tuple[str, Any]]:
+                c = getattr(_SNAPSHOT_TLS, "cache", None)
+                if c is None or config is not None:
+                    return orig_module_hooks_by_name(repo_root=repo_root, config=config)
+                sig = _repo_config_stat_sig(None, repo_root)
+                key = ("module_hooks_by_name", str(repo_root) if repo_root is not None else "")
+                hit = c.get(key)
+                if hit is not None and hit[0] == sig:
+                    return list(hit[1])
+                res = orig_module_hooks_by_name(repo_root=repo_root, config=config)
+                c[key] = (sig, tuple(res))
+                return list(res)
+
+            def _cached_all_stages(
+                *,
+                repo_root: Path | None = None,
+                config: dict[str, Any] | None = None,
+            ) -> tuple[str, ...]:
+                c = getattr(_SNAPSHOT_TLS, "cache", None)
+                if c is None or config is not None:
+                    return orig_all_stages(repo_root=repo_root, config=config)
+                sig = _repo_config_stat_sig(None, repo_root)
+                key = ("all_stages", str(repo_root) if repo_root is not None else "")
+                hit = c.get(key)
+                if hit is not None and hit[0] == sig:
+                    return hit[1]
+                res = orig_all_stages(repo_root=repo_root, config=config)
+                c[key] = (sig, res)
+                return res
+
+            def _cached_all_ledger_stages(
+                *,
+                repo_root: Path | None = None,
+                config: dict[str, Any] | None = None,
+            ) -> frozenset[str]:
+                c = getattr(_SNAPSHOT_TLS, "cache", None)
+                if c is None or config is not None:
+                    return orig_all_ledger_stages(repo_root=repo_root, config=config)
+                sig = _repo_config_stat_sig(None, repo_root)
+                key = ("all_ledger_stages", str(repo_root) if repo_root is not None else "")
+                hit = c.get(key)
+                if hit is not None and hit[0] == sig:
+                    return hit[1]
+                res = orig_all_ledger_stages(repo_root=repo_root, config=config)
+                c[key] = (sig, res)
+                return res
+
+            eos_config.load_repo_config = _cached_load_repo_config  # type: ignore[assignment]
+            eos_config.enabled_modules = _cached_enabled_modules  # type: ignore[assignment]
+            eos_config.module_hooks_by_name = _cached_module_hooks_by_name  # type: ignore[assignment]
+            eos_config.all_stages = _cached_all_stages  # type: ignore[assignment]
+            eos_config.all_ledger_stages = _cached_all_ledger_stages  # type: ignore[assignment]
+
+            if getattr(getattr(epic_mod, "find_repo_root", None), "__module__", "") == "epic":
+                orig_find_repo_root = epic_mod.find_repo_root
+                _SNAPSHOT_PATCH_ORIGS[(epic_mod, "find_repo_root")] = orig_find_repo_root
+
+                def _cached_find_repo_root(start: Path) -> Path | None:
+                    c = getattr(_SNAPSHOT_TLS, "cache", None)
+                    if c is None:
+                        return orig_find_repo_root(start)
+                    lookup = start.parent if (isinstance(start, Path) and start.suffix == ".md") else start
+                    key = ("find_repo_root", str(lookup))
+                    if key in c:
+                        return c[key]
+                    res = orig_find_repo_root(start)
+                    c[key] = res
+                    return res
+
+                epic_mod.find_repo_root = _cached_find_repo_root
+
+            if _eos_mandates is not None:
+                if getattr(getattr(_eos_mandates, "_resolve_primary_root", None), "__module__", "") == "eos_mandates":
+                    orig_resolve_primary_root = _eos_mandates._resolve_primary_root
+                    _SNAPSHOT_PATCH_ORIGS[(_eos_mandates, "_resolve_primary_root")] = orig_resolve_primary_root
+
+                    def _cached_resolve_primary_root(repo_root: Path | str) -> Path:
+                        c = getattr(_SNAPSHOT_TLS, "cache", None)
+                        if c is None:
+                            return orig_resolve_primary_root(repo_root)
+                        key = ("resolve_primary_root", str(repo_root))
+                        if key in c:
+                            return c[key]
+                        res = orig_resolve_primary_root(repo_root)
+                        c[key] = res
+                        return res
+
+                    _eos_mandates._resolve_primary_root = _cached_resolve_primary_root  # type: ignore[assignment]
+
+                if getattr(getattr(_eos_mandates, "_load_private_json_doc", None), "__module__", "") == "eos_mandates":
+                    orig_load_priv_json = _eos_mandates._load_private_json_doc
+                    _SNAPSHOT_PATCH_ORIGS[(_eos_mandates, "_load_private_json_doc")] = orig_load_priv_json
+
+                    def _cached_load_priv_json(
+                        r_root: Path,
+                        rel_path: str,
+                        default: dict[str, Any],
+                    ) -> dict[str, Any]:
+                        c = getattr(_SNAPSHOT_TLS, "cache", None)
+                        if c is None:
+                            return orig_load_priv_json(r_root, rel_path, default)
+                        target = Path(r_root) / rel_path
+                        sig = _stat_sig(target)
+                        key = ("mandate_json", str(r_root), rel_path)
+                        hit = c.get(key)
+                        if hit is not None and hit[0] == sig:
+                            return hit[1] if sig is not None else dict(hit[1])
+                        res = orig_load_priv_json(r_root, rel_path, default)
+                        c[key] = (sig, res)
+                        return res if sig is not None else dict(res)
+
+                    _eos_mandates._load_private_json_doc = _cached_load_priv_json  # type: ignore[assignment]
+
+        _SNAPSHOT_PATCH_DEPTH += 1
+    try:
+        yield
+    finally:
+        if prev_cache is None:
+            _SNAPSHOT_TLS.cache = None
+        else:
+            _SNAPSHOT_TLS.cache = prev_cache
+        with _SNAPSHOT_PATCH_LOCK:
+            _SNAPSHOT_PATCH_DEPTH -= 1
+            if _SNAPSHOT_PATCH_DEPTH == 0:
+                for (mod_obj, attr_name), orig_fn in list(_SNAPSHOT_PATCH_ORIGS.items()):
+                    setattr(mod_obj, attr_name, orig_fn)
+                _SNAPSHOT_PATCH_ORIGS.clear()
 
 
 def clear_caches() -> None:
@@ -735,16 +952,25 @@ def _discover_epic_dirs(
     return sorted(found, key=lambda p: p.as_posix())
 
 
-def _is_custom_stream_storage_path(ep_dir: Path, repo_root: Path) -> bool:
+def _is_custom_stream_storage_path(
+    ep_dir: Path,
+    repo_root: Path,
+    *,
+    resolved_bases: tuple[Path, ...] | None = None,
+) -> bool:
     """Return True when ``ep_dir`` lives under dedicated custom-stream storage (``specs/STREAMS/`` or ``.eos-local/streams/``)."""
     try:
-        resolved = ep_dir.resolve()
-        root = repo_root.resolve()
+        resolved = ep_dir if ep_dir.is_absolute() else ep_dir.resolve()
+        if resolved_bases is None:
+            root = repo_root if repo_root.is_absolute() else repo_root.resolve()
+            bases = ((root / "specs" / "STREAMS").resolve(), (root / ".eos-local" / "streams").resolve())
+        else:
+            bases = resolved_bases
     except OSError:
         return False
-    for base in (root / "specs" / "STREAMS", root / ".eos-local" / "streams"):
+    for base in bases:
         try:
-            if resolved.is_relative_to(base.resolve()):
+            if resolved.is_relative_to(base):
                 return True
         except OSError:
             continue
@@ -785,9 +1011,13 @@ def _auto_discover_streams(
     excluded = {p.resolve() for p in (exclude_dirs or set())}
 
     grouped: dict[str, list[Path]] = collections.defaultdict(list)
+    custom_bases = (
+        (repo_root / "specs" / "STREAMS").resolve(),
+        (repo_root / ".eos-local" / "streams").resolve(),
+    )
     for ep_dir in epics:
         resolved_ep = ep_dir.resolve()
-        if resolved_ep in excluded or _is_custom_stream_storage_path(resolved_ep, repo_root):
+        if resolved_ep in excluded or _is_custom_stream_storage_path(resolved_ep, repo_root, resolved_bases=custom_bases):
             continue
         rel = _rel_display(ep_dir, repo_root)
         cat = _infer_epic_category(ep_dir.name, rel)
@@ -1001,7 +1231,24 @@ def _load_cards_cached(
         cards[card.id] = card
         if not card.error:
             extras[card.id] = (comments, history, full_md)
-    sorted_cards = dict(sorted(cards.items(), key=lambda kv: epic_mod.card_sort_key(kv[0], kv[1].stage)))
+    if getattr(getattr(epic_mod, "card_sort_key", None), "__module__", "") == "epic":
+        eff_stages = epic_mod._effective_stages(None)
+        stage_rank = {st: idx for idx, st in enumerate(eff_stages)}
+        n_stages = len(eff_stages)
+        sorted_cards = dict(
+            sorted(
+                cards.items(),
+                key=lambda kv: (
+                    stage_rank.get(
+                        kv[1].stage if kv[1].stage in stage_rank else kv[0].split("-", 1)[0],
+                        n_stages,
+                    ),
+                    epic_mod.natural_key(kv[0]),
+                ),
+            )
+        )
+    else:
+        sorted_cards = dict(sorted(cards.items(), key=lambda kv: epic_mod.card_sort_key(kv[0], kv[1].stage)))
     return sorted_cards, errors, extras
 
 
@@ -1628,6 +1875,9 @@ def _check_card_evidence(
     unhashed_out: list[str] | None = None,
     epic_closed: bool | None = None,
 ) -> tuple[bool, list[str]]:
+    evidence_refs = card.lst("evidence")
+    if not evidence_refs:
+        return (False, [])
     reasons: list[str] = []
     recorded_map = card.meta.get("evidence_hashes") if isinstance(getattr(card, "meta", None), dict) else None
     recorded_hashes: dict[str, str] = (
@@ -1676,7 +1926,7 @@ def _check_card_evidence(
                 f"(recorded {norm_expected[:12]}, current {norm_actual[:12]})"
             )
 
-    for ref in card.lst("evidence"):
+    for ref in evidence_refs:
         raw = ref.strip()
         candidate = _evidence_candidate_token(raw)
         if candidate is None:
@@ -2052,6 +2302,31 @@ def collect_repo_snapshot(
     if epic_mod is None:
         import epic as epic_mod  # local import avoids circular startup import
 
+    with _snapshot_scoped_caches(epic_mod):
+        return _collect_repo_snapshot_impl(
+            repo_root,
+            config_path=config_path,
+            extra_streams_path=extra_streams_path,
+            exclude_private=exclude_private,
+            tracked_only=tracked_only,
+            epic_mod=epic_mod,
+            today=today,
+            lite=lite,
+        )
+
+
+def _collect_repo_snapshot_impl(
+    repo_root: Path | str,
+    *,
+    config_path: Path | None = None,
+    extra_streams_path: Path | None = None,
+    exclude_private: bool = False,
+    tracked_only: bool = False,
+    epic_mod: Any,
+    today: date | None = None,
+    lite: bool = False,
+) -> dict[str, Any]:
+
     root = Path(repo_root).expanduser().resolve()
     today_date = today or date.today()
     cfg, configured_streams = _resolve_configured_streams(
@@ -2067,6 +2342,60 @@ def collect_repo_snapshot(
     team_cfg = eos_config.load_team_config(repo_full_cfg)
     local_identity = eos_config.resolve_local_identity(root, repo_full_cfg)
     local_handle = str(local_identity.get("handle") or "").strip()
+
+    today_str = today_date.isoformat()
+    cfg_sig = json.dumps(
+        {
+            "local_handle": local_handle,
+            "team": repo_full_cfg.get("team") if isinstance(repo_full_cfg, dict) else None,
+            "privacy_policy": privacy_policy,
+        },
+        sort_keys=True,
+        default=str,
+    )
+    cfg_for_mods = repo_full_cfg if repo_full_cfg else None
+    try:
+        snapshot_extra_stages = eos_config.module_extra_stages(repo_root=root, config=cfg_for_mods)
+    except Exception:
+        snapshot_extra_stages = ()
+    snapshot_card_ref_re = re.compile(
+        rf"\b(?:(EPIC_\d+_[A-Z0-9]{{3}})/)?((?:{eos_config.stage_regex_fragment(snapshot_extra_stages)})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
+    )
+    try:
+        snapshot_mod_hooks = eos_config.module_hooks(repo_root=root, config=cfg_for_mods)
+    except Exception:  # noqa: BLE001
+        snapshot_mod_hooks = []
+
+    custom_storage_bases = (
+        (root / "specs" / "STREAMS").resolve(),
+        (root / ".eos-local" / "streams").resolve(),
+    )
+    priv_stream_fast_path = (
+        getattr(getattr(_eos_priv, "is_epic_in_private_stream", None), "__module__", "") == "eos_privacy"
+        and hasattr(_eos_priv, "_load_all_configured_streams")
+        and hasattr(_eos_priv, "_stream_paths")
+        and hasattr(_eos_priv, "DEFAULT_PRIVATE_STORAGE_ROOT")
+    )
+    priv_stream_targets: list[tuple[Path, tuple[int, int], bool]] = []
+    priv_storage_bases: tuple[Path, ...] = ()
+    if priv_stream_fast_path:
+        for ps in _eos_priv._load_all_configured_streams(root):
+            ps_priv = bool(ps.get("private", False))
+            for rel_p in _eos_priv._stream_paths(ps, root):
+                try:
+                    t_res = (root / rel_p).resolve()
+                except OSError:
+                    continue
+                priv_stream_targets.append((t_res, (len(t_res.parts), 1 if ps_priv else 0), ps_priv))
+        priv_root_rel = str(privacy_policy.get("private_storage_root") or _eos_priv.DEFAULT_PRIVATE_STORAGE_ROOT)
+        priv_storage_bases = tuple(
+            b.resolve()
+            for b in (
+                root / ".eos-local" / "streams",
+                root / priv_root_rel,
+                root / "internal" / "founder-private",
+            )
+        )
 
     streams_out: list[dict[str, Any]] = []
     epics_out: list[dict[str, Any]] = []
@@ -2153,16 +2482,7 @@ def collect_repo_snapshot(
         seen_epic_dirs.add(resolved)
 
         has_audit_claims = (resolved / "_eos" / "audit" / "claims.yaml").is_file() or (resolved / "_eos" / "audit" / "AUTHORITY.json").is_file()
-        ep_fp = _epic_fingerprint(resolved, root, today.isoformat() if today is not None else date.today().isoformat())
-        cfg_sig = json.dumps(
-            {
-                "local_handle": local_handle,
-                "team": repo_full_cfg.get("team") if isinstance(repo_full_cfg, dict) else None,
-                "privacy_policy": privacy_policy,
-            },
-            sort_keys=True,
-            default=str,
-        )
+        ep_fp = _epic_fingerprint(resolved, root, today_str)
         ingest_key = (
             str(root),
             str(resolved),
@@ -2243,18 +2563,39 @@ def collect_repo_snapshot(
         epic_meta: dict[str, Any] = {}
         epic_title = ep.name
         epic_scope = ""
+        epic_closed_flag = False
         if epic_md.is_file():
             raw_epic, _ = _safe_read_text(epic_md)
             epic_meta, epic_body = _split_front_matter(raw_epic)
             t_fallback, _h, exc_txt = _extract_title_and_headings(epic_body, ep.name)
             epic_title = str(epic_meta.get("title") or t_fallback or ep.name)
             epic_scope = str(epic_meta.get("scope") or exc_txt or "")
+            epic_closed_flag = re.search(
+                r"(?m)^status\s*:\s*['\"]?(complete|superseded)['\"]?\s*$",
+                raw_epic[:2048],
+            ) is not None
 
-        eff_is_private = (
-            bool(is_private)
-            or _is_epic_meta_private(epic_meta)
-            or _eos_priv.is_epic_in_private_stream(root, resolved)
-        )
+        if priv_stream_fast_path:
+            best_key = (-1, -1)
+            owning_private = False
+            for t_res, cand_key, ps_priv in priv_stream_targets:
+                if resolved == t_res or resolved.is_relative_to(t_res):
+                    if cand_key > best_key:
+                        best_key = cand_key
+                        owning_private = ps_priv
+            under_priv_storage = any(resolved.is_relative_to(b) for b in priv_storage_bases)
+            eff_is_private = (
+                bool(is_private)
+                or _is_epic_meta_private(epic_meta)
+                or owning_private
+                or under_priv_storage
+            )
+        else:
+            eff_is_private = (
+                bool(is_private)
+                or _is_epic_meta_private(epic_meta)
+                or _eos_priv.is_epic_in_private_stream(root, resolved)
+            )
         if exclude_private and eff_is_private:
             return 0
 
@@ -2365,7 +2706,7 @@ def collect_repo_snapshot(
                         kg_edges.append({"from": claim_node_id, "to": f"card/{ep.name}/{owner_cid}", "rel": "owned_by"})
                     for dep_claim in claim.get("depends_on") or []:
                         kg_edges.append({"from": claim_node_id, "to": f"claim/{ep.name}/{dep_claim}", "rel": "depends_on"})
-                    for _hooks in _module_hooks_or_empty(root):
+                    for _hooks in snapshot_mod_hooks:
                         if hasattr(_hooks, "claim_kg_edges"):
                             kg_edges.extend(_hooks.claim_kg_edges(ep.name, claim))
             except Exception as exc:
@@ -2449,7 +2790,10 @@ def collect_repo_snapshot(
                 card, privacy_policy, root, eos_priv_mod=_eos_priv
             )
             is_claimed = bool(epic_mod.is_card_claimed(card))
-            claimer = epic_mod.claimed_by(card) or ""
+            if is_claimed and getattr(getattr(epic_mod, "claimed_by", None), "__module__", "") == "epic":
+                claimer = card.opt("agent") or card.opt("owner") or "active worker"
+            else:
+                claimer = (epic_mod.claimed_by(card) or "") if is_claimed else ""
             prio = epic_mod.card_priority(card)
             is_held = bool(epic_mod.is_card_held(card))
             hold_reason = card.opt("hold_reason") or ""
@@ -2485,7 +2829,12 @@ def collect_repo_snapshot(
                 effective_status = card.status
 
             is_stale, stale_reasons = _check_card_evidence(
-                epic_mod, ep, card, tracked_only=tracked_only, repo_root=root
+                epic_mod,
+                ep,
+                card,
+                tracked_only=tracked_only,
+                repo_root=root,
+                epic_closed=epic_closed_flag,
             )
             if is_stale:
                 epic_stale_cards += 1
@@ -2568,9 +2917,8 @@ def collect_repo_snapshot(
                 kg_edges.append({"from": f"card/{uid}", "to": f"card/{moved_to}", "rel": "moved_to"})
 
             related_links = card.lst("related")
-            ref_re = card_id_ref_re(root)
             for rel_ref in related_links:
-                for m_ref in ref_re.finditer(rel_ref):
+                for m_ref in snapshot_card_ref_re.finditer(rel_ref):
                     r_ep = m_ref.group(1) or ep.name
                     r_cid = m_ref.group(2)
                     r_uid = f"{r_ep}/{r_cid}"
@@ -2583,7 +2931,7 @@ def collect_repo_snapshot(
                         })
                         kg_edges.append({"from": f"card/{uid}", "to": f"card/{r_uid}", "rel": "related"})
 
-            for _hooks in _module_hooks_or_empty(root):
+            for _hooks in snapshot_mod_hooks:
                 if hasattr(_hooks, "card_kg_edges"):
                     kg_edges.extend(_hooks.card_kg_edges(ep.name, card.id, card.meta))
 
@@ -2882,6 +3230,7 @@ def collect_repo_snapshot(
                 })
 
         dec_path = ep.eos / "DECISIONS.md"
+        dec_path_resolved = str(dec_path.resolve()) if decisions else ""
         for dec in decisions:
             d_uid = f"{ep.name}/{dec.id}"
             d_date_m = re.match(r"^D-(\d{4})(\d{2})(\d{2})-", dec.id)
@@ -2916,7 +3265,7 @@ def collect_repo_snapshot(
                 "summary": clean_summary,
                 "markdown": dec.text,
                 "cited_by": dec_cited_by.get(dec.id, []),
-                "path": str(dec_path.resolve()),
+                "path": dec_path_resolved,
                 "rel_path": _rel_display(dec_path, root),
             })
             if d_ts_utc:
@@ -2947,7 +3296,7 @@ def collect_repo_snapshot(
                 "stream_id": stream_id,
                 "status": "standing" if dec.flag("standing") else dec.fields.get("status", "active"),
                 "tags": [ep.name, "decision"],
-                "path": str(dec_path.resolve()),
+                "path": dec_path_resolved,
                 "rel_path": _rel_display(dec_path, root),
                 "updated_at": d_sort_date,
                 "stale": False,
@@ -3089,7 +3438,7 @@ def collect_repo_snapshot(
                 if not target.is_dir():
                     continue
                 any_exists = True
-                target_in_custom_storage = _is_custom_stream_storage_path(target, root)
+                target_in_custom_storage = _is_custom_stream_storage_path(target, root, resolved_bases=custom_storage_bases)
                 for ep_dir in _discover_epic_dirs(
                     target,
                     max_depth=int(raw_stream.get("max_depth", 4)),
@@ -3098,7 +3447,7 @@ def collect_repo_snapshot(
                     resolved_ep = ep_dir.resolve()
                     if resolved_ep in claimed_epic_dirs:
                         continue
-                    if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved_ep, root):
+                    if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved_ep, root, resolved_bases=custom_storage_bases):
                         continue
                     item_count += _ingest_epic(
                         ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
@@ -3152,7 +3501,7 @@ def collect_repo_snapshot(
                                 um = URL_RE.search(v)
                                 if um:
                                     url_val = um.group(0).rstrip(".,;)")
-                            for cm in card_id_ref_re(root).finditer(v):
+                            for cm in snapshot_card_ref_re.finditer(v):
                                 linked_cards.append(cm.group(0))
                         row_id = f"{sid.upper()}-{row_idx:02d}"
                         uid = f"{sid}/{row_id}"
@@ -3283,7 +3632,7 @@ def collect_repo_snapshot(
                         "depends_on": [],
                         "depends_on_raw": [],
                         "moved_to": "",
-                        "related": list(dict.fromkeys(m.group(0) for m in card_id_ref_re(root).finditer(text)))[:20],
+                        "related": list(dict.fromkeys(m.group(0) for m in snapshot_card_ref_re.finditer(text)))[:20],
                         "decisions": list(dict.fromkeys(DECISION_REF_RE.findall(text)))[:20],
                         "specs": [],
                         "evidence": [],
@@ -3298,7 +3647,7 @@ def collect_repo_snapshot(
                         "next_due": "",
                         "external_refs": [],
                         "headings": headings,
-                        "path": str(md_file.resolve()),
+                        "path": (md_resolved_str := str(md_file.resolve())),
                         "rel_path": _rel_display(md_file, root),
                         "excerpt": excerpt,
                     }
@@ -3312,7 +3661,7 @@ def collect_repo_snapshot(
                         "stream_id": sid,
                         "status": status_val,
                         "tags": tags,
-                        "path": str(md_file.resolve()),
+                        "path": md_resolved_str,
                         "rel_path": _rel_display(md_file, root),
                         "stale": False,
                         "summary": excerpt,

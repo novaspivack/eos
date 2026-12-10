@@ -1,6 +1,6 @@
 name: rigorous-design-loop
 title: "Rigorous Multi-Critic Design Loop"
-description: "Anti-Bloat Brief -> Role-Matched Cold Critics -> Scoped Build -> Multi-Viewport/RTL Visual Review -> Cold-Eye/Align -> Human Sign-Off."
+description: "Anti-Bloat Brief -> Role-Matched Cold Critics -> Scoped Build -> Multi-Viewport/RTL Visual Review (when has_ui=true) -> Cold-Eye/Align -> Human Sign-Off. Vars: mode (visual_ui | product_workflow | system_api_data | redesign_audit), has_ui (true | false controls visual_review)."
 vars:
   feature: "Target Feature"
   mode: "product_workflow"

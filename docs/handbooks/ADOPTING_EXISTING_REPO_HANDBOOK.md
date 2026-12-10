@@ -12,6 +12,7 @@ You do not need a greenfield repository to adopt EOS—and you **never** have to
 6. [Step 5: Public Repository Gitignore and Privacy Hygiene](#step-5-public-repository-gitignore-and-privacy-hygiene)
 7. [Ongoing Maintenance: Safe Framework Upgrades and Manifest Drift](#ongoing-maintenance-safe-framework-upgrades-and-manifest-drift)
 8. [Adoption Readiness Checklist](#adoption-readiness-checklist)
+9. [Related Documentation](#related-documentation)
 
 ---
 
@@ -310,7 +311,7 @@ Confirm each readiness item:
 - [ ] `epic.py checkpoint` passes `validate --strict` cleanly on every active epic.
 - [ ] `epic.py site serve` renders all streams, **Graphs** (`Dependency DAG` and `Knowledge Graph`), and **Audit & Rules** cleanly on `127.0.0.1`.
 
-### Further Reading
+## Related Documentation
 
 - [EOS Installation Guide](../INSTALLATION.md)
 - [EOS User Guide](../USER_GUIDE.md)

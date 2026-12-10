@@ -8,7 +8,7 @@ This handbook explains how to run **read-only multi-plane SRE & ops health round
 2. [Running an SRE Ops Round (`sre-ops-round`)](#2-running-an-sre-ops-round-sre-ops-round)
 3. [Incident Quarantine & Intake (`INC-*` / `BUG-*` / `INB-*`)](#3-incident-quarantine--intake-inc---bug---inb-)
 4. [Blameless Postmortem Loop (`incident-postmortem-loop`)](#4-blameless-postmortem-loop-incident-postmortem-loop)
-5. [Recurring Schedule Template (`_eos/AUTOMATIONS.md`)](#5-recurring-schedule-template-_eosautomationsmd)
+5. [Recurring Schedule Template (`_eos/AUTOMATIONS.md`) & Escalation Matrix](#5-recurring-schedule-template-_eosautomationsmd--escalation-matrix)
 6. [Related Documentation](#6-related-documentation)
 
 ---
@@ -82,9 +82,50 @@ python3 eos/epic.py rel gate-check --epic specs/EPIC_002_REL
 
 ---
 
-## 5. Recurring Schedule Template (`_eos/AUTOMATIONS.md`)
+## 5. Recurring Schedule Template (`_eos/AUTOMATIONS.md`) & Escalation Matrix
 
 Use the copy-ready schedule template in [`examples/integrations/sre-ops-round-automation.md`](../../examples/integrations/sre-ops-round-automation.md) to track scheduled SRE rounds (`0 11,17 * * *`), record the baseline `main` SHA cursor, and hand off recurring schedules cleanly between chat sessions without duplicate concurrent pollers.
+
+### Minimal `_eos/AUTOMATIONS.md` Cursor Block
+
+```markdown
+# Recurring SRE Ops Cursor
+- **Schedule:** `0 11,17 * * *` (Eastern Time)
+- **Last Baseline `main` SHA:** `<40-char-sha>`
+- **Last Clean Health Snapshot:** `specs/EPIC_002_OPS/evidence/sre-health.json`
+- **Active Poller Lease:** single session only (check `eos board read` before scheduling)
+```
+
+### Example Quarantined Incident Card (`INC-01.md`)
+
+```yaml
+---
+id: INC-01
+title: "Investigate elevated 502 rate on /api/webhooks"
+stage: INC
+status: todo
+incident_severity: SEV1
+root_cause_card: ""
+action_items:
+  - "Correlate 502 timestamps against commits since baseline SHA"
+  - "Add regression test for upstream timeout handling"
+---
+```
+
+### Observe-vs-Escalate Decision Matrix
+
+| Finding / Action | Allowed Autonomously? | Required Path |
+| :--- | :--- | :--- |
+| Read CI logs, Sentry/Datadog JSON exports, deploy status | **Yes (read-only)** | Pin via `epic.py snapshot` or `epic.py sync import` |
+| File `INC-*` / `BUG-*` card or fix code + add regression test | **Yes (repo-local)** | Claim card, fix, run `epic.py verify`, release |
+| Production redeploy, DNS/worker edit, secret/env mutation, alert silence | **No (human gate)** | Surface under `## Decisions for you` or `epic.py wait-human` |
+
+### Troubleshooting
+
+| Issue | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| Duplicate alerts filed across consecutive rounds | Missing `main` SHA cursor or no check against open `INC-*`/`BUG-*` | Update `_eos/AUTOMATIONS.md` cursor SHA and check open cards before creating new ones |
+| Raw token/DSN rejected by `check-privacy` | Unscrubbed external error payload pasted into card body | Always import via `epic.py sync import` or `epic.py snapshot` so scrubbing runs first |
 
 [↑ Back to Top](#table-of-contents)
 

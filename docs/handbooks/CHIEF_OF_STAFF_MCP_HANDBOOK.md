@@ -13,6 +13,7 @@ Connect an executive **Chief of Staff (CoS)** agent or multi-repo orchestrator d
 7. [Built-In Resources and Chief of Staff Prompts](#built-in-resources-and-chief-of-staff-prompts)
 8. [Browser Desktop Alerts & Chief of Staff Mobile/Email Alert Bridges](#browser-desktop-alerts--chief-of-staff-mobileemail-alert-bridges)
 9. [Zero-Trust Boundaries and Security Guarantees](#zero-trust-boundaries-and-security-guarantees)
+10. [Related Documentation](#related-documentation)
 
 ---
 
@@ -381,7 +382,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ma
 | **Strict typed JSON Schemas** | Every MCP tool enforces `additionalProperties: false`, `required`, and `enum` validation before invoking handlers. |
 | **Typed `effect_class` & `outcome_state`** | Every tool exposes `annotations.effect_class` (`read`, `change`, `send`, `spend`, `irreversible`) in `tools/list`, and every `tools/call` result emits a structured `outcome_state` (`done`, `refused`, `failed`, `cancelled`, `unknown`). |
 
-### Further Reading
+## Related Documentation
 
 - [EOS User Guide](../USER_GUIDE.md)
 - [EOS FAQ](../FAQ.md)

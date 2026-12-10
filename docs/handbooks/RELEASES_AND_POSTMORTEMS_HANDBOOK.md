@@ -75,6 +75,51 @@ Consumer repositories can configure a minimal 4-gate release playbook (plus opt-
 python3 eos/epic.py rel init-playbook --profile standard --write --json
 ```
 
+### Example `release_playbook:` Config (`eos/eos_repo_config.yaml`)
+
+```yaml
+release_playbook:
+  profile: standard          # minimal | standard | high_assurance
+  require_clean_tree: true
+  require_head_fresh_receipts: true
+  require_cross_model_signoff: false
+  formal_qa: false
+  visual_qa: false
+  i18n_sync: false
+```
+
+### Example `REL-*` & `INC-*` Card Front Matter
+
+```yaml
+# REL-01.md
+---
+id: REL-01
+title: "Release v1.0.0"
+stage: REL
+status: todo
+release_tag: "v1.0.0"
+previous_tag: "v0.9.0"
+release_gates: ["tests_green", "head_receipt_fresh", "security_scan"]
+rollback_plan: "Revert tag v1.0.0, redeploy v0.9.0 wheel, and open INC-* if regressions persist."
+depends_on: [S2-01, S2-02]
+---
+```
+
+```yaml
+# INC-01.md
+---
+id: INC-01
+title: "Webhook worker 502 spike on v0.9.8"
+stage: INC
+status: done
+incident_severity: SEV1      # SEV0 | SEV1 | SEV2 | SEV3
+root_cause_card: "BUG-14"
+action_items:
+  - "Add circuit breaker + retry jitter regression test in tests/test_webhooks.py"
+  - "Alert when 5xx rate exceeds 1% over 5m window"
+---
+```
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -119,12 +164,21 @@ python3 eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/p
 
 Core EOS already uses `epic.py release <CARD_ID>` to atomically release a claimed agent lock on a work card. To preserve 100% backward compatibility with core `epic.py release`, all release-engineering commands live under the `epic.py rel` namespace (`draft`, `init-playbook`, `gate-check`, `postmortem`).
 
+### Troubleshooting
+
+| Issue | Likely Cause | Fix |
+| :--- | :--- | :--- |
+| `rel gate-check` fails on `HEAD` drift | Code or docs changed after the last `epic.py verify` receipt | Re-run tests and `epic.py verify <CARD_ID> -- <cmd>` on current `HEAD` |
+| `REL-*` blocked from `done` | Open `P0`/`P1` `BUG-*`, `SEV0`/`SEV1` `INC-*`, or blank `rollback_plan` | Resolve/drop blocking bugs or incidents and record an explicit `rollback_plan` |
+| `INC-*` validation error on `done` | Missing both `root_cause_card` and `action_items` | Link the root-cause `BUG-*` card or list preventive `action_items` |
+
 [↑ Back to Top](#table-of-contents)
 
 ---
 
 ## 7. Related Documentation
 
+- **[EOS Release Playbook (Gates 0–6)](../RELEASE_PLAYBOOK.md)** — Mandatory pre-push, formal verification, visual QA, and multi-channel release standard for EOS itself.
 - **[Modules Overview](../../modules/README.md)** · **[Releases Module Rules](../../modules/releases/RELEASES_RULES.md)**
 - **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled agent locks, collisions, and security gate failures.
 - **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How optional EOS modules integrate with core validation and CLI subcommands.

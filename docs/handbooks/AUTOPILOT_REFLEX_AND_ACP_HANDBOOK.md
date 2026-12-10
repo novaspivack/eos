@@ -13,6 +13,7 @@ Run bounded, human-governed Autopilot dispatching (`eos dispatch`), enforce mono
 7. [Native EOS ACP Adapter (`eos acp serve`)](#7-native-eos-acp-adapter-eos-acp-serve)
 8. [Opt-In `modules/autopilot/` Dispatcher (`eos dispatch`) & Watchdog](#8-opt-in-modulesautopilot-dispatcher-eos-dispatch--watchdog)
 9. [Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees](#9-dashboard-mcp-tools-doctor-doc-17--formal-guarantees)
+10. [Related Documentation](#10-related-documentation)
 
 ---
 
@@ -226,6 +227,15 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer
 - **Doctor (`DOC-17`):** Audits `.eos-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
 - **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/EOSAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 
-See also: [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md) · [Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md) · [Security Model](../../SECURITY.md)
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 10. Related Documentation
+
+- **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — `v1.9.0` Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, and Causal Rollback.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger`.
+- **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Isolated worktree lifecycles and Negative Memory rewind.
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** · **[Security Model](../../SECURITY.md)**
 
 [↑ Back to Top](#table-of-contents)

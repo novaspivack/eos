@@ -12,6 +12,7 @@ Scale EOS beyond a single computer — either across your own second laptop and 
 6. [Moderation Queue, Owner Inbox Arbitration, and Global Pause](#moderation-queue-owner-inbox-arbitration-and-global-pause)
 7. [Handling Offline Laptops, Reclaim, Kick, and Leader Transfer](#handling-offline-laptops-reclaim-kick-and-leader-transfer)
 8. [Async Git-Ref Consistency Boundaries and Pluggable BoardTransport](#async-git-ref-consistency-boundaries-and-pluggable-boardtransport)
+9. [Related Documentation](#related-documentation)
 
 ---
 
@@ -433,7 +434,7 @@ When multiple contributors bring different personal IDE rules (`~/.cursor/`, `~/
 3. **Shared Repo Contract:** Committed `eos/eos_repo_config.yaml`, `AGENTS.md`, `_eos/EPIC.md`, and `_eos/DECISIONS.md` define one team-wide epic/spec naming and workflow contract (defaulting to unique-keyed `EPIC_<EEE>_<XXX>` / `<EEE>_<NNN>_<XXX>_<NAME>.md` for new work).
 4. **Personal User Rules:** Personal ergonomics apply only where they do not conflict with Layers 1–3; agents flag any clash immediately with a recommended resolution instead of silently diverging.
 
-### Further Reading
+## Related Documentation
 
 - [Security Model](../../SECURITY.md)
 - [EOS User Guide](../USER_GUIDE.md)

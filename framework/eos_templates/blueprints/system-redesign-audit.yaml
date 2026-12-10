@@ -1,6 +1,6 @@
 name: system-redesign-audit
 title: "System Redesign & Simplification Audit Loop"
-description: "Redesign Brief -> Cold Architecture & Usability Critics -> Cross-Seam Hunt -> Optional Visual Review -> Remediation Plan -> Human Gate."
+description: "Redesign Brief -> Cold Architecture & Usability Critics -> Cross-Seam Hunt -> Conditional Visual Review (when has_ui=true) -> Remediation Plan -> Human Gate. Vars: mode (redesign_audit), has_ui (true | false controls visual_review)."
 vars:
   system: "Target System"
   mode: "redesign_audit"

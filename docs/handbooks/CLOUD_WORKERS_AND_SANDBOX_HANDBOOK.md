@@ -11,6 +11,7 @@ Run untrusted multi-user repositories safely inside isolated local OCI container
 5. [Running Elastic Docker and GPU Worker Nodes](#running-elastic-docker-and-gpu-worker-nodes)
 6. [SETI@home Rolling 24-Hour Contribution Quotas](#setihome-rolling-24-hour-contribution-quotas)
 7. [Verification Checklist and Honest Boundaries](#verification-checklist-and-honest-boundaries)
+8. [Related Documentation](#related-documentation)
 
 ---
 
@@ -260,7 +261,7 @@ When any quota is reached, `claim` fails closed with `QuotaExceededError`. Adjus
 - **Usage ledger relies on cooperative reporting:** Claim counts (`claims_24h`) are tracked automatically on `claim`; token, ACU (`--acus`), and USD spend totals (`tokens_24h`, `cost_usd_24h`) reflect events recorded via `eos usage record`, MCP `eos_usage_record`, opt-in local session log ingestion (`eos usage ingest` for Claude Code, Codex, and OpenCode RO-SQLite), or the opt-in loopback OTLP receiver (`eos usage otlp-listen`).
 - **Bake-off & holdout isolation:** Role-Stack Bake-Offs (`eos bakeoff run`) enforce `evaluate_bakeoff_dispatch_gate()` (blocking private cards from external runners and scrubbing `GH_TOKEN`/`GITHUB_TOKEN`/`SSH_AUTH_SOCK`), while **Holdout Scenarios** (`holdout.paths` + `verify --holdout`) and **Typed Personas** (`can_edit_code: false`) prevent test-rubric tampering or read-only agent code edits.
 
-### Further Reading
+## Related Documentation
 
 - [Zero-Trust Sandbox Example README](../../examples/zero-trust-sandbox/README.md)
 - [Zero-Trust Sandbox Dockerfile](../../examples/zero-trust-sandbox/Dockerfile)
