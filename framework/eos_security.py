@@ -454,7 +454,10 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
 
     Included fields: ``id``, ``title``, ``stage``, ``owns_paths`` (normalized sorted list),
     ``spec``, ``decisions``, ``depends_on``, ``resources``, ``wake_on`` (normalized excluding
-    ``snoozed_until``, included ONLY when non-empty), and ``strip_history_section(card_body).strip()``.
+    ``snoozed_until``, included ONLY when non-empty), optional v1.9.0 execution-relevant fields
+    (``depends_on_decision``, ``depends_on_repo``, ``schedule``, ``source_visibility`` — included
+    ONLY when non-empty so legacy hashes stay backward-compatible), and
+    ``strip_history_section(card_body).strip()``.
     Explicitly excludes ``priority``, ``hold``, ``hold_reason``, ``updated``, ``status``,
     ``agent``, ``claim_epoch``, ``session_id``, ``session_tool``, ``created_by``,
     ``wake_on.snoozed_until``, and ``## History``.
@@ -483,6 +486,29 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
         norm_wake_on = _eos_triggers.normalize_wake_on_for_hash(raw_wake_on)
         if norm_wake_on:
             payload["wake_on"] = norm_wake_on
+
+    dep_decisions = _normalize_str_list(fields.get("depends_on_decision"), sort_items=True)
+    if dep_decisions:
+        payload["depends_on_decision"] = dep_decisions
+
+    dep_repos = _normalize_str_list(fields.get("depends_on_repo"), sort_items=True)
+    if dep_repos:
+        payload["depends_on_repo"] = dep_repos
+
+    raw_schedule = fields.get("schedule")
+    if isinstance(raw_schedule, dict):
+        norm_schedule = {str(k): v for k, v in raw_schedule.items() if v is not None}
+        if norm_schedule:
+            payload["schedule"] = norm_schedule
+    elif raw_schedule is not None:
+        sched_str = str(raw_schedule).strip()
+        if sched_str:
+            payload["schedule"] = sched_str
+
+    src_vis = str(fields.get("source_visibility") or "").strip()
+    if src_vis:
+        payload["source_visibility"] = src_vis
+
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 

@@ -96,16 +96,39 @@ def epic_id_re() -> re.Pattern[str]:
 
 CORE_STAGES: tuple[str, ...] = (
     "S1", "S2", "S3", "S4", "S5", "S6", "S7",
-    "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT",
+    "X", "Z", "D", "COND", "BUG", "INB", "KFL", "DEC", "PAP", "CRM", "IDE", "WCH", "NOT",
 )
 CORE_LEDGER_STAGES: frozenset[str] = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 _STAGE_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
 _TYPED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
 
+V19_CARD_SCHEMA: dict[str, str] = {
+    "supersedes": "list[str]",
+    "supports": "list[str]",
+    "derives_from": "list[str]",
+    "refutes": "list[str]",
+    "contradicts": "list[str]",
+    "governs": "list[str]",
+    "knowledge_kind": "str",
+    "valid_until": "date",
+    "ttl_days": "int",
+    "depends_on_repo": "list[str]",
+    "schedule": "str",
+    "depends_on_decision": "list[str]",
+    "awaiting_decision": "str",
+    "decision_domains": "list[str]",
+    "source_visibility": "str",
+    "triage_classification": "str",
+    "ship_notify_pending": "bool",
+    "promoted_from": "str",
+    "superseded_by": "list[str]",
+}
+V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
+
 
 def stage_regex_fragment(extra_stages: tuple[str, ...] = ()) -> str:
     """Return the regex alternation fragment for core + optional module stage prefixes."""
-    base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT"]
+    base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "INB", "KFL", "DEC", "PAP", "CRM", "IDE", "WCH", "NOT"]
     seen = set(base) | set(CORE_STAGES)
     for st in extra_stages:
         clean = str(st or "").strip().upper()
@@ -2810,4 +2833,547 @@ def validate_release_playbook_config(cfg: dict[str, Any] | None) -> list[str]:
         pc = raw["publish_channels"]
         if not isinstance(pc, list) or not all(isinstance(c, str) and c.strip() for c in pc):
             errors.append("release_playbook.publish_channels must be a list of non-empty strings")
+    return errors
+
+
+# ---------------------------------------------------------------------------
+# v1.9.0 Governance, Autopilot v2, Cross-Repo & Community Configs (Zero-Tax Off)
+# ---------------------------------------------------------------------------
+
+VALID_GOVERNANCE_MODES: tuple[str, ...] = ("off", "shadow", "enforced")
+_GOVERNANCE_MODE_RANK: dict[str, int] = {
+    "off": 0,
+    "shadow": 1,
+    "enforced": 2,
+}
+VALID_SELF_IMPROVEMENT_TIERS: tuple[str, ...] = ("L0", "L1", "L2", "L3", "L4")
+_SELF_IMPROVEMENT_TIER_RANK: dict[str, int] = {
+    "L0": 0,
+    "L1": 1,
+    "L2": 2,
+    "L3": 3,
+    "L4": 4,
+}
+VALID_OVERRIDE_EXPIRE_ACTIONS: tuple[str, ...] = ("hold_until_human_resume", "revert_to_base")
+VALID_COMMUNITY_SUPPORT_MODES: tuple[str, ...] = (
+    "support_public_quarantined",
+    "private_only",
+    "disabled",
+)
+_CROSS_REPO_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def _normalize_self_improvement_tier(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    clean = str(raw).strip().upper()
+    return clean if clean in _SELF_IMPROVEMENT_TIER_RANK else None
+
+
+def _normalize_governance_mode(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    clean = str(raw).strip().lower()
+    return clean if clean in _GOVERNANCE_MODE_RANK else None
+
+
+def load_governance_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``governance:`` block with zero-tax off defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_gov = raw_cfg.get("governance")
+    gov = dict(raw_gov) if isinstance(raw_gov, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_gov = mp.get("governance") if isinstance(mp.get("governance"), dict) else {}
+
+    explicit_enabled = _coerce_opt_bool(gov.get("enabled")) if "enabled" in gov and gov.get("enabled") is not None else None
+    enabled = bool(explicit_enabled) if explicit_enabled is not None else False
+    if "enabled" in mp_gov and mp_gov.get("enabled") is not None:
+        if _coerce_opt_bool(mp_gov.get("enabled")) is False:
+            enabled = False
+
+    mode = _normalize_governance_mode(gov.get("mode")) or ("shadow" if enabled else "off")
+    if not enabled:
+        mode = "off"
+    mp_mode = _normalize_governance_mode(mp_gov.get("mode"))
+    if mp_mode is not None and _GOVERNANCE_MODE_RANK[mode] > _GOVERNANCE_MODE_RANK[mp_mode]:
+        mode = mp_mode
+        if mode == "off":
+            enabled = False
+
+    constitution_enabled = True
+    if "constitution_enabled" in gov and gov["constitution_enabled"] is not None:
+        coerced_ce = _coerce_opt_bool(gov["constitution_enabled"])
+        if coerced_ce is not None:
+            constitution_enabled = coerced_ce
+    if mp_gov.get("constitution_enabled") is True or mp.get("constitution_enabled") is True:
+        constitution_enabled = True
+
+    tier = _normalize_self_improvement_tier(gov.get("self_improvement_tier")) or "L1"
+    mp_tier = _normalize_self_improvement_tier(mp_gov.get("self_improvement_tier") or mp.get("self_improvement_tier"))
+    if mp_tier is not None and _SELF_IMPROVEMENT_TIER_RANK[mp_tier] < _SELF_IMPROVEMENT_TIER_RANK[tier]:
+        tier = mp_tier
+
+    daily_candidates: list[float] = []
+    hourly_candidates: list[float] = []
+    for src in (gov, mp_gov, mp):
+        dc = _positive_finite_float(src.get("daily_cap_usd"))
+        if dc is not None:
+            daily_candidates.append(dc)
+        hc = _positive_finite_float(src.get("spend_cap_hourly_usd"))
+        if hc is not None:
+            hourly_candidates.append(hc)
+    daily_cap_usd = min(daily_candidates) if daily_candidates else None
+    spend_cap_hourly_usd = min(hourly_candidates) if hourly_candidates else None
+
+    max_open_dec = _clamp_int_bound(gov.get("max_open_agent_decisions_per_epic"), default=10, minimum=1, maximum=100)
+    if "max_open_agent_decisions_per_epic" in mp_gov and mp_gov["max_open_agent_decisions_per_epic"] is not None:
+        max_open_dec = min(
+            max_open_dec,
+            _clamp_int_bound(mp_gov["max_open_agent_decisions_per_epic"], default=max_open_dec, minimum=1, maximum=100),
+        )
+
+    arbiter_cascade_limit = _clamp_int_bound(gov.get("arbiter_cascade_limit"), default=1, minimum=0, maximum=10)
+    if "arbiter_cascade_limit" in mp_gov and mp_gov["arbiter_cascade_limit"] is not None:
+        arbiter_cascade_limit = min(
+            arbiter_cascade_limit,
+            _clamp_int_bound(mp_gov["arbiter_cascade_limit"], default=arbiter_cascade_limit, minimum=0, maximum=10),
+        )
+
+    shadow_require_coverage = True
+    if "shadow_require_coverage" in gov and gov["shadow_require_coverage"] is not None:
+        coerced_sc = _coerce_opt_bool(gov["shadow_require_coverage"])
+        if coerced_sc is not None:
+            shadow_require_coverage = coerced_sc
+    if mp_gov.get("shadow_require_coverage") is True:
+        shadow_require_coverage = True
+
+    default_ttl = _clamp_int_bound(gov.get("default_override_ttl_seconds"), default=3600, minimum=60, maximum=86400)
+    if "default_override_ttl_seconds" in mp_gov and mp_gov["default_override_ttl_seconds"] is not None:
+        default_ttl = min(
+            default_ttl,
+            _clamp_int_bound(mp_gov["default_override_ttl_seconds"], default=default_ttl, minimum=60, maximum=86400),
+        )
+
+    on_expire = str(gov.get("on_expire") or "hold_until_human_resume").strip().lower()
+    if on_expire not in VALID_OVERRIDE_EXPIRE_ACTIONS:
+        on_expire = "hold_until_human_resume"
+    if str(mp_gov.get("on_expire") or "").strip().lower() == "hold_until_human_resume":
+        on_expire = "hold_until_human_resume"
+
+    preset: str | None = None
+    raw_preset = gov.get("preset")
+    if isinstance(raw_preset, str):
+        clean_p = raw_preset.strip()
+        if clean_p and "/" not in clean_p and "\\" not in clean_p and ".." not in clean_p:
+            preset = clean_p
+
+    return {
+        "enabled": enabled,
+        "explicit_enabled": explicit_enabled,
+        "mode": mode,
+        "constitution_enabled": constitution_enabled,
+        "constitution_immutable": True,
+        "self_improvement_tier": tier,
+        "daily_cap_usd": daily_cap_usd,
+        "spend_cap_hourly_usd": spend_cap_hourly_usd,
+        "max_open_agent_decisions_per_epic": max_open_dec,
+        "arbiter_cascade_limit": arbiter_cascade_limit,
+        "shadow_require_coverage": shadow_require_coverage,
+        "default_override_ttl_seconds": default_ttl,
+        "on_expire": on_expire,
+        "preset": preset,
+    }
+
+
+def validate_governance_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``governance:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("governance")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["governance must be a mapping"]
+
+    errors: list[str] = []
+    for bk in ("enabled", "constitution_enabled", "shadow_require_coverage"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"governance.{bk} must be a boolean")
+    if raw.get("constitution_immutable") is False:
+        errors.append("governance.constitution_immutable cannot be false")
+    if "mode" in raw and raw["mode"] is not None:
+        if not isinstance(raw["mode"], str) or _normalize_governance_mode(raw["mode"]) is None:
+            errors.append(f"governance.mode must be one of {', '.join(VALID_GOVERNANCE_MODES)}")
+    if "self_improvement_tier" in raw and raw["self_improvement_tier"] is not None:
+        if not isinstance(raw["self_improvement_tier"], str) or _normalize_self_improvement_tier(raw["self_improvement_tier"]) is None:
+            errors.append(f"governance.self_improvement_tier must be one of {', '.join(VALID_SELF_IMPROVEMENT_TIERS)}")
+    for fk in ("daily_cap_usd", "spend_cap_hourly_usd"):
+        if fk in raw and raw[fk] is not None:
+            fv = raw[fk]
+            if isinstance(fv, bool) or not isinstance(fv, (int, float)) or not math.isfinite(float(fv)) or float(fv) <= 0:
+                errors.append(f"governance.{fk} must be a positive finite number")
+    for ik, lo, hi in (
+        ("max_open_agent_decisions_per_epic", 1, 100),
+        ("arbiter_cascade_limit", 0, 10),
+        ("default_override_ttl_seconds", 60, 86400),
+    ):
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int) or iv < lo or iv > hi:
+                errors.append(f"governance.{ik} must be an integer between {lo} and {hi}")
+    if "on_expire" in raw and raw["on_expire"] is not None:
+        oe = raw["on_expire"]
+        if not isinstance(oe, str) or oe.strip().lower() not in VALID_OVERRIDE_EXPIRE_ACTIONS:
+            errors.append(f"governance.on_expire must be one of {', '.join(VALID_OVERRIDE_EXPIRE_ACTIONS)}")
+    if "preset" in raw and raw["preset"] is not None:
+        pr = raw["preset"]
+        if not isinstance(pr, str) or not pr.strip() or "/" in pr or "\\" in pr or ".." in pr:
+            errors.append("governance.preset must be a safe non-empty preset string")
+    return errors
+
+
+def load_autopilot_v2_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``autopilot_v2:`` block with zero-tax off defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_v2 = raw_cfg.get("autopilot_v2")
+    v2 = dict(raw_v2) if isinstance(raw_v2, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap = mp.get("autopilot") if isinstance(mp.get("autopilot"), dict) else {}
+    mp_v2 = mp.get("autopilot_v2") if isinstance(mp.get("autopilot_v2"), dict) else {}
+
+    def _bool_opt(key: str, *, default: bool = False) -> bool:
+        val = default
+        if key in v2 and v2[key] is not None:
+            c = _coerce_opt_bool(v2[key])
+            if c is not None:
+                val = c
+        for src in (mp_v2, mp_ap, mp):
+            if key in src and src[key] is not None and _coerce_opt_bool(src[key]) is False:
+                val = False
+        return val
+
+    enabled = _bool_opt("enabled", default=False)
+    if mp_ap.get("enabled") is False or mp.get("enabled") is False:
+        enabled = False
+
+    self_heal_enabled = _bool_opt("self_heal_enabled", default=False) if enabled else False
+    multi_wave_enabled = _bool_opt("multi_wave_enabled", default=False) if enabled else False
+    auto_pr_enabled = _bool_opt("auto_pr_enabled", default=False) if enabled else False
+
+    def _int_min_clamp(key: str, *, default: int, minimum: int, maximum: int) -> int:
+        val = _clamp_int_bound(v2.get(key), default=default, minimum=minimum, maximum=maximum)
+        for src in (mp_v2, mp_ap):
+            if key in src and src[key] is not None:
+                val = min(val, _clamp_int_bound(src[key], default=val, minimum=minimum, maximum=maximum))
+        return val
+
+    canary_gate_enabled = True
+    if "canary_gate_enabled" in v2 and v2["canary_gate_enabled"] is not None:
+        c_can = _coerce_opt_bool(v2["canary_gate_enabled"])
+        if c_can is not None:
+            canary_gate_enabled = c_can
+    if mp_v2.get("canary_gate_enabled") is True or mp_ap.get("canary_gate_enabled") is True:
+        canary_gate_enabled = True
+
+    floor_candidates: list[float] = [0.50]
+    for src in (v2, mp_v2, mp_ap):
+        fl = _positive_finite_float(src.get("default_run_cost_floor_usd"))
+        if fl is not None:
+            floor_candidates.append(fl)
+    default_run_cost_floor_usd = max(floor_candidates)
+
+    return {
+        "enabled": enabled,
+        "self_heal_enabled": self_heal_enabled,
+        "max_self_heal_retries": _int_min_clamp("max_self_heal_retries", default=2, minimum=0, maximum=10),
+        "max_total_self_heal_retries_per_epic_24h": _int_min_clamp(
+            "max_total_self_heal_retries_per_epic_24h", default=10, minimum=0, maximum=50
+        ),
+        "multi_wave_enabled": multi_wave_enabled,
+        "max_waves": _int_min_clamp("max_waves", default=1, minimum=1, maximum=20),
+        "max_verifier_rounds": _int_min_clamp("max_verifier_rounds", default=2, minimum=1, maximum=5),
+        "auto_pr_enabled": auto_pr_enabled,
+        "auto_merge": False,
+        "max_card_files": _int_min_clamp("max_card_files", default=25, minimum=1, maximum=200),
+        "max_card_loc": _int_min_clamp("max_card_loc", default=1500, minimum=50, maximum=20000),
+        "max_runner_invocations_per_hour": _int_min_clamp(
+            "max_runner_invocations_per_hour", default=12, minimum=1, maximum=120
+        ),
+        "max_runner_wall_minutes_per_hour": _int_min_clamp(
+            "max_runner_wall_minutes_per_hour", default=90, minimum=1, maximum=480
+        ),
+        "default_run_cost_floor_usd": default_run_cost_floor_usd,
+        "consecutive_rollback_cooloff_threshold": _int_min_clamp(
+            "consecutive_rollback_cooloff_threshold", default=2, minimum=1, maximum=10
+        ),
+        "rejected_pr_cooloff_threshold": _int_min_clamp(
+            "rejected_pr_cooloff_threshold", default=3, minimum=1, maximum=20
+        ),
+        "canary_gate_enabled": canary_gate_enabled,
+        "max_reflex_wakes_per_minute": _int_min_clamp(
+            "max_reflex_wakes_per_minute", default=5, minimum=1, maximum=60
+        ),
+    }
+
+
+def validate_autopilot_v2_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``autopilot_v2:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("autopilot_v2")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["autopilot_v2 must be a mapping"]
+
+    errors: list[str] = []
+    for bk in (
+        "enabled",
+        "self_heal_enabled",
+        "multi_wave_enabled",
+        "auto_pr_enabled",
+        "auto_merge",
+        "canary_gate_enabled",
+    ):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"autopilot_v2.{bk} must be a boolean")
+    if raw.get("auto_merge") is True:
+        errors.append("autopilot_v2.auto_merge cannot be true (human merge is mandatory)")
+    for ik, lo, hi in (
+        ("max_self_heal_retries", 0, 10),
+        ("max_total_self_heal_retries_per_epic_24h", 0, 50),
+        ("max_waves", 1, 20),
+        ("max_verifier_rounds", 1, 5),
+        ("max_card_files", 1, 200),
+        ("max_card_loc", 50, 20000),
+        ("max_runner_invocations_per_hour", 1, 120),
+        ("max_runner_wall_minutes_per_hour", 1, 480),
+        ("consecutive_rollback_cooloff_threshold", 1, 10),
+        ("rejected_pr_cooloff_threshold", 1, 20),
+        ("max_reflex_wakes_per_minute", 1, 60),
+    ):
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int) or iv < lo or iv > hi:
+                errors.append(f"autopilot_v2.{ik} must be an integer between {lo} and {hi}")
+    if "default_run_cost_floor_usd" in raw and raw["default_run_cost_floor_usd"] is not None:
+        fv = raw["default_run_cost_floor_usd"]
+        if isinstance(fv, bool) or not isinstance(fv, (int, float)) or not math.isfinite(float(fv)) or float(fv) <= 0:
+            errors.append("autopilot_v2.default_run_cost_floor_usd must be a positive finite number")
+    return errors
+
+
+def load_cross_repo_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``cross_repo:`` block with zero-tax off defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_cr = raw_cfg.get("cross_repo")
+    cr = dict(raw_cr) if isinstance(raw_cr, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_cr = mp.get("cross_repo") if isinstance(mp.get("cross_repo"), dict) else {}
+
+    enabled = False
+    if "enabled" in cr and cr["enabled"] is not None:
+        c_en = _coerce_opt_bool(cr["enabled"])
+        if c_en is not None:
+            enabled = c_en
+    if mp_cr.get("enabled") is False or mp.get("cross_repo_enabled") is False:
+        enabled = False
+
+    stall_candidates: list[float] = []
+    for src in (cr, mp_cr):
+        for sk in ("opaque_stall_hours", "cross_repo_opaque_stall_hours"):
+            val = _positive_finite_float(src.get(sk))
+            if val is not None:
+                stall_candidates.append(min(8760.0, val))
+    opaque_stall_hours = min(stall_candidates) if stall_candidates else 24.0
+
+    max_depth = _clamp_int_bound(cr.get("max_depth"), default=8, minimum=1, maximum=16)
+    if "max_depth" in mp_cr and mp_cr["max_depth"] is not None:
+        max_depth = min(max_depth, _clamp_int_bound(mp_cr["max_depth"], default=max_depth, minimum=1, maximum=16))
+
+    verify_trust = True
+    if "verify_trust" in cr and cr["verify_trust"] is not None:
+        c_vt = _coerce_opt_bool(cr["verify_trust"])
+        if c_vt is not None:
+            verify_trust = c_vt
+    if mp_cr.get("verify_trust") is True:
+        verify_trust = True
+
+    allowed_repos = [
+        s for s in _normalize_str_list(cr.get("allowed_repos"), lowercase=True)
+        if _CROSS_REPO_SLUG_RE.fullmatch(s)
+    ]
+    if isinstance(mp_cr.get("allowed_repos"), list):
+        mp_allowed = {
+            s for s in _normalize_str_list(mp_cr.get("allowed_repos"), lowercase=True)
+            if _CROSS_REPO_SLUG_RE.fullmatch(s)
+        }
+        allowed_repos = [s for s in allowed_repos if s in mp_allowed] if allowed_repos else sorted(mp_allowed)
+
+    return {
+        "enabled": enabled,
+        "opaque_stall_hours": opaque_stall_hours,
+        "max_depth": max_depth,
+        "verify_trust": verify_trust,
+        "allow_private_metadata_leak": False,
+        "allowed_repos": allowed_repos,
+    }
+
+
+def validate_cross_repo_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``cross_repo:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("cross_repo")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["cross_repo must be a mapping"]
+
+    errors: list[str] = []
+    for bk in ("enabled", "verify_trust", "allow_private_metadata_leak"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"cross_repo.{bk} must be a boolean")
+    if raw.get("allow_private_metadata_leak") is True:
+        errors.append("cross_repo.allow_private_metadata_leak cannot be true (opaque isolation is mandatory)")
+    for sk in ("opaque_stall_hours", "cross_repo_opaque_stall_hours"):
+        if sk in raw and raw[sk] is not None:
+            sv = raw[sk]
+            if isinstance(sv, bool) or not isinstance(sv, (int, float)) or not math.isfinite(float(sv)) or float(sv) <= 0:
+                errors.append(f"cross_repo.{sk} must be a positive finite number")
+    if "max_depth" in raw and raw["max_depth"] is not None:
+        md = raw["max_depth"]
+        if isinstance(md, bool) or not isinstance(md, int) or md < 1 or md > 16:
+            errors.append("cross_repo.max_depth must be an integer between 1 and 16")
+    if "allowed_repos" in raw and raw["allowed_repos"] is not None:
+        ar = raw["allowed_repos"]
+        if not isinstance(ar, list) or not all(isinstance(x, str) and _CROSS_REPO_SLUG_RE.fullmatch(x.strip()) for x in ar):
+            errors.append("cross_repo.allowed_repos must be a list of valid lowercase repo slugs")
+    return errors
+
+
+def load_community_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``community:`` block with zero-tax off defaults and monotonic clamping."""
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_cm = raw_cfg.get("community")
+    cm = dict(raw_cm) if isinstance(raw_cm, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_cm = mp.get("community") if isinstance(mp.get("community"), dict) else {}
+
+    def _bool_opt(key: str, *, default: bool = False) -> bool:
+        val = default
+        if key in cm and cm[key] is not None:
+            c = _coerce_opt_bool(cm[key])
+            if c is not None:
+                val = c
+        if key in mp_cm and mp_cm[key] is not None and _coerce_opt_bool(mp_cm[key]) is False:
+            val = False
+        return val
+
+    enabled = _bool_opt("enabled", default=False)
+    github_sync_enabled = _bool_opt("github_sync_enabled", default=False) if enabled else False
+    support_email_enabled = _bool_opt("support_email_enabled", default=False) if enabled else False
+    ship_notify_enabled = _bool_opt("ship_notify_enabled", default=False) if enabled else False
+
+    support_mode = str(cm.get("support_mode") or "support_public_quarantined").strip().lower()
+    if support_mode not in VALID_COMMUNITY_SUPPORT_MODES:
+        support_mode = "support_public_quarantined"
+    mp_sm = str(mp_cm.get("support_mode") or "").strip().lower()
+    if mp_sm == "disabled":
+        support_mode = "disabled"
+    elif mp_sm == "private_only" and support_mode == "support_public_quarantined":
+        support_mode = "private_only"
+
+    def _rate_clamp(key: str, *, default: int, maximum: int) -> int:
+        val = _clamp_int_bound(cm.get(key), default=default, minimum=0, maximum=maximum)
+        if key in mp_cm and mp_cm[key] is not None:
+            val = min(val, _clamp_int_bound(mp_cm[key], default=val, minimum=0, maximum=maximum))
+        return val
+
+    owner_repo: str | None = None
+    raw_or = cm.get("owner_repo")
+    if isinstance(raw_or, str):
+        clean_or = raw_or.strip().strip("/")
+        if _UPSTREAM_REPO_RE.fullmatch(clean_or):
+            owner_repo = clean_or
+
+    return {
+        "enabled": enabled,
+        "github_sync_enabled": github_sync_enabled,
+        "support_email_enabled": support_email_enabled,
+        "support_mode": support_mode,
+        "auto_send_replies": False,
+        "ship_notify_enabled": ship_notify_enabled,
+        "max_prs_per_hour": _rate_clamp("max_prs_per_hour", default=3, maximum=20),
+        "max_github_replies_per_hour": _rate_clamp("max_github_replies_per_hour", default=10, maximum=60),
+        "max_emails_per_hour": _rate_clamp("max_emails_per_hour", default=5, maximum=60),
+        "max_replies_per_thread_per_day": _rate_clamp("max_replies_per_thread_per_day", default=2, maximum=10),
+        "owner_repo": owner_repo,
+    }
+
+
+def validate_community_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``community:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("community")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["community must be a mapping"]
+
+    errors: list[str] = []
+    for bk in (
+        "enabled",
+        "github_sync_enabled",
+        "support_email_enabled",
+        "auto_send_replies",
+        "ship_notify_enabled",
+    ):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"community.{bk} must be a boolean")
+    if raw.get("auto_send_replies") is True:
+        errors.append("community.auto_send_replies cannot be true (human send confirmation is mandatory)")
+    if "support_mode" in raw and raw["support_mode"] is not None:
+        sm = raw["support_mode"]
+        if not isinstance(sm, str) or sm.strip().lower() not in VALID_COMMUNITY_SUPPORT_MODES:
+            errors.append(f"community.support_mode must be one of {', '.join(VALID_COMMUNITY_SUPPORT_MODES)}")
+    for ik, hi in (
+        ("max_prs_per_hour", 20),
+        ("max_github_replies_per_hour", 60),
+        ("max_emails_per_hour", 60),
+        ("max_replies_per_thread_per_day", 10),
+    ):
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int) or iv < 0 or iv > hi:
+                errors.append(f"community.{ik} must be an integer between 0 and {hi}")
+    if "owner_repo" in raw and raw["owner_repo"] is not None:
+        or_val = raw["owner_repo"]
+        if not isinstance(or_val, str) or not _UPSTREAM_REPO_RE.fullmatch(or_val.strip().strip("/")):
+            errors.append("community.owner_repo must be a valid 'owner/repo' slug")
     return errors

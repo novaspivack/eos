@@ -78,6 +78,10 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_skills.py",
     "eos_intake.py",
     "eos_factory.py",
+    "eos_remote_transport.py",
+    "eos_v19_gates.py",
+    "eos_cross_repo.py",
+    "eos_mandates.py",
     "_atomic.py",
 )
 
@@ -90,6 +94,9 @@ PRESERVED_UNHASHED_EOS_FILES: frozenset[str] = frozenset(
         "eos_local_streams.yaml",
         "ENV_PREFIX",
         "allowed_signers",
+        "mandates.yaml",
+        "constitution.yaml",
+        "constitution.md",
     }
 )
 

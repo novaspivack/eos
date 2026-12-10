@@ -307,6 +307,11 @@ _ALLOWED_FACTORY_TOP_KEYS: frozenset[str] = frozenset({
     "release_playbook",
     "inbox",
     "autopilot",
+    "autopilot_v2",
+    "governance",
+    "mandates",
+    "community",
+    "cross_repo",
     "lifecycle_packs",
 })
 
@@ -979,11 +984,36 @@ def _validate_factory_schema(raw_cfg: Any) -> tuple[bool, list[str], list[str]]:
         eos_config.validate_skeptic_config,
         eos_config.validate_pr_proof_config,
         eos_config.validate_autopilot_config,
+        eos_config.validate_autopilot_v2_config,
+        eos_config.validate_governance_config,
+        eos_config.validate_cross_repo_config,
+        eos_config.validate_community_config,
         eos_config.validate_reflex_config,
         eos_config.validate_budget_pacing_config,
         eos_config.validate_team_config,
     ):
         errors.extend(fn(raw_cfg))
+
+    if "mandates" in raw_cfg and raw_cfg["mandates"] is not None:
+        mnd = raw_cfg["mandates"]
+        if not isinstance(mnd, dict):
+            errors.append("mandates must be a mapping")
+        else:
+            if mnd.get("constitution_immutable") is False:
+                errors.append("mandates.constitution_immutable cannot be false")
+            if "rules" in mnd and mnd["rules"] is not None:
+                mrules = mnd["rules"]
+                if not isinstance(mrules, list) or not all(isinstance(r, dict) for r in mrules):
+                    errors.append("mandates.rules must be a list of mappings")
+            if "protected_paths" in mnd and mnd["protected_paths"] is not None:
+                mpp = mnd["protected_paths"]
+                if not isinstance(mpp, list) or not all(isinstance(x, str) and x.strip() and "\x00" not in x for x in mpp):
+                    errors.append("mandates.protected_paths must be a list of non-empty glob strings")
+                else:
+                    for pat in mpp:
+                        norm_p = _norm_glob(pat)
+                        if norm_p.startswith("/") or ".." in Path(norm_p).parts:
+                            errors.append(f"mandates.protected_paths entry {pat!r} must be repo-relative without '..'")
 
     # Also validate autopilot.allow / autopilot.deny aliases if used
     ap = raw_cfg.get("autopilot")
@@ -1214,6 +1244,110 @@ def _check_within_master_policy(raw_cfg: Mapping[str, Any], master_policy: Mappi
             if isinstance(raw_inb[ik], int) and isinstance(mp_inb[ik], int) and raw_inb[ik] > mp_inb[ik]:
                 violations.append(f"inbox.{ik}={raw_inb[ik]} exceeds master_policy {mp_inb[ik]}")
 
+    # 5. Governance, mandates, autopilot_v2, cross_repo, and community ceilings
+    mp_gov = mp.get("governance") if isinstance(mp.get("governance"), Mapping) else {}
+    raw_gov = raw_cfg.get("governance") if isinstance(raw_cfg.get("governance"), Mapping) else {}
+    if mp_gov.get("enabled") is False and raw_gov.get("enabled") is True:
+        violations.append("governance.enabled=true exceeds master_policy governance.enabled=false")
+    mp_gov_mode = eos_config._normalize_governance_mode(mp_gov.get("mode"))
+    req_gov_mode = eos_config._normalize_governance_mode(raw_gov.get("mode"))
+    if mp_gov_mode and req_gov_mode and eos_config._GOVERNANCE_MODE_RANK[req_gov_mode] > eos_config._GOVERNANCE_MODE_RANK[mp_gov_mode]:
+        violations.append(f"governance.mode={req_gov_mode} exceeds master_policy {mp_gov_mode}")
+    mp_tier = eos_config._normalize_self_improvement_tier(mp_gov.get("self_improvement_tier") or mp.get("self_improvement_tier"))
+    req_tier = eos_config._normalize_self_improvement_tier(raw_gov.get("self_improvement_tier"))
+    if mp_tier and req_tier and eos_config._SELF_IMPROVEMENT_TIER_RANK[req_tier] > eos_config._SELF_IMPROVEMENT_TIER_RANK[mp_tier]:
+        violations.append(f"governance.self_improvement_tier={req_tier} exceeds master_policy {mp_tier}")
+    for fk in ("daily_cap_usd", "spend_cap_hourly_usd"):
+        mp_fv = mp_gov.get(fk) if fk in mp_gov else mp.get(fk)
+        req_fv = raw_gov.get(fk)
+        if not isinstance(mp_fv, bool) and isinstance(mp_fv, (int, float)) and not isinstance(req_fv, bool) and isinstance(req_fv, (int, float)):
+            if float(req_fv) > float(mp_fv):
+                violations.append(f"governance.{fk}={float(req_fv)} exceeds master_policy {float(mp_fv)}")
+    for ik in ("max_open_agent_decisions_per_epic", "arbiter_cascade_limit", "default_override_ttl_seconds"):
+        mp_iv = mp_gov.get(ik)
+        req_iv = raw_gov.get(ik)
+        if not isinstance(mp_iv, bool) and isinstance(mp_iv, int) and not isinstance(req_iv, bool) and isinstance(req_iv, int):
+            if req_iv > mp_iv:
+                violations.append(f"governance.{ik}={req_iv} exceeds master_policy {mp_iv}")
+
+    mp_mnd = mp.get("mandates") if isinstance(mp.get("mandates"), Mapping) else {}
+    raw_mnd = raw_cfg.get("mandates") if isinstance(raw_cfg.get("mandates"), Mapping) else {}
+    if mp_mnd.get("enabled") is False and raw_mnd.get("enabled") is True:
+        violations.append("mandates.enabled=true exceeds master_policy mandates.enabled=false")
+    if mp_gov.get("enabled") is False and raw_mnd.get("enabled") is True:
+        violations.append("mandates.enabled=true exceeds master_policy governance.enabled=false")
+    mnd_tier = eos_config._normalize_self_improvement_tier(raw_mnd.get("self_improvement_tier"))
+    if mp_tier and mnd_tier and eos_config._SELF_IMPROVEMENT_TIER_RANK[mnd_tier] > eos_config._SELF_IMPROVEMENT_TIER_RANK[mp_tier]:
+        violations.append(f"mandates.self_improvement_tier={mnd_tier} exceeds master_policy {mp_tier}")
+    for fk in ("daily_cap_usd", "spend_cap_hourly_usd"):
+        mp_fv = mp_mnd.get(fk) if fk in mp_mnd else (mp_gov.get(fk) if fk in mp_gov else mp.get(fk))
+        req_fv = raw_mnd.get(fk)
+        if not isinstance(mp_fv, bool) and isinstance(mp_fv, (int, float)) and not isinstance(req_fv, bool) and isinstance(req_fv, (int, float)):
+            if float(req_fv) > float(mp_fv):
+                violations.append(f"mandates.{fk}={float(req_fv)} exceeds master_policy {float(mp_fv)}")
+    _mnd_d, mnd_allow, mnd_has_allow = _extract_allow_deny_from_mapping(raw_mnd)
+    if mnd_has_allow:
+        denied_mnd = sorted(mnd_allow & mp_deny_all)
+        if denied_mnd:
+            violations.append(f"mandates allowlist requests master_policy denied capability: {', '.join(denied_mnd)}")
+        if mp_allow_has:
+            extra_mnd = sorted(mnd_allow - mp_allow_all)
+            if extra_mnd:
+                violations.append(f"mandates allowlist exceeds master_policy allowlist: {', '.join(extra_mnd)}")
+
+    mp_v2 = mp.get("autopilot_v2") if isinstance(mp.get("autopilot_v2"), Mapping) else {}
+    raw_v2 = raw_cfg.get("autopilot_v2") if isinstance(raw_cfg.get("autopilot_v2"), Mapping) else {}
+    for bk in ("enabled", "self_heal_enabled", "multi_wave_enabled", "auto_pr_enabled"):
+        if (mp_v2.get(bk) is False or mp_ap.get(bk) is False or (bk == "enabled" and mp.get("enabled") is False)) and raw_v2.get(bk) is True:
+            violations.append(f"autopilot_v2.{bk}=true exceeds master_policy")
+    for ik in (
+        "max_self_heal_retries",
+        "max_total_self_heal_retries_per_epic_24h",
+        "max_waves",
+        "max_verifier_rounds",
+        "max_card_files",
+        "max_card_loc",
+        "max_runner_invocations_per_hour",
+        "max_runner_wall_minutes_per_hour",
+        "consecutive_rollback_cooloff_threshold",
+        "rejected_pr_cooloff_threshold",
+        "max_reflex_wakes_per_minute",
+    ):
+        mp_iv = mp_v2.get(ik) if ik in mp_v2 else mp_ap.get(ik)
+        req_iv = raw_v2.get(ik)
+        if not isinstance(mp_iv, bool) and isinstance(mp_iv, int) and not isinstance(req_iv, bool) and isinstance(req_iv, int):
+            if req_iv > mp_iv:
+                violations.append(f"autopilot_v2.{ik}={req_iv} exceeds master_policy {mp_iv}")
+
+    mp_cr = mp.get("cross_repo") if isinstance(mp.get("cross_repo"), Mapping) else {}
+    raw_cr = raw_cfg.get("cross_repo") if isinstance(raw_cfg.get("cross_repo"), Mapping) else {}
+    if (mp_cr.get("enabled") is False or mp.get("cross_repo_enabled") is False) and raw_cr.get("enabled") is True:
+        violations.append("cross_repo.enabled=true exceeds master_policy")
+    if mp_cr.get("verify_trust") is True and raw_cr.get("verify_trust") is False:
+        violations.append("cross_repo.verify_trust=false violates master_policy")
+    if not isinstance(mp_cr.get("max_depth"), bool) and isinstance(mp_cr.get("max_depth"), int):
+        if not isinstance(raw_cr.get("max_depth"), bool) and isinstance(raw_cr.get("max_depth"), int):
+            if raw_cr["max_depth"] > mp_cr["max_depth"]:
+                violations.append(f"cross_repo.max_depth={raw_cr['max_depth']} exceeds master_policy {mp_cr['max_depth']}")
+    if isinstance(mp_cr.get("allowed_repos"), list) and isinstance(raw_cr.get("allowed_repos"), list):
+        mp_allowed_repos = {str(x).strip().lower() for x in mp_cr["allowed_repos"] if isinstance(x, str) and x.strip()}
+        req_repos = {str(x).strip().lower() for x in raw_cr["allowed_repos"] if isinstance(x, str) and x.strip()}
+        extra_repos = sorted(req_repos - mp_allowed_repos)
+        if extra_repos:
+            violations.append(f"cross_repo.allowed_repos exceeds master_policy: {', '.join(extra_repos)}")
+
+    mp_cm = mp.get("community") if isinstance(mp.get("community"), Mapping) else {}
+    raw_cm = raw_cfg.get("community") if isinstance(raw_cfg.get("community"), Mapping) else {}
+    for bk in ("enabled", "github_sync_enabled", "support_email_enabled", "ship_notify_enabled"):
+        if mp_cm.get(bk) is False and raw_cm.get(bk) is True:
+            violations.append(f"community.{bk}=true exceeds master_policy")
+    for ik in ("max_prs_per_hour", "max_github_replies_per_hour", "max_emails_per_hour", "max_replies_per_thread_per_day"):
+        mp_iv = mp_cm.get(ik)
+        req_iv = raw_cm.get(ik)
+        if not isinstance(mp_iv, bool) and isinstance(mp_iv, int) and not isinstance(req_iv, bool) and isinstance(req_iv, int):
+            if req_iv > mp_iv:
+                violations.append(f"community.{ik}={req_iv} exceeds master_policy {mp_iv}")
+
     return violations
 
 
@@ -1272,6 +1406,10 @@ def _check_preserves_protected_paths(raw_cfg: Mapping[str, Any]) -> list[str]:
     sec = raw_cfg.get("security")
     if isinstance(sec, Mapping) and "protected_paths" in sec:
         candidates.append(("security.protected_paths", sec.get("protected_paths")))
+    for sec_key in ("governance", "mandates"):
+        sub = raw_cfg.get(sec_key)
+        if isinstance(sub, Mapping) and "protected_paths" in sub:
+            candidates.append((f"{sec_key}.protected_paths", sub.get("protected_paths")))
 
     for label, raw_list in candidates:
         if not isinstance(raw_list, list):
@@ -1474,6 +1612,11 @@ def _compile_factory_to_repo_config(
         "strict_path_locks",
         "coordination",
         "custom_plugins",
+        "governance",
+        "mandates",
+        "community",
+        "cross_repo",
+        "autopilot_v2",
     )
     for k in passthrough_keys:
         if k in raw_cfg and raw_cfg[k] is not None:
@@ -1674,6 +1817,11 @@ def export_factory_yaml(
         "strict_path_locks",
         "coordination",
         "custom_plugins",
+        "governance",
+        "mandates",
+        "community",
+        "cross_repo",
+        "autopilot_v2",
     )
     for k in optional_passthrough:
         if k in repo_cfg and repo_cfg[k] is not None:

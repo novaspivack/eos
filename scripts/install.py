@@ -28,6 +28,7 @@ if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
 from eos_version import EOS_VERSION  # noqa: E402
 from eos_config import KNOWN_MODULES  # noqa: E402
+from eos_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
 
 MANIFEST_FILENAME = "EOS_MANIFEST.json"
 DEFAULT_UPSTREAM_REPO = "novaspivack/eos"
@@ -66,12 +67,7 @@ MODULE_POINTERS = {
     "autopilot": "Opt-in local Autopilot dispatch, declarative runners & <= 5s watchdog follow `eos/modules/autopilot/AUTOPILOT_RULES.md` (EOS optional module `autopilot`).",
 }
 
-PRESERVED_ON_UPGRADE = frozenset({
-    "eos_repo_config.yaml",
-    "eos_local_streams.yaml",
-    "ENV_PREFIX",
-    "allowed_signers",
-})
+PRESERVED_ON_UPGRADE = PRESERVED_UNHASHED_EOS_FILES
 
 _IGNORED_SOURCE_NAMES = frozenset({
     ".DS_Store",
@@ -109,8 +105,14 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_skills.py",
     "eos_intake.py",
     "eos_factory.py",
+    "eos_remote_transport.py",
+    "eos_v19_gates.py",
+    "eos_cross_repo.py",
+    "eos_mandates.py",
     "_atomic.py",
     "site_assets/replay.html",
+    "eos_templates/mandates/",
+    "eos_templates/constitution/",
 )
 
 

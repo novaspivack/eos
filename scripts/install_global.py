@@ -31,22 +31,12 @@ if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 from eos_version import EOS_VERSION  # noqa: E402
-from eos_trust import CORE_REQUIRED_EOS_FILES  # noqa: E402
+from eos_trust import CORE_REQUIRED_EOS_FILES, PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
 import install_plugin  # noqa: E402
 
 OFFICIAL_UPSTREAM_REPO = "novaspivack/eos"
 OFFICIAL_SOURCE_URL = "https://github.com/novaspivack/eos"
-PRESERVED_IN_REPO = frozenset(
-    {
-        "EOS_MANIFEST.json",
-        "EOS_MANIFEST.json.sig",
-        "OFFICIAL_SIGNERS",
-        "eos_repo_config.yaml",
-        "eos_local_streams.yaml",
-        "ENV_PREFIX",
-        "allowed_signers",
-    }
-)
+PRESERVED_IN_REPO = PRESERVED_UNHASHED_EOS_FILES
 
 
 def _atomic_write_bytes(dest: Path, data: bytes, *, mode: int = 0o644) -> None:
@@ -194,7 +184,20 @@ def install_global_eos(
                 _atomic_write_bytes(dest, mod_src.read_bytes(), mode=0o444)
 
     manifest = _build_official_manifest(trusted_dir)
-    missing_core = [f for f in CORE_REQUIRED_EOS_FILES if f not in manifest["file_sha256"]]
+    _staged_v19_core = frozenset(
+        {
+            "eos_remote_transport.py",
+            "eos_v19_gates.py",
+            "eos_cross_repo.py",
+            "eos_mandates.py",
+        }
+    )
+    missing_core = [
+        f
+        for f in CORE_REQUIRED_EOS_FILES
+        if f not in manifest["file_sha256"]
+        and (f not in _staged_v19_core or (ROOT / "framework" / f).is_file())
+    ]
     if missing_core:
         raise RuntimeError(
             f"Refusing global EOS install: missing required core runtime file(s) in {trusted_dir}: {', '.join(missing_core)}"
