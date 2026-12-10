@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any, Iterable, Mapping, Sequence
@@ -183,6 +184,10 @@ _CYCLE_FAIL_TOKENS: frozenset[str] = frozenset(
         "test_failed",
         "gate_failed",
         "error",
+        "aborted",
+        "timed_out",
+        "timeout",
+        "crashed",
     }
 )
 
@@ -192,6 +197,7 @@ _CYCLE_REWIND_TOKENS: frozenset[str] = frozenset(
         "card_rewind",
         "reopen",
         "rollback",
+        "rolled_back",
         "rewind_requested",
     }
 )
@@ -481,16 +487,74 @@ def _read_epic_frontmatter(ep: Any, root: Path) -> dict[str, Any]:
         return {}
 
 
+def _read_safe_json_nofollow(path: Path, root: Path, *, max_bytes: int = 4 * 1024 * 1024) -> Any:
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        if not path.resolve().is_relative_to(root):
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(path), flags)
+        try:
+            raw = os.read(fd, max_bytes)
+        finally:
+            os.close(fd)
+        text = raw.decode("utf-8", errors="replace").strip()
+        return json.loads(text) if text else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _check_epic_post_verify_on_disk(root: Path, epic_token: str) -> bool:
     if not epic_token:
         return False
     target_cf = epic_token.casefold()
+    matched_ep: Any | None = None
     for ep in _discover_epics_offline(root):
         fm = _read_epic_frontmatter(ep, root)
         ep_id = _normalize_epic_token(fm.get("id") or ep.name)
         if ep.name.casefold() != target_cf and ep_id.casefold() != target_cf:
             continue
-        return _is_entry_post_verify(fm)
+        matched_ep = ep
+        if _is_entry_post_verify(fm):
+            return True
+        break
+
+    board_dir = root / ".eos-board"
+    if not board_dir.is_symlink() and board_dir.is_dir() and board_dir.resolve().is_relative_to(root):
+        phases_doc = _read_safe_json_nofollow(board_dir / "epic_phases.json", root)
+        if isinstance(phases_doc, Mapping):
+            ep_map = phases_doc.get("epics") if isinstance(phases_doc.get("epics"), Mapping) else phases_doc
+            if isinstance(ep_map, Mapping):
+                for k, rec in ep_map.items():
+                    if str(k).casefold() != target_cf or not isinstance(rec, Mapping):
+                        continue
+                    if not _is_entry_post_verify(rec):
+                        continue
+                    if bool(rec.get("auto_stamped")) and not bool(rec.get("explicit")) and matched_ep is not None:
+                        known = {str(c).strip() for c in (rec.get("known_card_ids") or ()) if str(c).strip()}
+                        if known and (matched_ep.work).is_dir():
+                            try:
+                                has_unseen_todo = False
+                                for p in matched_ep.work.glob("*.md"):
+                                    if p.stem not in known and not p.is_symlink():
+                                        parsed = epic_mod.parse_card(p)
+                                        if not parsed.error and parsed.status == "todo":
+                                            has_unseen_todo = True
+                                            break
+                                if has_unseen_todo:
+                                    continue
+                            except Exception:
+                                pass
+                    return True
+
+        sent_dir = board_dir / "sentinels"
+        if not sent_dir.is_symlink() and sent_dir.is_dir() and sent_dir.resolve().is_relative_to(root):
+            sent_file = sent_dir / f"{epic_token.strip().lower()}.json"
+            sent_doc = _read_safe_json_nofollow(sent_file, root)
+            if isinstance(sent_doc, Mapping) and _is_entry_post_verify(sent_doc):
+                return True
+
     return False
 
 
@@ -706,6 +770,130 @@ def resolve_single_owner_authority(
     }
 
 
+def _extract_event_card_id(ev: Mapping[str, Any]) -> str:
+    direct = str(ev.get("card_id") or ev.get("card") or "").strip()
+    if direct:
+        return direct
+    for key in ("card_hop_key", "target_key", "chain_id"):
+        raw = str(ev.get(key) or "").strip()
+        if not raw:
+            continue
+        if raw.startswith("card:"):
+            raw = raw[len("card:") :].strip()
+        if raw.startswith(("board:", "budget:", "schedule:", "/")):
+            continue
+        if "/" in raw:
+            part = raw.rsplit("/", 1)[-1].strip()
+            if part:
+                return part
+    return ""
+
+
+def collect_dispatch_cycle_history(
+    repo_root: Path | str,
+    *,
+    card_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """Collect offline dispatch/fail/rewind cycle history from reflex, autopilot journal, and rewind attempts."""
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = root / ".eos-local"
+    if local_dir.is_symlink() or not local_dir.is_dir():
+        return []
+    try:
+        if not local_dir.resolve().is_relative_to(root):
+            return []
+    except OSError:
+        return []
+
+    clean_card = str(card_id or "").strip()
+    events: list[dict[str, Any]] = []
+
+    rx_state = _read_safe_json_nofollow(local_dir / "reflex_state.json", root)
+    if isinstance(rx_state, Mapping):
+        for item in rx_state.get("dedup_history") or ():
+            if not isinstance(item, Mapping):
+                continue
+            cid = _extract_event_card_id(item)
+            if not cid or (clean_card and cid != clean_card):
+                continue
+            ev = dict(item)
+            ev["card_id"] = cid
+            if not ev.get("phase"):
+                ev["phase"] = "reflex"
+            events.append(ev)
+
+    journal_doc = _read_safe_json_nofollow(local_dir / "autopilot_journal.json", root)
+    if isinstance(journal_doc, Mapping) and isinstance(journal_doc.get("entries"), Mapping):
+        for entry in journal_doc["entries"].values():
+            if not isinstance(entry, Mapping):
+                continue
+            cid = str(entry.get("card_id") or "").strip()
+            if not cid or (clean_card and cid != clean_card):
+                continue
+            eid = str(entry.get("epic_id") or "").strip()
+            created_at = entry.get("created_at") or entry.get("updated_at")
+            events.append(
+                {
+                    "card_id": cid,
+                    "epic_id": eid,
+                    "phase": "autopilot",
+                    "timestamp": created_at,
+                }
+            )
+            j_phase = str(entry.get("phase") or "").strip().upper()
+            updated_at = entry.get("updated_at") or created_at
+            if j_phase in ("FAILED", "ABORTED", "TIMED_OUT", "CRASHED", "ERROR") or int(entry.get("retries_used") or 0) > 0:
+                events.append(
+                    {
+                        "card_id": cid,
+                        "epic_id": eid,
+                        "phase": "fail",
+                        "timestamp": updated_at,
+                    }
+                )
+            elif j_phase == "ROLLED_BACK":
+                events.append(
+                    {
+                        "card_id": cid,
+                        "epic_id": eid,
+                        "phase": "rewind",
+                        "timestamp": updated_at,
+                    }
+                )
+
+    attempts_root = local_dir / "attempts"
+    if not attempts_root.is_symlink() and attempts_root.is_dir():
+        try:
+            if attempts_root.resolve().is_relative_to(root):
+                for ep_dir in sorted(attempts_root.iterdir()):
+                    if ep_dir.is_symlink() or not ep_dir.is_dir():
+                        continue
+                    for card_dir in sorted(ep_dir.iterdir()):
+                        if card_dir.is_symlink() or not card_dir.is_dir():
+                            continue
+                        if clean_card and card_dir.name != clean_card:
+                            continue
+                        for jf in sorted(card_dir.glob("epoch_*.json")):
+                            rec = _read_safe_json_nofollow(jf, root)
+                            if not isinstance(rec, Mapping):
+                                continue
+                            rcid = str(rec.get("card_id") or card_dir.name).strip()
+                            if clean_card and rcid != clean_card:
+                                continue
+                            events.append(
+                                {
+                                    "card_id": rcid,
+                                    "epic_id": str(rec.get("epic_id") or ep_dir.name).strip(),
+                                    "phase": "rewind",
+                                    "timestamp": rec.get("archived_at") or rec.get("created_at") or jf.stat().st_mtime,
+                                }
+                            )
+        except OSError:
+            pass
+
+    return events
+
+
 def detect_cyclic_dispatch_deadlock(
     history_events: Iterable[Mapping[str, Any]],
     *,
@@ -728,7 +916,7 @@ def detect_cyclic_dispatch_deadlock(
     for idx, ev in enumerate(history_events or ()):
         if not isinstance(ev, Mapping):
             continue
-        ev_card = str(ev.get("card_id") or ev.get("card") or "").strip()
+        ev_card = _extract_event_card_id(ev)
         if clean_card and ev_card and ev_card != clean_card:
             continue
         if clean_card and not ev_card:
@@ -985,6 +1173,7 @@ __all__ = [
     "CONTROL_ACTORS",
     "TOPOLOGIES",
     "TOPOLOGY_PRIMARY_DISPATCHER",
+    "collect_dispatch_cycle_history",
     "detect_active_topology",
     "detect_cyclic_dispatch_deadlock",
     "evaluate_control_loop_authority_gate",

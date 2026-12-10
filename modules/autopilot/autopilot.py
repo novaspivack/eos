@@ -43,6 +43,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
 import eos_autopilot_kernel  # noqa: E402
 import eos_board  # noqa: E402
 import eos_config  # noqa: E402
+import eos_control_loops  # noqa: E402
 import eos_device  # noqa: E402
 import eos_mandates  # noqa: E402
 import eos_privacy  # noqa: E402
@@ -1366,6 +1367,8 @@ def _execute_claimed_card_worker(
             "status": "in_progress",
             "stage": card.stage,
             "lane": card.opt("lane") or "",
+            "tags": card.lst("tags"),
+            "scope": (card.body or "")[:300],
             "owns_paths": owns_paths,
             "depends_on": card.deps,
             "is_private": is_private,
@@ -2330,6 +2333,37 @@ def dispatch_epic(
             master_policy=eff_mp,
         )
 
+    topo_info = eos_control_loops.detect_active_topology(
+        primary_root,
+        autopilot_enabled=mod_enabled,
+    )
+    eff_topology = str(topo_info.get("topology") or "autopilot_reflex")
+    target_epic_for_gate = (
+        candidates[0][0].name
+        if candidates
+        else (epics[0].name if epics else None)
+    )
+    target_cid_for_gate = candidates[0][1].id if candidates else card_id
+    target_swarm_post_verify = False
+    if target_epic_for_gate:
+        te_cf = target_epic_for_gate.casefold()
+        target_swarm_post_verify = any(
+            str(sw.get("epic") or "").casefold() == te_cf and bool(sw.get("post_verify"))
+            for sw in (topo_info.get("active_swarms") or ())
+        ) or eos_control_loops._check_epic_post_verify_on_disk(primary_root, target_epic_for_gate)
+    cyclic_loop_detected = False
+    if target_cid_for_gate:
+        cycle_hist = eos_control_loops.collect_dispatch_cycle_history(
+            primary_root,
+            card_id=target_cid_for_gate,
+        )
+        cyclic_loop_detected = bool(
+            eos_control_loops.detect_cyclic_dispatch_deadlock(
+                cycle_hist,
+                card_id=target_cid_for_gate,
+            ).get("cyclic_loop_detected")
+        )
+
     gate_allowed, gate_reason = eos_autopilot_kernel.evaluate_autopilot_dispatch_gate(
         module_enabled=mod_enabled,
         board_paused=paused,
@@ -2344,6 +2378,11 @@ def dispatch_epic(
         card_auto_dispatch=bool(q_details.get("auto_dispatch", True)),
         trust_tier=str(q_details.get("trust_tier") or "local_self"),
         human_promoted=bool(q_details.get("human_promoted", False)),
+        topology=eff_topology,
+        actor="autopilot",
+        target_swarm_post_verify=target_swarm_post_verify,
+        cyclic_loop_detected=cyclic_loop_detected,
+        watcher_active=True,
     )
     blocking_decisions: list[str] = []
     if gate_reason == "deny_card_not_ready_or_claimed" and card_id:
@@ -2402,6 +2441,9 @@ def dispatch_epic(
         "cooloff_active": bool(cooloff_state.get("cooloff_active")),
         "autopilot_frozen": frozen,
         "rollback_fence_active": fence_active,
+        "control_loop_topology": eff_topology,
+        "target_swarm_post_verify": target_swarm_post_verify,
+        "cyclic_loop_detected": cyclic_loop_detected,
         "blocking_decisions": blocking_decisions,
         "crash_reconcile": reconcile_summary,
         "wave_number": int(wave_number),
@@ -2433,7 +2475,16 @@ def dispatch_epic(
         for ep, card, is_priv in candidates:
             card_uid = f"{ep.name}/{card.id}"
             ctx_pkt = ctx_mw.build_context(
-                active_card={"id": card.id, "uid": card_uid, "epic_id": ep.name, "title": card.title, "status": "todo"},
+                active_card={
+                    "id": card.id,
+                    "uid": card_uid,
+                    "epic_id": ep.name,
+                    "title": card.title,
+                    "status": "todo",
+                    "stage": card.stage,
+                    "tags": card.lst("tags"),
+                    "scope": (card.body or "")[:300],
+                },
                 active_epic={"id": ep.name, "title": ep.name},
                 ledger=ledger,
                 exclude_private=exclude_private,
@@ -2446,6 +2497,7 @@ def dispatch_epic(
                     "is_private": is_priv,
                     "outcome": "dry_run_preview",
                     "startup_context_chars": ctx_pkt["char_count"],
+                    "methodology_recommendations": list(ctx_pkt.get("methodology_recommendations") or [])[:3],
                 }
             )
         base_summary["ok"] = True
@@ -2472,6 +2524,11 @@ def dispatch_epic(
         if not card_ok:
             continue
         if is_rollback_fence_active(primary_root, card_id=card.id):
+            continue
+        if eos_control_loops._check_epic_post_verify_on_disk(primary_root, ep.name):
+            continue
+        cand_hist = eos_control_loops.collect_dispatch_cycle_history(primary_root, card_id=card.id)
+        if eos_control_loops.detect_cyclic_dispatch_deadlock(cand_hist, card_id=card.id).get("cyclic_loop_detected"):
             continue
         eligible_candidates.append((ep, card, is_priv))
 
@@ -2884,7 +2941,7 @@ def dispatch_from_reflex(
         event_overrides=overrides,
     )
 
-    wake_records = list(reflex_res.get("wake_records") or [])
+    wake_records = list(reflex_res.get("wake_recommendations") or reflex_res.get("wake_records") or [])
     if overrides is not None and not wake_records and not card_id:
         return {
             "ok": False,

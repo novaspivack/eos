@@ -70,6 +70,84 @@ def claim_kg_edges(epic_name: str, claim: dict) -> list[dict[str, str]]:
     return out
 
 
-def site_snapshot(repo_root: Any) -> dict:
+def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict:
     """The ``reasoning`` section of the dashboard snapshot (present only when this module is enabled)."""
-    return relations.snapshot(relations.load_graph(repo_root))
+    return relations.snapshot(relations.load_graph(repo_root, exclude_private=exclude_private))
+
+
+def _handle_theory_cmd(args: Any, epic_mod: Any) -> int:
+    subcmd = str(getattr(args, "theory_cmd", "") or "").strip()
+    if not subcmd:
+        raise epic_mod.EosError("theory subcommand is required")
+
+    argv: list[str] = []
+    repo_arg = getattr(args, "repo", None)
+    if repo_arg is not None:
+        argv.extend(["--repo", str(repo_arg)])
+    fmt = "json" if getattr(args, "as_json", False) else str(getattr(args, "format", "text") or "text")
+    argv.extend(["--format", fmt, subcmd])
+
+    if subcmd in ("show", "latest", "chain", "impact"):
+        argv.append(str(args.ref))
+        if getattr(args, "epic", None) is not None:
+            argv.extend(["--epic", str(args.epic)])
+        if subcmd == "chain":
+            argv.extend(["--direction", str(args.direction), "--depth", str(args.depth)])
+        elif subcmd == "impact":
+            argv.extend(["--depth", str(args.depth)])
+    elif subcmd == "relate":
+        argv.extend([str(args.card), str(args.rel), str(args.target), "--epic", str(args.epic), "--note", str(args.note)])
+    else:
+        if getattr(args, "epic", None) is not None:
+            argv.extend(["--epic", str(args.epic)])
+        if subcmd == "stale-governance" and getattr(args, "now", None):
+            argv.extend(["--now", str(args.now)])
+
+    return int(relations.main(argv))
+
+
+def register_cli(subparsers: Any, common_parent: Any) -> None:
+    """Register ``epic.py theory <validate|heads|contested|stale-governance|show|latest|chain|impact|relate>``."""
+    th_p = subparsers.add_parser("theory", help="inspect reasoning chains, supersession heads, contested claims, and relations")
+    th_sub = th_p.add_subparsers(dest="theory_cmd", required=True)
+
+    for name, help_txt in (
+        ("validate", "validate theory relation links across epics"),
+        ("heads", "list live and dead supersession chain heads"),
+        ("contested", "list refuted, contested, undermined, and stale-premise items"),
+        ("stale-governance", "check Knowledge / SOP governance staleness"),
+    ):
+        sp = th_sub.add_parser(name, help=help_txt)
+        sp.add_argument("--epic", type=Path, default=None, help="limit output to this epic")
+        sp.add_argument("--repo", type=Path, default=None, help="repository root")
+        sp.add_argument("--format", choices=("text", "json"), default="text", help="output format")
+        sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+        if name == "stale-governance":
+            sp.add_argument("--now", default=None, help="override UTC timestamp (ISO date/datetime)")
+        sp.set_defaults(_module_handler=_handle_theory_cmd)
+
+    for name, help_txt in (
+        ("show", "show derived state and neighbors for a card, claim, or decision"),
+        ("latest", "follow supersession to the live head"),
+        ("chain", "inspect upstream/downstream support & derivation chain"),
+        ("impact", "trace bounded transitive downstream impact"),
+    ):
+        sp = th_sub.add_parser(name, help=help_txt)
+        sp.add_argument("ref", help="card/claim/decision ID or [EPIC/][kind:]ID")
+        sp.add_argument("--epic", type=Path, default=None, help="epic folder used to resolve short reference")
+        sp.add_argument("--repo", type=Path, default=None, help="repository root")
+        sp.add_argument("--format", choices=("text", "json"), default="text", help="output format")
+        sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+        if name == "chain":
+            sp.add_argument("--direction", choices=("both", "upstream", "downstream"), default="both")
+            sp.add_argument("--depth", type=int, default=64)
+        elif name == "impact":
+            sp.add_argument("--depth", type=int, default=8)
+        sp.set_defaults(_module_handler=_handle_theory_cmd)
+
+    rel_p = th_sub.add_parser("relate", parents=[common_parent], help="add a typed theory relation to a card")
+    rel_p.add_argument("card", help="source card ID")
+    rel_p.add_argument("rel", choices=relations.RELATIONS, help="relation type")
+    rel_p.add_argument("target", help="target reference")
+    rel_p.add_argument("--note", required=True, help="relation rationale appended to History")
+    rel_p.set_defaults(_module_handler=_handle_theory_cmd)

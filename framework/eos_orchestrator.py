@@ -3091,6 +3091,26 @@ def orchestrator_tick(
             f"blocked_sentinels: {', '.join(str(s.get('slug') or '') for s in blocked_sentinels[:5])}"
         )
 
+    control_routing: dict[str, Any] | None = None
+    try:
+        try:
+            import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+        _orch_actor = "cos" if pol["leader_type"] == "agent" else "human"
+        _orch_hist = _eos_control_loops.collect_dispatch_cycle_history(root)
+        control_routing = _eos_control_loops.route_control_event(
+            root,
+            event_kind="dispatch",
+            actor=_orch_actor,
+            target_epic=str(epic) if epic else None,
+            history_events=_orch_hist,
+            has_cos=(pol["leader_type"] == "agent"),
+            watcher_active=True,
+        )
+    except Exception:  # noqa: BLE001
+        control_routing = None
+
     actions: list[dict[str, Any]] = []
     escalations: list[dict[str, Any]] = []
     applied_results: list[dict[str, Any]] = []
@@ -3120,9 +3140,37 @@ def orchestrator_tick(
             {"action": action_name, "epic": epic_name or "", "card_id": card_id or "", "autonomous": True},
             master_policy_path=master_policy_path,
         )
+        act_ctrl = control_routing
+        if epic_name or card_id:
+            try:
+                try:
+                    import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+                except ImportError:
+                    from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+                act_hist = _eos_control_loops.collect_dispatch_cycle_history(root, card_id=card_id) if card_id else ()
+                act_ctrl = _eos_control_loops.route_control_event(
+                    root,
+                    event_kind="dispatch",
+                    actor="cos" if pol["leader_type"] == "agent" else "human",
+                    target_epic=epic_name,
+                    card_id=card_id,
+                    history_events=act_hist,
+                    has_cos=(pol["leader_type"] == "agent"),
+                    watcher_active=True,
+                )
+            except Exception:  # noqa: BLE001
+                act_ctrl = control_routing
+        ctrl_allowed = bool(act_ctrl.get("allowed", True)) if isinstance(act_ctrl, dict) else True
+        ctrl_dec = str(act_ctrl.get("decision") or "allow_dispatch") if isinstance(act_ctrl, dict) else "allow_dispatch"
+        ctrl_blocks_auto = (not ctrl_allowed) and (
+            pol["leader_type"] == "agent"
+            or ctrl_dec in ("halt_cyclic_deadlock", "queue_next_wave_hold", "deny_non_authoritative_actor")
+        )
         if mandate_eval.get("blocked") or pol.get("fail_closed") or pol.get("autopilot_frozen"):
             if mandate_eval.get("verdict") in ("hold_for_human", "deny") or mandate_eval.get("constitutional_wall") or pol.get("fail_closed"):
                 auth = "escalate_and_wait"
+            auto_exec = False
+        elif ctrl_blocks_auto:
             auto_exec = False
         else:
             auto_exec = gate_dec in ("auto_decide", "decide_and_notify")
@@ -3134,6 +3182,8 @@ def orchestrator_tick(
             "card_id": card_id,
             "summary": summary,
             "auto_executable": auto_exec,
+            "control_loop_decision": ctrl_dec,
+            "control_loop_allowed": ctrl_allowed,
             "mandate_verdict": mandate_eval.get("verdict"),
             "mandate_gate_decision": mandate_eval.get("gate_decision"),
             "executed": False,
@@ -3335,23 +3385,7 @@ def orchestrator_tick(
                 },
             )
 
-    control_routing: dict[str, Any] | None = None
     methodology_recs: list[dict[str, Any]] = []
-    try:
-        try:
-            import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
-        except ImportError:
-            from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
-        control_routing = _eos_control_loops.route_control_event(
-            root,
-            event_kind="dispatch",
-            actor="cos" if pol["leader_type"] == "agent" else "human",
-            target_epic=str(epic) if epic else None,
-            has_cos=(pol["leader_type"] == "agent"),
-            watcher_active=True,
-        )
-    except Exception:  # noqa: BLE001
-        control_routing = None
     try:
         try:
             import eos_methodologies as _eos_methodologies  # type: ignore[import-not-found]
@@ -3362,7 +3396,7 @@ def orchestrator_tick(
             root,
             meth_query,
             limit=3,
-            include_user_homes=False,
+            include_user_homes=None,
         )
     except Exception:  # noqa: BLE001
         methodology_recs = []

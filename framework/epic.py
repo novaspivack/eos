@@ -895,6 +895,7 @@ def run_card_verification(
     agent: str | None = None,
     model_family: str | None = None,
     holdout: bool = False,
+    post_verify: bool = False,
 ) -> dict[str, Any]:
     """Execute a real local verification command, write a hashable receipt log, and attach it to ``card.evidence:``.
 
@@ -1173,6 +1174,47 @@ def run_card_verification(
                 claim_epoch=eff_epoch,
                 attempt_outcome="rework_verify_fail",
             )
+        except Exception:  # noqa: BLE001
+            pass
+
+    if exit_code == 0:
+        try:
+            import eos_board as _eos_board
+
+            ep_cards_after, _ = load_cards(target_epic)
+            w_cards = work_cards(ep_cards_after)
+            has_other_open = any(
+                c_id != card_id and c_obj.status in ("todo", "in_progress", "blocked")
+                for c_id, c_obj in w_cards.items()
+            )
+            if post_verify or (w_cards and not has_other_open):
+                _eos_board.set_epic_phase(
+                    board_root,
+                    target_epic.name,
+                    phase="post_verify",
+                    post_verify=True,
+                    card_id=card_id,
+                    known_card_ids=sorted(ep_cards_after.keys()),
+                    explicit=bool(post_verify),
+                    agent=mirror_agent,
+                )
+                eff_ag = (agent or pre_card.opt("agent") or "").strip()
+                if eff_ag:
+                    active_pres = _eos_board.list_presence(board_root)
+                    if any(
+                        str(r.get("agent") or "") == eff_ag
+                        and str(r.get("epic") or "").casefold() == target_epic.name.casefold()
+                        for r in active_pres
+                    ):
+                        _eos_board.record_presence(
+                            board_root,
+                            agent=eff_ag,
+                            status="active",
+                            epic=target_epic.name,
+                            card=card_id,
+                            phase="post_verify",
+                            post_verify=True,
+                        )
         except Exception:  # noqa: BLE001
             pass
 
@@ -1456,11 +1498,67 @@ def _effective_stages(repo_root: Path | None = None) -> tuple[str, ...]:
         return STAGES
 
 
+_REPO_CONFIG_CACHE_LOCK = threading.RLock()
+_REPO_CONFIG_CACHE: dict[tuple[Any, ...], tuple[tuple[Any, ...], dict[str, Any]]] = {}
+_LEDGER_STAGES_CACHE: dict[tuple[Any, ...], tuple[tuple[Any, ...], frozenset[str]]] = {}
+
+
+def clear_repo_config_cache() -> None:
+    """Clear cached repository config and ledger-stage lookups in epic.py."""
+    with _REPO_CONFIG_CACHE_LOCK:
+        _REPO_CONFIG_CACHE.clear()
+        _LEDGER_STAGES_CACHE.clear()
+
+
+def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    env_cfg = os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip()
+    rr_str = str(Path(repo_root).expanduser().resolve()) if repo_root is not None else ""
+    candidates: list[Path] = []
+    if env_cfg:
+        candidates.append(Path(env_cfg).expanduser().resolve())
+    if repo_root is not None:
+        rr_path = Path(repo_root).expanduser().resolve()
+        candidates.extend([
+            rr_path / "eos_repo_config.yaml",
+            rr_path / "eos" / "eos_repo_config.yaml",
+            rr_path / ".eos-local" / "eos_repo_config.yaml",
+        ])
+    else:
+        cwd = Path.cwd().resolve()
+        candidates.extend([
+            cwd / "eos_repo_config.yaml",
+            cwd / "eos" / "eos_repo_config.yaml",
+            cwd / ".eos-local" / "eos_repo_config.yaml",
+        ])
+    sig_parts: list[tuple[str, int, int] | None] = []
+    for p in candidates:
+        try:
+            st = p.stat()
+            sig_parts.append((str(p), int(st.st_mtime_ns), int(st.st_size)))
+        except OSError:
+            sig_parts.append(None)
+    fn_sig = (
+        id(eos_config.load_config),
+        id(eos_config.all_ledger_stages),
+        id(eos_config.module_extra_ledger_stages),
+    )
+    key = (rr_str, env_cfg, fn_sig)
+    return key, tuple(sig_parts)
+
+
 def _effective_ledger_stages(repo_root: Path | None = None) -> frozenset[str]:
+    key, sig = _repo_config_cache_key_and_sig(repo_root)
+    with _REPO_CONFIG_CACHE_LOCK:
+        hit = _LEDGER_STAGES_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            return hit[1]
     try:
-        return eos_config.all_ledger_stages(repo_root=repo_root)
+        stages = eos_config.all_ledger_stages(repo_root=repo_root)
     except Exception:
         return LEDGER_STAGES
+    with _REPO_CONFIG_CACHE_LOCK:
+        _LEDGER_STAGES_CACHE[key] = (sig, stages)
+    return stages
 
 
 def _effective_card_id_re(repo_root: Path | None = None) -> re.Pattern[str]:
@@ -1491,7 +1589,22 @@ def is_ledger_card(card: "Card", *, repo_root: Path | None = None) -> bool:
 
 
 def work_cards(cards: "dict[str, Card]") -> "dict[str, Card]":
-    return {k: c for k, c in cards.items() if not is_ledger_card(c)}
+    rr_by_dir: dict[Path, Path | None] = {}
+    out: dict[str, Card] = {}
+    for k, c in cards.items():
+        cpath = getattr(c, "path", None)
+        if cpath is not None:
+            pdir = Path(cpath).parent
+            if pdir in rr_by_dir:
+                rr = rr_by_dir[pdir]
+            else:
+                rr = find_repo_root(cpath)
+                rr_by_dir[pdir] = rr
+        else:
+            rr = None
+        if not is_ledger_card(c, repo_root=rr):
+            out[k] = c
+    return out
 
 
 def slug(text: str, keep_case: bool = False) -> str:
@@ -5771,20 +5884,33 @@ def _effective_repo_config(repo_root: Path | None, cfg: dict[str, Any] | None = 
     """Resolve effective repository EOS config, preferring explicit ``PORTABLE_EOS_CONFIG`` or ``<repo>/eos/eos_repo_config.yaml``."""
     if cfg is not None:
         return cfg
+    key, sig = _repo_config_cache_key_and_sig(repo_root)
+    with _REPO_CONFIG_CACHE_LOCK:
+        hit = _REPO_CONFIG_CACHE.get(key)
+        if hit is not None and hit[0] == sig:
+            return dict(hit[1])
+
+    loaded_cfg: dict[str, Any] | None = None
     if os.environ.get(eos_config.CONFIG_ENV_VAR, "").strip():
-        return eos_config.load_config()
-    if repo_root is not None:
+        loaded_cfg = eos_config.load_config()
+    elif repo_root is not None:
         repo_cfg = Path(repo_root).expanduser().resolve() / "eos" / "eos_repo_config.yaml"
         if repo_cfg.is_file():
             loaded = eos_config.yaml_safe_load(repo_cfg.read_text(encoding="utf-8"))
             if loaded is None:
-                return {}
-            if not isinstance(loaded, dict):
+                loaded_cfg = {}
+            elif not isinstance(loaded, dict):
                 raise eos_config.EosConfigError(
                     f"EOS repo config {repo_cfg} must be a YAML mapping, got {type(loaded).__name__}"
                 )
-            return loaded
-    return eos_config.load_config()
+            else:
+                loaded_cfg = loaded
+    if loaded_cfg is None:
+        loaded_cfg = eos_config.load_config()
+
+    with _REPO_CONFIG_CACHE_LOCK:
+        _REPO_CONFIG_CACHE[key] = (sig, dict(loaded_cfg))
+    return dict(loaded_cfg)
 
 
 def _author_matches_local(
@@ -7446,6 +7572,27 @@ def release_card(
             attempt_outcome="verified_done",
             stage="release",
         )
+        try:
+            import eos_board as _eos_board
+
+            ep_cards_done, _ = load_cards(target_epic)
+            w_cards_done = work_cards(ep_cards_done)
+            if w_cards_done and not any(
+                c_obj.status in ("todo", "in_progress", "blocked")
+                for c_obj in w_cards_done.values()
+            ):
+                _eos_board.set_epic_phase(
+                    board_root,
+                    target_epic.name,
+                    phase="post_verify",
+                    post_verify=True,
+                    card_id=card_id,
+                    known_card_ids=sorted(ep_cards_done.keys()),
+                    explicit=False,
+                    agent=rel_agent,
+                )
+        except Exception:  # noqa: BLE001
+            pass
     return updated_path
 
 
@@ -10539,7 +10686,7 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
             f"{card.id} {card.title}",
             card_meta=card.meta,
             limit=3,
-            include_user_homes=False,
+            include_user_homes=None,
         )
         meth_footer = _eos_methodologies.format_methodology_recommendations(meth_recs)
         if meth_footer:
@@ -13106,10 +13253,46 @@ class _EosArgumentParser(argparse.ArgumentParser):
         return super().parse_known_args(raw, namespace)
 
 
+_EOS_CLI_EPILOG = """Workflow Groups:
+  Core Epics & Cards   init, init-epic, status, brief, claim, verify, release, dashboard, site
+  Governance & Rules   govern (mandate + decide), mandate, decide, policy, intake, doctor, check-rules, check-privacy
+  Memory & Swarms      recall, board, orchestrator, reflex, autopilot, worktrees, rewind, stale
+  Optional Modules     theory, lean, experiments, ops, releases
+
+Common Examples:
+  epic.py govern show --repo .         Inspect clamped L0..L3 governance & rules
+  epic.py govern list --repo .         List pending/resolved DEC-* decisions
+  epic.py site serve --writable        Serve interactive live EOS Dashboard
+"""
+
+_MANDATE_SUBCOMMANDS: frozenset[str] = frozenset({
+    "show",
+    "lint",
+    "simulate",
+    "steer",
+    "activate",
+    "propose-amendment",
+    "check-change",
+    "templates",
+    "constitution",
+})
+_DECIDE_SUBCOMMANDS: frozenset[str] = frozenset({
+    "list",
+    "register",
+    "resolve",
+    "rollback",
+})
+
+
 def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
-    p = _EosArgumentParser(prog="epic.py", description="Epic Operating System tool (EOS contract).")
+    p = _EosArgumentParser(
+        prog="epic.py",
+        description="Epic Operating System tool (EOS contract).",
+        epilog=_EOS_CLI_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     p.add_argument("--version", action="version", version=f"EOS {EOS_VERSION}")
     p.add_argument("--repo", dest="top_repo", type=Path, default=None, help="optional repository root (usable before subcommand, e.g. `eos --repo <path> <cmd>`)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -13201,6 +13384,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ver.add_argument("--agent", default=None, help="optional agent identifier recorded in the receipt")
     ver.add_argument("--model-family", dest="model_family", default=None, help="optional writer model or canonical model family recorded in the receipt")
     ver.add_argument("--holdout", action="store_true", help="enforce read-only holdout.paths integrity and record Holdout Gate: PASS in v2 receipt")
+    ver.add_argument("--post-verify", dest="post_verify", action="store_true", help="explicitly mark the epic swarm phase as post_verify freeze upon passing verification")
     ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON receipt summary")
     ver.add_argument("verify_cmd", nargs="*", help="verification command after `--` (e.g. `-- pytest -q tests/test_auth.py`)")
 
@@ -13652,7 +13836,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     f.add_argument("--sources", nargs="*", help="default: the sources recorded in SOURCE_INVENTORY.json")
     f.add_argument("--dest", nargs="*", help="default: the epic's _eos/ folder (migration/ excluded)")
 
-    si = sub.add_parser("site", help="build or serve the read-only HTML EOS Dashboard & Site across all repo streams")
+    si = sub.add_parser("site", help="build or serve the HTML EOS Dashboard & Site (static read-only build or --writable live server)")
     si_sub = si.add_subparsers(dest="site_cmd", required=True)
 
     si_build = si_sub.add_parser("build", help="render a self-contained static HTML dashboard and snapshot.json")
@@ -13661,7 +13845,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     si_build.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_build.add_argument("--exclude-private", action="store_true", help="omit streams marked private: true (e.g. local CRM)")
 
-    si_serve = si_sub.add_parser("serve", help="serve a live EOS Dashboard on localhost (127.0.0.1)")
+    si_serve = si_sub.add_parser("serve", help="serve a live EOS Dashboard on localhost (127.0.0.1; pass --writable for human control-plane actions)")
     si_serve.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     si_serve.add_argument("--repos", nargs="+", type=Path, default=None, help="multiple repository roots to serve in Portfolio mode")
     si_serve.add_argument("--host", default="127.0.0.1", help="loopback bind host (default: 127.0.0.1)")
@@ -14471,119 +14655,134 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ap_cu.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     ap_cu.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    def _populate_mandate_subparsers(mnd_sub: Any) -> None:
+        mnd_show = mnd_sub.add_parser("show", help="show effective clamped L0->L1->L2->L3 governance, dials, and mandate_epoch")
+        mnd_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_lint = mnd_sub.add_parser("lint", help="lint eos/mandates.yaml (or --file) for bounded predicate AST and constitutional rules")
+        mnd_lint.add_argument("--file", type=Path, default=None, help="optional path to policy YAML (default: eos/mandates.yaml)")
+        mnd_lint.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_lint.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_sim = mnd_sub.add_parser("simulate", help="simulate policy rules against JSON scenarios without side effects")
+        mnd_sim.add_argument("--file", type=Path, default=None, help="optional policy YAML path (default: eos/mandates.yaml)")
+        mnd_sim.add_argument("--scenarios", type=Path, required=True, help="JSON file containing scenario list")
+        mnd_sim.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_sim.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_steer = mnd_sub.add_parser("steer", help="apply strictly narrowing Layer-3 TTL mandate override (human-only)")
+        mnd_steer.add_argument("--verdict", required=True, choices=("draft_only", "require_cosign", "hold_for_human", "deny"), help="narrowing override verdict")
+        mnd_steer.add_argument("--scope", required=True, help="JSON scope object or key=value scope descriptor")
+        mnd_steer.add_argument("--ttl", type=int, default=3600, help="TTL in seconds (60..86400)")
+        mnd_steer.add_argument("--reason", required=True, help="override rationale")
+        mnd_steer.add_argument("--actor", default="human", help="actor handle (default: human)")
+        mnd_steer.add_argument("--on-expire", dest="on_expire", default="hold_until_human_resume", help="expiration policy")
+        mnd_steer.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_steer.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_act = mnd_sub.add_parser("activate", help="activate validated mandates policy into eos/mandates.yaml (human-only, TOCTOU)")
+        mnd_act.add_argument("--file", type=Path, required=True, help="path to validated policy YAML")
+        mnd_act.add_argument("--expected-epoch", dest="expected_epoch", type=int, default=None, help="optional expected mandate_epoch CAS")
+        mnd_act.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional canonical policy SHA-256")
+        mnd_act.add_argument("--confirm", action="store_true", help="explicit TOCTOU confirmation")
+        mnd_act.add_argument("--reason", default="policy_activation", help="activation reason")
+        mnd_act.add_argument("--actor", default="human", help="actor handle (default: human)")
+        mnd_act.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_act.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_prop = mnd_sub.add_parser("propose-amendment", help="submit a policy amendment proposal without auto-activating")
+        mnd_prop.add_argument("--title", required=True, help="proposal title")
+        mnd_prop.add_argument("--layer", required=True, help="target layer (L2, L3, L4)")
+        mnd_prop.add_argument("--patch", required=True, help="JSON patch object or path to JSON/YAML patch file")
+        mnd_prop.add_argument("--rationale", required=True, help="proposal rationale")
+        mnd_prop.add_argument("--proposer", default="coordinator", help="proposer ID")
+        mnd_prop.add_argument("--tier", default="L2", help="actor tier (default: L2)")
+        mnd_prop.add_argument("--widening", action="store_true", help="mark amendment as rule-widening")
+        mnd_prop.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_prop.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_chk = mnd_sub.add_parser("check-change", help="check proposed paths against the L0..L4 self-improvement envelope")
+        mnd_chk.add_argument("--paths", nargs="+", required=True, help="repo-relative paths to check")
+        mnd_chk.add_argument("--tier", default="L1", help="actor tier (default: L1)")
+        mnd_chk.add_argument("--layer", default="L1", help="requested target layer (default: L1)")
+        mnd_chk.add_argument("--widening", action="store_true", help="mark change as policy-widening")
+        mnd_chk.add_argument("--self-promotion", dest="self_promotion", action="store_true", help="mark change as self-tier promotion")
+        mnd_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_tpl = mnd_sub.add_parser("templates", help="list or inspect shipped mandate templates")
+        mnd_tpl.add_argument("--id", default=None, help="optional template ID to inspect")
+        mnd_tpl.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_tpl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        mnd_con = mnd_sub.add_parser("constitution", help="show immutable Layer-0 AI Constitution & constitutional human-only walls")
+        mnd_con.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        mnd_con.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    def _populate_decide_subparsers(dec_sub: Any) -> None:
+        dec_list = dec_sub.add_parser("list", help="list structured DEC-* decisions")
+        dec_list.add_argument("--status", default=None, help="filter by decision status (pending, resolved, rolled_back)")
+        dec_list.add_argument("--epic", default=None, help="filter by epic ID")
+        dec_list.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        dec_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        dec_reg = dec_sub.add_parser("register", help="register a structured DEC-* decision in .eos-local/decision_ledger.json")
+        dec_reg.add_argument("id", help="DEC-* decision ID")
+        dec_reg.add_argument("--title", required=True, help="decision title")
+        dec_reg.add_argument("--epic", default="", help="optional epic ID")
+        dec_reg.add_argument("--owner-agent", dest="owner_agent", default="", help="optional owning agent handle")
+        dec_reg.add_argument("--actor-type", dest="actor_type", default="agent", choices=("agent", "human"), help="creating actor type (default: agent)")
+        dec_reg.add_argument("--blocked-cards", dest="blocked_cards", nargs="*", default=[], help="card IDs blocked by this decision")
+        dec_reg.add_argument("--target-paths", dest="target_paths", nargs="*", default=[], help="scoped target paths")
+        dec_reg.add_argument("--depends-on-decision", dest="depends_on_decision", nargs="*", default=[], help="parent DEC-* IDs")
+        dec_reg.add_argument("--domain", default="", help="optional decision domain")
+        dec_reg.add_argument("--summary", default="", help="optional decision summary")
+        dec_reg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        dec_reg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        dec_res = dec_sub.add_parser("resolve", help="resolve a pending DEC-* decision and stamp lineage/ref/directive")
+        dec_res.add_argument("id", help="DEC-* decision ID")
+        dec_res.add_argument("--resolution", required=True, help="decision resolution summary")
+        dec_res.add_argument("--actor", default="human", help="resolving actor (default: human)")
+        dec_res.add_argument("--actor-type", dest="actor_type", default="human", choices=("human", "arbiter", "cosign", "worker"), help="actor role type")
+        dec_res.add_argument("--stage", type=int, default=None, help="dispute escalation stage (1..4)")
+        dec_res.add_argument("--cosign-actor", dest="cosign_actor", default=None, help="optional peer cosign actor")
+        dec_res.add_argument("--save-rule", dest="save_rule", default=None, help="optional JSON rule spec or path to save rule alongside resolution")
+        dec_res.add_argument("--activate-live", dest="activate_live", action="store_true", help="activate saved rule live (human-only)")
+        dec_res.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional TOCTOU SHA-256 for live activation")
+        dec_res.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        dec_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+        dec_rb = dec_sub.add_parser("rollback", help="run 6-step idempotent Causal Decision Rollback Saga for a DEC-* decision")
+        dec_rb.add_argument("id", help="DEC-* decision ID")
+        dec_rb.add_argument("--dry-run", dest="dry_run", action="store_true", help="Step 0 blast-radius preview and TOCTOU preview_sha256")
+        dec_rb.add_argument("--reason", default="", help="rollback rationale")
+        dec_rb.add_argument("--confirm-sha", dest="confirm_sha", default="", help="TOCTOU preview_sha256 from --dry-run")
+        dec_rb.add_argument("--narrow-rule", dest="narrow_rule", action="store_true", help="append narrowing escalation rule during Step 4")
+        dec_rb.add_argument("--resume", action="store_true", help="resume an interrupted rollback saga idempotently")
+        dec_rb.add_argument("--saga-id", dest="saga_id", default=None, help="optional explicit RB-* saga ID to resume")
+        dec_rb.add_argument("--keep-decision", dest="kept_decisions", action="append", default=[], help="kept decision ID for Diamond-Dependency Guard")
+        dec_rb.add_argument("--actor", default="human", help="actor handle (default: human)")
+        dec_rb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        dec_rb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     mnd = sub.add_parser("mandate", help="inspect, lint, simulate, steer, and govern 3-tier mandate policies & L0..L4 envelope")
     mnd_sub = mnd.add_subparsers(dest="mandate_cmd", required=True)
-    mnd_show = mnd_sub.add_parser("show", help="show effective clamped L0->L1->L2->L3 governance, dials, and mandate_epoch")
-    mnd_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_lint = mnd_sub.add_parser("lint", help="lint eos/mandates.yaml (or --file) for bounded predicate AST and constitutional rules")
-    mnd_lint.add_argument("--file", type=Path, default=None, help="optional path to policy YAML (default: eos/mandates.yaml)")
-    mnd_lint.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_lint.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_sim = mnd_sub.add_parser("simulate", help="simulate policy rules against JSON scenarios without side effects")
-    mnd_sim.add_argument("--file", type=Path, default=None, help="optional policy YAML path (default: eos/mandates.yaml)")
-    mnd_sim.add_argument("--scenarios", type=Path, required=True, help="JSON file containing scenario list")
-    mnd_sim.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_sim.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_steer = mnd_sub.add_parser("steer", help="apply strictly narrowing Layer-3 TTL mandate override (human-only)")
-    mnd_steer.add_argument("--verdict", required=True, choices=("draft_only", "require_cosign", "hold_for_human", "deny"), help="narrowing override verdict")
-    mnd_steer.add_argument("--scope", required=True, help="JSON scope object or key=value scope descriptor")
-    mnd_steer.add_argument("--ttl", type=int, default=3600, help="TTL in seconds (60..86400)")
-    mnd_steer.add_argument("--reason", required=True, help="override rationale")
-    mnd_steer.add_argument("--actor", default="human", help="actor handle (default: human)")
-    mnd_steer.add_argument("--on-expire", dest="on_expire", default="hold_until_human_resume", help="expiration policy")
-    mnd_steer.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_steer.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_act = mnd_sub.add_parser("activate", help="activate validated mandates policy into eos/mandates.yaml (human-only, TOCTOU)")
-    mnd_act.add_argument("--file", type=Path, required=True, help="path to validated policy YAML")
-    mnd_act.add_argument("--expected-epoch", dest="expected_epoch", type=int, default=None, help="optional expected mandate_epoch CAS")
-    mnd_act.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional canonical policy SHA-256")
-    mnd_act.add_argument("--confirm", action="store_true", help="explicit TOCTOU confirmation")
-    mnd_act.add_argument("--reason", default="policy_activation", help="activation reason")
-    mnd_act.add_argument("--actor", default="human", help="actor handle (default: human)")
-    mnd_act.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_act.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_prop = mnd_sub.add_parser("propose-amendment", help="submit a policy amendment proposal without auto-activating")
-    mnd_prop.add_argument("--title", required=True, help="proposal title")
-    mnd_prop.add_argument("--layer", required=True, help="target layer (L2, L3, L4)")
-    mnd_prop.add_argument("--patch", required=True, help="JSON patch object or path to JSON/YAML patch file")
-    mnd_prop.add_argument("--rationale", required=True, help="proposal rationale")
-    mnd_prop.add_argument("--proposer", default="coordinator", help="proposer ID")
-    mnd_prop.add_argument("--tier", default="L2", help="actor tier (default: L2)")
-    mnd_prop.add_argument("--widening", action="store_true", help="mark amendment as rule-widening")
-    mnd_prop.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_prop.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_chk = mnd_sub.add_parser("check-change", help="check proposed paths against the L0..L4 self-improvement envelope")
-    mnd_chk.add_argument("--paths", nargs="+", required=True, help="repo-relative paths to check")
-    mnd_chk.add_argument("--tier", default="L1", help="actor tier (default: L1)")
-    mnd_chk.add_argument("--layer", default="L1", help="requested target layer (default: L1)")
-    mnd_chk.add_argument("--widening", action="store_true", help="mark change as policy-widening")
-    mnd_chk.add_argument("--self-promotion", dest="self_promotion", action="store_true", help="mark change as self-tier promotion")
-    mnd_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_tpl = mnd_sub.add_parser("templates", help="list or inspect shipped mandate templates")
-    mnd_tpl.add_argument("--id", default=None, help="optional template ID to inspect")
-    mnd_tpl.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_tpl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    mnd_con = mnd_sub.add_parser("constitution", help="show immutable Layer-0 AI Constitution & constitutional human-only walls")
-    mnd_con.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    mnd_con.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    _populate_mandate_subparsers(mnd_sub)
 
     dec_p = sub.add_parser("decide", help="list, resolve, or causally roll back structured DEC-* decisions")
     dec_sub = dec_p.add_subparsers(dest="decide_cmd", required=True)
-    dec_list = dec_sub.add_parser("list", help="list structured DEC-* decisions")
-    dec_list.add_argument("--status", default=None, help="filter by decision status (pending, resolved, rolled_back)")
-    dec_list.add_argument("--epic", default=None, help="filter by epic ID")
-    dec_list.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    dec_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    _populate_decide_subparsers(dec_sub)
 
-    dec_reg = dec_sub.add_parser("register", help="register a structured DEC-* decision in .eos-local/decision_ledger.json")
-    dec_reg.add_argument("id", help="DEC-* decision ID")
-    dec_reg.add_argument("--title", required=True, help="decision title")
-    dec_reg.add_argument("--epic", default="", help="optional epic ID")
-    dec_reg.add_argument("--owner-agent", dest="owner_agent", default="", help="optional owning agent handle")
-    dec_reg.add_argument("--actor-type", dest="actor_type", default="agent", choices=("agent", "human"), help="creating actor type (default: agent)")
-    dec_reg.add_argument("--blocked-cards", dest="blocked_cards", nargs="*", default=[], help="card IDs blocked by this decision")
-    dec_reg.add_argument("--target-paths", dest="target_paths", nargs="*", default=[], help="scoped target paths")
-    dec_reg.add_argument("--depends-on-decision", dest="depends_on_decision", nargs="*", default=[], help="parent DEC-* IDs")
-    dec_reg.add_argument("--domain", default="", help="optional decision domain")
-    dec_reg.add_argument("--summary", default="", help="optional decision summary")
-    dec_reg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    dec_reg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    dec_res = dec_sub.add_parser("resolve", help="resolve a pending DEC-* decision and stamp lineage/ref/directive")
-    dec_res.add_argument("id", help="DEC-* decision ID")
-    dec_res.add_argument("--resolution", required=True, help="decision resolution summary")
-    dec_res.add_argument("--actor", default="human", help="resolving actor (default: human)")
-    dec_res.add_argument("--actor-type", dest="actor_type", default="human", choices=("human", "arbiter", "cosign", "worker"), help="actor role type")
-    dec_res.add_argument("--stage", type=int, default=None, help="dispute escalation stage (1..4)")
-    dec_res.add_argument("--cosign-actor", dest="cosign_actor", default=None, help="optional peer cosign actor")
-    dec_res.add_argument("--save-rule", dest="save_rule", default=None, help="optional JSON rule spec or path to save rule alongside resolution")
-    dec_res.add_argument("--activate-live", dest="activate_live", action="store_true", help="activate saved rule live (human-only)")
-    dec_res.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional TOCTOU SHA-256 for live activation")
-    dec_res.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    dec_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-
-    dec_rb = dec_sub.add_parser("rollback", help="run 6-step idempotent Causal Decision Rollback Saga for a DEC-* decision")
-    dec_rb.add_argument("id", help="DEC-* decision ID")
-    dec_rb.add_argument("--dry-run", dest="dry_run", action="store_true", help="Step 0 blast-radius preview and TOCTOU preview_sha256")
-    dec_rb.add_argument("--reason", default="", help="rollback rationale")
-    dec_rb.add_argument("--confirm-sha", dest="confirm_sha", default="", help="TOCTOU preview_sha256 from --dry-run")
-    dec_rb.add_argument("--narrow-rule", dest="narrow_rule", action="store_true", help="append narrowing escalation rule during Step 4")
-    dec_rb.add_argument("--resume", action="store_true", help="resume an interrupted rollback saga idempotently")
-    dec_rb.add_argument("--saga-id", dest="saga_id", default=None, help="optional explicit RB-* saga ID to resume")
-    dec_rb.add_argument("--keep-decision", dest="kept_decisions", action="append", default=[], help="kept decision ID for Diamond-Dependency Guard")
-    dec_rb.add_argument("--actor", default="human", help="actor handle (default: human)")
-    dec_rb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    dec_rb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    gov_p = sub.add_parser("govern", help="unified governance & DEC-* decision dispatcher (aliases `mandate` + `decide`)")
+    gov_sub = gov_p.add_subparsers(dest="govern_cmd", required=True)
+    _populate_mandate_subparsers(gov_sub)
+    _populate_decide_subparsers(gov_sub)
+    gov_mnd = gov_sub.add_parser("mandate", help="alias for `epic.py mandate`")
+    _populate_mandate_subparsers(gov_mnd.add_subparsers(dest="mandate_cmd", required=True))
+    gov_dec = gov_sub.add_parser("decide", help="alias for `epic.py decide`")
+    _populate_decide_subparsers(gov_dec.add_subparsers(dest="decide_cmd", required=True))
 
     kn_p = sub.add_parser("knowledge", help="check Knowledge Factory TTL/staleness, impact, and curate KFL-* cards")
     kn_sub = kn_p.add_subparsers(dest="knowledge_cmd", required=True)
@@ -17606,6 +17805,16 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"AUTOPILOT CANARY UNLOCKED by {args.actor}: {args.reason}")
                 return 0
             return 2
+        if args.cmd == "govern":
+            gcmd = getattr(args, "govern_cmd", "")
+            if gcmd == "mandate" or gcmd in _MANDATE_SUBCOMMANDS:
+                args.cmd = "mandate"
+                if gcmd != "mandate":
+                    args.mandate_cmd = gcmd
+            elif gcmd == "decide" or gcmd in _DECIDE_SUBCOMMANDS:
+                args.cmd = "decide"
+                if gcmd != "decide":
+                    args.decide_cmd = gcmd
         if args.cmd == "mandate":
             import eos_blueprints as _eos_blueprints  # noqa: PLC0415
             import eos_mandates as _eos_mandates  # noqa: PLC0415
@@ -18831,6 +19040,7 @@ def main(argv: list[str] | None = None) -> int:
                 agent=args.agent,
                 model_family=getattr(args, "model_family", None),
                 holdout=bool(getattr(args, "holdout", False)),
+                post_verify=bool(getattr(args, "post_verify", False)),
             )
             unread_dirs = _get_unread_coordinator_directives(shared_epic)
             if args.as_json:

@@ -1882,6 +1882,8 @@ def _upsert_presence_unlocked(
     budget_band: str | None = None,
     managed_by_autopilot: bool | None = None,
     kill_switch_ack: str | None = None,
+    phase: str | None = None,
+    post_verify: bool | None = None,
 ) -> dict[str, Any]:
     key = _session_key(clean_agent, eff_host, eff_sid, user_handle=eff_user)
     now_str = _utc_iso()
@@ -1939,6 +1941,26 @@ def _upsert_presence_unlocked(
         if kill_switch_ack is not None
         else (existing or {}).get("kill_switch_ack")
     )
+    eff_phase = (
+        (str(phase).strip().lower() or None)
+        if phase is not None
+        else (existing or {}).get("phase")
+    )
+    if post_verify is not None:
+        eff_post_verify = bool(post_verify)
+    elif phase is not None:
+        eff_post_verify = (eff_phase or "") in (
+            "post_verify",
+            "post_verify_freeze",
+            "verify_freeze",
+            "verifying",
+            "verification",
+            "release_freeze",
+            "releasing",
+            "verified",
+        )
+    else:
+        eff_post_verify = bool((existing or {}).get("post_verify", False))
     record: dict[str, Any] = {
         "key": key,
         "agent": clean_agent,
@@ -1961,6 +1983,8 @@ def _upsert_presence_unlocked(
         "budget_band": eff_budget_band,
         "managed_by_autopilot": eff_managed,
         "kill_switch_ack": eff_ks_ack,
+        "phase": eff_phase,
+        "post_verify": eff_post_verify,
         "status": status,
         "note": (note or "").strip() or None,
         "started_at": (existing or {}).get("started_at") or now_str,
@@ -1974,6 +1998,9 @@ def _upsert_presence_unlocked(
             record["last_card"] = finished_card
         record["card"] = None
         record["owns_paths"] = []
+        record["post_verify"] = False
+        if phase is None:
+            record["phase"] = status
         record["released_at"] = now_str
     else:
         if record.get("card"):
@@ -2007,6 +2034,8 @@ def record_presence(
     budget_band: str | None = None,
     managed_by_autopilot: bool | None = None,
     kill_switch_ack: str | None = None,
+    phase: str | None = None,
+    post_verify: bool | None = None,
     transport: BoardTransport | None = None,
     verify_claim: bool = False,
     verify_not_paused: bool = False,
@@ -2091,11 +2120,99 @@ def record_presence(
             budget_band=budget_band,
             managed_by_autopilot=managed_by_autopilot,
             kill_switch_ack=kill_switch_ack,
+            phase=phase,
+            post_verify=post_verify,
         )
 
     if transport is not None:
         transport.on_presence_updated(record)
     return record
+
+
+def set_epic_phase(
+    repo_root: Path | str,
+    epic: str,
+    *,
+    phase: str = "post_verify",
+    post_verify: bool | None = None,
+    card_id: str | None = None,
+    known_card_ids: list[str] | tuple[str, ...] | None = None,
+    explicit: bool = False,
+    agent: str | None = None,
+) -> dict[str, Any]:
+    """Record an epic's swarm phase (e.g. ``post_verify``) atomically in ``.eos-board/epic_phases.json``."""
+    clean_epic = _normalize_epic_token(epic)
+    if not clean_epic:
+        raise ValueError("epic is required for set_epic_phase")
+    clean_phase = str(phase or "active").strip().lower() or "active"
+    eff_pv = (
+        bool(post_verify)
+        if post_verify is not None
+        else clean_phase
+        in (
+            "post_verify",
+            "post_verify_freeze",
+            "verify_freeze",
+            "verifying",
+            "verification",
+            "release_freeze",
+            "releasing",
+            "verified",
+        )
+    )
+    root = resolve_primary_repo_root(repo_root)
+    now_str = _utc_iso()
+    rec: dict[str, Any] = {
+        "epic": clean_epic,
+        "phase": clean_phase,
+        "post_verify": eff_pv,
+        "card_id": str(card_id or "").strip() or None,
+        "updated_at": now_str,
+        "auto_stamped": not bool(explicit),
+        "explicit": bool(explicit),
+        "agent": str(agent or "").strip() or None,
+    }
+    if known_card_ids is not None:
+        rec["known_card_ids"] = sorted({str(c).strip() for c in known_card_ids if str(c).strip()})
+
+    with board_lock(root) as bdir:
+        phases_path = bdir / "epic_phases.json"
+        if phases_path.is_symlink():
+            raise BoardPolicyError(f"Refusing symlinked epic_phases.json: {phases_path}")
+        doc: dict[str, Any] = {"schema_version": 1, "epics": {}}
+        if phases_path.is_file():
+            try:
+                loaded = json.loads(phases_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    ep_map = loaded.get("epics")
+                    if isinstance(ep_map, dict):
+                        doc["epics"] = dict(ep_map)
+            except (OSError, ValueError):
+                pass
+        doc["epics"][clean_epic] = rec
+        atomic_write_json(phases_path, doc)
+    return dict(rec)
+
+
+def get_epic_phase(repo_root: Path | str, epic: str) -> dict[str, Any] | None:
+    """Read an epic's recorded swarm phase from ``.eos-board/epic_phases.json``."""
+    clean_epic = _normalize_epic_token(epic)
+    if not clean_epic:
+        return None
+    root = resolve_primary_repo_root(repo_root)
+    phases_path = board_dir(root) / "epic_phases.json"
+    if not phases_path.is_file() or phases_path.is_symlink():
+        return None
+    try:
+        loaded = json.loads(phases_path.read_text(encoding="utf-8"))
+        ep_map = loaded.get("epics") if isinstance(loaded, dict) else None
+        if isinstance(ep_map, dict):
+            rec = ep_map.get(clean_epic)
+            if isinstance(rec, dict):
+                return dict(rec)
+    except (OSError, ValueError):
+        return None
+    return None
 
 
 def list_presence(
@@ -2581,6 +2698,64 @@ def post_message(
         resolved_recipients: list[str] | None = None
         offline_fallback = False
         if clean_to_epic:
+            if not is_human_sender and norm_kind not in ("checkin", "escalation"):
+                try:
+                    try:
+                        import eos_control_loops as _eos_control_loops
+                    except ImportError:
+                        from . import eos_control_loops as _eos_control_loops
+                    from_low = clean_from.lower()
+                    if from_low == "autopilot" or from_low.startswith("autopilot-"):
+                        ctrl_actor = "autopilot"
+                    elif from_low == "reflex":
+                        ctrl_actor = "reflex"
+                    elif from_low in (
+                        "cos",
+                        "program-lead",
+                        "program_lead",
+                        "orchestrator",
+                        "chief_of_staff",
+                        "master-orchestrator",
+                    ) or norm_role in ("program-lead",):
+                        ctrl_actor = "cos"
+                    else:
+                        ctrl_actor = "swarm_coordinator"
+                    cycle_hist = (
+                        _eos_control_loops.collect_dispatch_cycle_history(root, card_id=card)
+                        if card
+                        else ()
+                    )
+                    ctrl_res = _eos_control_loops.route_control_event(
+                        root,
+                        event_kind="board_addressed_message",
+                        actor=ctrl_actor,
+                        target_epic=clean_to_epic,
+                        card_id=card,
+                        history_events=cycle_hist,
+                        watcher_active=True,
+                    )
+                    ctrl_dec = str(ctrl_res.get("decision") or "")
+                    if (
+                        ctrl_dec
+                        in (
+                            "queue_next_wave_hold",
+                            "halt_cyclic_deadlock",
+                            "hold_quarantine_for_triage",
+                        )
+                        or bool(ctrl_res.get("target_swarm_post_verify"))
+                        or bool(ctrl_res.get("cyclic_loop_detected"))
+                        or (ctrl_actor in ("autopilot", "reflex") and not ctrl_res.get("allowed"))
+                    ):
+                        eff_reason = ctrl_res.get("reason") or ctrl_dec
+                        pv_hint = " (target_swarm_post_verify / queue_next_wave_hold)" if ctrl_res.get("target_swarm_post_verify") else ""
+                        raise BoardPolicyError(
+                            f"Control-loop gate {ctrl_dec}{pv_hint} blocked automated post to {clean_to_epic}: "
+                            f"{eff_reason}"
+                        )
+                except BoardPolicyError:
+                    raise
+                except Exception:  # noqa: BLE001
+                    pass
             resolution = _resolve_epic_recipients_unlocked(
                 bdir,
                 clean_to_epic,
@@ -2878,6 +3053,41 @@ def post_intake_notice(
         resolved_recipients: list[str] | None = None
         offline_fallback = False
         if clean_to_epic:
+            try:
+                try:
+                    import eos_control_loops as _eos_control_loops
+                except ImportError:
+                    from . import eos_control_loops as _eos_control_loops
+                cycle_hist = _eos_control_loops.collect_dispatch_cycle_history(root, card_id=safe_card)
+                ctrl_res = _eos_control_loops.route_control_event(
+                    root,
+                    event_kind="board_addressed_message",
+                    actor="reflex",
+                    target_epic=clean_to_epic,
+                    card_id=safe_card,
+                    history_events=cycle_hist,
+                    watcher_active=True,
+                )
+                ctrl_dec = str(ctrl_res.get("decision") or "")
+                if (
+                    ctrl_dec in ("queue_next_wave_hold", "halt_cyclic_deadlock")
+                    or bool(ctrl_res.get("target_swarm_post_verify"))
+                    or bool(ctrl_res.get("cyclic_loop_detected"))
+                ):
+                    eff_reason = ctrl_res.get("reason") or ctrl_dec
+                    pv_hint = (
+                        " (target_swarm_post_verify / queue_next_wave_hold)"
+                        if ctrl_res.get("target_swarm_post_verify")
+                        else ""
+                    )
+                    raise BoardPolicyError(
+                        f"Control-loop gate {ctrl_dec}{pv_hint} blocked intake notice to {clean_to_epic}: "
+                        f"{eff_reason}"
+                    )
+            except BoardPolicyError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
             resolution = _resolve_epic_recipients_unlocked(
                 bdir,
                 clean_to_epic,

@@ -186,16 +186,20 @@ def card_kg_edges(epic_name: str, card_id: str, meta: dict[str, Any]) -> list[di
     return edges
 
 
-def _discover_lean_cards(repo_root: Path) -> list[dict[str, Any]]:
+def _discover_lean_cards(repo_root: Path, *, exclude_private: bool = False) -> list[dict[str, Any]]:
     try:
         import epic as epic_mod
+        import eos_privacy
     except ImportError:
         return []
     out: list[dict[str, Any]] = []
     skip = {".git", ".lake", ".eos-site", ".eos-board", ".eos-chat", ".eos-local", "__pycache__", "examples", "node_modules"}
     seen_epics: set[Path] = set()
-    for base in (repo_root / "specs", repo_root / "internal" / "specs"):
-        if not base.is_dir():
+    policy = eos_privacy.load_privacy_policy(repo_root) if exclude_private else {}
+    configured_streams = eos_privacy._load_all_configured_streams(repo_root) if exclude_private else []
+    bases = (repo_root / "specs",) if exclude_private else (repo_root / "specs", repo_root / "internal" / "specs")
+    for base in bases:
+        if not base.is_dir() or base.is_symlink():
             continue
         for dirpath, dirnames, _ in os.walk(base, followlinks=False):
             cur = Path(dirpath)
@@ -203,6 +207,11 @@ def _discover_lean_cards(repo_root: Path) -> list[dict[str, Any]]:
                 res = cur.resolve()
                 if res not in seen_epics:
                     seen_epics.add(res)
+                    if exclude_private and eos_privacy.is_epic_in_private_stream(
+                        repo_root, res, policy=policy, configured_streams=configured_streams
+                    ):
+                        dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                        continue
                     try:
                         ep = epic_mod.load_epic(res)
                         cards, _ = epic_mod.load_cards(ep)
@@ -210,6 +219,10 @@ def _discover_lean_cards(repo_root: Path) -> list[dict[str, Any]]:
                         continue
                     for cid, c in sorted(cards.items()):
                         if getattr(c, "error", None) or not _is_lean_card(c):
+                            continue
+                        if exclude_private and eos_privacy.card_matches_private_policy(
+                            card_meta=c.meta, policy=policy, repo_root=repo_root
+                        ):
                             continue
                         tags = [str(t).strip() for t in c.lst("tags")]
                         out.append(
@@ -233,7 +246,7 @@ def _discover_lean_cards(repo_root: Path) -> list[dict[str, Any]]:
     return out
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return JSON-primitive Lean proof progress, ``sorry`` burn-down, and load-bearing graph data."""
     root = Path(repo_root).expanduser().resolve()
     dag = lean_dag.build_lean_dag(root)
@@ -283,7 +296,7 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
         for dst in targets:
             graph_edges.append({"from": src, "to": dst, "rel": "uses_decl"})
 
-    cards_out = _discover_lean_cards(root)
+    cards_out = _discover_lean_cards(root, exclude_private=exclude_private)
     total_decls = len(dag.decls)
     completion_pct = round((proved_decls / total_decls) * 100.0, 1) if total_decls else 100.0
 

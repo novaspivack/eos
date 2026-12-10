@@ -268,15 +268,74 @@ def classify_worktree_provider(
     return "manual"
 
 
-def detect_active_git_op(worktree_path: Path | str) -> str | None:
-    """Detect in-progress Git operations (merge, rebase, cherry-pick, bisect) inside ``worktree_path``."""
-    git_dir = resolve_git_dir(worktree_path)
+_ACTIVE_GIT_OP_MARKERS: tuple[str, ...] = (
+    "rebase-merge",
+    "rebase-apply",
+    "MERGE_HEAD",
+    "REBASE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "BISECT_LOG",
+)
+
+
+def _fast_resolve_worktree_git_dirs(wt_path: Path) -> tuple[Path | None, Path | None]:
+    """Resolve ``(git_dir, common_dir)`` from ``.git`` without spawning git subprocesses when safe."""
+    git_entry = wt_path / ".git"
+    try:
+        if git_entry.is_symlink():
+            return (None, None)
+        if git_entry.is_dir():
+            gdir = _realpath_path(git_entry)
+            cfile = gdir / "commondir"
+            if cfile.is_file() and not cfile.is_symlink():
+                raw_cd = cfile.read_text(encoding="utf-8", errors="replace").strip()
+                if raw_cd and not _has_control_chars(raw_cd):
+                    cpath = Path(raw_cd)
+                    if not cpath.is_absolute():
+                        cpath = gdir / cpath
+                    return (gdir, _realpath_path(cpath))
+            return (gdir, gdir)
+        if git_entry.is_file():
+            raw = git_entry.read_text(encoding="utf-8", errors="replace")[:4096]
+            first_line = raw.splitlines()[0].strip() if raw.splitlines() else ""
+            if first_line.lower().startswith("gitdir:"):
+                raw_gd = first_line[7:].strip()
+                if raw_gd and not _has_control_chars(raw_gd):
+                    gd_path = Path(raw_gd)
+                    if not gd_path.is_absolute():
+                        gd_path = wt_path / gd_path
+                    gdir = _realpath_path(gd_path)
+                    if gdir.is_dir():
+                        cfile = gdir / "commondir"
+                        if cfile.is_file() and not cfile.is_symlink():
+                            raw_cd = cfile.read_text(encoding="utf-8", errors="replace").strip()
+                            if raw_cd and not _has_control_chars(raw_cd):
+                                cpath = Path(raw_cd)
+                                if not cpath.is_absolute():
+                                    cpath = gdir / cpath
+                                return (gdir, _realpath_path(cpath))
+                        return (gdir, gdir)
+    except OSError:
+        return (None, None)
+    return (None, None)
+
+
+def _detect_active_git_op_in_dir(git_dir: Path | None) -> str | None:
     if git_dir is None or not git_dir.is_dir():
         return None
-    for marker in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "BISECT_LOG"):
+    for marker in _ACTIVE_GIT_OP_MARKERS:
         if (git_dir / marker).exists():
             return marker
     return None
+
+
+def detect_active_git_op(worktree_path: Path | str) -> str | None:
+    """Detect in-progress Git operations (merge, rebase, cherry-pick, bisect) inside ``worktree_path``."""
+    wt = _coerce_existing_dir(worktree_path)
+    git_dir, _ = _fast_resolve_worktree_git_dirs(wt)
+    if git_dir is None:
+        git_dir = resolve_git_dir(worktree_path)
+    return _detect_active_git_op_in_dir(git_dir)
 
 
 def check_git_index_lock_preflight(
@@ -979,6 +1038,11 @@ def discover_worktrees(
 
     stanzas = _parse_worktree_porcelain_stanzas(primary)
     eff_target = resolve_default_target_branch(primary, target_branch)
+    eff_target_sha = ""
+    if eff_target:
+        tsha_proc = _run_git(primary, ["rev-parse", "--verify", "--quiet", f"{eff_target}^{{commit}}"])
+        if tsha_proc.returncode == 0:
+            eff_target_sha = tsha_proc.stdout.strip()
     cfg = get_worktree_settings(primary)
     branch_prefix = str(cfg.get("branch_prefix") or DEFAULT_BRANCH_PREFIX).strip() or DEFAULT_BRANCH_PREFIX
     lineage_map = _safe_load_lineage_map(primary)
@@ -1002,11 +1066,18 @@ def discover_worktrees(
         is_linked = bool(not is_primary and not rec["bare"])
 
         shares_common = False
+        active_op: str | None = None
         if exists and not rec["bare"]:
-            wt_common = resolve_git_common_dir(wt_path)
-            shares_common = wt_common is not None and wt_common == primary_common
-
-        active_op = detect_active_git_op(wt_path) if exists and not rec["bare"] else None
+            fast_git_dir, fast_common_dir = _fast_resolve_worktree_git_dirs(wt_path)
+            if fast_common_dir is not None:
+                shares_common = fast_common_dir == primary_common
+            else:
+                wt_common = resolve_git_common_dir(wt_path)
+                shares_common = wt_common is not None and wt_common == primary_common
+            if fast_git_dir is not None:
+                active_op = _detect_active_git_op_in_dir(fast_git_dir)
+            else:
+                active_op = detect_active_git_op(wt_path)
         dirty_count, dirty_eos_files = (
             _inspect_porcelain_status(wt_path, is_primary=is_primary)
             if exists and not rec["bare"]
@@ -1016,12 +1087,15 @@ def discover_worktrees(
         ahead_commits = 0
         head_sha = rec["head_sha"]
         if eff_target and head_sha and not rec["bare"]:
-            cnt_proc = _run_git(primary, ["rev-list", "--count", f"{eff_target}..{head_sha}"])
-            if cnt_proc.returncode == 0:
-                try:
-                    ahead_commits = max(0, int(cnt_proc.stdout.strip() or "0"))
-                except ValueError:
-                    ahead_commits = 0
+            if eff_target_sha and head_sha == eff_target_sha:
+                ahead_commits = 0
+            else:
+                cnt_proc = _run_git(primary, ["rev-list", "--count", f"{eff_target}..{head_sha}"])
+                if cnt_proc.returncode == 0:
+                    try:
+                        ahead_commits = max(0, int(cnt_proc.stdout.strip() or "0"))
+                    except ValueError:
+                        ahead_commits = 0
 
         provider = classify_worktree_provider(wt_path, rec["branch"], branch_prefix=branch_prefix)
         forked_from: dict[str, Any] | None = None
@@ -1033,13 +1107,20 @@ def discover_worktrees(
                 "card_uid": lin_rec.get("card_uid"),
             }
         elif is_linked and eff_target and head_sha:
-            mb_proc = _run_git(primary, ["merge-base", eff_target, head_sha])
-            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+            if eff_target_sha and head_sha == eff_target_sha:
                 forked_from = {
-                    "base_commit": mb_proc.stdout.strip(),
+                    "base_commit": eff_target_sha,
                     "parent_branch": eff_target,
                     "card_uid": None,
                 }
+            else:
+                mb_proc = _run_git(primary, ["merge-base", eff_target, head_sha])
+                if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                    forked_from = {
+                        "base_commit": mb_proc.stdout.strip(),
+                        "parent_branch": eff_target,
+                        "card_uid": None,
+                    }
         results.append(
             {
                 "path": str(wt_path),

@@ -26,6 +26,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import eos_config  # noqa: E402
+import eos_privacy  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "ops"
@@ -328,11 +329,12 @@ def ops_due(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Return overdue & upcoming CRM follow-ups within ``days`` (clean callable for CLI & MCP)."""
-    if days < 0:
-        raise epic_mod.EosError("days must be >= 0")
+    if isinstance(days, bool) or not isinstance(days, int) or days < 0:
+        raise epic_mod.EosError("days must be a non-negative integer")
     root = Path(repo_root).expanduser().resolve()
     ref_day = today or epic_mod.now_et().date()
     cutoff = ref_day + timedelta(days=days)
+    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
 
     items: list[dict[str, Any]] = []
     total_crm = 0
@@ -343,6 +345,10 @@ def ops_due(
         cards, _ = epic_mod.load_cards(ep)
         for c in cards.values():
             if getattr(c, "error", None) or not _is_crm_card(c):
+                continue
+            if exclude_private and eos_privacy.card_matches_private_policy(
+                card_meta=c.meta, policy=policy, repo_root=root
+            ):
                 continue
             if not include_closed and not getattr(c, "is_open", True):
                 continue
@@ -368,7 +374,7 @@ def ops_due(
                     "days_until_due": delta_days,
                     "overdue": delta_days < 0,
                     "private": is_priv,
-                    "card_path": str(Path(c.path).relative_to(root).as_posix()) if Path(c.path).resolve().is_relative_to(root) else str(c.path),
+                    "card_path": str(Path(c.path).resolve().relative_to(root).as_posix()) if Path(c.path).resolve().is_relative_to(root) else str(c.path),
                 }
             )
 

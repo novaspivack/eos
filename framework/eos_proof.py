@@ -1842,8 +1842,19 @@ def _is_receipt_or_status_mutated_in_pr(
     return False
 
 
-def _is_epic_private(repo_root: Path, ep: Any) -> bool:
-    if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+def _is_epic_private(
+    repo_root: Path,
+    ep: Any,
+    *,
+    policy: dict[str, Any] | None = None,
+    configured_streams: list[dict[str, Any]] | None = None,
+) -> bool:
+    if eos_privacy.is_epic_in_private_stream(
+        repo_root,
+        ep.root,
+        policy=policy,
+        configured_streams=configured_streams,
+    ):
         return True
     try:
         res_ep = Path(ep.root).expanduser().resolve()
@@ -1855,13 +1866,30 @@ def _is_epic_private(repo_root: Path, ep: Any) -> bool:
     return False
 
 
-def _is_card_or_epic_private(repo_root: Path, ep: Any, card: Any) -> bool:
+def _is_card_or_epic_private(
+    repo_root: Path,
+    ep: Any,
+    card: Any,
+    *,
+    policy: dict[str, Any] | None = None,
+    configured_streams: list[dict[str, Any]] | None = None,
+    epic_is_private: bool | None = None,
+) -> bool:
     vis = str(card.opt("visibility") or "").strip().lower()
     if vis == "private":
         return True
-    if _is_epic_private(repo_root, ep):
+    ep_priv = (
+        epic_is_private
+        if epic_is_private is not None
+        else _is_epic_private(repo_root, ep, policy=policy, configured_streams=configured_streams)
+    )
+    if ep_priv:
         return True
-    if eos_privacy.card_matches_private_policy(card_meta=card.meta, repo_root=repo_root):
+    if eos_privacy.card_matches_private_policy(
+        card_meta=card.meta,
+        policy=policy,
+        repo_root=repo_root,
+    ):
         return True
     return False
 
@@ -3461,6 +3489,8 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
     except Exception:
         pass
     epics = _discover_epics(root, epic_mod)
+    privacy_policy = eos_privacy.load_privacy_policy(root)
+    configured_streams = eos_privacy._load_all_configured_streams(root)
 
     card_items: list[dict[str, Any]] = []
     done_cards = 0
@@ -3476,12 +3506,24 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
             cards, _ = epic_mod.load_cards(ep)
         except Exception:
             continue
+        is_ep_priv = _is_epic_private(
+            root,
+            ep,
+            policy=privacy_policy,
+            configured_streams=configured_streams,
+        )
         for cid in sorted(cards.keys()):
             c = cards[cid]
             if getattr(c, "error", None):
                 continue
-            is_ep_priv = _is_epic_private(root, ep)
-            is_priv = is_ep_priv or _is_card_or_epic_private(root, ep, c)
+            is_priv = is_ep_priv or _is_card_or_epic_private(
+                root,
+                ep,
+                c,
+                policy=privacy_policy,
+                configured_streams=configured_streams,
+                epic_is_private=is_ep_priv,
+            )
             title = "[REDACTED PRIVATE CARD]" if is_priv else " ".join(
                 sanitize_public_text(c.title, repo_root=root).splitlines()
             ).strip()

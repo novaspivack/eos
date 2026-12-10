@@ -2332,7 +2332,7 @@ class StartupContextMiddleware:
                         q_str,
                         card_meta=active_card if isinstance(active_card, Mapping) else None,
                         limit=3,
-                        include_user_homes=False,
+                        include_user_homes=None,
                     )
                     meth_fmt = _eos_methodologies.format_methodology_recommendations(meth_recs)
                     if meth_fmt:

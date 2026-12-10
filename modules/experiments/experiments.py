@@ -31,6 +31,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
         break
 
 import eos_config  # noqa: E402
+import eos_privacy  # noqa: E402
 import eos_security  # noqa: E402
 import eos_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
@@ -196,6 +197,16 @@ def _check_editable_vs_oracle(editable_paths: list[str], script_path: Path | Non
     return None
 
 
+def _finite_float(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return val if math.isfinite(val) else None
+
+
 def _strictly_improves(baseline: float, candidate: float, direction: str) -> bool:
     if not (math.isfinite(baseline) and math.isfinite(candidate)):
         return False
@@ -264,9 +275,12 @@ def read_ledger(path: Path) -> tuple[list[dict[str, Any]], list[str]]:
 
 def append_ledger_entry(path: Path, entry: dict[str, Any]) -> None:
     """Atomically append a single JSON line to ``_eos/experiments/ledger.jsonl``."""
+    if path.is_symlink() or path.parent.is_symlink():
+        raise epic_mod.EosError(f"Refusing symlinked experiment ledger path: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     line = (json.dumps(entry, sort_keys=True) + "\n").encode("utf-8")
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags, 0o644)
     try:
         os.write(fd, line)
         try:
@@ -1078,9 +1092,9 @@ def compare_experiments(epic_path: str | Path, exp_a: str, exp_b: str) -> dict[s
             raise epic_mod.EosError(f"Experiment card {cid!r} not found in {ep.name}")
 
     def _row(c: Any) -> dict[str, Any]:
-        b = c.meta.get("baseline_value")
-        v = c.meta.get("candidate_value")
-        delta = (float(v) - float(b)) if (b is not None and v is not None and not isinstance(b, bool) and not isinstance(v, bool)) else None
+        b = _finite_float(c.meta.get("baseline_value"))
+        v = _finite_float(c.meta.get("candidate_value"))
+        delta = (v - b) if (b is not None and v is not None) else None
         return {
             "id": c.id,
             "title": c.title,
@@ -1092,7 +1106,7 @@ def compare_experiments(epic_path: str | Path, exp_a: str, exp_b: str) -> dict[s
             "metric_direction": c.meta.get("metric_direction"),
             "baseline_value": b,
             "candidate_value": v,
-            "delta": round(delta, 8) if delta is not None else None,
+            "delta": round(delta, 8) if delta is not None and math.isfinite(delta) else None,
             "keep_decision": c.meta.get("keep_decision"),
             "parent_exp": c.meta.get("parent_exp"),
         }
@@ -1117,25 +1131,49 @@ def _discover_epics(repo_root: Path, epic_path: str | Path | None = None) -> lis
     return epic_mod._iter_repo_epics_for_board(repo_root.resolve())
 
 
-def build_leaderboard(repo_root: Path, *, epic_path: str | Path | None = None, wave: int | None = None) -> dict[str, Any]:
+def build_leaderboard(
+    repo_root: Path,
+    *,
+    epic_path: str | Path | None = None,
+    wave: int | None = None,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
     """Return sorted leaderboard entries across one epic or the entire repository."""
-    epics = _discover_epics(repo_root, epic_path)
+    root = Path(repo_root).expanduser().resolve()
+    epics = _discover_epics(root, epic_path)
+    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
+    configured_streams = eos_privacy._load_all_configured_streams(root) if exclude_private else []
     entries: list[dict[str, Any]] = []
     ledger_count = 0
     for ep in epics:
-        lpath = ledger_path_for_epic(ep)
-        if lpath.is_file():
-            lrows, _ = read_ledger(lpath)
-            ledger_count += len(lrows)
+        if exclude_private and eos_privacy.is_epic_in_private_stream(
+            root, ep.root, policy=policy, configured_streams=configured_streams
+        ):
+            continue
         cards, _ = epic_mod.load_cards(ep)
+        priv_card_ids: set[str] = set()
+        if exclude_private:
+            for c in cards.values():
+                if not getattr(c, "error", None) and eos_privacy.card_matches_private_policy(
+                    card_meta=c.meta, policy=policy, repo_root=root
+                ):
+                    priv_card_ids.add(c.id)
+        lpath = ledger_path_for_epic(ep)
+        if lpath.is_file() and not lpath.is_symlink():
+            lrows, _ = read_ledger(lpath)
+            if exclude_private and priv_card_ids:
+                lrows = [r for r in lrows if str(r.get("card_id") or "") not in priv_card_ids]
+            ledger_count += len(lrows)
         for c in cards.values():
             if c.error or not _is_exp_card(c):
                 continue
+            if exclude_private and c.id in priv_card_ids:
+                continue
             if wave is not None and c.meta.get("wave") != wave:
                 continue
-            b = c.meta.get("baseline_value")
-            v = c.meta.get("candidate_value")
-            delta = (float(v) - float(b)) if (b is not None and v is not None and not isinstance(b, bool) and not isinstance(v, bool)) else None
+            b = _finite_float(c.meta.get("baseline_value"))
+            v = _finite_float(c.meta.get("candidate_value"))
+            delta = (v - b) if (b is not None and v is not None) else None
             entries.append(
                 {
                     "epic": ep.name,
@@ -1148,7 +1186,7 @@ def build_leaderboard(repo_root: Path, *, epic_path: str | Path | None = None, w
                     "metric_direction": c.meta.get("metric_direction") or "min",
                     "baseline_value": b,
                     "candidate_value": v,
-                    "delta": round(delta, 8) if delta is not None else None,
+                    "delta": round(delta, 8) if delta is not None and math.isfinite(delta) else None,
                     "keep_decision": c.meta.get("keep_decision") or "pending",
                     "status": c.status,
                     "parent_exp": c.meta.get("parent_exp"),
@@ -1156,10 +1194,10 @@ def build_leaderboard(repo_root: Path, *, epic_path: str | Path | None = None, w
             )
 
     def _sort_key(row: dict[str, Any]) -> tuple[Any, ...]:
-        val = row.get("candidate_value")
+        val = _finite_float(row.get("candidate_value"))
         has_val = 0 if val is not None else 1
         direction = row.get("metric_direction") or "min"
-        ranked = (float(val) if direction == "min" else -float(val)) if val is not None else 0.0
+        ranked = (val if direction == "min" else -val) if val is not None else 0.0
         return (has_val, ranked, row.get("epic", ""), epic_mod.natural_key(str(row.get("id", ""))))
 
     entries.sort(key=_sort_key)
@@ -1170,18 +1208,38 @@ def build_leaderboard(repo_root: Path, *, epic_path: str | Path | None = None, w
     }
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection for ``snapshot['modules']['experiments']``."""
     root = Path(repo_root).expanduser().resolve()
     epics = _discover_epics(root, None)
-    lb = build_leaderboard(root)
+    policy = eos_privacy.load_privacy_policy(root) if exclude_private else {}
+    configured_streams = eos_privacy._load_all_configured_streams(root) if exclude_private else []
+    lb = build_leaderboard(root, exclude_private=exclude_private)
     entries = lb["entries"]
     waves: dict[int, dict[str, Any]] = {}
     recent_ledger: list[dict[str, Any]] = []
     for ep in epics:
+        if exclude_private and eos_privacy.is_epic_in_private_stream(
+            root, ep.root, policy=policy, configured_streams=configured_streams
+        ):
+            continue
+        priv_card_ids: set[str] = set()
+        if exclude_private:
+            try:
+                cards, _ = epic_mod.load_cards(ep)
+                priv_card_ids = {
+                    c.id
+                    for c in cards.values()
+                    if not getattr(c, "error", None)
+                    and eos_privacy.card_matches_private_policy(card_meta=c.meta, policy=policy, repo_root=root)
+                }
+            except Exception:
+                priv_card_ids = set()
         lpath = ledger_path_for_epic(ep)
-        if lpath.is_file():
+        if lpath.is_file() and not lpath.is_symlink():
             lrows, _ = read_ledger(lpath)
+            if exclude_private and priv_card_ids:
+                lrows = [r for r in lrows if str(r.get("card_id") or "") not in priv_card_ids]
             recent_ledger.extend(lrows)
     for e in entries:
         w = e.get("wave")

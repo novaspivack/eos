@@ -2543,11 +2543,20 @@ def _evaluate_events_against_state(
                         else:
                             private_keys_set.add(b_cand)
                         private_keys.append(b_cand)
+            _ev_cid = str(ev.get("card_id") or "").strip()
+            _ev_eid = str(ev.get("epic_id") or "").strip()
+            if not _ev_cid and card_hop_key.startswith("card:") and "/" in card_hop_key:
+                _left_ch, _right_ch = card_hop_key[len("card:") :].split("/", 1)
+                _ev_eid = _ev_eid or _left_ch.strip()
+                _ev_cid = _right_ch.strip()
             dedup_history.append({
                 "fingerprint": fingerprint,
                 "rule_id": rule_id,
                 "event_type": ev_type,
                 "classification": classification,
+                "epic_id": _ev_eid,
+                "card_id": _ev_cid,
+                "phase": "reflex",
                 "target_key": target_key,
                 "hop_key": hop_key,
                 "card_hop_key": card_hop_key,
@@ -2676,20 +2685,55 @@ def _process_inbox_suggestions(
                     except Exception:
                         allowlist = []
                 if _sender_matches_allowlist(sender, allowlist) and sug["card_id"] and ev.get("card_path"):
+                    target_sid_tok = str(target_stream.get("id") or target_sid)
                     try:
-                        route_res = eos_intake.route_intake_card(
+                        try:
+                            import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+                        except ImportError:
+                            from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+                        topo_info = _eos_control_loops.detect_active_topology(root, reflex_enabled=True)
+                        ctrl_res = _eos_control_loops.route_control_event(
                             root,
+                            event_kind="route_to_swarm",
+                            actor="autopilot",
+                            target_epic=target_sid_tok,
                             card_id=sug["card_id"],
-                            to_stream=str(target_stream.get("id") or target_sid),
-                            note="reflex auto_route_allowlisted_intel",
-                            actor="human_triage",
+                            item_quarantined=False,
+                            reflex_enabled=True,
+                            watcher_active=True,
                         )
-                        sug["action_taken"] = "auto_routed_intel"
-                        sug["auto_routed"] = True
-                        sug["mutated_streams"] = True
-                        sug["route_result"] = route_res
-                    except Exception as exc:
-                        sug["auto_route_error"] = str(exc)
+                    except Exception as exc:  # noqa: BLE001
+                        topo_info = {"topology": "solo", "has_cos": False}
+                        ctrl_res = {
+                            "allowed": False,
+                            "decision": "deny_non_authoritative_actor",
+                            "reason": str(exc),
+                        }
+                    if (
+                        topo_info.get("topology") == "autopilot_reflex"
+                        and not topo_info.get("has_cos")
+                        and bool(ctrl_res.get("allowed"))
+                    ):
+                        try:
+                            route_res = eos_intake.route_intake_card(
+                                root,
+                                card_id=sug["card_id"],
+                                to_stream=target_sid_tok,
+                                note="reflex auto_route_allowlisted_intel",
+                                actor="human_triage",
+                            )
+                            sug["action_taken"] = "auto_routed_intel"
+                            sug["auto_routed"] = True
+                            sug["mutated_streams"] = True
+                            sug["route_result"] = route_res
+                            sug["control_loop_decision"] = ctrl_res.get("decision")
+                        except Exception as exc:
+                            sug["auto_route_error"] = str(exc)
+                    else:
+                        sug["action_taken"] = "suggest_only"
+                        sug["auto_routed"] = False
+                        sug["control_loop_decision"] = ctrl_res.get("decision")
+                        sug["control_loop_reason"] = ctrl_res.get("reason")
         inbox_suggestions.append(sug)
     return inbox_suggestions
 
@@ -2823,9 +2867,10 @@ def _apply_cyclic_deadlock_guard(
     suppressed: list[dict[str, Any]],
     *,
     history_events: list[dict[str, Any]],
+    repo_root: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Consult ``eos_control_loops.detect_cyclic_dispatch_deadlock`` to halt cyclic wake loops."""
-    if not wake_recs or not history_events:
+    if not wake_recs:
         return []
     try:
         try:
@@ -2835,15 +2880,53 @@ def _apply_cyclic_deadlock_guard(
     except Exception:  # noqa: BLE001
         return []
 
+    combined_history: list[dict[str, Any]] = list(history_events or ())
+    if repo_root is not None:
+        try:
+            disk_events = _eos_control_loops.collect_dispatch_cycle_history(repo_root)
+            if disk_events:
+                seen_sigs: set[tuple[str, str, str]] = {
+                    (
+                        str(e.get("card_id") or e.get("card") or ""),
+                        str(e.get("phase") or e.get("event_type") or ""),
+                        str(e.get("timestamp") or e.get("ts") or ""),
+                    )
+                    for e in combined_history
+                    if isinstance(e, dict)
+                }
+                for de in disk_events:
+                    sig = (
+                        str(de.get("card_id") or ""),
+                        str(de.get("phase") or ""),
+                        str(de.get("timestamp") or ""),
+                    )
+                    if sig not in seen_sigs:
+                        seen_sigs.add(sig)
+                        combined_history.append(de)
+        except Exception:  # noqa: BLE001
+            pass
+
+    if not combined_history:
+        return []
+
     tripped: list[dict[str, Any]] = []
     kept: list[dict[str, Any]] = []
     for rec in wake_recs:
         cid = str(rec.get("card_id") or "").strip()
         if not cid:
+            for k in ("card_hop_key", "target_key"):
+                raw_k = str(rec.get(k) or "").strip()
+                if raw_k.startswith("card:"):
+                    raw_k = raw_k[len("card:") :].strip()
+                if "/" in raw_k and not raw_k.startswith(("board:", "budget:", "schedule:", "/")):
+                    cid = raw_k.rsplit("/", 1)[-1].strip()
+                    if cid:
+                        break
+        if not cid:
             kept.append(rec)
             continue
         try:
-            res = _eos_control_loops.detect_cyclic_dispatch_deadlock(history_events, card_id=cid)
+            res = _eos_control_loops.detect_cyclic_dispatch_deadlock(combined_history, card_id=cid)
         except Exception:  # noqa: BLE001
             res = {"cyclic_loop_detected": False}
         if res.get("cyclic_loop_detected"):
@@ -2851,8 +2934,11 @@ def _apply_cyclic_deadlock_guard(
             suppressed.append(
                 {
                     **rec,
+                    "should_wake": False,
+                    "gate_allowed": False,
                     "suppressed": True,
                     "gate_reason": "halt_cyclic_deadlock",
+                    "suppressed_reason": "halt_cyclic_deadlock",
                     "reason": str(res.get("reason") or "Cyclic dispatch deadlock halted"),
                 }
             )
@@ -3150,6 +3236,7 @@ def evaluate_reflexes(
         wake_recs,
         suppressed,
         history_events=list(state.get("dedup_history") or []) + raw_events,
+        repo_root=root,
     )
     human_wait_reminders = _collect_human_wait_reminders(
         root,
@@ -3468,6 +3555,7 @@ def reflex_tick(
         wake_recs,
         suppressed,
         history_events=list(state.get("dedup_history") or []) + raw_events,
+        repo_root=root,
     )
     human_wait_reminders = _collect_human_wait_reminders(
         root,

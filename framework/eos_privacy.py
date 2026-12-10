@@ -568,17 +568,23 @@ def is_epic_meta_private(epic_root: Path | str) -> bool:
         return False
 
 
-def is_epic_in_private_stream(repo_root: Path | str, epic_root: Path | str) -> bool:
+def is_epic_in_private_stream(
+    repo_root: Path | str,
+    epic_root: Path | str,
+    *,
+    policy: dict[str, Any] | None = None,
+    configured_streams: list[dict[str, Any]] | None = None,
+) -> bool:
     """Return True if ``epic_root`` belongs to a ``private: true`` stream, private storage root, or private ``EPIC.md``."""
     root = Path(repo_root).expanduser().resolve()
     ep_dir = Path(epic_root).expanduser().resolve()
     if is_epic_meta_private(ep_dir):
         return True
-    policy = load_privacy_policy(root)
-    configured_streams = _load_all_configured_streams(root)
-    owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
+    eff_policy = policy if policy is not None else load_privacy_policy(root)
+    eff_streams = configured_streams if configured_streams is not None else _load_all_configured_streams(root)
+    owning_stream = _resolve_stream_for_epic(ep_dir, root, eff_streams)
     return bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
-        ep_dir, root, policy
+        ep_dir, root, eff_policy
     )
 
 

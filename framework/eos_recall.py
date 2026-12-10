@@ -1039,7 +1039,12 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         ep_is_private = (
             ep_real in priv_dirs
             or epic_id in priv_names
-            or eos_privacy.is_epic_in_private_stream(root, ep.root)
+            or eos_privacy.is_epic_in_private_stream(
+                root,
+                ep.root,
+                policy=policy,
+                configured_streams=all_streams,
+            )
         )
         ep_rel = _safe_rel_posix(ep_real, root, real_root=real_root) or epic_id
         epic_by_rel.append((ep_rel, epic_id, ep_is_private))
@@ -1586,9 +1591,141 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     return docs_list, edge_list
 
 
+def _compute_corpus_stat_signature(repo_root: Path) -> str:
+    """Compute a fast stat-only SHA-256 signature of all EOS corpus/policy files without reading contents."""
+    root = _resolve_repo_root(repo_root)
+    real_root = Path(os.path.realpath(str(root)))
+    entries: list[str] = []
+    seen_paths: set[str] = set()
+    skip_dirs = {".git", ".hg", ".svn", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "node_modules", ".venv", "venv", "dist", "build", "internal"}
+    doc_suffixes = (".md", ".yaml", ".yml", ".json", ".jsonl")
+
+    def _record_file(fp: Path) -> None:
+        try:
+            st = os.lstat(str(fp))
+        except OSError:
+            return
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return
+        rel = _safe_rel_posix(fp, root, real_root=real_root)
+        if not rel or rel in seen_paths:
+            return
+        seen_paths.add(rel)
+        entries.append(f"{rel}:{int(st.st_mtime_ns)}:{int(st.st_ctime_ns)}:{int(st.st_size)}")
+
+    def _walk_dir(base: Path) -> None:
+        if base.is_symlink() or not base.is_dir():
+            return
+        for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+            dp = Path(dirpath)
+            dirnames[:] = sorted(
+                d for d in dirnames
+                if d not in skip_dirs and not (dp / d).is_symlink()
+            )
+            for fn in sorted(filenames):
+                if fn.lower().endswith(doc_suffixes):
+                    _record_file(dp / fn)
+
+    for fn in ("eos_repo_config.yaml", "streams.yaml", "DECISIONS.md", "README.md", "PROVENANCE.md"):
+        _record_file(root / fn)
+    try:
+        with os.scandir(root) as it:
+            for de in it:
+                if de.name.lower().endswith(".md") and not de.is_symlink() and de.is_file(follow_symlinks=False):
+                    _record_file(Path(de.path))
+    except OSError:
+        pass
+
+    local_dir = root / ".eos-local"
+    if not local_dir.is_symlink() and local_dir.is_dir():
+        try:
+            with os.scandir(local_dir) as it:
+                for de in it:
+                    name_low = de.name.lower()
+                    if (
+                        name_low.startswith(("recall_index", "usage_ledger", "finops_", "otlp", "verify_receipts"))
+                        or name_low.endswith((".sqlite", ".sqlite-wal", ".sqlite-shm", ".sqlite-journal", ".lock"))
+                    ):
+                        continue
+                    p = Path(de.path)
+                    if de.is_dir(follow_symlinks=False) and not de.is_symlink():
+                        _walk_dir(p)
+                    elif name_low.endswith(doc_suffixes):
+                        _record_file(p)
+        except OSError:
+            pass
+
+    _walk_dir(root / "specs")
+    for ep in _discover_all_epics(root):
+        _walk_dir(ep.root)
+    try:
+        for st_def in eos_privacy._load_all_configured_streams(root):
+            for rel_s in eos_privacy._stream_paths(st_def, root):
+                cand = root / rel_s
+                if cand.is_dir() and not cand.is_symlink():
+                    _walk_dir(cand)
+                elif cand.is_file() and not cand.is_symlink():
+                    _record_file(cand)
+    except Exception:
+        pass
+
+    entries.sort()
+    h = hashlib.sha256()
+    for line in entries:
+        h.update(line.encode("utf-8", errors="replace"))
+        h.update(b"\n")
+    return h.hexdigest()
+
+
 def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False) -> dict[str, Any]:
     """Incrementally build or refresh ``.eos-local/recall_index.sqlite`` from live EOS repo artifacts."""
     root = _resolve_repo_root(repo_root)
+    stat_sig = _compute_corpus_stat_signature(root)
+    if not force:
+        with recall_index_lock(root):
+            conn = _open_recall_db(root, create=False)
+            if conn is not None:
+                try:
+                    meta_rows = {
+                        str(r[0]): str(r[1])
+                        for r in conn.execute(
+                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig')"
+                        ).fetchall()
+                    }
+                    if (
+                        meta_rows.get("schema_version") == str(SCHEMA_VERSION)
+                        and meta_rows.get("corpus_stat_sig") == stat_sig
+                    ):
+                        total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
+                        public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
+                        private_docs = int(conn.execute("SELECT COUNT(*) FROM fts_private").fetchone()[0])
+                        public_chunks = int(conn.execute("SELECT COUNT(*) FROM doc_chunks").fetchone()[0])
+                        private_chunks = int(conn.execute("SELECT COUNT(*) FROM doc_chunks_private").fetchone()[0])
+                        edge_count = int(conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
+                        return {
+                            "db_path": str(recall_index_path(root)),
+                            "schema_version": SCHEMA_VERSION,
+                            "indexed": 0,
+                            "updated": 0,
+                            "removed": 0,
+                            "total_docs": total_docs,
+                            "public_docs": public_docs,
+                            "private_docs": private_docs,
+                            "chunk_count": public_chunks + private_chunks,
+                            "public_chunks": public_chunks,
+                            "private_chunks": private_chunks,
+                            "edge_count": edge_count,
+                        }
+                finally:
+                    conn.close()
+                    for sc in (
+                        recall_index_path(root),
+                        recall_local_dir(root) / "recall_index.sqlite-wal",
+                        recall_local_dir(root) / "recall_index.sqlite-shm",
+                        recall_local_dir(root) / "recall_index.sqlite-journal",
+                    ):
+                        _chmod_0600_safe(sc)
+
     # Read all cards/decisions/specs/watchlists/ledgers OUTSIDE recall_index_lock
     docs_list, edge_list = _collect_repo_corpus(root)
 
@@ -1753,6 +1890,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         edge_list,
                     )
 
+            conn.execute(
+                "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+                ("corpus_stat_sig", stat_sig),
+            )
             conn.commit()
             total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
             public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
@@ -1846,7 +1987,7 @@ def _classify_doc_group(*, kind: str, status: str, standing: int) -> str:
 def _build_live_privacy_checker(repo_root: Path):
     """Build a query-time live privacy evaluator from current repo files outside recall_index_lock."""
     root = _resolve_repo_root(repo_root)
-    policy, priv_names, priv_rels, priv_dirs, _all_streams = _collect_private_scope(root)
+    policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
     epic_meta_private_cache: dict[str, bool] = {}
 
     def _is_epic_dir_currently_private(epic_id: str, rel_path: str) -> bool:
@@ -1862,11 +2003,21 @@ def _build_live_privacy_checker(repo_root: Path):
                 idx = parts.index("_eos")
                 cand = root.joinpath(*parts[:idx]) if idx > 0 else root
                 if not cand.is_symlink() and cand.is_dir():
-                    is_priv = eos_privacy.is_epic_in_private_stream(root, cand)
+                    is_priv = eos_privacy.is_epic_in_private_stream(
+                        root,
+                        cand,
+                        policy=policy,
+                        configured_streams=all_streams,
+                    )
             elif len(parts) >= 2 and parts[1] == epic_id:
                 cand = root / parts[0] / parts[1]
                 if not cand.is_symlink() and cand.is_dir():
-                    is_priv = eos_privacy.is_epic_in_private_stream(root, cand)
+                    is_priv = eos_privacy.is_epic_in_private_stream(
+                        root,
+                        cand,
+                        policy=policy,
+                        configured_streams=all_streams,
+                    )
         epic_meta_private_cache[epic_id] = is_priv
         return is_priv
 

@@ -20,13 +20,20 @@ Provides:
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import hashlib
+import json
 import os
 import re
 import stat
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
+
+try:
+    from _atomic import atomic_write_json, atomic_write_text  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_json, atomic_write_text  # type: ignore[no-redef]
 
 try:
     import eos_blueprints  # type: ignore[import-not-found]
@@ -71,10 +78,13 @@ DEFAULT_LOCAL_SKILL_ROOTS: tuple[str, ...] = (
     "~/.gemini/config/skills",
     "~/.gemini/config/plugins/*/skills",
     "~/.claude/skills",
+    "~/.claude/skills/gstack",
     "~/.agents/skills",
     "~/.cursor/skills",
     "~/.config/opencode/skills",
 )
+
+SKILL_WAIVERS_REL_PATH = ".eos-local/skill_waivers.json"
 
 VALID_METHODOLOGY_KINDS: tuple[str, ...] = (
     "handbook",
@@ -1035,12 +1045,17 @@ def _resolve_skill_file_for_adjudication(
     return cand, None
 
 
-def _collect_soft_optional_steps(
+def _collect_step_policy_conflicts(
     fm: Mapping[str, Any],
     body: str,
     gov: Mapping[str, Any],
-) -> tuple[list[str], list[str]]:
-    """Detect soft optional-step conflicts (install/push/network disallowed by policy)."""
+    *,
+    is_builtin_doc: bool = False,
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Detect both optional-step and required-step policy conflicts (install/push/network/deploy).
+
+    Returns ``(forbidden_optional_steps, soft_clauses, required_risky_caps, required_clauses)``.
+    """
     skill_policy = gov.get("skill_policy") if isinstance(gov.get("skill_policy"), dict) else {}
     allowed_caps: set[str] = set()
     for key, cap in (
@@ -1060,8 +1075,12 @@ def _collect_soft_optional_steps(
 
     forbidden_steps: list[str] = []
     clauses: list[str] = []
+    req_caps: list[str] = []
+    req_clauses: list[str] = []
     seen_steps: set[str] = set()
     seen_clauses: set[str] = set()
+    seen_req_caps: set[str] = set()
+    seen_req_clauses: set[str] = set()
 
     def _add(step_text: str, clause: str) -> None:
         clean_step = _clean_single_line(step_text, max_len=140)
@@ -1071,6 +1090,14 @@ def _collect_soft_optional_steps(
         if clause and clause not in seen_clauses:
             seen_clauses.add(clause)
             clauses.append(clause)
+
+    def _add_req(cap_id: str, clause: str) -> None:
+        if cap_id and cap_id not in seen_req_caps:
+            seen_req_caps.add(cap_id)
+            req_caps.append(cap_id)
+        if clause and clause not in seen_req_clauses:
+            seen_req_clauses.add(clause)
+            req_clauses.append(clause)
 
     # 1. Explicit frontmatter optional_steps / optional_capabilities
     opt_steps = fm.get("optional_steps")
@@ -1104,7 +1131,7 @@ def _collect_soft_optional_steps(
             elif cap in extra_disallowed:
                 _add(f"optional capability: {cap}", f"soft_policy:disallow_{cap}")
 
-    # 2. Markdown optional headings & optional lines/bullets
+    # 2. Markdown headings, optional lines, AND required body/code-block steps
     in_optional_heading_level = 0
     in_code_block = False
     for line in body.splitlines():
@@ -1124,16 +1151,289 @@ def _collect_soft_optional_steps(
         if not stripped:
             continue
         is_optional_line = bool(in_optional_heading_level) or bool(_OPTIONAL_LINE_RE.search(stripped))
-        if not is_optional_line:
-            continue
-        for cap_id, label, pat in _SOFT_DISALLOWED_PATTERNS:
-            if cap_id not in allowed_caps and pat.search(stripped):
-                _add(stripped.lstrip("-*0123456789. "), f"soft_policy:disallow_{label}")
-        for kw in extra_disallowed:
-            if kw in stripped.lower():
-                _add(stripped.lstrip("-*0123456789. "), f"soft_policy:disallow_{kw}")
+        if is_optional_line:
+            for cap_id, label, pat in _SOFT_DISALLOWED_PATTERNS:
+                if cap_id not in allowed_caps and pat.search(stripped):
+                    _add(stripped.lstrip("-*0123456789. "), f"soft_policy:disallow_{label}")
+            for kw in extra_disallowed:
+                if kw in stripped.lower():
+                    _add(stripped.lstrip("-*0123456789. "), f"soft_policy:disallow_{kw}")
+        elif not is_builtin_doc:
+            for cap_id, label, pat in _SOFT_DISALLOWED_PATTERNS:
+                if cap_id not in allowed_caps and pat.search(stripped):
+                    _add_req(cap_id, f"required_step:disallow_{label}")
+            for kw in extra_disallowed:
+                if kw in stripped.lower():
+                    _add_req(kw, f"required_step:disallow_{kw}")
 
+    return forbidden_steps, clauses, req_caps, req_clauses
+
+
+def _collect_soft_optional_steps(
+    fm: Mapping[str, Any],
+    body: str,
+    gov: Mapping[str, Any],
+) -> tuple[list[str], list[str]]:
+    """Detect soft optional-step conflicts (install/push/network disallowed by policy)."""
+    forbidden_steps, clauses, _req_caps, _req_clauses = _collect_step_policy_conflicts(
+        fm, body, gov, is_builtin_doc=True
+    )
     return forbidden_steps, clauses
+
+
+def resolve_skill_policy_config(repo_root: Path | str) -> dict[str, Any]:
+    """Read ``skill_policy``, ``skill_roots``, and ``team.mode`` from ``eos_repo_config.yaml``."""
+    raw_root = Path(repo_root).expanduser()
+    try:
+        rc = eos_config.load_repo_config(repo_root=raw_root)
+    except Exception:
+        rc = {}
+    if not isinstance(rc, Mapping):
+        rc = {}
+    sp = rc.get("skill_policy") if isinstance(rc.get("skill_policy"), Mapping) else {}
+    team = rc.get("team") if isinstance(rc.get("team"), Mapping) else {}
+    is_multi_user = str(team.get("mode") or "").strip().lower() == "multi_user"
+
+    explicit_homes = sp.get("include_user_homes")
+    if isinstance(explicit_homes, bool):
+        include_user_homes = explicit_homes
+    else:
+        include_user_homes = not is_multi_user
+
+    roots_raw = sp.get("skill_roots") or sp.get("roots") or rc.get("skill_roots")
+    skill_roots: list[str] | None = None
+    if isinstance(roots_raw, (list, tuple)):
+        cleaned = [str(x).strip() for x in roots_raw if str(x).strip()]
+        if cleaned:
+            skill_roots = cleaned
+
+    return {
+        "include_user_homes": include_user_homes,
+        "skill_roots": skill_roots,
+        "is_multi_user": is_multi_user,
+    }
+
+
+def _skill_waivers_path(repo_root: Path | str) -> Path:
+    return _resolve_repo_root(repo_root) / SKILL_WAIVERS_REL_PATH
+
+
+def _read_json_0600_nofollow(path: Path, resolved_root: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        return {"schema_version": 1, "waivers": {}}
+    try:
+        if not path.resolve().is_relative_to(resolved_root):
+            return {"schema_version": 1, "waivers": {}}
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(path), flags)
+        try:
+            raw = os.read(fd, 2 * 1024 * 1024).decode("utf-8", errors="replace").strip()
+        finally:
+            os.close(fd)
+        doc = json.loads(raw) if raw else {}
+        if not isinstance(doc, dict):
+            return {"schema_version": 1, "waivers": {}}
+        waivers = doc.get("waivers")
+        return {
+            "schema_version": int(doc.get("schema_version") or 1),
+            "waivers": {str(k): dict(v) for k, v in waivers.items() if isinstance(v, dict)} if isinstance(waivers, dict) else {},
+        }
+    except Exception:
+        return {"schema_version": 1, "waivers": {}}
+
+
+def load_skill_waivers(repo_root: Path | str) -> dict[str, Any]:
+    """Load SHA-256-pinned skill waiver approvals/denials from ``0o600`` ``.eos-local/skill_waivers.json``."""
+    resolved_root = _resolve_repo_root(repo_root)
+    return _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
+
+
+def _save_skill_waivers(resolved_root: Path, doc: dict[str, Any]) -> Path:
+    local_dir = resolved_root / ".eos-local"
+    if local_dir.is_symlink():
+        raise ValueError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if not local_dir.resolve().is_relative_to(resolved_root):
+        raise ValueError(f".eos-local escapes repository root: {local_dir}")
+    target = local_dir / "skill_waivers.json"
+    if target.is_symlink():
+        raise ValueError(f"Refusing symlinked skill_waivers.json: {target}")
+    atomic_write_json(target, doc, mode=0o600)
+    return target
+
+
+def _utc_iso_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def request_skill_waiver(
+    repo_root: Path | str,
+    adjudication: Mapping[str, Any],
+    *,
+    actor: str = "agent",
+) -> dict[str, Any]:
+    """Persist a SHA-256-pinned waiver request into ``.eos-local/skill_waivers.json`` + Ledger / ``OWNER_INBOX.md``."""
+    resolved_root = _resolve_repo_root(repo_root)
+    verdict = str(adjudication.get("verdict") or "")
+    sha256 = str(adjudication.get("sha256") or "").strip().lower()
+    skill_name = _clean_single_line(str(adjudication.get("name") or "skill"), max_len=80)
+    skill_path = str(adjudication.get("path") or "").strip()
+    clauses = [str(c) for c in (adjudication.get("conflicting_clauses") or ()) if str(c).strip()]
+
+    if verdict == "deny_trap_or_constitution_violation" or not sha256:
+        return {"ok": False, "persisted": False, "reason": "non_waivable_or_missing_sha256"}
+    if verdict not in ("escalate_to_mandated_agent", "escalate_to_human"):
+        return {"ok": True, "persisted": False, "reason": f"verdict_{verdict}_no_waiver_needed"}
+
+    esc = adjudication.get("escalation") if isinstance(adjudication.get("escalation"), Mapping) else {}
+    target = "mandated_agent" if verdict == "escalate_to_mandated_agent" else "human"
+
+    doc = _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
+    waivers = doc["waivers"]
+    existing = waivers.get(sha256)
+    if isinstance(existing, dict) and existing.get("decision") in ("pending", "approved", "denied", "constrained"):
+        return {"ok": True, "persisted": False, "already_recorded": True, "waiver": dict(existing)}
+
+    now_str = _utc_iso_now()
+    decision_id: str | None = None
+    owner_inbox_entry: dict[str, Any] | None = None
+
+    if target == "mandated_agent":
+        auth_agents = [str(a) for a in (esc.get("authorized_agents") or ()) if str(a).strip()]
+        dec_id = f"DEC-SKL-{sha256[:8].upper()}"
+        try:
+            reg = eos_mandates.register_decision(
+                resolved_root,
+                dec_id,
+                title=f"Skill waiver request: {skill_name}",
+                owner_agent=auth_agents[0] if auth_agents else "mandated-arbiter",
+                actor_type="agent",
+                target_paths=[skill_path] if skill_path else [],
+                domain="skill_waiver",
+                summary=f"Skill {skill_name} ({skill_path}, sha256={sha256[:16]}) clauses: {'; '.join(clauses[:4])}",
+                reversible=True,
+            )
+            decision_id = str(reg.get("id") or dec_id)
+        except Exception:
+            decision_id = dec_id
+    else:
+        msg = (
+            f"Skill waiver required ({skill_name}): path={skill_path} sha256={sha256[:16]} "
+            f"clauses=[{'; '.join(clauses[:3])}] — approve | deny | constrain"
+        )
+        try:
+            try:
+                import epic as epic_mod  # type: ignore[import-not-found]
+            except ImportError:
+                from . import epic as epic_mod  # type: ignore[no-redef]
+            epics = epic_mod._iter_repo_epics_for_board(resolved_root)
+            if epics:
+                owner_inbox_entry = epic_mod.append_owner_inbox(
+                    epics[0],
+                    message=msg,
+                    kind="directive",
+                    author=actor or "agent",
+                    scope=skill_path or None,
+                )
+        except Exception:
+            owner_inbox_entry = None
+        if owner_inbox_entry is None:
+            try:
+                local_inbox = resolved_root / ".eos-local" / "owner_inbox.md"
+                if not local_inbox.is_symlink():
+                    local_inbox.parent.mkdir(parents=True, exist_ok=True)
+                    prev_txt = local_inbox.read_text(encoding="utf-8") if local_inbox.is_file() else "# Local Owner Inbox\n\n"
+                    line = f"- [{now_str}] (pending) skill_waiver {skill_name} path=`{skill_path}` sha256=`{sha256}`: {'; '.join(clauses[:3])}\n"
+                    atomic_write_text(local_inbox, prev_txt + line, encoding="utf-8", mode=0o600)
+            except Exception:
+                pass
+
+    rec = {
+        "skill_name": skill_name,
+        "path": skill_path,
+        "sha256": sha256,
+        "target": target,
+        "decision": "pending",
+        "requested_by": str(actor or "agent").strip() or "agent",
+        "decided_by": None,
+        "decision_id": decision_id,
+        "conflicting_clauses": clauses,
+        "forbidden_steps": [],
+        "reversible": True,
+        "created_at": now_str,
+        "updated_at": now_str,
+    }
+    waivers[sha256] = rec
+    _save_skill_waivers(resolved_root, doc)
+    return {
+        "ok": True,
+        "persisted": True,
+        "waiver": rec,
+        "decision_id": decision_id,
+        "owner_inbox_entry": owner_inbox_entry,
+    }
+
+
+def decide_skill_waiver(
+    repo_root: Path | str,
+    *,
+    sha256: str,
+    decision: str,
+    actor: str = "human",
+    actor_type: str = "human",
+    forbidden_steps: Sequence[str] = (),
+    reason: str = "",
+) -> dict[str, Any]:
+    """Record a human or mandated-agent decision (``approved`` | ``denied`` | ``constrained``) pinned by ``sha256``."""
+    resolved_root = _resolve_repo_root(repo_root)
+    clean_sha = str(sha256 or "").strip().lower()
+    if not clean_sha:
+        raise ValueError("sha256 is required for decide_skill_waiver")
+    norm_dec = {
+        "approve": "approved",
+        "approved": "approved",
+        "deny": "denied",
+        "denied": "denied",
+        "constrain": "constrained",
+        "constrained": "constrained",
+    }.get(str(decision or "").strip().lower())
+    if norm_dec is None:
+        raise ValueError(f"Invalid waiver decision {decision!r}; expected approved, denied, or constrained")
+
+    norm_atype = str(actor_type or "human").strip().lower()
+    doc = _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
+    waivers = doc["waivers"]
+    rec = dict(waivers.get(clean_sha) or {"sha256": clean_sha, "target": "human", "created_at": _utc_iso_now()})
+    target = str(rec.get("target") or "human")
+    if norm_dec in ("approved", "constrained"):
+        if target == "human" and norm_atype != "human":
+            raise PermissionError("Human-escalated skill waiver requires actor_type='human'")
+        if target == "mandated_agent" and norm_atype not in ("human", "arbiter", "cosign"):
+            raise PermissionError(f"Actor type {actor_type!r} cannot approve mandated-agent skill waiver")
+
+    now_str = _utc_iso_now()
+    rec["decision"] = norm_dec
+    rec["decided_by"] = str(actor or "human").strip() or "human"
+    rec["decided_actor_type"] = norm_atype
+    rec["reason"] = _clean_single_line(reason, max_len=200)
+    rec["forbidden_steps"] = [_clean_single_line(s, max_len=140) for s in forbidden_steps if str(s).strip()]
+    rec["updated_at"] = now_str
+    waivers[clean_sha] = rec
+    _save_skill_waivers(resolved_root, doc)
+
+    dec_id = str(rec.get("decision_id") or "").strip()
+    if dec_id:
+        try:
+            eos_mandates.resolve_decision(
+                resolved_root,
+                dec_id,
+                resolution=f"{norm_dec}: {rec['reason'] or rec.get('skill_name') or clean_sha[:12]}",
+                actor=rec["decided_by"],
+                actor_type=norm_atype if norm_atype in ("human", "arbiter", "cosign") else "human",
+            )
+        except Exception:
+            pass
+    return {"ok": True, "waiver": rec}
 
 
 def _load_effective_gov_safe(repo_root: Path, governance: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -1159,6 +1459,7 @@ def adjudicate_skill_against_policy(
     skill_path_or_entry: Path | str | Mapping[str, Any],
     *,
     governance: Mapping[str, Any] | None = None,
+    persist_escalation: bool = False,
 ) -> dict[str, Any]:
     """Adjudicate a candidate skill or methodology against EOS trap scans, Constitution, and policy.
 
@@ -1510,11 +1811,25 @@ def adjudicate_skill_against_policy(
         and not gov.get("cooloff_active", False)
     )
 
-    # 7. Check soft optional-step conflicts
-    forbidden_steps, soft_clauses = _collect_soft_optional_steps(fm, body, gov)
+    # 7. Check soft optional-step & required risky-step conflicts
+    is_builtin = _is_trusted_builtin_doc(kind, display_path)
+    forbidden_steps, soft_clauses, req_caps, req_clauses = _collect_step_policy_conflicts(
+        fm, body, gov, is_builtin_doc=is_builtin
+    )
     soft_optional_conflict = len(forbidden_steps) > 0
     for sc in soft_clauses:
         _add_clause(sc)
+    if req_caps:
+        hard_repo_conflict = True
+        for rc_cap in req_caps:
+            if rc_cap in delegable_actions and not non_delegable_hard:
+                policy_delegable = True
+            else:
+                non_delegable_hard = True
+        if non_delegable_hard:
+            policy_delegable = False
+        for rc_cl in req_clauses:
+            _add_clause(rc_cl)
 
     # 8. Evaluate pure 5-outcome finite gate
     verdict = evaluate_skill_policy_sandbox_gate(
@@ -1525,6 +1840,27 @@ def adjudicate_skill_against_policy(
         mandated_agent_authorized=mandated_agent_authorized,
         hard_repo_policy_conflict=hard_repo_conflict,
     )
+
+    waiver_applied = False
+    waiver_status: str | None = None
+    if verdict in ("escalate_to_mandated_agent", "escalate_to_human"):
+        waiver_doc = load_skill_waivers(raw_root)
+        w_rec = (waiver_doc.get("waivers") or {}).get(sha256)
+        if isinstance(w_rec, Mapping):
+            w_dec = str(w_rec.get("decision") or "").strip().lower()
+            waiver_status = w_dec or None
+            if w_dec == "approved":
+                verdict = "allow_direct"
+                waiver_applied = True
+            elif w_dec == "constrained":
+                w_steps = [str(s) for s in (w_rec.get("forbidden_steps") or ()) if str(s).strip()]
+                for ws in w_steps:
+                    if ws not in forbidden_steps:
+                        forbidden_steps.append(ws)
+                if not forbidden_steps:
+                    forbidden_steps = list(req_clauses or conflicting_clauses)
+                verdict = "allow_constrained"
+                waiver_applied = True
 
     sandbox_envelope = ""
     if verdict == "allow_constrained":
@@ -1563,7 +1899,7 @@ def adjudicate_skill_against_policy(
             "action_required": "approve | deny | constrain",
         }
 
-    return {
+    res_dict = {
         "ok": verdict in ("allow_direct", "allow_constrained"),
         "verdict": verdict,
         "sha256": sha256,
@@ -1575,7 +1911,16 @@ def adjudicate_skill_against_policy(
         "conflicting_clauses": conflicting_clauses,
         "sandbox_envelope": sandbox_envelope,
         "escalation": escalation,
+        "waiver_applied": waiver_applied,
+        "waiver_status": waiver_status,
     }
+    if persist_escalation and verdict in ("escalate_to_mandated_agent", "escalate_to_human"):
+        try:
+            waiver_res = request_skill_waiver(raw_root, res_dict)
+            res_dict["waiver_request"] = waiver_res
+        except Exception:
+            pass
+    return res_dict
 
 
 # ---------------------------------------------------------------------------
@@ -1631,17 +1976,28 @@ def recommend_methodologies(
     card_meta: Mapping[str, Any] | None = None,
     limit: int = DEFAULT_RECOMMEND_LIMIT,
     skill_roots: Sequence[Path | str] | None = None,
-    include_user_homes: bool = False,
+    include_user_homes: bool | None = None,
     governance: Mapping[str, Any] | None = None,
+    include_escalated: bool = False,
+    persist_escalations: bool = False,
 ) -> list[dict[str, Any]]:
     """Return strictly ``<= min(3, limit)`` sandbox-adjudicated methodology/skill pointers at ``$0``.
 
-    Drops ``deny_trap_or_constitution_violation`` candidates automatically and attaches
-    ``<eos_skill_sandbox>`` envelopes on ``allow_constrained`` results.
+    Drops ``deny_trap_or_constitution_violation`` and unapproved ``escalate_*`` candidates
+    automatically (unless waived via SHA-256-pinned ``.eos-local/skill_waivers.json``) and
+    attaches ``<eos_skill_sandbox>`` envelopes on ``allow_constrained`` results.
     """
     eff_limit = min(MAX_RECOMMEND_LIMIT, max(0, int(limit)))
     if eff_limit == 0:
         return []
+
+    policy_cfg = resolve_skill_policy_config(repo_root)
+    eff_include_homes = (
+        bool(include_user_homes)
+        if include_user_homes is not None
+        else bool(policy_cfg.get("include_user_homes", False))
+    )
+    eff_skill_roots = skill_roots if skill_roots is not None else policy_cfg.get("skill_roots")
 
     cm = card_meta if isinstance(card_meta, Mapping) else {}
     card_parts = [
@@ -1670,8 +2026,9 @@ def recommend_methodologies(
 
     catalog = index_available_methodologies(
         repo_root,
-        skill_roots=skill_roots,
-        include_user_homes=bool(include_user_homes),
+        skill_roots=eff_skill_roots,
+        include_user_homes=eff_include_homes,
+        max_items=500,
     )
     scored: list[tuple[int, int, str, str, dict[str, Any]]] = []
     for entry in catalog:
@@ -1686,9 +2043,16 @@ def recommend_methodologies(
     gov = _load_effective_gov_safe(Path(repo_root).expanduser(), governance)
     recommendations: list[dict[str, Any]] = []
     for neg_score, _, _, _, entry in scored:
-        adj = adjudicate_skill_against_policy(repo_root, entry, governance=gov)
+        adj = adjudicate_skill_against_policy(
+            repo_root,
+            entry,
+            governance=gov,
+            persist_escalation=persist_escalations,
+        )
         verdict = adj["verdict"]
         if verdict == "deny_trap_or_constitution_violation":
+            continue
+        if verdict in ("escalate_to_human", "escalate_to_mandated_agent") and not include_escalated:
             continue
         recommendations.append(
             {
@@ -1747,11 +2111,16 @@ __all__ = [
     "MAX_DESCRIPTION_CHARS",
     "MAX_RECOMMEND_LIMIT",
     "SKILL_POLICY_SANDBOX_GATE_DECISIONS",
+    "SKILL_WAIVERS_REL_PATH",
     "VALID_METHODOLOGY_KINDS",
     "adjudicate_skill_against_policy",
     "build_skill_sandbox_envelope",
+    "decide_skill_waiver",
     "evaluate_skill_policy_sandbox_gate",
     "format_methodology_recommendations",
     "index_available_methodologies",
+    "load_skill_waivers",
     "recommend_methodologies",
+    "request_skill_waiver",
+    "resolve_skill_policy_config",
 ]

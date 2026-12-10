@@ -116,6 +116,7 @@ VALID_INTAKE_CHANNELS: tuple[str, ...] = (
     "email_gmail",
     "email_cloudflare",
     "github_community",
+    "web_turnstile",
 )
 
 VALID_SUPPORT_MODES: tuple[str, ...] = (
@@ -207,6 +208,13 @@ def _import_sibling(name: str) -> Any:
             return _mod
         except ImportError:  # pragma: no cover
             from . import eos_recall as _mod  # type: ignore[no-redef]
+            return _mod
+    if name == "eos_control_loops":
+        try:
+            import eos_control_loops as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import eos_control_loops as _mod  # type: ignore[no-redef]
             return _mod
     raise ImportError(f"Unsupported sibling module: {name!r}")
 
@@ -2409,6 +2417,38 @@ def promote_intake_card(
         epic_mod.render_epic(dest_ep)
         epic_mod.render_epic(src_ep)
 
+    swarm_routing: dict[str, Any] | None = None
+    board_notified = False
+    try:
+        ctrl_mod = _import_sibling("eos_control_loops")
+        swarm_routing = ctrl_mod.route_control_event(
+            root,
+            event_kind="promoted_intake_card",
+            actor="human",
+            target_epic=dest_ep.name,
+            card_id=target_id,
+            item_quarantined=False,
+            watcher_active=True,
+            explicit_human_override=False,
+        )
+        if swarm_routing.get("target_swarm_active") and swarm_routing.get("allowed"):
+            board_mod = _import_sibling("eos_board")
+            board_mod.post_message(
+                root,
+                from_agent="human-triage",
+                to_epic=dest_ep.name,
+                epic=dest_ep.name,
+                card=target_id,
+                kind="note",
+                sender_type="human_owner",
+                message=f"Promoted intake card {src_card.id} -> {dest_uid}: {raw_title[:120]}",
+                allow_offline=True,
+                update_presence=False,
+            )
+            board_notified = True
+    except Exception:  # noqa: BLE001
+        pass
+
     return {
         "ok": True,
         "action": "promote",
@@ -2422,6 +2462,8 @@ def promote_intake_card(
         "hold": False,
         "human_promoted": True,
         "visibility": eff_vis,
+        "swarm_routing": swarm_routing,
+        "board_notified": board_notified,
     }
 
 

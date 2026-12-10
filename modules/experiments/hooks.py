@@ -4,6 +4,7 @@ With the module off, the core never imports this file and its behaviour is uncha
 """
 from __future__ import annotations
 
+import inspect
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,11 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     experiments.register_cli(subparsers, common_parent)
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return JSON-primitive Dashboard projection under ``snapshot['modules']['experiments']``."""
-    return experiments.site_snapshot(repo_root)
+    fn = experiments.site_snapshot
+    if "exclude_private" in inspect.signature(fn).parameters:
+        return fn(repo_root, exclude_private=exclude_private)
+    if exclude_private:
+        raise TypeError("experiments.site_snapshot does not support exclude_private=True")
+    return fn(repo_root)

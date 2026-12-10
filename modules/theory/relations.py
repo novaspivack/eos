@@ -58,6 +58,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
 
 import epic as epic_mod  # noqa: E402
 import eos_config  # noqa: E402
+import eos_privacy  # noqa: E402
 import eos_v19_gates  # noqa: E402
 
 RELATIONS = ("supersedes", "supports", "derives_from", "refutes", "contradicts", "governs")
@@ -474,9 +475,36 @@ def _resolve_governs_target(
     return dst, None
 
 
-def load_graph(repo_root: Path | None = None) -> Graph:
+def load_graph(repo_root: Path | None = None, *, exclude_private: bool = False) -> Graph:
     repo_root = (repo_root or epic_mod.find_repo_root(Path.cwd().resolve()) or Path.cwd()).resolve()
-    g = Graph(epics=find_epics(repo_root))
+    all_epics = find_epics(repo_root)
+    policy = eos_privacy.load_privacy_policy(repo_root) if exclude_private else {}
+    configured_streams = eos_privacy._load_all_configured_streams(repo_root) if exclude_private else []
+    priv_epic_names: set[str] = set()
+    priv_stream_ids: set[str] = set()
+    if exclude_private:
+        priv_stream_ids = {
+            str(s.get("id") or "").strip().lower()
+            for s in configured_streams
+            if isinstance(s, dict) and bool(s.get("private", False)) and str(s.get("id") or "").strip()
+        }
+        filtered_epics: dict[str, Path] = {}
+        for ep_name, ep_path in all_epics.items():
+            if eos_privacy.is_epic_in_private_stream(
+                repo_root,
+                ep_path,
+                policy=policy,
+                configured_streams=configured_streams,
+            ):
+                priv_epic_names.add(ep_name)
+            else:
+                filtered_epics[ep_name] = ep_path
+        epics_map = filtered_epics
+    else:
+        epics_map = all_epics
+
+    g = Graph(epics=epics_map)
+    excluded_keys: set[str] = set()
     pending: list[tuple[str, str, str, str, str]] = []  # holder key, rel, raw, holder kind, holder epic
     for ep_name, root in g.epics.items():
         ep = epic_mod.Epic(root)
@@ -485,6 +513,13 @@ def load_graph(repo_root: Path | None = None) -> Graph:
             if c.error:
                 continue
             key = f"card/{ep_name}/{c.id}"
+            if exclude_private and eos_privacy.card_matches_private_policy(
+                card_meta=c.meta,
+                policy=policy,
+                repo_root=repo_root,
+            ):
+                excluded_keys.add(key)
+                continue
             g.nodes[key] = Node(key, "card", ep_name, c.id, c.title, c.status)
             g.card_meta[key] = dict(c.meta)
             for rel in RELATIONS:
@@ -510,11 +545,28 @@ def load_graph(repo_root: Path | None = None) -> Graph:
             for sup in d.supersedes():
                 pending.append((key, "supersedes", sup, "decision", ep_name))
     for holder, rel, raw, hkind, hep in pending:
+        if exclude_private:
+            raw_clean = str(raw or "").strip()
+            if raw_clean.startswith(("stream:", "streams:")):
+                sname = raw_clean.split(":", 1)[1].strip().lower()
+                if sname in priv_stream_ids:
+                    continue
+            elif raw_clean.startswith("stream/"):
+                sname = raw_clean[7:].strip().lower()
+                if sname in priv_stream_ids:
+                    continue
+            m_priv = REF_RE.match(raw_clean)
+            if m_priv and (m_priv.group("epic") or hep) in priv_epic_names:
+                continue
         if rel == "governs":
             dst, err = _resolve_governs_target(raw, hkind, hep, g)
         else:
             dst, err = resolve_ref(raw, hkind, hep, g.epics)
+        if exclude_private and dst in excluded_keys:
+            continue
         if err:
+            if exclude_private and any(f"epic {pn} not found" in err for pn in priv_epic_names):
+                continue
             g.errors.append(f"{holder}: {rel}: {err}")
             continue
         if dst not in g.nodes:

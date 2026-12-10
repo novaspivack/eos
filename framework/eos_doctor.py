@@ -3192,6 +3192,11 @@ _DOC19_SENSITIVE_LEDGER_RELPATHS: tuple[str, ...] = (
     ".eos-local/wave_history.json",
     ".eos-local/intake_reply_drafts.json",
     ".eos-local/worktree_lineage.json",
+    ".eos-local/human_wait_state.json",
+    ".eos-local/owner_cos_dedup.json",
+    ".eos-local/outbound_email_drafts.json",
+    ".eos-local/schedule_state.json",
+    ".eos-local/skill_waivers.json",
 )
 _DOC19_SENSITIVE_DIR_RELPATHS: tuple[str, ...] = (
     ".eos-local/private/policies",
@@ -3479,6 +3484,148 @@ def _scan_governance_and_ledger_hygiene_doc19(
                                 },
                             }
                         )
+
+        # 5. v1.9.0 operational stores integrity & orphan detection
+        for store_rel in (
+            ".eos-local/human_wait_state.json",
+            ".eos-local/owner_cos_dedup.json",
+            ".eos-local/outbound_email_drafts.json",
+            ".eos-local/schedule_state.json",
+            ".eos-local/skill_waivers.json",
+        ):
+            sp = root / store_rel
+            if not sp.is_file() or sp.is_symlink():
+                continue
+            try:
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(str(sp), flags)
+                try:
+                    raw_s = os.read(fd, 4 * 1024 * 1024).decode("utf-8", errors="replace")
+                finally:
+                    os.close(fd)
+                sdoc = json.loads(raw_s) if raw_s.strip() else {}
+                if not isinstance(sdoc, dict):
+                    raise ValueError("must be a JSON object")
+            except (OSError, ValueError) as exc:
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "corrupt_v190_store",
+                        "severity": "warning",
+                        "path": store_rel,
+                        "summary": f"Operational store `{store_rel}` is unreadable or corrupt ({exc}).",
+                        "recommendation": f"Inspect and repair `{store_rel}` JSON structure.",
+                        "auto_fixable": False,
+                    }
+                )
+                continue
+
+            if store_rel == ".eos-local/human_wait_state.json":
+                recs = sdoc.get("records")
+                if isinstance(recs, dict):
+                    try:
+                        import epic as _em_hw
+
+                        epics_map = {ep.name: ep for ep in _em_hw._iter_repo_epics_for_board(root)}
+                        cards_cache: dict[str, dict[str, Any]] = {}
+                    except Exception:
+                        epics_map = {}
+                        cards_cache = {}
+                    for wkey, wrec in sorted(recs.items()):
+                        if not isinstance(wrec, dict) or not bool(wrec.get("active")):
+                            continue
+                        weid = str(wrec.get("epic_id") or "").strip()
+                        wcid = str(wrec.get("card_id") or "").strip()
+                        if not weid or not wcid or not epics_map:
+                            continue
+                        ep_obj = epics_map.get(weid)
+                        orphaned_reason = ""
+                        if ep_obj is None:
+                            orphaned_reason = f"epic {weid} not found"
+                        else:
+                            if weid not in cards_cache:
+                                try:
+                                    cards_cache[weid], _ = _em_hw.load_cards(ep_obj)
+                                except Exception:
+                                    cards_cache[weid] = {}
+                            c_obj = cards_cache[weid].get(wcid)
+                            if c_obj is None:
+                                orphaned_reason = f"card {weid}/{wcid} not found"
+                            elif str(c_obj.status or "").strip() != "waiting_for_human":
+                                orphaned_reason = f"card status is {c_obj.status!r} (expected 'waiting_for_human')"
+                        if orphaned_reason:
+                            findings.append(
+                                {
+                                    "code": "DOC-19",
+                                    "category": "orphaned_human_wait",
+                                    "severity": "warning",
+                                    "path": ".eos-local/human_wait_state.json",
+                                    "summary": f"Stale/orphaned active human-wait record `{wkey}` ({orphaned_reason}).",
+                                    "recommendation": f"Run `python3 eos/epic.py resume-human {wcid} --epic specs/{weid}` or reconcile `.eos-local/human_wait_state.json`.",
+                                    "auto_fixable": False,
+                                }
+                            )
+
+    # 6. .eos-board/sentinels/ schema integrity
+    sent_dir = root / ".eos-board" / "sentinels"
+    if sent_dir.is_symlink():
+        summary["ledger_symlink_warnings"] += 1
+        findings.append(
+            {
+                "code": "DOC-19",
+                "category": "sentinel_symlink",
+                "severity": "warning",
+                "path": ".eos-board/sentinels",
+                "summary": "Sentinel directory `.eos-board/sentinels` is a symlink.",
+                "recommendation": "Replace symlinked `.eos-board/sentinels` with a real directory.",
+                "auto_fixable": False,
+            }
+        )
+    elif sent_dir.is_dir():
+        try:
+            for sf in sorted(sent_dir.glob("*.json")):
+                rel_sf = f".eos-board/sentinels/{sf.name}"
+                if sf.is_symlink():
+                    summary["ledger_symlink_warnings"] += 1
+                    findings.append(
+                        {
+                            "code": "DOC-19",
+                            "category": "sentinel_symlink",
+                            "severity": "warning",
+                            "path": rel_sf,
+                            "summary": f"Sentinel file `{rel_sf}` is a symlink.",
+                            "recommendation": f"Remove symlink `{rel_sf}`.",
+                            "auto_fixable": False,
+                        }
+                    )
+                    continue
+                try:
+                    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                    fd = os.open(str(sf), flags)
+                    try:
+                        raw_sf = os.read(fd, 512 * 1024).decode("utf-8", errors="replace")
+                    finally:
+                        os.close(fd)
+                    sdata = json.loads(raw_sf) if raw_sf.strip() else None
+                    if not isinstance(sdata, dict):
+                        raise ValueError("sentinel must be a JSON object")
+                    st_val = str(sdata.get("status") or "").strip().upper()
+                    if not str(sdata.get("slug") or "").strip() or st_val not in ("PENDING", "READY", "BLOCKED"):
+                        raise ValueError("missing valid slug or status (PENDING|READY|BLOCKED)")
+                except (OSError, ValueError) as exc:
+                    findings.append(
+                        {
+                            "code": "DOC-19",
+                            "category": "corrupt_sentinel_file",
+                            "severity": "warning",
+                            "path": rel_sf,
+                            "summary": f"Sentinel file `{rel_sf}` failed schema integrity check ({exc}).",
+                            "recommendation": f"Inspect or re-emit `{rel_sf}` via `epic.py sentinel set`.",
+                            "auto_fixable": False,
+                        }
+                    )
+        except OSError:
+            pass
 
     return findings, applied, summary
 

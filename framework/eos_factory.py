@@ -312,6 +312,10 @@ _ALLOWED_FACTORY_TOP_KEYS: frozenset[str] = frozenset({
     "mandates",
     "community",
     "cross_repo",
+    "skill_policy",
+    "skill_roots",
+    "email_cos",
+    "mcp_http",
     "lifecycle_packs",
 })
 
@@ -1617,6 +1621,10 @@ def _compile_factory_to_repo_config(
         "community",
         "cross_repo",
         "autopilot_v2",
+        "skill_policy",
+        "skill_roots",
+        "email_cos",
+        "mcp_http",
     )
     for k in passthrough_keys:
         if k in raw_cfg and raw_cfg[k] is not None:
@@ -1822,6 +1830,10 @@ def export_factory_yaml(
         "community",
         "cross_repo",
         "autopilot_v2",
+        "skill_policy",
+        "skill_roots",
+        "email_cos",
+        "mcp_http",
     )
     for k in optional_passthrough:
         if k in repo_cfg and repo_cfg[k] is not None:
