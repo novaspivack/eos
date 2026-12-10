@@ -198,10 +198,10 @@ def _validate_card_id(card_id: str) -> str:
     return clean
 
 
-def _sanitize_actor(actor: str | None) -> str:
-    cleaned = eos_security.sanitize_untrusted_text(str(actor or "human")).strip()
+def _sanitize_actor(actor: str | None, *, default: str = "human") -> str:
+    cleaned = eos_security.sanitize_untrusted_text(str(actor if actor is not None else "")).strip()
     cleaned = " ".join(cleaned.splitlines()).strip()
-    return cleaned[:64] or "human"
+    return cleaned[:64] or default
 
 
 def _sanitize_reason(reason: str | None) -> str:
@@ -376,6 +376,125 @@ def _maybe_render_epic(epic_mod: Any, ep_obj: Any) -> None:
         epic_mod.render_epic(ep_obj)
 
 
+def _find_repo_epic_dir(root: Path, epic_id: str) -> Path | None:
+    specs_dir = root / "specs"
+    if not specs_dir.is_dir() or specs_dir.is_symlink():
+        return None
+    for cand in sorted(specs_dir.iterdir()):
+        if cand.is_dir() and not cand.is_symlink() and cand.name == epic_id and (cand / "_eos").is_dir():
+            return cand
+    return None
+
+
+def _parse_cross_epic_ref(raw_ref: str | None) -> tuple[str, str] | None:
+    s = str(raw_ref or "").strip()
+    if not s or "/" not in s:
+        return None
+    ep_id, card_id = s.split("/", 1)
+    ep_id = ep_id.strip()
+    card_id = card_id.strip()
+    if not ep_id or not card_id:
+        return None
+    return ep_id, card_id
+
+
+def check_card_reference_integrity(
+    root: Path,
+    ep_obj: Any,
+    card: Any,
+    *,
+    epic_mod: Any,
+    src_bucket: str = "work",
+) -> dict[str, Any]:
+    """Check whether removing ``card`` from ``work/`` breaks ``depends_on``, ``moved_to``, or ``promoted_from``."""
+    dependents: list[dict[str, Any]] = []
+    conflicts: list[str] = []
+    moved_to_backlink: dict[str, str] | None = None
+    promoted_from_link: dict[str, str] | None = None
+
+    if src_bucket == "work":
+        work_cards, _errs = epic_mod.load_cards(ep_obj)
+        for other_id, other in sorted(work_cards.items()):
+            if other_id == card.id or getattr(other, "error", None):
+                continue
+            if card.id in (getattr(other, "deps", ()) or ()):
+                is_open = bool(getattr(other, "is_open", False))
+                dependents.append({"id": other_id, "status": str(other.status), "is_open": is_open})
+                conflicts.append(
+                    f"active work card {other_id} ({other.status}) depends_on {card.id}"
+                )
+
+        cur_uid = f"{ep_obj.name}/{card.id}"
+        raw_mt = card.opt("moved_to") if callable(getattr(card, "opt", None)) else None
+        parsed_mt = _parse_cross_epic_ref(raw_mt)
+        if parsed_mt is not None:
+            dest_ep_id, dest_cid = parsed_mt
+            dest_ep_dir = _find_repo_epic_dir(root, dest_ep_id)
+            if dest_ep_dir is not None:
+                dest_card_path = dest_ep_dir / "_eos" / "work" / f"{dest_cid}.md"
+                if dest_card_path.is_file() and not dest_card_path.is_symlink():
+                    dest_card = epic_mod.parse_card(dest_card_path)
+                    if not dest_card.error and dest_card.opt("promoted_from") == cur_uid:
+                        moved_to_backlink = {"target": f"{dest_ep_id}/{dest_cid}", "promoted_from": cur_uid}
+                        conflicts.append(
+                            f"target card {dest_ep_id}/{dest_cid} carries promoted_from: {cur_uid} (validate/stale --strict)"
+                        )
+
+        raw_pf = card.opt("promoted_from") if callable(getattr(card, "opt", None)) else None
+        parsed_pf = _parse_cross_epic_ref(raw_pf)
+        if parsed_pf is not None:
+            src_ep_id, src_cid = parsed_pf
+            src_ep_dir = _find_repo_epic_dir(root, src_ep_id)
+            if src_ep_dir is not None:
+                src_card_path = src_ep_dir / "_eos" / "work" / f"{src_cid}.md"
+                if src_card_path.is_file() and not src_card_path.is_symlink():
+                    src_card = epic_mod.parse_card(src_card_path)
+                    if not src_card.error and src_card.opt("moved_to") == cur_uid:
+                        promoted_from_link = {"source": f"{src_ep_id}/{src_cid}", "moved_to": cur_uid}
+                        conflicts.append(
+                            f"source card {src_ep_id}/{src_cid} carries moved_to: {cur_uid} (validate/stale --strict)"
+                        )
+
+    return {
+        "ok": not conflicts,
+        "dependents": dependents,
+        "moved_to_backlink": moved_to_backlink,
+        "promoted_from_link": promoted_from_link,
+        "conflicts": conflicts,
+    }
+
+
+def _check_restore_warnings(root: Path, ep_obj: Any, card: Any, *, epic_mod: Any) -> list[str]:
+    """Compute non-blocking warnings when restoring/unarchiving a card back to ``work/``."""
+    warnings: list[str] = []
+    work_cards, _errs = epic_mod.load_cards(ep_obj)
+    for dep in getattr(card, "deps", ()) or ():
+        if dep not in work_cards:
+            if (_archive_dir(ep_obj) / f"{dep}.md").is_file():
+                warnings.append(f"{card.id}: depends_on {dep!r} is currently in _eos/archive/")
+            elif (_trash_dir(ep_obj) / f"{dep}.md").is_file():
+                warnings.append(f"{card.id}: depends_on {dep!r} is currently in _eos/trash/")
+            else:
+                warnings.append(f"{card.id}: depends_on {dep!r} does not exist in _eos/work/")
+
+    raw_mt = card.opt("moved_to") if callable(getattr(card, "opt", None)) else None
+    parsed_mt = _parse_cross_epic_ref(raw_mt)
+    if parsed_mt is not None:
+        dest_ep_id, dest_cid = parsed_mt
+        dest_ep_dir = _find_repo_epic_dir(root, dest_ep_id)
+        if dest_ep_dir is None or not (dest_ep_dir / "_eos" / "work" / f"{dest_cid}.md").is_file():
+            warnings.append(f"{card.id}: moved_to target {raw_mt!r} is missing from target _eos/work/")
+
+    raw_pf = card.opt("promoted_from") if callable(getattr(card, "opt", None)) else None
+    parsed_pf = _parse_cross_epic_ref(raw_pf)
+    if parsed_pf is not None:
+        src_ep_id, src_cid = parsed_pf
+        src_ep_dir = _find_repo_epic_dir(root, src_ep_id)
+        if src_ep_dir is None or not (src_ep_dir / "_eos" / "work" / f"{src_cid}.md").is_file():
+            warnings.append(f"{card.id}: promoted_from source {raw_pf!r} is missing from source _eos/work/")
+    return warnings
+
+
 def _archive_dir(ep_obj: Any) -> Path:
     return ep_obj.eos / "archive"
 
@@ -391,6 +510,7 @@ def archive_card(
     *,
     actor: str = "human",
     reason: str = "",
+    allow_broken_refs: bool = False,
 ) -> dict[str, Any]:
     """Atomically move an unclaimed card from ``_eos/work/`` to ``_eos/archive/`` preserving history."""
     clean_id = _validate_card_id(card_id)
@@ -443,6 +563,14 @@ def archive_card(
             )
             raise CardLifecycleError(msg, decision=decision, details={"card_id": clean_id})
 
+        ref_info = check_card_reference_integrity(root, ep_obj, card, epic_mod=epic_mod, src_bucket="work")
+        if not ref_info["ok"] and not allow_broken_refs:
+            raise CardLifecycleError(
+                f"Cannot archive {clean_id!r} without breaking references: {'; '.join(ref_info['conflicts'])}",
+                decision="deny_reference_integrity",
+                details={"card_id": clean_id, **ref_info},
+            )
+
         stamp = epic_mod.now_et()
         now_iso = _utc_iso()
         updates: dict[str, Any] = {
@@ -474,6 +602,7 @@ def archive_card(
         "old_path": eos_privacy._rel_posix(src_path, root),
         "new_path": eos_privacy._rel_posix(dest_path, root),
         "archived_at": now_iso,
+        "reference_warnings": ref_info["conflicts"],
     }
 
 
@@ -542,6 +671,7 @@ def unarchive_card(
             history_entry=hist_entry,
         )
         _atomic_move_card_text(src_path, dest_path, updated_text, is_private=is_priv)
+        warnings = _check_restore_warnings(root, ep_obj, card, epic_mod=epic_mod)
         _maybe_render_epic(epic_mod, ep_obj)
 
     return {
@@ -554,6 +684,7 @@ def unarchive_card(
         "is_private": is_priv,
         "old_path": eos_privacy._rel_posix(src_path, root),
         "new_path": eos_privacy._rel_posix(dest_path, root),
+        "warnings": warnings,
     }
 
 
@@ -564,6 +695,7 @@ def trash_card(
     *,
     actor: str = "human",
     reason: str = "",
+    allow_broken_refs: bool = False,
 ) -> dict[str, Any]:
     """Soft-delete an unclaimed card into ``_eos/trash/`` preserving full metadata and history."""
     clean_id = _validate_card_id(card_id)
@@ -612,6 +744,14 @@ def trash_card(
             )
             raise CardLifecycleError(msg, decision=decision, details={"card_id": clean_id})
 
+        ref_info = check_card_reference_integrity(root, ep_obj, card, epic_mod=epic_mod, src_bucket=src_bucket)
+        if not ref_info["ok"] and not allow_broken_refs:
+            raise CardLifecycleError(
+                f"Cannot trash {clean_id!r} without breaking references: {'; '.join(ref_info['conflicts'])}",
+                decision="deny_reference_integrity",
+                details={"card_id": clean_id, **ref_info},
+            )
+
         stamp = epic_mod.now_et()
         now_iso = _utc_iso()
         updates: dict[str, Any] = {
@@ -645,6 +785,7 @@ def trash_card(
         "old_path": eos_privacy._rel_posix(src_path, root),
         "new_path": eos_privacy._rel_posix(dest_path, root),
         "trashed_at": now_iso,
+        "reference_warnings": ref_info["conflicts"],
     }
 
 
@@ -732,6 +873,7 @@ def restore_card(
             history_entry=hist_entry,
         )
         _atomic_move_card_text(src_path, dest_path, updated_text, is_private=is_priv)
+        warnings = _check_restore_warnings(root, ep_obj, card, epic_mod=epic_mod)
         _maybe_render_epic(epic_mod, ep_obj)
 
     return {
@@ -744,6 +886,134 @@ def restore_card(
         "is_private": is_priv,
         "old_path": eos_privacy._rel_posix(src_path, root),
         "new_path": eos_privacy._rel_posix(dest_path, root),
+        "warnings": warnings,
+    }
+
+
+def restore_trashed_cards(
+    repo_root: Path | str,
+    epic_root: Path | str,
+    card_ids: Sequence[str] | Iterable[str] | None = None,
+    *,
+    actor: str = "human",
+    reason: str = "",
+    select_all: bool = False,
+) -> dict[str, Any]:
+    """Atomically restore one or more trashed cards from ``_eos/trash/`` back to ``_eos/work/``."""
+    clean_actor = _sanitize_actor(actor)
+    clean_reason = _sanitize_reason(reason)
+    root, ep_dir, ep_obj = _resolve_repo_and_epic(repo_root, epic_root)
+    epic_mod = _import_epic()
+
+    restored_ids: list[str] = []
+    restored_paths: list[str] = []
+    warnings: list[str] = []
+
+    with epic_mod.epic_lock(ep_obj):
+        trash_dir = _validate_subpath_no_symlinks(root, _trash_dir(ep_obj), label="trash dir")
+        if select_all:
+            if not trash_dir.is_dir():
+                target_ids: list[str] = []
+            else:
+                target_ids = [
+                    _validate_card_id(p.stem)
+                    for p in sorted(trash_dir.glob("*.md"), key=lambda p: epic_mod.natural_key(p.stem))
+                ]
+        else:
+            seen: set[str] = set()
+            target_ids = []
+            for raw_id in (card_ids or ()):
+                cid = _validate_card_id(raw_id)
+                if cid not in seen:
+                    seen.add(cid)
+                    target_ids.append(cid)
+            if not target_ids:
+                raise CardLifecycleValidationError(
+                    "card_ids must be non-empty unless select_all=True",
+                    decision="deny_restore_not_in_trash",
+                )
+
+        # Validate ALL selected targets before mutating any file
+        verified: list[tuple[str, Path, Path, Any, bool]] = []
+        for cid in target_ids:
+            src_path = _validate_subpath_no_symlinks(root, trash_dir / f"{cid}.md", label="trashed card")
+            dest_path = _validate_subpath_no_symlinks(root, ep_obj.work / f"{cid}.md", label="work card")
+            if not src_path.is_file():
+                raise CardLifecycleNotFoundError(
+                    f"Trashed card {cid!r} not found in trash",
+                    decision="deny_restore_not_in_trash",
+                    details={"card_id": cid},
+                )
+            if dest_path.exists():
+                raise CardLifecycleValidationError(
+                    f"Active work card already exists at {ep_obj.display(dest_path)}",
+                    decision="deny_invalid_action",
+                )
+            card = epic_mod.parse_card(src_path)
+            if card.error:
+                raise CardLifecycleValidationError(f"{src_path.name}: {card.error}")
+            claimed = epic_mod.is_card_claimed(card)
+            preserves_priv, is_priv, priv_reason = _check_private_boundary(root, ep_dir, dict(card.meta), dest_path)
+            decision = evaluate_card_archive_trash_gate(
+                action="restore",
+                actor_is_human=_is_human_actor(clean_actor),
+                card_is_claimed=claimed,
+                card_in_trash=True,
+                confirm_purge=False,
+                preserves_private_boundary=preserves_priv,
+            )
+            if decision != "allow_restore":
+                raise CardLifecycleError(
+                    priv_reason or f"Restore blocked for {cid!r} ({decision})",
+                    decision=decision,
+                    details={"card_id": cid},
+                )
+            verified.append((cid, src_path, dest_path, card, is_priv))
+
+        stamp = epic_mod.now_et()
+        reason_suffix = f" ({clean_reason})" if clean_reason else ""
+        updates: dict[str, Any] = {
+            "trashed": None,
+            "trashed_at": None,
+            "trashed_by": None,
+            "trashed_reason": None,
+            "trashed_from": None,
+            "archived": None,
+            "archived_at": None,
+            "archived_by": None,
+            "archived_reason": None,
+            "updated": stamp.strftime("%Y-%m-%d"),
+        }
+        hist_entry = f"- {stamp.strftime('%Y-%m-%d %H:%M ET')} — restored from trash by {clean_actor}{reason_suffix}."
+        for cid, src_path, dest_path, _card, is_priv in verified:
+            updated_text = _rewrite_card_for_transition(
+                src_path,
+                epic_mod=epic_mod,
+                updates=updates,
+                history_entry=hist_entry,
+            )
+            _atomic_move_card_text(src_path, dest_path, updated_text, is_private=is_priv)
+            restored_ids.append(cid)
+            restored_paths.append(eos_privacy._rel_posix(dest_path, root))
+
+        if verified:
+            _maybe_render_epic(epic_mod, ep_obj)
+            for _cid, _sp, dp, _c, _priv in verified:
+                restored_card = epic_mod.parse_card(dp)
+                if not restored_card.error:
+                    warnings.extend(_check_restore_warnings(root, ep_obj, restored_card, epic_mod=epic_mod))
+
+    return {
+        "ok": True,
+        "action": "restore",
+        "gate_decision": "allow_restore",
+        "actor": clean_actor,
+        "reason": clean_reason,
+        "select_all": bool(select_all),
+        "restored_ids": restored_ids,
+        "restored_paths": restored_paths,
+        "count": len(restored_ids),
+        "warnings": warnings,
     }
 
 
@@ -827,22 +1097,23 @@ def purge_trashed_cards(
     with ``confirm_purge=False`` fail closed via ``evaluate_card_archive_trash_gate()``
     before inspecting or deleting any files.
     """
-    clean_actor = _sanitize_actor(actor)
-    actor_is_human = _is_human_actor(clean_actor)
+    clean_actor = _sanitize_actor(actor, default="")
+    actor_is_human = bool(clean_actor) and _is_human_actor(clean_actor)
+    eff_confirm = confirm_purge is True
 
     pre_decision = evaluate_card_archive_trash_gate(
         action="purge",
         actor_is_human=actor_is_human,
         card_is_claimed=False,
         card_in_trash=True,
-        confirm_purge=bool(confirm_purge),
+        confirm_purge=eff_confirm,
         preserves_private_boundary=True,
     )
     if pre_decision != "allow_human_permanent_purge":
         raise CardLifecycleError(
             f"Permanent purge refused by gate ({pre_decision}): requires human actor and confirm_purge=True",
             decision=pre_decision,
-            details={"actor": clean_actor, "confirm_purge": bool(confirm_purge)},
+            details={"actor": clean_actor, "confirm_purge": eff_confirm},
         )
 
     root, ep_dir, ep_obj = _resolve_repo_and_epic(repo_root, epic_root)
@@ -884,7 +1155,7 @@ def purge_trashed_cards(
                     actor_is_human=actor_is_human,
                     card_is_claimed=False,
                     card_in_trash=False,
-                    confirm_purge=bool(confirm_purge),
+                    confirm_purge=eff_confirm,
                     preserves_private_boundary=True,
                 )
                 raise CardLifecycleNotFoundError(
@@ -905,7 +1176,7 @@ def purge_trashed_cards(
                 actor_is_human=actor_is_human,
                 card_is_claimed=claimed,
                 card_in_trash=True,
-                confirm_purge=bool(confirm_purge),
+                confirm_purge=eff_confirm,
                 preserves_private_boundary=preserves_priv,
             )
             if card_decision != "allow_human_permanent_purge":
@@ -935,6 +1206,30 @@ def purge_trashed_cards(
     }
 
 
+def get_lifecycle_summary(
+    repo_root: Path | str,
+    epic_root: Path | str,
+) -> dict[str, Any]:
+    """Return a summary of ``work/``, ``archive/``, and ``trash/`` cards for an epic."""
+    root, _ep_dir, ep_obj = _resolve_repo_and_epic(repo_root, epic_root)
+    epic_mod = _import_epic()
+    with epic_mod.epic_lock(ep_obj, shared=True):
+        work_cards, _errs = epic_mod.load_cards(ep_obj)
+        work_ids = sorted(work_cards.keys(), key=epic_mod.natural_key)
+    archived = list_archived_cards(root, ep_obj.root)
+    trashed = list_trashed_cards(root, ep_obj.root)
+    return {
+        "ok": True,
+        "epic": ep_obj.name,
+        "work_count": len(work_ids),
+        "work_ids": work_ids,
+        "archive_count": len(archived),
+        "archived_ids": [c["id"] for c in archived],
+        "trash_count": len(trashed),
+        "trashed_ids": [c["id"] for c in trashed],
+    }
+
+
 __all__ = [
     "CARD_ARCHIVE_TRASH_GATE_DECISIONS",
     "CardLifecycleError",
@@ -943,11 +1238,14 @@ __all__ = [
     "HUMAN_LIFECYCLE_ACTORS",
     "VALID_CARD_LIFECYCLE_ACTIONS",
     "archive_card",
+    "check_card_reference_integrity",
     "evaluate_card_archive_trash_gate",
+    "get_lifecycle_summary",
     "list_archived_cards",
     "list_trashed_cards",
     "purge_trashed_cards",
     "restore_card",
+    "restore_trashed_cards",
     "trash_card",
     "unarchive_card",
 ]

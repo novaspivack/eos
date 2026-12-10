@@ -23,9 +23,11 @@ Security invariants:
 
 from __future__ import annotations
 
+import argparse
 import base64
 import contextlib
 from datetime import datetime, timezone
+import email.header
 import email.utils
 import hashlib
 import hmac
@@ -35,10 +37,14 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
 import stat
+import subprocess
 import sys
+import threading
 import time
 from typing import Any, Callable, Iterator, Mapping, Sequence
+import urllib.parse
 
 import yaml
 
@@ -106,6 +112,22 @@ _SAFE_ACCOUNT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _SAFE_MSG_ID_RE = re.compile(r"^<?[A-Za-z0-9._%+/@=-]{3,256}>?$")
 _OUTBOUND_DRAFT_ID_RE = re.compile(r"^EML-\d{8}-\d{3,}$")
 _LOCAL_PATH_REF_RE = re.compile(r"(?:^|(?<=[\s`\"'=(]))(?:\./)?\.eos-local(?:/[^\s`\"'<>)]*)?")
+_EPHEMERAL_PATH_MARKERS: tuple[str, ...] = (
+    "/cache/",
+    "/.cache/",
+    "/tmp/",
+    "/var/folders/",
+    "/uv/",
+    "/pipx/",
+    "archive-v0",
+)
+_BOUNCE_LOCAL_PARTS: frozenset[str] = frozenset(
+    {"mailer-daemon", "postmaster", "bounce", "bounces", "noreply", "no-reply"}
+)
+_QUOTE_HEADER_RE = re.compile(r"^\s*On\s+.{3,180}\s+wrote:\s*$", re.IGNORECASE)
+_ORIG_MSG_RE = re.compile(r"^\s*-{2,}\s*Original Message\s*-{2,}\s*$", re.IGNORECASE)
+_OUTLOOK_RULE_RE = re.compile(r"^\s*_{16,}\s*$")
+_SIG_DELIM_RE = re.compile(r"^--\s*$")
 
 
 class EmailCosError(RuntimeError):
@@ -633,6 +655,128 @@ def _check_bounded_mandate_for_email(
     return False, str(res.get("gate_decision") or "deny_missing_human_approval"), res
 
 
+def _encode_rfc2047_subject(subject: str) -> str:
+    """RFC-2047 encode non-ASCII email subjects while keeping pure-ASCII subjects clean."""
+    s = str(subject or "").strip()
+    if not s:
+        return ""
+    if s.isascii():
+        return s
+    return email.header.Header(s, "utf-8").encode()
+
+
+def _decode_rfc2047_text(raw: str) -> str:
+    """Decode RFC-2047 encoded header words safely into UTF-8 text."""
+    s = str(raw or "").strip()
+    if not s or "=?" not in s:
+        return s
+    parts: list[str] = []
+    for chunk, charset in email.header.decode_header(s):
+        if isinstance(chunk, bytes):
+            enc = (charset or "utf-8").strip() or "utf-8"
+            try:
+                parts.append(chunk.decode(enc, errors="replace"))
+            except LookupError:
+                parts.append(chunk.decode("utf-8", errors="replace"))
+        else:
+            parts.append(str(chunk))
+    return "".join(parts).strip()
+
+
+def _canonicalize_message_id(raw_mid: str) -> str:
+    clean = str(raw_mid or "").strip()
+    if not clean:
+        return ""
+    if clean.startswith("<") and clean.endswith(">"):
+        inner = clean[1:-1].strip()
+    else:
+        inner = clean
+    if not inner:
+        return ""
+    return f"<{inner.lower()}>"
+
+
+def strip_quoted_reply_text(body: str) -> str:
+    """Strip quoted reply chains and email signatures while preserving top reply content."""
+    raw = str(body or "")
+    if not raw.strip():
+        return ""
+    lines = raw.splitlines()
+    kept: list[str] = []
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if _ORIG_MSG_RE.match(line) or _OUTLOOK_RULE_RE.match(line) or _SIG_DELIM_RE.match(line):
+            break
+        if _QUOTE_HEADER_RE.match(line):
+            # Look ahead to confirm following lines look quoted or non-empty attribution
+            rest = [l.strip() for l in lines[idx + 1 :] if l.strip()]
+            if not rest or rest[0].startswith(">"):
+                break
+        if stripped.startswith(">") and kept and any(l.strip() for l in kept):
+            # If the remainder of the email is solely quoted lines, stop here
+            tail = [l.strip() for l in lines[idx:] if l.strip()]
+            if all(l.startswith(">") for l in tail):
+                break
+        kept.append(line)
+
+    cleaned = "\n".join(kept).strip()
+    if cleaned:
+        return cleaned
+    # If every line was quoted, drop leading '>' markers cleanly as fallback
+    unquoted = "\n".join(re.sub(r"^>+\s?", "", ln) for ln in lines).strip()
+    return unquoted
+
+
+def _resolve_gmail_access_token(
+    root: Path,
+    *,
+    token_env: str | None,
+    transport_fn: Callable[..., Any] | None,
+) -> tuple[str | None, str | None]:
+    """Return ``(direct_access_token, token_env_to_use)`` supporting OAuth2 refresh tokens."""
+    eff_env = token_env or "GMAIL_ACCESS_TOKEN"
+    direct_env_val = os.environ.get(eff_env, "").strip()
+    if direct_env_val:
+        return None, eff_env
+
+    refresh_tok = os.environ.get("GMAIL_REFRESH_TOKEN", "").strip()
+    client_id = os.environ.get("GMAIL_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("GMAIL_CLIENT_SECRET", "").strip()
+    if refresh_tok and client_id and client_secret:
+        form_bytes = urllib.parse.urlencode(
+            {
+                "grant_type": "refresh_token",
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "refresh_token": refresh_tok,
+            }
+        ).encode("utf-8")
+        try:
+            tok_resp = eos_remote_transport.http_request(
+                "https://oauth2.googleapis.com/token",
+                method="POST",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                body_bytes=form_bytes,
+                allowed_hosts=("oauth2.googleapis.com",),
+                repo_root=root,
+                transport_fn=transport_fn,
+            )
+        except Exception as exc:  # noqa: BLE001
+            scrubbed = eos_remote_transport.scrub_tokens(
+                str(exc), extra_secrets=(refresh_tok, client_secret)
+            )
+            raise EmailCosConfigError(f"Gmail OAuth2 refresh token exchange failed: {scrubbed}") from exc
+        j = tok_resp.get("json") if isinstance(tok_resp.get("json"), Mapping) else {}
+        access_tok = str(j.get("access_token") or "").strip()
+        if not access_tok:
+            raise EmailCosConfigError(
+                "Gmail OAuth2 token endpoint response did not include a valid access_token"
+            )
+        return access_tok, None
+
+    return None, eff_env
+
+
 def _dispatch_via_remote_transport(
     root: Path,
     *,
@@ -699,7 +843,26 @@ def _dispatch_via_remote_transport(
         return msg_id, resp
 
     if backend == "cloudflare":
-        cf_url = endpoint_url or "https://api.cloudflare.com/client/v4/email/sending"
+        bridge_cfg = _load_local_bridge_raw(root)
+        account_id = str(
+            envelope.get("cloudflare_account_id")
+            or bridge_cfg.get("cloudflare_account_id")
+            or os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+            or ""
+        ).strip()
+        if endpoint_url:
+            cf_url = endpoint_url
+        elif account_id:
+            if not _SAFE_ACCOUNT_ID_RE.fullmatch(account_id):
+                raise EmailCosValidationError(f"Invalid Cloudflare account_id: {account_id!r}")
+            cf_url = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/email/routing/send"
+        elif transport_fn is not None:
+            cf_url = "https://api.cloudflare.com/client/v4/accounts/test-account/email/routing/send"
+        else:
+            raise EmailCosConfigError(
+                "Cloudflare Email Routing outbound requires CLOUDFLARE_ACCOUNT_ID "
+                "(or cloudflare_account_id in .eos-local/inbox_bridge.yaml, or endpoint_url)"
+            )
         eos_remote_transport.validate_outbound_url(
             cf_url,
             allowed_hosts=("api.cloudflare.com",),
@@ -708,7 +871,7 @@ def _dispatch_via_remote_transport(
         )
         cf_payload: dict[str, Any] = {
             "personalizations": [{"to": [{"email": addr} for addr in to_list]}],
-            "subject": subject,
+            "subject": _encode_rfc2047_subject(subject),
             "content": [{"type": "text/plain", "value": body}],
         }
         if from_addr:
@@ -726,15 +889,20 @@ def _dispatch_via_remote_transport(
             transport_fn=transport_fn,
         )
         j = resp.get("json") if isinstance(resp.get("json"), Mapping) else {}
+        if j.get("success") is False:
+            cf_errs = j.get("errors") or []
+            raise EmailCosError(f"Cloudflare Email Routing API rejected send: {cf_errs}")
         res_obj = j.get("result") if isinstance(j.get("result"), Mapping) else {}
         msg_id = str(res_obj.get("id") or j.get("id") or f"cf-{hashlib.sha256(body.encode('utf-8')).hexdigest()[:12]}")
         return msg_id, resp
 
     if backend == "gmail":
         gmail_url = endpoint_url or "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+        encoded_subject = _encode_rfc2047_subject(subject)
         raw_lines = [
             f"To: {', '.join(to_list)}",
-            f"Subject: {subject}",
+            f"Subject: {encoded_subject}",
+            "MIME-Version: 1.0",
         ]
         if from_addr:
             raw_lines.insert(0, f"From: {from_addr}")
@@ -746,16 +914,30 @@ def _dispatch_via_remote_transport(
         gmail_payload: dict[str, Any] = {"raw": raw_b64}
         if envelope.get("thread_id"):
             gmail_payload["threadId"] = str(envelope["thread_id"])
-        resp = eos_remote_transport.http_request(
-            gmail_url,
-            method="POST",
-            token_env=token_env or "GMAIL_ACCESS_TOKEN",
-            require_token=(transport_fn is None),
-            allowed_hosts=("gmail.googleapis.com",),
-            json_body=gmail_payload,
-            repo_root=root,
+        refreshed_token, eff_token_env = _resolve_gmail_access_token(
+            root,
+            token_env=token_env,
             transport_fn=transport_fn,
         )
+        req_headers = {"Authorization": f"Bearer {refreshed_token}"} if refreshed_token else None
+        try:
+            resp = eos_remote_transport.http_request(
+                gmail_url,
+                method="POST",
+                headers=req_headers,
+                token_env=eff_token_env,
+                require_token=(transport_fn is None and not refreshed_token),
+                allowed_hosts=("gmail.googleapis.com",),
+                json_body=gmail_payload,
+                repo_root=root,
+                transport_fn=transport_fn,
+            )
+        except Exception as exc:
+            if refreshed_token:
+                raise EmailCosError(
+                    eos_remote_transport.scrub_tokens(str(exc), extra_secrets=(refreshed_token,))
+                ) from exc
+            raise
         j = resp.get("json") if isinstance(resp.get("json"), Mapping) else {}
         msg_id = str(j.get("id") or f"gmail-{hashlib.sha256(raw_rfc).hexdigest()[:12]}")
         return msg_id, resp
@@ -1232,6 +1414,16 @@ def _extract_headers_ci(raw_email_dict: Mapping[str, Any]) -> dict[str, list[str
         "in_reply_to",
         "References",
         "references",
+        "Return-Path",
+        "return_path",
+        "Content-Type",
+        "content_type",
+        "X-Failed-Recipients",
+        "x_failed_recipients",
+        "Diagnostic-Code",
+        "diagnostic_code",
+        "Final-Recipient",
+        "final_recipient",
     ):
         if top_key in raw_email_dict and raw_email_dict[top_key] is not None:
             norm_k = top_key.lower().replace("_", "-")
@@ -1274,9 +1466,26 @@ def _detect_auto_or_self_loop(
     *,
     inbox_address: str = "",
 ) -> bool:
-    """Return True if email is safe (NOT a self-loop or auto-responder)."""
-    if inbox_address and sender_addr and sender_addr == inbox_address.strip().lower():
+    """Return True if email is safe (NOT a self-loop, bounce/DSN, or auto-responder)."""
+    clean_sender = str(sender_addr or "").strip().lower()
+    if not clean_sender or clean_sender == "<>":
         return False
+    if "@" in clean_sender:
+        local_part = clean_sender.split("@", 1)[0]
+        if local_part in _BOUNCE_LOCAL_PARTS:
+            return False
+    if inbox_address and clean_sender == inbox_address.strip().lower():
+        return False
+    for val in headers_ci.get("return-path", []):
+        if val.strip() in ("<>", ""):
+            return False
+    for val in headers_ci.get("content-type", []):
+        low = val.strip().lower()
+        if "multipart/report" in low or "report-type=delivery-status" in low:
+            return False
+    for hdr_name in ("x-failed-recipients", "diagnostic-code", "final-recipient"):
+        if headers_ci.get(hdr_name):
+            return False
     for val in headers_ci.get("auto-submitted", []):
         low = val.strip().lower()
         if low and low != "no":
@@ -1291,7 +1500,7 @@ def _detect_auto_or_self_loop(
                 return False
     for val in headers_ci.get("x-auto-response-suppress", []):
         tokens = {t.strip().lower() for t in val.split(",") if t.strip()}
-        if "autoreply" in tokens or "oof" in tokens:
+        if tokens & {"all", "dr", "ndr", "rn", "nrn", "oof", "autoreply"}:
             return False
     for hdr_name in ("x-eos-loop-guard", "x-eos-cos-reply"):
         if headers_ci.get(hdr_name):
@@ -1299,28 +1508,132 @@ def _detect_auto_or_self_loop(
     return True
 
 
-def _default_cos_handler(root: Path, cos_request: dict[str, Any]) -> dict[str, Any]:
-    """Built-in safe $0 grounded CoS status handler (read-only repo/epic overview)."""
+def _collect_readonly_cos_snapshot(root: Path) -> dict[str, Any]:
+    """Gather real, strictly read-only repo/epic/queue facts for $0 Owner CoS Q&A."""
     epics: list[str] = []
+    ready_cards: list[str] = []
+    in_progress_cards: list[str] = []
+    waiting_human_cards: list[str] = []
+    blocked_cards: list[str] = []
+    done_count = 0
+    total_cards = 0
+
+    try:
+        import epic as _epic_mod  # type: ignore[import-not-found]
+    except ImportError:  # pragma: no cover
+        try:
+            from . import epic as _epic_mod  # type: ignore[no-redef]
+        except ImportError:
+            _epic_mod = None  # type: ignore[assignment]
+
     specs_dir = root / "specs"
     if specs_dir.is_dir():
         for cand in sorted(specs_dir.iterdir()):
-            if cand.is_dir() and (cand / "_eos").is_dir():
-                epics.append(cand.name)
+            if not cand.is_dir() or cand.is_symlink() or not (cand / "_eos").is_dir():
+                continue
+            epics.append(cand.name)
+            if _epic_mod is None or not (cand / "_eos" / "EPIC.md").is_file():
+                continue
+            try:
+                ep_obj = _epic_mod.load_epic(cand)
+                cards_map, _errs = _epic_mod.load_cards(ep_obj)
+            except Exception:  # noqa: BLE001
+                continue
+            for cid, cobj in sorted(cards_map.items()):
+                if getattr(cobj, "error", None):
+                    continue
+                total_cards += 1
+                st = str(getattr(cobj, "status", "") or "").lower()
+                if st == "done":
+                    done_count += 1
+                elif st == "in_progress":
+                    in_progress_cards.append(f"{cand.name}/{cid}")
+                elif st == "blocked":
+                    blocked_cards.append(f"{cand.name}/{cid}")
+                elif st == "todo":
+                    deps = list(getattr(cobj, "deps", ()) or ())
+                    if all(
+                        (d in cards_map and str(getattr(cards_map[d], "status", "")).lower() in ("done", "moved"))
+                        for d in deps
+                    ):
+                        ready_cards.append(f"{cand.name}/{cid}")
+                if callable(getattr(cobj, "opt", None)) and cobj.opt("awaiting_decision"):
+                    waiting_human_cards.append(f"{cand.name}/{cid}")
+
+    inbox_count = 0
+    inbox_work = root / ".eos-local" / "streams" / "inbox" / "_eos" / "work"
+    if inbox_work.is_dir() and not inbox_work.is_symlink():
+        inbox_count = sum(1 for p in inbox_work.glob("*.md") if p.is_file() and not p.is_symlink())
+
     priv_streams = eos_privacy.list_private_streams(root)
+    return {
+        "epics": epics,
+        "total_cards": total_cards,
+        "done_count": done_count,
+        "ready_cards": ready_cards,
+        "in_progress_cards": in_progress_cards,
+        "blocked_cards": blocked_cards,
+        "waiting_human_cards": waiting_human_cards,
+        "inbox_count": inbox_count,
+        "private_stream_count": len(priv_streams),
+    }
+
+
+def _default_cos_handler(root: Path, cos_request: dict[str, Any]) -> dict[str, Any]:
+    """Built-in safe $0 grounded CoS control-plane Q&A + read-only routing."""
+    snap = _collect_readonly_cos_snapshot(root)
     prompt = str(cos_request.get("prompt") or cos_request.get("subject") or "").strip()
-    summary_lines = [
-        f"CoS Status Report for {root.name}",
-        f"Active tracked epics: {len(epics)} ({', '.join(epics[:8]) if epics else 'none'})",
-        f"Configured private streams: {len(priv_streams)}",
+    low_q = prompt.lower()
+
+    intent = "status_overview"
+    if any(w in low_q for w in ("ready", "next", "queue", "todo")):
+        intent = "ready_queue"
+    elif any(w in low_q for w in ("block", "wait", "decision", "human")):
+        intent = "blocked_and_waiting"
+    elif any(w in low_q for w in ("inbox", "triage", "support")):
+        intent = "inbox_triage"
+    elif any(w in low_q for w in ("help", "command", "how")):
+        intent = "help"
+
+    epics = snap["epics"]
+    lines = [
+        f"CoS Status Report for {root.name} (Control-Plane)",
+        f"- Active tracked epics: {len(epics)} ({', '.join(epics[:8]) if epics else 'none'})",
+        f"- Cards: {snap['done_count']}/{snap['total_cards']} done | "
+        f"{len(snap['ready_cards'])} ready | {len(snap['in_progress_cards'])} in_progress | "
+        f"{len(snap['blocked_cards'])} blocked",
+        f"- Quarantined #1 Inbox items: {snap['inbox_count']} | Private streams: {snap['private_stream_count']}",
     ]
+    if intent == "ready_queue":
+        lines.append(
+            "- Ready cards: " + (", ".join(snap["ready_cards"][:10]) if snap["ready_cards"] else "none")
+        )
+    elif intent == "blocked_and_waiting":
+        lines.append(
+            "- Waiting on human decision: "
+            + (", ".join(snap["waiting_human_cards"][:10]) if snap["waiting_human_cards"] else "none")
+        )
+        lines.append(
+            "- Blocked cards: " + (", ".join(snap["blocked_cards"][:10]) if snap["blocked_cards"] else "none")
+        )
+    elif intent == "inbox_triage":
+        lines.append(
+            f"- #1 Inbox pending review: {snap['inbox_count']} item(s). "
+            "Promote via `eos intake promote` or review in the local Dashboard."
+        )
+    elif intent == "help":
+        lines.append(
+            "- Supported read-only CoS topics: status, ready/next queue, blocked/waiting-human, inbox triage."
+        )
     if prompt:
-        summary_lines.append(f"Request acknowledged: {prompt[:200]}")
+        lines.append(f"- Request summary: {prompt[:200]}")
+
     return {
         "ok": True,
-        "reply_body": "\n".join(summary_lines),
-        "epics": epics,
-        "private_stream_count": len(priv_streams),
+        "mode": "readonly_control_plane",
+        "intent": intent,
+        "reply_body": "\n".join(lines),
+        **snap,
     }
 
 
@@ -1381,12 +1694,14 @@ def process_owner_email_cos(
     spf_pass, dkim_pass, dmarc_pass, auth_verdict = _evaluate_spf_dkim_dmarc(raw_email_dict, headers_ci)
     not_loop = _detect_auto_or_self_loop(sender_addr, headers_ci, inbox_address=eff_inbox)
 
-    raw_mid = str(
-        raw_email_dict.get("message_id")
-        or (headers_ci.get("message-id") or [""])[0]
-        or ""
-    ).strip()
-    raw_subject = str(raw_email_dict.get("subject") or "").strip()
+    raw_mid = _canonicalize_message_id(
+        str(
+            raw_email_dict.get("message_id")
+            or (headers_ci.get("message-id") or [""])[0]
+            or ""
+        )
+    )
+    raw_subject = _decode_rfc2047_text(str(raw_email_dict.get("subject") or ""))
     raw_body = str(raw_email_dict.get("body") or raw_email_dict.get("text") or "")
     raw_html = str(raw_email_dict.get("html_body") or raw_email_dict.get("html") or "")
 
@@ -1459,7 +1774,8 @@ def process_owner_email_cos(
         }
 
     clean_subject = eos_intake.sanitize_intake_title(raw_subject or "Owner CoS Request")
-    clean_body, _truncated = eos_intake.sanitize_intake_body(raw_body, html_body=raw_html)
+    clean_body_full, _truncated = eos_intake.sanitize_intake_body(raw_body, html_body=raw_html)
+    clean_body = strip_quoted_reply_text(clean_body_full) or clean_body_full
     existing_refs = " ".join(headers_ci.get("references") or [])
     reply_refs = _normalize_references_header(existing_refs, in_reply_to=raw_mid or None)
     thread_id = reply_refs[0] if reply_refs else (raw_mid or dedup_key)
@@ -1472,6 +1788,7 @@ def process_owner_email_cos(
         "reply_to": safe_reply_to,
         "subject": clean_subject,
         "prompt": clean_body,
+        "raw_prompt": clean_body_full,
         "message_id": raw_mid,
         "in_reply_to": (headers_ci.get("in-reply-to") or [""])[0],
         "references": reply_refs,
@@ -1560,7 +1877,350 @@ def process_owner_email_cos(
 
 
 # ---------------------------------------------------------------------------
-# 5. 1-Command macOS `launchd` Auto-Start Installer
+# 5. Sleep/Wake Burst Batch & Real Watcher Loop (`run_email_watcher_once/loop`)
+# ---------------------------------------------------------------------------
+
+DEFAULT_WATCHER_INTERVAL_SECONDS = 60.0
+DEFAULT_WATCHER_MAX_BURST = 25
+DEFAULT_WATCHER_MAX_BACKOFF_SECONDS = 900.0
+
+
+def _is_ephemeral_path(raw_path: str) -> bool:
+    norm = str(raw_path or "").replace("\\", "/").lower()
+    return any(marker in norm for marker in _EPHEMERAL_PATH_MARKERS)
+
+
+def _build_launchd_clean_path(py_exe: str) -> str:
+    entries: list[str] = []
+
+    def _add(p: str) -> None:
+        clean = str(p or "").strip()
+        if not clean or _has_control_chars(clean) or _is_ephemeral_path(clean):
+            return
+        if clean not in entries:
+            entries.append(clean)
+
+    if py_exe:
+        py_dir = str(Path(py_exe).expanduser().parent)
+        if py_dir and py_dir != ".":
+            _add(py_dir)
+    for base in (
+        str(Path.home() / ".eos" / "bin"),
+        str(Path.home() / ".local" / "bin"),
+        "/opt/homebrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+        "/bin",
+    ):
+        _add(base)
+    return ":".join(entries)
+
+
+def process_owner_email_batch(
+    repo_root: Path | str,
+    records: Sequence[Mapping[str, Any]],
+    *,
+    owner_emails: Sequence[str] | None = None,
+    inbox_address: str | None = None,
+    backend: str | None = None,
+    cos_handler: Callable[[dict[str, Any]], Mapping[str, Any] | str] | None = None,
+    max_burst: int = DEFAULT_WATCHER_MAX_BURST,
+    dry_run: bool = False,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Process a sleep/wake catch-up batch deterministically with bounded burst capacity."""
+    root = _resolve_repo_root(repo_root)
+    cap = max(1, min(200, int(max_burst)))
+    ordered = sorted(
+        [dict(r) for r in records if isinstance(r, Mapping)],
+        key=lambda r: str(r.get("date") or r.get("received_at") or r.get("timestamp") or ""),
+    )
+    to_process = ordered[:cap]
+    deferred_count = max(0, len(ordered) - len(to_process))
+
+    results: list[dict[str, Any]] = []
+    authorized_count = 0
+    quarantined_count = 0
+    for idx, rec in enumerate(to_process):
+        step_ts = (float(now_ts) + (idx * 0.001)) if now_ts is not None else None
+        res = process_owner_email_cos(
+            root,
+            rec,
+            owner_emails=owner_emails,
+            inbox_address=inbox_address,
+            backend=backend,
+            cos_handler=cos_handler,
+            dry_run=dry_run,
+            now_ts=step_ts,
+        )
+        results.append(res)
+        if res.get("authorized"):
+            authorized_count += 1
+        elif res.get("quarantined"):
+            quarantined_count += 1
+
+    return {
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "total_received": len(ordered),
+        "processed": len(results),
+        "authorized": authorized_count,
+        "quarantined": quarantined_count,
+        "deferred": deferred_count,
+        "max_burst": cap,
+        "results": results,
+    }
+
+
+def _load_watcher_records_from_source(
+    root: Path,
+    *,
+    from_json: Path | str | None = None,
+    from_eml: Path | str | None = None,
+    from_mbox: Path | str | None = None,
+    stdin_text: str | None = None,
+    bridge_cfg: Mapping[str, Any] | None = None,
+    subprocess_runner: Callable[..., Any] | None = None,
+) -> tuple[list[dict[str, Any]], str]:
+    import email as _email_mod
+    import email.policy as _email_policy
+    import mailbox as _mailbox
+
+    def _safe_file(p: Path | str, label: str) -> Path:
+        raw_p = Path(p).expanduser()
+        if raw_p.is_symlink():
+            raise EmailCosValidationError(f"Refusing symlinked {label}: {raw_p}")
+        for anc in raw_p.parents:
+            if anc.is_symlink():
+                raise EmailCosValidationError(f"Refusing symlinked ancestor on {label}: {anc}")
+        res = raw_p.resolve()
+        if not res.is_file():
+            raise EmailCosValidationError(f"{label} does not exist: {res}")
+        return res
+
+    def _parse_json_payload(raw_text: str) -> list[dict[str, Any]]:
+        if not raw_text.strip():
+            return []
+        parsed = json.loads(raw_text)
+        if isinstance(parsed, dict):
+            if isinstance(parsed.get("messages"), list):
+                return [dict(m) for m in parsed["messages"] if isinstance(m, Mapping)]
+            return [dict(parsed)]
+        if isinstance(parsed, list):
+            return [dict(m) for m in parsed if isinstance(m, Mapping)]
+        raise EmailCosValidationError("Email JSON payload must be an object or array of objects")
+
+    def _msg_to_record(msg: Any) -> dict[str, Any]:
+        hdr_map: dict[str, str] = {}
+        for k in msg.keys():
+            hdr_map[str(k)] = str(msg.get(k) or "")
+        body_txt = ""
+        html_txt = ""
+        if msg.is_multipart():
+            for part in msg.walk():
+                if part.get_content_disposition() == "attachment":
+                    continue
+                ctype = str(part.get_content_type() or "").lower()
+                if ctype == "text/plain" and not body_txt:
+                    body_txt = str(part.get_content() or "")
+                elif ctype == "text/html" and not html_txt:
+                    html_txt = str(part.get_content() or "")
+        else:
+            ctype = str(msg.get_content_type() or "text/plain").lower()
+            content = str(msg.get_content() or "")
+            if ctype == "text/html":
+                html_txt = content
+            else:
+                body_txt = content
+        return {
+            "from": str(msg.get("From") or ""),
+            "reply_to": str(msg.get("Reply-To") or ""),
+            "to": str(msg.get("To") or ""),
+            "subject": str(msg.get("Subject") or ""),
+            "message_id": str(msg.get("Message-ID") or ""),
+            "in_reply_to": str(msg.get("In-Reply-To") or ""),
+            "references": str(msg.get("References") or ""),
+            "date": str(msg.get("Date") or ""),
+            "authentication_results": str(msg.get("Authentication-Results") or ""),
+            "headers": hdr_map,
+            "body": body_txt,
+            "html_body": html_txt,
+        }
+
+    if from_json is not None:
+        return _parse_json_payload(_safe_file(from_json, "from_json").read_text(encoding="utf-8")), "json"
+    if from_eml is not None:
+        msg = _email_mod.message_from_bytes(_safe_file(from_eml, "from_eml").read_bytes(), policy=_email_policy.default)
+        return [_msg_to_record(msg)], "eml"
+    if from_mbox is not None:
+        mf = _safe_file(from_mbox, "from_mbox")
+        mb = _mailbox.mbox(str(mf), factory=None, create=False)
+        try:
+            return [_msg_to_record(m) for m in mb], "mbox"
+        finally:
+            mb.close()
+    if stdin_text is not None:
+        stripped = stdin_text.lstrip()
+        if stripped.startswith("{") or stripped.startswith("["):
+            return _parse_json_payload(stdin_text), "stdin_json"
+        msg = _email_mod.message_from_bytes(stdin_text.encode("utf-8", errors="replace"), policy=_email_policy.default)
+        return [_msg_to_record(msg)], "stdin_eml"
+
+    pull_argv = list((bridge_cfg or {}).get("pull_command_argv") or [])
+    if pull_argv:
+        ok_argv, safe_argv, err_msg = eos_autopilot_kernel.validate_command_argv_safety(pull_argv)
+        if not ok_argv:
+            raise EmailCosConfigError(f"Unsafe pull_command_argv: {err_msg}")
+        runner = subprocess_runner or subprocess.run
+        proc = runner(
+            list(safe_argv),
+            cwd=str(root),
+            shell=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        rc = int(getattr(proc, "returncode", 0))
+        if rc != 0:
+            stderr_txt = str(getattr(proc, "stderr", "") or "").strip()
+            raise EmailCosError(f"pull_command_argv exited {rc}: {stderr_txt}")
+        stdout_txt = str(getattr(proc, "stdout", "") or "").strip()
+        if not stdout_txt:
+            return [], "pull_command"
+        return _parse_json_payload(stdout_txt), "pull_command"
+
+    return [], "none"
+
+
+def run_email_watcher_once(
+    repo_root: Path | str,
+    *,
+    from_json: Path | str | None = None,
+    from_eml: Path | str | None = None,
+    from_mbox: Path | str | None = None,
+    stdin_text: str | None = None,
+    cos_handler: Callable[[dict[str, Any]], Mapping[str, Any] | str] | None = None,
+    max_burst: int = DEFAULT_WATCHER_MAX_BURST,
+    dry_run: bool = False,
+    now_ts: float | None = None,
+    subprocess_runner: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Execute one lockfile-guarded Email-to-CoS watcher poll & dispatch pass."""
+    root = _resolve_repo_root(repo_root)
+    watch_lock = _assert_safe_eos_local_file(root, ".email_watcher.lock")
+    with _local_file_lock(watch_lock):
+        bridge_cfg = _load_local_bridge_raw(root)
+        records, source = _load_watcher_records_from_source(
+            root,
+            from_json=from_json,
+            from_eml=from_eml,
+            from_mbox=from_mbox,
+            stdin_text=stdin_text,
+            bridge_cfg=bridge_cfg,
+            subprocess_runner=subprocess_runner,
+        )
+        if not records:
+            return {
+                "ok": True,
+                "dry_run": bool(dry_run),
+                "bridge_configured": bool(bridge_cfg),
+                "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
+                "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
+                "backend": str(bridge_cfg.get("outbound_backend") or ""),
+                "source": source,
+                "total_received": 0,
+                "processed": 0,
+                "authorized": 0,
+                "quarantined": 0,
+                "deferred": 0,
+                "results": [],
+            }
+        batch_res = process_owner_email_batch(
+            root,
+            records,
+            cos_handler=cos_handler,
+            max_burst=max_burst,
+            dry_run=dry_run,
+            now_ts=now_ts,
+        )
+        return {
+            **batch_res,
+            "bridge_configured": bool(bridge_cfg),
+            "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
+            "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
+            "backend": str(bridge_cfg.get("outbound_backend") or ""),
+            "source": source,
+        }
+
+
+def run_email_watcher_loop(
+    repo_root: Path | str,
+    *,
+    interval_seconds: float = DEFAULT_WATCHER_INTERVAL_SECONDS,
+    max_iterations: int | None = None,
+    max_backoff_seconds: float = DEFAULT_WATCHER_MAX_BACKOFF_SECONDS,
+    stop_event: threading.Event | None = None,
+    cos_handler: Callable[[dict[str, Any]], Mapping[str, Any] | str] | None = None,
+    max_burst: int = DEFAULT_WATCHER_MAX_BURST,
+    dry_run: bool = False,
+    subprocess_runner: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    """Run a non-hot-loop polling watcher with exponential error backoff and clean stop."""
+    root = _resolve_repo_root(repo_root)
+    base_interval = max(1.0, float(interval_seconds))
+    max_backoff = max(base_interval, float(max_backoff_seconds))
+    ev = stop_event or threading.Event()
+
+    iterations = 0
+    total_processed = 0
+    total_authorized = 0
+    total_quarantined = 0
+    consecutive_errors = 0
+    last_error = ""
+
+    while not ev.is_set():
+        if max_iterations is not None and iterations >= int(max_iterations):
+            break
+        iterations += 1
+        try:
+            tick = run_email_watcher_once(
+                root,
+                cos_handler=cos_handler,
+                max_burst=max_burst,
+                dry_run=dry_run,
+                subprocess_runner=subprocess_runner,
+            )
+            consecutive_errors = 0
+            total_processed += int(tick.get("processed", 0))
+            total_authorized += int(tick.get("authorized", 0))
+            total_quarantined += int(tick.get("quarantined", 0))
+            sleep_for = base_interval
+        except Exception as exc:  # noqa: BLE001
+            consecutive_errors += 1
+            last_error = eos_remote_transport.scrub_tokens(str(exc))
+            sleep_for = min(max_backoff, base_interval * (2 ** min(6, consecutive_errors - 1)))
+
+        if max_iterations is not None and iterations >= int(max_iterations):
+            break
+        if ev.wait(timeout=sleep_for):
+            break
+
+    return {
+        "ok": consecutive_errors == 0,
+        "repo_root": str(root),
+        "iterations": iterations,
+        "total_processed": total_processed,
+        "total_authorized": total_authorized,
+        "total_quarantined": total_quarantined,
+        "consecutive_errors": consecutive_errors,
+        "last_error": last_error,
+        "stopped": bool(ev.is_set()),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6. 1-Command macOS `launchd` Auto-Start Installer
 # ---------------------------------------------------------------------------
 
 
@@ -1603,18 +2263,32 @@ def render_launchd_plist(
     label = LAUNCHD_SERVICE_LABELS[svc]
 
     py_exe = _validate_executable_token(python_executable or sys.executable or "/usr/bin/python3", label="python_executable")
+    pkg_mode = os.environ.get("EOS_PACKAGE_INSTALL", "").strip() == "1"
     if epic_script is not None:
         epic_path = _validate_executable_token(str(Path(epic_script).expanduser()), label="epic_script")
+        cmd_prefix = [py_exe, epic_path]
     else:
         cand_framework = root / "framework" / "epic.py"
         cand_eos = root / "eos" / "epic.py"
-        epic_path = str(cand_eos if cand_eos.is_file() else cand_framework)
+        if not pkg_mode and cand_eos.is_file():
+            cmd_prefix = [py_exe, str(cand_eos)]
+        elif not pkg_mode and cand_framework.is_file():
+            cmd_prefix = [py_exe, str(cand_framework)]
+        else:
+            global_eos = Path.home() / ".eos" / "bin" / "eos"
+            which_eos = shutil.which("eos")
+            if global_eos.is_file() and not _is_ephemeral_path(str(global_eos)):
+                cmd_prefix = [str(global_eos)]
+            elif which_eos and not _is_ephemeral_path(which_eos):
+                cmd_prefix = [which_eos]
+            else:
+                cmd_prefix = [py_exe, "-m", "eos_pkg"]
 
     if svc == "dashboard":
         clean_port = _validate_port(port)
-        program_args = [py_exe, epic_path, "site", "serve", "--writable", "--port", str(clean_port)]
+        program_args = [*cmd_prefix, "site", "serve", "--writable", "--port", str(clean_port)]
     elif svc == "email-watcher":
-        program_args = [py_exe, epic_path, "intake", "watch-email"]
+        program_args = [*cmd_prefix, "intake", "watch-email"]
     else:
         clean_tunnel = str(tunnel_name or "").strip()
         if not clean_tunnel or not _SAFE_SLUG_RE.fullmatch(clean_tunnel):
@@ -1635,7 +2309,7 @@ def render_launchd_plist(
         "StandardOutPath": str(logs_dir / f"launchd-{svc}.out.log"),
         "StandardErrorPath": str(logs_dir / f"launchd-{svc}.err.log"),
         "EnvironmentVariables": {
-            "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
+            "PATH": _build_launchd_clean_path(py_exe),
             "EOS_REPO_ROOT": str(root),
         },
     }
@@ -1702,6 +2376,7 @@ def install_launchd_services(
             atomic_write_text(dest_path, plist_xml, encoding="utf-8", mode=0o600)
             written = True
 
+        uid = os.getuid() if hasattr(os, "getuid") else 501
         rendered_items.append(
             {
                 "service": svc,
@@ -1710,7 +2385,7 @@ def install_launchd_services(
                 "written": written,
                 "plist_xml": plist_xml,
                 "program_arguments": list(parsed.get("ProgramArguments") or []),
-                "load_command": f"launchctl load -w {dest_path}",
+                "load_command": f"launchctl bootstrap gui/{uid} {dest_path}",
             }
         )
 
@@ -1723,10 +2398,167 @@ def install_launchd_services(
     }
 
 
+# ---------------------------------------------------------------------------
+# 7. Clean CLI Hooks (`register_email_cos_cli`, `run_email_cos_cli`)
+# ---------------------------------------------------------------------------
+
+
+def register_email_cos_cli(
+    subparsers: Any,
+    *,
+    common_parents: Sequence[Any] = (),
+) -> Any:
+    """Register ``eos mail <draft-outbound|send-outbound|process-owner-email|watch-email>`` CLI hooks."""
+    mail_p = subparsers.add_parser(
+        "mail",
+        parents=list(common_parents),
+        help="Owner Email-to-CoS dispatch, scrubbed outbound email drafts, and watcher loop",
+    )
+    mail_sub = mail_p.add_subparsers(dest="mail_cmd", required=True)
+
+    p_dr = mail_sub.add_parser("draft-outbound", help="create a scrubbed, TOCTOU-hashed outbound email draft")
+    p_dr.add_argument("--to", required=True, help="comma-separated recipient email address(es)")
+    p_dr.add_argument("--subject", required=True, help="email subject")
+    p_dr.add_argument("--body", required=True, help="email plain-text body")
+    p_dr.add_argument("--backend", default="resend", choices=OUTBOUND_EMAIL_BACKENDS)
+    p_dr.add_argument("--kind", default="proactive_briefing")
+    p_dr.add_argument("--card-id", dest="card_id", default="")
+    p_dr.add_argument("--thread-id", dest="thread_id", default=None)
+    p_dr.add_argument("--in-reply-to", dest="in_reply_to", default=None)
+    p_dr.add_argument("--from-address", dest="from_address", default=None)
+    p_dr.add_argument("--repo", type=Path, default=None)
+    p_dr.add_argument("--json", dest="as_json", action="store_true")
+
+    p_snd = mail_sub.add_parser("send-outbound", help="gate, rate-fuse, and send a drafted outbound email")
+    p_snd.add_argument("draft_id", help="EML-YYYYMMDD-NNN draft ID")
+    p_snd.add_argument("--actor", default="human")
+    p_snd.add_argument("--human-approved", dest="human_approved", action="store_true")
+    p_snd.add_argument("--toctou-hash", dest="toctou_hash", default=None)
+    p_snd.add_argument("--dry-run", dest="dry_run", action="store_true")
+    p_snd.add_argument("--repo", type=Path, default=None)
+    p_snd.add_argument("--json", dest="as_json", action="store_true")
+
+    p_proc = mail_sub.add_parser("process-owner-email", help="authenticate and process an inbound email JSON/EML for Owner CoS")
+    p_proc_src = p_proc.add_mutually_exclusive_group(required=True)
+    p_proc_src.add_argument("--from-json", dest="from_json", type=Path, default=None)
+    p_proc_src.add_argument("--from-eml", dest="from_eml", type=Path, default=None)
+    p_proc_src.add_argument("--stdin", dest="use_stdin", action="store_true")
+    p_proc.add_argument("--dry-run", dest="dry_run", action="store_true")
+    p_proc.add_argument("--repo", type=Path, default=None)
+    p_proc.add_argument("--json", dest="as_json", action="store_true")
+
+    p_watch = mail_sub.add_parser("watch-email", help="run single-pass or polling Email-to-CoS watcher")
+    p_watch.add_argument("--loop", action="store_true", help="run continuous polling loop with exponential backoff")
+    p_watch.add_argument("--once", action="store_true", help="run a single lockfile-guarded poll tick (default)")
+    p_watch.add_argument("--interval", type=float, default=DEFAULT_WATCHER_INTERVAL_SECONDS)
+    p_watch.add_argument("--max-iterations", dest="max_iterations", type=int, default=None)
+    p_watch.add_argument("--max-burst", dest="max_burst", type=int, default=DEFAULT_WATCHER_MAX_BURST)
+    p_watch.add_argument("--from-json", dest="from_json", type=Path, default=None)
+    p_watch.add_argument("--from-eml", dest="from_eml", type=Path, default=None)
+    p_watch.add_argument("--from-mbox", dest="from_mbox", type=Path, default=None)
+    p_watch.add_argument("--stdin", dest="use_stdin", action="store_true")
+    p_watch.add_argument("--dry-run", dest="dry_run", action="store_true")
+    p_watch.add_argument("--repo", type=Path, default=None)
+    p_watch.add_argument("--json", dest="as_json", action="store_true")
+    return mail_p
+
+
+def run_email_cos_cli(args: argparse.Namespace, repo_root: Path | str) -> int:
+    """Execute ``eos mail ...`` or ``watch-email`` subcommands cleanly."""
+    cmd = str(getattr(args, "mail_cmd", None) or getattr(args, "intake_cmd", "") or "")
+    as_json = bool(getattr(args, "as_json", False))
+
+    if cmd == "draft-outbound":
+        res = draft_outbound_email(
+            repo_root,
+            to=args.to,
+            subject=args.subject,
+            body=args.body,
+            backend=args.backend,
+            kind=args.kind,
+            card_id=args.card_id,
+            thread_id=args.thread_id,
+            in_reply_to=args.in_reply_to,
+            from_address=args.from_address,
+        )
+        print(json.dumps(res, indent=2) if as_json else f"drafted {res['draft_id']} -> {res['target_ref']}")
+        return 0
+
+    if cmd == "send-outbound":
+        res = send_outbound_email(
+            repo_root,
+            args.draft_id,
+            actor=args.actor,
+            human_approved=bool(args.human_approved),
+            toctou_hash=args.toctou_hash,
+            dry_run=bool(args.dry_run),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            tag = " (dry-run)" if res.get("dry_run") else ""
+            print(f"send-outbound{tag}: {res.get('draft_id') or '<inline>'} -> {res['target_ref']} ({res['auth_mode']})")
+        return 0
+
+    if cmd == "process-owner-email":
+        root = _resolve_repo_root(repo_root)
+        stdin_txt = sys.stdin.read() if getattr(args, "use_stdin", False) else None
+        recs, _src = _load_watcher_records_from_source(
+            root,
+            from_json=getattr(args, "from_json", None),
+            from_eml=getattr(args, "from_eml", None),
+            stdin_text=stdin_txt,
+        )
+        if not recs:
+            raise EmailCosValidationError("No email message found in input source")
+        res = process_owner_email_cos(root, recs[0], dry_run=bool(getattr(args, "dry_run", False)))
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(f"process-owner-email: decision={res['decision']} authorized={res['authorized']} quarantined={res['quarantined']}")
+        return 0
+
+    if cmd == "watch-email":
+        use_loop = bool(getattr(args, "loop", False)) and not bool(getattr(args, "once", False))
+        if use_loop:
+            res = run_email_watcher_loop(
+                repo_root,
+                interval_seconds=float(getattr(args, "interval", DEFAULT_WATCHER_INTERVAL_SECONDS) or DEFAULT_WATCHER_INTERVAL_SECONDS),
+                max_iterations=getattr(args, "max_iterations", None),
+                max_burst=int(getattr(args, "max_burst", DEFAULT_WATCHER_MAX_BURST) or DEFAULT_WATCHER_MAX_BURST),
+                dry_run=bool(getattr(args, "dry_run", False)),
+            )
+            print(json.dumps(res, indent=2) if as_json else f"watch-email loop finished: iterations={res['iterations']} processed={res['total_processed']}")
+            return 0 if res.get("ok") else 1
+        stdin_txt = sys.stdin.read() if getattr(args, "use_stdin", False) else None
+        res = run_email_watcher_once(
+            repo_root,
+            from_json=getattr(args, "from_json", None),
+            from_eml=getattr(args, "from_eml", None),
+            from_mbox=getattr(args, "from_mbox", None),
+            stdin_text=stdin_txt,
+            max_burst=int(getattr(args, "max_burst", DEFAULT_WATCHER_MAX_BURST) or DEFAULT_WATCHER_MAX_BURST),
+            dry_run=bool(getattr(args, "dry_run", False)),
+        )
+        if as_json:
+            print(json.dumps(res, indent=2))
+        else:
+            print(
+                f"watch-email: bridge_configured={res.get('bridge_configured', True)} "
+                f"inbox={res.get('inbox_address') or 'none'} processed={res.get('processed', 0)}"
+            )
+        return 0
+
+    return 2
+
+
 __all__ = [
     "DEFAULT_COS_DEDUP_CAPACITY",
     "DEFAULT_MAX_EMAILS_PER_HOUR",
     "DEFAULT_MAX_REPLIES_PER_THREAD_PER_DAY",
+    "DEFAULT_WATCHER_INTERVAL_SECONDS",
+    "DEFAULT_WATCHER_MAX_BACKOFF_SECONDS",
+    "DEFAULT_WATCHER_MAX_BURST",
     "EmailCosAuthorizationError",
     "EmailCosConfigError",
     "EmailCosError",
@@ -1739,7 +2571,13 @@ __all__ = [
     "evaluate_owner_email_cos_gate",
     "init_local_email_bridge",
     "install_launchd_services",
+    "process_owner_email_batch",
     "process_owner_email_cos",
+    "register_email_cos_cli",
     "render_launchd_plist",
+    "run_email_cos_cli",
+    "run_email_watcher_loop",
+    "run_email_watcher_once",
     "send_outbound_email",
+    "strip_quoted_reply_text",
 ]

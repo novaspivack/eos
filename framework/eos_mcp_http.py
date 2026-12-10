@@ -92,8 +92,14 @@ ALLOWED_MCP_HTTP_JSONRPC_METHODS: frozenset[str] = frozenset(
 )
 
 LOOPBACK_BIND_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
+MCP_HTTP_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
+DEFAULT_MCP_HTTP_PROTOCOL_VERSION: str = "2025-06-18"
 MAX_MCP_HTTP_BODY_BYTES: int = 4 * 1024 * 1024
+MAX_MCP_HTTP_BATCH_SIZE: int = 64
 DEFAULT_RATE_LIMIT_PER_MIN: int = 60
+DEFAULT_AUDIT_MAX_BYTES: int = 5 * 1024 * 1024
+DEFAULT_AUDIT_BACKUPS: int = 3
+DEFAULT_HTTP_REQUEST_TIMEOUT_SECONDS: float = 15.0
 MCP_HTTP_TOKENS_REL_PATH: str = ".eos-local/mcp_http_tokens.json"
 MCP_HTTP_AUDIT_REL_PATH: str = ".eos-local/mcp_http_audit.jsonl"
 
@@ -414,6 +420,75 @@ def ensure_mcp_http_token(
         }
 
 
+def rotate_bearer_token(
+    repo_root: Path | str,
+    *,
+    label: str = "default",
+    profile: str | None = None,
+) -> dict[str, Any]:
+    """Rotate a bearer token in ``0o600`` ``.eos-local/mcp_http_tokens.json``, preserving existing profile if omitted."""
+    clean_label = _validate_label(label)
+    token_path = _assert_safe_eos_local_file(repo_root, "mcp_http_tokens.json", create_dir=True)
+    eff_profile = profile
+    if eff_profile is None and token_path.exists():
+        lock = _token_store_lock_for(token_path)
+        with lock:
+            ok, parsed, reason = _read_0600_json_nofollow(token_path)
+            if not ok or parsed is None:
+                raise PermissionError(f"Refusing invalid/insecure MCP HTTP token store ({reason}): {token_path}")
+            rec = (parsed.get("tokens") or {}).get(clean_label)
+            if isinstance(rec, dict) and rec.get("profile") in VALID_MCP_HTTP_PROFILES:
+                eff_profile = str(rec["profile"])
+    return ensure_mcp_http_token(
+        repo_root,
+        label=clean_label,
+        profile=eff_profile or "readonly",
+        rotate=True,
+    )
+
+
+def revoke_mcp_http_token(
+    repo_root: Path | str,
+    *,
+    label: str = "default",
+) -> dict[str, Any]:
+    """Revoke a named bearer token entry in ``0o600`` ``.eos-local/mcp_http_tokens.json``."""
+    clean_label = _validate_label(label)
+    token_path = _assert_safe_eos_local_file(repo_root, "mcp_http_tokens.json", create_dir=False)
+    if not token_path.exists():
+        return {"ok": False, "revoked": False, "label": clean_label, "reason": "token_store_missing"}
+    lock = _token_store_lock_for(token_path)
+    with lock:
+        ok, parsed, reason = _read_0600_json_nofollow(token_path)
+        if not ok or parsed is None:
+            raise PermissionError(f"Refusing invalid/insecure MCP HTTP token store ({reason}): {token_path}")
+        tokens_map = dict(parsed.get("tokens") or {})
+        existing = tokens_map.get(clean_label)
+        if not isinstance(existing, dict):
+            return {"ok": False, "revoked": False, "label": clean_label, "reason": "label_not_found"}
+        updated = dict(existing)
+        updated["revoked"] = True
+        updated["revoked_at"] = _utc_now_iso()
+        tokens_map[clean_label] = updated
+        payload = {
+            "schema_version": int(parsed.get("schema_version") or 1),
+            "updated_at": _utc_now_iso(),
+            "tokens": tokens_map,
+        }
+        atomic_write_json(token_path, payload, indent=2, ensure_ascii=False, mode=0o600)
+        if os.name != "nt":
+            try:
+                os.chmod(token_path, 0o600)
+            except OSError:
+                pass
+        return {
+            "ok": True,
+            "revoked": True,
+            "label": clean_label,
+            "fingerprint": str(updated.get("fingerprint") or ""),
+        }
+
+
 def verify_mcp_http_bearer(
     repo_root: Path | str,
     token: str,
@@ -436,20 +511,22 @@ def verify_mcp_http_bearer(
             "label": "",
         }
 
-    if not token_path.exists():
-        return {
-            "ok": False,
-            "valid": False,
-            "token_store_valid_0600": False,
-            "matched": False,
-            "profile_valid": False,
-            "reason": "token_store_missing",
-            "fingerprint": "",
-            "profile": "",
-            "label": "",
-        }
+    lock = _token_store_lock_for(token_path)
+    with lock:
+        if not token_path.exists():
+            return {
+                "ok": False,
+                "valid": False,
+                "token_store_valid_0600": False,
+                "matched": False,
+                "profile_valid": False,
+                "reason": "token_store_missing",
+                "fingerprint": "",
+                "profile": "",
+                "label": "",
+            }
 
-    store_ok, parsed, store_reason = _read_0600_json_nofollow(token_path)
+        store_ok, parsed, store_reason = _read_0600_json_nofollow(token_path)
     if not store_ok or parsed is None:
         return {
             "ok": False,
@@ -554,13 +631,14 @@ class McpHttpRateLimiter:
         self._lock = threading.Lock()
         self._buckets: dict[str, collections.deque[float]] = {}
 
-    def consume(self, token_key: str) -> tuple[bool, int, int]:
-        """Attempt to consume 1 request slot for ``token_key``.
+    def consume(self, token_key: str, *, cost: int = 1) -> tuple[bool, int, int]:
+        """Attempt to consume ``cost`` request slots atomically for ``token_key``.
 
         Returns ``(allowed, remaining, retry_after_seconds)``.
         """
         key = str(token_key or "anonymous")
-        if self.max_requests <= 0:
+        req_cost = max(1, int(cost))
+        if self.max_requests <= 0 or req_cost > self.max_requests:
             return (False, 0, max(1, int(math.ceil(self.window_seconds))))
 
         now = float(self._clock())
@@ -572,15 +650,25 @@ class McpHttpRateLimiter:
                 self._buckets[key] = dq
             while dq and dq[0] <= cutoff:
                 dq.popleft()
-            if len(dq) >= self.max_requests:
-                wait_s = max(1, int(math.ceil((dq[0] + self.window_seconds) - now)))
-                return (False, 0, wait_s)
-            dq.append(now)
+            if len(dq) + req_cost > self.max_requests:
+                oldest = dq[0] if dq else now
+                wait_s = max(1, int(math.ceil((oldest + self.window_seconds) - now)))
+                return (False, max(0, self.max_requests - len(dq)), wait_s)
+            for _ in range(req_cost):
+                dq.append(now)
             remaining = max(0, self.max_requests - len(dq))
             if len(self._buckets) > 1024:
                 stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
                 for k in stale:
                     if k != key:
+                        del self._buckets[k]
+                if len(self._buckets) > 1024:
+                    # Evict oldest-active keys first to keep memory bounded under cardinality floods
+                    evict_order = sorted(
+                        (k for k in self._buckets if k != key),
+                        key=lambda k: self._buckets[k][-1] if self._buckets[k] else 0.0,
+                    )
+                    for k in evict_order[: len(self._buckets) - 1024]:
                         del self._buckets[k]
             return (True, remaining, 0)
 
@@ -618,8 +706,46 @@ def _scrub_secret_text(value: str, secret_token: str = "") -> str:
     if secret_token:
         out = out.replace(secret_token, "<redacted-bearer>")
     out = re.sub(r"\beos_mcp_[A-Za-z0-9_-]{8,}\b", "<redacted-bearer>", out)
-    out = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}", "Bearer <redacted-bearer>", out)
+    out = re.sub(r"(?i)\b(?:bearer|token|basic)\s+[A-Za-z0-9._~+/=-]{8,}", "Bearer <redacted-bearer>", out)
+    out = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "<redacted-key>", out)
+    out = re.sub(r"\bre_[A-Za-z0-9_]{12,}\b", "<redacted-key>", out)
+    out = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})\b", "<redacted-gh-token>", out)
+    out = re.sub(r"\bAIza[0-9A-Za-z_-]{20,}\b", "<redacted-google-key>", out)
+    out = re.sub(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b", "<redacted-slack-token>", out)
+    out = re.sub(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b", "<redacted-jwt>", out)
     return out
+
+
+def _rotate_audit_file_unlocked(
+    audit_path: Path,
+    *,
+    max_bytes: int,
+    max_backups: int,
+) -> None:
+    """Rotate ``mcp_http_audit.jsonl`` safely when it reaches ``max_bytes`` (preserving ``0o600``)."""
+    if max_bytes <= 0 or max_backups <= 0 or not audit_path.exists():
+        return
+    if audit_path.is_symlink():
+        raise PermissionError(f"Refusing symlinked audit log: {audit_path}")
+    try:
+        size = audit_path.stat().st_size
+    except OSError:
+        return
+    if size < max_bytes:
+        return
+
+    for idx in range(max_backups, 0, -1):
+        src = audit_path if idx == 1 else audit_path.with_name(f"{audit_path.name}.{idx - 1}")
+        dst = audit_path.with_name(f"{audit_path.name}.{idx}")
+        if src.is_symlink() or dst.is_symlink():
+            raise PermissionError(f"Refusing symlinked rotated audit file: {src} -> {dst}")
+        if src.is_file():
+            os.replace(src, dst)
+            if os.name != "nt":
+                try:
+                    os.chmod(dst, 0o600)
+                except OSError:
+                    pass
 
 
 def append_mcp_http_audit(
@@ -633,8 +759,10 @@ def append_mcp_http_audit(
     latency_ms: float,
     decision: str = "",
     raw_secret_to_scrub: str = "",
+    max_bytes: int = DEFAULT_AUDIT_MAX_BYTES,
+    max_backups: int = DEFAULT_AUDIT_BACKUPS,
 ) -> Path:
-    """Append one JSONL audit event to ``0o600`` ``.eos-local/mcp_http_audit.jsonl``."""
+    """Append one JSONL audit event to ``0o600`` ``.eos-local/mcp_http_audit.jsonl`` with automatic rotation."""
     audit_path = _assert_safe_eos_local_file(repo_root, "mcp_http_audit.jsonl", create_dir=True)
     record = {
         "timestamp": _utc_now_iso(),
@@ -652,6 +780,7 @@ def append_mcp_http_audit(
     lock = _audit_lock_for(audit_path)
     with lock:
         audit_path = _assert_safe_eos_local_file(repo_root, "mcp_http_audit.jsonl", create_dir=True)
+        _rotate_audit_file_unlocked(audit_path, max_bytes=int(max_bytes), max_backups=int(max_backups))
         flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(str(audit_path), flags, 0o600)
         try:
@@ -678,83 +807,117 @@ def _extract_bearer_from_header(auth_header: str) -> str:
     return parts[1]
 
 
+class McpHttpSessionStore:
+    """Thread-safe bounded store mapping ``Mcp-Session-Id`` to token fingerprint, profile & protocol version."""
+
+    def __init__(
+        self,
+        *,
+        max_sessions: int = 256,
+        ttl_seconds: float = 86400.0,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self.max_sessions = max(1, int(max_sessions))
+        self.ttl_seconds = max(60.0, float(ttl_seconds))
+        self._clock = clock if clock is not None else time.monotonic
+        self._lock = threading.Lock()
+        self._sessions: dict[str, dict[str, Any]] = {}
+
+    def create(
+        self,
+        *,
+        token_fingerprint: str,
+        profile: str,
+        protocol_version: str = DEFAULT_MCP_HTTP_PROTOCOL_VERSION,
+    ) -> str:
+        sid = secrets.token_urlsafe(24)
+        now = float(self._clock())
+        with self._lock:
+            self._prune_unlocked(now)
+            if len(self._sessions) >= self.max_sessions:
+                oldest_sid = min(self._sessions, key=lambda k: self._sessions[k]["last_seen"])
+                self._sessions.pop(oldest_sid, None)
+            self._sessions[sid] = {
+                "session_id": sid,
+                "token_fingerprint": str(token_fingerprint or "anonymous"),
+                "profile": str(profile),
+                "protocol_version": str(protocol_version),
+                "created_at": now,
+                "last_seen": now,
+            }
+        return sid
+
+    def validate(
+        self,
+        session_id: str,
+        *,
+        token_fingerprint: str,
+        profile: str,
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Return ``(status, record)`` where status is ``ok``, ``missing``, ``forbidden``, or ``invalid``."""
+        clean_sid = str(session_id or "").strip()
+        if not clean_sid or len(clean_sid) > 128 or any(ch.isspace() for ch in clean_sid):
+            return ("invalid", None)
+        now = float(self._clock())
+        with self._lock:
+            self._prune_unlocked(now)
+            rec = self._sessions.get(clean_sid)
+            if rec is None:
+                return ("missing", None)
+            if rec["token_fingerprint"] != str(token_fingerprint or "anonymous") or rec["profile"] != str(profile):
+                return ("forbidden", None)
+            rec["last_seen"] = now
+            return ("ok", dict(rec))
+
+    def delete(
+        self,
+        session_id: str,
+        *,
+        token_fingerprint: str,
+        profile: str,
+    ) -> str:
+        status, _rec = self.validate(session_id, token_fingerprint=token_fingerprint, profile=profile)
+        if status != "ok":
+            return status
+        with self._lock:
+            self._sessions.pop(str(session_id).strip(), None)
+        return "deleted"
+
+    def _prune_unlocked(self, now: float) -> None:
+        cutoff = now - self.ttl_seconds
+        expired = [k for k, v in self._sessions.items() if v["last_seen"] <= cutoff]
+        for k in expired:
+            del self._sessions[k]
+
+
 def _build_mcp_server_for_profile(
     repo_root: Path | str,
     *,
     profile: str,
     agent: str = "mcp-http",
-) -> tuple[Any, bool]:
-    """Instantiate ``eos_mcp.EosMcpServer``; applies read-only wrapper if ``owner_readonly`` isn't registered yet."""
+) -> Any:
+    """Instantiate ``eos_mcp.EosMcpServer`` directly for any validated MCP HTTP profile."""
     if profile not in VALID_MCP_HTTP_PROFILES:
         raise ValueError(
             f"Invalid MCP HTTP profile {profile!r}; expected one of {', '.join(VALID_MCP_HTTP_PROFILES)}"
         )
-    if profile in eos_mcp.VALID_MCP_PROFILES:
-        return (eos_mcp.EosMcpServer(repo_root, profile=profile, agent=agent), False)
-    if profile == "owner_readonly":
-        # Compatibility bridge until S3-02g registers `owner_readonly` in `eos_mcp.VALID_MCP_PROFILES`:
-        # allow opt-in private local reads while strictly enforcing `tier == "read"` only.
-        return (eos_mcp.EosMcpServer(repo_root, profile="cos", agent=agent), True)
-    raise ValueError(f"Unsupported MCP profile {profile!r}")
+    if profile not in eos_mcp.VALID_MCP_PROFILES:
+        raise ValueError(f"Unsupported MCP profile {profile!r}")
+    return eos_mcp.EosMcpServer(repo_root, profile=profile, agent=agent)
 
 
-def _handle_owner_readonly_compat(server: Any, payload: dict[str, Any]) -> dict[str, Any] | None:
-    """Enforce strict read-only tool gate when bridging ``owner_readonly`` before S3-02g."""
-    method = payload.get("method")
-    req_id = payload.get("id")
-    has_id = "id" in payload
-    if method == "tools/list":
-        resp = server.handle_message(payload)
-        if isinstance(resp, dict) and isinstance(resp.get("result"), dict):
-            tools = resp["result"].get("tools") or []
-            filtered = []
-            for tool in tools:
-                if not isinstance(tool, dict):
-                    continue
-                tname = str(tool.get("name") or "")
-                spec = eos_mcp.TOOL_REGISTRY.get(tname)
-                if spec is not None and spec.tier == "read":
-                    filtered.append(tool)
-            resp["result"]["tools"] = filtered
-        return resp
-
-    if method == "tools/call":
-        params = payload.get("params")
-        if not isinstance(params, dict):
-            return server.handle_message(payload)
-        raw_name = params.get("name")
-        if not isinstance(raw_name, str) or not raw_name.strip():
-            return server.handle_message(payload)
-        clean_name = raw_name.strip()
-        if clean_name in eos_mcp.HUMAN_ONLY_ESCAPE_TOOLS:
-            err_res = server._error_tool_result(  # noqa: SLF001
-                "HumanOnlyEscapeDenied",
-                f"Tool {clean_name!r} is a human_only_escape and is unconditionally denied across all MCP profiles (deny_human_only).",
-                extra={
-                    "tool": clean_name,
-                    "tier": "human_only_escape",
-                    "profile": "owner_readonly",
-                    "gate_decision": "deny_human_only",
-                },
-            )
-            return None if not has_id else {"jsonrpc": "2.0", "id": req_id, "result": err_res}
-        spec = eos_mcp.TOOL_REGISTRY.get(clean_name)
-        if spec is None:
-            return server.handle_message(payload)
-        if spec.tier != "read":
-            err_res = server._error_tool_result(  # noqa: SLF001
-                "ProfileDeniedError",
-                f"Tool {clean_name!r} (tier={spec.tier}) is not permitted under MCP profile 'owner_readonly' (deny_profile).",
-                extra={
-                    "tool": clean_name,
-                    "tier": spec.tier,
-                    "profile": "owner_readonly",
-                    "gate_decision": "deny_profile",
-                },
-            )
-            return None if not has_id else {"jsonrpc": "2.0", "id": req_id, "result": err_res}
-
-    return server.handle_message(payload)
+def _negotiate_initialize_protocol(
+    req_payload: Mapping[str, Any],
+    resp_payload: dict[str, Any] | None,
+    *,
+    header_protocol_version: str | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    params = req_payload.get("params") if isinstance(req_payload.get("params"), Mapping) else {}
+    req_ver = str((params or {}).get("protocolVersion") or header_protocol_version or "").strip()
+    negotiated = req_ver if req_ver in MCP_HTTP_PROTOCOL_VERSIONS else DEFAULT_MCP_HTTP_PROTOCOL_VERSION
+    if isinstance(resp_payload, dict) and isinstance(resp_payload.get("result"), dict):
+        resp_payload["result"]["protocolVersion"] = negotiated
+    return resp_payload, negotiated
 
 
 def dispatch_mcp_jsonrpc(
@@ -763,14 +926,18 @@ def dispatch_mcp_jsonrpc(
     *,
     profile: str = "readonly",
     agent: str = "mcp-http",
+    protocol_version_hint: str | None = None,
 ) -> dict[str, Any] | None:
     """Dispatch one parsed JSON-RPC 2.0 request to ``eos_mcp.EosMcpServer``."""
-    server, owner_ro_compat = _build_mcp_server_for_profile(
-        repo_root, profile=profile, agent=agent
-    )
-    if owner_ro_compat:
-        return _handle_owner_readonly_compat(server, payload)
-    return server.handle_message(payload)
+    server = _build_mcp_server_for_profile(repo_root, profile=profile, agent=agent)
+    resp = server.handle_message(payload)
+    if str(payload.get("method") or "") == "initialize":
+        resp, _ver = _negotiate_initialize_protocol(
+            payload,
+            resp,
+            header_protocol_version=protocol_version_hint,
+        )
+    return resp
 
 
 def _invoke_handler_fn(
@@ -803,7 +970,7 @@ def _invoke_handler_fn(
 def _json_response_result(
     *,
     status_code: int,
-    body: dict[str, Any] | None,
+    body: dict[str, Any] | list[dict[str, Any]] | None,
     decision: str,
     token_fingerprint: str,
     profile: str,
@@ -870,6 +1037,102 @@ def _safe_audit_log(
         pass
 
 
+def _dispatch_single_rpc_item(
+    repo_root: Path | str,
+    item: Any,
+    *,
+    profile: str,
+    agent: str,
+    handler_fn: Callable[..., Any] | None,
+    protocol_version_header: str | None,
+    raw_bearer: str,
+) -> tuple[int, dict[str, Any] | None, str, str, str]:
+    """Validate and dispatch one JSON-RPC 2.0 dict item, returning ``(http_status, resp_obj, rpc_method, tool_name, decision)``."""
+    if not isinstance(item, dict):
+        return (
+            400,
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request object."}},
+            "invalid_request",
+            "",
+            "deny_invalid_jsonrpc",
+        )
+    has_id = "id" in item
+    req_id = item.get("id")
+    if item.get("jsonrpc") != "2.0" or not isinstance(item.get("method"), str) or not str(item.get("method") or "").strip():
+        return (
+            400,
+            {
+                "jsonrpc": "2.0",
+                "id": req_id if has_id else None,
+                "error": {"code": -32600, "message": "Invalid JSON-RPC 2.0 Request: expected jsonrpc='2.0' and string method."},
+            },
+            str(item.get("method") or "invalid_request"),
+            "",
+            "deny_invalid_jsonrpc",
+        )
+
+    rpc_method = str(item.get("method") or "")
+    params = item.get("params")
+    tool_name = str(params.get("name") or "") if rpc_method == "tools/call" and isinstance(params, dict) else ""
+
+    method_allowed = (
+        rpc_method in ALLOWED_MCP_HTTP_JSONRPC_METHODS
+        or (not has_id and rpc_method.startswith("notifications/"))
+    )
+    decision = evaluate_mcp_http_auth_gate(True, True, True, True, True, method_allowed)
+    if decision != "allow_mcp_http":
+        return (
+            405,
+            {
+                "jsonrpc": "2.0",
+                "id": req_id if has_id else None,
+                "error": {"code": -32601, "message": f"Method not allowed: {rpc_method!r}"},
+            },
+            rpc_method,
+            tool_name,
+            decision,
+        )
+
+    try:
+        if handler_fn is None:
+            rpc_resp = dispatch_mcp_jsonrpc(
+                repo_root,
+                item,
+                profile=profile,
+                agent=agent,
+                protocol_version_hint=protocol_version_header,
+            )
+        else:
+            rpc_resp = _invoke_handler_fn(
+                handler_fn,
+                repo_root,
+                item,
+                profile=profile,
+                agent=agent,
+            )
+            if rpc_method == "initialize" and isinstance(rpc_resp, dict):
+                rpc_resp, _ = _negotiate_initialize_protocol(
+                    item,
+                    rpc_resp,
+                    header_protocol_version=protocol_version_header,
+                )
+    except Exception as exc:  # noqa: BLE001
+        safe_msg = _scrub_secret_text(str(exc), raw_bearer)
+        return (
+            500,
+            {
+                "jsonrpc": "2.0",
+                "id": req_id if has_id else None,
+                "error": {"code": -32603, "message": f"Internal error: {safe_msg}"},
+            },
+            rpc_method,
+            tool_name,
+            "internal_error",
+        )
+
+    return (202 if rpc_resp is None else 200, rpc_resp, rpc_method, tool_name, decision)
+
+
 def process_mcp_http_request(
     repo_root: Path | str,
     *,
@@ -883,13 +1146,11 @@ def process_mcp_http_request(
     allowed_hosts: Sequence[str] | None = None,
     agent: str = "mcp-http",
     audit: bool = True,
+    session_store: McpHttpSessionStore | None = None,
+    session_id_header: str | None = None,
+    protocol_version_header: str | None = None,
 ) -> dict[str, Any]:
-    """Process one Streamable-HTTP ``POST /mcp`` request deterministically (socket-free testable).
-
-    Enforces loopback host binding, optional HTTP ``Host`` header allowlist,
-    ``0o600`` token-store hygiene, constant-time bearer verification, per-token
-    rolling-window rate limiting, profile validity, and JSON-RPC method allowlisting.
-    """
+    """Process one Streamable-HTTP ``POST /mcp`` request (single or JSON-RPC batch) deterministically."""
     t0 = time.monotonic()
     raw_bearer = _extract_bearer_from_header(auth_header)
     bind_ok = is_loopback_bind_host(host)
@@ -955,38 +1216,6 @@ def process_mcp_http_request(
             extra_headers={"WWW-Authenticate": 'Bearer realm="eos-mcp"'},
         )
 
-    rate_ok = True
-    retry_after = 0
-    if rate_limiter is not None:
-        rate_ok, _rem, retry_after = rate_limiter.consume(fp or "default")
-
-    if not rate_ok:
-        decision = evaluate_mcp_http_auth_gate(True, True, True, False, profile_ok, True)
-        latency_ms = (time.monotonic() - t0) * 1000.0
-        _safe_audit_log(
-            repo_root,
-            audit=audit,
-            token_fingerprint=fp,
-            profile=profile,
-            method="http:POST",
-            tool_name="",
-            status_code=429,
-            latency_ms=latency_ms,
-            decision=decision,
-            raw_secret_to_scrub=raw_bearer,
-        )
-        return _json_response_result(
-            status_code=429,
-            body={"error": decision, "message": "Rate limit exceeded.", "retry_after_seconds": retry_after},
-            decision=decision,
-            token_fingerprint=fp,
-            profile=profile,
-            method="http:POST",
-            tool_name="",
-            latency_ms=latency_ms,
-            extra_headers={"Retry-After": str(max(1, int(retry_after)))},
-        )
-
     if not profile_ok:
         decision = evaluate_mcp_http_auth_gate(True, True, True, True, False, True)
         latency_ms = (time.monotonic() - t0) * 1000.0
@@ -1012,6 +1241,89 @@ def process_mcp_http_request(
             tool_name="",
             latency_ms=latency_ms,
         )
+
+    clean_proto_hdr = str(protocol_version_header or "").strip() or None
+    if clean_proto_hdr is not None and clean_proto_hdr not in MCP_HTTP_PROTOCOL_VERSIONS:
+        latency_ms = (time.monotonic() - t0) * 1000.0
+        _safe_audit_log(
+            repo_root,
+            audit=audit,
+            token_fingerprint=fp,
+            profile=profile,
+            method="http:POST",
+            tool_name="",
+            status_code=400,
+            latency_ms=latency_ms,
+            decision="deny_unsupported_protocol_version",
+            raw_secret_to_scrub=raw_bearer,
+        )
+        return _json_response_result(
+            status_code=400,
+            body={
+                "error": "unsupported_protocol_version",
+                "message": f"Unsupported MCP-Protocol-Version {clean_proto_hdr!r}; supported: {', '.join(MCP_HTTP_PROTOCOL_VERSIONS)}",
+            },
+            decision="deny_unsupported_protocol_version",
+            token_fingerprint=fp,
+            profile=profile,
+            method="http:POST",
+            tool_name="",
+            latency_ms=latency_ms,
+        )
+
+    clean_sid = str(session_id_header or "").strip() or None
+    active_session_rec: dict[str, Any] | None = None
+    if clean_sid is not None and session_store is not None:
+        sid_status, sid_rec = session_store.validate(clean_sid, token_fingerprint=fp, profile=profile)
+        if sid_status in ("missing", "invalid"):
+            latency_ms = (time.monotonic() - t0) * 1000.0
+            _safe_audit_log(
+                repo_root,
+                audit=audit,
+                token_fingerprint=fp,
+                profile=profile,
+                method="http:POST",
+                tool_name="",
+                status_code=404 if sid_status == "missing" else 400,
+                latency_ms=latency_ms,
+                decision=f"deny_session_{sid_status}",
+                raw_secret_to_scrub=raw_bearer,
+            )
+            return _json_response_result(
+                status_code=404 if sid_status == "missing" else 400,
+                body={"error": f"session_{sid_status}", "message": "Unknown or invalid Mcp-Session-Id."},
+                decision=f"deny_session_{sid_status}",
+                token_fingerprint=fp,
+                profile=profile,
+                method="http:POST",
+                tool_name="",
+                latency_ms=latency_ms,
+            )
+        if sid_status == "forbidden":
+            latency_ms = (time.monotonic() - t0) * 1000.0
+            _safe_audit_log(
+                repo_root,
+                audit=audit,
+                token_fingerprint=fp,
+                profile=profile,
+                method="http:POST",
+                tool_name="",
+                status_code=403,
+                latency_ms=latency_ms,
+                decision="deny_session_forbidden",
+                raw_secret_to_scrub=raw_bearer,
+            )
+            return _json_response_result(
+                status_code=403,
+                body={"error": "session_forbidden", "message": "Mcp-Session-Id belongs to a different token or profile."},
+                decision="deny_session_forbidden",
+                token_fingerprint=fp,
+                profile=profile,
+                method="http:POST",
+                tool_name="",
+                latency_ms=latency_ms,
+            )
+        active_session_rec = sid_rec
 
     if len(body_bytes) > MAX_MCP_HTTP_BODY_BYTES:
         latency_ms = (time.monotonic() - t0) * 1000.0
@@ -1070,6 +1382,143 @@ def process_mcp_http_request(
             latency_ms=latency_ms,
         )
 
+    if isinstance(parsed, list):
+        if not parsed:
+            latency_ms = (time.monotonic() - t0) * 1000.0
+            _safe_audit_log(
+                repo_root,
+                audit=audit,
+                token_fingerprint=fp,
+                profile=profile,
+                method="batch_empty",
+                tool_name="",
+                status_code=400,
+                latency_ms=latency_ms,
+                decision="deny_invalid_jsonrpc",
+                raw_secret_to_scrub=raw_bearer,
+            )
+            return _json_response_result(
+                status_code=400,
+                body={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "JSON-RPC 2.0 batch must not be empty."}},
+                decision="deny_invalid_jsonrpc",
+                token_fingerprint=fp,
+                profile=profile,
+                method="batch_empty",
+                tool_name="",
+                latency_ms=latency_ms,
+            )
+        if len(parsed) > MAX_MCP_HTTP_BATCH_SIZE:
+            latency_ms = (time.monotonic() - t0) * 1000.0
+            _safe_audit_log(
+                repo_root,
+                audit=audit,
+                token_fingerprint=fp,
+                profile=profile,
+                method="batch_too_large",
+                tool_name="",
+                status_code=400,
+                latency_ms=latency_ms,
+                decision="deny_batch_too_large",
+                raw_secret_to_scrub=raw_bearer,
+            )
+            return _json_response_result(
+                status_code=400,
+                body={
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": f"Batch size exceeds maximum of {MAX_MCP_HTTP_BATCH_SIZE} requests."},
+                },
+                decision="deny_batch_too_large",
+                token_fingerprint=fp,
+                profile=profile,
+                method="batch_too_large",
+                tool_name="",
+                latency_ms=latency_ms,
+            )
+
+        if rate_limiter is not None:
+            rate_ok, _rem, retry_after = rate_limiter.consume(fp or "default", cost=len(parsed))
+            if not rate_ok:
+                decision = evaluate_mcp_http_auth_gate(True, True, True, False, profile_ok, True)
+                latency_ms = (time.monotonic() - t0) * 1000.0
+                _safe_audit_log(
+                    repo_root,
+                    audit=audit,
+                    token_fingerprint=fp,
+                    profile=profile,
+                    method="http:batch",
+                    tool_name="",
+                    status_code=429,
+                    latency_ms=latency_ms,
+                    decision=decision,
+                    raw_secret_to_scrub=raw_bearer,
+                )
+                return _json_response_result(
+                    status_code=429,
+                    body={"error": decision, "message": "Rate limit exceeded.", "retry_after_seconds": retry_after},
+                    decision=decision,
+                    token_fingerprint=fp,
+                    profile=profile,
+                    method="http:batch",
+                    tool_name="",
+                    latency_ms=latency_ms,
+                    extra_headers={"Retry-After": str(max(1, int(retry_after)))},
+                )
+
+        batch_responses: list[dict[str, Any]] = []
+        resp_headers: dict[str, str] = {}
+        eff_proto = clean_proto_hdr or (active_session_rec["protocol_version"] if active_session_rec else DEFAULT_MCP_HTTP_PROTOCOL_VERSION)
+        for sub_item in parsed:
+            sub_status, sub_resp, sub_method, _sub_tool, _sub_dec = _dispatch_single_rpc_item(
+                repo_root,
+                sub_item,
+                profile=profile,
+                agent=agent,
+                handler_fn=handler_fn,
+                protocol_version_header=eff_proto,
+                raw_bearer=raw_bearer,
+            )
+            if sub_method == "initialize" and sub_status == 200 and isinstance(sub_resp, dict):
+                neg_ver = str(((sub_resp.get("result") or {}).get("protocolVersion")) or eff_proto)
+                resp_headers["MCP-Protocol-Version"] = neg_ver
+                if session_store is not None:
+                    new_sid = session_store.create(token_fingerprint=fp, profile=profile, protocol_version=neg_ver)
+                    resp_headers["Mcp-Session-Id"] = new_sid
+            if sub_resp is not None:
+                batch_responses.append(sub_resp)
+        if clean_sid and "Mcp-Session-Id" not in resp_headers:
+            resp_headers["Mcp-Session-Id"] = clean_sid
+        if active_session_rec and "MCP-Protocol-Version" not in resp_headers:
+            resp_headers["MCP-Protocol-Version"] = str(active_session_rec.get("protocol_version") or eff_proto)
+        elif clean_proto_hdr and "MCP-Protocol-Version" not in resp_headers:
+            resp_headers["MCP-Protocol-Version"] = clean_proto_hdr
+
+        final_status = 202 if not batch_responses else 200
+        latency_ms = (time.monotonic() - t0) * 1000.0
+        _safe_audit_log(
+            repo_root,
+            audit=audit,
+            token_fingerprint=fp,
+            profile=profile,
+            method=f"batch:{len(parsed)}",
+            tool_name="",
+            status_code=final_status,
+            latency_ms=latency_ms,
+            decision="allow_mcp_http",
+            raw_secret_to_scrub=raw_bearer,
+        )
+        return _json_response_result(
+            status_code=final_status,
+            body=batch_responses if batch_responses else None,
+            decision="allow_mcp_http",
+            token_fingerprint=fp,
+            profile=profile,
+            method=f"batch:{len(parsed)}",
+            tool_name="",
+            latency_ms=latency_ms,
+            extra_headers=resp_headers,
+        )
+
     if not isinstance(parsed, dict):
         latency_ms = (time.monotonic() - t0) * 1000.0
         _safe_audit_log(
@@ -1095,85 +1544,66 @@ def process_mcp_http_request(
             latency_ms=latency_ms,
         )
 
-    rpc_method = str(parsed.get("method") or "")
-    has_id = "id" in parsed
-    req_id = parsed.get("id")
-    params = parsed.get("params")
-    tool_name = str(params.get("name") or "") if rpc_method == "tools/call" and isinstance(params, dict) else ""
+    rate_ok = True
+    retry_after = 0
+    if rate_limiter is not None:
+        rate_ok, _rem, retry_after = rate_limiter.consume(fp or "default", cost=1)
 
-    method_allowed = (
-        rpc_method in ALLOWED_MCP_HTTP_JSONRPC_METHODS
-        or (not has_id and rpc_method.startswith("notifications/"))
+    if not rate_ok:
+        decision = evaluate_mcp_http_auth_gate(True, True, True, False, profile_ok, True)
+        latency_ms = (time.monotonic() - t0) * 1000.0
+        _safe_audit_log(
+            repo_root,
+            audit=audit,
+            token_fingerprint=fp,
+            profile=profile,
+            method="http:POST",
+            tool_name="",
+            status_code=429,
+            latency_ms=latency_ms,
+            decision=decision,
+            raw_secret_to_scrub=raw_bearer,
+        )
+        return _json_response_result(
+            status_code=429,
+            body={"error": decision, "message": "Rate limit exceeded.", "retry_after_seconds": retry_after},
+            decision=decision,
+            token_fingerprint=fp,
+            profile=profile,
+            method="http:POST",
+            tool_name="",
+            latency_ms=latency_ms,
+            extra_headers={"Retry-After": str(max(1, int(retry_after)))},
+        )
+
+    eff_proto = clean_proto_hdr or (active_session_rec["protocol_version"] if active_session_rec else DEFAULT_MCP_HTTP_PROTOCOL_VERSION)
+    status_code, rpc_resp, rpc_method, tool_name, decision = _dispatch_single_rpc_item(
+        repo_root,
+        parsed,
+        profile=profile,
+        agent=agent,
+        handler_fn=handler_fn,
+        protocol_version_header=eff_proto,
+        raw_bearer=raw_bearer,
     )
-    decision = evaluate_mcp_http_auth_gate(True, True, True, True, True, method_allowed)
-    if decision != "allow_mcp_http":
-        latency_ms = (time.monotonic() - t0) * 1000.0
-        _safe_audit_log(
-            repo_root,
-            audit=audit,
-            token_fingerprint=fp,
-            profile=profile,
-            method=rpc_method or "missing_method",
-            tool_name=tool_name,
-            status_code=405,
-            latency_ms=latency_ms,
-            decision=decision,
-            raw_secret_to_scrub=raw_bearer,
-        )
-        return _json_response_result(
-            status_code=405,
-            body={
-                "jsonrpc": "2.0",
-                "id": req_id if has_id else None,
-                "error": {"code": -32601, "message": f"Method not allowed: {rpc_method!r}"},
-            },
-            decision=decision,
-            token_fingerprint=fp,
-            profile=profile,
-            method=rpc_method or "missing_method",
-            tool_name=tool_name,
-            latency_ms=latency_ms,
-        )
+    resp_headers = {}
+    if rpc_method == "initialize" and status_code == 200 and isinstance(rpc_resp, dict):
+        neg_ver = str(((rpc_resp.get("result") or {}).get("protocolVersion")) or eff_proto)
+        resp_headers["MCP-Protocol-Version"] = neg_ver
+        if session_store is not None:
+            resp_headers["Mcp-Session-Id"] = session_store.create(
+                token_fingerprint=fp,
+                profile=profile,
+                protocol_version=neg_ver,
+            )
+    else:
+        if clean_sid:
+            resp_headers["Mcp-Session-Id"] = clean_sid
+        if active_session_rec:
+            resp_headers["MCP-Protocol-Version"] = str(active_session_rec.get("protocol_version") or eff_proto)
+        elif clean_proto_hdr:
+            resp_headers["MCP-Protocol-Version"] = clean_proto_hdr
 
-    try:
-        rpc_resp = _invoke_handler_fn(
-            handler_fn,
-            repo_root,
-            parsed,
-            profile=profile,
-            agent=agent,
-        )
-    except Exception as exc:  # noqa: BLE001
-        latency_ms = (time.monotonic() - t0) * 1000.0
-        safe_msg = _scrub_secret_text(str(exc), raw_bearer)
-        _safe_audit_log(
-            repo_root,
-            audit=audit,
-            token_fingerprint=fp,
-            profile=profile,
-            method=rpc_method,
-            tool_name=tool_name,
-            status_code=500,
-            latency_ms=latency_ms,
-            decision="internal_error",
-            raw_secret_to_scrub=raw_bearer,
-        )
-        return _json_response_result(
-            status_code=500,
-            body={
-                "jsonrpc": "2.0",
-                "id": req_id if has_id else None,
-                "error": {"code": -32603, "message": f"Internal error: {safe_msg}"},
-            },
-            decision="internal_error",
-            token_fingerprint=fp,
-            profile=profile,
-            method=rpc_method,
-            tool_name=tool_name,
-            latency_ms=latency_ms,
-        )
-
-    status_code = 202 if rpc_resp is None else 200
     latency_ms = (time.monotonic() - t0) * 1000.0
     _safe_audit_log(
         repo_root,
@@ -1196,7 +1626,54 @@ def process_mcp_http_request(
         method=rpc_method,
         tool_name=tool_name,
         latency_ms=latency_ms,
+        extra_headers=resp_headers,
     )
+
+
+class _ChunkedPayloadTooLarge(ValueError):
+    """Raised when a chunked HTTP request exceeds ``MAX_MCP_HTTP_BODY_BYTES``."""
+
+
+class _ChunkedParseError(ValueError):
+    """Raised when a chunked HTTP request is malformed."""
+
+
+def _read_chunked_body(rfile: Any, *, max_bytes: int = MAX_MCP_HTTP_BODY_BYTES) -> bytes:
+    """Safely read an HTTP/1.1 ``Transfer-Encoding: chunked`` request body with strict size limits."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        size_line = rfile.readline(4096)
+        if not size_line:
+            raise _ChunkedParseError("Unexpected EOF while reading chunk size line")
+        if len(size_line) >= 4096 and not size_line.endswith(b"\n"):
+            raise _ChunkedParseError("Chunk size line too long")
+        raw_size_part = size_line.split(b";", 1)[0].strip()
+        if not raw_size_part:
+            raise _ChunkedParseError("Empty chunk size")
+        try:
+            chunk_size = int(raw_size_part, 16)
+        except ValueError as exc:
+            raise _ChunkedParseError(f"Invalid hex chunk size: {raw_size_part!r}") from exc
+        if chunk_size < 0:
+            raise _ChunkedParseError("Negative chunk size")
+        if chunk_size == 0:
+            for _ in range(64):
+                trailer = rfile.readline(4096)
+                if not trailer or trailer in (b"\r\n", b"\n"):
+                    break
+            break
+        if total + chunk_size > max_bytes:
+            raise _ChunkedPayloadTooLarge(f"Chunked body exceeds {max_bytes} bytes")
+        data = rfile.read(chunk_size)
+        if len(data) != chunk_size:
+            raise _ChunkedParseError("Unexpected EOF inside chunk data")
+        crlf = rfile.readline(4)
+        if crlf not in (b"\r\n", b"\n"):
+            raise _ChunkedParseError("Missing CRLF after chunk payload")
+        chunks.append(data)
+        total += chunk_size
+    return b"".join(chunks)
 
 
 class _LoopbackMcpThreadingHTTPServer(http.server.ThreadingHTTPServer):
@@ -1214,6 +1691,7 @@ def create_mcp_http_server(
     rate_limit_per_min: int = DEFAULT_RATE_LIMIT_PER_MIN,
     allowed_hosts: Sequence[str] | None = None,
     agent: str = "mcp-http",
+    request_timeout_seconds: float = DEFAULT_HTTP_REQUEST_TIMEOUT_SECONDS,
 ) -> http.server.ThreadingHTTPServer:
     """Create a hardened loopback-only ``ThreadingHTTPServer`` serving Streamable-HTTP MCP."""
     if not is_loopback_bind_host(host):
@@ -1227,13 +1705,15 @@ def create_mcp_http_server(
 
     resolved_root = Path(repo_root).expanduser().resolve()
     limiter = McpHttpRateLimiter(max_requests=int(rate_limit_per_min), window_seconds=60.0)
+    sessions = McpHttpSessionStore()
     extra_hosts = tuple(str(h).strip() for h in (allowed_hosts or ()) if str(h).strip())
+    eff_timeout = max(1.0, float(request_timeout_seconds))
 
     class _McpHttpHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
         def setup(self) -> None:
-            self.timeout = 15.0
+            self.timeout = eff_timeout
             super().setup()
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -1304,6 +1784,7 @@ def create_mcp_http_server(
                         "service": "eos-mcp-http",
                         "version": EOS_VERSION,
                         "transport": "streamable-http",
+                        "protocol_versions": list(MCP_HTTP_PROTOCOL_VERSIONS),
                         "profile": profile,
                         "host": host,
                         "token_store_valid": bool(store_ok),
@@ -1312,11 +1793,53 @@ def create_mcp_http_server(
                 )
                 return
             if req_path == "/mcp":
+                accept_hdr = str(self.headers.get("Accept") or "").lower()
+                if not head_only and "text/event-stream" in accept_hdr:
+                    raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
+                    b_info = verify_mcp_http_bearer(resolved_root, raw_bearer, expected_profile=profile)
+                    if not b_info.get("token_store_valid_0600") or not b_info.get("matched"):
+                        self._send_json_simple(
+                            401,
+                            {"error": "deny_unauthorized_bearer", "message": "Unauthorized."},
+                            extra={"WWW-Authenticate": 'Bearer realm="eos-mcp"'},
+                        )
+                        return
+                    if not b_info.get("profile_valid"):
+                        self._send_json_simple(403, {"error": "deny_invalid_profile", "message": "Profile mismatch."})
+                        return
+                    fp = str(b_info.get("fingerprint") or "")
+                    rate_ok, _rem, retry_after = limiter.consume(fp or "default", cost=1)
+                    if not rate_ok:
+                        self._send_json_simple(
+                            429,
+                            {"error": "deny_rate_limited_429", "retry_after_seconds": retry_after},
+                            extra={"Retry-After": str(max(1, int(retry_after)))},
+                        )
+                        return
+                    sid_hdr = str(self.headers.get("Mcp-Session-Id") or "").strip() or None
+                    if sid_hdr is not None:
+                        st, _rec = sessions.validate(sid_hdr, token_fingerprint=fp, profile=profile)
+                        if st != "ok":
+                            self._send_json_simple(404 if st == "missing" else 403, {"error": f"session_{st}"})
+                            return
+                    sse_payload = "event: endpoint\ndata: /mcp\n\n: keepalive\n\n".encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("MCP-Protocol-Version", DEFAULT_MCP_HTTP_PROTOCOL_VERSION)
+                    if sid_hdr:
+                        self.send_header("Mcp-Session-Id", sid_hdr)
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(sse_payload)
+                    return
+
                 self._send_json_simple(
                     405,
-                    {"error": "method_not_allowed", "message": "Use POST /mcp for JSON-RPC requests."},
+                    {"error": "method_not_allowed", "message": "Use POST /mcp for JSON-RPC requests or GET /mcp with Accept: text/event-stream."},
                     head_only=head_only,
-                    extra={"Allow": "POST"},
+                    extra={"Allow": "POST, GET, DELETE"},
                 )
                 return
             self._send_json_simple(404, {"error": "not_found"}, head_only=head_only)
@@ -1327,24 +1850,47 @@ def create_mcp_http_server(
                 self._send_json_simple(404, {"error": "not_found"})
                 return
 
-            raw_len = (self.headers.get("Content-Length") or "").strip()
-            if not raw_len or not raw_len.isdigit():
-                self._send_json_simple(
-                    411 if not raw_len else 400,
-                    {"error": "invalid_content_length", "message": "Valid Content-Length header required."},
-                )
+            te_hdr = str(self.headers.get("Transfer-Encoding") or "").lower()
+            is_chunked = "chunked" in te_hdr
+            try:
+                if is_chunked:
+                    body_bytes = _read_chunked_body(self.rfile, max_bytes=MAX_MCP_HTTP_BODY_BYTES)
+                else:
+                    raw_len = (self.headers.get("Content-Length") or "").strip()
+                    if not raw_len:
+                        self._send_json_simple(
+                            411,
+                            {"error": "invalid_content_length", "message": "Content-Length or Transfer-Encoding: chunked required."},
+                        )
+                        return
+                    if not raw_len.isdigit():
+                        self._send_json_simple(
+                            400,
+                            {"error": "invalid_content_length", "message": "Valid non-negative integer Content-Length required."},
+                        )
+                        return
+                    content_length = int(raw_len)
+                    if content_length > MAX_MCP_HTTP_BODY_BYTES:
+                        self._send_json_simple(
+                            413,
+                            {"error": "payload_too_large", "message": f"Body exceeds {MAX_MCP_HTTP_BODY_BYTES} bytes."},
+                        )
+                        return
+                    body_bytes = self.rfile.read(content_length) if content_length > 0 else b""
+            except _ChunkedPayloadTooLarge as exc:
+                self._send_json_simple(413, {"error": "payload_too_large", "message": str(exc)})
                 return
-            content_length = int(raw_len)
-            if content_length > MAX_MCP_HTTP_BODY_BYTES:
-                self._send_json_simple(
-                    413,
-                    {"error": "payload_too_large", "message": f"Body exceeds {MAX_MCP_HTTP_BODY_BYTES} bytes."},
-                )
+            except _ChunkedParseError as exc:
+                self._send_json_simple(400, {"error": "invalid_chunked_encoding", "message": str(exc)})
+                return
+            except TimeoutError:
+                self._send_json_simple(408, {"error": "request_timeout", "message": "Timed out reading request body."})
                 return
 
-            body_bytes = self.rfile.read(content_length) if content_length > 0 else b""
             host_hdr = self.headers.get("Host") or ""
             auth_hdr = self.headers.get("Authorization") or ""
+            sid_hdr = self.headers.get("Mcp-Session-Id")
+            proto_hdr = self.headers.get("MCP-Protocol-Version")
             res = process_mcp_http_request(
                 resolved_root,
                 host=host,
@@ -1357,17 +1903,43 @@ def create_mcp_http_server(
                 allowed_hosts=extra_hosts,
                 agent=agent,
                 audit=True,
+                session_store=sessions,
+                session_id_header=sid_hdr,
+                protocol_version_header=proto_hdr,
             )
             self._send_bytes(res["status_code"], res["body_bytes"], res["headers"])
 
         def do_PUT(self) -> None:
-            self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET"})
+            self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET, DELETE"})
 
         def do_DELETE(self) -> None:
-            self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET"})
+            req_path = urllib.parse.urlsplit(self.path or "/").path or "/"
+            if req_path != "/mcp":
+                self._send_json_simple(404, {"error": "not_found"})
+                return
+            host_hdr = self.headers.get("Host") or ""
+            if not is_allowed_http_host_header(host_hdr, allowed_hosts=extra_hosts):
+                self._send_json_simple(403, {"error": "deny_non_loopback_bind"})
+                return
+            raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
+            b_info = verify_mcp_http_bearer(resolved_root, raw_bearer, expected_profile=profile)
+            if not b_info.get("token_store_valid_0600") or not b_info.get("matched"):
+                self._send_json_simple(401, {"error": "deny_unauthorized_bearer"}, extra={"WWW-Authenticate": 'Bearer realm="eos-mcp"'})
+                return
+            sid_hdr = str(self.headers.get("Mcp-Session-Id") or "").strip()
+            if not sid_hdr:
+                self._send_json_simple(400, {"error": "missing_session_id", "message": "Mcp-Session-Id header required."})
+                return
+            del_status = sessions.delete(sid_hdr, token_fingerprint=str(b_info.get("fingerprint") or ""), profile=profile)
+            if del_status == "deleted":
+                self._send_json_simple(200, {"ok": True, "deleted": True, "session_id": sid_hdr})
+            elif del_status == "forbidden":
+                self._send_json_simple(403, {"error": "session_forbidden"})
+            else:
+                self._send_json_simple(404, {"error": "session_not_found"})
 
         def do_PATCH(self) -> None:
-            self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET"})
+            self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET, DELETE"})
 
     server_cls = _LoopbackMcpThreadingHTTPServer
     bind_addr: tuple[Any, ...] = (host, int(port))
@@ -1387,6 +1959,7 @@ def create_mcp_http_server(
     server.eos_mcp_http_repo_root = resolved_root  # type: ignore[attr-defined]
     server.eos_mcp_http_profile = profile  # type: ignore[attr-defined]
     server.eos_mcp_http_rate_limiter = limiter  # type: ignore[attr-defined]
+    server.eos_mcp_http_session_store = sessions  # type: ignore[attr-defined]
     return server
 
 
@@ -1425,13 +1998,20 @@ def serve_mcp_http(
 
 __all__ = [
     "ALLOWED_MCP_HTTP_JSONRPC_METHODS",
+    "DEFAULT_AUDIT_BACKUPS",
+    "DEFAULT_AUDIT_MAX_BYTES",
+    "DEFAULT_HTTP_REQUEST_TIMEOUT_SECONDS",
+    "DEFAULT_MCP_HTTP_PROTOCOL_VERSION",
     "DEFAULT_RATE_LIMIT_PER_MIN",
     "LOOPBACK_BIND_HOSTS",
+    "MAX_MCP_HTTP_BATCH_SIZE",
     "MAX_MCP_HTTP_BODY_BYTES",
     "MCP_HTTP_AUDIT_REL_PATH",
     "MCP_HTTP_AUTH_GATE_DECISIONS",
+    "MCP_HTTP_PROTOCOL_VERSIONS",
     "MCP_HTTP_TOKENS_REL_PATH",
     "McpHttpRateLimiter",
+    "McpHttpSessionStore",
     "VALID_MCP_HTTP_AUTH_DECISIONS",
     "VALID_MCP_HTTP_PROFILES",
     "append_mcp_http_audit",
@@ -1442,6 +2022,8 @@ __all__ = [
     "is_allowed_http_host_header",
     "is_loopback_bind_host",
     "process_mcp_http_request",
+    "revoke_mcp_http_token",
+    "rotate_bearer_token",
     "serve_mcp_http",
     "verify_mcp_http_bearer",
 ]

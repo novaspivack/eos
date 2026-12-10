@@ -18,7 +18,7 @@ import re
 import stat
 import subprocess
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -1304,6 +1304,10 @@ def run_repo_init(
     input_fn: Callable[[str], str] | None = None,
     port: int = 8765,
     serve_fn: Callable[..., Any] | None = None,
+    install_services: bool | None = None,
+    services: Sequence[str] | str | None = None,
+    service_os: str | None = None,
+    service_target_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Run 10-second Repo X-Ray and reversible onboarding (or dry-run / trial / uninstall)."""
     validate_tool_path(tool_path)
@@ -1418,6 +1422,22 @@ def run_repo_init(
 
     if dry_run:
         trial_dir = resolved_root.parent / f"{resolved_root.name}-eos-trial" if trial else None
+        planned = _plan_apply_actions(trial_dir or resolved_root, xray)
+        svc_preview: dict[str, Any] | None = None
+        if install_services:
+            import eos_service as _eos_service  # noqa: PLC0415
+
+            svc_preview = _eos_service.install_services(
+                resolved_root,
+                os_name=service_os,
+                services=services,
+                target_dir=service_target_dir,
+                home_dir=home_dir,
+                dry_run=True,
+                port=port,
+            )
+            for svc_item in svc_preview.get("services") or []:
+                planned.append(f"service:{svc_item['service']} -> {svc_item['dest_path']}")
         return {
             "ok": True,
             "status": "dry_run",
@@ -1426,8 +1446,10 @@ def run_repo_init(
             "xray": xray,
             "trial": bool(trial),
             "trial_dir": str(trial_dir) if trial_dir else None,
-            "planned_files": _plan_apply_actions(trial_dir or resolved_root, xray),
+            "planned_files": planned,
             "cross_model": bool(cross_model) if cross_model is not None else False,
+            "install_services": bool(install_services),
+            "service_preview": svc_preview,
             "message": f"Dry run preview complete for {resolved_root.name}: zero files modified.",
         }
 
@@ -1466,6 +1488,28 @@ def run_repo_init(
                 "xray": xray,
                 "message": "EOS init cancelled by user; zero files modified.",
             }
+
+    # Strictly opt-in background service consent (never silent in non-interactive/--yes runs; defaults to N)
+    services_prompt_defaulted = False
+    if install_services is None:
+        if eff_tty and init_mode == "interactive" and not trial:
+            svc_prompt = (
+                "Optional OS background services (watcher, reflex, dashboard) auto-start across reboots, "
+                "poll email/inbox queues, and run $0 Autopilot reflexes on wake.\n"
+                "Note: Local polling and Autopilot pause while your machine sleeps or is offline "
+                "(inbound Gmail/GitHub items queue upstream and catch up on wake).\n"
+                "Install opt-in user background services now? [y/N]: "
+            )
+            try:
+                svc_ans = prompt_reader(svc_prompt)
+                eff_install_services = svc_ans.strip().lower() in ("y", "yes")
+            except (EOFError, StopIteration):
+                eff_install_services = False
+                services_prompt_defaulted = True
+        else:
+            eff_install_services = False
+    else:
+        eff_install_services = bool(install_services)
 
     target_root = resolved_root
     trial_dir_str: str | None = None
@@ -1545,6 +1589,20 @@ def run_repo_init(
     starter_res = _scaffold_starter_epic(target_root, target_xray)
     verify_res = _verify_repo_after_apply(target_root, starter_res.get("epic_dir"))
 
+    services_result: dict[str, Any] | None = None
+    if eff_install_services:
+        import eos_service as _eos_service  # noqa: PLC0415
+
+        services_result = _eos_service.install_services(
+            target_root,
+            os_name=service_os,
+            services=services,
+            target_dir=service_target_dir,
+            home_dir=home_dir,
+            dry_run=False,
+            port=port,
+        )
+
     should_open = (
         not no_open
         and eff_tty
@@ -1581,6 +1639,9 @@ def run_repo_init(
         "trial": bool(trial),
         "trial_dir": trial_dir_str,
         "cross_model": eff_cross_model,
+        "install_services": eff_install_services,
+        "services_prompt_defaulted": services_prompt_defaulted,
+        "services_result": services_result,
         "tool_path": tool_path,
         "xray": xray,
         "written_files": written_files,
@@ -1682,6 +1743,16 @@ def format_init_summary(result: dict[str, Any]) -> str:
         lines.append(f"  Starter epic:   {ep.get('epic_dir')} ({len(ep.get('cards') or [])} card(s))")
     if result.get("verified_badge_markdown"):
         lines.append(f"  README badge:   {result['verified_badge_markdown']}")
+    if result.get("services_result") and isinstance(result["services_result"], dict):
+        sr = result["services_result"]
+        lines.append(
+            f"  Services:       installed {sr.get('count', 0)} ({sr.get('os_name')}) -> {sr.get('target_dir')}"
+        )
+    elif result.get("service_preview") and isinstance(result["service_preview"], dict):
+        sp = result["service_preview"]
+        lines.append(
+            f"  Service preview:{sp.get('count', 0)} ({sp.get('os_name')}) -> {sp.get('target_dir')}"
+        )
     if result.get("trial_dir"):
         lines.append(f"  Trial copy:     {result['trial_dir']}")
         lines.append(f"  Launch UI:      python3 {result['trial_dir']}/eos/epic.py site serve --writable --port 8766")
