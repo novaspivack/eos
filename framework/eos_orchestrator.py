@@ -69,6 +69,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_trust
 
 try:
+    import eos_mandates
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_mandates
+
+try:
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_worktree
@@ -235,9 +240,11 @@ def _normalize_action_name(action: str) -> str:
 
 
 def is_root_human_escape(action: str) -> bool:
-    """Return True iff ``action`` is a non-delegable Root Human Escape."""
+    """Return True iff ``action`` is a non-delegable Root Human Escape or Layer 0 Constitutional Wall."""
     norm = _normalize_action_name(action)
     if norm in _CANONICAL_HUMAN_ONLY_ESCAPES:
+        return True
+    if eos_mandates.is_constitutional_human_only_wall(action):
         return True
     for esc in ("destructive_delete", "external_spend", "external_deploy"):
         if norm.startswith(esc):
@@ -1029,6 +1036,15 @@ def _effective_policy_impl(
         )
     explicit_root_human = master_handle or parent_handle or proj_handle
 
+    gov = eos_mandates.load_effective_governance(
+        root,
+        master_policy_path=master_policy_path,
+        master_policy=master_policy,
+    )
+    if gov.get("fail_closed"):
+        for k in list(matrix):
+            matrix[k] = "escalate_and_wait"
+
     pol = {
         "ok": True,
         "repo_root": str(root),
@@ -1051,6 +1067,18 @@ def _effective_policy_impl(
         "locked_true": sorted(locked_true),
         "upstream_locked_true": upstream_locked_true,
         "clamped_overrides": clamps,
+        "mandate_epoch": int(gov.get("mandate_epoch") or 1),
+        "governance_configured": bool(gov.get("configured", False)),
+        "governance_mode": str(gov.get("enforcement_mode") or "off"),
+        "fail_closed": bool(gov.get("fail_closed", False)),
+        "all_human": bool(gov.get("all_human", False)),
+        "governance_errors": list(gov.get("errors") or []),
+        "autopilot_frozen": bool(gov.get("autopilot_frozen", False)),
+        "cooloff_active": bool(gov.get("cooloff_active", False)),
+        "canary_active": bool(gov.get("canary_active", False)),
+        "dials": dict(gov.get("dials") or {}),
+        "constitution_sha256": str((gov.get("constitution") or {}).get("default_sha256") or ""),
+        "policy_bundle_sha256": str(gov.get("policy_bundle_sha256") or ""),
     }
     meta = {
         "locked_true": locked_true,
@@ -1343,6 +1371,11 @@ def orchestrator_status(
         "pause_epoch": int(control.get("pause_epoch") or 0),
         "pause_reason": str(control.get("reason") or ""),
         "pending_inbox_count": pending_inbox,
+        "mandate_epoch": int(pol.get("mandate_epoch") or 1),
+        "governance_configured": bool(pol.get("governance_configured", False)),
+        "autopilot_frozen": bool(pol.get("autopilot_frozen", False)),
+        "cooloff_active": bool(pol.get("cooloff_active", False)),
+        "canary_active": bool(pol.get("canary_active", False)),
         "policy": pol,
     }
 
@@ -3082,6 +3115,17 @@ def orchestrator_tick(
             False,
             bool(pol["enabled"]),
         )
+        mandate_eval = eos_mandates.evaluate_policy(
+            root,
+            {"action": action_name, "epic": epic_name or "", "card_id": card_id or "", "autonomous": True},
+            master_policy_path=master_policy_path,
+        )
+        if mandate_eval.get("blocked") or pol.get("fail_closed") or pol.get("autopilot_frozen"):
+            if mandate_eval.get("verdict") in ("hold_for_human", "deny") or mandate_eval.get("constitutional_wall") or pol.get("fail_closed"):
+                auth = "escalate_and_wait"
+            auto_exec = False
+        else:
+            auto_exec = gate_dec in ("auto_decide", "decide_and_notify")
         item: dict[str, Any] = {
             "id": f"ACT-{len(actions) + 1:03d}",
             "action": action_name,
@@ -3089,7 +3133,9 @@ def orchestrator_tick(
             "epic": epic_name,
             "card_id": card_id,
             "summary": summary,
-            "auto_executable": gate_dec in ("auto_decide", "decide_and_notify"),
+            "auto_executable": auto_exec,
+            "mandate_verdict": mandate_eval.get("verdict"),
+            "mandate_gate_decision": mandate_eval.get("gate_decision"),
             "executed": False,
             "payload": dict(payload or {}),
             "escalation": None,
@@ -3304,6 +3350,11 @@ def orchestrator_tick(
             "max_escalation_depth": pol["max_escalation_depth"],
             "root_human_handle": pol["root_human_handle"],
             "clamped_overrides": pol["clamped_overrides"],
+            "mandate_epoch": int(pol.get("mandate_epoch") or 1),
+            "governance_configured": bool(pol.get("governance_configured", False)),
+            "autopilot_frozen": bool(pol.get("autopilot_frozen", False)),
+            "cooloff_active": bool(pol.get("cooloff_active", False)),
+            "canary_active": bool(pol.get("canary_active", False)),
         },
         "signals": {
             "epics_count": len(epics),
