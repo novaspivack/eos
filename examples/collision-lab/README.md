@@ -109,3 +109,19 @@ python3 examples/collision-lab/devin_cross_agent_demo.py --json
 ```
 
 See the full [EOS + Cognition Devin Integration Guide](../integrations/devin-eos-integration.md) for Devin Playbooks, lifecycle hooks, `--client devin` MCP presets, and bidirectional external API/MCP orchestration.
+
+---
+
+## 5. Extended 12+ Agent Linked-Worktree & Rewind Stress Lab
+
+To stress-test 12+ concurrent OS processes contending across linked Git worktrees with `strict_path_locks: true`, plus dirty-worktree secret-redacted `eos diff` and `eos rewind` Negative Memory recovery:
+
+```sh
+python3 examples/collision-lab/extended_stress_sim.py --agents 12 --json
+```
+
+And to run the full 12-scenario `$0` Digital-Twin Sim-Lab suite (core 6 + extended 6 v1.9.1 hardening scenarios):
+
+```sh
+python3 framework/eos_sim.py --suite extended --json
+```
