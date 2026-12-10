@@ -1,22 +1,25 @@
-"""Hybrid Anchor-and-Bridge Local Recall Engine for EOS (v1.6.0).
+"""O(N) Large-Graph Weighted Semantic GraphRAG & Hybrid Local Recall Engine (v1.9.0).
 
 Pure Python 3.9+/3.10+ stdlib + PyYAML + sibling EOS modules (zero third-party
-vector/HTTP dependencies, zero ``shell=True``, zero nested ``epic_lock`` or
-``board_lock``).
+vector/HTTP dependencies, zero ``modules/*`` imports, zero ``shell=True``, zero
+nested ``epic_lock``, ``board_lock``, or ``results_ledger_lock``).
 
 Security & privacy invariants:
 - Index lives strictly in gitignored ``.eos-local/recall_index.sqlite`` (``0o600``)
   guarded by a dedicated ``.eos-local/recall_index.lock`` (``fcntl.flock``).
 - Pre-open symlink and containment validation on ``.eos-local/``, DB, ``-wal``,
-  ``-shm``, and ``-journal`` files; opened via ``os.open(..., O_NOFOLLOW, 0o600)``
-  with ``enable_load_extension(False)`` when supported.
-- Dual-table FTS5 partitioning (``fts_public`` vs ``fts_private``) eliminates
-  BM25 IDF and ``snippet()`` leakage when ``exclude_private=True``.
+  ``-shm``, ``-journal``, and ``results_ledger.json*`` files; opened via
+  ``os.open(..., O_NOFOLLOW, 0o600)`` with ``enable_load_extension(False)``.
+- Dual-table FTS5 partitioning (``fts_public``/``doc_chunks`` vs
+  ``fts_private``/``doc_chunks_private``) eliminates BM25 IDF and ``snippet()``
+  leakage when ``exclude_private=True``.
 - Live privacy policy re-evaluation at query time enforces newly added
   ``privacy_policy.yaml`` rules and ``visibility: private`` edits immediately.
-- Pre-BFS private vertex and edge stripping removes all private nodes and
-  incident edges before constructing the 2-hop BFS graph so ``A(pub) -> B(priv)
-  -> C(pub)`` never emits ``B`` and never collapses into ``A -> C``.
+- Pre-redirection ``is_private = 0`` vertex and edge stripping removes all
+  private nodes and incident edges BEFORE chunk FTS, BEFORE weighted bounded PPR,
+  BEFORE ``supersedes`` live terminal-head redirection, and BEFORE 2-hop BFS
+  bridges so ``A(pub) -> B(priv) -> C(pub)`` never emits ``B``, never jumps
+  through ``B`` to ``C``, and never redirects a public card onto a private head.
 - Optional Tier-2 local embeddings are OFF by default, configured strictly in
   ``.eos-local/recall.yaml``, and gated to loopback-only direct-IP connections
   with zero HTTP redirects, ``timeout <= 5.0s``, and ``<= 2 MiB`` body cap.
@@ -38,6 +41,7 @@ import re
 import socket
 import sqlite3
 import stat
+import sys
 from typing import Any, Iterator
 import urllib.parse
 
@@ -94,13 +98,20 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import streams as streams_mod
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+RECALL_SCHEMA_VERSION = SCHEMA_VERSION
 DEFAULT_HALF_LIFE_DAYS = 45.0
 DEFAULT_BRIDGE_MAX_HOPS = 2
 DEFAULT_BRIDGE_MAX_FANOUT = 24
 DEFAULT_BRIDGE_MAX_RESULTS = 12
 DEFAULT_ANCHOR_TOP_K = 6
 DEFAULT_RRF_K = 60
+DEFAULT_GRAPH_WEIGHT = 0.35
+DEFAULT_PPR_ALPHA = 0.85
+DEFAULT_PPR_MAX_ITERS = 15
+MAX_PATH_BUCKET_DEGREE = 16
+MAX_DOC_CHUNKS = 64
+CHUNK_TARGET_CHARS = 900
 MAX_QUERY_TOKENS = 32
 MAX_EMBED_TIMEOUT_SECONDS = 5.0
 MAX_EMBED_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -109,6 +120,49 @@ BRIEF_FOOTER_MAX_BRIDGES = 1
 BRIEF_FOOTER_MAX_CHARS = 600
 BRIEF_FOOTER_MAX_LINES = 8
 BRIEF_FOOTER_HEADER = "## Related Memory (Top 3 · via eos recall)"
+
+CARD_RELATION_FIELDS: tuple[str, ...] = (
+    "supersedes",
+    "supports",
+    "derives_from",
+    "refutes",
+    "contradicts",
+    "governs",
+    "depends_on",
+    "superseded_by",
+)
+
+RELATION_WEIGHTS: dict[str, float] = {
+    "supersedes": 1.0,
+    "governs": 1.0,
+    "supports": 0.85,
+    "derives_from": 0.85,
+    "depends_on": 0.85,
+    "promoted_from": 0.85,
+    "decisions": 0.85,
+    "amends": 0.80,
+    "spec": 0.75,
+    "refutes": 0.55,
+    "contradicts": 0.55,
+    "owns_paths": 0.45,
+}
+
+_DIRECTED_RELATIONS: frozenset[str] = frozenset({
+    "supersedes",
+    "governs",
+    "supports",
+    "derives_from",
+    "depends_on",
+    "promoted_from",
+    "decisions",
+    "amends",
+    "spec",
+    "refutes",
+})
+_SYMMETRIC_RELATIONS: frozenset[str] = frozenset({
+    "owns_paths",
+    "contradicts",
+})
 
 _EXEMPT_ACTIVE_CARD_STATUSES: frozenset[str] = frozenset({"todo", "in_progress", "blocked"})
 _SHIPPED_STATUSES: frozenset[str] = frozenset({"done", "complete", "shipped", "adopted", "moved"})
@@ -335,7 +389,107 @@ def recall_index_lock(repo_root: Path | str) -> Iterator[None]:
         os.close(fd)
 
 
+def _get_existing_tables(conn: sqlite3.Connection) -> set[str]:
+    return {
+        str(row[0])
+        for row in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')").fetchall()
+    }
+
+
+def _get_db_schema_version(conn: sqlite3.Connection, existing_objects: set[str] | None = None) -> int | None:
+    objs = existing_objects if existing_objects is not None else _get_existing_tables(conn)
+    if "recall_meta" not in objs:
+        return 1 if "docs" in objs else None
+    row = conn.execute("SELECT value FROM recall_meta WHERE key = 'schema_version'").fetchone()
+    if row is None:
+        return 1 if "docs" in objs else None
+    try:
+        return int(str(row[0]).strip())
+    except (TypeError, ValueError):
+        return 1
+
+
+def _db_needs_migration(conn: sqlite3.Connection) -> bool:
+    objs = _get_existing_tables(conn)
+    if not objs or "docs" not in objs:
+        return True
+    ver = _get_db_schema_version(conn, objs)
+    if ver != SCHEMA_VERSION:
+        return True
+    required = {"doc_chunks", "doc_chunks_private", "idx_edges_src", "idx_edges_dst"}
+    return not required.issubset(objs)
+
+
+def _drop_recall_tables_for_migration(conn: sqlite3.Connection) -> None:
+    for tbl in (
+        "doc_chunks",
+        "doc_chunks_private",
+        "fts_public",
+        "fts_private",
+        "doc_meta",
+        "edges",
+        "docs",
+        "recall_meta",
+    ):
+        conn.execute(f"DROP TABLE IF EXISTS {tbl}")
+
+
+def _create_chunk_tables(conn: sqlite3.Connection) -> str:
+    try:
+        conn.executescript(
+            """
+            CREATE VIRTUAL TABLE IF NOT EXISTS doc_chunks USING fts5(
+                doc_id UNINDEXED,
+                chunk_idx UNINDEXED,
+                title,
+                body,
+                tokens_meta,
+                tokenize='porter unicode61'
+            );
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS doc_chunks_private USING fts5(
+                doc_id UNINDEXED,
+                chunk_idx UNINDEXED,
+                title,
+                body,
+                tokens_meta,
+                tokenize='porter unicode61'
+            );
+            """
+        )
+        return "fts5"
+    except sqlite3.OperationalError:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS doc_chunks (
+                doc_id TEXT NOT NULL,
+                chunk_idx INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                tokens_meta TEXT NOT NULL,
+                PRIMARY KEY (doc_id, chunk_idx)
+            );
+
+            CREATE TABLE IF NOT EXISTS doc_chunks_private (
+                doc_id TEXT NOT NULL,
+                chunk_idx INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                tokens_meta TEXT NOT NULL,
+                PRIMARY KEY (doc_id, chunk_idx)
+            );
+            """
+        )
+        return "table"
+
+
 def _init_recall_schema(conn: sqlite3.Connection) -> None:
+    objs = _get_existing_tables(conn)
+    if "docs" in objs:
+        cur_ver = _get_db_schema_version(conn, objs)
+        if cur_ver != SCHEMA_VERSION or not {"doc_chunks", "doc_chunks_private", "idx_edges_src"}.issubset(objs):
+            _drop_recall_tables_for_migration(conn)
+
     conn.executescript(
         """
         CREATE TABLE IF NOT EXISTS docs (
@@ -385,7 +539,9 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
             PRIMARY KEY (src_id, dst_id, rel)
         );
 
+        CREATE INDEX IF NOT EXISTS idx_edges_src ON edges(src_id, dst_id);
         CREATE INDEX IF NOT EXISTS idx_edges_dst ON edges(dst_id, src_id);
+        CREATE INDEX IF NOT EXISTS idx_edges_rel ON edges(rel, src_id, dst_id);
 
         CREATE TABLE IF NOT EXISTS doc_vectors (
             doc_id TEXT NOT NULL,
@@ -401,9 +557,14 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    chunk_mode = _create_chunk_tables(conn)
     conn.execute(
         "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
         ("schema_version", str(SCHEMA_VERSION)),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+        ("doc_chunks_mode", chunk_mode),
     )
 
 
@@ -508,28 +669,123 @@ def _is_forbidden_recall_rel(rel_path: str, *, allow_private_stream_md: bool = T
     return False
 
 
-def _safe_rel_posix(path: Path, repo_root: Path) -> str | None:
+def _safe_rel_posix(
+    path: Path,
+    repo_root: Path,
+    *,
+    real_root: Path | None = None,
+) -> str | None:
     try:
-        real_root = Path(os.path.realpath(str(repo_root)))
+        rr = real_root if real_root is not None else Path(os.path.realpath(str(repo_root)))
         real_p = Path(os.path.realpath(str(path)))
-        return real_p.relative_to(real_root).as_posix()
+        return real_p.relative_to(rr).as_posix()
     except (OSError, ValueError):
         return None
 
 
-def _is_safe_indexable_file(path: Path, repo_root: Path) -> tuple[bool, str]:
+def _is_safe_indexable_file(
+    path: Path,
+    repo_root: Path,
+    *,
+    real_root: Path | None = None,
+    verified_dirs: set[Path] | None = None,
+) -> tuple[bool, str]:
     if os.path.islink(str(path)) or path.is_symlink() or not path.is_file():
         return False, ""
+    parent = path.parent
     try:
-        _assert_no_symlink_or_escape(path, boundary_root=repo_root, label=path.name)
-    except RecallSecurityError:
+        if verified_dirs is not None and parent in verified_dirs:
+            rr = real_root if real_root is not None else Path(os.path.realpath(str(repo_root)))
+            real_p = Path(os.path.realpath(str(path)))
+            if not (real_p == rr or real_p.is_relative_to(rr)):
+                return False, ""
+            rel = real_p.relative_to(rr).as_posix()
+        else:
+            _assert_no_symlink_or_escape(path, boundary_root=repo_root, label=path.name)
+            if verified_dirs is not None:
+                verified_dirs.add(parent)
+            rel = _safe_rel_posix(path, repo_root, real_root=real_root)
+    except (RecallSecurityError, OSError, ValueError):
         return False, ""
-    rel = _safe_rel_posix(path, repo_root)
     if not rel:
         return False, ""
     if _is_forbidden_recall_rel(rel, allow_private_stream_md=True):
         return False, ""
     return True, rel
+
+
+def _chunk_document_text(
+    title: str,
+    body: str,
+    *,
+    target_chars: int = CHUNK_TARGET_CHARS,
+    max_chunks: int = MAX_DOC_CHUNKS,
+) -> list[tuple[str, str]]:
+    """Split markdown document body into bounded semantic chunks ``(chunk_title, chunk_body)``."""
+    clean_title = str(title or "").strip()
+    clean_body = str(body or "").strip()
+    if not clean_body:
+        return [(clean_title, clean_title)]
+
+    sections: list[tuple[str, str]] = []
+    cur_heading = clean_title
+    cur_lines: list[str] = []
+    for line in clean_body.splitlines():
+        stripped = line.strip()
+        if re.match(r"^#{1,6}\s+\S", stripped):
+            if cur_lines:
+                txt = "\n".join(cur_lines).strip()
+                if txt:
+                    sections.append((cur_heading, txt))
+                cur_lines = []
+            heading_txt = re.sub(r"^#{1,6}\s+", "", stripped).strip()
+            cur_heading = f"{clean_title} · {heading_txt}" if clean_title and heading_txt != clean_title else (heading_txt or clean_title)
+        else:
+            cur_lines.append(line)
+    if cur_lines:
+        txt = "\n".join(cur_lines).strip()
+        if txt:
+            sections.append((cur_heading, txt))
+    if not sections:
+        sections = [(clean_title, clean_body)]
+
+    chunks: list[tuple[str, str]] = []
+    for sec_title, sec_text in sections:
+        if len(sec_text) <= target_chars:
+            chunks.append((sec_title, sec_text))
+            if len(chunks) >= max_chunks:
+                break
+            continue
+        paras = [p.strip() for p in re.split(r"\n\s*\n", sec_text) if p.strip()]
+        buf = ""
+        for para in paras:
+            if len(para) > target_chars:
+                if buf:
+                    chunks.append((sec_title, buf))
+                    buf = ""
+                    if len(chunks) >= max_chunks:
+                        break
+                for start in range(0, len(para), target_chars):
+                    chunks.append((sec_title, para[start : start + target_chars]))
+                    if len(chunks) >= max_chunks:
+                        break
+                if len(chunks) >= max_chunks:
+                    break
+            elif not buf:
+                buf = para
+            elif len(buf) + 2 + len(para) <= target_chars:
+                buf = f"{buf}\n\n{para}"
+            else:
+                chunks.append((sec_title, buf))
+                buf = para
+                if len(chunks) >= max_chunks:
+                    break
+        if buf and len(chunks) < max_chunks:
+            chunks.append((sec_title, buf))
+        if len(chunks) >= max_chunks:
+            break
+
+    return chunks or [(clean_title, clean_body[:target_chars])]
 
 
 def _sha256_text(text: str) -> str:
@@ -632,9 +888,127 @@ def _extract_md_frontmatter_and_heading(path: Path) -> tuple[dict[str, Any], str
     return meta, title or path.stem, text
 
 
+def _extract_rel_list(meta: dict[str, Any], key: str) -> list[str]:
+    """Extract a list of non-empty string references from card/doc frontmatter."""
+    val = meta.get(key)
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if x is not None and str(x).strip()]
+    if isinstance(val, str):
+        clean = val.strip()
+        if not clean:
+            return []
+        return [clean]
+    return []
+
+
+def _build_owns_paths_edges_bucketed(
+    filtered_owns: list[tuple[str, list[str]]],
+    add_edge: Any,
+    *,
+    max_bucket_degree: int = MAX_PATH_BUCKET_DEGREE,
+) -> None:
+    """Build ``owns_paths`` edges in O(N) time using inverted path & directory-prefix buckets."""
+    if len(filtered_owns) < 2:
+        return
+    exact_buckets: dict[str, list[str]] = {}
+    dir_owner_buckets: dict[str, list[tuple[str, str]]] = {}
+    parent_dir_buckets: dict[str, list[str]] = {}
+    doc_concrete_paths: list[tuple[str, str]] = []
+
+    def _has_glob(pat: str) -> bool:
+        return any(ch in pat for ch in ("*", "?", "[", "]"))
+
+    def _static_prefix(pat: str) -> str:
+        parts: list[str] = []
+        for seg in pat.split("/"):
+            if _has_glob(seg):
+                break
+            if seg:
+                parts.append(seg)
+        return "/".join(parts)
+
+    ci = sys.platform == "darwin"
+    for doc_id, opaths in filtered_owns:
+        for raw_p in opaths:
+            p = raw_p.lower() if ci else raw_p
+            if not p or p in (".", "*", "**"):
+                continue
+            exact_buckets.setdefault(p, []).append(doc_id)
+            is_glob = _has_glob(p)
+            base_seg = p.rsplit("/", 1)[-1]
+            is_dir_owner = is_glob or ("." not in base_seg)
+            if is_dir_owner:
+                pref = _static_prefix(p[:-3] if p.endswith("/**") else p)
+                if pref:
+                    dir_owner_buckets.setdefault(pref, []).append((doc_id, raw_p))
+                target_for_parent = pref or p
+                if "/" in target_for_parent:
+                    parent = target_for_parent.rsplit("/", 1)[0]
+                    if parent:
+                        parent_dir_buckets.setdefault(parent, []).append(doc_id)
+            else:
+                doc_concrete_paths.append((doc_id, raw_p))
+                if "/" in p:
+                    parent = p.rsplit("/", 1)[0]
+                    if parent:
+                        parent_dir_buckets.setdefault(parent, []).append(doc_id)
+
+    def _connect_bucket(doc_ids: list[str], weight: float) -> None:
+        uniq = list(dict.fromkeys(doc_ids))
+        n = len(uniq)
+        if n < 2:
+            return
+        if n <= max_bucket_degree:
+            for i in range(n):
+                u = uniq[i]
+                for j in range(i + 1, n):
+                    add_edge(u, uniq[j], "owns_paths", weight)
+            return
+        # Cap large bucket degree so shared directories like tests/ remain strictly O(N).
+        half_deg = max(1, min(max_bucket_degree // 2, 4))
+        for i in range(n):
+            u = uniq[i]
+            for step in range(1, half_deg + 1):
+                v = uniq[(i + step) % n]
+                if u != v:
+                    a, b = (u, v) if u < v else (v, u)
+                    add_edge(a, b, "owns_paths", weight)
+
+    exact_weight = RELATION_WEIGHTS["owns_paths"]
+    parent_weight = round(exact_weight * 0.75, 4)
+    for docs_in_bucket in exact_buckets.values():
+        _connect_bucket(docs_in_bucket, exact_weight)
+
+    owner_fanout: dict[str, int] = {}
+    if dir_owner_buckets:
+        for doc_id, raw_p in doc_concrete_paths:
+            p = raw_p.lower() if ci else raw_p
+            parts = p.split("/")
+            for depth in range(len(parts) - 1, 0, -1):
+                anc = "/".join(parts[:depth])
+                owners = dir_owner_buckets.get(anc)
+                if not owners:
+                    continue
+                for owner_doc, owner_pat in owners[:max_bucket_degree]:
+                    if owner_doc == doc_id:
+                        continue
+                    cnt = owner_fanout.get(owner_doc, 0)
+                    if cnt >= max_bucket_degree:
+                        continue
+                    if eos_board.paths_overlap(owner_pat, raw_p):
+                        a, b = (owner_doc, doc_id) if owner_doc < doc_id else (doc_id, owner_doc)
+                        add_edge(a, b, "owns_paths", exact_weight)
+                        owner_fanout[owner_doc] = cnt + 1
+
+    for docs_in_parent in parent_dir_buckets.values():
+        _connect_bucket(docs_in_parent, parent_weight)
+
+
 def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str, str, float]]]:
     """Read cards, decisions, specs, watchlists, and ledgers outside any lock."""
     root = _resolve_repo_root(repo_root)
+    real_root = Path(os.path.realpath(str(root)))
+    verified_dirs: set[Path] = set()
     policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
     epics = _discover_all_epics(root)
 
@@ -642,6 +1016,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     card_lookup: dict[tuple[str, str], str] = {}
     card_id_global: dict[str, list[str]] = {}
     decision_lookup: dict[tuple[str, str], str] = {}
+    decision_id_global: dict[str, list[str]] = {}
     spec_lookup: dict[str, str] = {}
     card_edges_pending: list[tuple[str, str, dict[str, Any]]] = []
     decision_edges_pending: list[tuple[str, str, list[str], list[str]]] = []
@@ -666,14 +1041,19 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             or epic_id in priv_names
             or eos_privacy.is_epic_in_private_stream(root, ep.root)
         )
-        ep_rel = _safe_rel_posix(ep_real, root) or epic_id
+        ep_rel = _safe_rel_posix(ep_real, root, real_root=real_root) or epic_id
         epic_by_rel.append((ep_rel, epic_id, ep_is_private))
 
-        cards, _errs, _extras = streams_mod._load_cards_cached(ep, epic_mod)
+        cards, _errs, extras = streams_mod._load_cards_cached(ep, epic_mod)
         for cid, card in cards.items():
             if getattr(card, "error", None):
                 continue
-            ok, rel_path = _is_safe_indexable_file(card.path, root)
+            ok, rel_path = _is_safe_indexable_file(
+                card.path,
+                root,
+                real_root=real_root,
+                verified_dirs=verified_dirs,
+            )
             if not ok:
                 continue
             try:
@@ -682,10 +1062,14 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 fallback_epoch = st.st_mtime
             except OSError:
                 continue
-            try:
-                raw_text = card.path.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                continue
+            raw_text = ""
+            if cid in extras and isinstance(extras[cid], tuple) and len(extras[cid]) >= 3:
+                raw_text = str(extras[cid][2] or "")
+            if not raw_text:
+                try:
+                    raw_text = card.path.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
 
             is_ledger = epic_mod.is_ledger_card(card, repo_root=root)
             kind = "ledger" if is_ledger else "card"
@@ -713,9 +1097,17 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             updated_epoch = _parse_epoch(updated_raw, fallback_epoch=fallback_epoch)
             tags = card.lst("tags")
             owns_paths = eos_board.normalize_owned_paths(card.lst("owns_paths"))
-            deps = card.lst("depends_on")
-            dec_refs = card.lst("decisions")
-            spec_refs = card.lst("spec")
+            deps = _extract_rel_list(card.meta, "depends_on")
+            dec_refs = _extract_rel_list(card.meta, "decisions")
+            spec_refs = _extract_rel_list(card.meta, "spec")
+            supersedes_refs = _extract_rel_list(card.meta, "supersedes")
+            superseded_by_refs = _extract_rel_list(card.meta, "superseded_by")
+            supports_refs = _extract_rel_list(card.meta, "supports")
+            derives_from_refs = _extract_rel_list(card.meta, "derives_from")
+            refutes_refs = _extract_rel_list(card.meta, "refutes")
+            contradicts_refs = _extract_rel_list(card.meta, "contradicts")
+            governs_refs = _extract_rel_list(card.meta, "governs")
+
             promoted_raw = card.meta.get("promoted_from")
             promoted_refs = (
                 [str(x) for x in promoted_raw if x]
@@ -742,6 +1134,13 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     " ".join(dec_refs),
                     " ".join(spec_refs),
                     " ".join(promoted_refs),
+                    " ".join(supersedes_refs),
+                    " ".join(superseded_by_refs),
+                    " ".join(supports_refs),
+                    " ".join(derives_from_refs),
+                    " ".join(refutes_refs),
+                    " ".join(contradicts_refs),
+                    " ".join(governs_refs),
                 ]
                 if x
             )
@@ -755,6 +1154,13 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 "decisions": dec_refs,
                 "specs": spec_refs,
                 "promoted_from": promoted_refs,
+                "supersedes": supersedes_refs,
+                "superseded_by": superseded_by_refs,
+                "supports": supports_refs,
+                "derives_from": derives_from_refs,
+                "refutes": refutes_refs,
+                "contradicts": contradicts_refs,
+                "governs": governs_refs,
                 "short_label": card.id,
             }
             docs_by_id[doc_id] = {
@@ -783,7 +1189,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
 
         # Decisions in DECISIONS.md
         dec_path = ep.eos / "DECISIONS.md"
-        ok_dec, dec_rel = _is_safe_indexable_file(dec_path, root)
+        ok_dec, dec_rel = _is_safe_indexable_file(dec_path, root, real_root=real_root, verified_dirs=verified_dirs)
         if ok_dec:
             try:
                 dec_stat = dec_path.stat()
@@ -878,6 +1284,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                     "meta_dict": meta_dict,
                 }
                 decision_lookup[(epic_id, dec.id)] = doc_id
+                decision_id_global.setdefault(dec.id, []).append(doc_id)
                 decision_edges_pending.append((doc_id, epic_id, dec.supersedes(), dec.amends()))
 
     # Watchlists & non-epic markdown_dir ledgers
@@ -892,7 +1299,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         "internal/notes/STANDARDS_AND_TECH_WATCHLIST.md",
     ):
         cand_w = root / rel_w
-        ok_w, norm_w = _is_safe_indexable_file(cand_w, root)
+        ok_w, norm_w = _is_safe_indexable_file(cand_w, root, real_root=real_root, verified_dirs=verified_dirs)
         if ok_w:
             watchlist_rels.add(norm_w)
 
@@ -906,7 +1313,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 continue
             if s_kind == "markdown_table" or s_cat == "watchlist" or Path(rel_s).name.upper() == "WATCHLIST.MD":
                 if sp.is_file():
-                    ok_s, norm_s = _is_safe_indexable_file(sp, root)
+                    ok_s, norm_s = _is_safe_indexable_file(sp, root, real_root=real_root, verified_dirs=verified_dirs)
                     if ok_s:
                         watchlist_rels.add(norm_s)
                         stream_privacy_by_rel[norm_s] = stream_privacy_by_rel.get(norm_s, False) or s_priv
@@ -921,7 +1328,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                         if not fn.lower().endswith(".md"):
                             continue
                         fp = cur / fn
-                        ok_f, norm_f = _is_safe_indexable_file(fp, root)
+                        ok_f, norm_f = _is_safe_indexable_file(fp, root, real_root=real_root, verified_dirs=verified_dirs)
                         if ok_f:
                             if fn.upper() == "WATCHLIST.MD":
                                 watchlist_rels.add(norm_f)
@@ -987,12 +1394,19 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         )
         standing_val = 1 if str(fm_meta.get("standing") or "").strip().lower() in ("true", "yes", "1") else 0
         author = str(fm_meta.get("created_by") or fm_meta.get("author") or fm_meta.get("owner") or "").strip()
+        md_rels: dict[str, list[str]] = {
+            rel_key: _extract_rel_list(fm_meta, rel_key)
+            for rel_key in CARD_RELATION_FIELDS
+        }
+        md_owns = eos_board.normalize_owned_paths(_extract_rel_list(fm_meta, "owns_paths"))
         meta_dict = {
             "author": author,
             "stream": str(fm_meta.get("stream") or "").strip(),
             "tags": tags,
             "visibility": vis_raw,
+            "owns_paths": md_owns,
             "short_label": path.stem,
+            **md_rels,
         }
         meta_tokens = " ".join(
             str(x) for x in [owning_epic, path.stem, rel_path, raw_status, author, " ".join(tags)] if x
@@ -1018,6 +1432,10 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         if kind == "spec":
             spec_lookup[rel_path] = doc_id
             spec_lookup.setdefault(path.stem, doc_id)
+        if any(md_rels.values()):
+            card_edges_pending.append((doc_id, owning_epic, meta_dict))
+        if md_owns:
+            card_owns_paths.append((doc_id, md_owns))
 
     for rel_w in sorted(watchlist_rels):
         _index_markdown_doc(root / rel_w, rel_w, kind="watchlist")
@@ -1036,9 +1454,8 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     seen_spec_rels: set[str] = set()
     for base_dir in spec_dirs:
         if base_dir == root:
-            # Only top-level *.md for root epic
             for fp in sorted(base_dir.glob("*.md")):
-                ok_f, rel_f = _is_safe_indexable_file(fp, root)
+                ok_f, rel_f = _is_safe_indexable_file(fp, root, real_root=real_root, verified_dirs=verified_dirs)
                 if ok_f and rel_f not in watchlist_rels and rel_f not in ledger_md_rels and rel_f not in seen_spec_rels:
                     seen_spec_rels.add(rel_f)
                     _index_markdown_doc(fp, rel_f, kind="spec")
@@ -1053,28 +1470,11 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 if not fn.lower().endswith(".md"):
                     continue
                 fp = cur / fn
-                ok_f, rel_f = _is_safe_indexable_file(fp, root)
+                ok_f, rel_f = _is_safe_indexable_file(fp, root, real_root=real_root, verified_dirs=verified_dirs)
                 if not ok_f or rel_f in watchlist_rels or rel_f in ledger_md_rels or rel_f in seen_spec_rels:
                     continue
                 seen_spec_rels.add(rel_f)
                 _index_markdown_doc(fp, rel_f, kind="spec")
-
-    # Resolve edges across depends_on, promoted_from, decisions, spec, owns_paths
-    def _resolve_card_ref(ref: str, src_epic: str) -> str | None:
-        clean = str(ref or "").strip()
-        if not clean:
-            return None
-        if "/" in clean:
-            ep_part, cid_part = clean.split("/", 1)
-            hit = card_lookup.get((ep_part.strip(), cid_part.strip()))
-            if hit:
-                return hit
-            clean = cid_part.strip()
-        hit = card_lookup.get((src_epic, clean))
-        if hit:
-            return hit
-        cands = card_id_global.get(clean) or []
-        return cands[0] if len(cands) == 1 else None
 
     def _resolve_spec_ref(raw_ref: str, src_epic: str) -> str | None:
         doc_part, _sec = epic_mod.parse_spec_ref(str(raw_ref or "").strip())
@@ -1095,49 +1495,91 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 return k_id
         return None
 
-    spec_to_cards: dict[str, list[str]] = {}
+    def _resolve_card_ref(ref: str, src_epic: str) -> str | None:
+        clean = str(ref or "").strip()
+        if not clean:
+            return None
+        ep_part = src_epic
+        kind_part = ""
+        if "/" in clean and not clean.lower().endswith(".md"):
+            maybe_ep, rest = clean.split("/", 1)
+            if (maybe_ep.strip(), rest.strip()) in card_lookup or ":" in rest or maybe_ep.strip().startswith("EPIC"):
+                ep_part = maybe_ep.strip()
+                clean = rest.strip()
+        if ":" in clean:
+            k_cand, id_cand = clean.split(":", 1)
+            if k_cand.strip() in ("card", "claim", "decision", "spec", "ledger"):
+                kind_part = k_cand.strip()
+                clean = id_cand.strip()
+        if kind_part == "decision" or re.match(r"^D-\d{8}-\d+$", clean):
+            hit_dec = decision_lookup.get((ep_part, clean)) or decision_lookup.get((src_epic, clean))
+            if hit_dec:
+                return hit_dec
+            dec_cands = decision_id_global.get(clean) or []
+            if len(dec_cands) == 1:
+                return dec_cands[0]
+        if kind_part == "spec" or clean.lower().endswith(".md"):
+            hit_spec = _resolve_spec_ref(clean, src_epic)
+            if hit_spec:
+                return hit_spec
+        hit = card_lookup.get((ep_part, clean))
+        if hit:
+            return hit
+        if ep_part != src_epic:
+            hit = card_lookup.get((src_epic, clean))
+            if hit:
+                return hit
+        cands = card_id_global.get(clean) or []
+        return cands[0] if len(cands) == 1 else None
+
     for src_doc_id, src_epic, mdict in card_edges_pending:
         for dep in mdict.get("depends_on") or []:
             dst = _resolve_card_ref(dep, src_epic)
             if dst:
-                _add_edge(src_doc_id, dst, "depends_on", 1.0)
+                _add_edge(src_doc_id, dst, "depends_on", RELATION_WEIGHTS["depends_on"])
         for prom in mdict.get("promoted_from") or []:
             dst = _resolve_card_ref(prom, src_epic)
             if dst:
-                _add_edge(src_doc_id, dst, "promoted_from", 1.0)
+                _add_edge(src_doc_id, dst, "promoted_from", RELATION_WEIGHTS["promoted_from"])
         for did in mdict.get("decisions") or []:
             dst = decision_lookup.get((src_epic, str(did).strip()))
+            if not dst:
+                dec_cands = decision_id_global.get(str(did).strip()) or []
+                dst = dec_cands[0] if len(dec_cands) == 1 else None
             if dst:
-                _add_edge(src_doc_id, dst, "decisions", 0.9)
+                _add_edge(src_doc_id, dst, "decisions", RELATION_WEIGHTS["decisions"])
         for sref in mdict.get("specs") or []:
             dst = _resolve_spec_ref(sref, src_epic)
             if dst:
-                _add_edge(src_doc_id, dst, "spec", 0.8)
-                spec_to_cards.setdefault(dst, []).append(src_doc_id)
+                _add_edge(src_doc_id, dst, "spec", RELATION_WEIGHTS["spec"])
+        for rel_name in ("supersedes", "supports", "derives_from", "refutes", "contradicts", "governs"):
+            wt = RELATION_WEIGHTS[rel_name]
+            for target_ref in mdict.get(rel_name) or []:
+                dst = _resolve_card_ref(target_ref, src_epic)
+                if dst:
+                    _add_edge(src_doc_id, dst, rel_name, wt)
+        for sup_by_ref in mdict.get("superseded_by") or []:
+            superseder = _resolve_card_ref(sup_by_ref, src_epic)
+            if superseder:
+                _add_edge(superseder, src_doc_id, "supersedes", RELATION_WEIGHTS["supersedes"])
 
     for src_dec_id, src_epic, sup_ids, amend_ids in decision_edges_pending:
         for sid in sup_ids:
             dst = decision_lookup.get((src_epic, sid))
             if dst:
-                _add_edge(src_dec_id, dst, "supersedes", 0.9)
+                _add_edge(src_dec_id, dst, "supersedes", RELATION_WEIGHTS["supersedes"])
         for aid in amend_ids:
             dst = decision_lookup.get((src_epic, aid))
             if dst:
-                _add_edge(src_dec_id, dst, "amends", 0.8)
+                _add_edge(src_dec_id, dst, "amends", RELATION_WEIGHTS["amends"])
 
-    # owns_paths overlap edges (skip wildcard-all paths like "." / "*" / "**")
+    # O(N) inverted path & directory-prefix bucket index for owns_paths
     filtered_owns: list[tuple[str, list[str]]] = []
     for doc_id, opaths in card_owns_paths:
         clean_paths = [p for p in opaths if p not in (".", "*", "**")]
         if clean_paths:
             filtered_owns.append((doc_id, clean_paths))
-
-    for i in range(len(filtered_owns)):
-        doc_a, paths_a = filtered_owns[i]
-        for j in range(i + 1, len(filtered_owns)):
-            doc_b, paths_b = filtered_owns[j]
-            if eos_board.find_path_overlaps(paths_a, paths_b):
-                _add_edge(doc_a, doc_b, "owns_paths", 0.7)
+    _build_owns_paths_edges_bucketed(filtered_owns, _add_edge)
 
     docs_list = [docs_by_id[k] for k in sorted(docs_by_id)]
     edge_list = [(s, d, r, w) for (s, d, r), w in sorted(edges.items())]
@@ -1180,18 +1622,31 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                 conn.execute("DELETE FROM doc_meta")
                 conn.execute("DELETE FROM fts_public")
                 conn.execute("DELETE FROM fts_private")
+                conn.execute("DELETE FROM doc_chunks")
+                conn.execute("DELETE FROM doc_chunks_private")
                 existing_rows.clear()
                 removed = 0
-            else:
-                for rid in removed_ids:
-                    conn.execute("DELETE FROM docs WHERE doc_id = ?", (rid,))
-                    conn.execute("DELETE FROM doc_meta WHERE doc_id = ?", (rid,))
-                    conn.execute("DELETE FROM fts_public WHERE doc_id = ?", (rid,))
-                    conn.execute("DELETE FROM fts_private WHERE doc_id = ?", (rid,))
-                    conn.execute("DELETE FROM doc_vectors WHERE doc_id = ?", (rid,))
-                    removed += 1
+            elif removed_ids:
+                rem_params = [(rid,) for rid in removed_ids]
+                conn.executemany("DELETE FROM docs WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM doc_meta WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM fts_public WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM fts_private WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM doc_chunks WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM doc_chunks_private WHERE doc_id = ?", rem_params)
+                conn.executemany("DELETE FROM doc_vectors WHERE doc_id = ?", rem_params)
+                removed = len(removed_ids)
 
             changed_any = bool(force or removed > 0)
+            docs_rows: list[tuple[Any, ...]] = []
+            meta_rows: list[tuple[str, str]] = []
+            fts_pub_rows: list[tuple[str, str, str, str]] = []
+            fts_priv_rows: list[tuple[str, str, str, str]] = []
+            chunk_pub_rows: list[tuple[str, int, str, str, str]] = []
+            chunk_priv_rows: list[tuple[str, int, str, str, str]] = []
+            updated_ids: list[tuple[str]] = []
+            vec_invalidate_ids: list[tuple[str]] = []
+
             for doc in docs_list:
                 did = doc["doc_id"]
                 sig = (
@@ -1211,19 +1666,11 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     indexed += 1
                 else:
                     updated += 1
-                    conn.execute("DELETE FROM fts_public WHERE doc_id = ?", (did,))
-                    conn.execute("DELETE FROM fts_private WHERE doc_id = ?", (did,))
+                    updated_ids.append((did,))
                     if prev[1] != sig[1]:
-                        conn.execute("DELETE FROM doc_vectors WHERE doc_id = ?", (did,))
+                        vec_invalidate_ids.append((did,))
 
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO docs (
-                        doc_id, kind, epic_id, card_id, status, visibility,
-                        is_private, standing, updated_epoch, rel_path,
-                        mtime_ns, sha256, title, body, tokens_meta
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
+                docs_rows.append(
                     (
                         did,
                         doc["kind"],
@@ -1240,16 +1687,61 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                         doc["title"],
                         doc["body"],
                         doc["tokens_meta"],
-                    ),
+                    )
                 )
-                conn.execute(
-                    "INSERT OR REPLACE INTO doc_meta(doc_id, meta_json) VALUES (?, ?)",
-                    (did, json.dumps(doc.get("meta_dict") or {}, sort_keys=True, ensure_ascii=False)),
+                meta_rows.append(
+                    (did, json.dumps(doc.get("meta_dict") or {}, sort_keys=True, ensure_ascii=False))
                 )
-                fts_table = "fts_private" if int(doc["is_private"]) == 1 else "fts_public"
-                conn.execute(
-                    f"INSERT INTO {fts_table}(doc_id, title, body, tokens_meta) VALUES (?, ?, ?, ?)",
-                    (did, doc["title"], doc["body"], doc["tokens_meta"]),
+                if int(doc["is_private"]) == 1:
+                    fts_priv_rows.append((did, doc["title"], doc["body"], doc["tokens_meta"]))
+                else:
+                    fts_pub_rows.append((did, doc["title"], doc["body"], doc["tokens_meta"]))
+
+                chunks = _chunk_document_text(doc["title"], doc["body"])
+                target_chunk_list = chunk_priv_rows if int(doc["is_private"]) == 1 else chunk_pub_rows
+                for c_idx, (c_title, c_body) in enumerate(chunks):
+                    target_chunk_list.append((did, c_idx, c_title, c_body, doc["tokens_meta"]))
+
+            if updated_ids:
+                conn.executemany("DELETE FROM fts_public WHERE doc_id = ?", updated_ids)
+                conn.executemany("DELETE FROM fts_private WHERE doc_id = ?", updated_ids)
+                conn.executemany("DELETE FROM doc_chunks WHERE doc_id = ?", updated_ids)
+                conn.executemany("DELETE FROM doc_chunks_private WHERE doc_id = ?", updated_ids)
+            if vec_invalidate_ids:
+                conn.executemany("DELETE FROM doc_vectors WHERE doc_id = ?", vec_invalidate_ids)
+
+            if docs_rows:
+                conn.executemany(
+                    """
+                    INSERT OR REPLACE INTO docs (
+                        doc_id, kind, epic_id, card_id, status, visibility,
+                        is_private, standing, updated_epoch, rel_path,
+                        mtime_ns, sha256, title, body, tokens_meta
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    docs_rows,
+                )
+            if meta_rows:
+                conn.executemany("INSERT OR REPLACE INTO doc_meta(doc_id, meta_json) VALUES (?, ?)", meta_rows)
+            if fts_pub_rows:
+                conn.executemany(
+                    "INSERT INTO fts_public(doc_id, title, body, tokens_meta) VALUES (?, ?, ?, ?)",
+                    fts_pub_rows,
+                )
+            if fts_priv_rows:
+                conn.executemany(
+                    "INSERT INTO fts_private(doc_id, title, body, tokens_meta) VALUES (?, ?, ?, ?)",
+                    fts_priv_rows,
+                )
+            if chunk_pub_rows:
+                conn.executemany(
+                    "INSERT INTO doc_chunks(doc_id, chunk_idx, title, body, tokens_meta) VALUES (?, ?, ?, ?, ?)",
+                    chunk_pub_rows,
+                )
+            if chunk_priv_rows:
+                conn.executemany(
+                    "INSERT INTO doc_chunks_private(doc_id, chunk_idx, title, body, tokens_meta) VALUES (?, ?, ?, ?, ?)",
+                    chunk_priv_rows,
                 )
 
             existing_edge_count = int(conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
@@ -1265,6 +1757,8 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
             total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
             public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
             private_docs = int(conn.execute("SELECT COUNT(*) FROM fts_private").fetchone()[0])
+            public_chunks = int(conn.execute("SELECT COUNT(*) FROM doc_chunks").fetchone()[0])
+            private_chunks = int(conn.execute("SELECT COUNT(*) FROM doc_chunks_private").fetchone()[0])
             edge_count = int(conn.execute("SELECT COUNT(*) FROM edges").fetchone()[0])
         finally:
             conn.close()
@@ -1278,12 +1772,16 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
 
     return {
         "db_path": str(recall_index_path(root)),
+        "schema_version": SCHEMA_VERSION,
         "indexed": indexed,
         "updated": updated,
         "removed": removed,
         "total_docs": total_docs,
         "public_docs": public_docs,
         "private_docs": private_docs,
+        "chunk_count": public_chunks + private_chunks,
+        "public_chunks": public_chunks,
+        "private_chunks": private_chunks,
         "edge_count": edge_count,
     }
 
@@ -1372,7 +1870,12 @@ def _build_live_privacy_checker(repo_root: Path):
         epic_meta_private_cache[epic_id] = is_priv
         return is_priv
 
-    def _is_doc_live_private(doc_row: sqlite3.Row | dict[str, Any], meta_dict: dict[str, Any]) -> bool:
+    def _is_doc_live_private(
+        doc_row: sqlite3.Row | dict[str, Any],
+        meta_dict: dict[str, Any],
+        *,
+        force_disk_check: bool = False,
+    ) -> bool:
         if int(doc_row["is_private"]) == 1:
             return True
         if str(doc_row["visibility"] or "").strip().lower() == "private":
@@ -1395,8 +1898,12 @@ def _build_live_privacy_checker(repo_root: Path):
         # Live disk frontmatter check when visibility: private was edited without reindexing
         if rel_path and rel_path.lower().endswith(".md"):
             disk_path = root / rel_path
-            if disk_path.is_file() and not disk_path.is_symlink():
-                try:
+            try:
+                if disk_path.is_file() and not disk_path.is_symlink():
+                    if not force_disk_check:
+                        st = disk_path.stat()
+                        if int(st.st_mtime_ns) == int(doc_row["mtime_ns"]):
+                            return False
                     real_d = Path(os.path.realpath(str(disk_path)))
                     if real_d.is_relative_to(root):
                         if eos_site._is_private_visibility_card_file(disk_path):
@@ -1411,11 +1918,251 @@ def _build_live_privacy_checker(repo_root: Path):
                             repo_root=root,
                         ):
                             return True
-                except OSError:
-                    pass
+            except OSError:
+                pass
         return False
 
     return _is_doc_live_private
+
+
+def _load_results_ledger_entries_safe(repo_root: Path) -> list[dict[str, Any]]:
+    """Safely read ``.eos-local/results_ledger.json`` and ``results_ledger.jsonl`` lock-free."""
+    root = _resolve_repo_root(repo_root)
+    local_dir = root / ".eos-local"
+    if not local_dir.exists():
+        return []
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    _assert_no_symlink_or_escape(local_dir, boundary_root=root, label=".eos-local")
+
+    entries: list[dict[str, Any]] = []
+    json_path = local_dir / "results_ledger.json"
+    if os.path.islink(str(json_path)) or json_path.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked results_ledger.json: {json_path}")
+    if json_path.is_file():
+        _assert_no_symlink_or_escape(json_path, boundary_root=local_dir, label="results_ledger.json")
+        try:
+            raw = json_path.read_text(encoding="utf-8", errors="replace").strip()
+            if raw:
+                loaded = json.loads(raw)
+                if isinstance(loaded, dict) and isinstance(loaded.get("entries"), list):
+                    entries.extend(dict(e) for e in loaded["entries"] if isinstance(e, dict))
+                elif isinstance(loaded, list):
+                    entries.extend(dict(e) for e in loaded if isinstance(e, dict))
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    jsonl_path = local_dir / "results_ledger.jsonl"
+    if os.path.islink(str(jsonl_path)) or jsonl_path.is_symlink():
+        raise RecallSecurityError(f"Refusing symlinked results_ledger.jsonl: {jsonl_path}")
+    if jsonl_path.is_file():
+        _assert_no_symlink_or_escape(jsonl_path, boundary_root=local_dir, label="results_ledger.jsonl")
+        try:
+            for line in jsonl_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    obj = json.loads(s)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(obj, dict):
+                    entries.append(obj)
+        except OSError:
+            pass
+
+    return entries
+
+
+def _compute_doc_salience(
+    *,
+    ledger_entries: list[dict[str, Any]],
+    doc_records: dict[str, sqlite3.Row],
+    allowed_nodes: set[str],
+    exclude_private: bool,
+) -> dict[str, dict[str, Any]]:
+    """Aggregate positive/negative/rollback-tombstone salience per allowed ``doc_id``."""
+    if not ledger_entries:
+        return {}
+
+    uid_to_docs: dict[str, list[str]] = {}
+    card_to_docs: dict[str, list[str]] = {}
+    for did, row in doc_records.items():
+        if did not in allowed_nodes:
+            continue
+        eid = str(row["epic_id"] or "").strip()
+        cid = str(row["card_id"] or "").strip()
+        if eid and cid:
+            uid_to_docs.setdefault(f"{eid}/{cid}", []).append(did)
+        if cid:
+            card_to_docs.setdefault(cid, []).append(did)
+
+    stats: dict[str, dict[str, Any]] = {}
+    for entry in ledger_entries:
+        if exclude_private and bool(entry.get("is_private", False)):
+            continue
+        matched_docs: list[str] = []
+        raw_doc_id = str(entry.get("doc_id") or "").strip()
+        raw_uid = str(entry.get("card_uid") or "").strip()
+        raw_epic = str(entry.get("epic_id") or "").strip()
+        raw_card = str(entry.get("card_id") or "").strip()
+        if raw_doc_id and raw_doc_id in allowed_nodes:
+            matched_docs = [raw_doc_id]
+        elif raw_uid and raw_uid in uid_to_docs:
+            matched_docs = uid_to_docs[raw_uid]
+        elif raw_epic and raw_card and f"{raw_epic}/{raw_card}" in uid_to_docs:
+            matched_docs = uid_to_docs[f"{raw_epic}/{raw_card}"]
+        elif raw_card and not raw_epic:
+            cands = card_to_docs.get(raw_card) or []
+            if len(cands) == 1:
+                matched_docs = cands
+        if not matched_docs:
+            continue
+
+        status = str(entry.get("status") or "").strip().lower()
+        outcome = str(entry.get("outcome") or "").strip().lower()
+        tags = {str(t).strip().lower() for t in (entry.get("tags") or []) if t}
+        is_tombstone = status == "tombstoned_by_rollback" or "tombstoned_by_rollback" in tags
+
+        for did in matched_docs:
+            st = stats.setdefault(did, {"wins": 0, "losses": 0, "tombstones": 0, "raw": 0.0})
+            if is_tombstone:
+                st["tombstones"] += 1
+                st["raw"] -= 1.0
+            elif outcome in ("loss", "fail", "failed", "rewound", "error", "rolled_back") or status in (
+                "failed",
+                "rewound",
+                "rolled_back",
+                "rejected",
+            ):
+                st["losses"] += 1
+                st["raw"] -= 0.45
+            elif outcome in ("win", "pass", "passed", "success", "verified") or status in (
+                "verified",
+                "done",
+                "complete",
+                "completed",
+            ):
+                st["wins"] += 1
+                st["raw"] += 0.35
+
+    out: dict[str, dict[str, Any]] = {}
+    for did, st in stats.items():
+        mult = max(0.15, min(1.50, 1.0 + float(st["raw"])))
+        out[did] = {
+            "wins": st["wins"],
+            "losses": st["losses"],
+            "tombstones": st["tombstones"],
+            "tombstoned": st["tombstones"] > 0,
+            "raw": float(st["raw"]),
+            "multiplier": mult,
+        }
+    return out
+
+
+def _run_weighted_ppr(
+    *,
+    seeds: dict[str, float],
+    allowed_edges: list[tuple[str, str, str, float]],
+    alpha: float = DEFAULT_PPR_ALPHA,
+    max_iters: int = DEFAULT_PPR_MAX_ITERS,
+    tol: float = 1e-6,
+) -> tuple[dict[str, float], int]:
+    """Run pure-stdlib sparse bounded power-iteration Personalized PageRank over allowed edges."""
+    total_seed = sum(max(0.0, float(v)) for v in seeds.values())
+    if total_seed <= 0.0:
+        return {}, 0
+    personalization = {k: max(0.0, float(v)) / total_seed for k, v in seeds.items() if float(v) > 0.0}
+    if not allowed_edges:
+        return personalization, 0
+
+    eff_alpha = max(0.0, min(0.99, float(alpha)))
+    eff_iters = max(1, min(DEFAULT_PPR_MAX_ITERS, int(max_iters)))
+
+    raw_adj: dict[str, dict[str, float]] = {}
+    for src, dst, rel, weight in allowed_edges:
+        w = max(0.0, float(weight))
+        if w <= 0.0 or src == dst:
+            continue
+        fwd = raw_adj.setdefault(src, {})
+        if w > fwd.get(dst, 0.0):
+            fwd[dst] = w
+        rev = raw_adj.setdefault(dst, {})
+        rev_w = w if rel in _SYMMETRIC_RELATIONS else (w * 0.75)
+        if rev_w > rev.get(src, 0.0):
+            rev[src] = rev_w
+
+    out_adj: dict[str, list[tuple[str, float]]] = {}
+    for u, nbrs in raw_adj.items():
+        tot = sum(nbrs.values())
+        if tot > 0.0:
+            out_adj[u] = sorted(((v, w / tot) for v, w in nbrs.items()), key=lambda item: item[0])
+
+    rank = dict(personalization)
+    iters_run = 0
+    for it in range(1, eff_iters + 1):
+        iters_run = it
+        next_rank: dict[str, float] = {u: (1.0 - eff_alpha) * p_u for u, p_u in personalization.items()}
+        dangling = 0.0
+        for u, r_u in rank.items():
+            if r_u <= 1e-12:
+                continue
+            nbrs = out_adj.get(u)
+            if not nbrs:
+                dangling += r_u
+                continue
+            push = eff_alpha * r_u
+            for v, prob in nbrs:
+                next_rank[v] = next_rank.get(v, 0.0) + push * prob
+        if dangling > 0.0:
+            d_push = eff_alpha * dangling
+            for u, p_u in personalization.items():
+                next_rank[u] = next_rank.get(u, 0.0) + d_push * p_u
+        diff = 0.0
+        for k in set(rank) | set(next_rank):
+            diff += abs(next_rank.get(k, 0.0) - rank.get(k, 0.0))
+        rank = next_rank
+        if diff < tol:
+            break
+
+    return rank, iters_run
+
+
+def _resolve_live_terminal_head(
+    doc_id: str,
+    *,
+    superseded_by_map: dict[str, list[str]],
+    doc_records: dict[str, sqlite3.Row],
+    allowed_nodes: set[str],
+    max_hops: int = 64,
+) -> tuple[str, list[str], bool]:
+    """Follow ``supersedes`` edges within ``allowed_nodes`` to the live terminal head (cycle-safe)."""
+    if doc_id not in allowed_nodes:
+        return doc_id, [doc_id], False
+    cur = doc_id
+    path = [cur]
+    visited = {cur}
+    for _ in range(max_hops):
+        cands = [
+            nxt
+            for nxt in superseded_by_map.get(cur, ())
+            if nxt in allowed_nodes and nxt not in visited
+        ]
+        if not cands:
+            has_cycle = any(nxt in visited for nxt in superseded_by_map.get(cur, ()) if nxt in allowed_nodes)
+            return cur, path, has_cycle
+        cands.sort(
+            key=lambda nid: (
+                1 if str(doc_records[nid]["status"] or "").strip().lower() in _REJECTED_STATUSES else 0,
+                -float(doc_records[nid]["updated_epoch"]),
+                nid,
+            )
+        )
+        nxt = cands[0]
+        visited.add(nxt)
+        path.append(nxt)
+        cur = nxt
+    return cur, path, False
 
 
 def _load_recall_yaml_config(repo_root: Path) -> dict[str, Any]:
@@ -1676,6 +2423,9 @@ def _search_bridges_pre_bfs_stripped(
     max_hops: int = DEFAULT_BRIDGE_MAX_HOPS,
     max_fanout: int = DEFAULT_BRIDGE_MAX_FANOUT,
     max_bridges: int = DEFAULT_BRIDGE_MAX_RESULTS,
+    precomputed_allowed: set[str] | None = None,
+    precomputed_private: dict[str, bool] | None = None,
+    precomputed_edges: list[tuple[str, str, str, float]] | None = None,
 ) -> list[dict[str, Any]]:
     """Run bounded bidirectional BFS after stripping ALL private vertices and edges upfront."""
     if not anchor_ids or is_static_export:
@@ -1686,24 +2436,35 @@ def _search_bridges_pre_bfs_stripped(
     eff_max_bridges = max(1, int(max_bridges))
 
     # Pre-BFS private vertex & edge stripping
-    allowed_nodes: set[str] = set()
-    private_flags: dict[str, bool] = {}
-    for did, row in doc_records.items():
-        priv = bool(is_doc_live_private(row, meta_by_id.get(did) or {}))
-        private_flags[did] = priv
-        if not (exclude_private and priv):
-            allowed_nodes.add(did)
+    if precomputed_allowed is not None and precomputed_private is not None:
+        allowed_nodes = precomputed_allowed
+        private_flags = precomputed_private
+    else:
+        allowed_nodes = set()
+        private_flags = {}
+        for did, row in doc_records.items():
+            priv = bool(is_doc_live_private(row, meta_by_id.get(did) or {}))
+            private_flags[did] = priv
+            if not (exclude_private and priv):
+                allowed_nodes.add(did)
 
     adj: dict[str, list[tuple[str, str, str, float]]] = {}
-    for edge_row in conn.execute("SELECT src_id, dst_id, rel, weight FROM edges").fetchall():
-        src = str(edge_row["src_id"])
-        dst = str(edge_row["dst_id"])
-        rel = str(edge_row["rel"])
-        wt = float(edge_row["weight"])
-        if src not in allowed_nodes or dst not in allowed_nodes:
-            continue
-        adj.setdefault(src, []).append((dst, rel, "out", wt))
-        adj.setdefault(dst, []).append((src, rel, "in", wt))
+    if precomputed_edges is not None:
+        for src, dst, rel, wt in precomputed_edges:
+            if src not in allowed_nodes or dst not in allowed_nodes:
+                continue
+            adj.setdefault(src, []).append((dst, rel, "out", wt))
+            adj.setdefault(dst, []).append((src, rel, "in", wt))
+    else:
+        for edge_row in conn.execute("SELECT src_id, dst_id, rel, weight FROM edges").fetchall():
+            src = str(edge_row["src_id"])
+            dst = str(edge_row["dst_id"])
+            rel = str(edge_row["rel"])
+            wt = float(edge_row["weight"])
+            if src not in allowed_nodes or dst not in allowed_nodes:
+                continue
+            adj.setdefault(src, []).append((dst, rel, "out", wt))
+            adj.setdefault(dst, []).append((src, rel, "in", wt))
 
     for nid, nbrs in adj.items():
         nbrs.sort(key=lambda item: (-item[3], item[1], item[2], item[0]))
@@ -1809,8 +2570,16 @@ def query_recall(
     is_static_export: bool = False,
     refresh: bool = True,
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
+    graph_weight: float = DEFAULT_GRAPH_WEIGHT,
+    ppr_max_iters: int = DEFAULT_PPR_MAX_ITERS,
+    ppr_alpha: float = DEFAULT_PPR_ALPHA,
 ) -> dict[str, Any]:
-    """Query local EOS recall index with dual-table FTS5 privacy, decay, and 2-hop bridges."""
+    """Query local EOS recall index with dual-table chunk/doc FTS5, pre-redirection privacy, weighted PPR, and salience."""
+    eff_graph_weight = (
+        DEFAULT_GRAPH_WEIGHT if graph_weight is None else max(0.0, min(1.0, float(graph_weight)))
+    )
+    eff_ppr_iters = max(1, min(DEFAULT_PPR_MAX_ITERS, int(ppr_max_iters)))
+    eff_ppr_alpha = max(0.0, min(0.99, float(ppr_alpha)))
     empty_groups: dict[str, list[dict[str, Any]]] = {k: [] for k in _GROUP_KEYS}
     gate_base = evaluate_recall_visibility_gate(
         is_static_export=is_static_export,
@@ -1826,6 +2595,7 @@ def query_recall(
             "bridges": [],
             "fenced_hits": [],
             "meta": {
+                "schema_version": SCHEMA_VERSION,
                 "total_hits": 0,
                 "bridge_count": 0,
                 "exclude_private": bool(exclude_private),
@@ -1834,6 +2604,13 @@ def query_recall(
                 "semantic_used": False,
                 "semantic_error": None,
                 "half_life_days": float(half_life_days),
+                "graph_weight": eff_graph_weight,
+                "ppr_iters": 0,
+                "ppr_alpha": eff_ppr_alpha,
+                "salience_applied": False,
+                "contradictions": [],
+                "refutations": [],
+                "superseded_redirects": [],
                 "visibility_decision": gate_base,
             },
         }
@@ -1841,9 +2618,21 @@ def query_recall(
     root = _resolve_repo_root(repo_root)
     if refresh:
         build_or_refresh_recall_index(root)
+    else:
+        needs_migration = False
+        with recall_index_lock(root):
+            chk_conn = _open_recall_db(root, create=False)
+            if chk_conn is not None:
+                try:
+                    needs_migration = _db_needs_migration(chk_conn)
+                finally:
+                    chk_conn.close()
+        if needs_migration:
+            build_or_refresh_recall_index(root, force=True)
 
-    # Load live privacy & security context OUTSIDE recall_index_lock
+    # Load live privacy, security, and ResultsLedger context OUTSIDE recall_index_lock
     is_doc_live_private = _build_live_privacy_checker(root)
+    ledger_entries = _load_results_ledger_entries_safe(root)
     eff_cfg = eos_config.load_repo_config(repo_root=root)
     multi_user = eos_config.is_multi_user_mode(eff_cfg)
     team_cfg = eos_config.load_team_config(eff_cfg) if multi_user else None
@@ -1871,6 +2660,7 @@ def query_recall(
                 "bridges": [],
                 "fenced_hits": [],
                 "meta": {
+                    "schema_version": SCHEMA_VERSION,
                     "total_hits": 0,
                     "bridge_count": 0,
                     "exclude_private": bool(exclude_private),
@@ -1879,6 +2669,13 @@ def query_recall(
                     "semantic_used": False,
                     "semantic_error": None,
                     "half_life_days": float(half_life_days),
+                    "graph_weight": eff_graph_weight,
+                    "ppr_iters": 0,
+                    "ppr_alpha": eff_ppr_alpha,
+                    "salience_applied": False,
+                    "contradictions": [],
+                    "refutations": [],
+                    "superseded_redirects": [],
                     "visibility_decision": gate_base,
                 },
             }
@@ -1895,11 +2692,25 @@ def query_recall(
                 except Exception:  # noqa: BLE001
                     meta_by_id[str(mr["doc_id"])] = {}
 
-            # Stage 1A: Dual-table FTS5 MATCH (never touch fts_private when exclude_private=True)
+            # Strict pre-redirection is_private = 0 stripping BEFORE chunk FTS, PPR, and supersedes
+            private_flags: dict[str, bool] = {}
+            allowed_nodes: set[str] = set()
+            for did, drow in doc_records.items():
+                priv = bool(is_doc_live_private(drow, meta_by_id.get(did) or {}, force_disk_check=False))
+                private_flags[did] = priv
+                if not (exclude_private and priv):
+                    allowed_nodes.add(did)
+
+            chunk_mode_row = conn.execute(
+                "SELECT value FROM recall_meta WHERE key = 'doc_chunks_mode'"
+            ).fetchone()
+            chunk_mode = str(chunk_mode_row[0]) if chunk_mode_row is not None else "fts5"
+
+            # Stage 1A: Dual-table Doc + Chunk FTS5 MATCH (never touch private tables when exclude_private=True)
             fts_candidates: dict[str, tuple[float, str]] = {}
             if fts_query:
-                tables_to_query = ("fts_public",) if exclude_private else ("fts_public", "fts_private")
-                for tbl in tables_to_query:
+                doc_tables = ("fts_public",) if exclude_private else ("fts_public", "fts_private")
+                for tbl in doc_tables:
                     sql = (
                         f"SELECT doc_id, bm25({tbl}, 0.0, 2.0, 1.0, 1.5) AS raw_bm25, "
                         f"snippet({tbl}, 2, '[', ']', '...', 14) AS snip "
@@ -1908,23 +2719,85 @@ def query_recall(
                     )
                     for row in conn.execute(sql, (fts_query, max(eff_limit * 6, 60))).fetchall():
                         did = str(row["doc_id"])
+                        if did not in allowed_nodes:
+                            continue
                         raw_bm25 = float(row["raw_bm25"])
                         snip = str(row["snip"] or "")
                         prev = fts_candidates.get(did)
                         if prev is None or raw_bm25 < prev[0]:
                             fts_candidates[did] = (raw_bm25, snip)
 
-            # Live privacy & epic filter before normalization
+                chunk_tables = ("doc_chunks",) if exclude_private else ("doc_chunks", "doc_chunks_private")
+                if chunk_mode == "fts5":
+                    for ctbl in chunk_tables:
+                        csql = (
+                            f"SELECT doc_id, bm25({ctbl}, 0.0, 0.0, 2.0, 1.0, 1.5) AS raw_bm25, "
+                            f"snippet({ctbl}, 3, '[', ']', '...', 14) AS snip "
+                            f"FROM {ctbl} WHERE {ctbl} MATCH ? "
+                            f"ORDER BY raw_bm25 ASC LIMIT ?"
+                        )
+                        for row in conn.execute(csql, (fts_query, max(eff_limit * 12, 120))).fetchall():
+                            did = str(row["doc_id"])
+                            if did not in allowed_nodes:
+                                continue
+                            raw_bm25 = float(row["raw_bm25"])
+                            snip = str(row["snip"] or "")
+                            prev = fts_candidates.get(did)
+                            if prev is None or raw_bm25 < prev[0]:
+                                fts_candidates[did] = (raw_bm25, snip)
+                else:
+                    plain_tokens = [
+                        tok.strip('"').replace('""', '"').lower()
+                        for tok in fts_query.split(" OR ")
+                        if tok.strip('"')
+                    ][:8]
+                    if plain_tokens:
+                        like_clauses = " OR ".join(
+                            "(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(tokens_meta) LIKE ?)"
+                            for _ in plain_tokens
+                        )
+                        params: list[Any] = []
+                        for tok in plain_tokens:
+                            pat = f"%{tok}%"
+                            params.extend([pat, pat, pat])
+                        for ctbl in chunk_tables:
+                            csql = (
+                                f"SELECT doc_id, title, body FROM {ctbl} "
+                                f"WHERE {like_clauses} LIMIT ?"
+                            )
+                            for row in conn.execute(csql, (*params, max(eff_limit * 12, 120))).fetchall():
+                                did = str(row["doc_id"])
+                                if did not in allowed_nodes:
+                                    continue
+                                hay = f"{row['title']} {row['body']}".lower()
+                                hits = sum(1 for tok in plain_tokens if tok in hay)
+                                raw_bm25 = -float(max(1, hits))
+                                snip = str(row["body"] or row["title"] or "")[:160]
+                                prev = fts_candidates.get(did)
+                                if prev is None or raw_bm25 < prev[0]:
+                                    fts_candidates[did] = (raw_bm25, snip)
+
+            # Live privacy (forced disk check on FTS candidates) & epic filter before normalization
             filtered_fts: list[tuple[str, float, str, dict[str, Any], bool]] = []
             epic_filter = str(epic or "").strip()
+
+            def _matches_epic(drow: sqlite3.Row) -> bool:
+                if not epic_filter:
+                    return True
+                return str(drow["epic_id"]) == epic_filter or epic_filter in str(drow["rel_path"])
+
             for did, (raw_bm25, snip) in fts_candidates.items():
                 drow = doc_records.get(did)
                 if drow is None:
                     continue
-                if epic_filter and str(drow["epic_id"]) != epic_filter and epic_filter not in str(drow["rel_path"]):
-                    continue
                 mdict = meta_by_id.get(did) or {}
-                doc_priv = is_doc_live_private(drow, mdict)
+                doc_priv = is_doc_live_private(drow, mdict, force_disk_check=True)
+                private_flags[did] = doc_priv
+                if exclude_private and doc_priv:
+                    allowed_nodes.discard(did)
+                    continue
+                if not _matches_epic(drow):
+                    continue
                 vgate = evaluate_recall_visibility_gate(
                     is_static_export=is_static_export,
                     exclude_private=exclude_private,
@@ -1936,11 +2809,19 @@ def query_recall(
                 filtered_fts.append((did, raw_bm25, snip, mdict, doc_priv))
 
             max_pos_bm25 = max((max(0.0, -raw) for _d, raw, _s, _m, _p in filtered_fts), default=0.0)
-            bm25_scored: dict[str, dict[str, Any]] = {}
-            for did, raw_bm25, snip, mdict, doc_priv in filtered_fts:
+
+            def _make_item(
+                did: str,
+                *,
+                raw_bm25: float,
+                bm25_norm: float,
+                lex_score: float,
+                snip: str,
+                sem_sim: float | None = None,
+            ) -> dict[str, Any]:
                 drow = doc_records[did]
-                raw_pos = max(0.0, -raw_bm25)
-                bm25_norm = (0.25 + 0.75 * (raw_pos / max_pos_bm25)) if max_pos_bm25 > 0.0 else 1.0
+                mdict = meta_by_id.get(did) or {}
+                doc_priv = bool(private_flags.get(did, False))
                 decay = _compute_decay(
                     kind=str(drow["kind"]),
                     status=str(drow["status"]),
@@ -1950,13 +2831,12 @@ def query_recall(
                     half_life_days=float(half_life_days),
                     no_decay=bool(no_decay),
                 )
-                score = bm25_norm * decay
                 group_key = _classify_doc_group(
                     kind=str(drow["kind"]),
                     status=str(drow["status"]),
                     standing=int(drow["standing"]),
                 )
-                bm25_scored[did] = {
+                return {
                     "doc_id": did,
                     "kind": str(drow["kind"]),
                     "epic_id": str(drow["epic_id"]),
@@ -1971,9 +2851,13 @@ def query_recall(
                     "snippet": snip or str(drow["title"]),
                     "raw_bm25": raw_bm25,
                     "bm25_norm": bm25_norm,
+                    "lexical_score": lex_score,
+                    "ppr_score": 0.0,
+                    "salience": 1.0,
+                    "tombstoned_by_rollback": False,
                     "decay": decay,
-                    "score": score,
-                    "semantic_similarity": None,
+                    "score": lex_score * decay,
+                    "semantic_similarity": sem_sim,
                     "group": group_key,
                     "author": str(mdict.get("author") or ""),
                     "visibility_decision": evaluate_recall_visibility_gate(
@@ -1984,26 +2868,29 @@ def query_recall(
                     ),
                 }
 
+            bm25_scored: dict[str, dict[str, Any]] = {}
+            for did, raw_bm25, snip, _mdict, _doc_priv in filtered_fts:
+                raw_pos = max(0.0, -raw_bm25)
+                bm25_norm = (0.25 + 0.75 * (raw_pos / max_pos_bm25)) if max_pos_bm25 > 0.0 else 1.0
+                bm25_scored[did] = _make_item(
+                    did,
+                    raw_bm25=raw_bm25,
+                    bm25_norm=bm25_norm,
+                    lex_score=bm25_norm,
+                    snip=snip,
+                )
+
             # Stage 1B: Optional Tier-2 local embeddings (OFF by default)
             if semantic and str(query or "").strip():
                 sem_enabled, endpoint_url, model_name, timeout_s = _extract_semantic_cfg(sem_cfg_raw)
                 if sem_enabled and endpoint_url:
-                    # Eligible docs for semantic scoring respect exclude_private and epic filter
                     eligible_ids: list[str] = []
                     for did, drow in doc_records.items():
-                        if epic_filter and str(drow["epic_id"]) != epic_filter and epic_filter not in str(drow["rel_path"]):
-                            continue
-                        mdict = meta_by_id.get(did) or {}
-                        doc_priv = is_doc_live_private(drow, mdict)
-                        if exclude_private and doc_priv:
+                        if did not in allowed_nodes or not _matches_epic(drow):
                             continue
                         eligible_ids.append(did)
 
-                    any_priv_eligible = any(
-                        is_doc_live_private(doc_records[did], meta_by_id.get(did) or {})
-                        for did in eligible_ids
-                    )
-                    # SSRF gate must ALWAYS fail-closed (raises RecallSecurityError)
+                    any_priv_eligible = any(bool(private_flags.get(did, False)) for did in eligible_ids)
                     scheme, res_ip, port, host_hdr, path_q = _validate_embedding_endpoint(
                         endpoint_url,
                         doc_is_private=any_priv_eligible,
@@ -2070,64 +2957,187 @@ def query_recall(
                         sem_sim_map = dict(sem_scored)
 
                         merged_ids = set(bm25_rank_map) | set(sem_rank_map)
+                        rrf_raw_map: dict[str, float] = {}
                         for did in merged_ids:
                             rrf = 0.0
                             if did in bm25_rank_map:
                                 rrf += 1.0 / (DEFAULT_RRF_K + bm25_rank_map[did])
                             if did in sem_rank_map:
                                 rrf += 1.0 / (DEFAULT_RRF_K + sem_rank_map[did])
+                            rrf_raw_map[did] = rrf
+                        max_rrf = max(rrf_raw_map.values(), default=0.0)
+                        for did, rrf in rrf_raw_map.items():
+                            lex_rrf = (rrf / max_rrf) if max_rrf > 0.0 else 0.0
                             if did not in bm25_scored:
-                                drow = doc_records[did]
-                                mdict = meta_by_id.get(did) or {}
-                                doc_priv = is_doc_live_private(drow, mdict)
-                                decay = _compute_decay(
-                                    kind=str(drow["kind"]),
-                                    status=str(drow["status"]),
-                                    standing=int(drow["standing"]),
-                                    updated_epoch=float(drow["updated_epoch"]),
-                                    now_epoch=now_epoch,
-                                    half_life_days=float(half_life_days),
-                                    no_decay=bool(no_decay),
+                                bm25_scored[did] = _make_item(
+                                    did,
+                                    raw_bm25=0.0,
+                                    bm25_norm=0.0,
+                                    lex_score=lex_rrf,
+                                    snip=str(doc_records[did]["title"]),
+                                    sem_sim=sem_sim_map.get(did),
                                 )
-                                bm25_scored[did] = {
-                                    "doc_id": did,
-                                    "kind": str(drow["kind"]),
-                                    "epic_id": str(drow["epic_id"]),
-                                    "card_id": str(drow["card_id"]),
-                                    "status": str(drow["status"]),
-                                    "visibility": "private" if doc_priv else "public",
-                                    "is_private": doc_priv,
-                                    "standing": bool(int(drow["standing"])),
-                                    "updated_epoch": float(drow["updated_epoch"]),
-                                    "rel_path": str(drow["rel_path"]),
-                                    "title": str(drow["title"]),
-                                    "snippet": str(drow["title"]),
-                                    "raw_bm25": 0.0,
-                                    "bm25_norm": 0.0,
-                                    "decay": decay,
-                                    "score": rrf * decay,
-                                    "semantic_similarity": sem_sim_map.get(did),
-                                    "group": _classify_doc_group(
-                                        kind=str(drow["kind"]),
-                                        status=str(drow["status"]),
-                                        standing=int(drow["standing"]),
-                                    ),
-                                    "author": str(mdict.get("author") or ""),
-                                    "visibility_decision": evaluate_recall_visibility_gate(
-                                        is_static_export=is_static_export,
-                                        exclude_private=exclude_private,
-                                        doc_is_private=doc_priv,
-                                        bridge_has_private_hop=False,
-                                    ),
-                                }
                             else:
                                 bm25_scored[did]["semantic_similarity"] = sem_sim_map.get(did)
+                                bm25_scored[did]["lexical_score"] = lex_rrf
                                 bm25_scored[did]["score"] = rrf * bm25_scored[did]["decay"]
                         semantic_used = True
                     except RecallSecurityError:
                         raise
                     except Exception as exc:  # noqa: BLE001
                         semantic_error = str(exc)
+
+            # Stage 2: Load & strip edges strictly to allowed_nodes BEFORE PPR and BEFORE supersedes
+            allowed_edges: list[tuple[str, str, str, float]] = []
+            superseded_by_map: dict[str, list[str]] = {}
+            supersedes_map: dict[str, list[str]] = {}
+            contradicts_map: dict[str, set[str]] = {}
+            refutes_map: dict[str, set[str]] = {}
+            refuted_by_map: dict[str, set[str]] = {}
+
+            for erow in conn.execute("SELECT src_id, dst_id, rel, weight FROM edges").fetchall():
+                src = str(erow["src_id"])
+                dst = str(erow["dst_id"])
+                if src not in allowed_nodes or dst not in allowed_nodes:
+                    continue
+                rel = str(erow["rel"])
+                wt = float(erow["weight"])
+                allowed_edges.append((src, dst, rel, wt))
+                if rel == "supersedes":
+                    superseded_by_map.setdefault(dst, []).append(src)
+                    supersedes_map.setdefault(src, []).append(dst)
+                elif rel == "contradicts":
+                    contradicts_map.setdefault(src, set()).add(dst)
+                    contradicts_map.setdefault(dst, set()).add(src)
+                elif rel == "refutes":
+                    refutes_map.setdefault(src, set()).add(dst)
+                    refuted_by_map.setdefault(dst, set()).add(src)
+
+            # Stage 3: Weighted Bounded PPR over allowed_edges
+            ppr_raw: dict[str, float] = {}
+            ppr_iters_run = 0
+            seed_weights = {
+                did: float(item["lexical_score"])
+                for did, item in bm25_scored.items()
+                if float(item["lexical_score"]) > 0.0
+            }
+            if seed_weights and eff_graph_weight > 0.0:
+                ppr_raw, ppr_iters_run = _run_weighted_ppr(
+                    seeds=seed_weights,
+                    allowed_edges=allowed_edges,
+                    alpha=eff_ppr_alpha,
+                    max_iters=eff_ppr_iters,
+                )
+            elif seed_weights:
+                tot_s = sum(seed_weights.values())
+                if tot_s > 0.0:
+                    ppr_raw = {k: v / tot_s for k, v in seed_weights.items()}
+
+            max_ppr = max(ppr_raw.values(), default=0.0)
+            ppr_norm: dict[str, float] = (
+                {k: (v / max_ppr) for k, v in ppr_raw.items()}
+                if max_ppr > 0.0
+                else {}
+            )
+
+            # Surface top PPR-reached allowed neighbors when graph_weight > 0
+            if eff_graph_weight > 0.0 and ppr_norm:
+                expansion_cands = [
+                    (score_v, did)
+                    for did, score_v in ppr_norm.items()
+                    if did not in bm25_scored
+                    and did in allowed_nodes
+                    and score_v > 0.02
+                    and did in doc_records
+                    and _matches_epic(doc_records[did])
+                ]
+                expansion_cands.sort(key=lambda x: (-x[0], x[1]))
+                for _ppr_v, did in expansion_cands[: max(eff_limit * 3, 36)]:
+                    bm25_scored[did] = _make_item(
+                        did,
+                        raw_bm25=0.0,
+                        bm25_norm=0.0,
+                        lex_score=0.0,
+                        snip=str(doc_records[did]["title"]),
+                    )
+
+            # Stage 4: Live terminal-head redirection for superseded nodes (strictly within allowed_nodes)
+            redirected_from_map: dict[str, list[str]] = {}
+            superseded_redirects: list[dict[str, str]] = []
+            for did in list(bm25_scored.keys()):
+                if did not in superseded_by_map:
+                    continue
+                head_did, _path, _cyc = _resolve_live_terminal_head(
+                    did,
+                    superseded_by_map=superseded_by_map,
+                    doc_records=doc_records,
+                    allowed_nodes=allowed_nodes,
+                )
+                if head_did == did or head_did not in allowed_nodes or head_did not in doc_records:
+                    continue
+                if not _matches_epic(doc_records[head_did]):
+                    continue
+                old_item = bm25_scored.pop(did)
+                redirected_from_map.setdefault(head_did, []).append(did)
+                superseded_redirects.append(
+                    {
+                        "from_doc_id": did,
+                        "to_doc_id": head_did,
+                        "from_card_id": str(doc_records[did]["card_id"]),
+                        "to_card_id": str(doc_records[head_did]["card_id"]),
+                    }
+                )
+                inherited_lex = float(old_item["lexical_score"]) * 0.95
+                if head_did not in bm25_scored:
+                    bm25_scored[head_did] = _make_item(
+                        head_did,
+                        raw_bm25=float(old_item["raw_bm25"]),
+                        bm25_norm=float(old_item["bm25_norm"]),
+                        lex_score=inherited_lex,
+                        snip=str(doc_records[head_did]["title"]),
+                        sem_sim=old_item.get("semantic_similarity"),
+                    )
+                else:
+                    if inherited_lex > float(bm25_scored[head_did]["lexical_score"]):
+                        bm25_scored[head_did]["lexical_score"] = inherited_lex
+
+            # Stage 5: ResultsLedger salience + graph_weight blend + relation metadata
+            salience_by_doc = _compute_doc_salience(
+                ledger_entries=ledger_entries,
+                doc_records=doc_records,
+                allowed_nodes=allowed_nodes,
+                exclude_private=exclude_private,
+            )
+
+            for did, item in bm25_scored.items():
+                lex_val = float(item["lexical_score"])
+                ppr_val = float(ppr_norm.get(did, 0.0))
+                if eff_graph_weight <= 0.0:
+                    blended = lex_val
+                else:
+                    blended = (1.0 - eff_graph_weight) * lex_val + eff_graph_weight * ppr_val
+                sal_info = salience_by_doc.get(did)
+                sal_mult = float(sal_info["multiplier"]) if sal_info is not None else 1.0
+                decay = float(item["decay"])
+                if semantic_used and eff_graph_weight <= 0.0:
+                    # Preserve RRF scale when semantic_used & graph_weight == 0
+                    pass
+                item["ppr_score"] = round(ppr_val, 6)
+                item["salience"] = round(sal_mult, 4)
+                item["tombstoned_by_rollback"] = bool(sal_info and sal_info["tombstoned"])
+                item["score"] = max(0.0, blended * decay * sal_mult)
+
+                contra_list = sorted(contradicts_map.get(did, ()))
+                refutes_list = sorted(refutes_map.get(did, ()))
+                refuted_by_list = sorted(refuted_by_map.get(did, ()))
+                sup_by_list = sorted(set(superseded_by_map.get(did, ())))
+                item["contradicts"] = contra_list
+                item["refutes"] = refutes_list
+                item["refuted_by"] = refuted_by_list
+                item["is_contested"] = bool(contra_list)
+                item["is_refuted"] = bool(refuted_by_list) or str(item.get("status") or "").lower() == "refuted"
+                item["superseded_by"] = sup_by_list
+                item["redirected_from"] = sorted(set(redirected_from_map.get(did, ())))
 
             anchors = sorted(
                 bm25_scored.values(),
@@ -2146,6 +3156,9 @@ def query_recall(
                 is_doc_live_private=is_doc_live_private,
                 exclude_private=exclude_private,
                 is_static_export=is_static_export,
+                precomputed_allowed=allowed_nodes,
+                precomputed_private=private_flags,
+                precomputed_edges=allowed_edges,
             )
 
             fenced_hits = [
@@ -2157,6 +3170,49 @@ def query_recall(
                 )
                 for a in anchors
             ]
+
+            anchor_id_set = {a["doc_id"] for a in anchors}
+            meta_contradictions: list[dict[str, str]] = []
+            seen_c_pairs: set[tuple[str, str]] = set()
+            for u in sorted(anchor_id_set):
+                for v in sorted(contradicts_map.get(u, ())):
+                    pair = (u, v) if u < v else (v, u)
+                    if pair in seen_c_pairs:
+                        continue
+                    seen_c_pairs.add(pair)
+                    meta_contradictions.append(
+                        {
+                            "src_id": pair[0],
+                            "dst_id": pair[1],
+                            "src_card_id": str(doc_records[pair[0]]["card_id"]),
+                            "dst_card_id": str(doc_records[pair[1]]["card_id"]),
+                        }
+                    )
+            meta_refutations: list[dict[str, str]] = []
+            seen_r_pairs: set[tuple[str, str]] = set()
+            for did in sorted(anchor_id_set):
+                for dst in sorted(refutes_map.get(did, ())):
+                    if (did, dst) not in seen_r_pairs:
+                        seen_r_pairs.add((did, dst))
+                        meta_refutations.append(
+                            {
+                                "src_id": did,
+                                "dst_id": dst,
+                                "src_card_id": str(doc_records[did]["card_id"]),
+                                "dst_card_id": str(doc_records[dst]["card_id"]),
+                            }
+                        )
+                for src in sorted(refuted_by_map.get(did, ())):
+                    if (src, did) not in seen_r_pairs:
+                        seen_r_pairs.add((src, did))
+                        meta_refutations.append(
+                            {
+                                "src_id": src,
+                                "dst_id": did,
+                                "src_card_id": str(doc_records[src]["card_id"]),
+                                "dst_card_id": str(doc_records[did]["card_id"]),
+                            }
+                        )
         finally:
             conn.close()
 
@@ -2167,6 +3223,7 @@ def query_recall(
         "bridges": bridges,
         "fenced_hits": fenced_hits,
         "meta": {
+            "schema_version": SCHEMA_VERSION,
             "total_hits": len(anchors),
             "bridge_count": len(bridges),
             "exclude_private": bool(exclude_private),
@@ -2175,6 +3232,13 @@ def query_recall(
             "semantic_used": semantic_used,
             "semantic_error": semantic_error,
             "half_life_days": float(half_life_days),
+            "graph_weight": eff_graph_weight,
+            "ppr_iters": ppr_iters_run,
+            "ppr_alpha": eff_ppr_alpha,
+            "salience_applied": bool(salience_by_doc),
+            "contradictions": meta_contradictions,
+            "refutations": meta_refutations,
+            "superseded_redirects": superseded_redirects,
             "visibility_decision": gate_base,
         },
     }
@@ -2198,7 +3262,15 @@ def format_recall_text(result: dict[str, Any]) -> str:
                 title = eos_security.sanitize_untrusted_text(str(item.get("title") or ""))
                 status = eos_security.sanitize_untrusted_text(str(item.get("status") or ""))
                 score = float(item.get("score") or 0.0)
-                lines.append(f"- {cid} ({status}, {score:.3f}): {title}")
+                badges: list[str] = []
+                if item.get("is_refuted"):
+                    badges.append("refuted")
+                if item.get("is_contested"):
+                    badges.append("contested")
+                if item.get("tombstoned_by_rollback"):
+                    badges.append("rolled_back")
+                badge_txt = f" [{' '.join(badges)}]" if badges else ""
+                lines.append(f"- {cid} ({status}, {score:.3f}){badge_txt}: {title}")
         lines.append("")
 
     lines.append("## Bridges")
@@ -2224,6 +3296,7 @@ def format_brief_recall_footer(
     exclude_private: bool = True,
     no_recall: bool = False,
     min_score: float = 0.05,
+    graph_weight: float = DEFAULT_GRAPH_WEIGHT,
 ) -> str:
     """Render a compact ``## Related Memory (Top 3 · via eos recall)`` footer for ``eos brief``.
 
@@ -2248,6 +3321,7 @@ def format_brief_recall_footer(
         exclude_private=exclude_private,
         is_static_export=False,
         refresh=True,
+        graph_weight=graph_weight,
     )
 
     root = _resolve_repo_root(repo_root)
@@ -2360,16 +3434,25 @@ __all__ = [
     "BRIEF_FOOTER_MAX_BRIDGES",
     "BRIEF_FOOTER_MAX_CHARS",
     "BRIEF_FOOTER_MAX_LINES",
+    "CARD_RELATION_FIELDS",
+    "CHUNK_TARGET_CHARS",
     "DEFAULT_ANCHOR_TOP_K",
     "DEFAULT_BRIDGE_MAX_FANOUT",
     "DEFAULT_BRIDGE_MAX_HOPS",
     "DEFAULT_BRIDGE_MAX_RESULTS",
+    "DEFAULT_GRAPH_WEIGHT",
     "DEFAULT_HALF_LIFE_DAYS",
+    "DEFAULT_PPR_ALPHA",
+    "DEFAULT_PPR_MAX_ITERS",
     "DEFAULT_RRF_K",
+    "MAX_DOC_CHUNKS",
     "MAX_EMBED_RESPONSE_BYTES",
     "MAX_EMBED_TIMEOUT_SECONDS",
+    "MAX_PATH_BUCKET_DEGREE",
     "RECALL_EMBEDDING_SSRF_DECISIONS",
+    "RECALL_SCHEMA_VERSION",
     "RECALL_VISIBILITY_DECISIONS",
+    "RELATION_WEIGHTS",
     "RecallError",
     "RecallSecurityError",
     "SCHEMA_VERSION",
