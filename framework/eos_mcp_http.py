@@ -1763,8 +1763,23 @@ def create_mcp_http_server(
             self._handle_get_or_head(head_only=True)
 
         def _handle_get_or_head(self, *, head_only: bool) -> None:
+            t0 = time.monotonic()
             host_hdr = self.headers.get("Host") or ""
+            raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
+            http_method = "http:HEAD" if head_only else "http:GET"
             if not is_allowed_http_host_header(host_hdr, allowed_hosts=extra_hosts):
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint="anonymous",
+                    profile=profile,
+                    method=http_method,
+                    tool_name="",
+                    status_code=403,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_non_loopback_bind",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(
                     403,
                     {"error": "deny_non_loopback_bind", "message": "Non-loopback Host header refused."},
@@ -1795,9 +1810,21 @@ def create_mcp_http_server(
             if req_path == "/mcp":
                 accept_hdr = str(self.headers.get("Accept") or "").lower()
                 if not head_only and "text/event-stream" in accept_hdr:
-                    raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
                     b_info = verify_mcp_http_bearer(resolved_root, raw_bearer, expected_profile=profile)
+                    fp = str(b_info.get("fingerprint") or "")
                     if not b_info.get("token_store_valid_0600") or not b_info.get("matched"):
+                        _safe_audit_log(
+                            resolved_root,
+                            audit=True,
+                            token_fingerprint=fp or "anonymous",
+                            profile=profile,
+                            method=http_method,
+                            tool_name="",
+                            status_code=401,
+                            latency_ms=(time.monotonic() - t0) * 1000.0,
+                            decision="deny_unauthorized_bearer",
+                            raw_secret_to_scrub=raw_bearer,
+                        )
                         self._send_json_simple(
                             401,
                             {"error": "deny_unauthorized_bearer", "message": "Unauthorized."},
@@ -1805,11 +1832,34 @@ def create_mcp_http_server(
                         )
                         return
                     if not b_info.get("profile_valid"):
+                        _safe_audit_log(
+                            resolved_root,
+                            audit=True,
+                            token_fingerprint=fp or "anonymous",
+                            profile=profile,
+                            method=http_method,
+                            tool_name="",
+                            status_code=403,
+                            latency_ms=(time.monotonic() - t0) * 1000.0,
+                            decision="deny_invalid_profile",
+                            raw_secret_to_scrub=raw_bearer,
+                        )
                         self._send_json_simple(403, {"error": "deny_invalid_profile", "message": "Profile mismatch."})
                         return
-                    fp = str(b_info.get("fingerprint") or "")
                     rate_ok, _rem, retry_after = limiter.consume(fp or "default", cost=1)
                     if not rate_ok:
+                        _safe_audit_log(
+                            resolved_root,
+                            audit=True,
+                            token_fingerprint=fp or "anonymous",
+                            profile=profile,
+                            method=http_method,
+                            tool_name="",
+                            status_code=429,
+                            latency_ms=(time.monotonic() - t0) * 1000.0,
+                            decision="deny_rate_limited_429",
+                            raw_secret_to_scrub=raw_bearer,
+                        )
                         self._send_json_simple(
                             429,
                             {"error": "deny_rate_limited_429", "retry_after_seconds": retry_after},
@@ -1820,6 +1870,18 @@ def create_mcp_http_server(
                     if sid_hdr is not None:
                         st, _rec = sessions.validate(sid_hdr, token_fingerprint=fp, profile=profile)
                         if st != "ok":
+                            _safe_audit_log(
+                                resolved_root,
+                                audit=True,
+                                token_fingerprint=fp or "anonymous",
+                                profile=profile,
+                                method=http_method,
+                                tool_name="",
+                                status_code=404 if st == "missing" else 403,
+                                latency_ms=(time.monotonic() - t0) * 1000.0,
+                                decision=f"session_{st}",
+                                raw_secret_to_scrub=raw_bearer,
+                            )
                             self._send_json_simple(404 if st == "missing" else 403, {"error": f"session_{st}"})
                             return
                     sse_payload = "event: endpoint\ndata: /mcp\n\n: keepalive\n\n".encode("utf-8")
@@ -1833,8 +1895,32 @@ def create_mcp_http_server(
                     self.send_header("Connection", "close")
                     self.end_headers()
                     self.wfile.write(sse_payload)
+                    _safe_audit_log(
+                        resolved_root,
+                        audit=True,
+                        token_fingerprint=fp or "anonymous",
+                        profile=profile,
+                        method=http_method,
+                        tool_name="",
+                        status_code=200,
+                        latency_ms=(time.monotonic() - t0) * 1000.0,
+                        decision="allow_mcp_http_sse",
+                        raw_secret_to_scrub=raw_bearer,
+                    )
                     return
 
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint="anonymous",
+                    profile=profile,
+                    method=http_method,
+                    tool_name="",
+                    status_code=405,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="method_not_allowed",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(
                     405,
                     {"error": "method_not_allowed", "message": "Use POST /mcp for JSON-RPC requests or GET /mcp with Accept: text/event-stream."},
@@ -1845,9 +1931,72 @@ def create_mcp_http_server(
             self._send_json_simple(404, {"error": "not_found"}, head_only=head_only)
 
         def do_POST(self) -> None:
+            t0 = time.monotonic()
+            host_hdr = self.headers.get("Host") or ""
+            auth_hdr = self.headers.get("Authorization") or ""
+            raw_bearer = _extract_bearer_from_header(auth_hdr)
+            if not is_loopback_bind_host(host) or not is_allowed_http_host_header(host_hdr, allowed_hosts=extra_hosts):
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint="anonymous",
+                    profile=profile,
+                    method="http:POST",
+                    tool_name="",
+                    status_code=403,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_non_loopback_bind",
+                    raw_secret_to_scrub=raw_bearer,
+                )
+                self._send_json_simple(
+                    403,
+                    {"error": "deny_non_loopback_bind", "message": "Non-loopback bind or Host header refused."},
+                )
+                return
+
             req_path = urllib.parse.urlsplit(self.path or "/").path or "/"
             if req_path != "/mcp":
                 self._send_json_simple(404, {"error": "not_found"})
+                return
+
+            b_info = verify_mcp_http_bearer(resolved_root, raw_bearer, expected_profile=profile)
+            fp = str(b_info.get("fingerprint") or "")
+            if not b_info.get("token_store_valid_0600") or not b_info.get("matched"):
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:POST",
+                    tool_name="",
+                    status_code=401,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_unauthorized_bearer",
+                    raw_secret_to_scrub=raw_bearer,
+                )
+                self._send_json_simple(
+                    401,
+                    {"error": "deny_unauthorized_bearer", "message": "Unauthorized: valid 0o600 MCP bearer token required."},
+                    extra={"WWW-Authenticate": 'Bearer realm="eos-mcp"'},
+                )
+                return
+            if not b_info.get("profile_valid") or profile not in VALID_MCP_HTTP_PROFILES:
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:POST",
+                    tool_name="",
+                    status_code=403,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_invalid_profile",
+                    raw_secret_to_scrub=raw_bearer,
+                )
+                self._send_json_simple(
+                    403,
+                    {"error": "deny_invalid_profile", "message": "Token profile does not permit this MCP HTTP server profile."},
+                )
                 return
 
             te_hdr = str(self.headers.get("Transfer-Encoding") or "").lower()
@@ -1887,8 +2036,6 @@ def create_mcp_http_server(
                 self._send_json_simple(408, {"error": "request_timeout", "message": "Timed out reading request body."})
                 return
 
-            host_hdr = self.headers.get("Host") or ""
-            auth_hdr = self.headers.get("Authorization") or ""
             sid_hdr = self.headers.get("Mcp-Session-Id")
             proto_hdr = self.headers.get("MCP-Protocol-Version")
             res = process_mcp_http_request(
@@ -1913,29 +2060,123 @@ def create_mcp_http_server(
             self._send_json_simple(405, {"error": "method_not_allowed"}, extra={"Allow": "POST, GET, DELETE"})
 
         def do_DELETE(self) -> None:
+            t0 = time.monotonic()
             req_path = urllib.parse.urlsplit(self.path or "/").path or "/"
             if req_path != "/mcp":
                 self._send_json_simple(404, {"error": "not_found"})
                 return
             host_hdr = self.headers.get("Host") or ""
+            raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
             if not is_allowed_http_host_header(host_hdr, allowed_hosts=extra_hosts):
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint="anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=403,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_non_loopback_bind",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(403, {"error": "deny_non_loopback_bind"})
                 return
-            raw_bearer = _extract_bearer_from_header(self.headers.get("Authorization") or "")
             b_info = verify_mcp_http_bearer(resolved_root, raw_bearer, expected_profile=profile)
+            fp = str(b_info.get("fingerprint") or "")
             if not b_info.get("token_store_valid_0600") or not b_info.get("matched"):
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=401,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_unauthorized_bearer",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(401, {"error": "deny_unauthorized_bearer"}, extra={"WWW-Authenticate": 'Bearer realm="eos-mcp"'})
+                return
+            rate_ok, _rem, retry_after = limiter.consume(fp or "default", cost=1)
+            if not rate_ok:
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=429,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="deny_rate_limited_429",
+                    raw_secret_to_scrub=raw_bearer,
+                )
+                self._send_json_simple(
+                    429,
+                    {"error": "deny_rate_limited_429", "retry_after_seconds": retry_after},
+                    extra={"Retry-After": str(max(1, int(retry_after)))},
+                )
                 return
             sid_hdr = str(self.headers.get("Mcp-Session-Id") or "").strip()
             if not sid_hdr:
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=400,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="missing_session_id",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(400, {"error": "missing_session_id", "message": "Mcp-Session-Id header required."})
                 return
-            del_status = sessions.delete(sid_hdr, token_fingerprint=str(b_info.get("fingerprint") or ""), profile=profile)
+            del_status = sessions.delete(sid_hdr, token_fingerprint=fp, profile=profile)
             if del_status == "deleted":
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=200,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="allow_mcp_http_delete",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(200, {"ok": True, "deleted": True, "session_id": sid_hdr})
             elif del_status == "forbidden":
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=403,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="session_forbidden",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(403, {"error": "session_forbidden"})
             else:
+                _safe_audit_log(
+                    resolved_root,
+                    audit=True,
+                    token_fingerprint=fp or "anonymous",
+                    profile=profile,
+                    method="http:DELETE",
+                    tool_name="",
+                    status_code=404,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    decision="session_not_found",
+                    raw_secret_to_scrub=raw_bearer,
+                )
                 self._send_json_simple(404, {"error": "session_not_found"})
 
         def do_PATCH(self) -> None:

@@ -418,10 +418,10 @@ def _snapshot_scoped_caches(
                         key = ("mandate_json", str(r_root), rel_path)
                         hit = c.get(key)
                         if hit is not None and hit[0] == sig:
-                            return hit[1] if sig is not None else dict(hit[1])
+                            return copy.deepcopy(hit[1])
                         res = orig_load_priv_json(r_root, rel_path, default)
-                        c[key] = (sig, res)
-                        return res if sig is not None else dict(res)
+                        c[key] = (sig, copy.deepcopy(res))
+                        return copy.deepcopy(res)
 
                     _eos_mandates._load_private_json_doc = _cached_load_priv_json  # type: ignore[assignment]
 
@@ -1381,6 +1381,119 @@ def _card_matches_private_policy(
             repo_root=repo_root,
         )
     )
+
+
+def _private_epic_matchers(repo_root: Path | str) -> tuple[set[str], set[str], set[str], list[re.Pattern[str]]]:
+    scope = collect_private_board_scope(repo_root)
+    priv_epics = {str(e).strip().casefold() for e in (scope.get("priv_epic_names") or ()) if str(e).strip()}
+    priv_uids = {str(u).strip().casefold() for u in (scope.get("priv_card_uids") or ()) if str(u).strip()}
+    priv_cids = {str(c).strip().casefold() for c in (scope.get("priv_card_ids") or ()) if str(c).strip()}
+    pats: list[re.Pattern[str]] = []
+    for ep in sorted(priv_epics):
+        pats.append(re.compile(rf"(?<![A-Za-z0-9_]){re.escape(ep)}(?![A-Za-z0-9_])", re.IGNORECASE))
+    return priv_epics, priv_uids, priv_cids, pats
+
+
+def filter_sentinels_for_private(
+    repo_root: Path | str,
+    sentinels: list[dict[str, Any]] | None,
+    *,
+    exclude_private: bool = True,
+) -> list[dict[str, Any]]:
+    """Drop or sanitize sentinel entries referencing private-stream epics when ``exclude_private=True``."""
+    rows = [dict(s) for s in (sentinels or ()) if isinstance(s, dict)]
+    if not exclude_private or not rows:
+        return rows
+    try:
+        priv_epics, _priv_uids, _priv_cids, pats = _private_epic_matchers(repo_root)
+    except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+        return []
+    if not priv_epics:
+        return rows
+
+    def _mentions_private(val: Any) -> bool:
+        if val is None:
+            return False
+        s = str(val).strip()
+        if not s:
+            return False
+        if s.casefold() in priv_epics:
+            return True
+        return any(p.search(s) for p in pats)
+
+    filtered: list[dict[str, Any]] = []
+    for item in rows:
+        comp_eps = item.get("completed_epics") or []
+        hwm = item.get("high_water_marks") or {}
+        if any(_mentions_private(ep) for ep in comp_eps):
+            continue
+        if isinstance(hwm, dict) and any(_mentions_private(k) for k in hwm.keys()):
+            continue
+        if _mentions_private(item.get("slug")) or _mentions_private(item.get("next_series")):
+            continue
+        cleaned = dict(item)
+        if _mentions_private(cleaned.get("notes")):
+            cleaned["notes"] = "[redacted]"
+        if _mentions_private(cleaned.get("error_summary")):
+            cleaned["error_summary"] = "[redacted]"
+        filtered.append(cleaned)
+    return filtered
+
+
+def filter_orchestrator_for_private(
+    repo_root: Path | str,
+    orchestrator: dict[str, Any] | None,
+    *,
+    exclude_private: bool = True,
+) -> dict[str, Any]:
+    """Filter private epic/card references out of an orchestrator status payload when ``exclude_private=True``."""
+    out = dict(orchestrator or {})
+    if not exclude_private or not out:
+        return out
+    try:
+        priv_epics, priv_uids, priv_cids, pats = _private_epic_matchers(repo_root)
+    except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+        return {
+            "ok": False,
+            "enabled": bool(out.get("enabled", False)),
+            "mode": str(out.get("mode") or "off"),
+            "zero_overhead": bool(out.get("zero_overhead", True)),
+            "effective_policy": {},
+            "circuit_breaker": {},
+            "recent_adjudications": [],
+            "recent_skeptic_audits": [],
+            "pending_escalations": [],
+        }
+
+    def _item_is_private(entry: Any) -> bool:
+        if isinstance(entry, dict):
+            ep_v = str(entry.get("epic") or entry.get("epic_id") or "").strip().casefold()
+            uid_v = str(entry.get("uid") or "").strip().casefold()
+            cid_v = str(entry.get("card") or entry.get("card_id") or "").strip().casefold()
+            if ep_v and ep_v in priv_epics:
+                return True
+            if uid_v and uid_v in priv_uids:
+                return True
+            if ep_v and cid_v and f"{ep_v}/{cid_v}" in priv_uids:
+                return True
+            if not ep_v and cid_v and cid_v in priv_cids:
+                return True
+            blob = json.dumps(entry, ensure_ascii=False, default=str)
+        else:
+            blob = str(entry or "")
+        return any(p.search(blob) for p in pats)
+
+    for list_key in ("recent_adjudications", "recent_skeptic_audits", "pending_escalations", "collisions"):
+        vals = out.get(list_key)
+        if isinstance(vals, list):
+            out[list_key] = [v for v in vals if not _item_is_private(v)]
+
+    pr = str(out.get("pause_reason") or "")
+    if pr and any(p.search(pr) for p in pats):
+        out["pause_reason"] = "[redacted]"
+    if "epics_count" in out and isinstance(out.get("epics_count"), int) and priv_epics:
+        out["epics_count"] = max(0, int(out["epics_count"]) - len(priv_epics))
+    return out
 
 
 def collect_private_board_scope(
@@ -3927,7 +4040,8 @@ def _collect_repo_snapshot_impl(
     sentinels_out: list[dict[str, Any]] = []
     if _eos_sentinel is not None:
         try:
-            sentinels_out = _eos_sentinel.list_sentinels(root)
+            raw_sents = _eos_sentinel.list_sentinels(root)
+            sentinels_out = filter_sentinels_for_private(root, raw_sents, exclude_private=exclude_private)
         except Exception:  # noqa: BLE001
             sentinels_out = []
 
@@ -3953,6 +4067,7 @@ def _collect_repo_snapshot_impl(
                 orchestrator_out.setdefault("recent_adjudications", [])
                 orchestrator_out.setdefault("recent_skeptic_audits", [])
                 orchestrator_out.setdefault("pending_escalations", [])
+                orchestrator_out = filter_orchestrator_for_private(root, orchestrator_out, exclude_private=exclude_private)
         except Exception:  # noqa: BLE001
             pass
 

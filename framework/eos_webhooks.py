@@ -814,7 +814,20 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
                 except Exception:
                     pass
             raise
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        next_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if next_req is not None:
+            sensitive_hdrs = {
+                "authorization",
+                "cookie",
+                "x-api-key",
+                "x-eos-signature",
+                "x-eos-signature-256",
+            }
+            for hdr_map in (next_req.headers, getattr(next_req, "unredirected_hdrs", {})):
+                for hdr_key in list(hdr_map.keys()):
+                    if hdr_key.lower() in sensitive_hdrs:
+                        next_req.remove_header(hdr_key)
+        return next_req
 
 
 class _PinnedHTTPSConnection(http.client.HTTPSConnection):

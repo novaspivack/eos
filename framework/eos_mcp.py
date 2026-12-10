@@ -140,6 +140,16 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from .eos_version import EOS_VERSION
 
 try:
+    import eos_card_lifecycle
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_card_lifecycle
+
+try:
+    import eos_email_cos
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_email_cos
+
+try:
     import epic as epic_mod
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import epic as epic_mod
@@ -379,7 +389,7 @@ MCP_RESOURCE_GATE_VERDICTS: tuple[str, ...] = (
     "filter_private",
 )
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
-DEFAULT_PROTOCOL_VERSION = "2025-03-26"
+DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
 HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
     {
@@ -440,6 +450,9 @@ HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "eos_trash_purge",
         "trash_purge",
         "trash-purge",
+        "eos_card_purge",
+        "card_purge",
+        "card-purge",
         "permanent_purge_trash",
     }
 )
@@ -858,7 +871,7 @@ def _compute_card_trust(
     return (tier, author, canonical_sha, approved_locally)
 
 
-def _discover_repo_epics(repo_root: Path) -> list[epic_mod.Epic]:
+def _discover_repo_epics(repo_root: Path, *, include_configured_streams: bool = True) -> list[epic_mod.Epic]:
     epics: list[epic_mod.Epic] = []
     seen: set[Path] = set()
     if (repo_root / "_eos" / "work").is_dir():
@@ -870,6 +883,21 @@ def _discover_repo_epics(repo_root: Path) -> list[epic_mod.Epic]:
         if resolved not in seen:
             seen.add(resolved)
             epics.append(ep)
+    if include_configured_streams:
+        try:
+            all_streams = eos_privacy._load_all_configured_streams(repo_root)
+            policy = eos_privacy.load_privacy_policy(repo_root)
+            for ep_dir in eos_privacy._discover_epic_dirs_for_privacy(repo_root, all_streams, policy):
+                resolved = ep_dir.resolve()
+                if resolved not in seen and (resolved / "_eos" / "EPIC.md").is_file() and (resolved / "_eos" / "work").is_dir():
+                    try:
+                        ep_obj = epic_mod.load_epic(resolved)
+                        seen.add(resolved)
+                        epics.append(ep_obj)
+                    except epic_mod.EosError:
+                        pass
+        except Exception:  # noqa: BLE001
+            pass
     return epics
 
 
@@ -993,7 +1021,9 @@ def _resolve_epic_and_card(
     elif (repo_root / "_eos" / "work").is_dir():
         resolved_ep = epic_mod.load_epic(repo_root)
     else:
-        epics = _discover_repo_epics(repo_root)
+        epics = _discover_repo_epics(repo_root, include_configured_streams=False)
+        if not epics:
+            epics = _discover_repo_epics(repo_root, include_configured_streams=True)
         if len(epics) == 1:
             resolved_ep = epics[0]
         elif not epics:
@@ -1599,6 +1629,7 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     lane = args.get("lane")
     stream = args.get("stream")
     fit_local = bool(args.get("fit_local", False))
+    exclude_private_req = bool(args.get("exclude_private", False))
 
     if epic_arg:
         ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
@@ -1622,7 +1653,7 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=ep_private,
-            exclude_private_requested=False,
+            exclude_private_requested=exclude_private_req,
         )
         if ep_gate == "filter_private":
             continue
@@ -1647,7 +1678,7 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
                 profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
                 is_multi_user=sec_ctx["multi_user"],
                 is_private_stream=card_private,
-                exclude_private_requested=False,
+                exclude_private_requested=exclude_private_req,
             )
             if card_gate == "filter_private":
                 continue
@@ -1746,6 +1777,7 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         raise epic_mod.EosError(f"{path.name}: {card.error}")
 
     sec_ctx = _security_context(server.repo_root)
+    exclude_private_req = bool(args.get("exclude_private", False))
     is_priv_card = eos_rewind.is_private_card_context(
         card.meta, repo_root=server.repo_root, epic_root=ep.root
     )
@@ -1753,7 +1785,7 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=is_priv_card,
-        exclude_private_requested=False,
+        exclude_private_requested=exclude_private_req,
     )
     if priv_gate == "filter_private":
         raise eos_privacy.PrivacyPolicyError(
@@ -1895,7 +1927,7 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
             profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=is_priv_card,
-            exclude_private_requested=False,
+            exclude_private_requested=exclude_private_req,
         )
         if priv_gate != "filter_private":
             result["attempt_history"] = _summarize_card_attempts(server.repo_root, ep.name, card.id)
@@ -2650,24 +2682,84 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     return _strip_raw_messages(snap)
 
 
+def _scrub_private_obj_recursive(
+    obj: Any,
+    repo_root: Path,
+    private_epic_ids: set[str],
+    private_rel_prefixes: Sequence[str],
+) -> Any:
+    if isinstance(obj, str):
+        return _scrub_private_refs(obj, repo_root, private_epic_ids, private_rel_prefixes)
+    if isinstance(obj, list):
+        return [
+            _scrub_private_obj_recursive(v, repo_root, private_epic_ids, private_rel_prefixes)
+            for v in obj
+        ]
+    if isinstance(obj, dict):
+        return {
+            (
+                _scrub_private_refs(k, repo_root, private_epic_ids, private_rel_prefixes)
+                if isinstance(k, str)
+                else k
+            ): _scrub_private_obj_recursive(v, repo_root, private_epic_ids, private_rel_prefixes)
+            for k, v in obj.items()
+        }
+    return obj
+
+
 def _tool_verify_repo(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     strict = bool(args.get("strict", False))
+    exclude_private_req = bool(args.get("exclude_private", False))
+    sec_ctx = _security_context(server.repo_root)
+    gate_verdict = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = gate_verdict == "filter_private"
     report = eos_trust.verify_repo_security(server.repo_root)
     clean_ok = bool(report.get("ok")) and (not strict or not report.get("warnings"))
     out = dict(report)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
     out["strict"] = strict
     out["strict_ok"] = clean_ok
+    out["exclude_private"] = exclude_private
     return out
 
 
-def _tool_trust_status(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str, Any]:
+def _tool_trust_status(
+    server: "EosMcpServer",
+    args: dict[str, Any],
+    *,
+    _for_resource: bool = False,
+) -> dict[str, Any]:
+    sec_ctx = _security_context(server.repo_root)
+    raw_exclude = args.get("exclude_private")
+    exclude_private_req = (True if _for_resource else False) if raw_exclude is None else bool(raw_exclude)
+    gate_verdict = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = gate_verdict == "filter_private"
     sec_report = eos_trust.verify_repo_security(server.repo_root)
     pol = eos_trust.load_local_trust_policy(server.repo_root)
     sandbox_env = eos_trust.detect_sandbox_environment()
     approvals_data = eos_security.load_local_approvals(server.repo_root)
     approved_count = len(approvals_data.get("approvals") or {})
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        sec_report = _scrub_private_obj_recursive(sec_report, server.repo_root, priv_ids, priv_rels)
+        repo_root_out = eos_proof.sanitize_public_text(str(server.repo_root), repo_root=server.repo_root)
+    else:
+        repo_root_out = str(server.repo_root)
     return {
-        "repo_root": str(server.repo_root),
+        "repo_root": repo_root_out,
+        "exclude_private": exclude_private,
         "verification_status": sec_report.get("status"),
         "verification_ok": bool(sec_report.get("ok")),
         "verification": sec_report,
@@ -2682,14 +2774,66 @@ def _tool_trust_status(server: "EosMcpServer", _args: dict[str, Any]) -> dict[st
     }
 
 
-def _tool_usage_show(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+def _tool_usage_show(
+    server: "EosMcpServer",
+    args: dict[str, Any],
+    *,
+    _for_resource: bool = False,
+) -> dict[str, Any]:
+    sec_ctx = _security_context(server.repo_root)
+    raw_exclude = args.get("exclude_private")
+    exclude_private_req = (True if _for_resource else False) if raw_exclude is None else bool(raw_exclude)
+    top_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = top_gate == "filter_private"
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
+
+    epic_arg = str(args.get("epic") or "").strip() or None
+    card_ref = str(args.get("card_id") or "").strip()
+    resolved_ep_for_card: Any = None
+    if epic_arg:
+        if exclude_private and _is_private_path_or_epic_ref(epic_arg, private_epic_ids, private_rel_prefixes):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private epic {epic_arg!r} usage is blocked under MCP profile={server.profile!r}."
+            )
+        ep_chk, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+        resolved_ep_for_card = ep_chk
+        ep_priv = (
+            eos_privacy.is_epic_in_private_stream(server.repo_root, ep_chk.root)
+            or _is_private_path_or_epic_ref(ep_chk.name, private_epic_ids, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(ep_chk.display(ep_chk.root), private_epic_ids, private_rel_prefixes)
+        )
+        ep_gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=ep_priv,
+            exclude_private_requested=exclude_private_req,
+        )
+        if ep_gate == "filter_private":
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private epic {ep_chk.name} usage is blocked under MCP profile={server.profile!r}"
+                + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+            )
+
     summary = eos_device.summarize_rolling_24h_usage(server.repo_root)
     ledger = eos_device.load_usage_ledger(server.repo_root)
     profile = eos_device.load_effective_device_profile(server.repo_root, allow_detect=False)
     quotas = {k: profile.get(k) for k in eos_device.CONTRIBUTION_QUOTA_KEYS}
+    ledger_p = eos_device.usage_ledger_path(server.repo_root)
+    if exclude_private:
+        repo_root_out = eos_proof.sanitize_public_text(str(server.repo_root), repo_root=server.repo_root)
+        ledger_out = eos_proof.sanitize_public_text(str(ledger_p), repo_root=server.repo_root)
+    else:
+        repo_root_out = str(server.repo_root)
+        ledger_out = str(ledger_p)
     res: dict[str, Any] = {
-        "repo_root": str(server.repo_root),
-        "ledger_path": str(eos_device.usage_ledger_path(server.repo_root)),
+        "repo_root": repo_root_out,
+        "ledger_path": ledger_out,
+        "exclude_private": exclude_private,
         "claims_24h": summary["claims_24h"],
         "tokens_24h": summary["tokens_24h"],
         "cost_usd_24h": summary["cost_usd_24h"],
@@ -2697,32 +2841,107 @@ def _tool_usage_show(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
         "total_events": len(ledger.get("events") or []),
         "quotas": quotas,
     }
-    card_ref = str(args.get("card_id") or "").strip()
     if card_ref:
-        epic_arg = str(args.get("epic") or "").strip() or None
-        _ep, _card, budget_eval = epic_mod.evaluate_repo_card_budget(
+        if exclude_private and _is_private_path_or_epic_ref(card_ref, private_epic_ids, private_rel_prefixes):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private card {card_ref!r} budget is blocked under MCP profile={server.profile!r}."
+            )
+        eff_ep_arg: Path | str | None = (
+            resolved_ep_for_card.root if resolved_ep_for_card is not None else epic_arg
+        )
+        if eff_ep_arg is None and "/" in card_ref:
+            try:
+                resolved_ep_for_card, _ = _resolve_epic_and_card(server.repo_root, None, card_id=card_ref)
+                eff_ep_arg = resolved_ep_for_card.root
+            except Exception:  # noqa: BLE001
+                pass
+        ep_obj, card_obj, budget_eval = epic_mod.evaluate_repo_card_budget(
             server.repo_root,
             card_ref,
-            epic_arg=epic_arg,
+            epic_arg=eff_ep_arg,
             profile=profile,
         )
+        is_priv_card = False
+        if ep_obj is not None:
+            is_priv_card = (
+                eos_privacy.is_epic_in_private_stream(server.repo_root, ep_obj.root)
+                or _is_private_path_or_epic_ref(ep_obj.name, private_epic_ids, private_rel_prefixes)
+                or _is_private_path_or_epic_ref(ep_obj.display(ep_obj.root), private_epic_ids, private_rel_prefixes)
+            )
+        if card_obj is not None and ep_obj is not None:
+            is_priv_card = is_priv_card or eos_rewind.is_private_card_context(
+                card_obj.meta, repo_root=server.repo_root, epic_root=ep_obj.root
+            )
+        card_gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=is_priv_card,
+            exclude_private_requested=exclude_private_req,
+        )
+        if card_gate == "filter_private":
+            card_label = f"{ep_obj.name}/{card_obj.id}" if (ep_obj is not None and card_obj is not None) else card_ref
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private card {card_label} budget is blocked under MCP profile={server.profile!r}"
+                + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+            )
         res["card_budget"] = budget_eval
     return res
 
 
 def _tool_validate(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
-    ep, _ = _resolve_epic_and_card(server.repo_root, args.get("epic"))
+    exclude_private_req = bool(args.get("exclude_private", False))
+    sec_ctx = _security_context(server.repo_root)
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
+    epic_arg = args.get("epic")
+    if epic_arg is not None and exclude_private_req and _is_private_path_or_epic_ref(
+        str(epic_arg), private_epic_ids, private_rel_prefixes
+    ):
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to private epic {epic_arg!r} validation is blocked under MCP profile={server.profile!r}."
+        )
+    ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+    ep_private = (
+        eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+        or _is_private_path_or_epic_ref(ep.name, private_epic_ids, private_rel_prefixes)
+        or _is_private_path_or_epic_ref(ep.display(ep.root), private_epic_ids, private_rel_prefixes)
+    )
+    ep_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=ep_private,
+        exclude_private_requested=exclude_private_req,
+    )
+    if ep_gate == "filter_private":
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to private epic {ep.name} validation is blocked under MCP profile={server.profile!r}"
+            + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+        )
+    top_gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=True,
+        exclude_private_requested=exclude_private_req,
+    )
+    exclude_private = top_gate == "filter_private"
     strict = bool(args.get("strict", False))
     decisions_base = str(args.get("decisions_base") or "HEAD")
     rep = epic_mod.validate(ep, decisions_base=decisions_base, strict=strict)
+    errors_out = list(rep.errors)
+    warnings_out = list(rep.warnings)
+    info_out = list(rep.info)
+    if exclude_private:
+        errors_out = [_scrub_private_refs(x, server.repo_root, private_epic_ids, private_rel_prefixes) for x in errors_out]
+        warnings_out = [_scrub_private_refs(x, server.repo_root, private_epic_ids, private_rel_prefixes) for x in warnings_out]
+        info_out = [_scrub_private_refs(x, server.repo_root, private_epic_ids, private_rel_prefixes) for x in info_out]
     return {
         "epic": ep.name,
         "epic_path": ep.display(ep.root),
+        "exclude_private": exclude_private,
         "strict": strict,
         "ok": bool(rep.ok),
-        "errors": list(rep.errors),
-        "warnings": list(rep.warnings),
-        "info": list(rep.info),
+        "errors": errors_out,
+        "warnings": warnings_out,
+        "info": info_out,
     }
 
 
@@ -2781,22 +3000,38 @@ def _fence_sentinel_record(rec: dict[str, Any] | None, sec_ctx: dict[str, Any]) 
 def _tool_sentinel_check(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     import eos_sentinel as _eos_sentinel
 
-    sec_ctx = _security_context(server.repo_root)
+    exclude_private, _gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    private_epic_ids, private_rel_prefixes, _ = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
     slug = args.get("slug")
     if slug is None or not str(slug).strip():
-        items = [
-            _fence_sentinel_record(it, sec_ctx)
-            for it in _eos_sentinel.list_sentinels(server.repo_root)
-        ]
-        return {"sentinels": [x for x in items if x is not None]}
+        raw_sents = _eos_sentinel.list_sentinels(server.repo_root)
+        raw_sents = streams_mod.filter_sentinels_for_private(
+            server.repo_root, raw_sents, exclude_private=exclude_private
+        )
+        items = [_fence_sentinel_record(it, sec_ctx) for it in raw_sents]
+        return {"sentinels": [x for x in items if x is not None], "exclude_private": exclude_private}
+    slug_str = str(slug)
+    if exclude_private and _is_private_path_or_epic_ref(slug_str, private_epic_ids, private_rel_prefixes):
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to private sentinel {slug_str!r} is blocked under MCP profile={server.profile!r}."
+        )
     res = _eos_sentinel.check_sentinel(
         server.repo_root,
-        str(slug),
+        slug_str,
         require_ci=bool(args.get("require_ci", False)),
         verify_head=bool(args.get("verify_head", False)),
     )
+    sent_obj = res.get("sentinel")
+    if exclude_private and isinstance(sent_obj, dict):
+        if not streams_mod.filter_sentinels_for_private(server.repo_root, [sent_obj], exclude_private=True):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private sentinel {slug_str!r} is blocked under MCP profile={server.profile!r}."
+            )
     out = dict(res)
-    out["sentinel"] = _fence_sentinel_record(res.get("sentinel"), sec_ctx)
+    out["exclude_private"] = exclude_private
+    out["sentinel"] = _fence_sentinel_record(sent_obj, sec_ctx)
     if sec_ctx["multi_user"] and out.get("blocked") and out.get("reason"):
         out["reason"] = eos_security.fence_untrusted(
             str(out["reason"]),
@@ -3661,10 +3896,29 @@ def _tool_ops_due(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any
 
 
 def _tool_orchestrator_tick(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, _gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    private_epic_ids, private_rel_prefixes, _ = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
     epic_arg = args.get("epic")
     epic_filter: str | None = None
     if epic_arg:
         ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+        ep_priv = (
+            eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+            or _is_private_path_or_epic_ref(ep.name, private_epic_ids, private_rel_prefixes)
+            or _is_private_path_or_epic_ref(ep.display(ep.root), private_epic_ids, private_rel_prefixes)
+        )
+        ep_gate = evaluate_mcp_resource_gate(
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+            is_multi_user=sec_ctx["multi_user"],
+            is_private_stream=ep_priv,
+            exclude_private_requested=bool(args.get("exclude_private", False)),
+        )
+        if ep_gate == "filter_private":
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private epic {ep.name} orchestrator tick is blocked under MCP profile={server.profile!r}."
+            )
         epic_filter = ep.display(ep.root)
     sigs: dict[str, Any] = {}
     if "ci_failures" in args:
@@ -3688,7 +3942,8 @@ def _tool_orchestrator_tick(server: "EosMcpServer", args: dict[str, Any]) -> dic
     )
     if bool(args.get("include_policy", False)):
         res["effective_policy"] = eos_orchestrator.effective_policy(server.repo_root)
-    sec_ctx = _security_context(server.repo_root)
+    if exclude_private:
+        res = streams_mod.filter_orchestrator_for_private(server.repo_root, res, exclude_private=True)
     return _fence_orchestrator_result(res, sec_ctx)
 
 
@@ -3777,6 +4032,7 @@ def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> d
         raise epic_mod.EosError(f"{path.name}: {card.error}")
 
     sec_ctx = _security_context(server.repo_root)
+    exclude_private_req = bool(args.get("exclude_private", False))
     is_priv_card = eos_rewind.is_private_card_context(
         card.meta, repo_root=server.repo_root, epic_root=ep.root
     )
@@ -3784,7 +4040,7 @@ def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> d
         profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=is_priv_card,
-        exclude_private_requested=False,
+        exclude_private_requested=exclude_private_req,
     )
     if priv_gate == "filter_private":
         raise eos_privacy.PrivacyPolicyError(
@@ -4598,6 +4854,7 @@ def _tool_list_worktrees(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         server.repo_root, epic_arg=epic_arg
     )
     sec_ctx = _security_context(server.repo_root)
+    exclude_private_req = bool(args.get("exclude_private", False))
     profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(server.repo_root)
 
@@ -4617,7 +4874,7 @@ def _tool_list_worktrees(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
             profile_allows_private_opt_in=profile_allows_private,
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=is_priv_wt,
-            exclude_private_requested=False,
+            exclude_private_requested=exclude_private_req,
         )
         filter_priv = gate == "filter_private"
         bound_out: dict[str, Any] | None = None
@@ -4711,7 +4968,7 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
             profile_allows_private_opt_in=profile_allows_private,
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=is_priv,
-            exclude_private_requested=False,
+            exclude_private_requested=bool(args.get("exclude_private", False)),
         )
         filter_priv = gate == "filter_private"
         ep_name = "[redacted]" if filter_priv else ep.name
@@ -5294,7 +5551,7 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
                 profile_allows_private_opt_in=profile_allows_private,
                 is_multi_user=sec_ctx["multi_user"],
                 is_private_stream=is_priv,
-                exclude_private_requested=False,
+                exclude_private_requested=bool(args.get("exclude_private", False)),
             )
             if gate == "filter_private" and is_priv:
                 if "path" in row and row["path"]:
@@ -6623,6 +6880,198 @@ def _tool_request_human_permission(server: "EosMcpServer", args: dict[str, Any])
     )
 
 
+def _enforce_card_lifecycle_privacy(
+    server: "EosMcpServer",
+    ep: Any,
+    card_id: str,
+    args: dict[str, Any],
+) -> None:
+    sec_ctx = _security_context(server.repo_root)
+    exclude_private_req = bool(args.get("exclude_private", False))
+    private_epic_ids, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
+    is_priv = (
+        eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root)
+        or _is_private_path_or_epic_ref(ep.name, private_epic_ids, private_rel_prefixes)
+        or _is_private_path_or_epic_ref(ep.display(ep.root), private_epic_ids, private_rel_prefixes)
+    )
+    if not is_priv:
+        for sub_dir in (ep.work, ep.root / "_eos" / "archive", ep.root / "_eos" / "trash"):
+            cpath = sub_dir / f"{card_id}.md"
+            if cpath.is_file():
+                try:
+                    parsed = epic_mod.parse_card(cpath)
+                    if not parsed.error and eos_rewind.is_private_card_context(
+                        parsed.meta, repo_root=server.repo_root, epic_root=ep.root
+                    ):
+                        is_priv = True
+                        break
+                except Exception:  # noqa: BLE001
+                    is_priv = True
+                    break
+    gate = evaluate_mcp_resource_gate(
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
+        is_multi_user=sec_ctx["multi_user"],
+        is_private_stream=is_priv,
+        exclude_private_requested=exclude_private_req,
+    )
+    if gate == "filter_private":
+        raise eos_privacy.PrivacyPolicyError(
+            f"Access to private card {ep.name}/{card_id} lifecycle operation is blocked under MCP profile={server.profile!r}"
+            + (" in multi_user mode." if sec_ctx["multi_user"] else ".")
+        )
+
+
+def _tool_card_archive(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    _enforce_card_lifecycle_privacy(server, ep, card_id, args)
+    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    res = eos_card_lifecycle.archive_card(
+        server.repo_root,
+        ep.root,
+        card_id,
+        actor=actor,
+        reason=str(args.get("reason") or ""),
+        allow_broken_refs=bool(args.get("allow_broken_refs", False)),
+    )
+    return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_card_unarchive(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    _enforce_card_lifecycle_privacy(server, ep, card_id, args)
+    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    res = eos_card_lifecycle.unarchive_card(
+        server.repo_root,
+        ep.root,
+        card_id,
+        actor=actor,
+        reason=str(args.get("reason") or ""),
+    )
+    return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_card_trash(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    _enforce_card_lifecycle_privacy(server, ep, card_id, args)
+    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    res = eos_card_lifecycle.trash_card(
+        server.repo_root,
+        ep.root,
+        card_id,
+        actor=actor,
+        reason=str(args.get("reason") or ""),
+        allow_broken_refs=bool(args.get("allow_broken_refs", False)),
+    )
+    return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_card_restore(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    _enforce_card_lifecycle_privacy(server, ep, card_id, args)
+    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    res = eos_card_lifecycle.restore_card(
+        server.repo_root,
+        ep.root,
+        card_id,
+        actor=actor,
+        reason=str(args.get("reason") or ""),
+    )
+    return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_email_draft_outbound(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    card_ref = str(args.get("card_id") or "").strip()
+    if card_ref and exclude_private:
+        try:
+            ep, cid = _resolve_epic_and_card(server.repo_root, None, card_id=card_ref)
+            if cid is not None:
+                _enforce_card_lifecycle_privacy(server, ep, cid, {"exclude_private": True})
+        except eos_privacy.PrivacyPolicyError:
+            raise
+        except Exception:  # noqa: BLE001
+            priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+            if _is_private_path_or_epic_ref(card_ref, priv_ids, priv_rels):
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Access to private card {card_ref!r} is blocked under MCP profile={server.profile!r}."
+                )
+    refs_arg = args.get("references")
+    decs_arg = args.get("decision_ids") or ()
+    res = eos_email_cos.draft_outbound_email(
+        server.repo_root,
+        to=str(args["to"]),
+        subject=str(args["subject"]),
+        body=str(args["body"]),
+        backend=str(args.get("backend") or "resend"),
+        kind=str(args.get("kind") or "proactive_briefing"),
+        card_id=card_ref,
+        thread_id=str(args["thread_id"]) if args.get("thread_id") else None,
+        in_reply_to=str(args["in_reply_to"]) if args.get("in_reply_to") else None,
+        references=list(refs_arg) if isinstance(refs_arg, list) else None,
+        from_address=str(args["from_address"]) if args.get("from_address") else None,
+        decision_ids=list(decs_arg),
+    )
+    return _scrub_host_paths_obj({**res, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_email_send_outbound(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    raw_actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    # MCP server agents can never spoof reserved human/owner identities or bypass the human wall.
+    eff_actor = "cos-agent" if raw_actor.lower() in ("human", "owner", "leader", "human_owner") else raw_actor
+    draft_id = str(args["draft_id"]).strip()
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        drafts_path = server.repo_root / eos_email_cos.OUTBOUND_DRAFTS_REL_PATH
+        if drafts_path.is_file() and not drafts_path.is_symlink():
+            try:
+                doc = json.loads(drafts_path.read_text(encoding="utf-8"))
+                d_row = (doc.get("drafts") or {}).get(draft_id)
+                d_cid = str((d_row or {}).get("card_id") or "").strip() if isinstance(d_row, dict) else ""
+                if d_cid and _is_private_path_or_epic_ref(d_cid, priv_ids, priv_rels):
+                    raise eos_privacy.PrivacyPolicyError(
+                        f"Access to private card {d_cid!r} email draft is blocked under MCP profile={server.profile!r}."
+                    )
+            except eos_privacy.PrivacyPolicyError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
+    res = eos_email_cos.send_outbound_email(
+        server.repo_root,
+        draft_id,
+        actor=eff_actor,
+        human_approved=False,
+        toctou_hash=str(args["toctou_hash"]).strip() if args.get("toctou_hash") else None,
+        mandate_context=args.get("mandate_context") if isinstance(args.get("mandate_context"), dict) else None,
+        dry_run=bool(args.get("dry_run", False)),
+    )
+    return _scrub_host_paths_obj({**res, "outcome_state": "applied"}, server.repo_root)
+
+
+def _tool_email_process_owner(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    raw_email = args.get("email")
+    if not isinstance(raw_email, dict):
+        raise ValueError("email must be an object")
+    res = eos_email_cos.process_owner_email_cos(
+        server.repo_root,
+        raw_email,
+        backend=str(args["backend"]) if args.get("backend") else None,
+        dry_run=bool(args.get("dry_run", False)),
+    )
+    out = _scrub_host_paths_obj(dict(res), server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    out["outcome_state"] = "applied"
+    return out
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (25 tools) ----
@@ -6649,6 +7098,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "lane": {"type": "string", "description": "Filter by lane."},
                     "stream": {"type": "string", "description": "Filter by stream."},
                     "fit_local": {"type": "boolean", "description": "Exclude cards exceeding local device capacity."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards from ready queue."},
                 }
             ),
             handler=_tool_ready,
@@ -6662,6 +7112,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "include_brief": {"type": "boolean", "description": "Include rendered agent brief (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Block reading private streams/cards."},
                 },
                 required=["card_id"],
             ),
@@ -6709,6 +7160,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             input_schema=_schema(
                 {
                     "strict": {"type": "boolean", "description": "Treat warnings as failures (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Redact private stream references from findings."},
                 }
             ),
             handler=_tool_verify_repo,
@@ -6717,7 +7169,11 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             name="eos_trust_status",
             tier="read",
             description="Inspect repo verification status, local trust policy, sandbox detection, and approved card count.",
-            input_schema=_schema({}),
+            input_schema=_schema(
+                {
+                    "exclude_private": {"type": "boolean", "description": "Redact private stream references and host paths."},
+                }
+            ),
             handler=_tool_trust_status,
         ),
         McpToolSpec(
@@ -6728,6 +7184,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "card_id": {"type": "string", "description": "Optional card ID or epic/card UID to inspect per-card budget status."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path when inspecting card_id."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards and redact host paths."},
                 }
             ),
             handler=_tool_usage_show,
@@ -6741,6 +7198,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "strict": {"type": "boolean", "description": "Treat stale generated/ or STATE.md auto section as errors."},
                     "decisions_base": {"type": "string", "description": "Git revision for append-only DECISIONS.md check (default: HEAD)."},
+                    "exclude_private": {"type": "boolean", "description": "Block validation of private streams/epics."},
                 }
             ),
             handler=_tool_validate,
@@ -6765,6 +7223,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "slug": {"type": "string", "description": "Optional sentinel slug; omit to list all sentinels."},
                     "require_ci": {"type": "boolean", "description": "Require ci_verified_green=true when checking readiness."},
                     "verify_head": {"type": "boolean", "description": "Require local git HEAD to match sentinel head_sha."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude sentinels referencing private epics."},
                 }
             ),
             handler=_tool_sentinel_check,
@@ -6781,6 +7240,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "tamper_alerts": {"type": "integer", "minimum": 0, "description": "Tamper/injection alert count signal."},
                     "max_stall_minutes": {"type": "number", "minimum": 0, "description": "Maximum observed stall duration in minutes."},
                     "protected_path_edits": {"type": "array", "items": {"type": "string"}, "description": "Detected edits touching protected paths."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/epics from orchestrator results."},
                 }
             ),
             handler=_tool_orchestrator_tick,
@@ -6819,6 +7279,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "card_id": {"type": "string", "description": "Card ID (e.g. S1-02) or EPIC_ID/CARD_ID."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "exclude_private": {"type": "boolean", "description": "Block reading dirty diff for private streams/cards."},
                 },
                 required=["card_id"],
             ),
@@ -6859,6 +7320,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "target_branch": {"type": "string", "description": "Optional target branch to compare ahead/merge state against."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path to correlate bound cards."},
+                    "exclude_private": {"type": "boolean", "description": "Redact private worktree/card bindings."},
                 }
             ),
             handler=_tool_list_worktrees,
@@ -6873,6 +7335,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "worktree": {"type": "string", "description": "Optional worktree path (validated against registered worktree boundary)."},
                     "target_branch": {"type": "string", "description": "Optional target branch to verify merge status against."},
+                    "exclude_private": {"type": "boolean", "description": "Redact private worktree/card bindings."},
                 }
             ),
             handler=_tool_worktree_status,
@@ -7359,6 +7822,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "confirm": {"type": "boolean", "description": "Actually remove eligible clean merged worktrees (default: false -> dry_run=true; never uses --force)."},
                     "target_branch": {"type": "string", "description": "Optional target branch to verify merge status against."},
+                    "exclude_private": {"type": "boolean", "description": "Redact private worktree/card bindings."},
                 }
             ),
             handler=_tool_worktree_gc,
@@ -7582,6 +8046,129 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["card_id", "awaiting_kind", "reason"],
             ),
             handler=_tool_request_human_permission,
+        ),
+        McpToolSpec(
+            name="eos_card_archive",
+            tier="cos_write",
+            effect_class="change",
+            description="Atomically move an unclaimed card from _eos/work/ to _eos/archive/ preserving history and private boundaries.",
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "reason": {"type": "string", "description": "Short rationale recorded in card history."},
+                    "allow_broken_refs": {"type": "boolean", "description": "Allow archiving even if active references exist (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_card_archive,
+        ),
+        McpToolSpec(
+            name="eos_card_unarchive",
+            tier="cos_write",
+            effect_class="change",
+            description="Atomically restore an archived card from _eos/archive/ back to _eos/work/.",
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Archived card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "reason": {"type": "string", "description": "Short rationale recorded in card history."},
+                    "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_card_unarchive,
+        ),
+        McpToolSpec(
+            name="eos_card_trash",
+            tier="cos_write",
+            effect_class="change",
+            description="Soft-delete an unclaimed card into _eos/trash/ preserving full metadata and history (never purges).",
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "reason": {"type": "string", "description": "Short rationale recorded in card history."},
+                    "allow_broken_refs": {"type": "boolean", "description": "Allow trashing even if active references exist (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_card_trash,
+        ),
+        McpToolSpec(
+            name="eos_card_restore",
+            tier="cos_write",
+            effect_class="change",
+            description="Restore a soft-deleted card from _eos/trash/ back to _eos/work/.",
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Trashed card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "reason": {"type": "string", "description": "Short rationale recorded in card history."},
+                    "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_card_restore,
+        ),
+        McpToolSpec(
+            name="eos_email_draft_outbound",
+            tier="cos_write",
+            effect_class="change",
+            description="Create a scrubbed, TOCTOU-hashed outbound email draft in 0o600 local storage without sending.",
+            input_schema=_schema(
+                {
+                    "to": {"type": "string", "description": "Recipient email address (or comma-separated addresses)."},
+                    "subject": {"type": "string", "description": "Email subject line."},
+                    "body": {"type": "string", "description": "Email body text (scrubbed for secrets/local paths)."},
+                    "backend": {"type": "string", "enum": list(eos_email_cos.OUTBOUND_EMAIL_BACKENDS), "description": "Outbound email backend (default: resend)."},
+                    "kind": {"type": "string", "description": "Outbound email kind (default: proactive_briefing)."},
+                    "card_id": {"type": "string", "description": "Optional linked card ID."},
+                    "thread_id": {"type": "string", "description": "Optional thread ID."},
+                    "in_reply_to": {"type": "string", "description": "Optional In-Reply-To Message-ID."},
+                    "references": {"type": "array", "items": {"type": "string"}, "description": "Optional References Message-IDs."},
+                    "from_address": {"type": "string", "description": "Optional sender From address."},
+                    "decision_ids": {"type": "array", "items": {"type": "string"}, "description": "Linked DEC-* IDs for bounded mandate authorization."},
+                    "exclude_private": {"type": "boolean", "description": "Block drafting outbound emails linked to private cards."},
+                },
+                required=["to", "subject", "body"],
+            ),
+            handler=_tool_email_draft_outbound,
+        ),
+        McpToolSpec(
+            name="eos_email_send_outbound",
+            tier="cos_write",
+            effect_class="send",
+            description="Gate, rate-fuse, and send a drafted outbound email via eos_remote_transport (enforces human wall on third-party sends).",
+            input_schema=_schema(
+                {
+                    "draft_id": {"type": "string", "description": "Draft ID created by eos_email_draft_outbound."},
+                    "toctou_hash": {"type": "string", "description": "Optional expected TOCTOU hash."},
+                    "mandate_context": {"type": "object", "description": "Optional bounded Decision-Mandate context."},
+                    "dry_run": {"type": "boolean", "description": "Evaluate gates and fuse without sending (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Block sending drafts linked to private cards."},
+                },
+                required=["draft_id"],
+            ),
+            handler=_tool_email_send_outbound,
+        ),
+        McpToolSpec(
+            name="eos_email_process_owner",
+            tier="cos_write",
+            effect_class="change",
+            description="Authenticate an inbound owner email (SPF/DKIM/DMARC + owner allowlist + loop/replay guards) or quarantine to #1 Inbox.",
+            input_schema=_schema(
+                {
+                    "email": {"type": "object", "description": "Inbound email payload dictionary (from, subject, body, auth results, message_id)."},
+                    "backend": {"type": "string", "enum": list(eos_email_cos.OUTBOUND_EMAIL_BACKENDS), "description": "Optional reply backend override."},
+                    "dry_run": {"type": "boolean", "description": "Evaluate auth/dispatch without sending reply (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Redact private references from returned payload."},
+                },
+                required=["email"],
+            ),
+            handler=_tool_email_process_owner,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(
@@ -7871,8 +8458,12 @@ class EosMcpServer:
                 self, {"exclude_private": exclude_private_req}, _for_resource=True
             ),
             "eos://board": lambda: _tool_board_snapshot(self, {"exclude_private": exclude_private_req}),
-            "eos://trust": lambda: _tool_trust_status(self, {}),
-            "eos://usage": lambda: _tool_usage_show(self, {}),
+            "eos://trust": lambda: _tool_trust_status(
+                self, {"exclude_private": exclude_private_req}, _for_resource=True
+            ),
+            "eos://usage": lambda: _tool_usage_show(
+                self, {"exclude_private": exclude_private_req}, _for_resource=True
+            ),
             "eos://decisions": lambda: _read_resource_decisions(
                 self, exclude_private_requested=exclude_private_req
             ),

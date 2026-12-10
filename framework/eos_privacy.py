@@ -546,26 +546,34 @@ def _resolve_stream_for_epic(
 
 
 def is_epic_meta_private(epic_root: Path | str) -> bool:
-    """Return True if ``<epic_root>/_eos/EPIC.md`` front matter declares ``private: true`` or ``visibility: private``."""
+    """Return True if ``<epic_root>/_eos/EPIC.md`` front matter declares ``private: true`` or ``visibility: private``.
+
+    Fails closed (returns True) on symlinked ``EPIC.md``, malformed YAML front matter,
+    or unreadable files so a syntax error never exposes a private epic as public.
+    """
     try:
         ep_dir = Path(epic_root).expanduser().resolve()
         ep_md = ep_dir / "_eos" / "EPIC.md"
-        if ep_md.is_symlink() or not ep_md.is_file():
+        if ep_md.is_symlink():
+            return True
+        if not ep_md.is_file():
             return False
-        raw = ep_md.read_text(encoding="utf-8", errors="replace")
+        raw = ep_md.read_text(encoding="utf-8", errors="strict")
         if not raw.startswith("---"):
             return False
         parts = raw.split("---", 2)
         if len(parts) < 3:
+            return True
+        if not parts[1].strip():
             return False
         fm = yaml.safe_load(parts[1])
         if not isinstance(fm, dict):
-            return False
+            return True
         if bool(fm.get("private", False)):
             return True
         return str(fm.get("visibility") or "").strip().lower() == "private"
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:  # noqa: BLE001 - fail closed on parse/IO errors
+        return True
 
 
 def is_epic_in_private_stream(

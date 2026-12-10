@@ -2298,7 +2298,11 @@ def render_proof_packet_markdown(
 
     if cm.get("distinct"):
         pairs = cm.get("pairs") or []
-        auditor_summary = pairs[0].get("summary") if pairs else "distinct writer != auditor"
+        raw_aud_sum = str(pairs[0].get("summary") or "") if pairs else "distinct writer != auditor"
+        auditor_summary = (
+            " ".join(sanitize_public_text(raw_aud_sum).splitlines()).replace("`", "'").strip()
+            or "distinct writer != auditor"
+        )
     elif cm.get("same_model_self_audit"):
         auditor_summary = "Same-Model Self-Audit (non-blocking)" if not cm.get("required") else "Same-Model Self-Audit (FAIL: cross-model required)"
     else:
@@ -2409,7 +2413,11 @@ def render_proof_packet_markdown(
         ])
         for c in cards:
             cid = f"`{c['id']}`"
-            title_cell = str(c.get("title") or "").replace("|", "\\|")
+            title_cell = (
+                " ".join(sanitize_public_text(str(c.get("title") or "")).splitlines())
+                .replace("|", "\\|")
+                .strip()
+            )
             st = f"`{c.get('status') or 'unknown'}`"
             recs = c.get("verify_receipts") or []
             if recs:
@@ -2431,9 +2439,16 @@ def render_proof_packet_markdown(
             else:
                 drift_cell = "`0 files drifted`"
 
-            aud = (c.get("cross_model") or {}).get("summary") or "_none_"
             if c.get("is_private"):
                 aud = "[redacted]"
+            else:
+                raw_aud = (c.get("cross_model") or {}).get("summary") or ""
+                clean_aud = (
+                    " ".join(sanitize_public_text(str(raw_aud)).splitlines())
+                    .replace("|", "\\|")
+                    .strip()
+                )
+                aud = clean_aud or "_none_"
             lines.append(f"| {cid} | {title_cell} | {st} | {rec_cell} | {sha_cell} | {drift_cell} | {aud} |")
         lines.append("")
 

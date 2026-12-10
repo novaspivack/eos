@@ -148,8 +148,8 @@ def _clamp_session_mode(server_mode: str, requested_mode: str) -> str:
     """Clamp requested mode monotonically so a session can never exceed server_mode."""
     if server_mode == "inbox_only":
         return "inbox_only"
-    if requested_mode == "inbox_only" and server_mode in ("readonly", "owner_readonly"):
-        return server_mode
+    if requested_mode == "inbox_only":
+        return "inbox_only"
     if ACP_MODE_RANKS[requested_mode] <= ACP_MODE_RANKS[server_mode]:
         return requested_mode
     return server_mode
@@ -299,11 +299,12 @@ def _is_private_target_for_tool(
                 epic_arg,
                 card_id=card_arg if isinstance(card_arg, str) else None,
             )
-        except Exception:  # noqa: BLE001
-            return False
+        except Exception:  # noqa: BLE001 — fail closed on unresolved/unreadable targets
+            return True
 
         if (
             eos_privacy.is_epic_in_private_stream(repo_root, ep.root)
+            or eos_privacy.is_epic_meta_private(ep.root)
             or eos_mcp._is_private_path_or_epic_ref(ep.name, private_epic_ids, private_rel_prefixes)
             or eos_mcp._is_private_path_or_epic_ref(
                 ep.display(ep.root), private_epic_ids, private_rel_prefixes
@@ -312,16 +313,17 @@ def _is_private_target_for_tool(
             return True
 
         if resolved_cid:
-            card_path = ep.work / f"{resolved_cid}.md"
-            if card_path.is_file():
-                try:
-                    parsed = eos_mcp.epic_mod.parse_card(card_path)
-                    if not parsed.error and eos_rewind.is_private_card_context(
-                        parsed.meta, repo_root=repo_root, epic_root=ep.root
-                    ):
+            for candidate_dir in (ep.work, ep.root / "_eos" / "archive", ep.root / "_eos" / "trash"):
+                card_path = candidate_dir / f"{resolved_cid}.md"
+                if card_path.is_file():
+                    try:
+                        parsed = eos_mcp.epic_mod.parse_card(card_path)
+                        if not parsed.error and eos_rewind.is_private_card_context(
+                            parsed.meta, repo_root=repo_root, epic_root=ep.root
+                        ):
+                            return True
+                    except Exception:  # noqa: BLE001
                         return True
-                except Exception:  # noqa: BLE001
-                    return True
     return False
 
 

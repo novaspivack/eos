@@ -2100,7 +2100,7 @@ def _matches_writable_selector(
     return False
 
 
-def _collect_orchestrator_payload(repo_root: Path) -> dict[str, Any]:
+def _collect_orchestrator_payload(repo_root: Path, *, exclude_private: bool = False) -> dict[str, Any]:
     default_payload: dict[str, Any] = {
         "ok": False,
         "enabled": False,
@@ -2127,7 +2127,7 @@ def _collect_orchestrator_payload(repo_root: Path) -> dict[str, Any]:
             out.setdefault("recent_adjudications", [])
             out.setdefault("recent_skeptic_audits", [])
             out.setdefault("pending_escalations", [])
-            return out
+            return streams.filter_orchestrator_for_private(repo_root, out, exclude_private=exclude_private)
     except Exception:  # noqa: BLE001
         pass
     return default_payload
@@ -5095,12 +5095,13 @@ def create_live_server(
         if ep_obj is None:
             return None
         ep_res = ep_obj.root.resolve()
-        if _is_path_in_private_scope(target_ctx, ep_res):
+        if _is_path_in_private_scope(target_ctx, ep_res) or eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res):
             return "Access to private stream card refused."
         if clean_card and "/" not in clean_card and "\\" not in clean_card and ".." not in clean_card:
-            card_file = (ep_obj.work / f"{clean_card}.md").resolve()
-            if card_file.is_relative_to(ep_obj.work.resolve()) and _is_path_in_private_scope(target_ctx, card_file):
-                return "Access to private card refused."
+            for sub_dir in (ep_obj.work, ep_obj.root / "_eos" / "archive", ep_obj.root / "_eos" / "trash"):
+                card_file = (sub_dir / f"{clean_card}.md").resolve()
+                if card_file.is_relative_to(ep_res) and _is_path_in_private_scope(target_ctx, card_file):
+                    return "Access to private card refused."
         return None
 
     def _collect_cards_lifecycle_payload(target_ctx: _RepoContext) -> dict[str, Any]:
@@ -5728,7 +5729,7 @@ def create_live_server(
                         "repo_id": ctx.repo_id,
                     },
                 )
-                return
+                return False
             sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
                 gate = evaluate_portfolio_http_gate(
@@ -5741,7 +5742,7 @@ def create_live_server(
                         "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
                     },
                 )
-                return
+                return False
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
                 parsed_o = urllib.parse.urlsplit(origin)
@@ -6293,10 +6294,11 @@ def create_live_server(
                 return
             if route_path == "/api/sentinels":
                 sents = eos_sentinel.list_sentinels(ctx.repo_root) if eos_sentinel is not None else []
+                sents = streams.filter_sentinels_for_private(ctx.repo_root, sents, exclude_private=ctx.exclude_private)
                 self._send_json(200, {"ok": True, "sentinels": sents}, head_only=head_only)
                 return
             if route_path == "/api/orchestrator":
-                orch = _collect_orchestrator_payload(ctx.repo_root)
+                orch = _collect_orchestrator_payload(ctx.repo_root, exclude_private=ctx.exclude_private)
                 self._send_json(200, {"ok": True, "orchestrator": orch}, head_only=head_only)
                 return
             if route_path == "/api/templates":
@@ -9287,6 +9289,12 @@ def create_live_server(
                 except eos_control.ControlError as exc:
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
                     return
+                if ctx.exclude_private and (
+                    eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root)
+                    or _is_path_in_private_scope(ctx, ep.root.resolve())
+                ):
+                    self._send_json(403, {"error": "forbidden_path", "message": "Access to private stream card refused."})
+                    return
                 try:
                     resume_fn = getattr(em, "resume_human_card", None)
                     if callable(resume_fn):
@@ -9354,6 +9362,12 @@ def create_live_server(
                     ep = eos_control._resolve_epic(ctx.repo_root, lc_epic, em, snapshot=snap)
                 except eos_control.ControlError as exc:
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                if ctx.exclude_private and (
+                    eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root)
+                    or _is_path_in_private_scope(ctx, ep.root.resolve())
+                ):
+                    self._send_json(403, {"error": "forbidden_path", "message": "Access to private stream card refused."})
                     return
                 fn_map = {
                     "/api/cards/archive": eos_card_lifecycle.archive_card,
@@ -9438,6 +9452,12 @@ def create_live_server(
                             return
                         for r_ep, r_cids in grouped.items():
                             ep = eos_control._resolve_epic(ctx.repo_root, r_ep, em, snapshot=snap)
+                            if ctx.exclude_private and (
+                                eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root)
+                                or _is_path_in_private_scope(ctx, ep.root.resolve())
+                            ):
+                                self._send_json(403, {"error": "forbidden_path", "message": "Access to private stream card refused."})
+                                return
                             res = eos_card_lifecycle.purge_trashed_cards(
                                 ctx.repo_root,
                                 ep.root,
@@ -9459,6 +9479,12 @@ def create_live_server(
                                 self._send_json(403, {"error": "forbidden_path", "message": cid_priv})
                                 return
                         ep = eos_control._resolve_epic(ctx.repo_root, pg_epic, em, snapshot=snap)
+                        if ctx.exclude_private and (
+                            eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root)
+                            or _is_path_in_private_scope(ctx, ep.root.resolve())
+                        ):
+                            self._send_json(403, {"error": "forbidden_path", "message": "Access to private stream card refused."})
+                            return
                         res = eos_card_lifecycle.purge_trashed_cards(
                             ctx.repo_root,
                             ep.root,

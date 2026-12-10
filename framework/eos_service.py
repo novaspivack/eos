@@ -617,7 +617,11 @@ def render_service_configs(
         base_dir = Path(target_dir).expanduser()
     else:
         base_dir = _default_service_dir(eff_os, home_dir=home_dir)
-    _assert_safe_dir_and_dest(base_dir)
+    # Only probe filesystem symlink safety during pure rendering when caller supplied
+    # an explicit target_dir/home_dir; default host home dirs (~/.config) may not be
+    # lstat()-accessible inside cross-OS dry-run sandboxes and are checked strictly on write.
+    if target_dir is not None or home_dir is not None:
+        _assert_safe_dir_and_dest(base_dir)
 
     cmd_prefix = _resolve_portable_eos_command(
         root,

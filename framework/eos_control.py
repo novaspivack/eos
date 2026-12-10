@@ -5379,9 +5379,10 @@ def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
     except Exception:  # noqa: BLE001
         detail = ""
     if detail:
-        detail = eos_security.sanitize_untrusted_text(detail)[:360]
+        detail = _redact_secrets(eos_security.sanitize_untrusted_text(detail))[:360]
         return f"HTTP {status}: {detail}" if status else detail
-    return f"HTTP {status} {reason}".strip() if status else (reason or str(exc))
+    safe_reason = _redact_secrets(reason or str(exc))
+    return f"HTTP {status} {safe_reason}".strip() if status else safe_reason
 
 
 def _normalize_alternating_turns(turns: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -5820,14 +5821,16 @@ def handle_chat_message(
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,128}$")
 _SECRET_REDACT_RES = (
     re.compile(r"\b(?:sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})\b"),
-    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]{12,}"),
+    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._+/=-]{12,}"),
+    re.compile(r"(?i)((?:x-api-key|api[_-]?key|access[_-]?token|secret[_-]?key|client[_-]?secret|authorization)\s*[:=]\s*['\"]?)[A-Za-z0-9._+/=-]{8,}"),
 )
 
 
 def _redact_secrets(text: str) -> str:
-    s = text
+    s = str(text or "")
     s = _SECRET_REDACT_RES[0].sub("[REDACTED]", s)
     s = _SECRET_REDACT_RES[1].sub(r"\1[REDACTED]", s)
+    s = _SECRET_REDACT_RES[2].sub(r"\1[REDACTED]", s)
     return s
 
 

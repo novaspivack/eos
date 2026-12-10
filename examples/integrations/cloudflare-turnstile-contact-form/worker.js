@@ -398,17 +398,11 @@ function buildCorsHeaders(request, env) {
     "X-Content-Type-Options": "nosniff",
     Vary: "Origin",
   };
-  if (allowedOrigins.length > 0) {
-    if (reqOrigin && allowedOrigins.includes(reqOrigin)) {
-      headers["Access-Control-Allow-Origin"] = reqOrigin;
-      headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
-      headers["Access-Control-Allow-Headers"] = "Content-Type, Accept";
-      headers["Access-Control-Max-Age"] = "86400";
-    }
-  } else if (reqOrigin) {
+  if (allowedOrigins.length > 0 && reqOrigin && allowedOrigins.includes(reqOrigin)) {
     headers["Access-Control-Allow-Origin"] = reqOrigin;
     headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
     headers["Access-Control-Allow-Headers"] = "Content-Type, Accept";
+    headers["Access-Control-Max-Age"] = "86400";
   }
   return headers;
 }
@@ -467,7 +461,7 @@ export async function handleContactRequest(request, env = {}, options = {}) {
   const allowedOrigins = parseCsvList(env.ALLOWED_ORIGINS);
   const reqOrigin = request.headers.get("Origin");
 
-  if (allowedOrigins.length > 0 && reqOrigin && !allowedOrigins.includes(reqOrigin)) {
+  if (reqOrigin && (allowedOrigins.length === 0 || !allowedOrigins.includes(reqOrigin))) {
     return jsonResponse({ ok: false, error: "Origin not allowed." }, 403, corsHeaders);
   }
 

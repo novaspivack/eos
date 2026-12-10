@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path, PurePosixPath
+import posixpath
 import re
 import shlex
 import stat
@@ -151,7 +152,6 @@ _READONLY_VERBS: frozenset[str] = frozenset(
         "fgrep",
         "rg",
         "ag",
-        "find",
         "stat",
         "file",
         "wc",
@@ -696,12 +696,20 @@ def _strip_env_and_wrappers(tokens: list[str]) -> list[str]:
 
 
 def _is_safe_temp_path(target: str) -> bool:
-    norm = target.replace("\\", "/").strip()
+    raw = target.replace("\\", "/").strip()
+    if not raw or any(ch in raw for ch in ("*", "?", "[", "{", "$", "~")):
+        return False
+    raw_segs = [seg for seg in raw.split("/") if seg]
+    if ".." in raw_segs:
+        return False
+    norm = posixpath.normpath(raw)
+    if not norm.startswith("/"):
+        return False
     for pfx in _SAFE_TEMP_PREFIXES:
         if norm.startswith(pfx):
             rest = norm[len(pfx) :].strip("/")
             # `/tmp` or `/tmp/*` alone is NOT a safe specific target; `/tmp/foo.txt` or `/tmp/dir/a` is.
-            if rest and not any(ch in rest for ch in ("*", "?", "[")):
+            if rest and rest != ".":
                 return True
     return False
 
@@ -712,6 +720,8 @@ def _is_broad_or_root_target(target: str) -> bool:
         return True
     # Normalize trailing slash for checks except "/"
     norm = "/" if s == "/" else s.rstrip("/")
+    if norm.startswith("/") and not any(ch in norm for ch in ("*", "?", "[", "$", "~")):
+        norm = posixpath.normpath(norm)
     if norm in ("/", "/*", "~", "~/", "~/*", "$HOME", "${HOME}", ".", "./", "..", "../", "*", "./*"):
         return True
     if norm.startswith(("$HOME/", "${HOME}/", "~/")):
@@ -1014,6 +1024,122 @@ def _analyze_git_command(
 _RISK_RANK = {"safe": 0, "caution": 1, "destructive": 2}
 
 
+def _extract_shell_c_payload(args: Sequence[str]) -> str | None:
+    """Return the inline script argument for ``sh/bash/zsh -c`` or combined flags like ``-lc`` / ``-ec``."""
+    skip_next = False
+    for idx, tok in enumerate(args):
+        if skip_next:
+            skip_next = False
+            continue
+        if tok == "--":
+            break
+        if tok in ("-o", "+o"):
+            skip_next = True
+            continue
+        if tok == "-c" or (tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:]):
+            if idx + 1 < len(args):
+                return args[idx + 1]
+            return ""
+    return None
+
+
+def _analyze_find_command(
+    args: list[str],
+    *,
+    matched_rules: list[str],
+    reasons: list[str],
+    target_paths: list[str],
+    repo_root: Path | None,
+    depth: int,
+) -> tuple[str, bool, bool]:
+    """Return ``(risk, protected_hit, is_mutating)`` for a ``find`` command."""
+    root_paths: list[str] = []
+    idx = 0
+    while idx < len(args):
+        tok = args[idx]
+        if tok in ("(", ")", "!", ",", ";") or tok.startswith("-"):
+            break
+        root_paths.append(tok)
+        idx += 1
+    if not root_paths:
+        root_paths = ["."]
+
+    overall_risk = "safe"
+    protected_hit = False
+    is_mutating = False
+
+    i = idx
+    while i < len(args):
+        tok = args[i]
+        low = tok.lower()
+        if low == "-delete":
+            is_mutating = True
+            target_paths.extend(root_paths)
+            for rp in root_paths:
+                if _is_protected_path_token(rp, repo_root=repo_root):
+                    protected_hit = True
+                    matched_rules.append("protected_path_delete")
+                    reasons.append(f"Refusing find -delete on protected path {rp!r}.")
+                if _is_safe_temp_path(rp):
+                    overall_risk = _max_risk(overall_risk, "caution")
+                    matched_rules.append("find_delete_temp")
+                    reasons.append(f"find -delete targeting temporary directory {rp!r}.")
+                else:
+                    overall_risk = _max_risk(overall_risk, "destructive")
+                    matched_rules.append("find_delete_destructive")
+                    reasons.append(f"Destructive find -delete targeting {rp!r}.")
+            i += 1
+            continue
+
+        if low in ("-fprint", "-fprint0", "-fprintf", "-fls"):
+            is_mutating = True
+            if i + 1 < len(args):
+                out_path = args[i + 1]
+                target_paths.append(out_path)
+                if _is_protected_path_token(out_path, repo_root=repo_root):
+                    protected_hit = True
+                    matched_rules.append("protected_path_redirect")
+                    reasons.append(f"Refusing find {low} output to protected path {out_path!r}.")
+            i += 3 if low == "-fprintf" else 2
+            continue
+
+        if low in ("-exec", "-execdir", "-ok", "-okdir"):
+            inner_tokens: list[str] = []
+            j = i + 1
+            while j < len(args) and args[j] not in (";", "\\;", "+"):
+                inner_tokens.append(args[j])
+                j += 1
+            if inner_tokens:
+                if depth >= 4:
+                    is_mutating = True
+                    overall_risk = _max_risk(overall_risk, "destructive")
+                    matched_rules.append("find_exec_nesting_limit")
+                    reasons.append("Nested find -exec exceeded inspection depth.")
+                else:
+                    for rp in root_paths:
+                        expanded = [t.replace("{}", rp) for t in inner_tokens]
+                        sub_cmd = shlex.join(expanded)
+                        nested = _analyze_command_internal(sub_cmd, repo_root=repo_root, depth=depth + 1)
+                        overall_risk = _max_risk(overall_risk, nested["command_risk"])
+                        protected_hit = protected_hit or nested["is_constitution_or_protected"]
+                        is_mutating = is_mutating or nested["is_mutating"]
+                        matched_rules.extend(nested["matched_rules"])
+                        reasons.extend(nested["reasons"])
+                        target_paths.extend(nested["target_paths"])
+                        inner_verb = Path(expanded[0]).name.lower() if expanded else ""
+                        if inner_verb and inner_verb not in _READONLY_VERBS and not nested["is_mutating"]:
+                            is_mutating = True
+                            overall_risk = _max_risk(overall_risk, "caution")
+                            matched_rules.append("find_exec_command")
+                            reasons.append(f"find {low} executes non-readonly command {inner_verb!r}.")
+            i = j + 1
+            continue
+
+        i += 1
+
+    return overall_risk, protected_hit, is_mutating
+
+
 def _max_risk(a: str, b: str) -> str:
     return a if _RISK_RANK[a] >= _RISK_RANK[b] else b
 
@@ -1081,18 +1207,38 @@ def _analyze_command_internal(
         verb = Path(verb_raw).name.lower()
         args = tokens[1:]
 
-        # Inspect nested `sh -c "..."`, `bash -c "..."`, etc. (bounded depth)
-        if depth < 2 and verb in ("sh", "bash", "zsh", "dash", "ksh") and "-c" in args:
-            c_idx = args.index("-c")
-            if c_idx + 1 < len(args):
-                nested = _analyze_command_internal(args[c_idx + 1], repo_root=repo_root, depth=depth + 1)
-                overall_risk = _max_risk(overall_risk, nested["command_risk"])
-                protected_hit = protected_hit or nested["is_constitution_or_protected"]
-                is_mutating = is_mutating or nested["is_mutating"]
-                matched_rules.extend(nested["matched_rules"])
-                reasons.extend(nested["reasons"])
-                target_paths.extend(nested["target_paths"])
+        # Inspect nested `sh -c "..."`, `bash -lc "..."`, `sh -ec "..."`, etc. (bounded depth)
+        if verb in ("sh", "bash", "zsh", "dash", "ksh"):
+            c_payload = _extract_shell_c_payload(args)
+            if c_payload is not None:
+                if depth < 4:
+                    nested = _analyze_command_internal(c_payload, repo_root=repo_root, depth=depth + 1)
+                    overall_risk = _max_risk(overall_risk, nested["command_risk"])
+                    protected_hit = protected_hit or nested["is_constitution_or_protected"]
+                    is_mutating = is_mutating or nested["is_mutating"]
+                    matched_rules.extend(nested["matched_rules"])
+                    reasons.extend(nested["reasons"])
+                    target_paths.extend(nested["target_paths"])
+                else:
+                    is_mutating = True
+                    overall_risk = _max_risk(overall_risk, "destructive")
+                    matched_rules.append("shell_nesting_limit")
+                    reasons.append("Nested shell -c invocation exceeded inspection depth.")
                 continue
+
+        if verb == "find":
+            f_risk, f_prot, f_mut = _analyze_find_command(
+                args,
+                matched_rules=matched_rules,
+                reasons=reasons,
+                target_paths=target_paths,
+                repo_root=repo_root,
+                depth=depth,
+            )
+            overall_risk = _max_risk(overall_risk, f_risk)
+            protected_hit = protected_hit or f_prot
+            is_mutating = is_mutating or f_mut
+            continue
 
         if verb == "rm":
             is_mutating = True

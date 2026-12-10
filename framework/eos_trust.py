@@ -88,6 +88,10 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_mcp_http.py",
     "eos_card_lifecycle.py",
     "eos_email_cos.py",
+    "eos_service.py",
+    "eos_guard.py",
+    "eos_sentinel.py",
+    "eos_rollback.py",
     "_atomic.py",
 )
 

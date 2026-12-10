@@ -93,7 +93,7 @@ jobs:
               secret=secret,
               signature_header=str(envelope.get("signature") or ""),
               timestamp_header=str(envelope.get("timestamp") or ""),
-              nonce_header=str(envelope.get("nonce") or ""),
+              nonce=str(envelope.get("nonce") or ""),
           )
           if not ok:
               print(f"ERROR: HMAC verification failed: {reason}", file=sys.stderr)
