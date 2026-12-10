@@ -34,6 +34,7 @@ Provides:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import os
@@ -45,6 +46,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -203,6 +205,33 @@ MAX_SPI_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_SPI_PAYLOAD_BYTES = 262_144  # 256 KiB
 MAX_SPI_PAYLOAD_BYTES_CAP = 2_097_152  # 2 MiB
 MINIMAL_SAFE_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+
+DEFAULT_RUN_RESERVATION_USD = 0.50
+DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR = 12
+DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR = 90
+DEFAULT_MAX_CARD_FILES = 25
+DEFAULT_MAX_CARD_LOC = 1500
+DEFAULT_MAX_VERIFIER_ROUNDS = 2
+DEFAULT_MAX_SELF_HEAL_RETRIES = 2
+DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H = 10
+DEFAULT_RESERVATION_TTL_SECONDS = 3600.0
+
+JOURNAL_PHASES: tuple[str, ...] = (
+    "CLAIMED",
+    "RUNNING",
+    "VERIFYING_LOCAL",
+    "CROSS_MODEL_AUDITING",
+    "PR_OPENED",
+    "DONE",
+    "REWOUND_TODO",
+    "HELD",
+)
+JOURNAL_ACTIVE_PHASES: frozenset[str] = frozenset(
+    {"CLAIMED", "RUNNING", "VERIFYING_LOCAL", "CROSS_MODEL_AUDITING"}
+)
+JOURNAL_TERMINAL_PHASES: frozenset[str] = frozenset(
+    {"PR_OPENED", "DONE", "REWOUND_TODO", "HELD"}
+)
 
 _PROFILE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _CAPABILITY_TOKEN_RE = re.compile(r"^[a-z][a-z0-9_:-]{0,63}$")
@@ -1909,6 +1938,74 @@ class ResultsLedger:
             "recent": recent,
         }
 
+    def tombstone_cards(
+        self,
+        card_ids: Sequence[str],
+        decision_id: str,
+        *,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Mark ResultsLedger entries matching ``card_ids`` as ``tombstoned_by_rollback``."""
+        targets = {str(cid or "").strip() for cid in (card_ids or ()) if str(cid or "").strip()}
+        clean_dec = scrub_secrets(str(decision_id or "").strip())[:96]
+        if not clean_dec:
+            raise AutopilotLedgerError("decision_id must be non-empty when tombstoning ResultsLedger")
+        if not targets:
+            return {"ok": True, "decision_id": clean_dec, "tombstoned_count": 0, "tombstoned_seqs": []}
+
+        tomb_ts = _utc_iso()
+        clean_reason = scrub_secrets(reason).strip()[:240]
+        tombstoned_seqs: list[int] = []
+        with results_ledger_lock(self.repo_root):
+            doc = self._load_unlocked()
+            entries: list[dict[str, Any]] = []
+            for raw_entry in doc["entries"]:
+                entry = dict(raw_entry)
+                cid = str(entry.get("card_id") or "").strip()
+                cuid = str(entry.get("card_uid") or "").strip()
+                cuid_short = cuid.rsplit("/", 1)[-1].strip() if "/" in cuid else cuid
+                matched = bool(
+                    (cid and cid in targets)
+                    or (cuid and cuid in targets)
+                    or (cuid_short and cuid_short in targets)
+                )
+                if matched:
+                    entry["status"] = "tombstoned_by_rollback"
+                    entry["tombstoned_by_decision"] = clean_dec
+                    entry["tombstoned_at"] = tomb_ts
+                    if clean_reason:
+                        entry["tombstoned_reason"] = clean_reason
+                    tags = [str(t) for t in (entry.get("tags") or []) if str(t).strip()]
+                    if "tombstoned_by_rollback" not in tags:
+                        tags.append("tombstoned_by_rollback")
+                    entry["tags"] = tags[:16]
+                    if entry.get("seq") is not None:
+                        try:
+                            tombstoned_seqs.append(int(entry["seq"]))
+                        except (TypeError, ValueError):
+                            pass
+                entries.append(entry)
+            doc["entries"] = entries
+            _atomic_write_json_0600(self.path, doc)
+
+        return {
+            "ok": True,
+            "decision_id": clean_dec,
+            "tombstoned_count": len(tombstoned_seqs),
+            "tombstoned_seqs": tombstoned_seqs,
+        }
+
+
+def tombstone_results_ledger(
+    repo_root: Path | str,
+    card_ids: Sequence[str],
+    decision_id: str,
+    *,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Tombstone ``ResultsLedger`` entries for rolled-back ``card_ids`` with ``status: "tombstoned_by_rollback"``."""
+    return ResultsLedger(repo_root).tombstone_cards(card_ids, decision_id, reason=reason)
+
 
 # ---------------------------------------------------------------------------
 # 4. Short-Term vs. Long-Term Memory Decoupling (StartupContextMiddleware)
@@ -2121,8 +2218,9 @@ class StartupContextMiddleware:
                 truncated_count += 1
                 continue
             ds = entry.get("diffstat") or {}
+            tomb_prefix = "[TOMBSTONED_BY_ROLLBACK] " if str(entry.get("status") or "").strip().lower() == "tombstoned_by_rollback" else ""
             raw_line = (
-                f"[{entry.get('outcome', 'loss').upper()}] "
+                f"{tomb_prefix}[{entry.get('outcome', 'loss').upper()}] "
                 f"{entry.get('card_uid') or entry.get('card_id') or 'card'}: "
                 f"{entry.get('summary') or entry.get('reason') or 'no summary'} "
                 f"(files={int(ds.get('files_changed') or 0)}, "
@@ -3258,6 +3356,1253 @@ class MiddlewareChain:
         )
 
 
+# ---------------------------------------------------------------------------
+# 6. v1.9.0 Hardened Autopilot v2 Safety Primitives (Locks, Reservations,
+#    4-Phase Journal, Crash Reconciler, Oscillation/Churn Breakers, PR Ledger)
+# ---------------------------------------------------------------------------
+
+_KERNEL_INPROC_LOCK_GUARD = threading.Lock()
+_KERNEL_INPROC_LOCKS: dict[str, threading.Lock] = {}
+_KERNEL_HELD_LOCKS_TLS = threading.local()
+
+
+def _kernel_inproc_lock(path: Path) -> threading.Lock:
+    key = str(path)
+    with _KERNEL_INPROC_LOCK_GUARD:
+        lk = _KERNEL_INPROC_LOCKS.get(key)
+        if lk is None:
+            lk = threading.Lock()
+            _KERNEL_INPROC_LOCKS[key] = lk
+        return lk
+
+
+def _kernel_held_locks() -> list[str]:
+    held = getattr(_KERNEL_HELD_LOCKS_TLS, "kinds", None)
+    if held is None:
+        held = []
+        _KERNEL_HELD_LOCKS_TLS.kinds = held
+    return held
+
+
+def autopilot_dispatch_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/autopilot_dispatch.lock``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_dispatch.lock"
+
+
+def budget_reservations_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/budget_reservations.json``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "budget_reservations.json"
+
+
+def autopilot_journal_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/autopilot_journal.lock``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_journal.lock"
+
+
+def autopilot_journal_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/autopilot_journal.json``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_journal.json"
+
+
+def wave_history_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/wave_history.lock``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "wave_history.lock"
+
+
+def wave_history_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/wave_history.json``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "wave_history.json"
+
+
+def autopilot_prs_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/autopilot_prs.lock``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_prs.lock"
+
+
+def autopilot_prs_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/autopilot_prs.json``."""
+    return Path(repo_root).expanduser().resolve() / ".eos-local" / "autopilot_prs.json"
+
+
+@contextmanager
+def _non_nested_eos_local_lock(repo_root: Path | str, lock_filename: str, lock_kind: str) -> Iterator[Path]:
+    held = _kernel_held_locks()
+    if any(k != lock_kind for k in held):
+        raise AutopilotLedgerError(
+            f"Forbidden nested autopilot lock acquisition: {' -> '.join(held)} -> {lock_kind}"
+        )
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = _ensure_safe_eos_local_dir(root, create=True)
+    if os.name != "nt":
+        try:
+            os.chmod(local_dir, 0o700)
+        except OSError:
+            pass
+    lock_path = local_dir / lock_filename
+    if os.path.islink(str(lock_path)) or lock_path.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked {lock_filename}: {lock_path}")
+    if lock_path.exists() and lock_path.is_dir():
+        raise AutopilotLedgerError(f"Refusing directory at {lock_filename}: {lock_path}")
+    _assert_safe_boundary_file(lock_path, boundary_root=local_dir, label=lock_filename)
+
+    if lock_kind in held:
+        yield lock_path
+        return
+
+    inproc = _kernel_inproc_lock(lock_path)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(lock_path), flags, 0o600)
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise AutopilotLedgerError(f"Lock target is not a regular file: {lock_path}")
+            if os.name != "nt":
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            held.append(lock_kind)
+            try:
+                yield lock_path
+            finally:
+                if held and held[-1] == lock_kind:
+                    held.pop()
+                elif lock_kind in held:
+                    held.remove(lock_kind)
+                if fcntl is not None:
+                    try:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            os.close(fd)
+
+
+@contextmanager
+def autopilot_dispatch_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.eos-local/autopilot_dispatch.lock``."""
+    with _non_nested_eos_local_lock(repo_root, "autopilot_dispatch.lock", "autopilot_dispatch_lock") as lp:
+        yield lp
+
+
+@contextmanager
+def autopilot_journal_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.eos-local/autopilot_journal.lock``."""
+    with _non_nested_eos_local_lock(repo_root, "autopilot_journal.lock", "autopilot_journal_lock") as lp:
+        yield lp
+
+
+@contextmanager
+def wave_history_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.eos-local/wave_history.lock``."""
+    with _non_nested_eos_local_lock(repo_root, "wave_history.lock", "wave_history_lock") as lp:
+        yield lp
+
+
+@contextmanager
+def autopilot_prs_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.eos-local/autopilot_prs.lock``."""
+    with _non_nested_eos_local_lock(repo_root, "autopilot_prs.lock", "autopilot_prs_lock") as lp:
+        yield lp
+
+
+def _read_eos_local_json(
+    repo_root: Path | str,
+    filename: str,
+    default: Any,
+    *,
+    strict_permissions: bool = False,
+) -> Any:
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = _ensure_safe_eos_local_dir(root, create=False)
+    target = local_dir / filename
+    _assert_no_symlinked_eos_ancestors(target, boundary_root=root, label=filename)
+    if os.path.islink(str(target)) or target.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked {filename}: {target}")
+    if not target.exists():
+        return copy.deepcopy(default)
+    _assert_safe_boundary_file(
+        target,
+        boundary_root=local_dir,
+        label=filename,
+        strict_permissions=strict_permissions,
+    )
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(target), flags)
+    except OSError as exc:
+        raise AutopilotLedgerError(f"Failed to open {filename} ({target}): {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AutopilotLedgerError(f"{filename} is not a regular file: {target}")
+        if strict_permissions and os.name != "nt":
+            mode_bits = stat.S_IMODE(st.st_mode)
+            if mode_bits & 0o077:
+                raise AutopilotLedgerError(
+                    f"Unsafe permissions 0o{mode_bits:03o} on {filename} ({target}); expected 0o600"
+                )
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw = fh.read()
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if not raw.strip():
+        return copy.deepcopy(default)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise AutopilotLedgerError(f"Corrupted JSON in {filename} ({target}): {exc}") from exc
+
+
+def _write_eos_local_json_0600(repo_root: Path | str, filename: str, payload: Any) -> Path:
+    root = Path(repo_root).expanduser().resolve()
+    local_dir = _ensure_safe_eos_local_dir(root, create=True)
+    if os.name != "nt":
+        try:
+            os.chmod(local_dir, 0o700)
+        except OSError:
+            pass
+    target = local_dir / filename
+    _assert_no_symlinked_eos_ancestors(target, boundary_root=root, label=filename)
+    _assert_safe_boundary_file(target, boundary_root=local_dir, label=filename)
+    return _atomic_write_json_0600(target, payload)
+
+
+def _is_pid_alive(pid: Any) -> bool:
+    if isinstance(pid, bool) or pid is None:
+        return False
+    try:
+        pid_int = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid_int <= 1:
+        return False
+    try:
+        os.kill(pid_int, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def resolve_effective_autopilot_limits(
+    repo_root: Path | str,
+    *,
+    master_policy: dict[str, Any] | None = None,
+    repo_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve monotonically clamped Autopilot v2 caps from config, governance, and master_policy."""
+    root = Path(repo_root).expanduser().resolve()
+    eff_rc = dict(repo_config) if isinstance(repo_config, dict) else _load_repo_config_safe(root)
+    eff_mp = _effective_master_policy_dict(master_policy=master_policy)
+
+    ap_v2: dict[str, Any] = {
+        "enabled": False,
+        "self_heal_enabled": False,
+        "max_self_heal_retries": DEFAULT_MAX_SELF_HEAL_RETRIES,
+        "max_total_self_heal_retries_per_epic_24h": DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H,
+        "multi_wave_enabled": False,
+        "max_waves": 1,
+        "max_verifier_rounds": DEFAULT_MAX_VERIFIER_ROUNDS,
+        "auto_pr_enabled": False,
+        "auto_merge": False,
+        "max_card_files": DEFAULT_MAX_CARD_FILES,
+        "max_card_loc": DEFAULT_MAX_CARD_LOC,
+        "max_runner_invocations_per_hour": DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR,
+        "max_runner_wall_minutes_per_hour": DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR,
+        "default_run_cost_floor_usd": DEFAULT_RUN_RESERVATION_USD,
+        "consecutive_rollback_cooloff_threshold": 2,
+        "rejected_pr_cooloff_threshold": 3,
+        "canary_gate_enabled": True,
+        "max_reflex_wakes_per_minute": 5,
+    }
+    try:
+        import eos_config as _eos_cfg  # type: ignore[import-not-found]
+        loaded_v2 = _eos_cfg.load_autopilot_v2_config(eff_rc, master_policy=eff_mp)
+        if isinstance(loaded_v2, dict):
+            ap_v2.update(loaded_v2)
+    except Exception:  # noqa: BLE001
+        pass
+
+    gov: dict[str, Any] = {}
+    try:
+        import eos_mandates as _eos_man  # type: ignore[import-not-found]
+        gov = _eos_man.load_effective_governance(root, master_policy=eff_mp)
+    except Exception:  # noqa: BLE001
+        gov = {}
+
+    dials = gov.get("dials") if isinstance(gov.get("dials"), dict) else {}
+    gov_configured = bool(gov.get("configured", False))
+
+    inv_cap = min(
+        DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR,
+        int(ap_v2.get("max_runner_invocations_per_hour") or DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR),
+    )
+    if "max_runner_invocations_per_hour" in dials and not isinstance(dials["max_runner_invocations_per_hour"], bool):
+        try:
+            inv_cap = min(inv_cap, max(1, int(dials["max_runner_invocations_per_hour"])))
+        except (TypeError, ValueError):
+            pass
+
+    wall_cap = min(
+        DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR,
+        int(ap_v2.get("max_runner_wall_minutes_per_hour") or DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR),
+    )
+
+    # Check direct master_policy / repo_config overrides for monotonic clamping
+    for src in (
+        eff_rc.get("autopilot_v2") if isinstance(eff_rc.get("autopilot_v2"), dict) else None,
+        eff_rc.get("autopilot") if isinstance(eff_rc.get("autopilot"), dict) else None,
+        eff_mp,
+        eff_mp.get("autopilot") if isinstance(eff_mp.get("autopilot"), dict) else None,
+        eff_mp.get("autopilot_v2") if isinstance(eff_mp.get("autopilot_v2"), dict) else None,
+        eff_mp.get("dials") if isinstance(eff_mp.get("dials"), dict) else None,
+    ):
+        if not isinstance(src, dict):
+            continue
+        raw_inv = src.get("max_runner_invocations_per_hour")
+        if raw_inv is not None and not isinstance(raw_inv, bool):
+            try:
+                inv_cap = min(inv_cap, max(1, int(raw_inv)))
+            except (TypeError, ValueError):
+                pass
+        raw_wall = src.get("max_runner_wall_minutes_per_hour")
+        if raw_wall is not None and not isinstance(raw_wall, bool):
+            try:
+                wall_cap = min(wall_cap, max(1, int(raw_wall)))
+            except (TypeError, ValueError):
+                pass
+
+    floor_usd = DEFAULT_RUN_RESERVATION_USD
+    for src in (
+        ap_v2,
+        eff_rc.get("autopilot_v2") if isinstance(eff_rc.get("autopilot_v2"), dict) else None,
+        eff_mp,
+        eff_mp.get("autopilot_v2") if isinstance(eff_mp.get("autopilot_v2"), dict) else None,
+        eff_mp.get("autopilot") if isinstance(eff_mp.get("autopilot"), dict) else None,
+        eff_mp.get("dials") if isinstance(eff_mp.get("dials"), dict) else None,
+        dials,
+    ):
+        if not isinstance(src, dict):
+            continue
+        for fk in ("default_run_cost_floor_usd", "default_run_reservation_usd"):
+            raw_f = src.get(fk)
+            if raw_f is not None and not isinstance(raw_f, bool):
+                try:
+                    fv = float(raw_f)
+                    if math.isfinite(fv) and fv > 0.0:
+                        floor_usd = max(floor_usd, fv)
+                except (TypeError, ValueError):
+                    pass
+
+    hourly_usd_cap: float | None = None
+    if gov_configured and dials.get("spend_cap_hourly_usd") is not None:
+        try:
+            hv = float(dials["spend_cap_hourly_usd"])
+            if math.isfinite(hv) and hv > 0.0:
+                hourly_usd_cap = hv
+        except (TypeError, ValueError):
+            pass
+    for src in (
+        eff_rc.get("governance") if isinstance(eff_rc.get("governance"), dict) else None,
+        eff_rc.get("budget_pacing") if isinstance(eff_rc.get("budget_pacing"), dict) else None,
+        eff_mp.get("dials") if isinstance(eff_mp.get("dials"), dict) else None,
+        eff_mp.get("governance") if isinstance(eff_mp.get("governance"), dict) else None,
+        eff_mp.get("autopilot") if isinstance(eff_mp.get("autopilot"), dict) else None,
+    ):
+        if not isinstance(src, dict):
+            continue
+        for hk in ("spend_cap_hourly_usd", "hourly_cap_usd", "max_hourly_cap_usd"):
+            raw_h = src.get(hk)
+            if raw_h is not None and not isinstance(raw_h, bool):
+                try:
+                    hv = float(raw_h)
+                    if math.isfinite(hv) and hv > 0.0:
+                        hourly_usd_cap = hv if hourly_usd_cap is None else min(hourly_usd_cap, hv)
+                except (TypeError, ValueError):
+                    pass
+
+    return {
+        "autopilot_v2": ap_v2,
+        "governance": gov,
+        "governance_configured": gov_configured,
+        "default_run_reservation_usd": floor_usd,
+        "max_runner_invocations_per_hour": max(1, inv_cap),
+        "max_runner_wall_minutes_per_hour": max(1, wall_cap),
+        "spend_cap_hourly_usd": hourly_usd_cap,
+        "max_card_files": max(1, int(ap_v2.get("max_card_files") or DEFAULT_MAX_CARD_FILES)),
+        "max_card_loc": max(50, int(ap_v2.get("max_card_loc") or DEFAULT_MAX_CARD_LOC)),
+        "max_verifier_rounds": max(1, int(ap_v2.get("max_verifier_rounds") or DEFAULT_MAX_VERIFIER_ROUNDS)),
+        "max_self_heal_retries": max(0, int(ap_v2.get("max_self_heal_retries") if ap_v2.get("max_self_heal_retries") is not None else DEFAULT_MAX_SELF_HEAL_RETRIES)),
+        "max_total_self_heal_retries_per_epic_24h": max(
+            0,
+            int(
+                ap_v2.get("max_total_self_heal_retries_per_epic_24h")
+                if ap_v2.get("max_total_self_heal_retries_per_epic_24h") is not None
+                else DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H
+            ),
+        ),
+        "max_waves": max(1, int(ap_v2.get("max_waves") or 1)),
+    }
+
+
+def _empty_budget_reservations_doc() -> dict[str, Any]:
+    return {"schema_version": 1, "reservations": {}, "invocations": []}
+
+
+def _prune_and_normalize_reservations_doc(doc: Any, *, now_ts: float) -> dict[str, Any]:
+    if not isinstance(doc, dict):
+        return _empty_budget_reservations_doc()
+    raw_res = doc.get("reservations")
+    res_map: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_res, dict):
+        for rid, rec in raw_res.items():
+            if not isinstance(rec, dict):
+                continue
+            item = dict(rec)
+            created_ts = float(item.get("created_ts") or 0.0)
+            status = str(item.get("status") or "active")
+            if status == "active":
+                age = now_ts - created_ts if created_ts > 0 else 0.0
+                pid = item.get("owner_pid")
+                pid_dead = (pid is not None) and not _is_pid_alive(pid)
+                if pid_dead or age > DEFAULT_RESERVATION_TTL_SECONDS:
+                    item["status"] = "released_stale"
+                    item["reconciled_at"] = _utc_iso()
+            # Keep active reservations + recent 24h reconciled records
+            if item["status"] == "active" or (created_ts >= now_ts - 86400.0):
+                res_map[str(rid)] = item
+
+    raw_invs = doc.get("invocations")
+    invs: list[dict[str, Any]] = []
+    if isinstance(raw_invs, list):
+        cutoff = now_ts - 86400.0
+        for inv in raw_invs:
+            if not isinstance(inv, dict):
+                continue
+            ts_val = float(inv.get("ts") or 0.0)
+            if ts_val >= cutoff:
+                invs.append(dict(inv))
+    return {
+        "schema_version": 1,
+        "reservations": res_map,
+        "invocations": invs[-1000:],
+    }
+
+
+def load_budget_reservations(repo_root: Path | str, *, now_ts: float | None = None) -> dict[str, Any]:
+    """Load `.eos-local/budget_reservations.json` safely (lock-free atomic snapshot read)."""
+    now = time.time() if now_ts is None else float(now_ts)
+    raw = _read_eos_local_json(repo_root, "budget_reservations.json", _empty_budget_reservations_doc())
+    return _prune_and_normalize_reservations_doc(raw, now_ts=now)
+
+
+def get_budget_reservation_summary(repo_root: Path | str, *, now_ts: float | None = None) -> dict[str, Any]:
+    """Compute active reserved USD and rolling 1h invocation/wall-time/spend totals."""
+    now = time.time() if now_ts is None else float(now_ts)
+    doc = load_budget_reservations(repo_root, now_ts=now)
+    active_usd = 0.0
+    active_count = 0
+    for rec in doc["reservations"].values():
+        if rec.get("status") == "active":
+            active_count += 1
+            active_usd += max(0.0, float(rec.get("reserved_usd") or 0.0))
+
+    hour_cutoff = now - 3600.0
+    inv_1h = 0
+    wall_s_1h = 0.0
+    cost_1h = 0.0
+    for inv in doc["invocations"]:
+        if float(inv.get("ts") or 0.0) >= hour_cutoff:
+            inv_1h += 1
+            wall_s_1h += max(0.0, float(inv.get("wall_seconds") or 0.0))
+            cost_1h += max(0.0, float(inv.get("cost_usd") or 0.0))
+
+    return {
+        "active_reservations": active_count,
+        "active_reserved_usd": round(active_usd, 6),
+        "invocations_last_hour": inv_1h,
+        "wall_minutes_last_hour": round(wall_s_1h / 60.0, 4),
+        "cost_usd_last_hour": round(cost_1h, 6),
+    }
+
+
+def reserve_dispatch_slots(
+    repo_root: Path | str,
+    *,
+    candidates: Sequence[Mapping[str, Any]],
+    cap_usd: float,
+    base_spent_usd: float,
+    reservation_usd: float = DEFAULT_RUN_RESERVATION_USD,
+    max_invocations_per_hour: int = DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR,
+    max_wall_minutes_per_hour: int = DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR,
+    hourly_cap_usd: float | None = None,
+    dry_run: bool = False,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Atomically admit & reserve budget + hourly rate slots under ``autopilot_dispatch_lock``."""
+    root = Path(repo_root).expanduser().resolve()
+    now = time.time() if now_ts is None else float(now_ts)
+    per_run_usd = max(DEFAULT_RUN_RESERVATION_USD, float(reservation_usd))
+    eff_cap = float(cap_usd)
+    eff_base_spent = max(0.0, float(base_spent_usd))
+    max_inv = max(1, int(max_invocations_per_hour))
+    max_wall_min = max(1.0, float(max_wall_minutes_per_hour))
+
+    with autopilot_dispatch_lock(root):
+        raw = _read_eos_local_json(root, "budget_reservations.json", _empty_budget_reservations_doc())
+        doc = _prune_and_normalize_reservations_doc(raw, now_ts=now)
+
+        active_usd = sum(
+            max(0.0, float(rec.get("reserved_usd") or 0.0))
+            for rec in doc["reservations"].values()
+            if rec.get("status") == "active"
+        )
+        hour_cutoff = now - 3600.0
+        inv_1h = sum(1 for inv in doc["invocations"] if float(inv.get("ts") or 0.0) >= hour_cutoff)
+        wall_min_1h = sum(
+            max(0.0, float(inv.get("wall_seconds") or 0.0))
+            for inv in doc["invocations"]
+            if float(inv.get("ts") or 0.0) >= hour_cutoff
+        ) / 60.0
+        cost_1h = sum(
+            max(0.0, float(inv.get("cost_usd") or 0.0))
+            for inv in doc["invocations"]
+            if float(inv.get("ts") or 0.0) >= hour_cutoff
+        )
+
+        effective_spent = eff_base_spent + active_usd
+        if eff_cap > 0.0 and effective_spent >= eff_cap:
+            return {
+                "allowed": False,
+                "reason": "hard_cap_breached",
+                "reserved": [],
+                "effective_spent_usd": round(effective_spent, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
+        if hourly_cap_usd is not None and (cost_1h + active_usd) >= float(hourly_cap_usd):
+            return {
+                "allowed": False,
+                "reason": "hourly_spend_cap_breached",
+                "reserved": [],
+                "effective_spent_usd": round(effective_spent, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
+        if inv_1h >= max_inv:
+            return {
+                "allowed": False,
+                "reason": "max_runner_invocations_per_hour_exceeded",
+                "reserved": [],
+                "effective_spent_usd": round(effective_spent, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
+        if wall_min_1h >= max_wall_min:
+            return {
+                "allowed": False,
+                "reason": "max_runner_wall_minutes_per_hour_exceeded",
+                "reserved": [],
+                "effective_spent_usd": round(effective_spent, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
+
+        admitted: list[dict[str, Any]] = []
+        proj_spent = effective_spent
+        proj_inv = inv_1h
+        proj_cost_1h = cost_1h + active_usd
+        for cand in candidates:
+            if eff_cap > 0.0 and (proj_spent + per_run_usd) > eff_cap + 1e-9:
+                break
+            if hourly_cap_usd is not None and (proj_cost_1h + per_run_usd) > float(hourly_cap_usd) + 1e-9:
+                break
+            if proj_inv >= max_inv:
+                break
+            rid = f"res-{uuid.uuid4().hex[:12]}"
+            rec = {
+                "reservation_id": rid,
+                "card_uid": str(cand.get("card_uid") or ""),
+                "epic_id": str(cand.get("epic_id") or ""),
+                "card_id": str(cand.get("card_id") or ""),
+                "runner": str(cand.get("runner") or ""),
+                "reserved_usd": round(per_run_usd, 6),
+                "actual_usd": None,
+                "owner_pid": int(os.getpid()),
+                "run_token": str(cand.get("run_token") or ""),
+                "status": "active",
+                "created_at": _utc_iso(),
+                "created_ts": now,
+                "reconciled_at": None,
+            }
+            admitted.append(rec)
+            proj_spent += per_run_usd
+            proj_cost_1h += per_run_usd
+            proj_inv += 1
+
+        if not admitted:
+            return {
+                "allowed": False,
+                "reason": "reservation_would_exceed_cap",
+                "reserved": [],
+                "effective_spent_usd": round(effective_spent, 6),
+                "active_reserved_usd": round(active_usd, 6),
+                "invocations_last_hour": inv_1h,
+                "wall_minutes_last_hour": round(wall_min_1h, 4),
+            }
+
+        if not dry_run:
+            for rec in admitted:
+                doc["reservations"][rec["reservation_id"]] = rec
+                doc["invocations"].append(
+                    {
+                        "ts": now,
+                        "created_at": rec["created_at"],
+                        "card_uid": rec["card_uid"],
+                        "runner": rec["runner"],
+                        "wall_seconds": 0.0,
+                        "cost_usd": rec["reserved_usd"],
+                        "reservation_id": rec["reservation_id"],
+                        "status": "active",
+                    }
+                )
+            _write_eos_local_json_0600(root, "budget_reservations.json", doc)
+
+        return {
+            "allowed": True,
+            "reason": "reserved",
+            "reserved": admitted,
+            "effective_spent_usd": round(proj_spent, 6),
+            "active_reserved_usd": round(active_usd + (0.0 if dry_run else len(admitted) * per_run_usd), 6),
+            "invocations_last_hour": proj_inv,
+            "wall_minutes_last_hour": round(wall_min_1h, 4),
+        }
+
+
+def reconcile_budget_reservation(
+    repo_root: Path | str,
+    reservation_id: str,
+    *,
+    actual_cost_usd: float | None = None,
+    tokens: int = 0,
+    wall_seconds: float = 0.0,
+    runner: str = "",
+    card_uid: str = "",
+    actor: str = "",
+    model: str = "",
+    session_id: str = "",
+    claim_epoch: int = 0,
+    attempt_outcome: str = "completed",
+    record_usage: bool = True,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Reconcile an active budget reservation on runner exit and log spend via ``eos_device``."""
+    root = Path(repo_root).expanduser().resolve()
+    now = time.time() if now_ts is None else float(now_ts)
+    clean_rid = str(reservation_id or "").strip()
+    clean_wall = max(0.0, float(wall_seconds or 0.0))
+
+    reconciled_cost = 0.0
+    reserved_floor = DEFAULT_RUN_RESERVATION_USD
+    rec_card_uid = str(card_uid or "").strip()
+    rec_runner = str(runner or "").strip()
+    cost_source = "estimated_floor"
+
+    with autopilot_dispatch_lock(root):
+        raw = _read_eos_local_json(root, "budget_reservations.json", _empty_budget_reservations_doc())
+        doc = _prune_and_normalize_reservations_doc(raw, now_ts=now)
+        rec = doc["reservations"].get(clean_rid)
+        if isinstance(rec, dict):
+            reserved_floor = max(DEFAULT_RUN_RESERVATION_USD, float(rec.get("reserved_usd") or DEFAULT_RUN_RESERVATION_USD))
+            if not rec_card_uid:
+                rec_card_uid = str(rec.get("card_uid") or "")
+            if not rec_runner:
+                rec_runner = str(rec.get("runner") or "")
+
+        if (
+            actual_cost_usd is not None
+            and not isinstance(actual_cost_usd, bool)
+            and math.isfinite(float(actual_cost_usd))
+            and float(actual_cost_usd) > 0.0
+        ):
+            reconciled_cost = round(float(actual_cost_usd), 6)
+            cost_source = "explicit"
+        else:
+            # Conservative floor: missing or $0.00 runner telemetry cannot bypass USD caps.
+            reconciled_cost = round(reserved_floor, 6)
+            cost_source = "estimated_floor"
+
+        if isinstance(rec, dict):
+            rec["actual_usd"] = reconciled_cost
+            rec["wall_seconds"] = round(clean_wall, 3)
+            rec["status"] = "reconciled"
+            rec["reconciled_at"] = _utc_iso()
+            doc["reservations"][clean_rid] = rec
+
+        for inv in doc["invocations"]:
+            if inv.get("reservation_id") == clean_rid:
+                inv["wall_seconds"] = round(clean_wall, 3)
+                inv["cost_usd"] = reconciled_cost
+                inv["status"] = "completed"
+                break
+
+        _write_eos_local_json_0600(root, "budget_reservations.json", doc)
+
+    # Record reconciled spend outside autopilot_dispatch_lock (zero nested locks!).
+    usage_event: dict[str, Any] | None = None
+    if record_usage:
+        try:
+            import eos_device as _eos_dev  # type: ignore[import-not-found]
+            usage_event = _eos_dev.record_usage_event(
+                root,
+                kind="autopilot_run",
+                card_uid=rec_card_uid,
+                tokens=max(0, int(tokens or 0)),
+                cost_usd=reconciled_cost,
+                cost_source=cost_source if cost_source in getattr(_eos_dev, "VALID_COST_SOURCES", ("explicit",)) else "explicit",
+                actor=actor,
+                model=model,
+                runner=rec_runner,
+                wall_seconds=clean_wall,
+                session_id=session_id,
+                claim_epoch=max(0, int(claim_epoch or 0)),
+                attempt_outcome=attempt_outcome if attempt_outcome in getattr(_eos_dev, "VALID_ATTEMPT_OUTCOMES", ("completed",)) else "completed",
+                source_fingerprint=f"ap-res:{clean_rid}" if clean_rid else "",
+            )
+        except Exception:  # noqa: BLE001
+            usage_event = None
+
+    return {
+        "ok": True,
+        "reservation_id": clean_rid,
+        "reconciled_cost_usd": reconciled_cost,
+        "cost_source": cost_source,
+        "wall_seconds": round(clean_wall, 3),
+        "usage_event": usage_event,
+    }
+
+
+def _empty_journal_doc() -> dict[str, Any]:
+    return {"schema_version": 1, "entries": {}}
+
+
+def load_autopilot_journal(repo_root: Path | str) -> dict[str, Any]:
+    """Load `.eos-local/autopilot_journal.json` safely."""
+    raw = _read_eos_local_json(repo_root, "autopilot_journal.json", _empty_journal_doc())
+    if not isinstance(raw, dict):
+        raise AutopilotLedgerError("autopilot_journal.json must be a JSON object")
+    entries = raw.get("entries")
+    if entries is None:
+        entries = {}
+    elif not isinstance(entries, dict):
+        raise AutopilotLedgerError("autopilot_journal.json 'entries' must be a mapping")
+    return {
+        "schema_version": int(raw.get("schema_version") or 1),
+        "entries": {str(k): dict(v) for k, v in entries.items() if isinstance(v, dict)},
+    }
+
+
+def create_journal_entry(
+    repo_root: Path | str,
+    *,
+    run_id: str | None = None,
+    run_token: str = "",
+    card_uid: str,
+    epic_id: str,
+    epic_root: str = "",
+    card_id: str,
+    claim_epoch: int,
+    agent: str,
+    session_id: str,
+    worktree: str = "",
+    branch: str | None = None,
+    reservation_id: str = "",
+    mandate_epoch: int = 1,
+    owner_pid: int | None = None,
+) -> dict[str, Any]:
+    """Create a transactional ``CLAIMED`` entry in ``0o600`` ``.eos-local/autopilot_journal.json``."""
+    root = Path(repo_root).expanduser().resolve()
+    rid = str(run_id or f"run-{uuid.uuid4().hex[:12]}").strip()
+    now_iso = _utc_iso()
+    entry: dict[str, Any] = {
+        "run_id": rid,
+        "run_token": str(run_token or ""),
+        "card_uid": scrub_secrets(card_uid).strip()[:128],
+        "epic_id": scrub_secrets(epic_id).strip()[:64],
+        "epic_root": str(epic_root or ""),
+        "card_id": scrub_secrets(card_id).strip()[:64],
+        "claim_epoch": max(0, int(claim_epoch)),
+        "agent": scrub_secrets(agent).strip()[:64],
+        "session_id": scrub_secrets(session_id).strip()[:96],
+        "owner_pid": int(os.getpid()) if owner_pid is None else int(owner_pid),
+        "child_pid": None,
+        "child_pgid": None,
+        "worktree": str(worktree or ""),
+        "branch": str(branch) if branch else None,
+        "phase": "CLAIMED",
+        "has_non_empty_diff": False,
+        "diff_within_cap": True,
+        "verify_receipt_fresh": False,
+        "cross_model_status": "none",
+        "verifier_rounds": 0,
+        "retries_used": 0,
+        "reservation_id": str(reservation_id or ""),
+        "mandate_epoch": max(1, int(mandate_epoch)),
+        "created_at": now_iso,
+        "updated_at": now_iso,
+        "reason": "",
+    }
+    with autopilot_journal_lock(root):
+        doc = load_autopilot_journal(root)
+        doc["entries"][rid] = entry
+        if len(doc["entries"]) > 500:
+            # Trim oldest terminal entries while retaining all active entries
+            active_items = [(k, v) for k, v in doc["entries"].items() if v.get("phase") in JOURNAL_ACTIVE_PHASES]
+            term_items = [(k, v) for k, v in doc["entries"].items() if v.get("phase") not in JOURNAL_ACTIVE_PHASES]
+            kept = dict(term_items[-400:] + active_items)
+            doc["entries"] = kept
+        _write_eos_local_json_0600(root, "autopilot_journal.json", doc)
+    return dict(entry)
+
+
+def transition_journal_phase(
+    repo_root: Path | str,
+    run_id: str,
+    new_phase: str,
+    **updates: Any,
+) -> dict[str, Any]:
+    """Advance a 4-phase journal row atomically, enforcing Exit-0 phantom-win invariants."""
+    clean_phase = str(new_phase or "").strip().upper()
+    if clean_phase not in JOURNAL_PHASES:
+        raise AutopilotPolicyError(f"Invalid journal phase {new_phase!r}; expected one of {JOURNAL_PHASES}")
+    root = Path(repo_root).expanduser().resolve()
+    rid = str(run_id or "").strip()
+
+    with autopilot_journal_lock(root):
+        doc = load_autopilot_journal(root)
+        cur = doc["entries"].get(rid)
+        if not isinstance(cur, dict):
+            raise AutopilotLedgerError(f"Autopilot journal entry {rid!r} not found")
+        entry = dict(cur)
+        prev_phase = str(entry.get("phase") or "CLAIMED")
+        for k, v in updates.items():
+            if k in ("run_id", "created_at"):
+                continue
+            if k == "reason" and v is not None:
+                entry[k] = scrub_secrets(str(v)).strip()[:280]
+            else:
+                entry[k] = v
+
+        # Enforce TLA+ invariant NoUnverifiedExit0Win:
+        # Runner exit-0 can NEVER jump directly from CLAIMED/RUNNING to DONE/PR_OPENED.
+        if clean_phase in ("DONE", "PR_OPENED"):
+            if prev_phase in ("CLAIMED", "RUNNING"):
+                raise AutopilotPolicyError(
+                    f"Refusing Exit-0 phantom win: cannot transition directly from {prev_phase} to {clean_phase}"
+                )
+            if not (
+                bool(entry.get("has_non_empty_diff"))
+                and bool(entry.get("diff_within_cap"))
+                and bool(entry.get("verify_receipt_fresh"))
+                and str(entry.get("cross_model_status") or "").lower() == "pass"
+            ):
+                raise AutopilotPolicyError(
+                    f"Refusing unverified transition to {clean_phase}: requires non-empty diff, "
+                    "diff within cap, fresh HEAD verify receipt, and cross-model verifier PASS"
+                )
+
+        entry["phase"] = clean_phase
+        entry["updated_at"] = _utc_iso()
+        doc["entries"][rid] = entry
+        _write_eos_local_json_0600(root, "autopilot_journal.json", doc)
+    return dict(entry)
+
+
+def reconcile_autopilot_crash_journal(repo_root: Path | str) -> dict[str, Any]:
+    """Deterministic Crash Reconciler recovering orphaned active journal entries & reservations."""
+    root = Path(repo_root).expanduser().resolve()
+    recovered: list[dict[str, Any]] = []
+    res_ids_to_release: list[str] = []
+
+    with autopilot_journal_lock(root):
+        raw_path = autopilot_journal_path(root)
+        if not raw_path.exists() and not raw_path.is_symlink():
+            return {"ok": True, "recovered_count": 0, "recovered": []}
+        doc = load_autopilot_journal(root)
+        changed = False
+        for rid, rec in doc["entries"].items():
+            if rec.get("phase") not in JOURNAL_ACTIVE_PHASES:
+                continue
+            owner_alive = _is_pid_alive(rec.get("owner_pid"))
+            child_alive = _is_pid_alive(rec.get("child_pid"))
+            if owner_alive or child_alive:
+                continue
+            updated = dict(rec)
+            updated["previous_phase"] = rec.get("phase")
+            updated["phase"] = "REWOUND_TODO"
+            updated["reason"] = "crash_orphan_reconciled"
+            updated["reconciled_at"] = _utc_iso()
+            updated["updated_at"] = updated["reconciled_at"]
+            doc["entries"][rid] = updated
+            recovered.append(dict(updated))
+            if updated.get("reservation_id"):
+                res_ids_to_release.append(str(updated["reservation_id"]))
+            changed = True
+        if changed:
+            _write_eos_local_json_0600(root, "autopilot_journal.json", doc)
+
+    # Release orphaned budget reservations in a separate non-nested lock block
+    if res_ids_to_release or budget_reservations_path(root).exists():
+        now = time.time()
+        with autopilot_dispatch_lock(root):
+            if budget_reservations_path(root).exists():
+                raw_res = _read_eos_local_json(root, "budget_reservations.json", _empty_budget_reservations_doc())
+                rdoc = _prune_and_normalize_reservations_doc(raw_res, now_ts=now)
+                changed_res = False
+                for r_id in res_ids_to_release:
+                    r_rec = rdoc["reservations"].get(r_id)
+                    if isinstance(r_rec, dict) and r_rec.get("status") == "active":
+                        r_rec["status"] = "released_stale"
+                        r_rec["reconciled_at"] = _utc_iso()
+                        changed_res = True
+                if changed_res or rdoc != raw_res:
+                    _write_eos_local_json_0600(root, "budget_reservations.json", rdoc)
+
+    return {
+        "ok": True,
+        "recovered_count": len(recovered),
+        "recovered": recovered,
+    }
+
+
+_RETRY_ISO_TS_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?\b")
+_RETRY_HMS_RE = re.compile(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b")
+_RETRY_TMP_PATH_RE = re.compile(r"(?:/private)?/(?:tmp|var/folders)/[^\s:\"']+")
+_RETRY_HOME_PATH_RE = re.compile(r"(?:/Users/[A-Za-z0-9._-]+|/home/[A-Za-z0-9._-]+)[^\s:\"']*")
+_RETRY_FILE_LINE_RE = re.compile(r"([A-Za-z0-9_./-]+\.[A-Za-z0-9_]+):\d+(?::\d+)?")
+_RETRY_LINE_NUM_RE = re.compile(r"\bline\s+\d+\b", re.IGNORECASE)
+_RETRY_HEX_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
+_RETRY_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_RETRY_DURATION_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s)\b")
+_RETRY_PID_RE = re.compile(r"\bpid\s*[=:]\s*\d+\b", re.IGNORECASE)
+_TEST_PASSED_RE = re.compile(r"\b(\d+)\s+passed\b", re.IGNORECASE)
+_TEST_FAILED_RE = re.compile(r"\b(\d+)\s+(?:failed|errors?)\b", re.IGNORECASE)
+
+
+def _normalize_retry_loop_text(text: str | None) -> str:
+    """Normalize failure output by stripping line numbers, timestamps, hex addrs, and tmp/home paths."""
+    s = scrub_secrets(str(text or ""))
+    s = _RETRY_ISO_TS_RE.sub("<TS>", s)
+    s = _RETRY_HMS_RE.sub("<TS>", s)
+    s = _RETRY_TMP_PATH_RE.sub("<TMP_PATH>", s)
+    s = _RETRY_HOME_PATH_RE.sub("<HOME_PATH>", s)
+    s = _RETRY_FILE_LINE_RE.sub(r"\1:<LINE>", s)
+    s = _RETRY_LINE_NUM_RE.sub("line <LINE>", s)
+    s = _RETRY_UUID_RE.sub("<UUID>", s)
+    s = _RETRY_HEX_ADDR_RE.sub("<HEX>", s)
+    s = _RETRY_PID_RE.sub("pid=<PID>", s)
+    s = _RETRY_DURATION_RE.sub("<DUR>", s)
+    return " ".join(s.lower().split())
+
+
+def compute_failure_signature(text: str | None) -> str:
+    """Return canonical SHA-256 failure signature of normalized failure text."""
+    norm = _normalize_retry_loop_text(text)
+    if not norm:
+        return "sha256:empty"
+    return "sha256:" + hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+
+def parse_test_counts(text: str | None) -> tuple[int | None, int | None]:
+    """Extract ``(passed_count, failed_count)`` from test runner output when present."""
+    raw = str(text or "")
+    passed_vals = [int(m.group(1)) for m in _TEST_PASSED_RE.finditer(raw)]
+    failed_vals = [int(m.group(1)) for m in _TEST_FAILED_RE.finditer(raw)]
+    passed = passed_vals[-1] if passed_vals else None
+    failed = failed_vals[-1] if failed_vals else None
+    if passed is not None and failed is None:
+        failed = 0
+    if failed is not None and passed is None:
+        passed = 0
+    return passed, failed
+
+
+def evaluate_monotonic_test_progress(
+    prev_failed: int | None,
+    new_failed: int | None,
+    *,
+    prev_passed: int | None = None,
+    new_passed: int | None = None,
+) -> bool:
+    """Return True iff test failures did not increase and passing tests did not decrease."""
+    if prev_failed is not None and new_failed is not None:
+        if int(new_failed) > int(prev_failed):
+            return False
+    if prev_passed is not None and new_passed is not None:
+        if int(new_passed) < int(prev_passed):
+            return False
+    return True
+
+
+def compute_diff_and_inverse_hashes(diff_text: str | None) -> tuple[str, str]:
+    """Compute canonical ``(forward_diff_hash, inverse_diff_hash)`` over added/removed diff lines."""
+    adds: list[str] = []
+    removes: list[str] = []
+    for line in str(diff_text or "").splitlines():
+        if line.startswith(("+++", "---", "diff --git", "index ", "@@")):
+            continue
+        if line.startswith("+"):
+            adds.append(line[1:])
+        elif line.startswith("-"):
+            removes.append(line[1:])
+    if not adds and not removes:
+        return "", ""
+    fwd_raw = json.dumps({"adds": sorted(adds), "removes": sorted(removes)}, ensure_ascii=False, separators=(",", ":"))
+    inv_raw = json.dumps({"adds": sorted(removes), "removes": sorted(adds)}, ensure_ascii=False, separators=(",", ":"))
+    return (
+        "sha256:" + hashlib.sha256(fwd_raw.encode("utf-8")).hexdigest(),
+        "sha256:" + hashlib.sha256(inv_raw.encode("utf-8")).hexdigest(),
+    )
+
+
+def _empty_wave_history_doc() -> dict[str, Any]:
+    return {"schema_version": 1, "events": []}
+
+
+def load_wave_history(repo_root: Path | str) -> dict[str, Any]:
+    """Load ``0o600`` ``.eos-local/wave_history.json`` safely."""
+    raw = _read_eos_local_json(repo_root, "wave_history.json", _empty_wave_history_doc())
+    if not isinstance(raw, dict):
+        raise AutopilotLedgerError("wave_history.json must be a JSON object")
+    events = raw.get("events")
+    if events is None:
+        events = []
+    elif not isinstance(events, list):
+        raise AutopilotLedgerError("wave_history.json 'events' must be a list")
+    return {
+        "schema_version": int(raw.get("schema_version") or 1),
+        "events": [dict(e) for e in events if isinstance(e, dict)],
+    }
+
+
+def record_wave_history_event(
+    repo_root: Path | str,
+    *,
+    epic_id: str,
+    card_id: str,
+    card_uid: str = "",
+    wave: int = 1,
+    kind: str = "self_heal_retry",
+    outcome: str = "loss",
+    failure_signature: str = "",
+    diff_hash: str = "",
+    inverse_diff_hash: str = "",
+    files: Sequence[str] = (),
+    failed_tests: int | None = None,
+    passed_tests: int | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Append a wave / self-heal event atomically to ``0o600`` ``.eos-local/wave_history.json``."""
+    root = Path(repo_root).expanduser().resolve()
+    now = time.time() if now_ts is None else float(now_ts)
+    ev: dict[str, Any] = {
+        "ts": now,
+        "recorded_at": _utc_iso(),
+        "epic_id": scrub_secrets(epic_id).strip()[:64],
+        "card_id": scrub_secrets(card_id).strip()[:64],
+        "card_uid": scrub_secrets(card_uid or f"{epic_id}/{card_id}").strip()[:128],
+        "wave": max(1, int(wave)),
+        "kind": scrub_secrets(kind).strip()[:64],
+        "outcome": scrub_secrets(outcome).strip()[:32],
+        "failure_signature": str(failure_signature or ""),
+        "diff_hash": str(diff_hash or ""),
+        "inverse_diff_hash": str(inverse_diff_hash or ""),
+        "files": [scrub_secrets(str(f)).strip()[:160] for f in (files or ())[:50]],
+        "failed_tests": int(failed_tests) if failed_tests is not None else None,
+        "passed_tests": int(passed_tests) if passed_tests is not None else None,
+    }
+    with wave_history_lock(root):
+        doc = load_wave_history(root)
+        events = [e for e in doc["events"] if float(e.get("ts") or 0.0) >= now - (7 * 86400.0)]
+        events.append(ev)
+        doc["events"] = events[-1000:]
+        _write_eos_local_json_0600(root, "wave_history.json", doc)
+    return ev
+
+
+def evaluate_self_heal_candidate(
+    repo_root: Path | str,
+    *,
+    epic_id: str,
+    card_id: str,
+    card_uid: str = "",
+    retries_used: int,
+    max_retries: int = DEFAULT_MAX_SELF_HEAL_RETRIES,
+    max_epic_retries_24h: int = DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H,
+    failure_text: str = "",
+    prior_signatures: Sequence[str] = (),
+    prev_failed: int | None = None,
+    new_failed: int | None = None,
+    prev_passed: int | None = None,
+    new_passed: int | None = None,
+    diff_text: str = "",
+    files_changed: int = 0,
+    total_loc: int = 0,
+    max_card_files: int = DEFAULT_MAX_CARD_FILES,
+    max_card_loc: int = DEFAULT_MAX_CARD_LOC,
+    kill_switch_clear: bool = True,
+    freeze_clear: bool = True,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Evaluate self-heal retry eligibility via signature, monotonic progress, churn, and Lean gate."""
+    root = Path(repo_root).expanduser().resolve()
+    now = time.time() if now_ts is None else float(now_ts)
+    eff_uid = card_uid or f"{epic_id}/{card_id}"
+    cur_sig = compute_failure_signature(failure_text)
+    fwd_hash, inv_hash = compute_diff_and_inverse_hashes(diff_text)
+
+    doc = load_wave_history(root)
+    cutoff_24h = now - 86400.0
+    epic_retries_24h = sum(
+        1
+        for e in doc["events"]
+        if e.get("epic_id") == epic_id
+        and e.get("kind") == "self_heal_retry"
+        and float(e.get("ts") or 0.0) >= cutoff_24h
+    )
+    card_events = [
+        e for e in doc["events"]
+        if (e.get("card_uid") == eff_uid or (e.get("epic_id") == epic_id and e.get("card_id") == card_id))
+        and float(e.get("ts") or 0.0) >= cutoff_24h
+    ]
+
+    seen_sigs = {str(s) for s in (prior_signatures or ()) if str(s) and str(s) != "sha256:empty"}
+    for e in card_events:
+        esig = str(e.get("failure_signature") or "")
+        if esig and esig != "sha256:empty":
+            seen_sigs.add(esig)
+    repeat_signature = cur_sig != "sha256:empty" and cur_sig in seen_sigs
+
+    inverse_patch_detected = False
+    if fwd_hash:
+        for e in card_events:
+            if e.get("inverse_diff_hash") and e.get("inverse_diff_hash") == fwd_hash:
+                inverse_patch_detected = True
+                break
+
+    # 3-wave churn: >= 3 distinct waves with non-win outcomes in 24h for this card
+    churn_waves = {
+        int(e.get("wave") or 1)
+        for e in card_events
+        if str(e.get("outcome") or "").lower() != "win"
+    }
+    three_wave_churn = len(churn_waves) >= 3
+
+    retry_budget_ok = (int(retries_used) < int(max_retries)) and (epic_retries_24h < int(max_epic_retries_24h))
+    distinct_signature = not (repeat_signature or inverse_patch_detected or three_wave_churn)
+    monotonic_progress = evaluate_monotonic_test_progress(
+        prev_failed,
+        new_failed,
+        prev_passed=prev_passed,
+        new_passed=new_passed,
+    )
+    diff_within_cap = (int(files_changed) <= int(max_card_files)) and (int(total_loc) <= int(max_card_loc))
+
+    import eos_v19_gates as _v19_gates  # type: ignore[import-not-found]
+    gate_decision = _v19_gates.evaluate_self_heal_retry_gate(
+        retry_budget_ok=retry_budget_ok,
+        distinct_signature=distinct_signature,
+        monotonic_progress=monotonic_progress,
+        diff_within_cap=diff_within_cap,
+        kill_switch_clear=bool(kill_switch_clear),
+        freeze_clear=bool(freeze_clear),
+    )
+    return {
+        "allow": gate_decision == "allow_self_heal_retry",
+        "gate_decision": gate_decision,
+        "failure_signature": cur_sig,
+        "diff_hash": fwd_hash,
+        "inverse_diff_hash": inv_hash,
+        "epic_retries_24h": epic_retries_24h,
+        "repeat_signature": repeat_signature,
+        "inverse_patch_detected": inverse_patch_detected,
+        "three_wave_churn": three_wave_churn,
+        "retry_budget_ok": retry_budget_ok,
+        "distinct_signature": distinct_signature,
+        "monotonic_progress": monotonic_progress,
+        "diff_within_cap": diff_within_cap,
+    }
+
+
+def _empty_autopilot_prs_doc() -> dict[str, Any]:
+    return {"schema_version": 1, "prs": []}
+
+
+def load_autopilot_prs(repo_root: Path | str) -> dict[str, Any]:
+    """Load ``0o600`` ``.eos-local/autopilot_prs.json`` safely."""
+    raw = _read_eos_local_json(repo_root, "autopilot_prs.json", _empty_autopilot_prs_doc())
+    if not isinstance(raw, dict):
+        raise AutopilotLedgerError("autopilot_prs.json must be a JSON object")
+    prs = raw.get("prs")
+    if prs is None:
+        prs = []
+    elif not isinstance(prs, list):
+        raise AutopilotLedgerError("autopilot_prs.json 'prs' must be a list")
+    return {
+        "schema_version": int(raw.get("schema_version") or 1),
+        "prs": [dict(p) for p in prs if isinstance(p, dict)],
+    }
+
+
+def record_autopilot_pr(repo_root: Path | str, pr_record: Mapping[str, Any]) -> dict[str, Any]:
+    """Record or update an open Draft Auto-PR entry in ``0o600`` ``.eos-local/autopilot_prs.json``."""
+    root = Path(repo_root).expanduser().resolve()
+    entry: dict[str, Any] = {
+        "card_uid": scrub_secrets(str(pr_record.get("card_uid") or "")).strip()[:128],
+        "epic_id": scrub_secrets(str(pr_record.get("epic_id") or "")).strip()[:64],
+        "card_id": scrub_secrets(str(pr_record.get("card_id") or "")).strip()[:64],
+        "owner_repo": scrub_secrets(str(pr_record.get("owner_repo") or "")).strip()[:128],
+        "pr_number": pr_record.get("pr_number"),
+        "url": scrub_secrets(str(pr_record.get("url") or "")).strip()[:256],
+        "branch": scrub_secrets(str(pr_record.get("branch") or "")).strip()[:160],
+        "base_branch": scrub_secrets(str(pr_record.get("base_branch") or "main")).strip()[:128],
+        "status": scrub_secrets(str(pr_record.get("status") or "open")).strip()[:32],
+        "draft": True,
+        "decision_ids": [scrub_secrets(str(d)).strip()[:64] for d in (pr_record.get("decision_ids") or ()) if str(d).strip()],
+        "created_at": str(pr_record.get("created_at") or _utc_iso()),
+        "updated_at": _utc_iso(),
+    }
+    with autopilot_prs_lock(root):
+        doc = load_autopilot_prs(root)
+        prs = [
+            p for p in doc["prs"]
+            if not (
+                p.get("branch") == entry["branch"]
+                and p.get("owner_repo") == entry["owner_repo"]
+            )
+        ]
+        prs.append(entry)
+        doc["prs"] = prs[-500:]
+        _write_eos_local_json_0600(root, "autopilot_prs.json", doc)
+    return entry
+
+
 __all__ = [
     "AUTOPILOT_CAPABILITY_GATE_DECISIONS",
     "AUTOPILOT_DISPATCH_GATE_DECISIONS",
@@ -3269,12 +4614,24 @@ __all__ = [
     "BUILTIN_CAPABILITY_PROFILES",
     "CapabilityProfile",
     "DEFAULT_CAPABILITY_PROFILE",
+    "DEFAULT_MAX_CARD_FILES",
+    "DEFAULT_MAX_CARD_LOC",
     "DEFAULT_MAX_LEDGER_ENTRIES",
+    "DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR",
+    "DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR",
+    "DEFAULT_MAX_SELF_HEAL_RETRIES",
     "DEFAULT_MAX_SPI_PAYLOAD_BYTES",
+    "DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H",
+    "DEFAULT_MAX_VERIFIER_ROUNDS",
+    "DEFAULT_RESERVATION_TTL_SECONDS",
+    "DEFAULT_RUN_RESERVATION_USD",
     "DEFAULT_SPI_TIMEOUT_SECONDS",
     "FORBIDDEN_CREDENTIAL_ENVS",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "HUMAN_ONLY_CAPABILITIES",
+    "JOURNAL_ACTIVE_PHASES",
+    "JOURNAL_PHASES",
+    "JOURNAL_TERMINAL_PHASES",
     "LAYER1_BOOKEND_NAMES",
     "LIFECYCLE_HOOKS",
     "Layer1BudgetBookend",
@@ -3289,25 +4646,57 @@ __all__ = [
     "SpiPluginSpec",
     "StartupContextMiddleware",
     "VALID_SPEND_BANDS",
+    "_normalize_retry_loop_text",
+    "autopilot_dispatch_lock",
+    "autopilot_dispatch_lock_path",
+    "autopilot_journal_lock",
+    "autopilot_journal_lock_path",
+    "autopilot_journal_path",
+    "autopilot_prs_lock",
+    "autopilot_prs_lock_path",
+    "autopilot_prs_path",
+    "budget_reservations_path",
     "build_spi_plugin_env",
     "check_capability",
     "check_card_inbox_quarantine",
     "clamp_capability_profile",
     "classify_spend_band",
+    "compute_diff_and_inverse_hashes",
+    "compute_failure_signature",
+    "create_journal_entry",
     "evaluate_autopilot_capability_gate",
     "evaluate_autopilot_dispatch_gate",
     "evaluate_budget_pacing_gate",
+    "evaluate_monotonic_test_progress",
+    "evaluate_self_heal_candidate",
+    "get_budget_reservation_summary",
     "invoke_spi_plugin",
+    "load_autopilot_journal",
+    "load_autopilot_prs",
+    "load_budget_reservations",
     "load_capability_profile",
     "load_spi_plugins",
+    "load_wave_history",
+    "parse_test_counts",
     "path_touches_protected_or_holdout",
     "profile_search_dirs",
+    "reconcile_autopilot_crash_journal",
+    "reconcile_budget_reservation",
+    "record_autopilot_pr",
+    "record_wave_history_event",
+    "reserve_dispatch_slots",
+    "resolve_effective_autopilot_limits",
     "results_ledger_lock",
     "results_ledger_lock_path",
     "results_ledger_path",
     "save_capability_profile",
     "scrub_obj_secrets",
     "scrub_secrets",
+    "tombstone_results_ledger",
+    "transition_journal_phase",
     "validate_command_argv_safety",
     "validate_profile_name",
+    "wave_history_lock",
+    "wave_history_lock_path",
+    "wave_history_path",
 ]
