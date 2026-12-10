@@ -11,7 +11,7 @@ depends_on: []
 decisions: []
 spec: []
 evidence: []
-tags: [idea, trackers, jira, linear, trello, salesforce, crm, module, v1.2.2, v1.3.0]
+tags: [idea, trackers, jira, linear, trello, salesforce-adapter, crm-bridge, module, v1.2.2, v1.3.0]
 created: "2026-12-08"
 created_by: owner
 updated: "2026-12-08"

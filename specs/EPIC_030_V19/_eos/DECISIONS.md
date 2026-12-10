@@ -49,3 +49,15 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** User Launch Directive 2026-12-09.
+
+## D-20261209-05 — Fold `IDE-21` Hybrid Dashboard Chat Into `EPIC_030_V19/S3-02` (Keep `IDE-22` Deferred Post-`v1.9.0`)
+
+- **date/time (ET):** 2026-12-09 20:07
+- **by:** Project Owner
+- **decision:** Promote `IDE-21` (`specs/DEFERRED/EPIC_002_IDE/_eos/work/IDE-21.md` -> `status: moved`, `moved_to: EPIC_030_V19/S3-02`) directly into `S3-02` before Wave 3 verification: (1) `$0` explicit `/slash` fast-path + `local_slash_fast_path: true` default toggle in `eos_chat_store.py`, (2) deterministic pre-extractor passing advisory `candidate_intent` into `_build_relevant_context()` + `_SYSTEM_PROMPT`, (3) Regex Crucible hardening in `_local_grounded_chat()` (interrogative/negation guards, polite prefixes, explicit card precedence, honest fallback), and (4) honest 14-language Settings copy renaming `"Local Deterministic ($0, Offline)"` -> `"Built-In Commands Only ($0, No AI)"`. Keep `IDE-22` (optional macOS Apple Foundation Models) deferred for post-`v1.9.0` so `v1.9.0` stays 100% pure-stdlib cross-platform.
+- **verbatim:** "OWNER ADD-ON FOR EPIC_030_V19 (v1.9.0) BEFORE VERIFICATION (S3-03/S3-04/S3-05): Project Owner wants to squeeze IDE-21 ... into v1.9.0 right now while S3-02 has not started yet!"
+- **rationale:** Eliminates vague/brittle local chat UX and delivers an honest, fast `$0` `/slash` + lightweight LLM hybrid chat experience while `S3-02` already owns all touched chat/UI/i18n files.
+- **supersedes:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Live `.eos-board/` directive `MSG-20261210-010700-2fa6f1` from `program-lead`.

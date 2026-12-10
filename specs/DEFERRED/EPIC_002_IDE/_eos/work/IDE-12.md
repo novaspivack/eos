@@ -11,7 +11,7 @@ depends_on: []
 decisions: []
 spec: []
 evidence: []
-tags: [idea, privacy, security, crm, gitignore, guardrails, pre-commit, dashboard, rules]
+tags: [idea, privacy, security, crm-guardrails, gitignore, guardrails, pre-commit, dashboard, rules]
 created: "2026-12-08"
 created_by: owner
 updated: "2026-12-08"
