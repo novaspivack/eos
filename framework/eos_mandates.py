@@ -168,9 +168,28 @@ UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "eos/constitution.md",
     "EOS_AI_CONSTITUTION.md",
     "eos_ai_constitution.yaml",
+    "framework/eos_templates/constitution/EOS_AI_CONSTITUTION.md",
+    "framework/eos_templates/constitution/eos_ai_constitution.yaml",
+    "framework/eos_templates/constitution/**",
     "eos/mandates.yaml",
     "master_policy.yaml",
     "**/master_policy.yaml",
+    "framework/eos_v19_gates.py",
+    "framework/eos_mandates.py",
+    "framework/eos_autopilot_kernel.py",
+    "framework/eos_trust.py",
+    "framework/eos_proof.py",
+    "framework/eos_remote_transport.py",
+    "framework/eos_cross_repo.py",
+    "framework/eos_security.py",
+    "framework/eos_privacy.py",
+    "framework/eos_skills.py",
+    "framework/eos_control_loops.py",
+    "framework/eos_methodologies.py",
+    "framework/eos_human_wait.py",
+    "framework/eos_mcp_http.py",
+    "framework/eos_card_lifecycle.py",
+    "framework/eos_email_cos.py",
     ".eos-local/**",
     ".git/**",
     "eos/templates/mandates/**",
@@ -374,14 +393,21 @@ def _match_path_pattern(norm_path: str, pattern: str) -> bool:
 
 
 def is_eos_source_repo(repo_root: Path | str | None) -> bool:
-    """Return True when ``repo_root`` is the EOS source repository (or unknown/``None``, fail-closed)."""
-    if repo_root is None:
+    """Return True when ``repo_root`` is the EOS source repository (or unknown/``None``/empty, fail-closed)."""
+    if repo_root is None or (isinstance(repo_root, str) and not repo_root.strip()):
         return True
     try:
         root = _resolve_primary_root(repo_root)
         return (root / "framework" / "eos_mandates.py").is_file()
     except OSError:
         return True
+
+
+def constitutional_immutable_paths_for_repo(
+    repo_root: Path | str | None = None,
+) -> tuple[str, ...]:
+    """Return the active constitutional immutable path tuple scoped for ``repo_root``."""
+    return CONSTITUTIONAL_IMMUTABLE_PATHS if is_eos_source_repo(repo_root) else UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS
 
 
 def is_constitutional_immutable_path(
@@ -2003,7 +2029,7 @@ def load_effective_governance(
         "policy_bundle_sha256": bundle_digest,
         "persisted_bundle_sha256": mandate_state.get("policy_bundle_sha256") or "",
         "constitutional_human_only_walls": sorted(CONSTITUTIONAL_HUMAN_ONLY_WALLS),
-        "constitutional_immutable_paths": list(CONSTITUTIONAL_IMMUTABLE_PATHS),
+        "constitutional_immutable_paths": list(constitutional_immutable_paths_for_repo(root)),
         "constitution": constitution,
         "dials": dials,
         "dispute_escalation": dispute_cfg,
@@ -3850,7 +3876,6 @@ def simulate_policy(
     repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Pure dry-run simulation of ``policy_dict`` over ``scenarios`` (zero disk writes)."""
-    _ = repo_root
     lint_res = lint_policy(policy_dict)
     rules = [r for r in (policy_dict.get("rules") or []) if isinstance(r, dict)]
     mode = str(policy_dict.get("enforcement_mode") or "enforced").strip().lower()
@@ -4472,6 +4497,7 @@ __all__ = [
     "CONSTITUTIONAL_HUMAN_ONLY_WALLS",
     "CONSTITUTIONAL_IMMUTABLE_PATHS",
     "UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS",
+    "constitutional_immutable_paths_for_repo",
     "is_eos_source_repo",
     "DEFAULT_DIALS",
     "DEFAULT_DISPUTE_ESCALATION",

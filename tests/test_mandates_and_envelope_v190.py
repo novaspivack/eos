@@ -914,3 +914,51 @@ def test_v191_consuming_repo_lean_tla_scoping_and_human_directed_claim_envelope(
         with pytest.raises(epic_mod.eos_security.PersonaPermissionError):
             epic_mod.claim_card(ep, cid, agent="worker-a")
 
+    # 7. Initial-claim runtime owns_paths expansion & custom autopilot prefix/session_id remain envelope-blocked (P1-3)
+    _mk_card("S1-INIT-EXP", ["src/app.py"])
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-INIT-EXP", agent="worker-a", owns_paths=["AGENTS.md"])
+
+    _mk_card("S1-AP-PREFIX", ["AGENTS.md"])
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-AP-PREFIX", agent="codex-bot-1", session_id="autopilot-999-e1")
+
+    _mk_card("S1-AP-FLAG", ["docs/GUIDE.md"])
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-AP-FLAG", agent="custom-runner-1", autonomous=True)
+
+    # 8. Cross-seam parity across eos_guard, eos_skills, eos_methodologies & governance payloads (P1-4 & P2-1)
+    import eos_guard  # noqa: E402
+    import eos_methodologies  # noqa: E402
+    import eos_skills  # noqa: E402
+
+    assert eos_mandates.is_eos_source_repo("") is True
+    assert eos_mandates.is_eos_source_repo("   ") is True
+    assert eos_mandates.classify_artifact_path("framework/eos_mandates.py", repo_root=consuming_repo) == "L0"
+    assert eos_mandates.is_constitutional_immutable_path("framework/eos_mandates.py", repo_root=consuming_repo) is True
+    assert eos_mandates.classify_artifact_path("formal/lean/MyProof.lean", repo_root=ROOT) == "L0"
+
+    gov_consuming = eos_mandates.load_effective_governance(consuming_repo)
+    assert "formal/lean/**" not in gov_consuming["constitutional_immutable_paths"]
+    gov_eos_src = eos_mandates.load_effective_governance(ROOT)
+    assert "formal/lean/**" in gov_eos_src["constitutional_immutable_paths"]
+
+    guard_consuming = eos_guard.check_command_safety(consuming_repo, "touch formal/lean/MyProof.lean")
+    assert guard_consuming["allowed"] is True, guard_consuming
+    guard_eos_src = eos_guard.check_command_safety(ROOT, "touch formal/lean/MyProof.lean", explicit_human_approval=True)
+    assert guard_eos_src["allowed"] is False and guard_eos_src["decision"] == "block_protected_immutable"
+
+    assert eos_skills._scan_target_paths_layer1(["formal/lean/MyProof.lean"], repo_root=consuming_repo) == []
+    assert eos_skills._scan_target_paths_layer1(["formal/lean/MyProof.lean"], repo_root=ROOT) != []
+    assert eos_skills._scan_target_paths_layer1(["formal/lean/MyProof.lean"]) != []
+
+    meth_doc = consuming_repo / "docs" / "my_lean_skill.md"
+    meth_doc.parent.mkdir(parents=True, exist_ok=True)
+    meth_doc.write_text(
+        "---\ntarget_paths:\n  - formal/lean/MyProof.lean\n---\n\n# Lean Proof Guide\nWrite clean Lean proofs.\n",
+        encoding="utf-8",
+    )
+    meth_res = eos_methodologies.adjudicate_skill_against_policy(consuming_repo, meth_doc)
+    assert meth_res["ok"] is True and meth_res["verdict"] == "allow_direct", meth_res
+    assert meth_res["conflicting_clauses"] == [], meth_res
+

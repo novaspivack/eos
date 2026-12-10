@@ -474,26 +474,76 @@ def _repo_epics(epic: Any) -> list[Any]:
     return epics
 
 
-def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> dict[str, Any]:
+def evaluate_release_gates(
+    epic: Any,
+    cards: dict[str, Any],
+    rel_card: Any,
+    *,
+    exclude_private: bool = False,
+    privacy_policy: Any = None,
+) -> dict[str, Any]:
     """Compute gate-check status and blockers for a ``REL-*`` card."""
     blockers: list[str] = []
     warnings: list[str] = []
 
+    priv_mod: Any = None
+    priv_policy: Any = privacy_policy
+    repo_root: Path | None = None
+    if exclude_private:
+        import eos_privacy as _eos_privacy  # noqa: PLC0415
+
+        priv_mod = _eos_privacy
+        raw_root = getattr(epic, "repo_root", None) or getattr(epic, "root", None)
+        repo_root = Path(raw_root).expanduser().resolve() if raw_root is not None else Path.cwd().resolve()
+        if priv_policy is None:
+            priv_policy = priv_mod.load_privacy_policy(repo_root)
+
+    def _card_is_private(card_obj: Any) -> bool:
+        if not exclude_private or priv_mod is None or repo_root is None:
+            return False
+        return bool(
+            priv_mod.card_matches_private_policy(
+                card_meta=getattr(card_obj, "meta", None) or {},
+                policy=priv_policy,
+                repo_root=repo_root,
+            )
+        )
+
+    visible_cards: dict[str, Any] = (
+        {cid: c for cid, c in cards.items() if not _card_is_private(c)}
+        if exclude_private
+        else cards
+    )
+
     epic_root_resolved = Path(epic.root).resolve()
     other_epics_cards: list[tuple[Any, dict[str, Any]]] = []
-    epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {epic.name: (epic, cards)}
+    epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {epic.name: (epic, visible_cards)}
+    private_epic_names: set[str] = set()
     for other_ep in _repo_epics(epic):
         if Path(other_ep.root).resolve() == epic_root_resolved:
             continue
-        other_cards, _ = epic_mod.load_cards(other_ep)
+        if exclude_private and priv_mod is not None and repo_root is not None:
+            if priv_mod.is_epic_in_private_stream(repo_root, other_ep.root, policy=priv_policy):
+                private_epic_names.add(other_ep.name)
+                private_epic_names.add(Path(other_ep.root).name)
+                continue
+        raw_other_cards, _ = epic_mod.load_cards(other_ep)
+        other_cards = (
+            {cid: c for cid, c in raw_other_cards.items() if not _card_is_private(c)}
+            if exclude_private
+            else raw_other_cards
+        )
         other_epics_cards.append((other_ep, other_cards))
         epics_by_name.setdefault(other_ep.name, (other_ep, other_cards))
         epics_by_name.setdefault(Path(other_ep.root).name, (other_ep, other_cards))
 
-    follow = epic_mod.moved_follow(epic, cards)
+    follow = epic_mod.moved_follow(epic, visible_cards)
     for dep_id in rel_card.deps:
         if "/" in dep_id:
             target_ep_name, target_card_id = dep_id.split("/", 1)
+            if exclude_private and target_ep_name in private_epic_names:
+                blockers.append("unresolved depends_on (private)")
+                continue
             target_entry = epics_by_name.get(target_ep_name)
             if target_entry is None or target_card_id not in target_entry[1]:
                 blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
@@ -503,19 +553,30 @@ def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> d
             if dep.status == "moved":
                 eff = epic_mod.resolve_moved_to(dep_ep, dep.opt("moved_to"), dep.id).status
                 if eff is None or eff in epic_mod.OPEN_STATUSES:
-                    blockers.append(f"depends_on {dep_id} moved to {dep.opt('moved_to')} (unresolved)")
+                    if exclude_private:
+                        blockers.append(f"depends_on {dep_id} moved (unresolved)")
+                    else:
+                        blockers.append(f"depends_on {dep_id} moved to {dep.opt('moved_to')} (unresolved)")
             elif dep.status not in ("done", "dropped"):
                 blockers.append(f"unresolved depends_on {dep_id} (status={dep.status})")
             continue
 
-        if dep_id not in cards:
-            blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
+        if dep_id not in visible_cards:
+            if exclude_private and dep_id in cards:
+                priv_dep = cards[dep_id]
+                if priv_dep.status not in ("done", "dropped"):
+                    blockers.append("unresolved depends_on (private)")
+            else:
+                blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
             continue
-        dep = cards[dep_id]
+        dep = visible_cards[dep_id]
         if dep.status == "moved":
             eff = follow.get(dep_id)
             if eff is None or eff in epic_mod.OPEN_STATUSES:
-                blockers.append(f"depends_on {dep_id} moved to {dep.opt('moved_to')} (unresolved)")
+                if exclude_private:
+                    blockers.append(f"depends_on {dep_id} moved (unresolved)")
+                else:
+                    blockers.append(f"depends_on {dep_id} moved to {dep.opt('moved_to')} (unresolved)")
         elif dep.status not in ("done", "dropped"):
             blockers.append(f"unresolved depends_on {dep_id} (status={dep.status})")
 
@@ -532,7 +593,7 @@ def evaluate_release_gates(epic: Any, cards: dict[str, Any], rel_card: Any) -> d
     open_incs: list[str] = []
     seen_cards: set[tuple[str, str]] = set()
 
-    for c in cards.values():
+    for c in visible_cards.values():
         seen_cards.add((epic.name, c.id))
         if _is_blocking_bug(c):
             open_bugs.append(f"{c.id} ({c.meta.get('severity')}, {c.status})")
@@ -1145,7 +1206,15 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
             ):
                 continue
             if _is_rel_card(c):
-                releases.append(evaluate_release_gates(ep, cards, c))
+                releases.append(
+                    evaluate_release_gates(
+                        ep,
+                        cards,
+                        c,
+                        exclude_private=exclude_private,
+                        privacy_policy=priv_policy,
+                    )
+                )
             elif _is_inc_card(c):
                 incidents.append(
                     {

@@ -2304,22 +2304,102 @@ def _read_linux_pid_cwd_doc18(pid_val: int) -> str | None:
         return None
 
 
+def _read_regular_small_file_nofollow_doc18(path: Path, max_bytes: int = 4096) -> str | None:
+    """Read a regular non-symlink metadata file safely via ``O_NOFOLLOW``; return None on error/symlink."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        raw = os.read(fd, max_bytes).decode("utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    return raw or None
+
+
 def _is_unrelated_linux_git_cwd_doc18(
     pid_val: int,
     repo_root: Path,
     git_dir: Path,
 ) -> bool:
-    """Return True ONLY when Linux ``/proc/<pid>/cwd`` proves ``pid_val`` is unrelated to ``repo_root``/``git_dir``."""
+    """Return True ONLY when Linux ``/proc/<pid>/cwd`` proves ``pid_val`` is unrelated to ``repo_root``, ``git_dir``, and all linked worktrees."""
     real_cwd = _read_linux_pid_cwd_doc18(pid_val)
     if not real_cwd:
         return False
     real_repo = os.path.realpath(str(repo_root))
     real_git = os.path.realpath(str(git_dir))
     target_list = [real_repo, real_git]
-    if real_git and Path(real_git).name == ".git":
-        git_parent = str(Path(real_git).parent)
+    git_dir_p = Path(real_git)
+    if real_git and git_dir_p.name == ".git":
+        git_parent = str(git_dir_p.parent)
         if git_parent:
             target_list.append(git_parent)
+
+    # Resolve common git dir when git_dir is a linked worktree admin directory
+    common_git_dir = git_dir_p
+    commondir_file = git_dir_p / "commondir"
+    try:
+        has_commondir = os.path.lexists(str(commondir_file))
+    except OSError:
+        return False
+    if has_commondir:
+        raw_common = _read_regular_small_file_nofollow_doc18(commondir_file)
+        if not raw_common:
+            return False
+        cand_common = Path(raw_common)
+        if not cand_common.is_absolute():
+            cand_common = git_dir_p / cand_common
+        real_common = os.path.realpath(str(cand_common))
+        if not real_common or not os.path.isdir(real_common):
+            return False
+        common_git_dir = Path(real_common)
+        target_list.append(real_common)
+        if common_git_dir.name == ".git":
+            common_parent = str(common_git_dir.parent)
+            if common_parent:
+                target_list.append(common_parent)
+
+    # Include every registered linked worktree checkout from <common_git_dir>/worktrees/*/gitdir (fail closed on corruption/symlinks)
+    wt_root = common_git_dir / "worktrees"
+    try:
+        wt_exists = os.path.lexists(str(wt_root))
+    except OSError:
+        return False
+    if wt_exists:
+        if os.path.islink(str(wt_root)) or not wt_root.is_dir():
+            return False
+        try:
+            wt_entries = sorted(wt_root.iterdir())
+        except OSError:
+            return False
+        for wt_admin in wt_entries:
+            if wt_admin.is_symlink():
+                return False
+            if not wt_admin.is_dir():
+                continue
+            raw_gd = _read_regular_small_file_nofollow_doc18(wt_admin / "gitdir")
+            if not raw_gd:
+                return False
+            gd_path = Path(raw_gd)
+            if not gd_path.is_absolute():
+                gd_path = wt_admin / gd_path
+            wt_checkout = os.path.realpath(str(gd_path.parent))
+            wt_dot_git = os.path.realpath(str(gd_path))
+            if not wt_checkout:
+                return False
+            target_list.append(wt_checkout)
+            if wt_dot_git:
+                target_list.append(wt_dot_git)
+
     for target in dict.fromkeys(target_list):
         if not target:
             return False
@@ -2736,13 +2816,19 @@ def _scan_dead_in_progress_claim_pids_doc18(
     local_host_short = socket.gethostname().split(".")[0].lower()
 
     pres_by_agent: dict[str, dict[str, Any]] = {}
+    pres_remote_agents: set[str] = set()
     if (root / ".eos-board").is_dir() and not (root / ".eos-board").is_symlink():
         try:
             for p in eos_board.list_presence(root, include_inactive=True):
                 if isinstance(p, dict) and p.get("agent"):
-                    pres_by_agent[str(p["agent"])] = p
+                    ag = str(p["agent"])
+                    pres_by_agent.setdefault(ag, p)
+                    p_host = str(p.get("host") or "").strip()
+                    if p_host and p_host.split(".")[0].lower() != local_host_short:
+                        pres_remote_agents.add(ag)
         except Exception:  # noqa: BLE001
             pres_by_agent = {}
+            pres_remote_agents = set()
 
     def _check_card_entry(
         epic_name: str,
@@ -2759,6 +2845,8 @@ def _scan_dead_in_progress_claim_pids_doc18(
             return
         card_host = str(raw_host or "").strip()
         if card_host and card_host.split(".")[0].lower() != local_host_short:
+            return
+        if agent in pres_remote_agents:
             return
         pres = pres_by_agent.get(agent) or {}
         pres_host = str(pres.get("host") or "").strip()

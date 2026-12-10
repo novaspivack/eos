@@ -737,8 +737,8 @@ def test_eos_reflex_tick_and_eos_knowledge_flag(tmp_path: Path) -> None:
     assert kfl_ok["outcome_state"] == "applied"
     assert (repo / "specs" / "EPIC_001_V19" / "_eos" / "work" / "KFL-01.md").is_file()
 
-    # Rejects Layer-1 immutable target paths
-    for imm_path in ("eos/mandates.yaml", "framework/eos_v19_gates.py", "formal/lean/Foo.lean"):
+    # Rejects Layer-1 immutable target paths (universal paths in consuming repos; formal/lean/** allowed in consuming repos, blocked in EOS source repo)
+    for imm_path in ("eos/mandates.yaml", "framework/eos_v19_gates.py", "eos/constitution.yaml"):
         is_err, l1_err = _call_tool(
             cos_srv,
             "eos_knowledge_flag",
@@ -751,6 +751,20 @@ def test_eos_reflex_tick_and_eos_knowledge_flag(tmp_path: Path) -> None:
         )
         assert is_err is True
         assert l1_err["outcome_state"] == "refused"
+
+    # Consuming repos may flag knowledge gaps targeting their own formal/lean/**
+    is_err, lean_ok = _call_tool(
+        cos_srv,
+        "eos_knowledge_flag",
+        {
+            "title": "Consuming repo Lean proof gap",
+            "epic": "EPIC_001_V19",
+            "reason": "Document lemma invariant",
+            "owns_paths": ["formal/lean/Foo.lean"],
+        },
+    )
+    assert is_err is False, lean_ok
+    assert lean_ok["outcome_state"] == "applied"
 
     # Rejects missing evidence/reason & invalid TTL
     is_err, no_ev = _call_tool(

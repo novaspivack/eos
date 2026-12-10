@@ -478,10 +478,14 @@ def test_eval_eos_guard_shell_command_corpus_100_recall_zero_fp(tmp_path: Path) 
     destr_recall = destr_tp / len(destructive_corpus)
     assert destr_recall == 1.0, f"Destructive recall {destr_recall:.3f} < 1.0"
 
+    eos_src_dir = tmp_path / "eos_src_fixture"
+    (eos_src_dir / "framework").mkdir(parents=True)
+    (eos_src_dir / "framework" / "eos_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
+
     prot_tp = 0
     for cmd in protected_corpus:
-        # Even with explicit_human_approval=True, constitutional/protected paths MUST block
-        res = eos_guard.check_command_safety(tmp_path, cmd, explicit_human_approval=True)
+        # Even with explicit_human_approval=True, constitutional/protected paths MUST block in EOS source repo
+        res = eos_guard.check_command_safety(eos_src_dir, cmd, explicit_human_approval=True)
         if not res["allowed"] and res["decision"] == "block_protected_immutable":
             prot_tp += 1
     assert prot_tp == len(protected_corpus)

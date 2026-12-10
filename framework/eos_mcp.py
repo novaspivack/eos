@@ -6686,8 +6686,8 @@ def _tool_knowledge_flag(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
             card_id=card_id or "KFL",
         )
 
-    layer1_hits = eos_skills._scan_target_paths_layer1(safe_owns)
-    const_hits = [p for p in safe_owns if eos_mandates.is_constitutional_immutable_path(p)]
+    layer1_hits = eos_skills._scan_target_paths_layer1(safe_owns, repo_root=server.repo_root)
+    const_hits = [p for p in safe_owns if eos_mandates.is_constitutional_immutable_path(p, repo_root=server.repo_root)]
     no_layer1_target = not bool(layer1_hits or const_hits)
 
     knowledge_kind = str(args.get("knowledge_kind") or "domain_knowledge").strip() or "domain_knowledge"

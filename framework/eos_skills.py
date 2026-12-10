@@ -648,7 +648,23 @@ def _glob_static_prefix(pattern: str) -> str:
     return "/".join(segs)
 
 
-def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[str]:
+_EOS_SOURCE_ONLY_LAYER1_PATTERNS: frozenset[str] = frozenset(
+    {
+        "framework/eos_templates/constitution/**",
+        "scripts/check_eos_invariants.py",
+        "scripts/export_eos_tables_to_lean.py",
+        "scripts/run_tlc.py",
+        "formal/lean/**",
+        "formal/tla/**",
+    }
+)
+
+
+def _scan_target_paths_layer1(
+    target_paths: Sequence[str] | str | None,
+    *,
+    repo_root: Path | str | None = None,
+) -> list[str]:
     hits: list[str] = []
     seen: set[str] = set()
 
@@ -665,7 +681,19 @@ def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[
     else:
         raw_list = list(target_paths)
 
-    protected: list[str] = list(LAYER1_IMMUTABLE_PATH_PATTERNS)
+    in_eos_src = True
+    if repo_root is not None:
+        try:
+            import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+            in_eos_src = _eos_mandates.is_eos_source_repo(repo_root)
+        except Exception:
+            in_eos_src = True
+
+    protected: list[str] = [
+        pat for pat in LAYER1_IMMUTABLE_PATH_PATTERNS
+        if in_eos_src or pat not in _EOS_SOURCE_ONLY_LAYER1_PATTERNS
+    ]
     if eos_security is not None:
         for pat in eos_security.DEFAULT_PROTECTED_PATHS:
             if pat not in protected:
@@ -710,6 +738,8 @@ def _scan_target_paths_layer1(target_paths: Sequence[str] | str | None) -> list[
 def scan_skill_content(
     content: str,
     target_paths: Sequence[str] = (),
+    *,
+    repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Scan candidate skill/rule content and target paths for security traps and Layer-1 mutations.
 
@@ -724,7 +754,7 @@ def scan_skill_content(
     """
     raw = "" if content is None else str(content)
     trap_hits: list[str] = []
-    layer1_hits: list[str] = _scan_target_paths_layer1(target_paths)
+    layer1_hits: list[str] = _scan_target_paths_layer1(target_paths, repo_root=repo_root)
     seen_traps: set[str] = set()
     seen_layer1: set[str] = set(layer1_hits)
 
@@ -756,10 +786,20 @@ def scan_skill_content(
                 _add_trap(warn)
 
     # Check Layer-1 / policy mutation patterns on both raw and sanitized text.
+    in_eos_src = True
+    if repo_root is not None:
+        try:
+            import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+            in_eos_src = _eos_mandates.is_eos_source_repo(repo_root)
+        except Exception:
+            in_eos_src = True
     for corpus in (raw, sanitized):
         if not corpus:
             continue
         for label, pat in _LAYER1_CONTENT_PATTERNS:
+            if not in_eos_src and label == "references formal verification directories (formal/lean or formal/tla)":
+                continue
             if pat.search(corpus):
                 _add_layer1(label)
 

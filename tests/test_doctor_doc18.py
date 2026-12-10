@@ -715,6 +715,58 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     assert ok_wt is False
     assert reason_wt == "ps_active_git_writer:pid=42424"
 
+    # 3b. Linux + probing from primary repo while active git writer runs in sibling linked worktree -> MUST fail closed
+    wt_sub = wt_dir / "nested"
+    wt_sub.mkdir()
+    for active_wt_cwd in (wt_dir, wt_sub):
+        monkeypatch.setattr(
+            eos_doctor.os,
+            "readlink",
+            lambda p, target=str(active_wt_cwd): target if p == "/proc/42424/cwd" else orig_readlink(p),
+        )
+        ok_shared, reason_shared = eos_doctor._probe_no_active_git_writer_doc18(
+            main_repo / ".git" / "packed-refs.lock",
+            main_repo / ".git",
+            main_repo,
+        )
+        assert ok_shared is False
+        assert reason_shared == "ps_active_git_writer:pid=42424"
+
+        ok_wt_idx, reason_wt_idx = eos_doctor._probe_no_active_git_writer_doc18(
+            main_repo / ".git" / "worktrees" / "proc_linked_wt" / "index.lock",
+            main_repo / ".git",
+            main_repo,
+        )
+        assert ok_wt_idx is False
+        assert reason_wt_idx == "ps_active_git_writer:pid=42424"
+
+    # 3c. Unrelated sibling repo is still skipped even when main_repo has linked worktrees
+    monkeypatch.setattr(
+        eos_doctor.os,
+        "readlink",
+        lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
+    )
+    ok_unrel_wt, _ = eos_doctor._probe_no_active_git_writer_doc18(
+        main_repo / ".git" / "packed-refs.lock",
+        main_repo / ".git",
+        main_repo,
+    )
+    assert ok_unrel_wt is True
+
+    # 3d. Corrupt/symlinked worktrees/<name>/gitdir fails closed even for unrelated cwd
+    bad_wt_admin = main_repo / ".git" / "worktrees" / "corrupt_wt"
+    bad_wt_admin.mkdir()
+    (bad_wt_admin / "gitdir").symlink_to(wt_dir / ".git")
+    ok_corrupt, reason_corrupt = eos_doctor._probe_no_active_git_writer_doc18(
+        main_repo / ".git" / "packed-refs.lock",
+        main_repo / ".git",
+        main_repo,
+    )
+    assert ok_corrupt is False
+    assert reason_corrupt == "ps_active_git_writer:pid=42424"
+    (bad_wt_admin / "gitdir").unlink()
+    bad_wt_admin.rmdir()
+
     # 4. Linux + unreadable /proc/<pid>/cwd (FileNotFoundError, PermissionError) or deleted cwd -> fail closed
     for bad_exc in (FileNotFoundError("gone"), PermissionError("hidepid")):
         def _raise_readlink(p: str, exc: BaseException = bad_exc) -> str:

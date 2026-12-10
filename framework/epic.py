@@ -6480,6 +6480,7 @@ def claim_card(
     lane: str | None = None,
     stream: str | None = None,
     explicit_reclaim: bool = False,
+    autonomous: bool = False,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
@@ -7153,19 +7154,28 @@ def claim_card(
                             raise eos_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
                             )
-                        runtime_expansion = bool(owns_paths and was_already_claimed)
+                        card_yaml_owns = set(_normalize_owned_paths(card.lst("owns_paths")))
+                        added_runtime_owns = [
+                            p for p in _normalize_owned_paths(list(owns_paths or []))
+                            if p not in card_yaml_owns
+                        ]
+                        runtime_expansion = bool(added_runtime_owns)
                         auto_disp = card.meta.get("auto_dispatch") is True
                         agent_low = clean_agent.lower()
+                        sid_low = str(session_id or "").strip().lower()
                         is_autonomous_actor = (
-                            agent_low in ("autopilot", "reflex")
+                            bool(autonomous)
+                            or agent_low in ("autopilot", "reflex")
                             or agent_low.startswith(
                                 ("autopilot-", "autopilot_", "reflex-", "reflex_", "eos-autopilot", "eos-reflex")
                             )
+                            or sid_low.startswith(("autopilot-", "autopilot_", "reflex-", "reflex_"))
                         )
                         if runtime_expansion or auto_disp or is_autonomous_actor:
+                            env_paths = effective_owns if (auto_disp or is_autonomous_actor) else added_runtime_owns
                             env_chk = _eos_mandates.check_change_against_envelope(
                                 board_root,
-                                paths=effective_owns,
+                                paths=env_paths,
                                 actor_tier="L1",
                                 target_layer="L1",
                             )
@@ -18485,7 +18495,7 @@ def main(argv: list[str] | None = None) -> int:
                 payload = {
                     "ok": True,
                     "constitutional_human_only_walls": sorted(_eos_mandates.CONSTITUTIONAL_HUMAN_ONLY_WALLS),
-                    "constitutional_immutable_paths": list(_eos_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS),
+                    "constitutional_immutable_paths": list(_eos_mandates.constitutional_immutable_paths_for_repo(repo_root)),
                     "constitution": con,
                 }
                 if args.as_json:

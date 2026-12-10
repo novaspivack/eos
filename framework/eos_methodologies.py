@@ -1721,7 +1721,7 @@ def adjudicate_skill_against_policy(
             tags.extend(str(x).strip() for x in src_tag if str(x).strip())
 
     # 1. Run eos_skills.scan_skill_content()
-    scan = eos_skills.scan_skill_content(raw_text, target_paths=target_paths)
+    scan = eos_skills.scan_skill_content(raw_text, target_paths=target_paths, repo_root=raw_root)
     trap_hits = list(scan.get("trap_hits") or [])
     layer1_hits = list(scan.get("layer1_hits") or [])
 
@@ -1778,7 +1778,7 @@ def adjudicate_skill_against_policy(
 
     # 3. Check target_paths against Constitution immutable paths, protected_paths, holdout.paths
     for tp in target_paths:
-        if eos_mandates.is_constitutional_immutable_path(tp):
+        if eos_mandates.is_constitutional_immutable_path(tp, repo_root=raw_root):
             constitution_conflict = True
             _add_clause(f"constitution_immutable_path:{tp}")
         for ppat in eos_security.DEFAULT_PROTECTED_PATHS:

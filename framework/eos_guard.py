@@ -113,6 +113,9 @@ _PROTECTED_IMMUTABLE_FRAGMENTS: tuple[str, ...] = (
 _PROTECTED_DIR_PREFIXES: tuple[str, ...] = (
     ".git",
     ".github/workflows",
+)
+
+_EOS_SOURCE_ONLY_PROTECTED_DIR_PREFIXES: tuple[str, ...] = (
     "formal/lean",
     "formal/tla",
     "framework/eos_templates/constitution",
@@ -798,6 +801,11 @@ def _is_protected_path_token(raw_path: str, repo_root: Path | None = None) -> bo
     for pfx in _PROTECTED_DIR_PREFIXES:
         if low == pfx or low.startswith(pfx + "/") or ("/" + pfx + "/") in low or low.endswith("/" + pfx):
             return True
+    in_eos_src = eos_mandates is None or eos_mandates.is_eos_source_repo(repo_root)
+    if in_eos_src:
+        for pfx in _EOS_SOURCE_ONLY_PROTECTED_DIR_PREFIXES:
+            if low == pfx or low.startswith(pfx + "/") or ("/" + pfx + "/") in low or low.endswith("/" + pfx):
+                return True
 
     rel_candidate = low
     is_repo_relative = not (
@@ -820,9 +828,9 @@ def _is_protected_path_token(raw_path: str, repo_root: Path | None = None) -> bo
 
     if is_repo_relative and eos_mandates is not None:
         try:
-            if eos_mandates.is_constitutional_immutable_path(rel_candidate):
+            if eos_mandates.is_constitutional_immutable_path(rel_candidate, repo_root=repo_root):
                 return True
-            if eos_mandates.classify_artifact_path(rel_candidate) == "L4":
+            if eos_mandates.classify_artifact_path(rel_candidate, repo_root=repo_root) == "L4":
                 return True
         except Exception:
             pass

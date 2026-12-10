@@ -413,22 +413,35 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     ]
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
 
-    # Add a public release card + a visibility: private incident card in the public epic
+    # Add a public release card + a visibility: private SEV0 incident card in the public epic
     pub_work = repo / ep_rel / "_eos" / "work"
     (pub_work / "REL-01.md").write_text(
-        "---\nid: REL-01\ntitle: \"Public Release 1.0\"\nstage: S1\nkind: release\nstatus: todo\n---\n\n# REL-01\n",
+        "---\nid: REL-01\ntitle: \"Public Release 1.0\"\nstage: S1\nkind: release\nstatus: todo\nrollback_plan: \"Revert tag\"\n---\n\n# REL-01\n",
         encoding="utf-8",
     )
     (pub_work / "INC-99.md").write_text(
-        "---\nid: INC-99\ntitle: \"PRIVATE_CARD_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nvisibility: private\nstatus: todo\n---\n\n# INC-99\n",
+        "---\nid: INC-99\ntitle: \"PRIVATE_CARD_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nincident_severity: SEV0\nvisibility: private\nstatus: todo\n---\n\n# INC-99\n",
         encoding="utf-8",
     )
 
-    # Add a private-stream epic with an incident card
+    # Add a private-stream epic with a SEV0 incident card
     priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
     _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Vault")
     (priv_ep / "_eos" / "work" / "INC-77.md").write_text(
-        "---\nid: INC-77\ntitle: \"PRIVATE_EPIC_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nstatus: todo\n---\n\n# INC-77\n",
+        "---\nid: INC-77\ntitle: \"PRIVATE_EPIC_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nincident_severity: SEV0\nstatus: todo\n---\n\n# INC-77\n",
+        encoding="utf-8",
+    )
+
+    # Add a specs/ epic whose EPIC.md itself sets visibility: private with an open P0 bug
+    priv_meta_ep = repo / "specs" / "EPIC_901_SEC"
+    _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_meta_ep), "--id", "EPIC_901_SEC", "--title", "Secret Epic")
+    ep_md = priv_meta_ep / "_eos" / "EPIC.md"
+    ep_md.write_text(
+        ep_md.read_text(encoding="utf-8").replace("status: active", "status: active\nvisibility: private"),
+        encoding="utf-8",
+    )
+    (priv_meta_ep / "_eos" / "work" / "BUG-88.md").write_text(
+        "---\nid: BUG-88\ntitle: \"PRIVATE_META_EPIC_P0_BUG\"\nstage: S1\nkind: bug\nseverity: P0\nstatus: todo\n---\n\n# BUG-88\n",
         encoding="utf-8",
     )
 
@@ -437,9 +450,20 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     snap_all = releases_mod.site_snapshot(repo, exclude_private=False)
     all_inc_ids = {item["id"] for item in snap_all["incidents"]}
     assert "INC-99" in all_inc_ids and "INC-77" in all_inc_ids
+    rel_all = next(r for r in snap_all["releases"] if r.get("id") == "REL-01")
+    all_blockers_blob = " | ".join(rel_all.get("blockers") or [])
+    assert "INC-99" in all_blockers_blob
+    assert "EPIC_901_SEC/BUG-88" in all_blockers_blob
 
     snap_pub = releases_mod.site_snapshot(repo, exclude_private=True)
     pub_inc_ids = {item["id"] for item in snap_pub["incidents"]}
     assert "INC-99" not in pub_inc_ids
     assert "INC-77" not in pub_inc_ids
-    assert any(r.get("id") == "REL-01" for r in snap_pub["releases"])
+    rel_pub = next(r for r in snap_pub["releases"] if r.get("id") == "REL-01")
+    pub_blockers_blob = " | ".join(rel_pub.get("blockers") or [])
+    assert "INC-99" not in pub_blockers_blob
+    assert "INC-77" not in pub_blockers_blob
+    assert "BUG-88" not in pub_blockers_blob
+    assert "EPIC_901_SEC" not in pub_blockers_blob
+    assert "EPIC_900_PRV" not in pub_blockers_blob
+    assert rel_pub["ready"] is True

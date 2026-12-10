@@ -2617,6 +2617,7 @@ def dispatch_epic(
                 worktree="auto" if has_git else None,
                 owns_paths=card.lst("owns_paths") or None,
                 owner_pid=os.getpid(),
+                autonomous=True,
             )
             refreshed_cards, _ = epic_mod.load_cards(ep)
             claimed_card = refreshed_cards[card.id]
