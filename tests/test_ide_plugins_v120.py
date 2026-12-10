@@ -660,6 +660,9 @@ def test_marketplace_manifests_across_ecosystems():
     assert srv["$schema"] == "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
     assert srv["name"] == "io.github.novaspivack/eos"
     assert srv["version"] == EOS_VERSION
+    assert 1 <= len(srv["description"]) <= 100, (
+        f"Official MCP Registry requires server.json description <= 100 chars, got {len(srv['description'])}"
+    )
     assert srv["repository"]["url"] == "https://github.com/novaspivack/eos"
     pkg = srv["packages"][0]
     assert pkg["registryType"] == "pypi"
