@@ -9,16 +9,16 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S2 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **7** | **2** | **0** | **2** | **0** | **0** | **0** | **11** |
+| **Total** | **7** | **1** | **0** | **3** | **0** | **0** | **0** | **11** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 2 of 11 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03 |
+| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 3 of 11 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -34,7 +34,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Offline Read-Only 5-Plane Publication Audit (eos audit-public / eos privacy audit-publish) | in_progress | — | audit-public | — | G2 | S1-01 |
+| [S2-01](../work/S2-01.md) | Offline Read-Only 5-Plane Publication Audit (eos audit-public / eos privacy audit-publish) | done | — | audit-public | — | G2 | S1-01 |
 | [S2-02](../work/S2-02.md) | Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicExportFilterMatrix Update, Seeded Chaos Fuzzing & Always-On Context-Budget CI Ratchet | todo | — | formal-ratchets | — | G2 | S1-01 |
 
 ### S3

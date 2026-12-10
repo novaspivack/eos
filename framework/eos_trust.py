@@ -58,6 +58,7 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_sandbox.py",
     "eos_privacy.py",
     "eos_secret_patterns.py",
+    "eos_publish_audit.py",
     "eos_yaml_fallback.py",
     "eos_diff.py",
     "eos_backlog.py",

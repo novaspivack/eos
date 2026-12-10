@@ -113,6 +113,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_sandbox.py",
     "eos_privacy.py",
     "eos_secret_patterns.py",
+    "eos_publish_audit.py",
     "eos_diff.py",
     "eos_backlog.py",
     "eos_proof.py",
