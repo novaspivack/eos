@@ -1,0 +1,2352 @@
+"""SSRF-guarded pure-stdlib remote transport, rate fuse, external effects ledger,
+guarded Auto-PR push/quarantine, and Cloudflare setup helpers for EOS (v1.9.0).
+
+Pure Python 3.9+ stdlib (+ optional PyYAML via ``eos_config``) + sibling EOS
+safety modules (``_atomic``, ``eos_config``, ``eos_diff``, ``eos_autopilot_kernel``).
+Zero third-party HTTP/SDK dependencies, zero ``urllib.request.urlopen()`` calls,
+zero ``shell=True``, zero ``framework/ -> modules/`` imports, and zero nested
+``epic_lock`` / ``board_lock`` acquisitions.
+
+Security invariants:
+1. Strict HTTPS-only host allowlist (``ALLOWED_REMOTE_HOSTS`` plus optional TLS
+   SMTP host loaded solely from ``0o600`` symlink-free local config).
+2. Blocks literal and DNS-resolved private/loopback/link-local/metadata/ULA IPs
+   and HTTP 3xx redirects to non-allowlisted hosts or unsafe IPs.
+3. Rejects URL-embedded credentials; reads tokens solely from environment
+   variables and scrubs tokens from all exceptions, logs, and ledger metadata.
+4. Persists conditional ETag/If-Modified-Since cursors, physical outbound
+   rate-limit/idempotency fuse state, and external side-effects ledger strictly
+   under gitignored ``.eos-local/`` with symlink-free checks, ``O_NOFOLLOW``,
+   and atomic ``0o600`` writes.
+5. Sole home of Auto-PR ``git push`` (preserving AST ban in ``modules/autopilot/``),
+   enforcing opt-in, ``push_policy != "no_push"``, ``eos/autopilot/`` branch
+   prefix, verification gates, secret-hygiene diff scan, physical PR rate fuse,
+   and draft-only human merge wall.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import hashlib
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import ssl
+import stat
+import subprocess
+import tempfile
+import time
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+import urllib.error
+import urllib.parse
+import urllib.request
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import yaml  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover - optional PyYAML fallback
+    yaml = None  # type: ignore[assignment]
+
+try:
+    from _atomic import atomic_write_json
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from ._atomic import atomic_write_json
+    except ImportError:  # pragma: no cover
+        atomic_write_json = None  # type: ignore[assignment]
+
+try:
+    import eos_config  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_config  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_config = None  # type: ignore[assignment]
+
+try:
+    import eos_diff  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_diff  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_diff = None  # type: ignore[assignment]
+
+try:
+    import eos_autopilot_kernel  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_autopilot_kernel  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_autopilot_kernel = None  # type: ignore[assignment]
+
+
+SCHEMA_VERSION = 1
+
+ALLOWED_REMOTE_HOSTS: frozenset[str] = frozenset(
+    {
+        "api.github.com",
+        "api.cloudflare.com",
+        "api.resend.com",
+    }
+)
+
+DEFAULT_TIMEOUT_SECONDS = 15.0
+MIN_TIMEOUT_SECONDS = 0.5
+MAX_TIMEOUT_SECONDS = 60.0
+MAX_REDIRECTS = 3
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024  # 16 MiB
+MAX_ERROR_BODY_BYTES = 64 * 1024  # 64 KiB
+GIT_TIMEOUT_SECONDS = 30.0
+
+DEFAULT_MAX_PRS_PER_HOUR = 3
+DEFAULT_MAX_GITHUB_REPLIES_PER_HOUR = 10
+DEFAULT_MAX_EMAILS_PER_HOUR = 5
+DEFAULT_MAX_REPLIES_PER_THREAD_PER_DAY = 2
+
+FUSE_WINDOW_HOUR_SECONDS = 3600.0
+FUSE_WINDOW_DAY_SECONDS = 86400.0
+FUSE_IDEMPOTENCY_RETENTION_SECONDS = 7 * 86400.0
+MAX_FUSE_RECORDS = 2000
+MAX_LEDGER_RECORDS = 5000
+
+FUSE_KINDS: tuple[str, ...] = ("pr", "github_reply", "email")
+FUSE_REFUSAL_CODES: tuple[str, ...] = (
+    "rate_limit_exceeded",
+    "thread_daily_cap_exceeded",
+    "duplicate_idempotency_key",
+)
+
+REVERSIBILITY_DRAFT_PR = "REVERSIBLE_EXTERNAL_DRAFT_PR"
+REVERSIBILITY_IRREVERSIBLE = "IRREVERSIBLE_EXTERNAL"
+
+AUTOPILOT_BRANCH_PREFIX = "eos/autopilot/"
+
+_BLOCKED_IP_NETWORKS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("::/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+_BLOCKED_HOSTNAMES: frozenset[str] = frozenset(
+    {
+        "localhost",
+        "localhost.localdomain",
+        "ip6-localhost",
+        "ip6-loopback",
+        "metadata.google.internal",
+        "metadata.goog",
+    }
+)
+
+_SAFE_ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SAFE_HOSTNAME_RE = re.compile(r"^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+_SAFE_OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SAFE_REMOTE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$")
+_SAFE_AUTOPILOT_BRANCH_RE = re.compile(r"^eos/autopilot/[A-Za-z0-9._/-]+$")
+_SAFE_ZONE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_SAFE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_SAFE_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+_TOKEN_SCRUB_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"), "[REDACTED_KEY]"),
+    (re.compile(r"\bre_[A-Za-z0-9_]{12,}\b"), "[REDACTED_RESEND_KEY]"),
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,})\b"), "[REDACTED_GH_TOKEN]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"), "[REDACTED_GOOGLE_KEY]"),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[REDACTED_SLACK_TOKEN]"),
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"), "[REDACTED_JWT]"),
+    (re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"), "[REDACTED_PEM_HEADER]"),
+    (re.compile(r"(?i)\b(Bearer|Token|Basic)\s+[A-Za-z0-9._~+/=-]{8,}"), r"\1 [REDACTED]"),
+    (
+        re.compile(r"(?i)(\b(?:api_key|apikey|token|secret|password|passwd|auth_token|cf_token|resend_api_key)\s*[=:]\s*)([^\s\"',;}{]+)"),
+        r"\1[REDACTED]",
+    ),
+)
+
+_FORBIDDEN_PUSH_FLAGS: frozenset[str] = frozenset(
+    {
+        "-f",
+        "--force",
+        "--force-with-lease",
+        "--force-if-includes",
+        "--no-verify",
+        "--mirror",
+        "--all",
+        "--prune",
+        "--delete",
+    }
+)
+
+_SENSITIVE_PATH_PREFIXES: tuple[str, ...] = (
+    ".eos-local/",
+    ".eos-board/",
+    ".eos-chat/",
+    ".eos-site/",
+    ".private-provenance/",
+    "internal/",
+)
+
+_KIND_ALIASES: dict[str, str] = {
+    "pr": "pr",
+    "draft_pr": "pr",
+    "autopilot_pr": "pr",
+    "github_reply": "github_reply",
+    "github_comment": "github_reply",
+    "issue_reply": "github_reply",
+    "discussion_reply": "github_reply",
+    "email": "email",
+    "email_reply": "email",
+    "resend_email": "email",
+    "smtp_email": "email",
+}
+
+
+class RemoteTransportError(RuntimeError):
+    """Base error for EOS SSRF-guarded remote transport operations."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "remote_transport_error",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.details: dict[str, Any] = dict(details or {})
+
+
+class RemoteTransportConfigError(RemoteTransportError, ValueError):
+    """Raised when local remote-transport config or env token config is invalid."""
+
+
+class RemoteTransportValidationError(RemoteTransportError, ValueError):
+    """Raised when URL, branch, target, or payload parameters fail validation."""
+
+
+class RemoteTransportSSRFError(RemoteTransportValidationError):
+    """Raised when an outbound URL violates HTTPS, allowlist, or SSRF IP rules."""
+
+
+class RemoteTransportRateLimitError(RemoteTransportError):
+    """Raised when an outbound action violates rate limits or idempotency dedup."""
+
+
+class RemoteTransportHTTPError(RemoteTransportError):
+    """Raised when an outbound HTTPS request returns a 4xx/5xx error."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int | None = None,
+        redacted_url: str = "<redacted>",
+        body: str = "",
+        code: str = "http_error",
+    ) -> None:
+        super().__init__(message, code=code, details={"status": status, "redacted_url": redacted_url})
+        self.status = status
+        self.redacted_url = redacted_url
+        self.body = body
+
+
+class RemoteTransportPushError(RemoteTransportError):
+    """Raised when guarded Auto-PR branch push refuses or fails."""
+
+
+def _utc_iso(now_ts: float | None = None) -> str:
+    dt = datetime.fromtimestamp(float(now_ts), tz=timezone.utc) if now_ts is not None else datetime.now(timezone.utc)
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _has_control_chars(value: str) -> bool:
+    for ch in value:
+        code = ord(ch)
+        if code < 0x20 or (0x7F <= code <= 0x9F):
+            return True
+    return False
+
+
+def _clamp_timeout(raw: Any) -> float:
+    if raw is None or isinstance(raw, bool):
+        return DEFAULT_TIMEOUT_SECONDS
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_TIMEOUT_SECONDS
+    if val != val:
+        return DEFAULT_TIMEOUT_SECONDS
+    return max(MIN_TIMEOUT_SECONDS, min(MAX_TIMEOUT_SECONDS, val))
+
+
+def _resolve_repo_root(repo_root: Path | str) -> Path:
+    return Path(repo_root).expanduser().resolve()
+
+
+def remote_cursors_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/remote_cursors.json``."""
+    return _resolve_repo_root(repo_root) / ".eos-local" / "remote_cursors.json"
+
+
+def remote_fuse_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/remote_fuse.json``."""
+    return _resolve_repo_root(repo_root) / ".eos-local" / "remote_fuse.json"
+
+
+def external_effects_ledger_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/external_effects_ledger.json``."""
+    return _resolve_repo_root(repo_root) / ".eos-local" / "external_effects_ledger.json"
+
+
+def local_remote_config_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/remote_transport.yaml``."""
+    return _resolve_repo_root(repo_root) / ".eos-local" / "remote_transport.yaml"
+
+
+def _remote_lock_path(repo_root: Path | str) -> Path:
+    return _resolve_repo_root(repo_root) / ".eos-local" / "remote_transport.lock"
+
+
+def _assert_no_symlink_ancestors(target: Path, *, stop_at: Path, label: str) -> None:
+    """Refuse symlinks at ``target`` or any intermediate path component under ``stop_at``."""
+    cur = target
+    while True:
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise RemoteTransportConfigError(
+                    f"Refusing symlinked path component for {label}: {cur}",
+                    code="symlink_refused",
+                    details={"path": str(cur)},
+                )
+        except OSError as exc:
+            raise RemoteTransportConfigError(
+                f"Failed to inspect path component for {label} ({cur}): {exc}",
+                code="path_inspect_error",
+            ) from exc
+        if cur == stop_at or cur.parent == cur:
+            break
+        cur = cur.parent
+
+
+def _ensure_safe_eos_local_dir(repo_root: Path, *, create: bool = True) -> Path:
+    resolved_root = _resolve_repo_root(repo_root)
+    local_dir = resolved_root / ".eos-local"
+    _assert_no_symlink_ancestors(local_dir, stop_at=resolved_root, label=".eos-local")
+    if local_dir.exists():
+        if not local_dir.is_dir():
+            raise RemoteTransportConfigError(
+                f"Expected directory at {local_dir}, found non-directory",
+                code="invalid_eos_local_dir",
+            )
+    elif create:
+        local_dir.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            try:
+                os.chmod(local_dir, 0o700)
+            except OSError:
+                pass
+    if local_dir.exists():
+        resolved_local = local_dir.resolve()
+        if not resolved_local.is_relative_to(resolved_root):
+            raise RemoteTransportConfigError(
+                f".eos-local escapes repo root: {resolved_local}",
+                code="path_escape",
+            )
+    return local_dir
+
+
+def _is_git_tracked(path: Path, *, repo_root: Path | None = None) -> bool:
+    resolved = path.resolve()
+    git_root = repo_root.resolve() if repo_root is not None else None
+    if git_root is None:
+        for cand in (resolved.parent, *resolved.parent.parents):
+            if (cand / ".git").exists():
+                git_root = cand
+                break
+    if git_root is None or not (git_root / ".git").exists():
+        return False
+    try:
+        rel = resolved.relative_to(git_root)
+    except ValueError:
+        return False
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(git_root), "ls-files", "--error-unmatch", "--", rel.as_posix()],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _read_text_nofollow_0600(
+    path: Path,
+    *,
+    boundary_root: Path,
+    label: str,
+    require_0600: bool = False,
+) -> str | None:
+    """Safely read a regular file via ``O_NOFOLLOW`` with optional strict ``0o600`` check."""
+    _assert_no_symlink_ancestors(path, stop_at=boundary_root, label=label)
+    if not path.exists() and not os.path.islink(str(path)):
+        return None
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise RemoteTransportConfigError(
+            f"Refusing to open {label} ({path}): {exc}",
+            code="unsafe_open",
+        ) from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RemoteTransportConfigError(
+                f"{label} is not a regular file: {path}",
+                code="not_regular_file",
+            )
+        if require_0600 and os.name != "nt":
+            mode_bits = stat.S_IMODE(st.st_mode)
+            if mode_bits != 0o600:
+                raise RemoteTransportConfigError(
+                    f"{label} ({path}) must have mode 0o600 (found {oct(mode_bits)})",
+                    code="insecure_permissions",
+                )
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            return fh.read()
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _atomic_write_0600_json(path: Path, data: Any, *, repo_root: Path, label: str) -> Path:
+    """Atomically write ``data`` as JSON at ``0o600`` after symlink-free validation."""
+    resolved_root = _resolve_repo_root(repo_root)
+    local_dir = _ensure_safe_eos_local_dir(resolved_root, create=True)
+    _assert_no_symlink_ancestors(path, stop_at=resolved_root, label=label)
+    if path.exists() and path.is_dir():
+        raise RemoteTransportConfigError(f"Expected file at {path}, found directory", code="not_regular_file")
+
+    if atomic_write_json is not None:
+        return atomic_write_json(path, data, indent=2, ensure_ascii=False, mode=0o600)
+
+    local_dir.mkdir(parents=True, exist_ok=True)
+    fd, raw_temp = tempfile.mkstemp(prefix=".eos-remote.", suffix=".tmp", dir=str(local_dir))
+    temp_path = Path(raw_temp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if os.name != "nt":
+            os.chmod(temp_path, 0o600)
+        os.replace(temp_path, path)
+        return path
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+@contextmanager
+def _remote_transport_lock(repo_root: Path | str) -> Iterator[None]:
+    """Acquire dedicated ``.eos-local/remote_transport.lock`` (never nested with epic/board locks)."""
+    resolved_root = _resolve_repo_root(repo_root)
+    local_dir = _ensure_safe_eos_local_dir(resolved_root, create=True)
+    lock_path = _remote_lock_path(resolved_root)
+    _assert_no_symlink_ancestors(lock_path, stop_at=resolved_root, label="remote_transport.lock")
+    if lock_path.exists() and lock_path.is_dir():
+        raise RemoteTransportConfigError(f"Refusing directory at lock path: {lock_path}", code="invalid_lock")
+
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(lock_path), flags, 0o600)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise RemoteTransportConfigError(f"Lock target is not a regular file: {lock_path}", code="invalid_lock")
+        if os.name != "nt" and hasattr(os, "fchmod"):
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        os.close(fd)
+
+
+# ---------------------------------------------------------------------------
+# 1. URL Redaction, Token Scrubbing & Strict SSRF Guard
+# ---------------------------------------------------------------------------
+
+
+def redact_url(url: str) -> str:
+    """Preserve scheme + host (and optional port), redacting userinfo, paths, and queries."""
+    if not isinstance(url, str):
+        return "<redacted>"
+    cleaned = url.strip()
+    if not cleaned:
+        return "<redacted>"
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+    except ValueError:
+        return "<redacted>"
+
+    scheme = parsed.scheme.lower()
+    if not scheme:
+        return "<redacted>"
+    hostname = parsed.hostname or ""
+    if not hostname:
+        return f"{scheme}://<redacted>"
+
+    host_part = f"[{hostname}]" if ":" in hostname else hostname
+    try:
+        port = parsed.port
+    except ValueError:
+        port = None
+    netloc = f"{host_part}:{port}" if port is not None else host_part
+    path = parsed.path or ""
+    redacted_path = path if path in ("", "/") else "/<redacted>"
+    redacted_query = "?<redacted>" if parsed.query else ""
+    return f"{scheme}://{netloc}{redacted_path}{redacted_query}"
+
+
+def scrub_tokens(
+    text: str | None,
+    *,
+    extra_secrets: Sequence[str] = (),
+) -> str:
+    """Scrub env-injected secrets, API tokens, JWTs, PEM blocks, and URL credentials."""
+    if text is None:
+        return ""
+    s = str(text)
+    if not s:
+        return ""
+
+    for sec in extra_secrets:
+        sec_str = str(sec or "").strip()
+        if len(sec_str) >= 4:
+            s = s.replace(sec_str, "[REDACTED]")
+
+    # Strip userinfo from embedded URLs before pattern matching
+    s = re.sub(r"(https?://)([^/\s@]+)@", r"\1[REDACTED]@", s, flags=re.IGNORECASE)
+
+    if eos_autopilot_kernel is not None:
+        try:
+            s = eos_autopilot_kernel.scrub_secrets(s)
+        except Exception:
+            pass
+
+    for pat, repl in _TOKEN_SCRUB_PATTERNS:
+        s = pat.sub(repl, s)
+    return s
+
+
+def _scrub_obj(obj: Any, *, extra_secrets: Sequence[str] = ()) -> Any:
+    if isinstance(obj, str):
+        return scrub_tokens(obj, extra_secrets=extra_secrets)
+    if isinstance(obj, list):
+        return [_scrub_obj(item, extra_secrets=extra_secrets) for item in obj]
+    if isinstance(obj, tuple):
+        return [_scrub_obj(item, extra_secrets=extra_secrets) for item in obj]
+    if isinstance(obj, dict):
+        return {
+            scrub_tokens(str(k), extra_secrets=extra_secrets): _scrub_obj(v, extra_secrets=extra_secrets)
+            for k, v in obj.items()
+        }
+    return obj
+
+
+def _parse_ip_with_optional_scope(
+    raw_host: str,
+) -> tuple[ipaddress.IPv4Address | ipaddress.IPv6Address, str] | None:
+    base, _, scope = raw_host.partition("%")
+    try:
+        return ipaddress.ip_address(base), scope
+    except ValueError:
+        if not scope:
+            try:
+                packed = socket.inet_aton(base)
+                return ipaddress.IPv4Address(packed), ""
+            except OSError:
+                pass
+        return None
+
+
+def _is_blocked_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
+    """Return a non-empty block reason if ``ip_obj`` is private/loopback/link-local/metadata/unsafe."""
+    candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [ip_obj]
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            candidates.append(ip_obj.ipv4_mapped)
+        if ip_obj.sixtofour is not None:
+            candidates.append(ip_obj.sixtofour)
+        if ip_obj.teredo is not None:
+            candidates.extend(ip_obj.teredo)
+
+    for cand in candidates:
+        for net in _BLOCKED_IP_NETWORKS:
+            if cand.version == net.version and cand in net:
+                return f"blocked network {net}"
+        if cand.is_loopback:
+            return "loopback address"
+        if cand.is_link_local:
+            return "link-local / metadata address"
+        if cand.is_private:
+            return "private network address"
+        if cand.is_unspecified:
+            return "unspecified address"
+        if cand.is_multicast:
+            return "multicast address"
+        if cand.is_reserved or not cand.is_global:
+            return "reserved / non-global address"
+    return None
+
+
+def _validate_smtp_hostname(raw_host: str) -> str:
+    host = str(raw_host or "").strip().lower().rstrip(".")
+    if not host or _has_control_chars(host) or any(ch.isspace() for ch in host):
+        raise RemoteTransportConfigError("Invalid optional SMTP host in local config", code="invalid_smtp_host")
+    if _parse_ip_with_optional_scope(host) is not None:
+        raise RemoteTransportConfigError("Optional SMTP host must be a DNS hostname, not an IP literal", code="invalid_smtp_host")
+    if host in _BLOCKED_HOSTNAMES or host.endswith((".localhost", ".local", ".internal")):
+        raise RemoteTransportConfigError(f"Blocked local/internal SMTP host: {host}", code="invalid_smtp_host")
+    if not _SAFE_HOSTNAME_RE.fullmatch(host):
+        raise RemoteTransportConfigError(f"Malformed optional SMTP host: {host!r}", code="invalid_smtp_host")
+    return host
+
+
+def load_optional_smtp_host(
+    repo_root: Path | str | None = None,
+    *,
+    config_path: Path | str | None = None,
+) -> str | None:
+    """Load an optional TLS SMTP host exclusively from ``0o600`` symlink-free local config."""
+    if config_path is not None:
+        cand = Path(config_path).expanduser()
+        boundary = cand.parent
+        resolved_repo: Path | None = _resolve_repo_root(repo_root) if repo_root is not None else None
+        if resolved_repo is not None:
+            cand_resolved = cand.resolve() if not cand.is_symlink() else cand
+            if cand_resolved.is_relative_to(resolved_repo):
+                local_dir = resolved_repo / ".eos-local"
+                if not cand_resolved.is_relative_to(local_dir):
+                    raise RemoteTransportConfigError(
+                        f"Refusing remote_transport config outside .eos-local/: {cand}",
+                        code="config_outside_eos_local",
+                    )
+                boundary = resolved_repo
+    elif repo_root is not None:
+        resolved_repo = _resolve_repo_root(repo_root)
+        cand = local_remote_config_path(resolved_repo)
+        boundary = resolved_repo
+    else:
+        return None
+
+    if resolved_repo is not None and _is_git_tracked(cand, repo_root=resolved_repo):
+        raise RemoteTransportConfigError(
+            f"Refusing Git-tracked remote_transport config: {cand}",
+            code="config_git_tracked",
+        )
+
+    raw_text = _read_text_nofollow_0600(
+        cand,
+        boundary_root=boundary,
+        label="remote_transport config",
+        require_0600=True,
+    )
+    if raw_text is None or not raw_text.strip():
+        return None
+
+    loaded: Any = None
+    if cand.suffix.lower() == ".json":
+        try:
+            loaded = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise RemoteTransportConfigError(f"Invalid JSON in {cand}: {exc}", code="invalid_config") from exc
+    elif eos_config is not None:
+        try:
+            loaded = eos_config.yaml_safe_load(raw_text)
+        except Exception as exc:
+            raise RemoteTransportConfigError(f"Invalid YAML in {cand}: {exc}", code="invalid_config") from exc
+    elif yaml is not None:  # pragma: no cover
+        try:
+            loaded = yaml.safe_load(raw_text)
+        except Exception as exc:
+            raise RemoteTransportConfigError(f"Invalid YAML in {cand}: {exc}", code="invalid_config") from exc
+    else:  # pragma: no cover
+        try:
+            loaded = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            raise RemoteTransportConfigError(f"Cannot parse {cand} without PyYAML or JSON: {exc}", code="invalid_config") from exc
+
+    if loaded is None:
+        return None
+    if not isinstance(loaded, dict):
+        raise RemoteTransportConfigError(f"remote_transport config {cand} must be a mapping", code="invalid_config")
+
+    raw_smtp = loaded.get("smtp_host")
+    if raw_smtp is None and isinstance(loaded.get("smtp"), dict):
+        raw_smtp = loaded["smtp"].get("host")
+    if raw_smtp is None or not str(raw_smtp).strip():
+        return None
+    return _validate_smtp_hostname(str(raw_smtp))
+
+
+def effective_allowed_hosts(
+    repo_root: Path | str | None = None,
+    *,
+    extra_smtp_host: str | None = None,
+    config_path: Path | str | None = None,
+) -> frozenset[str]:
+    """Return ``ALLOWED_REMOTE_HOSTS`` plus optional verified ``0o600`` TLS SMTP host."""
+    hosts = set(ALLOWED_REMOTE_HOSTS)
+    smtp_host = load_optional_smtp_host(repo_root, config_path=config_path)
+    if smtp_host:
+        hosts.add(smtp_host)
+    if extra_smtp_host:
+        hosts.add(_validate_smtp_hostname(extra_smtp_host))
+    return frozenset(hosts)
+
+
+def validate_outbound_url(
+    url: str,
+    *,
+    allowed_hosts: Iterable[str] | None = None,
+    allow_smtp_host: str | None = None,
+    repo_root: Path | str | None = None,
+    resolve_dns: bool = True,
+) -> str:
+    """Validate an outbound URL against HTTPS-only, allowlist, and SSRF IP/DNS rules."""
+    if not isinstance(url, str):
+        raise RemoteTransportValidationError("Outbound URL must be a string", code="invalid_url")
+    if _has_control_chars(url):
+        raise RemoteTransportValidationError(
+            "Outbound URL must not contain control characters",
+            code="invalid_url",
+        )
+    cleaned = url.strip()
+    if not cleaned:
+        raise RemoteTransportValidationError("Outbound URL must not be empty", code="invalid_url")
+    if any(ch.isspace() for ch in cleaned):
+        raise RemoteTransportValidationError(
+            "Outbound URL must not contain whitespace or control characters",
+            code="invalid_url",
+        )
+
+    try:
+        parsed = urllib.parse.urlsplit(cleaned)
+    except ValueError as exc:
+        raise RemoteTransportValidationError(f"Malformed outbound URL: {exc}", code="invalid_url") from exc
+
+    scheme = parsed.scheme.lower()
+    if scheme != "https":
+        raise RemoteTransportSSRFError(
+            f"Outbound URL must use https:// scheme (got {scheme or 'none'}://)",
+            code="ssrf_scheme_denied",
+        )
+
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise RemoteTransportSSRFError(
+            "Outbound URL must not embed username/password credentials",
+            code="ssrf_credentials_denied",
+        )
+
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise RemoteTransportValidationError(f"Invalid port in outbound URL: {exc}", code="invalid_port") from exc
+
+    hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not hostname:
+        raise RemoteTransportValidationError("Outbound URL is missing a valid host", code="invalid_host")
+
+    unquoted_host = urllib.parse.unquote(hostname)
+    parsed_literal = _parse_ip_with_optional_scope(unquoted_host)
+    if parsed_literal is not None:
+        ip_obj, scope = parsed_literal
+        reason = "scoped IPv6 literal" if scope else (_is_blocked_ip(ip_obj) or "direct IP literal")
+        raise RemoteTransportSSRFError(
+            f"Blocked {reason} in outbound URL ({redact_url(cleaned)})",
+            code="ssrf_ip_denied",
+        )
+
+    if hostname in _BLOCKED_HOSTNAMES or hostname.endswith((".localhost", ".local", ".internal")):
+        raise RemoteTransportSSRFError(
+            f"Blocked local/metadata outbound host: {hostname}",
+            code="ssrf_host_denied",
+        )
+
+    if allowed_hosts is not None:
+        allowed_set = {str(h).strip().lower().rstrip(".") for h in allowed_hosts if str(h or "").strip()}
+    else:
+        allowed_set = set(effective_allowed_hosts(repo_root=repo_root, extra_smtp_host=allow_smtp_host))
+
+    if hostname not in allowed_set:
+        raise RemoteTransportSSRFError(
+            f"Outbound host {hostname!r} is not in ALLOWED_REMOTE_HOSTS",
+            code="ssrf_host_not_allowlisted",
+        )
+
+    if not resolve_dns:
+        return cleaned
+
+    target_port = port or 443
+    try:
+        addr_infos = socket.getaddrinfo(hostname, target_port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise RemoteTransportSSRFError(
+            f"DNS resolution failed for outbound host {hostname!r}: {exc}",
+            code="ssrf_dns_failed",
+        ) from exc
+
+    if not addr_infos:
+        raise RemoteTransportSSRFError(
+            f"DNS resolution returned no addresses for outbound host {hostname!r}",
+            code="ssrf_dns_empty",
+        )
+
+    seen_ips: set[str] = set()
+    for info in addr_infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        raw_ip = str(sockaddr[0])
+        if raw_ip in seen_ips:
+            continue
+        seen_ips.add(raw_ip)
+        parsed_resolved = _parse_ip_with_optional_scope(raw_ip)
+        if parsed_resolved is None:
+            raise RemoteTransportSSRFError(
+                f"Unparseable resolved IP for {hostname!r}: {raw_ip!r}",
+                code="ssrf_dns_unparseable",
+            )
+        ip_obj, scope = parsed_resolved
+        if scope:
+            raise RemoteTransportSSRFError(
+                f"Blocked scoped IPv6 resolution for {hostname!r}",
+                code="ssrf_dns_scoped",
+            )
+        reason = _is_blocked_ip(ip_obj)
+        if reason is not None:
+            raise RemoteTransportSSRFError(
+                f"Blocked DNS resolution to {reason} for {hostname!r}",
+                code="ssrf_dns_private_ip",
+            )
+
+    return cleaned
+
+
+class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """HTTP 3xx redirect handler re-validating every redirect target against SSRF + allowlist."""
+
+    max_repeats = 2
+    max_redirections = MAX_REDIRECTS
+
+    def __init__(
+        self,
+        *,
+        allowed_hosts: frozenset[str] | None = None,
+        resolve_dns: bool = True,
+    ) -> None:
+        self.allowed_hosts = allowed_hosts if allowed_hosts is not None else ALLOWED_REMOTE_HOSTS
+        self.resolve_dns = resolve_dns
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        try:
+            validate_outbound_url(
+                newurl,
+                allowed_hosts=self.allowed_hosts,
+                resolve_dns=self.resolve_dns,
+            )
+        except Exception:
+            if fp is not None:
+                try:
+                    fp.close()
+                except Exception:
+                    pass
+            raise
+
+        next_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if next_req is not None:
+            orig_host = (urllib.parse.urlsplit(req.full_url).hostname or "").lower()
+            new_host = (urllib.parse.urlsplit(newurl).hostname or "").lower()
+            if orig_host != new_host:
+                for hdr_key in list(next_req.headers.keys()):
+                    if hdr_key.lower() in ("authorization", "x-api-key", "cookie"):
+                        next_req.remove_header(hdr_key)
+        return next_req
+
+
+def _build_ssrf_safe_opener(
+    *,
+    allowed_hosts: Iterable[str] | None = None,
+    resolve_dns: bool = True,
+) -> urllib.request.OpenerDirector:
+    """Build an ``OpenerDirector`` supporting strictly HTTPS + SSRF-validated redirects."""
+    eff_allowed = (
+        frozenset(str(h).strip().lower().rstrip(".") for h in allowed_hosts if str(h or "").strip())
+        if allowed_hosts is not None
+        else ALLOWED_REMOTE_HOSTS
+    )
+    opener = urllib.request.OpenerDirector()
+    ssl_ctx = ssl.create_default_context()
+    opener.add_handler(urllib.request.UnknownHandler())
+    opener.add_handler(urllib.request.HTTPSHandler(context=ssl_ctx))
+    opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
+    opener.add_handler(
+        _SSRFGuardedRedirectHandler(allowed_hosts=eff_allowed, resolve_dns=resolve_dns)
+    )
+    opener.add_handler(urllib.request.HTTPErrorProcessor())
+    return opener
+
+
+def resolve_env_token(token_env: str | None, *, required: bool = False) -> str:
+    """Read an API token strictly from ``os.environ[token_env]``."""
+    if token_env is None or not str(token_env).strip():
+        if required:
+            raise RemoteTransportConfigError("Missing required token_env name", code="missing_token_env")
+        return ""
+    env_name = str(token_env).strip()
+    if not _SAFE_ENV_NAME_RE.fullmatch(env_name):
+        raise RemoteTransportConfigError(f"Invalid environment variable name: {env_name!r}", code="invalid_token_env")
+    val = os.environ.get(env_name, "").strip()
+    if required and not val:
+        raise RemoteTransportConfigError(
+            f"Required token environment variable {env_name!r} is unset or empty",
+            code="unset_token_env",
+        )
+    return val
+
+
+def _normalize_headers_map(raw_headers: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if raw_headers is None:
+        return out
+    items = raw_headers.items() if hasattr(raw_headers, "items") else []
+    for k, v in items:
+        out[str(k).lower()] = str(v)
+    return out
+
+
+def http_request(
+    url: str,
+    *,
+    method: str = "GET",
+    headers: Mapping[str, str] | None = None,
+    json_body: Any = None,
+    body_bytes: bytes | None = None,
+    token_env: str | None = None,
+    auth_scheme: str = "Bearer",
+    require_token: bool = False,
+    etag: str | None = None,
+    if_modified_since: str | None = None,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    allowed_hosts: Iterable[str] | None = None,
+    repo_root: Path | str | None = None,
+    resolve_dns: bool = True,
+    opener: Any = None,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Execute an SSRF-guarded HTTPS request with conditional ETag / 304 support and token scrubbing."""
+    clean_method = str(method or "GET").strip().upper()
+    if clean_method not in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"):
+        raise RemoteTransportValidationError(f"Unsupported HTTP method {method!r}", code="invalid_method")
+
+    eff_allowed = (
+        frozenset(str(h).strip().lower().rstrip(".") for h in allowed_hosts if str(h or "").strip())
+        if allowed_hosts is not None
+        else effective_allowed_hosts(repo_root=repo_root)
+    )
+    eff_resolve_dns = resolve_dns if transport_fn is None else False
+    validated_url = validate_outbound_url(
+        url,
+        allowed_hosts=eff_allowed,
+        repo_root=repo_root,
+        resolve_dns=eff_resolve_dns,
+    )
+    redacted_url = redact_url(validated_url)
+
+    token_val = resolve_env_token(token_env, required=require_token)
+    extra_secrets = (token_val,) if token_val else ()
+
+    req_headers: dict[str, str] = {
+        "User-Agent": "EOS-RemoteTransport/1.9.0",
+        "Accept": "application/json",
+    }
+    if headers:
+        for k, v in headers.items():
+            req_headers[str(k)] = str(v)
+    if token_val:
+        scheme_clean = str(auth_scheme or "Bearer").strip()
+        req_headers["Authorization"] = f"{scheme_clean} {token_val}" if scheme_clean else token_val
+    if etag:
+        req_headers["If-None-Match"] = str(etag).strip()
+    if if_modified_since:
+        req_headers["If-Modified-Since"] = str(if_modified_since).strip()
+
+    payload_bytes = body_bytes
+    if json_body is not None and payload_bytes is None:
+        payload_bytes = json.dumps(json_body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
+
+    clamped_timeout = _clamp_timeout(timeout_seconds)
+
+    if transport_fn is not None:
+        try:
+            raw_resp = transport_fn(
+                url=validated_url,
+                method=clean_method,
+                headers=dict(req_headers),
+                body=payload_bytes,
+                json_body=json_body,
+                timeout=clamped_timeout,
+            )
+        except RemoteTransportError:
+            raise
+        except Exception as exc:
+            raise RemoteTransportError(
+                scrub_tokens(f"Transport request to {redacted_url} failed: {exc}", extra_secrets=extra_secrets),
+                code="transport_failed",
+            ) from None
+
+        if not isinstance(raw_resp, dict):
+            raise RemoteTransportError(
+                f"transport_fn returned non-dict ({type(raw_resp).__name__}) for {redacted_url}",
+                code="invalid_transport_response",
+            )
+        status_code = int(raw_resp.get("status", 200))
+        resp_headers = _normalize_headers_map(raw_resp.get("headers"))
+        if status_code == 304:
+            return {
+                "ok": True,
+                "status": 304,
+                "not_modified": True,
+                "headers": resp_headers,
+                "etag": resp_headers.get("etag") or etag,
+                "last_modified": resp_headers.get("last-modified") or if_modified_since,
+                "body": b"",
+                "text": "",
+                "json": None,
+                "redacted_url": redacted_url,
+            }
+        if status_code >= 400:
+            err_body = scrub_tokens(str(raw_resp.get("text") or raw_resp.get("body") or ""), extra_secrets=extra_secrets)
+            raise RemoteTransportHTTPError(
+                f"HTTP {status_code} from {redacted_url}: {err_body[:400]}".strip(),
+                status=status_code,
+                redacted_url=redacted_url,
+                body=err_body,
+            )
+        parsed_json = raw_resp.get("json")
+        raw_body = raw_resp.get("body", b"")
+        if isinstance(raw_body, str):
+            text_val = raw_body
+            body_out = raw_body.encode("utf-8")
+        elif isinstance(raw_body, (bytes, bytearray)):
+            body_out = bytes(raw_body)
+            text_val = body_out.decode("utf-8", errors="replace")
+        elif parsed_json is not None:
+            text_val = json.dumps(parsed_json, ensure_ascii=False)
+            body_out = text_val.encode("utf-8")
+        else:
+            body_out = b""
+            text_val = str(raw_resp.get("text") or "")
+        if parsed_json is None and text_val.lstrip().startswith(("{", "[")):
+            try:
+                parsed_json = json.loads(text_val)
+            except json.JSONDecodeError:
+                parsed_json = None
+        return {
+            "ok": True,
+            "status": status_code,
+            "not_modified": False,
+            "headers": resp_headers,
+            "etag": resp_headers.get("etag") or raw_resp.get("etag"),
+            "last_modified": resp_headers.get("last-modified") or raw_resp.get("last_modified"),
+            "body": body_out,
+            "text": text_val,
+            "json": parsed_json,
+            "redacted_url": redacted_url,
+        }
+
+    active_opener = opener if opener is not None else _build_ssrf_safe_opener(
+        allowed_hosts=eff_allowed,
+        resolve_dns=resolve_dns,
+    )
+    req = urllib.request.Request(
+        validated_url,
+        data=payload_bytes,
+        headers=req_headers,
+        method=clean_method,
+    )
+
+    try:
+        with active_opener.open(req, timeout=clamped_timeout) as resp:
+            code = getattr(resp, "status", None)
+            if code is None and hasattr(resp, "getcode"):
+                code = resp.getcode()
+            status_code = int(code) if code is not None else 200
+            resp_headers = _normalize_headers_map(getattr(resp, "headers", None))
+            if status_code == 304:
+                return {
+                    "ok": True,
+                    "status": 304,
+                    "not_modified": True,
+                    "headers": resp_headers,
+                    "etag": resp_headers.get("etag") or etag,
+                    "last_modified": resp_headers.get("last-modified") or if_modified_since,
+                    "body": b"",
+                    "text": "",
+                    "json": None,
+                    "redacted_url": redacted_url,
+                }
+            raw_bytes = resp.read(MAX_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > MAX_RESPONSE_BYTES:
+                raise RemoteTransportError(
+                    f"Response from {redacted_url} exceeded {MAX_RESPONSE_BYTES} bytes",
+                    code="response_too_large",
+                )
+            text_val = raw_bytes.decode("utf-8", errors="replace")
+            parsed_json: Any = None
+            ctype = resp_headers.get("content-type", "").lower()
+            if "json" in ctype or text_val.lstrip().startswith(("{", "[")):
+                if text_val.strip():
+                    try:
+                        parsed_json = json.loads(text_val)
+                    except json.JSONDecodeError:
+                        parsed_json = None
+            return {
+                "ok": True,
+                "status": status_code,
+                "not_modified": False,
+                "headers": resp_headers,
+                "etag": resp_headers.get("etag"),
+                "last_modified": resp_headers.get("last-modified"),
+                "body": raw_bytes,
+                "text": text_val,
+                "json": parsed_json,
+                "redacted_url": redacted_url,
+            }
+    except urllib.error.HTTPError as exc:
+        resp_headers = _normalize_headers_map(getattr(exc, "headers", None))
+        err_code = int(getattr(exc, "code", 0) or 0)
+        try:
+            if err_code == 304:
+                return {
+                    "ok": True,
+                    "status": 304,
+                    "not_modified": True,
+                    "headers": resp_headers,
+                    "etag": resp_headers.get("etag") or etag,
+                    "last_modified": resp_headers.get("last-modified") or if_modified_since,
+                    "body": b"",
+                    "text": "",
+                    "json": None,
+                    "redacted_url": redacted_url,
+                }
+            raw_err = b""
+            try:
+                raw_err = exc.read(MAX_ERROR_BODY_BYTES) or b""
+            except Exception:
+                raw_err = b""
+            scrubbed_body = scrub_tokens(
+                raw_err.decode("utf-8", errors="replace"),
+                extra_secrets=extra_secrets,
+            )
+            scrubbed_msg = scrub_tokens(
+                f"HTTP {err_code} from {redacted_url}: {scrubbed_body[:400]}".strip(),
+                extra_secrets=extra_secrets,
+            )
+            raise RemoteTransportHTTPError(
+                scrubbed_msg,
+                status=err_code or None,
+                redacted_url=redacted_url,
+                body=scrubbed_body,
+            ) from None
+        finally:
+            try:
+                exc.close()
+            except Exception:
+                pass
+    except RemoteTransportError:
+        raise
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        safe_msg = scrub_tokens(
+            f"HTTPS request to {redacted_url} failed: {exc}",
+            extra_secrets=extra_secrets,
+        )
+        raise RemoteTransportError(safe_msg, code="request_failed") from None
+
+
+# ---------------------------------------------------------------------------
+# 2. Conditional ETag / If-Modified-Since Cursors (.eos-local/remote_cursors.json)
+# ---------------------------------------------------------------------------
+
+
+def _load_json_doc_unlocked(path: Path, *, repo_root: Path, label: str, default_doc: dict[str, Any]) -> dict[str, Any]:
+    raw_text = _read_text_nofollow_0600(path, boundary_root=repo_root, label=label, require_0600=False)
+    if raw_text is None or not raw_text.strip():
+        return dict(default_doc)
+    try:
+        loaded = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise RemoteTransportConfigError(f"Corrupted JSON in {label} ({path}): {exc}", code="corrupt_json") from exc
+    if not isinstance(loaded, dict):
+        raise RemoteTransportConfigError(f"{label} ({path}) must be a JSON object", code="corrupt_json")
+    return loaded
+
+
+def load_remote_cursor(repo_root: Path | str, cursor_key: str) -> dict[str, Any] | None:
+    """Load a conditional ETag / If-Modified-Since cursor from ``.eos-local/remote_cursors.json``."""
+    clean_key = str(cursor_key or "").strip()
+    if not clean_key:
+        raise RemoteTransportValidationError("cursor_key must be non-empty", code="invalid_cursor_key")
+    resolved_root = _resolve_repo_root(repo_root)
+    cpath = remote_cursors_path(resolved_root)
+    doc = _load_json_doc_unlocked(
+        cpath,
+        repo_root=resolved_root,
+        label="remote_cursors.json",
+        default_doc={"version": SCHEMA_VERSION, "cursors": {}},
+    )
+    cursors = doc.get("cursors")
+    if not isinstance(cursors, dict):
+        return None
+    entry = cursors.get(clean_key)
+    return dict(entry) if isinstance(entry, dict) else None
+
+
+def save_remote_cursor(
+    repo_root: Path | str,
+    cursor_key: str,
+    *,
+    etag: str | None = None,
+    last_modified: str | None = None,
+    url: str | None = None,
+    last_status: int | None = None,
+    metadata: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Atomically save a conditional ETag / If-Modified-Since cursor at ``0o600``."""
+    clean_key = str(cursor_key or "").strip()
+    if not clean_key or _has_control_chars(clean_key):
+        raise RemoteTransportValidationError("cursor_key must be a non-empty valid string", code="invalid_cursor_key")
+    resolved_root = _resolve_repo_root(repo_root)
+    cpath = remote_cursors_path(resolved_root)
+
+    with _remote_transport_lock(resolved_root):
+        doc = _load_json_doc_unlocked(
+            cpath,
+            repo_root=resolved_root,
+            label="remote_cursors.json",
+            default_doc={"version": SCHEMA_VERSION, "cursors": {}},
+        )
+        cursors = doc.get("cursors")
+        if not isinstance(cursors, dict):
+            cursors = {}
+        existing = cursors.get(clean_key) if isinstance(cursors.get(clean_key), dict) else {}
+        entry: dict[str, Any] = {
+            "key": clean_key,
+            "etag": str(etag).strip() if etag is not None and str(etag).strip() else existing.get("etag"),
+            "last_modified": (
+                str(last_modified).strip()
+                if last_modified is not None and str(last_modified).strip()
+                else existing.get("last_modified")
+            ),
+            "url": redact_url(url) if url else existing.get("url"),
+            "last_status": int(last_status) if last_status is not None else existing.get("last_status"),
+            "updated_at": _utc_iso(),
+            "metadata": _scrub_obj(dict(metadata)) if isinstance(metadata, Mapping) else dict(existing.get("metadata") or {}),
+        }
+        cursors[clean_key] = entry
+        out_doc = {
+            "version": SCHEMA_VERSION,
+            "cursors": cursors,
+        }
+        _atomic_write_0600_json(cpath, out_doc, repo_root=resolved_root, label="remote_cursors.json")
+        return dict(entry)
+
+
+# ---------------------------------------------------------------------------
+# 3. Physical Outbound Rate-Limit & Idempotency Fuse (.eos-local/remote_fuse.json)
+# ---------------------------------------------------------------------------
+
+
+def _normalize_fuse_kind(kind: str) -> str:
+    tok = str(kind or "").strip().lower()
+    norm = _KIND_ALIASES.get(tok)
+    if norm not in FUSE_KINDS:
+        raise RemoteTransportValidationError(
+            f"Unsupported outbound fuse kind {kind!r}; expected one of {', '.join(FUSE_KINDS)}",
+            code="invalid_fuse_kind",
+        )
+    return norm
+
+
+def _canonical_body_bytes(body: Any) -> bytes:
+    if body is None:
+        return b""
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    if isinstance(body, str):
+        return body.encode("utf-8")
+    return json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _compute_idempotency_key(target_ref: str, body: Any) -> tuple[str, str]:
+    body_bytes = _canonical_body_bytes(body)
+    body_hash = hashlib.sha256(body_bytes).hexdigest()
+    idemp_key = hashlib.sha256(f"{target_ref}\n{body_hash}".encode("utf-8")).hexdigest()
+    return body_hash, idemp_key
+
+
+def _resolve_fuse_limits(limits: Mapping[str, Any] | None) -> dict[str, int]:
+    defaults = {
+        "pr": DEFAULT_MAX_PRS_PER_HOUR,
+        "github_reply": DEFAULT_MAX_GITHUB_REPLIES_PER_HOUR,
+        "email": DEFAULT_MAX_EMAILS_PER_HOUR,
+        "thread_daily": DEFAULT_MAX_REPLIES_PER_THREAD_PER_DAY,
+    }
+    if not isinstance(limits, Mapping):
+        return defaults
+    key_map = {
+        "max_prs_per_hour": "pr",
+        "pr": "pr",
+        "max_github_replies_per_hour": "github_reply",
+        "github_reply": "github_reply",
+        "max_emails_per_hour": "email",
+        "email": "email",
+        "max_replies_per_thread_per_day": "thread_daily",
+        "thread_daily": "thread_daily",
+    }
+    out = dict(defaults)
+    for k, dest in key_map.items():
+        if k in limits and limits[k] is not None and not isinstance(limits[k], bool):
+            try:
+                val = int(limits[k])
+                if val >= 0:
+                    out[dest] = val
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _evaluate_fuse_records(
+    records: list[dict[str, Any]],
+    *,
+    norm_kind: str,
+    clean_target: str,
+    clean_thread: str | None,
+    idemp_key: str,
+    body_hash: str,
+    now: float,
+    resolved_limits: dict[str, int],
+    dry_run: bool,
+) -> dict[str, Any]:
+    hour_cutoff = now - FUSE_WINDOW_HOUR_SECONDS
+    day_cutoff = now - FUSE_WINDOW_DAY_SECONDS
+
+    duplicate_found = any(str(rec.get("idempotency_key") or "") == idemp_key for rec in records)
+    hourly_count = sum(
+        1
+        for rec in records
+        if str(rec.get("kind") or "") == norm_kind
+        and float(rec.get("ts") or 0.0) > hour_cutoff
+        and float(rec.get("ts") or 0.0) <= now + 60.0
+    )
+    hourly_limit = resolved_limits[norm_kind]
+
+    thread_daily_count = 0
+    thread_daily_limit = resolved_limits["thread_daily"]
+    if clean_thread:
+        thread_daily_count = sum(
+            1
+            for rec in records
+            if str(rec.get("thread_id") or "") == clean_thread
+            and float(rec.get("ts") or 0.0) > day_cutoff
+            and float(rec.get("ts") or 0.0) <= now + 60.0
+        )
+
+    allowed = True
+    code = "ok"
+    reason = "within outbound fuse limits"
+
+    if duplicate_found:
+        allowed = False
+        code = "duplicate_idempotency_key"
+        reason = f"Duplicate outbound payload already recorded for target_ref={clean_target!r}"
+    elif hourly_count >= hourly_limit:
+        allowed = False
+        code = "rate_limit_exceeded"
+        reason = f"Hourly outbound cap reached for kind={norm_kind!r} ({hourly_count}/{hourly_limit})"
+    elif clean_thread and thread_daily_count >= thread_daily_limit:
+        allowed = False
+        code = "thread_daily_cap_exceeded"
+        reason = (
+            f"Daily per-thread cap reached for thread_id={clean_thread!r} "
+            f"({thread_daily_count}/{thread_daily_limit})"
+        )
+
+    return {
+        "allowed": allowed,
+        "code": code,
+        "reason": reason,
+        "kind": norm_kind,
+        "target_ref": clean_target,
+        "thread_id": clean_thread,
+        "idempotency_key": idemp_key,
+        "body_sha256": body_hash,
+        "hourly_count": hourly_count,
+        "hourly_limit": hourly_limit,
+        "thread_daily_count": thread_daily_count,
+        "thread_daily_limit": thread_daily_limit,
+        "dry_run": bool(dry_run),
+        "recorded": False,
+    }
+
+
+def check_and_record_outbound_fuse(
+    repo_root: Path | str,
+    *,
+    kind: str,
+    target_ref: str,
+    body: Any,
+    thread_id: str | None = None,
+    now_ts: float | None = None,
+    limits: Mapping[str, Any] | None = None,
+    dry_run: bool = False,
+    raise_on_deny: bool = False,
+) -> dict[str, Any]:
+    """Enforce physical 1h rate limits, 24h per-thread cap, and SHA-256 idempotency dedup."""
+    norm_kind = _normalize_fuse_kind(kind)
+    clean_target = str(target_ref or "").strip()
+    if not clean_target:
+        raise RemoteTransportValidationError("target_ref must be non-empty", code="invalid_target_ref")
+    clean_thread = str(thread_id).strip() if thread_id is not None and str(thread_id).strip() else None
+
+    now = float(now_ts) if now_ts is not None else time.time()
+    resolved_limits = _resolve_fuse_limits(limits)
+    body_hash, idemp_key = _compute_idempotency_key(clean_target, body)
+    resolved_root = _resolve_repo_root(repo_root)
+    fpath = remote_fuse_path(resolved_root)
+
+    if dry_run:
+        doc = _load_json_doc_unlocked(
+            fpath,
+            repo_root=resolved_root,
+            label="remote_fuse.json",
+            default_doc={"version": SCHEMA_VERSION, "records": []},
+        )
+        raw_records = doc.get("records")
+        records = [dict(r) for r in raw_records if isinstance(r, dict)] if isinstance(raw_records, list) else []
+        res = _evaluate_fuse_records(
+            records,
+            norm_kind=norm_kind,
+            clean_target=clean_target,
+            clean_thread=clean_thread,
+            idemp_key=idemp_key,
+            body_hash=body_hash,
+            now=now,
+            resolved_limits=resolved_limits,
+            dry_run=True,
+        )
+        if raise_on_deny and not res["allowed"]:
+            raise RemoteTransportRateLimitError(res["reason"], code=res["code"], details=res)
+        return res
+
+    with _remote_transport_lock(resolved_root):
+        doc = _load_json_doc_unlocked(
+            fpath,
+            repo_root=resolved_root,
+            label="remote_fuse.json",
+            default_doc={"version": SCHEMA_VERSION, "records": []},
+        )
+        raw_records = doc.get("records")
+        records = [dict(r) for r in raw_records if isinstance(r, dict)] if isinstance(raw_records, list) else []
+        retention_cutoff = now - FUSE_IDEMPOTENCY_RETENTION_SECONDS
+        kept_records = [
+            r
+            for r in records
+            if float(r.get("ts") or 0.0) >= retention_cutoff
+        ]
+
+        res = _evaluate_fuse_records(
+            kept_records,
+            norm_kind=norm_kind,
+            clean_target=clean_target,
+            clean_thread=clean_thread,
+            idemp_key=idemp_key,
+            body_hash=body_hash,
+            now=now,
+            resolved_limits=resolved_limits,
+            dry_run=False,
+        )
+        if not res["allowed"]:
+            if raise_on_deny:
+                raise RemoteTransportRateLimitError(res["reason"], code=res["code"], details=res)
+            return res
+
+        new_rec = {
+            "ts": now,
+            "timestamp": _utc_iso(now),
+            "kind": norm_kind,
+            "target_ref": scrub_tokens(clean_target),
+            "thread_id": scrub_tokens(clean_thread) if clean_thread else None,
+            "body_sha256": body_hash,
+            "idempotency_key": idemp_key,
+        }
+        kept_records.append(new_rec)
+        if len(kept_records) > MAX_FUSE_RECORDS:
+            kept_records = kept_records[-MAX_FUSE_RECORDS:]
+
+        out_doc = {
+            "version": SCHEMA_VERSION,
+            "updated_at": _utc_iso(now),
+            "records": kept_records,
+        }
+        _atomic_write_0600_json(fpath, out_doc, repo_root=resolved_root, label="remote_fuse.json")
+        res["recorded"] = True
+        return res
+
+
+# ---------------------------------------------------------------------------
+# 4. External Side-Effects Ledger (.eos-local/external_effects_ledger.json)
+# ---------------------------------------------------------------------------
+
+
+def is_reversible_effect_class(reversibility_class: str) -> bool:
+    """Return True if ``reversibility_class`` represents a reversible external side-effect."""
+    norm = str(reversibility_class or "").strip().upper()
+    return norm.startswith("REVERSIBLE") or norm == "PR_DRAFT"
+
+
+def record_external_effect(
+    repo_root: Path | str,
+    *,
+    card_uid: str,
+    decision_ids: Sequence[str] | Iterable[str] = (),
+    kind: str,
+    target_ref: str,
+    url_or_msg_id: str,
+    reversibility_class: str,
+    metadata: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Record an external side-effect in ``0o600`` ``.eos-local/external_effects_ledger.json``."""
+    clean_card_uid = str(card_uid or "").strip()
+    clean_kind = str(kind or "").strip()
+    clean_target = str(target_ref or "").strip()
+    clean_rev = str(reversibility_class or "").strip()
+    if not clean_card_uid or not clean_kind or not clean_target or not clean_rev:
+        raise RemoteTransportValidationError(
+            "card_uid, kind, target_ref, and reversibility_class must be non-empty",
+            code="invalid_effect_record",
+        )
+
+    clean_decisions = [str(d).strip() for d in decision_ids if str(d or "").strip()]
+    resolved_root = _resolve_repo_root(repo_root)
+    lpath = external_effects_ledger_path(resolved_root)
+
+    with _remote_transport_lock(resolved_root):
+        doc = _load_json_doc_unlocked(
+            lpath,
+            repo_root=resolved_root,
+            label="external_effects_ledger.json",
+            default_doc={"version": SCHEMA_VERSION, "next_seq": 1, "entries": []},
+        )
+        raw_entries = doc.get("entries")
+        entries = [dict(e) for e in raw_entries if isinstance(e, dict)] if isinstance(raw_entries, list) else []
+        next_seq = max(1, int(doc.get("next_seq") or (len(entries) + 1)))
+
+        entry = {
+            "effect_id": f"EFF-{next_seq:05d}",
+            "seq": next_seq,
+            "timestamp": _utc_iso(),
+            "card_uid": clean_card_uid,
+            "decision_ids": clean_decisions,
+            "kind": clean_kind,
+            "target_ref": scrub_tokens(clean_target),
+            "url_or_msg_id": scrub_tokens(str(url_or_msg_id or "")),
+            "reversibility_class": clean_rev,
+            "reversible": is_reversible_effect_class(clean_rev),
+            "quarantined": False,
+            "metadata": _scrub_obj(dict(metadata)) if isinstance(metadata, Mapping) else {},
+        }
+        entries.append(entry)
+        if len(entries) > MAX_LEDGER_RECORDS:
+            entries = entries[-MAX_LEDGER_RECORDS:]
+
+        out_doc = {
+            "version": SCHEMA_VERSION,
+            "next_seq": next_seq + 1,
+            "updated_at": _utc_iso(),
+            "entries": entries,
+        }
+        _atomic_write_0600_json(lpath, out_doc, repo_root=resolved_root, label="external_effects_ledger.json")
+        return dict(entry)
+
+
+def query_external_effects(
+    repo_root: Path | str,
+    *,
+    card_uids: Iterable[str] | None = None,
+    decision_ids: Iterable[str] | None = None,
+    kind: str | None = None,
+    reversibility_class: str | None = None,
+    match_any: bool = False,
+) -> list[dict[str, Any]]:
+    """Query recorded external side-effects by ``card_uids`` and/or ``decision_ids``."""
+    resolved_root = _resolve_repo_root(repo_root)
+    lpath = external_effects_ledger_path(resolved_root)
+    doc = _load_json_doc_unlocked(
+        lpath,
+        repo_root=resolved_root,
+        label="external_effects_ledger.json",
+        default_doc={"version": SCHEMA_VERSION, "next_seq": 1, "entries": []},
+    )
+    raw_entries = doc.get("entries")
+    entries = [dict(e) for e in raw_entries if isinstance(e, dict)] if isinstance(raw_entries, list) else []
+
+    card_filter = {str(c).strip() for c in card_uids if str(c or "").strip()} if card_uids is not None else None
+    dec_filter = {str(d).strip() for d in decision_ids if str(d or "").strip()} if decision_ids is not None else None
+    kind_filter = str(kind).strip() if kind is not None and str(kind).strip() else None
+    rev_filter = str(reversibility_class).strip() if reversibility_class is not None and str(reversibility_class).strip() else None
+
+    results: list[dict[str, Any]] = []
+    for entry in entries:
+        if kind_filter is not None and str(entry.get("kind") or "") != kind_filter:
+            continue
+        if rev_filter is not None and str(entry.get("reversibility_class") or "") != rev_filter:
+            continue
+
+        if card_filter is not None and dec_filter is not None and match_any:
+            card_hit = str(entry.get("card_uid") or "") in card_filter
+            entry_decs = {str(d) for d in (entry.get("decision_ids") or [])}
+            dec_hit = bool(entry_decs & dec_filter)
+            if not (card_hit or dec_hit):
+                continue
+        else:
+            if card_filter is not None and str(entry.get("card_uid") or "") not in card_filter:
+                continue
+            if dec_filter is not None:
+                entry_decs = {str(d) for d in (entry.get("decision_ids") or [])}
+                if not (entry_decs & dec_filter):
+                    continue
+        results.append(dict(entry))
+    return results
+
+
+def _mark_pr_quarantined_in_ledger(
+    repo_root: Path,
+    *,
+    owner_repo: str,
+    pr_number: int,
+    decision_id: str,
+    reason: str,
+) -> int:
+    lpath = external_effects_ledger_path(repo_root)
+    if not lpath.exists() and not os.path.islink(str(lpath)):
+        return 0
+    target_pr = f"{owner_repo}#{pr_number}"
+    updated = 0
+    with _remote_transport_lock(repo_root):
+        doc = _load_json_doc_unlocked(
+            lpath,
+            repo_root=repo_root,
+            label="external_effects_ledger.json",
+            default_doc={"version": SCHEMA_VERSION, "next_seq": 1, "entries": []},
+        )
+        raw_entries = doc.get("entries")
+        entries = [dict(e) for e in raw_entries if isinstance(e, dict)] if isinstance(raw_entries, list) else []
+        for entry in entries:
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+            matches = (
+                str(entry.get("target_ref") or "") == target_pr
+                or (
+                    str(meta.get("owner_repo") or "") == owner_repo
+                    and str(meta.get("pr_number") or "") == str(pr_number)
+                )
+            )
+            if matches:
+                entry["quarantined"] = True
+                entry["quarantined_at"] = _utc_iso()
+                entry["quarantined_by_decision"] = str(decision_id)
+                entry["quarantine_reason"] = scrub_tokens(reason)[:300]
+                updated += 1
+        if updated:
+            doc["entries"] = entries
+            doc["updated_at"] = _utc_iso()
+            _atomic_write_0600_json(lpath, doc, repo_root=repo_root, label="external_effects_ledger.json")
+    return updated
+
+
+# ---------------------------------------------------------------------------
+# 5. Guarded Auto-PR Push & Quarantine (Sole Home of Auto-PR `git push`)
+# ---------------------------------------------------------------------------
+
+
+def scan_diff_for_secrets(
+    diff_text: str | None,
+    *,
+    changed_paths: Sequence[str] = (),
+) -> list[str]:
+    """Scan changed filenames and added diff lines for sensitive paths or leaked secrets."""
+    findings: list[str] = []
+    for raw_p in changed_paths:
+        norm = str(raw_p or "").strip().replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
+        if not norm:
+            continue
+        low = norm.lower()
+        if any(low == pfx.rstrip("/") or low.startswith(pfx) for pfx in _SENSITIVE_PATH_PREFIXES):
+            findings.append(f"Sensitive internal/local path in diff: {norm}")
+            continue
+        if eos_diff is not None and eos_diff.is_sensitive_path(norm):
+            findings.append(f"Sensitive credential/key path in diff: {norm}")
+
+    if not diff_text:
+        return findings
+
+    added_lines: list[str] = []
+    for line in str(diff_text).splitlines():
+        if line.startswith("+++"):
+            continue
+        if line.startswith("+"):
+            added_lines.append(line[1:])
+    added_blob = "\n".join(added_lines) if added_lines else str(diff_text)
+
+    if eos_diff is not None:
+        _, count = eos_diff.redact_diff_text(added_blob)
+        if count > 0:
+            findings.append(f"Detected {count} secret/credential literal(s) in added diff lines")
+
+    for pat, _ in _TOKEN_SCRUB_PATTERNS:
+        if pat.search(added_blob):
+            msg = f"Detected secret token pattern ({pat.pattern[:32]}) in diff"
+            if msg not in findings:
+                findings.append(msg)
+            break
+
+    return findings
+
+
+def _inspect_branch_diff_for_secrets(
+    repo_root: Path,
+    *,
+    branch: str,
+    base_ref: str,
+) -> list[str]:
+    """Inspect git diff between ``base_ref`` and ``branch`` (or ``HEAD``) for secrets/sensitive paths."""
+    clean_base = str(base_ref or "HEAD~1").strip()
+    if not _SAFE_GIT_REF_RE.fullmatch(clean_base) or clean_base.startswith("-"):
+        raise RemoteTransportPushError(f"Unsafe base_ref {base_ref!r}", code="invalid_base_ref")
+
+    # Verify target branch ref exists locally; fall back to HEAD only if branch matches current HEAD
+    head_ref = f"refs/heads/{branch}"
+    rev_check = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", head_ref],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    target_rev = head_ref if rev_check.returncode == 0 else "HEAD"
+
+    base_check = subprocess.run(
+        ["git", "-C", str(repo_root), "rev-parse", "--verify", clean_base],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    if base_check.returncode == 0:
+        names_cmd = ["git", "-C", str(repo_root), "diff", "--name-only", f"{clean_base}..{target_rev}"]
+        diff_cmd = ["git", "-C", str(repo_root), "diff", "--unified=0", f"{clean_base}..{target_rev}"]
+    else:
+        names_cmd = ["git", "-C", str(repo_root), "show", "--pretty=format:", "--name-only", target_rev]
+        diff_cmd = ["git", "-C", str(repo_root), "show", "--pretty=format:", "--unified=0", target_rev]
+
+    names_proc = subprocess.run(names_cmd, capture_output=True, text=True, timeout=15, check=False)
+    diff_proc = subprocess.run(diff_cmd, capture_output=True, text=True, timeout=20, check=False)
+    if names_proc.returncode != 0 or diff_proc.returncode != 0:
+        raise RemoteTransportPushError(
+            "Unable to compute git diff for secret-hygiene scan before push",
+            code="diff_scan_failed",
+        )
+    changed_paths = [line.strip() for line in names_proc.stdout.splitlines() if line.strip()]
+    return scan_diff_for_secrets(diff_proc.stdout, changed_paths=changed_paths)
+
+
+def push_autopilot_branch(
+    repo_root: Path | str,
+    *,
+    branch: str,
+    remote: str = "origin",
+    push_policy: str = "allow",
+    auto_pr_enabled: bool = False,
+    verify_passed: bool = False,
+    verifier_passed: bool = False,
+    base_ref: str = "HEAD~1",
+    dry_run: bool = False,
+    token_env: str | None = None,
+    limits: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Sole guarded Auto-PR ``git push`` entrypoint in EOS.
+
+    Enforces:
+      - ``auto_pr_enabled=True`` (explicit opt-in)
+      - ``push_policy != "no_push"``
+      - ``branch.startswith("eos/autopilot/")`` with safe ref characters
+      - ``verify_passed=True`` and ``verifier_passed=True``
+      - zero ``--force`` / ``--force-with-lease`` / ``--no-verify`` flags
+      - diff secret-hygiene scan before pushing
+      - physical PR rate-limit fuse check
+    """
+    if not bool(auto_pr_enabled):
+        raise RemoteTransportPushError(
+            "Refusing Auto-PR push: auto_pr_enabled is False (opt-in required)",
+            code="auto_pr_disabled",
+        )
+
+    norm_policy = str(push_policy or "no_push").strip().lower()
+    if not norm_policy or norm_policy in ("no_push", "deny", "disabled", "false", "0"):
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR push under push_policy={push_policy!r}",
+            code="push_policy_denied",
+        )
+
+    clean_branch = str(branch or "").strip()
+    if (
+        not clean_branch.startswith(AUTOPILOT_BRANCH_PREFIX)
+        or not _SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch)
+        or ".." in clean_branch
+        or clean_branch.endswith("/")
+    ):
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR push: branch {branch!r} must start with {AUTOPILOT_BRANCH_PREFIX!r} and be a safe ref",
+            code="invalid_autopilot_branch",
+        )
+
+    clean_remote = str(remote or "").strip()
+    if not clean_remote or not _SAFE_REMOTE_NAME_RE.fullmatch(clean_remote):
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR push: unsafe remote name {remote!r}",
+            code="invalid_remote",
+        )
+
+    if not bool(verify_passed):
+        raise RemoteTransportPushError(
+            "Refusing Auto-PR push: fresh HEAD verify_passed=True is required",
+            code="verify_not_passed",
+        )
+    if not bool(verifier_passed):
+        raise RemoteTransportPushError(
+            "Refusing Auto-PR push: cross-model verifier_passed=True is required",
+            code="verifier_not_passed",
+        )
+
+    resolved_root = _resolve_repo_root(repo_root)
+    secret_findings = _inspect_branch_diff_for_secrets(
+        resolved_root,
+        branch=clean_branch,
+        base_ref=base_ref,
+    )
+    if secret_findings:
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR push: secret-hygiene scan failed ({'; '.join(secret_findings)})",
+            code="secret_hygiene_failed",
+            details={"findings": secret_findings},
+        )
+
+    # Read-only fuse peek here (open_autopilot_pr records the physical PR slot).
+    fuse_check = check_and_record_outbound_fuse(
+        resolved_root,
+        kind="pr",
+        target_ref=f"push:{clean_remote}:{clean_branch}",
+        body=f"push:{clean_remote}:{clean_branch}:{base_ref}",
+        now_ts=now_ts,
+        limits=limits,
+        dry_run=True,
+    )
+    if not fuse_check["allowed"]:
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR push: {fuse_check['reason']}",
+            code=str(fuse_check["code"]),
+            details={"fuse": fuse_check},
+        )
+
+    refspec = f"refs/heads/{clean_branch}:refs/heads/{clean_branch}"
+    cmd = ["git", "-C", str(resolved_root), "push", clean_remote, refspec]
+    if any(tok in _FORBIDDEN_PUSH_FLAGS for tok in cmd):
+        raise RemoteTransportPushError("Forbidden git push flag detected", code="forbidden_push_flag")
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "pushed": False,
+            "remote": clean_remote,
+            "branch": clean_branch,
+            "command": cmd,
+            "secret_findings": [],
+            "fuse": fuse_check,
+        }
+
+    token_val = resolve_env_token(token_env, required=False)
+    extra_secrets = (token_val,) if token_val else ()
+    git_env = dict(os.environ)
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
+
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=GIT_TIMEOUT_SECONDS,
+        check=False,
+        env=git_env,
+    )
+    safe_stdout = scrub_tokens(proc.stdout, extra_secrets=extra_secrets)
+    safe_stderr = scrub_tokens(proc.stderr, extra_secrets=extra_secrets)
+    if proc.returncode != 0:
+        raise RemoteTransportPushError(
+            f"git push failed (exit {proc.returncode}): {safe_stderr.strip() or safe_stdout.strip()}",
+            code="git_push_failed",
+            details={"returncode": proc.returncode, "stderr": safe_stderr, "stdout": safe_stdout},
+        )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "pushed": True,
+        "remote": clean_remote,
+        "branch": clean_branch,
+        "command": cmd,
+        "stdout": safe_stdout,
+        "stderr": safe_stderr,
+        "fuse": fuse_check,
+    }
+
+
+def open_autopilot_pr(
+    repo_root: Path | str,
+    *,
+    owner_repo: str,
+    branch: str,
+    base_branch: str,
+    title: str,
+    body: str,
+    card_uid: str,
+    decision_ids: Sequence[str] | Iterable[str] = (),
+    token_env: str = "GITHUB_TOKEN",
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    dry_run: bool = False,
+    limits: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Open an always-Draft GitHub PR for an ``eos/autopilot/*`` branch and record it in the ledger."""
+    clean_owner_repo = str(owner_repo or "").strip()
+    if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
+        raise RemoteTransportValidationError(
+            f"Invalid GitHub owner_repo {owner_repo!r}",
+            code="invalid_owner_repo",
+        )
+
+    clean_branch = str(branch or "").strip()
+    if not clean_branch.startswith(AUTOPILOT_BRANCH_PREFIX) or not _SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch):
+        raise RemoteTransportValidationError(
+            f"Auto-PR branch {branch!r} must start with {AUTOPILOT_BRANCH_PREFIX!r}",
+            code="invalid_autopilot_branch",
+        )
+
+    clean_base = str(base_branch or "").strip()
+    if not clean_base or not _SAFE_GIT_REF_RE.fullmatch(clean_base) or ".." in clean_base:
+        raise RemoteTransportValidationError(f"Invalid base_branch {base_branch!r}", code="invalid_base_branch")
+
+    clean_title = scrub_tokens(str(title or "").strip())
+    clean_body = scrub_tokens(str(body or "").strip())
+    clean_card_uid = str(card_uid or "").strip()
+    if not clean_title or not clean_card_uid:
+        raise RemoteTransportValidationError("title and card_uid must be non-empty", code="invalid_pr_fields")
+
+    target_ref = f"{clean_owner_repo}:{clean_branch}->{clean_base}"
+    fuse_res = check_and_record_outbound_fuse(
+        repo_root,
+        kind="pr",
+        target_ref=target_ref,
+        body=f"{clean_title}\n{clean_body}",
+        now_ts=now_ts,
+        limits=limits,
+        dry_run=dry_run,
+        raise_on_deny=True,
+    )
+
+    payload = {
+        "title": clean_title,
+        "body": clean_body,
+        "head": clean_branch,
+        "base": clean_base,
+        "draft": True,  # Always Draft PR — never merges autonomously
+    }
+    api_url = f"https://api.github.com/repos/{clean_owner_repo}/pulls"
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "draft": True,
+            "owner_repo": clean_owner_repo,
+            "branch": clean_branch,
+            "base_branch": clean_base,
+            "url": redact_url(api_url),
+            "payload": payload,
+            "fuse": fuse_res,
+        }
+
+    resp = http_request(
+        api_url,
+        method="POST",
+        headers={"Accept": "application/vnd.github+json"},
+        json_body=payload,
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=repo_root,
+        transport_fn=transport_fn,
+    )
+    resp_json = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+    pr_number = resp_json.get("number")
+    pr_url = str(resp_json.get("html_url") or resp_json.get("url") or api_url)
+    effect_target = f"{clean_owner_repo}#{pr_number}" if pr_number is not None else f"{clean_owner_repo}:{clean_branch}"
+
+    effect_entry = record_external_effect(
+        repo_root,
+        card_uid=clean_card_uid,
+        decision_ids=decision_ids,
+        kind="autopilot_draft_pr",
+        target_ref=effect_target,
+        url_or_msg_id=pr_url,
+        reversibility_class=REVERSIBILITY_DRAFT_PR,
+        metadata={
+            "owner_repo": clean_owner_repo,
+            "pr_number": pr_number,
+            "branch": clean_branch,
+            "base_branch": clean_base,
+            "draft": True,
+        },
+    )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "draft": True,
+        "owner_repo": clean_owner_repo,
+        "branch": clean_branch,
+        "base_branch": clean_base,
+        "pr_number": pr_number,
+        "url": pr_url,
+        "effect": effect_entry,
+        "fuse": fuse_res,
+        "response": resp,
+    }
+
+
+def quarantine_rolled_back_pr(
+    repo_root: Path | str,
+    *,
+    owner_repo: str,
+    pr_number: int,
+    decision_id: str,
+    reason: str,
+    branch: str | None = None,
+    token_env: str = "GITHUB_TOKEN",
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Comment on and close an open ``eos/autopilot/*`` Draft PR upon causal decision rollback."""
+    clean_owner_repo = str(owner_repo or "").strip()
+    if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
+        raise RemoteTransportValidationError(f"Invalid owner_repo {owner_repo!r}", code="invalid_owner_repo")
+
+    if isinstance(pr_number, bool) or int(pr_number) <= 0:
+        raise RemoteTransportValidationError(f"Invalid pr_number {pr_number!r}", code="invalid_pr_number")
+    pr_num = int(pr_number)
+
+    if branch is not None:
+        clean_branch = str(branch).strip()
+        if not clean_branch.startswith(AUTOPILOT_BRANCH_PREFIX):
+            raise RemoteTransportValidationError(
+                f"Refusing to quarantine non-autopilot PR branch {branch!r}",
+                code="invalid_autopilot_branch",
+            )
+
+    clean_decision = str(decision_id or "").strip()
+    clean_reason = scrub_tokens(str(reason or "").strip())
+    if not clean_decision:
+        raise RemoteTransportValidationError("decision_id must be non-empty", code="invalid_decision_id")
+
+    comment_url = f"https://api.github.com/repos/{clean_owner_repo}/issues/{pr_num}/comments"
+    pr_url = f"https://api.github.com/repos/{clean_owner_repo}/pulls/{pr_num}"
+    comment_body = (
+        f"[EOS Causal Rollback Quarantine]\n\n"
+        f"This `eos/autopilot/*` Draft PR has been quarantined and closed because parent decision "
+        f"`{clean_decision}` was rolled back.\n\n"
+        f"**Reason:** {clean_reason or 'Parent decision rolled back'}"
+    )
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "owner_repo": clean_owner_repo,
+            "pr_number": pr_num,
+            "decision_id": clean_decision,
+            "comment_body": comment_body,
+            "closed": False,
+            "commented": False,
+        }
+
+    comment_resp = http_request(
+        comment_url,
+        method="POST",
+        headers={"Accept": "application/vnd.github+json"},
+        json_body={"body": comment_body},
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=repo_root,
+        transport_fn=transport_fn,
+    )
+    close_resp = http_request(
+        pr_url,
+        method="PATCH",
+        headers={"Accept": "application/vnd.github+json"},
+        json_body={"state": "closed"},
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=repo_root,
+        transport_fn=transport_fn,
+    )
+
+    resolved_root = _resolve_repo_root(repo_root)
+    ledger_updated = _mark_pr_quarantined_in_ledger(
+        resolved_root,
+        owner_repo=clean_owner_repo,
+        pr_number=pr_num,
+        decision_id=clean_decision,
+        reason=clean_reason,
+    )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "owner_repo": clean_owner_repo,
+        "pr_number": pr_num,
+        "decision_id": clean_decision,
+        "commented": True,
+        "closed": True,
+        "ledger_updated": ledger_updated,
+        "comment_response": comment_resp,
+        "close_response": close_resp,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 6. Cloudflare Email Routing Worker Setup Helpers
+# ---------------------------------------------------------------------------
+
+
+def build_cloudflare_worker_setup_summary(
+    domain: str = "epicos.dev",
+    repo_slug: str = "eos",
+    support_address: str = "support@epicos.dev",
+) -> dict[str, Any]:
+    """Build offline setup summary & Wrangler checklist for Cloudflare Email -> EOS Inbox."""
+    clean_domain = str(domain or "").strip().lower().rstrip(".")
+    if not clean_domain or not _SAFE_HOSTNAME_RE.fullmatch(clean_domain) or _has_control_chars(clean_domain):
+        raise RemoteTransportValidationError(f"Invalid domain {domain!r}", code="invalid_domain")
+
+    clean_slug = str(repo_slug or "").strip()
+    if not clean_slug or not _SAFE_SLUG_RE.fullmatch(clean_slug):
+        raise RemoteTransportValidationError(f"Invalid repo_slug {repo_slug!r}", code="invalid_repo_slug")
+
+    clean_support = str(support_address or "").strip().lower()
+    if not clean_support or not _SAFE_EMAIL_RE.fullmatch(clean_support) or _has_control_chars(clean_support):
+        raise RemoteTransportValidationError(f"Invalid support_address {support_address!r}", code="invalid_support_address")
+
+    primary_alias = f"intake+eos-inbox@{clean_domain}"
+    repo_alias = f"intake+eos-inbox-{clean_slug}@{clean_domain}"
+    worker_name = "eos-email-to-inbox-bridge"
+    example_dir = "examples/integrations/cloudflare-email-to-eos-inbox"
+    required_secrets = ["EOS_INTAKE_HMAC_SECRET", "GITHUB_DISPATCH_TOKEN"]
+    wrangler_vars = {
+        "DELIVERY_MODE": "github_dispatch",
+        "ALLOWED_REPOS": clean_slug,
+        "MAX_BODY_BYTES": "32768",
+        "REPLAY_WINDOW_SECONDS": "300",
+    }
+    steps = [
+        f"Copy {example_dir}/wrangler.toml.example to wrangler.toml and set ALLOWED_SENDERS and ALLOWED_REPOS={clean_slug}.",
+        "Set Wrangler secrets: `wrangler secret put EOS_INTAKE_HMAC_SECRET` and `wrangler secret put GITHUB_DISPATCH_TOKEN`.",
+        "Deploy worker: `wrangler deploy`.",
+        f"In Cloudflare Dashboard -> Email Routing -> Routing Rules, route `{clean_support}`, `{primary_alias}`, and `{repo_alias}` to Worker `{worker_name}`.",
+        "Write gitignored `.eos-local/inbox_bridge.yaml` with `hmac_secret_env: EOS_INTAKE_HMAC_SECRET` and run `chmod 600 .eos-local/inbox_bridge.yaml`.",
+    ]
+    summary_markdown = "\n".join(
+        [
+            f"### Cloudflare Email Routing Setup (`{clean_domain}` / `{clean_slug}`)",
+            "",
+            f"- **Worker:** `{worker_name}` (`{example_dir}`)",
+            f"- **Support Address:** `{clean_support}`",
+            f"- **Primary Alias:** `{primary_alias}`",
+            f"- **Repo-Scoped Alias:** `{repo_alias}`",
+            f"- **Required Secrets:** {', '.join(f'`{s}`' for s in required_secrets)}",
+            "",
+            "#### Steps",
+            *[f"{idx}. {step}" for idx, step in enumerate(steps, start=1)],
+        ]
+    )
+
+    return {
+        "ok": True,
+        "domain": clean_domain,
+        "repo_slug": clean_slug,
+        "support_address": clean_support,
+        "primary_alias": primary_alias,
+        "repo_alias": repo_alias,
+        "worker_name": worker_name,
+        "example_dir": example_dir,
+        "local_config_path": ".eos-local/inbox_bridge.yaml",
+        "wrangler_vars": wrangler_vars,
+        "required_secrets": required_secrets,
+        "steps": steps,
+        "summary_markdown": summary_markdown,
+    }
+
+
+def verify_cloudflare_email_routing_status(
+    zone_id: str,
+    *,
+    token_env: str = "CLOUDFLARE_API_TOKEN",
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    repo_root: Path | str | None = None,
+) -> dict[str, Any]:
+    """Read-only check of Cloudflare Email Routing status for ``zone_id`` via ``api.cloudflare.com``."""
+    clean_zone = str(zone_id or "").strip()
+    if not clean_zone or not _SAFE_ZONE_ID_RE.fullmatch(clean_zone):
+        raise RemoteTransportValidationError(f"Invalid Cloudflare zone_id {zone_id!r}", code="invalid_zone_id")
+
+    url = f"https://api.cloudflare.com/client/v4/zones/{clean_zone}/email/routing"
+    resp = http_request(
+        url,
+        method="GET",
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=repo_root,
+        transport_fn=transport_fn,
+    )
+    payload = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+    result = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+    success = bool(payload.get("success", resp.get("ok", False)))
+    enabled = bool(result.get("enabled", False))
+    status_str = str(result.get("status") or ("enabled" if enabled else "disabled"))
+
+    return {
+        "ok": success,
+        "zone_id": clean_zone,
+        "enabled": enabled,
+        "status": status_str,
+        "tag": result.get("tag"),
+        "redacted_url": resp.get("redacted_url") or redact_url(url),
+    }
+
+
+__all__ = [
+    "ALLOWED_REMOTE_HOSTS",
+    "AUTOPILOT_BRANCH_PREFIX",
+    "DEFAULT_MAX_EMAILS_PER_HOUR",
+    "DEFAULT_MAX_GITHUB_REPLIES_PER_HOUR",
+    "DEFAULT_MAX_PRS_PER_HOUR",
+    "DEFAULT_MAX_REPLIES_PER_THREAD_PER_DAY",
+    "DEFAULT_TIMEOUT_SECONDS",
+    "FUSE_KINDS",
+    "FUSE_REFUSAL_CODES",
+    "MAX_REDIRECTS",
+    "MAX_TIMEOUT_SECONDS",
+    "MIN_TIMEOUT_SECONDS",
+    "REVERSIBILITY_DRAFT_PR",
+    "REVERSIBILITY_IRREVERSIBLE",
+    "RemoteTransportConfigError",
+    "RemoteTransportError",
+    "RemoteTransportHTTPError",
+    "RemoteTransportPushError",
+    "RemoteTransportRateLimitError",
+    "RemoteTransportSSRFError",
+    "RemoteTransportValidationError",
+    "SCHEMA_VERSION",
+    "_build_ssrf_safe_opener",
+    "build_cloudflare_worker_setup_summary",
+    "check_and_record_outbound_fuse",
+    "effective_allowed_hosts",
+    "external_effects_ledger_path",
+    "http_request",
+    "is_reversible_effect_class",
+    "load_optional_smtp_host",
+    "load_remote_cursor",
+    "local_remote_config_path",
+    "open_autopilot_pr",
+    "push_autopilot_branch",
+    "quarantine_rolled_back_pr",
+    "query_external_effects",
+    "record_external_effect",
+    "redact_url",
+    "remote_cursors_path",
+    "remote_fuse_path",
+    "resolve_env_token",
+    "save_remote_cursor",
+    "scan_diff_for_secrets",
+    "scrub_tokens",
+    "validate_outbound_url",
+    "verify_cloudflare_email_routing_status",
+]
