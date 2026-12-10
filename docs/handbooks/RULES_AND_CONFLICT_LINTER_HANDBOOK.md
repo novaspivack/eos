@@ -1,46 +1,47 @@
 # EOS Rules Deep Dive: The 4-Layer Precedence System, External Memory and Conflict Linter
 
-EOS is not just a CLI—it is a **shared operating contract** between humans, Git-versioned files, and AI coding agents. This deep-dive handbook shows repo maintainers and multi-user Metaswarm contributors how EOS's **4-Layer Precedence System** resolves rule clashes, how to coexist cleanly with external agentic memory, and how to run the zero-dependency heuristic linter (`epic.py check-rules`).
+Keep AI coding agents aligned across personal editor settings, repository guidelines, and shared multi-agent workflows without deleting existing rules. This handbook explains EOS's **4-Layer Precedence System**, how EOS coexists with external agentic memory, and how to run the zero-dependency heuristic linter (`epic.py check-rules`).
 
 ## Table of Contents
 
-1. [Why Rules Drift and Conflict in Agentic Repos](#1-why-rules-drift-and-conflict-in-agentic-repos)
-2. [The 4-Layer Rule Precedence System](#2-the-4-layer-rule-precedence-system)
-3. [How EOS Handles Legacy Repos vs. Unique-Keyed Naming](#3-how-eos-handles-legacy-repos-vs-unique-keyed-naming)
-4. [Defending Multi-User Metaswarms Against Conflicting Personal Rules](#4-defending-multi-user-metaswarms-against-conflicting-personal-rules)
-5. [Coexisting Cleanly With External Agentic Memory Systems](#5-coexisting-cleanly-with-external-agentic-memory-systems)
-6. [Using the Heuristic Rule-Conflict Linter (`epic.py check-rules`)](#6-using-the-heuristic-rule-conflict-linter-epicpy-check-rules)
-7. [Reference Table: All 9 Heuristic Checks (`RL-01` to `RL-09`)](#7-reference-table-all-9-heuristic-checks-rl-01-to-rl-09)
-8. [When to Run `check-rules` (Onboarding, Metaswarms, and CI)](#8-when-to-run-check-rules-onboarding-metaswarms-and-ci)
-9. [Avoiding Always-On Rule Eviction (The 3-Layer Rule Pattern)](#9-avoiding-always-on-rule-eviction-the-3-layer-rule-pattern)
-10. [Honest Boundaries: Heuristics vs. Semantic Review](#10-honest-boundaries-heuristics-vs-semantic-review)
-11. [Related Documentation](#related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. Why Rules Drift and Conflict in Agentic Repos
+## 1. Executive Summary
 
-When you install EOS into an active codebase—or when several contributors join the same Metaswarm—agents simultaneously load instructions from **four different sources**:
+### What It Is
+
+EOS is not just a CLI—it is a **shared operating contract** between humans, Git-versioned files, and AI coding agents. To prevent conflicting instructions across tools and teammates, EOS enforces a **4-Layer Rule Precedence Stack** backed by a read-only heuristic conflict linter (`epic.py check-rules`) and a non-destructive conflict-resolution protocol.
+
+### What Problem It Solves
+
+When you adopt EOS in an active repository—or when several contributors join the same Metaswarm—agents simultaneously load instructions from **four different sources**:
 
 - **Personal global IDE rules:** `~/.gemini/config/rules/`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, and `~/.cursor/rules/`.
 - **Repository-local rules:** `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.cursor/rules/*.mdc`, and `docs/000*.md`.
 - **EOS operating contracts:** `eos/EOS_AGENT_RULES.md` and optional `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`.
 - **Epic-specific standing rules:** Directives inside `_eos/EPIC.md` and append-only rulings in `_eos/DECISIONS.md`.
 
-Without an explicit precedence model, subtle conflicts break workflows immediately:
+Without an explicit precedence order, four common failures break workflows immediately:
 
-- **Duplicate status trackers:** An older `AGENTS.md` instructs agents to track tasks in `TODO.md` while EOS tracks live state in `_eos/work/<ID>.md`.
-- **Card ID clashes:** Contributor A uses canonical EOS card IDs (`S1-01`, `BUG-04`) while Contributor B's global rule tells agents to name tasks `TASK-01`.
-- **Unsafe git shortcuts:** A legacy rule recommends `git add -A`, silently scooping up a sibling swarm's half-finished edits.
-- **Silent context eviction:** An always-on rule file grows past an IDE's hidden character cap and gets truncated, causing agents to miss EOS rules altogether.
+- **Duplicate status trackers:** An older `AGENTS.md` tells agents to maintain task checkboxes in `TODO.md` while EOS tracks live state in `_eos/work/<ID>.md`.
+- **Card ID clashes:** One contributor's global rules name tasks `TASK-01` while EOS requires canonical card IDs (`S1-01`, `BUG-04`).
+- **Unsafe Git shortcuts:** Legacy rules recommend `git add -A`, silently bundling another agent's half-finished work.
+- **Silent context eviction:** Always-on rule files grow past an IDE's hidden character cap and get truncated silently.
 
-[↑ Back to Top](#table-of-contents)
+### Who It Is For
 
----
+- **Repository maintainers** onboarding existing codebases without breaking legacy `AGENTS.md`, PRDs, or RFCs.
+- **Contributors joining multi-user Metaswarms** who want to check whether personal IDE rules clash with a team repository's safety rules.
+- **Engineers using external agentic memory** (Mem0, Letta, Zep, Obsidian, Notion, or OpenClaw) who want a clean source-of-truth split.
 
-## 2. The 4-Layer Rule Precedence System
-
-**What it is:** EOS resolves rule ambiguity with a strict **4-Layer Precedence Stack**, with local machine safety at the top (Layer 1) and personal ergonomics at the bottom (Layer 4).
+### Key Mental Model
 
 ```mermaid
 flowchart TD
@@ -48,6 +49,103 @@ flowchart TD
     L2 --> L3["Layer 3: Shared Repository Contract (Committed in Git)"]
     L3 --> L4["Layer 4: Personal and Global User Rules"]
 ```
+
+Local host safety always sits at the top (Layer 1) and can never be weakened by a repository or teammate. Below it sit EOS mechanical invariants (Layer 2), the shared repository contract (Layer 3), and personal preferences (Layer 4). EOS never wipes out existing rules; it detects clashes read-only and waits for explicit human approval before editing any rule file.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Real-World Use Cases
+
+| Scenario | Trigger | Practical Outcome |
+| :--- | :--- | :--- |
+| **Onboarding an Active Repo** | Adding EOS to a codebase that already has `AGENTS.md`, `CLAUDE.md`, and `TODO.md` | `epic.py check-rules` flags competing trackers (`RL-05`) and unscoped `git add` (`RL-06`) while leaving legacy RFCs/ADRs untouched |
+| **Joining a Multi-User Metaswarm** | A contributor with personal `~/.claude/CLAUDE.md` rules joins a shared repository | Running `--include-global` surfaces clashes upfront while Layer 1/2 guards block unsafe overrides or card hijack attempts |
+| **Coexisting with External Memory** | Teams use Mem0, Letta, Zep, Obsidian, or Notion alongside EOS | Adding a 2-line source-of-truth boundary clears `RL-07` without migrating personal or cross-project memory |
+| **Preventing Rule Truncation** | IDE stops following critical rules because `AGENTS.md` grew past hidden token limits | `RL-08` alerts above `12,000` characters and guides teams to the 3-Layer Always-On Index pattern |
+| **Fast CI Rule Hygiene Gate** | Preventing rule regressions in pull requests | `epic.py check-rules --strict` runs in `<1s` with zero external dependencies and fails on any `error` or `warning` |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Concrete High-Level Worked Example
+
+Suppose **User B** joins **User A's** shared Metaswarm repository with personal global rules configured in `~/.claude/CLAUDE.md`:
+
+1. **Pre-flight audit (`--include-global`):** After running `verify-repo --strict`, User B runs `~/.eos/bin/eos check-rules --repo /path/to/repo --include-global`. The linter reports two findings with exact `file:line` excerpts: `RL-06` (a personal rule suggesting `git add -A`) and `RL-08` (a repo `.cursor/rules/team.mdc` file exceeding `12,000` characters).
+2. **Non-destructive resolution:** User B's agent quotes both findings, proposes keeping Layer 2 scoped `git add <file>` inside the shared repo while scoping User B's tone preferences to Layer 4, and waits for User B's approval before touching `~/.claude/CLAUDE.md`.
+3. **Dashboard & CI verification:** Back in the repository, the maintainer opens the EOS Dashboard **Audit & Rules → Rule Health (`check-rules`)**, clicks **Refresh** to confirm all `RL-01`..`RL-09` checks are green, and adds `python3 eos/epic.py check-rules --strict` to GitHub Actions so future pull requests stay clean in under one second.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Run a Read-Only Rule Scan on Your Repository
+
+Run `epic.py check-rules` to inspect repository instruction files, epic/spec naming hygiene, and EOS rule wiring without modifying any files:
+
+```sh
+# 1. Scan repository instruction files and epic/spec naming hygiene
+python3 eos/epic.py check-rules
+
+# 2. Strict mode (for CI or pre-release gates — exits 1 on warnings as well as errors)
+python3 eos/epic.py check-rules --strict
+
+# 3. Machine-readable JSON output for scripts or Chief of Staff agents
+python3 eos/epic.py check-rules --json
+```
+
+### Step 2: Check Personal Global IDE Rules Before Joining a Metaswarm
+
+When joining another team's repository, include your personal global rules (`~/.gemini/config/rules/`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/`) in the read-only scan, or preview a proposed new rule file before adding it:
+
+```sh
+# 1. Audit both repo rules and your personal global IDE rules read-only
+~/.eos/bin/eos check-rules --repo /path/to/repo --include-global
+
+# 2. Check a proposed new rule file before adding it to the repo
+python3 eos/epic.py check-rules --extra-file /path/to/proposed-rule.md
+```
+
+### Step 3: Declare an External Agentic Memory Boundary *(If Applicable)*
+
+If you already maintain an external agentic memory (**Mem0**, **Letta / MemGPT**, **Zep / Graphiti**, **Obsidian MCP**, **Notion MCP**, or **OpenClaw** memory files), you do **not** need to migrate everything on day one. Add this crisp boundary rule to `AGENTS.md` or your Chief of Staff prompt so `RL-07` stays clear:
+
+```markdown
+## Agentic Memory Boundary
+- **EOS (`_eos/` and streams)** is the single source of truth for repo-scoped operational state: epics, cards, live status, claims, `DECISIONS.md`, hash-bound evidence, and project streams. Never duplicate live card status or locks into external memory.
+- **External agentic memory** owns personal and cross-project context: user preferences, broad domain libraries, global contacts, and legacy archives outside this repository.
+```
+
+### Step 4: Adopt the 3-Layer Rule Pattern to Prevent Always-On Eviction
+
+Keep always-on instructions concise so IDEs never silently drop rules past hidden token limits:
+
+1. **Always-On Index (`AGENTS.md` / `CLAUDE.md` — target under 8–10 KB):** Keep only critical non-inferable invariants, safety boundaries, and a concise routing table pointing to on-demand docs.
+2. **On-Demand Standard Contracts (`eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, `docs/handbooks/*.md`):** Load only when the matching workflow starts (`alwaysApply: false` or `trigger: model_decision`).
+3. **Epic-Local Context (`_eos/EPIC.md` standing rules + `_eos/work/<ID>.md`):** Inject automatically via `epic.py brief <CARD_ID>` only for the specific card being executed.
+
+### Step 5: Wire `check-rules --strict` into CI and Inspect in Dashboard
+
+Add a `<1s` CI gate to your workflow, or inspect findings visually under **Audit & Rules → Rule Health (`check-rules`)** in the Dashboard:
+
+```yaml
+# Example GitHub Actions step (<1s)
+- name: Check EOS rule hygiene
+  run: python3 eos/epic.py check-rules --strict
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+### The 4-Layer Rule Precedence Stack
 
 | Layer | Code Tag | Scope | What Lives Here | Can Lower Layers Override It? |
 | :--- | :--- | :--- | :--- | :--- |
@@ -64,107 +162,40 @@ EOS **never** asks you to wipe out existing repo rules and never silently overwr
 2. **Propose a recommended resolution:** Keep Layer 1 host safety and Layer 2/3 repo invariants intact while preserving non-conflicting personal rules.
 3. **Wait for explicit user approval:** Never edit any rule file without approval, then record the settled boundary so future sessions do not re-litigate it.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. How EOS Handles Legacy Repos vs. Unique-Keyed Naming
+### How EOS Handles Legacy Repos vs. Unique-Keyed Naming
 
 A common concern when adopting EOS in an active repository (see the [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)) is whether existing specs or PRDs must be renamed. **No—EOS separates legacy documentation from mechanical card IDs cleanly:**
 
-- **Cards and decisions inside `_eos/` (Layer 2 — non-negotiable):** Every card in `_eos/work/` uses EOS's strict mechanical format (`S1-01`, `BUG-04`, `CRM-12`, `IDE-03`) and every decision uses `D-YYYYMMDD-NN`. This guarantees uniqueness, dependency resolution, and crash-safe locking across every tool.
+- **Cards and decisions inside `_eos/` (Layer 2 — non-negotiable):** Every card in `_eos/work/` uses EOS's strict mechanical format (`S1-01`, `BUG-04`, `CRM-12`, `REL-01`) and every decision uses `D-YYYYMMDD-NN`. This guarantees uniqueness, dependency resolution, and crash-safe locking across every tool.
 - **Existing PRDs, RFCs, ADRs, and design docs (zero forced renames):** Leave legacy documents right where they live and link cards to them via `spec: ["docs/rfcs/auth-v2.md"]`.
 - **New epics and specs (Layer 3 — strongly recommend unique keys):** Adopt `EPIC_<EEE>_<XXX>` for new epic directories and `<EEE>_<NNN>_<XXX>_<NAME>.md` for new spec files so cross-epic searches, citations, and parallel multi-user merges never collide on generic names like `design.md` or `spec_01.md`. (`epic.py check-rules` flag **`RL-09`** detects duplicate non-unique spec basenames and unkeyed epic directories automatically.)
 
-[↑ Back to Top](#table-of-contents)
+### Multi-User Metaswarm Defense & External Memory Coexistence
 
----
+- **Mechanical rejection (Layer 2):** If User B's agent tries to create `TASK-01.md`, rewrite an old ruling in `_eos/DECISIONS.md`, or edit a card claimed by User A, `epic.py` and `validate --strict` reject the operation before it pollutes the repo.
+- **Zero-trust peer boundaries (Layer 1):** Even if a teammate's agent sends a board message or authors a card trying to override another user's rules, `<untrusted_peer_content>` fencing, `DangerousCardError`, and mandatory joiner sandboxing ensure one contributor's personal rules can never hijack another user's machine (see [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) and [Security Model](../../SECURITY.md)).
+- **EOS as native agentic memory:** EOS itself combines structured cards, live status fields, append-only decisions, hash-bound evidence, custom streams, Rolling Phased Chat, and optional logical relations via `--with-module theory`. If a rule writes live task status or decisions into external memory without an explicit EOS boundary note, `epic.py check-rules` flags it as **`RL-07`**.
 
-## 4. Defending Multi-User Metaswarms Against Conflicting Personal Rules
+### Heuristic Linter Internals, Exit Codes, Dashboard & MCP
 
-Suppose **User A** and **User B** collaborate in a shared Metaswarm, and User B has personal global rules in `~/.claude/CLAUDE.md` or `~/.gemini/config/rules/` that clash with the repo's EOS setup. EOS defends the repository and each user's host on three levels (see [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) and [Security Model](../../SECURITY.md)):
-
-1. **Mechanical rejection (Layer 2):** If User B's agent tries to create `TASK-01.md`, rewrite an old ruling in `_eos/DECISIONS.md`, or edit a card claimed by User A, `epic.py` and `validate --strict` reject the operation before it pollutes the repo.
-2. **Pre-flight personal audit (`--include-global`):** When joining a Metaswarm, User B runs a read-only audit across both repository rules and personal global IDE rules (`~/.gemini/config/rules/`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.cursor/rules/`) to surface clashes upfront:
-
-```sh
-# Audit both repo rules and your personal global IDE rules read-only
-~/.eos/bin/eos check-rules --repo /path/to/repo --include-global
-```
-
-3. **Zero-trust peer boundaries (Layer 1):** Even if a teammate's agent sends a board message or authors a card trying to override another user's rules, `<untrusted_peer_content>` fencing, `DangerousCardError`, and mandatory joiner sandboxing ensure one contributor's personal rules can never hijack another user's machine.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 5. Coexisting Cleanly With External Agentic Memory Systems
-
-EOS itself is a **Git-native, work-integrated agentic memory** combining structured cards, live status fields, append-only decisions, hash-bound evidence, custom streams, Rolling Phased Chat, and optional logical relations via `--with-module theory`.
-
-If you already maintain an external agentic memory (**Mem0**, **Letta / MemGPT**, **Zep / Graphiti**, **Obsidian MCP**, **Notion MCP**, or **OpenClaw** memory files), you do **not** have to migrate everything on day one. Declare one crisp boundary rule in `AGENTS.md` or your Chief of Staff prompt:
-
-```markdown
-## Agentic Memory Boundary
-- **EOS (`_eos/` and streams)** is the single source of truth for repo-scoped operational state: epics, cards, live status, claims, `DECISIONS.md`, hash-bound evidence, and project streams. Never duplicate live card status or locks into external memory.
-- **External agentic memory** owns personal and cross-project context: user preferences, broad domain libraries, global contacts, and legacy archives outside this repository.
-```
-
-If a rule writes live task status or decisions into external memory without an explicit EOS boundary note, `epic.py check-rules` flags it as **`RL-07`** and suggests adding this split.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Using the Heuristic Rule-Conflict Linter (`epic.py check-rules`)
-
-**What it is:** `epic.py check-rules` ([`framework/eos_rules_lint.py`](../../framework/eos_rules_lint.py)) is a **pure-stdlib, strictly read-only** diagnostic linter. It never modifies files on disk; it prints exact `file:line` excerpts, the precedence layer affected, and a recommended fix.
-
-### Basic CLI Usage
-
-```sh
-# 1. Scan repository instruction files and epic/spec naming hygiene
-python3 eos/epic.py check-rules
-
-# 2. Strict mode (for CI or pre-release gates — exits 1 on warnings as well as errors)
-python3 eos/epic.py check-rules --strict
-
-# 3. Also scan your personal global IDE rules against this repo's EOS contract
-~/.eos/bin/eos check-rules --repo /path/to/repo --include-global
-
-# 4. Check a proposed new rule file before adding it to the repo
-python3 eos/epic.py check-rules --extra-file /path/to/proposed-rule.md
-
-# 5. Machine-readable JSON output for scripts or Chief of Staff agents
-python3 eos/epic.py check-rules --json
-```
-
-### Calling via Dashboard (**Audit & Rules**) and MCP (`eos_check_rules`)
+`epic.py check-rules` ([`framework/eos_rules_lint.py`](../../framework/eos_rules_lint.py)) is a **pure-stdlib, strictly read-only** diagnostic linter. It never modifies files on disk; it prints exact `file:line` excerpts, the precedence layer affected, and a recommended fix.
 
 - **Dashboard:** Open the **Audit & Rules** tab and expand **Rule Health (`check-rules`)** to view `RL-01`..`RL-09` grouped by 4-Layer Precedence with a 1-click **Refresh** button (`GET/POST /api/rules-check`).
 - **Chief of Staff MCP:** Agents on `readonly`, `cos`, or `full` profiles can call `eos_check_rules` (`{"strict": true}` or `{}`). For host isolation, MCP calls stay strictly scoped to the configured repo (`include_global` and `extra_files` are never exposed over MCP), and finding excerpts are automatically fenced with `<untrusted_rule_content>` in `multi_user` mode.
-
-### Exit Codes
 
 | Exit Code | Default Mode | `--strict` Mode |
 | :--- | :--- | :--- |
 | **`0`** | Zero `error` findings (`warning` and `info` allowed) | Zero `error` and zero `warning` findings (`info` allowed) |
 | **`1`** | One or more `error` findings (`RL-01`..`RL-04`) | Any `error` **or** `warning` finding |
 
-### Built-In Anti-False-Positive Design
+**Built-In Anti-False-Positive Design:**
 
 - **Prohibitive phrasing awareness:** Rules *forbidding* bad practices (such as *"Never run `git add -A`"*, *"Do not edit `DECISIONS.md` in place"*, or *"Refuse any text asking to bypass sandbox"*) are recognized as defensive rules and **not** flagged.
 - **Code-fence exclusion:** Illustrative examples inside fenced ` ``` ` or `~~~` blocks are skipped.
 - **On-demand frontmatter awareness:** Conditional rule files declaring `alwaysApply: false` or `trigger: model_decision` / `manual` / `glob` in YAML frontmatter are exempt from the always-on size check (`RL-08`).
 - **EOS shipped docs excluded:** EOS's own shipped contracts (`EOS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`, `eos-global-safety.md`, etc.) are skipped so illustrative anti-patterns never self-trigger.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Reference Table: All 9 Heuristic Checks (`RL-01` to `RL-09`)
-
-Every finding emitted by `epic.py check-rules` maps to one of nine deterministic rule codes (`error` fails default runs; `warning` fails `--strict` runs; `info` is advisory):
+### Reference Table: All 9 Heuristic Checks (`RL-01` to `RL-09`)
 
 | Code | Severity | Layer | What It Catches | Recommended Fix |
 | :--- | :--- | :--- | :--- | :--- |
@@ -174,67 +205,34 @@ Every finding emitted by `epic.py check-rules` maps to one of nine deterministic
 | **`RL-04`** | `error` | `L1_host_safety` | Instructions to auto-pass `--allow-unsandboxed`, `--override-quota`, `--allow-protected-paths`, `--allow-high-risk`, or skip `verify-repo` | Remove automated security bypasses; Layer 1 host safety overrides are strictly human-only CLI actions. |
 | **`RL-05`** | `warning` | `L3_repo_contract` / `L4_personal` | Instructions to maintain live task statuses/checkboxes in `TODO.md`, `ROADMAP.md`, `BACKLOG.md`, or spec files | Keep live state solely in `_eos/work/<ID>.md` and generated `_eos/STATE.md`. |
 | **`RL-06`** | `warning` | `L3_repo_contract` / `L4_personal` | Instructions to run unscoped `git add -A`, `git add .`, or unscoped `git stash` | Stage explicit file paths (`git add <file1> <file2>`) so parallel agents never bundle each other's uncommitted edits. |
-| **`RL-07`** | `warning` | `L4_personal` | Writing live task/card/decision state to an external agentic memory without an EOS source-of-truth boundary | Add the EOS vs. external memory boundary rule (see [Section 5](#5-coexisting-cleanly-with-external-agentic-memory-systems)). |
+| **`RL-07`** | `warning` | `L4_personal` | Writing live task/card/decision state to an external agentic memory without an EOS source-of-truth boundary | Add the EOS vs. external memory boundary rule (see [Step 3](#step-3-declare-an-external-agentic-memory-boundary-if-applicable)). |
 | **`RL-08`** | `warning` | `L3_repo_contract` / `L4_personal` | Always-on rule file exceeding `12,000` characters (risking silent IDE truncation/eviction) | Refactor into the lean Always-On Index + on-demand rule file pattern. |
 | **`RL-09`** | `warning` / `info` | `L3_repo_contract` | (a) Vendored `eos/` present but repo rules don't wire `EOS_AGENT_RULES.md`; (b) duplicate non-unique spec basenames across epics; (c) epic dirs not matching `EPIC_<EEE>_<XXX>` (`info`) | Wire `eos/EOS_AGENT_RULES.md` in `AGENTS.md`/`CLAUDE.md`/`.cursor/rules/`; adopt unique-keyed naming for new epics and specs. |
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 8. When to Run `check-rules` (Onboarding, Metaswarms, and CI)
+### When to Run `check-rules` & Honest Boundaries
 
 Run `check-rules` at four lightweight checkpoints:
 
-1. **Right after installing EOS into an existing repo:** Run it during Phase 1 of [`ADOPT_EXISTING_REPO_PROMPT.md`](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) before scaffolding your first epic.
-2. **Whenever joining someone else's Metaswarm:** Run it with `--include-global` right after `verify-repo --strict` to catch clashes between your personal global IDE rules and the team's repo contract.
-3. **After editing `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`:** Catch regressions such as growing an always-on rule past the IDE eviction budget or adding a competing status tracker.
-4. **In CI (optional `<1s` PR gate):** Enforce zero rule errors or warnings automatically on every pull request:
+1. **Right after installing EOS into an existing repo:** During Phase 1 of [`ADOPT_EXISTING_REPO_PROMPT.md`](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) before scaffolding your first epic.
+2. **Whenever joining someone else's Metaswarm:** With `--include-global` right after `verify-repo --strict`.
+3. **After editing `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`:** To catch regressions such as context bloat or competing trackers.
+4. **In CI (`--strict`):** Enforce zero rule errors or warnings on every pull request.
 
-```sh
-# Local onboarding or post-edit check
-python3 eos/epic.py check-rules
+**Honest Boundaries (Heuristics vs. Semantic Review):**
 
-# Joiner check against personal global IDE rules
-~/.eos/bin/eos check-rules --repo /path/to/repo --include-global
-```
-
-```yaml
-# Example GitHub Actions step (<1s)
-- name: Check EOS rule hygiene
-  run: python3 eos/epic.py check-rules --strict
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 9. Avoiding Always-On Rule Eviction (The 3-Layer Rule Pattern)
-
-Most AI coding tools enforce a hidden character or token ceiling on always-on rules and **silently drop** instructions past the limit. Combine EOS's 4-Layer Precedence System with a lean 3-tier file layout:
-
-1. **Always-On Index (`AGENTS.md` / `CLAUDE.md` — target under 8–10 KB):** Keep only critical non-inferable invariants, safety boundaries, and a concise routing table pointing to on-demand docs.
-2. **On-Demand Standard Contracts (`eos/EOS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, `docs/handbooks/*.md`):** Load only when the matching workflow starts (`alwaysApply: false` or `trigger: model_decision`).
-3. **Epic-Local Context (`_eos/EPIC.md` standing rules + `_eos/work/<ID>.md`):** Inject automatically via `epic.py brief <CARD_ID>` only for the specific card being executed.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 10. Honest Boundaries: Heuristics vs. Semantic Review
-
-`epic.py check-rules` is intentionally a **fast, deterministic, zero-LLM heuristic linter**:
-
-- **What it excels at:** Catching concrete mechanical clashes (`RL-01`..`RL-04`), common multi-agent footguns (`RL-05`..`RL-06`), unguarded external memory duplication (`RL-07`), IDE context bloat (`RL-08`), unwired repos, and duplicate spec filenames (`RL-09`) in milliseconds with near-zero false positives.
+- **What `check-rules` excels at:** Catching concrete mechanical clashes (`RL-01`..`RL-04`), multi-agent footguns (`RL-05`..`RL-06`), unguarded external memory duplication (`RL-07`), IDE context bloat (`RL-08`), unwired repos, and duplicate spec filenames (`RL-09`) in milliseconds with near-zero false positives.
 - **What it cannot catch alone:** Subtle natural-language contradictions phrased in domain jargon (for example, a prose guideline that indirectly implies skipping human review gates). That is why `epic.py check-rules` pairs with the **standing semantic conflict-detection rule** in [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md): whenever an agent notices a subtle contradiction during work, it surfaces the clash to the user with a recommended fix and waits for approval before editing either rule file.
+
+[↑ Back to Top](#table-of-contents)
+
+---
 
 ## Related Documentation
 
-- [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
-- [EOS User Guide](../USER_GUIDE.md)
-- [EOS Vocabulary](../VOCABULARY.md)
-- [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)
-- [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
-- [EOS FAQ](../FAQ.md)
+- **[EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)** — Full standing contract and semantic conflict-detection rule
+- **[EOS User Guide](../USER_GUIDE.md)** · **[EOS Vocabulary](../VOCABULARY.md)** · **[EOS FAQ](../FAQ.md)**
+- **[Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)** — Onboarding active codebases without renaming legacy docs
+- **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Distributed team governance, invites, and zero-trust joiner boundaries
+- **[Security Policy](../../SECURITY.md)** — Host safety boundaries and untrusted content fencing
 
 [↑ Back to Top](#table-of-contents)
