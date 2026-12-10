@@ -313,13 +313,13 @@ def test_inbox_only_profile_is_strictly_blind_write_only_and_preserves_eos_inbox
     cos_srv = eos_mcp.EosMcpServer(repo, profile="cos")
     full_srv = eos_mcp.EosMcpServer(repo, profile="full")
 
-    # Exact tool counts: readonly=23, inbox_only=1, cos=41, full=43
-    assert len(ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]) == 23
+    # Exact tool counts: readonly=25, inbox_only=1, cos=50, full=52
+    assert len(ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]) == 25
     inbox_tools = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in inbox_tools] == ["eos_intake_add"]
     assert inbox_tools[0]["annotations"]["effect_class"] == "change"
-    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 41
-    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 43
+    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 50
+    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 52
 
     # Blind write-only: zero resources or prompts exposed or readable
     assert inbox_srv.handle_message({"jsonrpc": "2.0", "id": 5, "method": "resources/list"})["result"]["resources"] == []

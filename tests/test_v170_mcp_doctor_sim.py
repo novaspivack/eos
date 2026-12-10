@@ -224,7 +224,7 @@ def test_zero_framework_to_modules_imports_and_no_nested_locks() -> None:
 
 def test_mcp_tool_counts_effect_classes_and_outcome_states(tmp_path: Path) -> None:
     repo, _, _ = _create_repo(tmp_path, name="mcp_counts")
-    assert len(eos_mcp.TOOL_REGISTRY) == 43
+    assert len(eos_mcp.TOOL_REGISTRY) == 52
 
     ro = eos_mcp.EosMcpServer(repo, profile="readonly")
     inbox = eos_mcp.EosMcpServer(repo, profile="inbox_only")
@@ -236,10 +236,10 @@ def test_mcp_tool_counts_effect_classes_and_outcome_states(tmp_path: Path) -> No
     cos_tools = cos.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     full_tools = full.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]
 
-    assert len(ro_tools) == 23
+    assert len(ro_tools) == 25
     assert len(inbox_tools) == 1
-    assert len(cos_tools) == 41
-    assert len(full_tools) == 43
+    assert len(cos_tools) == 50
+    assert len(full_tools) == 52
 
     for item in full_tools:
         spec = eos_mcp.TOOL_REGISTRY[item["name"]]

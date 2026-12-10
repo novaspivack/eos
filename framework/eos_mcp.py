@@ -114,6 +114,21 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_skills
 
 try:
+    import eos_cross_repo
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_cross_repo
+
+try:
+    import eos_mandates
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_mandates
+
+try:
+    import eos_v19_gates
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_v19_gates
+
+try:
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_worktree
@@ -179,6 +194,11 @@ _MCP_REFUSAL_ERROR_TYPES: frozenset[str] = frozenset(
         "IntakeQuarantineError",
         "IntakeRateLimitError",
         "IntakeConfigError",
+        "IntakeValidationError",
+        "MandateError",
+        "MandateConflictError",
+        "DecisionRateLimitError",
+        "CrossRepoError",
         "PermissionError",
     }
 )
@@ -351,7 +371,7 @@ MCP_RESOURCE_GATE_VERDICTS: tuple[str, ...] = (
 SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
-_HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = frozenset(
+HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
     {
         "eos_trust_approve",
         "trust_approve",
@@ -382,8 +402,34 @@ _HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = frozenset(
         "sandbox_shell",
         "eos_sandbox_run",
         "sandbox_run",
+        # v1.9.0 Layer-0 Constitutional human_only_escape locks
+        "eos_policy_activate",
+        "policy_activate",
+        "policy-activate",
+        "eos_mandate_steer",
+        "mandate_steer",
+        "mandate-steer",
+        "eos_decision_resolve_human",
+        "decision_resolve_human",
+        "decision-resolve-human",
+        "eos_decision_rollback",
+        "decision_rollback",
+        "decision-rollback",
+        "eos_intake_reply_send",
+        "intake_reply_send",
+        "intake-reply-send",
+        "eos_github_reply_send",
+        "github_reply_send",
+        "github-reply-send",
+        "eos_email_send",
+        "email_send",
+        "email-send",
+        "eos_live_outbound_send",
+        "live_outbound_send",
+        "live-outbound-send",
     }
 )
+_HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = HUMAN_ONLY_ESCAPE_TOOLS
 
 _RESOURCE_URIS: tuple[dict[str, str], ...] = (
     {
@@ -707,6 +753,11 @@ def _remediation_hint(exc: BaseException) -> str | None:
         return (
             "Create the card in a verified gitignored `private: true` stream (e.g. under `.eos-local/streams/`), "
             "or run `eos privacy move <CARD> --to-stream <PRIVATE_STREAM>`."
+        )
+    if isinstance(exc, eos_mandates.MandateError):
+        return (
+            "Inspect governance via `eos mandate show` or `eos decide list`, "
+            "or run human-only governance actions directly in your local terminal."
         )
     return None
 
@@ -2114,16 +2165,21 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     exclude_private = gate_verdict == "filter_private"
 
     recall_mod = _load_eos_recall()
+    recall_kwargs: dict[str, Any] = {
+        "epic": epic_filter,
+        "no_decay": no_decay,
+        "semantic": semantic,
+        "limit": limit,
+        "exclude_private": exclude_private,
+        "is_static_export": False,
+        "refresh": True,
+    }
+    if "graph_weight" in args:
+        recall_kwargs["graph_weight"] = float(args["graph_weight"])
     raw_res = recall_mod.query_recall(
         server.repo_root,
         query,
-        epic=epic_filter,
-        no_decay=no_decay,
-        semantic=semantic,
-        limit=limit,
-        exclude_private=exclude_private,
-        is_static_export=False,
-        refresh=True,
+        **recall_kwargs,
     )
 
     epics_by_name = (
@@ -5445,38 +5501,87 @@ def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict
     return _scrub_host_paths_obj(payload, server.repo_root)
 
 
+def _resolve_reflex_epic_scope(
+    server: "EosMcpServer",
+    epic_arg: str | None,
+    *,
+    exclude_private: bool,
+) -> Path | None:
+    if epic_arg is None:
+        return None
+    priv_names, priv_rels, priv_dirs = _collect_private_epic_scope(server.repo_root)
+    matched_priv = next(
+        (
+            pdir
+            for pdir in priv_dirs
+            if pdir.name == epic_arg.rstrip("/")
+            or _sanitize_repo_relative_path(pdir, server.repo_root) == epic_arg.rstrip("/")
+        ),
+        None,
+    )
+    if matched_priv is not None or _is_private_path_or_epic_ref(epic_arg, priv_names, priv_rels):
+        if exclude_private:
+            raise eos_privacy.PrivacyPolicyError(
+                f"Epic {epic_arg!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+                decision="deny_private_epic",
+            )
+        if matched_priv is not None:
+            return matched_priv
+    ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+    if exclude_private and eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root):
+        raise eos_privacy.PrivacyPolicyError(
+            f"Epic {ep.name!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+            decision="deny_private_epic",
+        )
+    return ep.root
+
+
+def _sanitize_reflex_items_list(
+    server: "EosMcpServer",
+    items: list[dict[str, Any]],
+    *,
+    exclude_private: bool,
+    sec_ctx: dict[str, Any],
+    private_epic_names: set[str],
+    private_rel_prefixes: list[str],
+) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        row = dict(item)
+        author = str(row.get("author") or row.get("from_agent") or "")
+        tier = (
+            "local_self"
+            if not sec_ctx["multi_user"]
+            else eos_security.compute_trust_tier(
+                author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
+            )
+        )
+        for txt_key in ("summary", "title", "reason", "message"):
+            if isinstance(row.get(txt_key), str) and row[txt_key]:
+                val = (
+                    _scrub_private_refs(
+                        row[txt_key], server.repo_root, private_epic_names, private_rel_prefixes
+                    )
+                    if exclude_private
+                    else row[txt_key]
+                )
+                if tier != "local_self":
+                    row["peer_cannot_authorize_execution"] = True
+                    val = eos_security.fence_untrusted(
+                        val, kind="peer_content", author=author, trust_tier=tier
+                    )
+                row[txt_key] = val
+        out.append(row)
+    return out
+
+
 def _tool_reflex_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
     include_events = bool(args.get("include_events", False))
     epic_arg = str(args.get("epic") or "").strip() or None
-    epic_root: Path | None = None
-    if epic_arg is not None:
-        priv_names, priv_rels, priv_dirs = _collect_private_epic_scope(server.repo_root)
-        matched_priv = next(
-            (
-                pdir
-                for pdir in priv_dirs
-                if pdir.name == epic_arg.rstrip("/")
-                or _sanitize_repo_relative_path(pdir, server.repo_root) == epic_arg.rstrip("/")
-            ),
-            None,
-        )
-        if matched_priv is not None or _is_private_path_or_epic_ref(epic_arg, priv_names, priv_rels):
-            if exclude_private:
-                raise eos_privacy.PrivacyPolicyError(
-                    f"Epic {epic_arg!r} belongs to a private stream and cannot be inspected with exclude_private=True",
-                    decision="deny_private_epic",
-                )
-            if matched_priv is not None:
-                epic_root = matched_priv
-        if epic_root is None:
-            ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
-            if exclude_private and eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root):
-                raise eos_privacy.PrivacyPolicyError(
-                    f"Epic {ep.name!r} belongs to a private stream and cannot be inspected with exclude_private=True",
-                    decision="deny_private_epic",
-                )
-            epic_root = ep.root
+    epic_root = _resolve_reflex_epic_scope(server, epic_arg, exclude_private=exclude_private)
 
     status_res = eos_reflex.get_reflex_status(server.repo_root, exclude_private=exclude_private)
     budget_band = eos_device.get_current_budget_band(server.repo_root, repo_config=sec_ctx["cfg"])
@@ -5497,36 +5602,14 @@ def _tool_reflex_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
     )
 
     def _sanitize_reflex_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        out: list[dict[str, Any]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            row = dict(item)
-            author = str(row.get("author") or row.get("from_agent") or "")
-            tier = (
-                "local_self"
-                if not sec_ctx["multi_user"]
-                else eos_security.compute_trust_tier(
-                    author or None, sec_ctx["local_handle"] or None, sec_ctx["team_cfg"]
-                )
-            )
-            for txt_key in ("summary", "title", "reason", "message"):
-                if isinstance(row.get(txt_key), str) and row[txt_key]:
-                    val = (
-                        _scrub_private_refs(
-                            row[txt_key], server.repo_root, private_epic_names, private_rel_prefixes
-                        )
-                        if exclude_private
-                        else row[txt_key]
-                    )
-                    if tier != "local_self":
-                        row["peer_cannot_authorize_execution"] = True
-                        val = eos_security.fence_untrusted(
-                            val, kind="peer_content", author=author, trust_tier=tier
-                        )
-                    row[txt_key] = val
-            out.append(row)
-        return out
+        return _sanitize_reflex_items_list(
+            server,
+            items,
+            exclude_private=exclude_private,
+            sec_ctx=sec_ctx,
+            private_epic_names=private_epic_names,
+            private_rel_prefixes=private_rel_prefixes,
+        )
 
     wake_recs = _sanitize_reflex_items(list(eval_res.get("wake_recommendations") or []))
     recent_events = _sanitize_reflex_items(list(status_res.get("recent_events") or []))
@@ -5801,9 +5884,680 @@ def _tool_kill_switch_trigger(server: "EosMcpServer", args: dict[str, Any]) -> d
     }
 
 
+_RESERVED_HUMAN_HANDLES: frozenset[str] = frozenset(
+    {"human", "owner", "leader", "human_owner", "root_human"}
+)
+
+
+def _reject_reserved_human_handle(raw_actor: str, *, field_name: str = "actor") -> None:
+    clean = str(raw_actor or "").strip().lstrip("@").lower()
+    if clean in _RESERVED_HUMAN_HANDLES:
+        raise eos_mandates.MandateError(
+            f"MCP agents cannot spoof reserved human {field_name} {raw_actor!r}"
+        )
+
+
+def _tool_cross_repo_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    kwargs: dict[str, Any] = {
+        "verify_trust": bool(args.get("verify_trust", True)),
+        "exclude_private": exclude_private,
+    }
+    if "stall_hours" in args:
+        kwargs["stall_hours"] = float(args["stall_hours"])
+    if "max_depth" in args:
+        kwargs["max_depth"] = int(args["max_depth"])
+    res = eos_cross_repo.evaluate_repo_cross_links(server.repo_root, **kwargs)
+    payload: dict[str, Any] = {
+        **res,
+        "exclude_private": exclude_private,
+        "gate_verdict": gate_verdict,
+        "read_only": True,
+        "outcome_state": "done",
+    }
+    if exclude_private:
+        priv_names, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        for key in ("errors", "warnings"):
+            if isinstance(payload.get(key), list):
+                payload[key] = [
+                    _scrub_private_refs(str(msg), server.repo_root, priv_names, priv_rels)
+                    for msg in payload[key]
+                ]
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_mandate_check_change(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    raw_paths = args.get("paths") or []
+    clean_paths = [str(p).strip() for p in raw_paths if isinstance(p, str) and str(p).strip()]
+    if not clean_paths:
+        raise ValueError("paths must be a non-empty list of repo-relative path strings")
+    actor_tier = str(args.get("actor_tier") or "L1").strip() or "L1"
+    target_layer = str(args.get("target_layer") or "L1").strip() or "L1"
+    gov = eos_mandates.load_effective_governance(server.repo_root)
+    res = eos_mandates.check_change_against_envelope(
+        server.repo_root,
+        paths=clean_paths,
+        actor_tier=actor_tier,
+        target_layer=target_layer,
+        is_widening=bool(args.get("is_widening", False)),
+        is_self_promotion=bool(args.get("is_self_promotion", False)),
+        toctou_signed=bool(args.get("toctou_signed", False)),
+        is_shadow=bool(args.get("is_shadow", False)),
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "mandate_epoch": int(gov.get("mandate_epoch") or 1),
+        "enforcement_mode": gov.get("enforcement_mode", "off"),
+        "repo_self_improvement_tier": gov.get("self_improvement_tier", "L1"),
+        "fail_closed": bool(gov.get("fail_closed", False)),
+        "shadow_mode": bool(gov.get("shadow_mode", False)),
+        "configured": bool(gov.get("configured", False)),
+        "read_only": True,
+        "outcome_state": "done",
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_intake_reply_draft(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    raw_card = str(args.get("card_id") or "").strip()
+    if not raw_card:
+        raise ValueError("card_id must not be empty")
+    if args.get("epic"):
+        ep, cid = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=raw_card)
+        assert cid is not None
+        card_ref = f"{ep.name}/{cid}"
+    else:
+        card_ref = raw_card
+    res = eos_intake.draft_intake_reply(
+        server.repo_root,
+        card_ref,
+        summary=str(args.get("summary") or ""),
+        use_recall=bool(args.get("use_recall", True)),
+    )
+    out = dict(res)
+    out["draft_path"] = _sanitize_repo_relative_path(out.get("draft_path"), server.repo_root)
+    out["draft_only"] = True
+    out["sent"] = False
+    out["outcome_state"] = "applied"
+    return _scrub_host_paths_obj(out, server.repo_root)
+
+
+def _load_optional_card_dict_for_mandate(
+    server: "EosMcpServer",
+    *,
+    card_id: str | None,
+    epic_arg: str | None,
+) -> dict[str, Any] | None:
+    if not card_id:
+        return None
+    ep, cid = _resolve_epic_and_card(server.repo_root, epic_arg, card_id=card_id)
+    assert cid is not None
+    sec_ctx = _security_context(server.repo_root)
+    if sec_ctx["multi_user"] and eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root):
+        raise eos_privacy.PrivacyPolicyError(
+            f"Epic {ep.name!r} is private and cannot be inspected in multi_user mode",
+            decision="deny_private_epic",
+        )
+    cpath = ep.work / f"{cid}.md"
+    if not cpath.is_file() or cpath.is_symlink():
+        raise epic_mod.EosError(f"Card {cid!r} not found in epic {ep.name}")
+    card = epic_mod.parse_card(cpath)
+    if card.error:
+        raise epic_mod.EosError(f"{cpath.name}: {card.error}")
+    if sec_ctx["multi_user"] and eos_privacy.card_matches_private_policy(
+        card_meta=card.meta, repo_root=server.repo_root
+    ):
+        raise eos_privacy.PrivacyPolicyError(
+            f"Card {ep.name}/{cid} matches private policy in multi_user mode",
+            decision="deny_private_card",
+        )
+    return {
+        "id": card.id,
+        "agent": card.opt("agent") or "",
+        "owner": card.opt("owner") or "",
+        "created_by": card.opt("created_by") or "",
+        "tags": list(card.lst("tags")),
+        "owns_paths": list(card.lst("owns_paths")),
+    }
+
+
+def _tool_mandate_decide(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    dec_id = str(args.get("decision_id") or "").strip()
+    if not dec_id:
+        raise ValueError("decision_id must not be empty")
+    clean_actor = str(args.get("actor") or "").strip() or server.agent
+    _reject_reserved_human_handle(clean_actor, field_name="actor")
+
+    cosign_raw = args.get("cosign_actor")
+    cosign_actor = str(cosign_raw).strip() if cosign_raw is not None else None
+    if cosign_actor:
+        _reject_reserved_human_handle(cosign_actor, field_name="cosign_actor")
+
+    stage = int(args["stage"]) if "stage" in args else 2
+    card_dict = _load_optional_card_dict_for_mandate(
+        server,
+        card_id=str(args.get("card_id") or "").strip() or None,
+        epic_arg=str(args.get("epic") or "").strip() or None,
+    )
+    stage_eval = eos_mandates.evaluate_dispute_stage(
+        server.repo_root,
+        stage=stage,
+        actor=clean_actor,
+        actor_type="agent",
+        decision_id=dec_id,
+        card=card_dict,
+        cosign_actor=cosign_actor,
+        is_blocking_decision=bool(args.get("is_blocking_decision", True)),
+    )
+    evidence_pack = eos_mandates.build_dispute_evidence_pack(
+        server.repo_root,
+        dec_id,
+        card=card_dict,
+        context=args.get("context") if isinstance(args.get("context"), dict) else None,
+    )
+    allowed = bool(stage_eval.get("allowed", False))
+    draft_res = str(args.get("draft_resolution") or "").strip() or None
+    payload: dict[str, Any] = {
+        "ok": allowed,
+        "allowed": allowed,
+        "decision_id": dec_id,
+        "stage": stage,
+        "actor": clean_actor,
+        "actor_type": "agent",
+        "gate_decision": stage_eval.get("gate_decision"),
+        "stage_evaluation": stage_eval,
+        "evidence_pack": evidence_pack,
+        "draft_resolution": draft_res,
+        "live_policy_activated": False,
+        "outcome_state": "done" if allowed else "refused",
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_mandate_cosign(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    clean_action = str(args.get("action") or "").strip()
+    if not clean_action:
+        raise ValueError("action must not be empty")
+    cosigner = str(args.get("cosigner") or "").strip() or server.agent
+    _reject_reserved_human_handle(cosigner, field_name="cosigner")
+
+    if clean_action in HUMAN_ONLY_ESCAPE_TOOLS or eos_mandates.is_constitutional_human_only_wall(clean_action):
+        raise eos_mandates.MandateError(
+            f"Action {clean_action!r} hits a Layer-0 human_only_escape wall and cannot be cosigned by an agent"
+        )
+
+    gov = eos_mandates.load_effective_governance(server.repo_root)
+    if gov.get("fail_closed"):
+        raise eos_mandates.MandateError("Governance fail-closed is active; agent cosign denied")
+    if gov.get("cooloff_active") or not gov.get("dispute_escalation", {}).get("stage_3_cosign", True):
+        raise eos_mandates.MandateError(
+            "Stage-3 agent cosign is disabled or demoted to human-only by cooloff/governance"
+        )
+
+    initiator = str(args.get("initiator") or "").strip()
+    if initiator and initiator.lower() == cosigner.lower():
+        raise eos_mandates.MandateError(
+            f"Self-cosign forbidden: cosigner {cosigner!r} cannot equal initiator {initiator!r}"
+        )
+
+    dec_id = str(args.get("decision_id") or "").strip()
+    if dec_id:
+        dec = eos_mandates.get_decision(server.repo_root, dec_id)
+        if dec is not None:
+            dec_owner = str(dec.get("owner_agent") or "").strip()
+            if dec_owner and dec_owner.lower() == cosigner.lower():
+                raise eos_mandates.MandateError(
+                    f"Self-cosign forbidden: cosigner {cosigner!r} matches decision creator {dec_owner!r}"
+                )
+            if not initiator and dec_owner:
+                initiator = dec_owner
+
+    raw_card = str(args.get("card_id") or "").strip() or None
+    card_dict = _load_optional_card_dict_for_mandate(
+        server,
+        card_id=raw_card,
+        epic_arg=str(args.get("epic") or "").strip() or None,
+    )
+    if card_dict is not None:
+        c_agent = str(card_dict.get("agent") or "").strip()
+        if c_agent and c_agent.lower() == cosigner.lower():
+            raise eos_mandates.MandateError(
+                f"Self-cosign forbidden: cosigner {cosigner!r} matches card holder {c_agent!r}"
+            )
+        if not initiator and c_agent:
+            initiator = c_agent
+
+    safe_paths = _validate_repo_relative_paths(args.get("target_paths"), field_name="target_paths") or []
+    raw_ctx = dict(args.get("context") or {}) if isinstance(args.get("context"), dict) else {}
+    eval_ctx: dict[str, Any] = {
+        **raw_ctx,
+        "action": clean_action,
+        "cosign_present": False,
+        "human_approved": False,
+    }
+    if card_dict is not None:
+        eval_ctx.setdefault("card_id", card_dict["id"])
+    if safe_paths:
+        eval_ctx["paths"] = safe_paths
+        eval_ctx["path"] = safe_paths[0]
+
+    pre_eval = eos_mandates.evaluate_policy(server.repo_root, eval_ctx)
+    if pre_eval.get("constitutional_wall") or pre_eval.get("verdict") in ("deny", "hold_for_human"):
+        raise eos_mandates.MandateError(
+            f"Action {clean_action!r} cannot be cosigned: verdict={pre_eval.get('verdict')} gate={pre_eval.get('gate_decision')}"
+        )
+
+    post_eval = eos_mandates.evaluate_policy(server.repo_root, {**eval_ctx, "cosign_present": True})
+    rationale = str(args.get("rationale") or "").strip() or f"Peer cosign by {cosigner} for {clean_action}"
+    rec = eos_mandates.append_flight_recorder(
+        server.repo_root,
+        event_type="mandate_cosign",
+        summary=f"Cosigned {clean_action} by {cosigner}: {rationale}",
+        actor=cosigner,
+        card_id=card_dict["id"] if card_dict else (raw_card or ""),
+        decision_id=dec_id,
+        mandate_epoch=int(gov.get("mandate_epoch") or 1),
+        metadata={
+            "action": clean_action,
+            "initiator": initiator,
+            "cosigner": cosigner,
+            "target_paths": safe_paths,
+            "pre_verdict": pre_eval.get("verdict"),
+            "post_gate_decision": post_eval.get("gate_decision"),
+            "rationale": rationale,
+        },
+    )
+    payload = {
+        "ok": True,
+        "cosigned": True,
+        "action": clean_action,
+        "cosigner": cosigner,
+        "initiator": initiator or None,
+        "decision_id": dec_id or None,
+        "card_id": card_dict["id"] if card_dict else raw_card,
+        "mandate_epoch": int(gov.get("mandate_epoch") or 1),
+        "pre_verdict": pre_eval.get("verdict"),
+        "post_gate_decision": post_eval.get("gate_decision"),
+        "flight_recorder_entry": rec,
+        "outcome_state": "applied",
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_mandate_propose_amendment(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    title = str(args.get("title") or "").strip()
+    if not title:
+        raise ValueError("title must not be empty")
+    target_layer = str(args.get("target_layer") or "").strip()
+    if not target_layer:
+        raise ValueError("target_layer must not be empty")
+    rationale = str(args.get("rationale") or "").strip()
+    if not rationale:
+        raise ValueError("rationale must not be empty")
+    proposer = str(args.get("proposer") or "").strip() or server.agent
+    _reject_reserved_human_handle(proposer, field_name="proposer")
+
+    actor_tier = str(args.get("actor_tier") or "L2").strip() or "L2"
+    if actor_tier.lower() in ("human", "owner"):
+        raise eos_mandates.MandateError("MCP agents cannot propose with actor_tier='human'")
+
+    res = eos_mandates.propose_amendment(
+        server.repo_root,
+        title=title,
+        target_layer=target_layer,
+        patch_payload=args["patch_payload"],
+        rationale=rationale,
+        proposer=proposer,
+        actor_tier=actor_tier,
+        is_widening=bool(args.get("is_widening", False)),
+    )
+    payload = {
+        **res,
+        "live_policy_activated": False,
+        "outcome_state": "applied",
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_decision_resolve(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    dec_id = str(args.get("decision_id") or "").strip()
+    if not dec_id:
+        raise ValueError("decision_id must not be empty")
+    clean_res = str(args.get("resolution") or "").strip()
+    if not clean_res:
+        raise ValueError("resolution must not be empty")
+
+    clean_actor = str(args.get("actor") or "").strip() or server.agent
+    _reject_reserved_human_handle(clean_actor, field_name="actor")
+
+    cosign_raw = args.get("cosign_actor")
+    cosign_actor = str(cosign_raw).strip() if cosign_raw is not None else None
+    if cosign_actor:
+        _reject_reserved_human_handle(cosign_actor, field_name="cosign_actor")
+
+    dec = eos_mandates.get_decision(server.repo_root, dec_id)
+    if dec is None:
+        raise eos_mandates.MandateError(f"Unknown decision {dec_id!r}")
+    if dec.get("status") == "rolled_back" or dec.get("locked_by_human"):
+        raise eos_mandates.MandateError(f"Decision {dec_id!r} was rolled back and is locked by human")
+
+    stored_stage = int(dec.get("dispute_stage", 4))
+    req_stage = int(args["stage"]) if "stage" in args else stored_stage
+    eff_stage = max(stored_stage, req_stage)
+    owner_agent = str(dec.get("owner_agent") or "").strip()
+    is_self = bool(owner_agent and clean_actor and owner_agent.lower() == clean_actor.lower())
+    cooloff_active = bool(eos_mandates.get_cooloff_state(server.repo_root).get("cooloff_active", False))
+
+    gate = eos_v19_gates.evaluate_decision_block_gate(
+        pending_decision_present=False,
+        ack_precedence_flag=False,
+        force_flag=False,
+        is_self_resolution=is_self,
+        is_inbox_only_profile=(server.profile == "inbox_only"),
+        is_stage4_human_only=(eff_stage >= 4 or cooloff_active),
+        actor_is_human=False,
+    )
+    if gate != "allow_proceed":
+        raise eos_mandates.MandateError(
+            f"Decision resolution denied over MCP ({gate}); Stage 4 and self-resolution are forbidden"
+        )
+
+    stage_eval = eos_mandates.evaluate_dispute_stage(
+        server.repo_root,
+        stage=eff_stage,
+        actor=clean_actor,
+        actor_type="agent",
+        decision_id=dec_id,
+        cosign_actor=cosign_actor,
+    )
+    if not stage_eval.get("allowed"):
+        raise eos_mandates.MandateError(
+            str(stage_eval.get("reason") or f"Decision resolution denied ({stage_eval.get('gate_decision')})")
+        )
+
+    res = eos_mandates.resolve_decision(
+        server.repo_root,
+        dec_id,
+        resolution=clean_res,
+        actor=clean_actor,
+        actor_type="agent",
+        stage=eff_stage,
+        cosign_actor=cosign_actor,
+    )
+    dec_obj = res.get("decision") if isinstance(res.get("decision"), dict) else {}
+    affected_cards = list(dec_obj.get("blocked_cards") or [])
+    pre_ref = ""
+    if eos_worktree.resolve_git_common_dir(server.repo_root) is not None:
+        try:
+            ref_info = eos_worktree.stamp_pre_decision_ref(server.repo_root, dec_id)
+            pre_ref = str(ref_info.get("ref") or ref_info.get("ref_name") or "")
+        except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD
+            pre_ref = ""
+    epoch = eos_mandates.get_mandate_epoch(server.repo_root)
+    lin = eos_mandates.record_decision_lineage(
+        server.repo_root,
+        decision_id=dec_id,
+        affected_cards=affected_cards,
+        pre_decision_ref=pre_ref,
+        policy_epoch=epoch,
+    )
+    payload = {
+        **res,
+        "gate_decision": gate,
+        "stage": eff_stage,
+        "pre_decision_ref": pre_ref,
+        "lineage": lin,
+        "outcome_state": "applied",
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_reflex_tick(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    dry_run = bool(args.get("dry_run", False))
+    include_events = bool(args.get("include_events", False))
+    epic_arg = str(args.get("epic") or "").strip() or None
+    epic_root = _resolve_reflex_epic_scope(server, epic_arg, exclude_private=exclude_private)
+
+    budget_band = eos_device.get_current_budget_band(server.repo_root, repo_config=sec_ctx["cfg"])
+    ctrl = eos_board.get_control_state(server.repo_root)
+    raw_events = args.get("events") if isinstance(args.get("events"), list) else ()
+
+    tick_res = eos_reflex.reflex_tick(
+        server.repo_root,
+        events=raw_events,
+        dry_run=dry_run,
+        epic_dir=epic_root,
+        exclude_private=exclude_private,
+        budget_band=str(budget_band.get("spend_band") or "green"),
+        kill_switch_active=bool(budget_band.get("kill_switch_active", False)),
+        board_paused=bool(ctrl.get("paused", False)),
+        trust_tier="local_self" if not sec_ctx["multi_user"] else "verified_peer",
+    )
+
+    private_epic_names, private_rel_prefixes, _ = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
+    wake_recs = _sanitize_reflex_items_list(
+        server,
+        list(tick_res.get("wake_recommendations") or []),
+        exclude_private=exclude_private,
+        sec_ctx=sec_ctx,
+        private_epic_names=private_epic_names,
+        private_rel_prefixes=private_rel_prefixes,
+    )
+    payload: dict[str, Any] = {
+        **tick_res,
+        "exclude_private": exclude_private,
+        "gate_verdict": gate_verdict,
+        "wake_recommendations": wake_recs,
+        "outcome_state": "done" if dry_run else "applied",
+    }
+    if include_events:
+        payload["events"] = _sanitize_reflex_items_list(
+            server,
+            list(tick_res.get("events") or []),
+            exclude_private=exclude_private,
+            sec_ctx=sec_ctx,
+            private_epic_names=private_epic_names,
+            private_rel_prefixes=private_rel_prefixes,
+        )
+    else:
+        payload.pop("events", None)
+    if any(r.get("peer_cannot_authorize_execution") for r in wake_recs):
+        payload["peer_cannot_authorize_execution"] = True
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_knowledge_flag(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    clean_title = str(args.get("title") or "").strip()
+    if not clean_title:
+        raise ValueError("title must not be empty")
+
+    raw_cid = args.get("card_id")
+    if raw_cid is not None and not str(raw_cid).strip().upper().startswith("KFL-"):
+        raise ValueError("eos_knowledge_flag card_id must start with 'KFL-'")
+
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=raw_cid)
+    _check_new_card_pause_gate(server.repo_root, f"create knowledge flag {card_id or 'KFL'}")
+
+    safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths") or []
+    sec_ctx = _security_context(server.repo_root)
+    clean_reason = str(args.get("reason") or "").strip()
+    clean_scope = str(args.get("scope") or "").strip()
+    eff_scope = clean_scope or clean_reason
+
+    prot_hits, risk_hits = eos_trust.check_peer_card_safety(
+        {"title": clean_title, "owns_paths": safe_owns},
+        eff_scope,
+        protected_paths=sec_ctx["protected_paths"],
+    )
+    if prot_hits or risk_hits:
+        raise eos_trust.DangerousCardError(
+            f"{ep.name}/{card_id or 'KFL'}",
+            protected_hits=prot_hits,
+            risk_hits=risk_hits,
+            epic_hint=ep.display(ep.root),
+            card_id=card_id or "KFL",
+        )
+
+    layer1_hits = eos_skills._scan_target_paths_layer1(safe_owns)
+    const_hits = [p for p in safe_owns if eos_mandates.is_constitutional_immutable_path(p)]
+    no_layer1_target = not bool(layer1_hits or const_hits)
+
+    knowledge_kind = str(args.get("knowledge_kind") or "domain_knowledge").strip() or "domain_knowledge"
+    req_visibility = args.get("visibility")
+    if knowledge_kind.lower() == "data_access":
+        if req_visibility is not None and str(req_visibility).strip().lower() != "private":
+            raise eos_privacy.PrivacyPolicyError(
+                "knowledge_kind='data_access' strictly requires visibility='private'",
+                decision="deny_public_data_access",
+            )
+        req_visibility = "private"
+    source_visibility = str(args.get("source_visibility") or "").strip() or None
+    privacy_policy_ok = not (
+        str(req_visibility or "").strip().lower() == "private"
+        and str(source_visibility or "").strip().lower() == "public"
+    )
+
+    ttl_days = int(args["ttl_days"]) if "ttl_days" in args else 30
+    ttl_valid = ttl_days > 0
+    evidence_list = [str(e).strip() for e in (args.get("evidence") or []) if str(e).strip()]
+    evidence_present = bool(evidence_list or clean_reason or clean_scope)
+
+    target_quarantined = False
+    target_card = str(args.get("target_card") or "").strip() or None
+    if target_card:
+        _, tgt_cid = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=target_card)
+        if tgt_cid:
+            t_path = ep.work / f"{tgt_cid}.md"
+            if t_path.is_file() and not t_path.is_symlink():
+                t_obj = epic_mod.parse_card(t_path)
+                if not t_obj.error and t_obj.meta.get("quarantine") is True:
+                    target_quarantined = True
+
+    gate_dec = eos_v19_gates.evaluate_knowledge_curation_gate(
+        privacy_policy_ok=privacy_policy_ok,
+        evidence_present=evidence_present,
+        no_layer1_target=no_layer1_target,
+        ttl_valid=ttl_valid,
+        not_quarantined=(not target_quarantined),
+        schema_valid=bool(clean_title),
+    )
+    if gate_dec == "deny_layer1_immutable_target":
+        raise PermissionError(
+            f"Knowledge flag denied: target owns_paths violate Layer-1 immutability ({'; '.join(layer1_hits or const_hits)})"
+        )
+    if gate_dec == "deny_privacy_policy_violation":
+        raise eos_privacy.PrivacyPolicyError(
+            "Knowledge flag denied by privacy gate (private vs public source_visibility mismatch)",
+            decision=gate_dec,
+        )
+    if gate_dec != "allow_knowledge_curation":
+        raise eos_mandates.MandateError(
+            f"Knowledge flag denied by curation gate ({gate_dec})"
+        )
+
+    raw_tags = args.get("tags") or []
+    tags = list(dict.fromkeys(str(t).strip() for t in raw_tags if isinstance(t, str) and t.strip()))
+    for base_tag in ("knowledge-factory", "knowledge-flag"):
+        if base_tag not in tags:
+            tags.append(base_tag)
+    classification = str(args.get("classification") or "").strip()
+    if classification:
+        cls_tag = f"knowledge_{classification}"
+        if cls_tag not in tags:
+            tags.append(cls_tag)
+
+    privacy_probe = eos_privacy.enforce_card_write_privacy(
+        server.repo_root,
+        epic_root=ep.root,
+        card_id=card_id or "KFL-00",
+        visibility=req_visibility,
+        source_visibility=source_visibility,
+        tags=tags,
+    )
+    target_stream: str | None = None
+    if privacy_probe.get("decision") == "redirect_to_private_stream" and privacy_probe.get("target_epic_dir"):
+        target_dir = Path(privacy_probe["target_epic_dir"]).resolve()
+        if target_dir != ep.root.resolve():
+            ep = epic_mod.load_epic(target_dir)
+            if privacy_probe.get("redirected_stream_id"):
+                target_stream = str(privacy_probe["redirected_stream_id"])
+
+    extra_meta: dict[str, Any] = {
+        "knowledge_kind": knowledge_kind,
+        "ttl_days": ttl_days,
+    }
+    if source_visibility:
+        extra_meta["source_visibility"] = source_visibility
+    for list_key in ("governs", "supersedes", "superseded_by", "derives_from", "supports"):
+        raw_vals = args.get(list_key)
+        if isinstance(raw_vals, list) and raw_vals:
+            cleaned = [str(v).strip() for v in raw_vals if isinstance(v, str) and v.strip()]
+            if cleaned:
+                extra_meta[list_key] = cleaned
+    if target_card and "supersedes" not in extra_meta and classification == "superseded":
+        extra_meta["supersedes"] = [target_card]
+
+    with epic_mod.epic_lock(ep):
+        if not card_id:
+            existing, _ = epic_mod.load_cards(ep)
+            card_id = epic_mod._next_card_id_unlocked(
+                ep,
+                "KFL",
+                cards=existing,
+                repo_root=server.repo_root,
+            )
+        path = epic_mod.new_card(
+            ep,
+            card_id,
+            clean_title,
+            "KFL",
+            target_stream,
+            None,
+            None,
+            args.get("owner"),
+            args.get("depends_on"),
+            args.get("decisions"),
+            None,
+            evidence_list or None,
+            eff_scope,
+            status="todo",
+            tags=tags,
+            kind=str(args.get("kind") or "task"),
+            owns_paths=safe_owns or None,
+            related=args.get("related"),
+            priority=args.get("priority"),
+            insert_position=args.get("insert_position"),
+            extra_meta=extra_meta,
+            visibility=req_visibility,
+            _locked=True,
+            auto_approve_dangerous=False,
+        )
+        created_ep_dir = path.parent.parent.parent.resolve()
+        actual_ep = ep if created_ep_dir == ep.root.resolve() else epic_mod.load_epic(created_ep_dir)
+        created_card = epic_mod.parse_card(path)
+
+    return _scrub_host_paths_obj(
+        {
+            "ok": True,
+            "epic": actual_ep.name,
+            "card_id": created_card.id,
+            "stage": "KFL",
+            "knowledge_kind": knowledge_kind,
+            "visibility": created_card.opt("visibility") or req_visibility or "tracked",
+            "gate_decision": gate_dec,
+            "path": actual_ep.display(path),
+            "outcome_state": "applied",
+        },
+        server.repo_root,
+    )
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
-        # ---- Tier: read (23 tools) ----
+        # ---- Tier: read (25 tools) ----
         McpToolSpec(
             name="eos_overview",
             tier="read",
@@ -6084,6 +6838,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "no_decay": {"type": "boolean", "description": "Disable 45-day recency decay (default: false)."},
                     "semantic": {"type": "boolean", "description": "Enable optional Tier-2 local embeddings configured in .eos-local/recall.yaml (default: false)."},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum anchor results to return (default: 12)."},
+                    "graph_weight": {"type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Optional GraphRAG PPR blend weight (0.0..1.0)."},
                     "exclude_private": {"type": "boolean", "description": "Exclude private streams/cards (enforced true in readonly and multi_user modes)."},
                 },
                 required=["query"],
@@ -6141,6 +6896,46 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_skills_status,
         ),
+        McpToolSpec(
+            name="eos_cross_repo_status",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Evaluate lock-free multi-repo depends_on_repo cross-links, bounded DFS cycles, "
+                "and opaque stall escalations (strictly read-only, respects exclude_private)."
+            ),
+            input_schema=_schema(
+                {
+                    "stall_hours": {"type": "number", "minimum": 0.0, "description": "Hours before opaque cross-repo stalls escalate."},
+                    "max_depth": {"type": "integer", "minimum": 1, "maximum": 10, "description": "Max bounded DFS cycle depth (default: 4)."},
+                    "verify_trust": {"type": "boolean", "description": "Verify target repo trust status (default: true)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private cards/streams (enforced true in readonly and multi_user modes)."},
+                }
+            ),
+            handler=_tool_cross_repo_status,
+        ),
+        McpToolSpec(
+            name="eos_mandate_check_change",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Check proposed file changes against the L0..L4 Self-Improvement Envelope and "
+                "effective governance without mutating state (strictly read-only)."
+            ),
+            input_schema=_schema(
+                {
+                    "paths": {"type": "array", "items": {"type": "string"}, "description": "Repo-relative paths to check against L0..L4 envelope."},
+                    "actor_tier": {"type": "string", "description": "Actor tier (L0, L1, L2, L3, or human; default: L1)."},
+                    "target_layer": {"type": "string", "description": "Requested target layer (L0..L4; default: L1)."},
+                    "is_widening": {"type": "boolean", "description": "Whether change widens permissions (default: false)."},
+                    "is_self_promotion": {"type": "boolean", "description": "Whether change promotes actor's own tier (default: false)."},
+                    "toctou_signed": {"type": "boolean", "description": "Whether TOCTOU sign-off is present (default: false)."},
+                    "is_shadow": {"type": "boolean", "description": "Evaluate in shadow mode (default: false)."},
+                },
+                required=["paths"],
+            ),
+            handler=_tool_mandate_check_change,
+        ),
         # ---- Tier: inbox_intake (1 blind write-only tool) ----
         McpToolSpec(
             name="eos_intake_add",
@@ -6165,7 +6960,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_intake_add,
         ),
-        # ---- Tier: cos_write (17 tools) ----
+        # ---- Tier: cos_write (24 tools) ----
         McpToolSpec(
             name="eos_new_card",
             tier="cos_write",
@@ -6519,6 +7314,179 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_kill_switch_trigger,
         ),
+        McpToolSpec(
+            name="eos_intake_reply_draft",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Draft a $0 local outbound reply for an intake/ship-notify card using public eos_recall "
+                "citations and save to 0o600 .eos-local/intake_reply_drafts.json (DRAFT-ONLY, NEVER sends)."
+            ),
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID or EPIC_ID/CARD_ID to draft a reply for."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "summary": {"type": "string", "description": "Optional summary body for the draft reply."},
+                    "use_recall": {"type": "boolean", "description": "Attach public eos_recall citations (default: true)."},
+                },
+                required=["card_id"],
+            ),
+            handler=_tool_intake_reply_draft,
+        ),
+        McpToolSpec(
+            name="eos_mandate_decide",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Evaluate dispute stage (1..4) and assemble a Constitutional Articles I-V Dispute "
+                "Evidence Pack for a DEC-* decision (draft/evaluation only; NEVER activates live policy)."
+            ),
+            input_schema=_schema(
+                {
+                    "decision_id": {"type": "string", "description": "DEC-* decision ID to evaluate."},
+                    "stage": {"type": "integer", "minimum": 1, "maximum": 4, "description": "Dispute stage to evaluate (default: 2)."},
+                    "actor": {"type": "string", "description": "Evaluating agent identifier (defaults to server agent)."},
+                    "cosign_actor": {"type": "string", "description": "Optional independent peer cosign agent for Stage 3."},
+                    "card_id": {"type": "string", "description": "Optional related card ID or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "context": {"type": "object", "description": "Optional policy evaluation context."},
+                    "is_blocking_decision": {"type": "boolean", "description": "Whether decision blocks downstream work (default: true)."},
+                    "draft_resolution": {"type": "string", "description": "Optional draft resolution note for human review."},
+                },
+                required=["decision_id"],
+            ),
+            handler=_tool_mandate_decide,
+        ),
+        McpToolSpec(
+            name="eos_mandate_cosign",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Record an independent peer agent cosign for a require_cosign mandate action in "
+                ".eos-local/flight_recorder.jsonl (forbids self-cosign and human-only constitutional walls)."
+            ),
+            input_schema=_schema(
+                {
+                    "action": {"type": "string", "description": "Cosign-gated action name being attested."},
+                    "decision_id": {"type": "string", "description": "Optional DEC-* decision ID."},
+                    "card_id": {"type": "string", "description": "Optional card ID or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "initiator": {"type": "string", "description": "Original requesting agent (must differ from cosigner)."},
+                    "cosigner": {"type": "string", "description": "Cosigning agent identifier (defaults to server agent)."},
+                    "rationale": {"type": "string", "description": "Short rationale for cosigning."},
+                    "target_paths": {"type": "array", "items": {"type": "string"}, "description": "Optional repo-relative paths for policy check."},
+                    "context": {"type": "object", "description": "Optional policy evaluation context."},
+                },
+                required=["action"],
+            ),
+            handler=_tool_mandate_cosign,
+        ),
+        McpToolSpec(
+            name="eos_mandate_propose_amendment",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Create a pending L2/L3 policy amendment proposal with canonical proposal_sha256 "
+                "and Constitutional lint review (NEVER activates live policy)."
+            ),
+            input_schema=_schema(
+                {
+                    "title": {"type": "string", "description": "Short proposal title."},
+                    "target_layer": {"type": "string", "description": "Target layer (e.g. L2, L2_policy_proposal, L3)."},
+                    "patch_payload": {"type": "object", "description": "Structured policy/rule patch object."},
+                    "rationale": {"type": "string", "description": "Proposal rationale."},
+                    "proposer": {"type": "string", "description": "Proposing agent identifier (defaults to server agent)."},
+                    "actor_tier": {
+                        "type": "string",
+                        "enum": ["L0", "L1", "L2", "L3", "L0_frozen", "L1_code", "L2_propose", "L3_spec"],
+                        "description": "Agent actor tier (default: L2).",
+                    },
+                    "is_widening": {"type": "boolean", "description": "Mark proposal as widening (denied for agents; default: false)."},
+                },
+                required=["title", "target_layer", "patch_payload", "rationale"],
+            ),
+            handler=_tool_mandate_propose_amendment,
+        ),
+        McpToolSpec(
+            name="eos_decision_resolve",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Resolve a pending DEC-* decision at arbiter Stages 1-3 ONLY via evaluate_decision_block_gate() "
+                "(unconditionally refuses Stage 4 human-only decisions and self-resolution)."
+            ),
+            input_schema=_schema(
+                {
+                    "decision_id": {"type": "string", "description": "Pending DEC-* decision ID."},
+                    "resolution": {"type": "string", "description": "Resolution summary."},
+                    "stage": {"type": "integer", "minimum": 1, "maximum": 4, "description": "Dispute stage (Stages 1-3 only; Stage 4 refused)."},
+                    "actor": {"type": "string", "description": "Resolving arbiter agent (defaults to server agent; cannot match decision creator)."},
+                    "cosign_actor": {"type": "string", "description": "Independent peer co-sign agent (required for Stage 3)."},
+                },
+                required=["decision_id", "resolution"],
+            ),
+            handler=_tool_decision_resolve,
+        ),
+        McpToolSpec(
+            name="eos_reflex_tick",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Execute one Watch-and-Act reflex tick (cron_tick, github_*, email_intake_drop, "
+                "decision_*) enforcing partitioned card_hops, global wakes/min cap, and governance locks."
+            ),
+            input_schema=_schema(
+                {
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path to scope tick."},
+                    "dry_run": {"type": "boolean", "description": "Evaluate without persisting reflex_state.json (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/events (enforced true in multi_user mode)."},
+                    "events": {"type": "array", "items": {"type": "object"}, "description": "Optional event dicts to evaluate in this tick."},
+                    "include_events": {"type": "boolean", "description": "Include evaluated events list in response (default: false)."},
+                }
+            ),
+            handler=_tool_reflex_tick,
+        ),
+        McpToolSpec(
+            name="eos_knowledge_flag",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Create a Knowledge Factory KFL-* knowledge flag card safely, enforcing "
+                "evaluate_knowledge_curation_gate(), 3-pillar privacy, and Layer-1 immutability."
+            ),
+            input_schema=_schema(
+                {
+                    "title": {"type": "string", "description": "Short title for the KFL-* flag card."},
+                    "card_id": {"type": "string", "description": "Optional KFL-* card ID (default: auto KFL-NN)."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "knowledge_kind": {"type": "string", "description": "Knowledge kind (e.g. domain_knowledge, sop, data_access, skill)."},
+                    "ttl_days": {"type": "integer", "minimum": -365, "maximum": 3650, "description": "Knowledge TTL in days (must be > 0; default: 30)."},
+                    "reason": {"type": "string", "description": "Curation/flag rationale."},
+                    "scope": {"type": "string", "description": "Optional card Scope section."},
+                    "evidence": {"type": "array", "items": {"type": "string"}, "description": "Supporting evidence refs."},
+                    "owns_paths": {"type": "array", "items": {"type": "string"}, "description": "Target repo-relative paths (Layer-1 immutable paths rejected)."},
+                    "visibility": {"type": "string", "enum": list(epic_mod.VALID_VISIBILITIES), "description": "Card visibility ('public', 'tracked', or 'private')."},
+                    "source_visibility": {"type": "string", "enum": list(epic_mod.VALID_VISIBILITIES), "description": "Optional upstream source visibility."},
+                    "classification": {"type": "string", "enum": ["outdated", "contradicted", "superseded", "low_salience"], "description": "Optional curation classification tag."},
+                    "target_card": {"type": "string", "description": "Optional target card ID being flagged/superseded."},
+                    "governs": {"type": "array", "items": {"type": "string"}},
+                    "supersedes": {"type": "array", "items": {"type": "string"}},
+                    "superseded_by": {"type": "array", "items": {"type": "string"}},
+                    "derives_from": {"type": "array", "items": {"type": "string"}},
+                    "supports": {"type": "array", "items": {"type": "string"}},
+                    "depends_on": {"type": "array", "items": {"type": "string"}},
+                    "decisions": {"type": "array", "items": {"type": "string"}},
+                    "related": {"type": "array", "items": {"type": "string"}},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                    "owner": {"type": "string"},
+                    "kind": {"type": "string", "enum": list(epic_mod.CARD_KINDS)},
+                    "priority": {"type": "integer"},
+                    "insert_position": {"type": "string", "enum": ["top", "bottom"]},
+                },
+                required=["title"],
+            ),
+            handler=_tool_knowledge_flag,
+        ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(
             name="eos_claim",
@@ -6715,13 +7683,14 @@ class EosMcpServer:
             raise _JsonRpcError(-32602, "tools/call requires a non-empty string 'name'")
         clean_name = name.strip()
 
-        if clean_name in _HUMAN_ONLY_ESCAPE_NAMES:
+        if clean_name in HUMAN_ONLY_ESCAPE_TOOLS:
             decision = evaluate_mcp_tool_gate(self.profile, "human_only_escape")
             return self._error_tool_result(
                 "HumanOnlyEscapeDenied",
-                f"Tool {clean_name!r} is a human-only security escape and is never exposed over MCP ({decision}).",
+                f"Tool {clean_name!r} is a human_only_escape and is unconditionally denied across all MCP profiles ({decision}).",
                 extra={
                     "tool": clean_name,
+                    "tier": "human_only_escape",
                     "profile": self.profile,
                     "gate_decision": decision,
                     "remediation": "Run the corresponding EOS CLI command directly in your local terminal.",
@@ -7279,6 +8248,7 @@ def build_mcp_client_config(
 __all__ = [
     "DEFAULT_PROTOCOL_VERSION",
     "EosMcpServer",
+    "HUMAN_ONLY_ESCAPE_TOOLS",
     "MCP_CLIENT_SPECS",
     "MCP_RESOURCE_GATE_VERDICTS",
     "McpClientSpec",
