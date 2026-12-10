@@ -12,6 +12,7 @@ module's rules and tools into ``eos/modules/<name>/`` and enables it in
 refreshes modules already installed and enables none.
 """
 import argparse
+import ast
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -27,8 +28,35 @@ _FRAMEWORK_DIR = str(ROOT / "framework")
 if _FRAMEWORK_DIR not in sys.path:
     sys.path.insert(0, _FRAMEWORK_DIR)
 from eos_version import EOS_VERSION  # noqa: E402
-from eos_config import KNOWN_MODULES  # noqa: E402
-from eos_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+
+
+def _ast_load_str_tuple(rel_path: str, var_name: str) -> tuple[str, ...]:
+    """Pure-stdlib AST fallback for reading single-source tuples without PyYAML."""
+    tree = ast.parse((ROOT / rel_path).read_text(encoding="utf-8"))
+    for node in tree.body:
+        val = None
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == var_name for t in node.targets):
+            val = node.value
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.target.id == var_name:
+            val = node.value
+        if val is None:
+            continue
+        if isinstance(val, ast.Call) and isinstance(val.func, ast.Name) and val.func.id in ("frozenset", "set", "tuple", "list") and val.args:
+            val = val.args[0]
+        if isinstance(val, (ast.Tuple, ast.List, ast.Set)):
+            return tuple(e.value for e in val.elts if isinstance(e, ast.Constant) and isinstance(e.value, str))
+    raise RuntimeError(f"Could not extract {var_name} from {rel_path}")
+
+
+try:
+    from eos_config import KNOWN_MODULES  # noqa: E402
+except ImportError:
+    KNOWN_MODULES = _ast_load_str_tuple("framework/eos_config.py", "KNOWN_MODULES")
+
+try:
+    from eos_trust import PRESERVED_UNHASHED_EOS_FILES  # noqa: E402
+except ImportError:
+    PRESERVED_UNHASHED_EOS_FILES = frozenset(_ast_load_str_tuple("framework/eos_trust.py", "PRESERVED_UNHASHED_EOS_FILES"))
 
 MANIFEST_FILENAME = "EOS_MANIFEST.json"
 DEFAULT_UPSTREAM_REPO = "novaspivack/eos"

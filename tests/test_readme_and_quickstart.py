@@ -234,9 +234,24 @@ def test_readme_formal_section_branding_and_credits() -> None:
         "StaleLockRemediationGateMatrix.lean",
         "ReleaseGateDriftMatrix.lean",
         "FactoryApplyPolicyMatrix.lean",
-        "297 public machine-checked `decide` theorems",
-        "325",
-        "359",
+        "OutboundReplyGateMatrix.lean",
+        "SelfHealRetryGateMatrix.lean",
+        "AutoPrGateMatrix.lean",
+        "CrossRepoLinkGateMatrix.lean",
+        "KnowledgeCurationGateMatrix.lean",
+        "MandateEnforcementGateMatrix.lean",
+        "PolicyAmendmentGateMatrix.lean",
+        "DecisionBlockGateMatrix.lean",
+        "ControlLoopAuthorityGateMatrix.lean",
+        "SkillPolicySandboxGateMatrix.lean",
+        "HumanWaitGateMatrix.lean",
+        "CapabilityPreflightGateMatrix.lean",
+        "McpHttpAuthGateMatrix.lean",
+        "CardArchiveTrashGateMatrix.lean",
+        "OwnerEmailCosGateMatrix.lean",
+        "EOSAutopilotSelfHealLoop.tla",
+        "EOSPolicyEpochDecisionBlock.tla",
+        "56 Lean 4 modules with `462` public theorems",
         "scripts/run_tlc.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/check_eos_invariants.py",
@@ -476,7 +491,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     assert checked_cmds >= 40
     assert checked_bp_vars >= 4
 
-    # README readonly MCP profile table must enumerate every read-tier tool (23 total, including eos_autopilot_status, eos_reflex_status & eos_skills_status)
+    # README readonly MCP profile table must enumerate every read-tier tool (25 total in v1.9.0)
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     readonly_row = next(
         (ln for ln in readme_text.splitlines() if ln.startswith("| **`readonly`** |")),
@@ -484,7 +499,7 @@ def test_runbook_cli_commands_and_blueprint_vars_parse_cleanly(tmp_path: Path) -
     )
     assert readonly_row, "README.md missing **`readonly`** MCP profile row"
     read_tools = sorted(k for k, spec in eos_mcp._build_tool_registry().items() if spec.tier == "read")
-    assert len(read_tools) == 23
+    assert len(read_tools) == 25
     for tool_name in read_tools:
         assert f"`{tool_name}`" in readonly_row, f"README.md readonly table missing MCP tool {tool_name!r}"
 

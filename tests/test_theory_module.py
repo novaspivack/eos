@@ -79,13 +79,13 @@ def test_code_only_install_has_no_theory_module_and_unchanged_instructions(tmp_p
         low = text.lower()
         for word in ("hypothes", "refut", "supersession", "derives_from", "contradicts"):
             assert word not in low, word
-    # Core validation is exactly as before: relation keys are unknown keys, so a code repo cannot drift into them.
+    # Core validation rejects unknown front-matter keys and does not run theory module hooks.
     _new(repo, "S1-A", "S1", "Build feature")
     assert _validate(repo).returncode == 0
-    _add_key(repo, "S1-A", "supersedes: [S1-B]")
+    _add_key(repo, "S1-A", "hypothesizes: [S1-B]")
     res = _validate(repo)
     assert res.returncode != 0
-    assert "unknown front-matter keys ['supersedes']" in res.stdout + res.stderr
+    assert "unknown front-matter keys ['hypothesizes']" in res.stdout + res.stderr
     assert "theory:" not in res.stdout + res.stderr
 
 

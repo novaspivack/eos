@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
+import site
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+_REAL_USER_SITE = site.getusersitepackages()
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
@@ -35,6 +39,11 @@ def _isolate_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fake_home = tmp_path / "isolated_home"
     fake_home.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HOME", str(fake_home))
+    if _REAL_USER_SITE and Path(_REAL_USER_SITE).is_dir():
+        cur_pp = os.environ.get("PYTHONPATH", "")
+        parts = [p for p in cur_pp.split(os.pathsep) if p]
+        if _REAL_USER_SITE not in parts:
+            monkeypatch.setenv("PYTHONPATH", os.pathsep.join([_REAL_USER_SITE, *parts]))
     monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
     monkeypatch.delenv("EOS_TRUSTED_RUNTIME", raising=False)
     monkeypatch.delenv("EOS_AGENT_ID", raising=False)

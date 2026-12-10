@@ -66,6 +66,7 @@ class _DummyResponse:
 def test_supported_events_exact() -> None:
     assert eos_webhooks.SUPPORTED_EVENTS == (
         "needs_human_decision",
+        "human_permission_required",
         "budget_exceeded",
         "circuit_breaker_tripped",
         "paused",

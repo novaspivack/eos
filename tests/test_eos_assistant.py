@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.8.0 capabilities."""
-    assert EOS_VERSION == "1.8.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.0 capabilities."""
+    assert EOS_VERSION == "1.9.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -40,7 +40,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "41 Lean 4 modules with 325 public theorems (`297` public machine-checked `decide` theorems",
+        "56 Lean 4 modules with `462` public theorems",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -92,11 +92,21 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "framework/eos_acp.py",
         "framework/eos_intake.py",
         "framework/eos_factory.py",
+        "framework/eos_mandates.py",
+        "framework/eos_remote_transport.py",
+        "framework/eos_v19_gates.py",
+        "framework/eos_cross_repo.py",
+        "framework/eos_control_loops.py",
+        "framework/eos_methodologies.py",
+        "framework/eos_human_wait.py",
+        "framework/eos_mcp_http.py",
+        "framework/eos_card_lifecycle.py",
+        "framework/eos_email_cos.py",
         "modules/trackers/observability.py",
         "examples/integrations/devin-eos-integration.md",
         "examples/integrations/superplane-verified-by-eos.md",
         "examples/collision-lab/devin_cross_agent_demo.py",
-        "DOC-01`..`DOC-18",
+        "DOC-01`..`DOC-19",
         "eos_get_card_dirty_diff",
         "eos_promote_card",
         "eos_check_pr_proof",
@@ -122,7 +132,10 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "37` step-by-step operational handbooks",
+        "40` step-by-step operational handbooks",
+        "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
+        "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
+        "KNOWLEDGE_FACTORY_HANDBOOK.md",
         "WORKTREE_AND_REWIND_HANDBOOK.md",
         "TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md",
         "POWER_WORKFLOWS_HANDBOOK.md",
@@ -177,12 +190,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos://finops",
         "sentry",
         "epic.py promote",
-        "DOC-01`..`DOC-18",
-        "`23` readonly / `1` inbox_only / `41` cos / `43` full",
-        "41 Lean 4",
-        "297",
-        "325",
-        "7 TLA+",
+        "DOC-01`..`DOC-19",
+        "`25` readonly / `25` owner_readonly / `1` inbox_only / `51` cos / `53` full",
+        "56 Lean 4",
+        "462",
+        "9 TLA+",
         "15` `--client` presets",
         "8` `eos://` resources",
         "eos_recall_related",
@@ -193,7 +205,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "37 operational handbooks",
+        "40 operational handbooks",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 

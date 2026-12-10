@@ -570,7 +570,11 @@ def test_eos_proof_blocks_constitutional_and_tier_locked_paths_even_in_owns_path
         ep = epic_mod.load_epic(ep_dir)
         cpath = ep.work / "S1-01.md"
         cpath.write_text(cpath.read_text(encoding="utf-8").replace("- [ ] ", "- [x] "), encoding="utf-8")
-        _complete_and_verify_card(repo, ep_dir)
+        # Layer-0/tier-lock claim_card guard blocks these owns_paths upfront; also verify eos_proof defense-in-depth on bypassed cards.
+        with pytest.raises(Exception):
+            epic_mod.claim_card(ep, "S1-01", agent="claude-coder")
+        raw_c = cpath.read_text(encoding="utf-8").replace("status: todo", "status: done")
+        cpath.write_text(raw_c, encoding="utf-8")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-qm", "agent PR commit")
 

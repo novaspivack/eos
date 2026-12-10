@@ -10531,6 +10531,21 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
         print("WARNING: EPIC.md has no non-empty '## Standing rules' section; the brief says so.", file=sys.stderr)
         out += ["**WARNING: EPIC.md has no 'Standing rules' section. Ask the orchestrator for the epic's rules before starting.**", ""]
     out.append(_safety_footer().format(card_id=card.id, epic=epic_arg))
+    try:
+        import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+
+        meth_recs = _eos_methodologies.recommend_methodologies(
+            repo_root,
+            f"{card.id} {card.title}",
+            card_meta=card.meta,
+            limit=3,
+            include_user_homes=False,
+        )
+        meth_footer = _eos_methodologies.format_methodology_recommendations(meth_recs)
+        if meth_footer:
+            out.extend(["", "## Recommended Methodologies & Sandboxed Skills ($0)", "", meth_footer])
+    except Exception:  # noqa: BLE001
+        pass
     if not no_recall:
         try:
             import eos_recall as _eos_recall  # noqa: PLC0415
@@ -10559,21 +10574,6 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
                 out.extend(["", recall_footer])
         except Exception:  # noqa: BLE001
             pass
-    try:
-        import eos_methodologies as _eos_methodologies  # noqa: PLC0415
-
-        meth_recs = _eos_methodologies.recommend_methodologies(
-            repo_root,
-            f"{card.id} {card.title}",
-            card_meta=card.meta,
-            limit=3,
-            include_user_homes=False,
-        )
-        meth_footer = _eos_methodologies.format_methodology_recommendations(meth_recs)
-        if meth_footer:
-            out.extend(["", "## Recommended Methodologies & Sandboxed Skills ($0)", "", meth_footer])
-    except Exception:  # noqa: BLE001
-        pass
     return "\n".join(out)
 
 

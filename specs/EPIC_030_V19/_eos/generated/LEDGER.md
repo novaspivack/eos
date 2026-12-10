@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
-| S3 | 2 | 0 | 0 | 9 | 0 | 0 | 0 | 11 |
-| **Total** | **2** | **0** | **0** | **23** | **0** | **0** | **0** | **25** |
+| S3 | 1 | 0 | 0 | 10 | 0 | 0 | 0 | 11 |
+| **Total** | **1** | **0** | **0** | **24** | **0** | **0** | **0** | **25** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 23 of 25 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g, S3-03, S3-04, S3-05 |
+| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 24 of 25 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g, S3-03, S3-04, S3-05 |
 
 ## Cards
 
@@ -58,5 +58,5 @@
 | [S3-02f](../work/S3-02f.md) | Reversible Card Archive & Trash Bin (Human-Only Purge), Proactive/Reply Outbound Email Engine, Authenticated Owner Email-to-CoS Loop & macOS launchd Auto-Start | done | — | archive-trash-email-cos | — | G3 | S3-01, S3-02 |
 | [S3-02g](../work/S3-02g.md) | Integrate S3-02b..S3-02f Across Lean 4 (49->56), Core CLI/MCP/Autopilot/Reflex/Webhooks, Core Manifests & 14-Locale Dashboard UI | done | coordinator | addons-integration-lean-ui | — | G3 | S3-02b, S3-02c, S3-02d, S3-02e, S3-02f |
 | [S3-03](../work/S3-03.md) | 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Seeded Chaos Fuzz Suite & Zero-Tax + Full Stranger Subprocess E2E | done | coordinator | ast-chaos-e2e | — | G3 | S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g |
-| [S3-04](../work/S3-04.md) | v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml Fix, Standing Sync Rule, Handbooks #38-#40, Knowledge/Docs/14 i18n & All Count-Lock Tests | todo | — | docs-plugins-countlocks | — | G3 | S3-03 |
+| [S3-04](../work/S3-04.md) | v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml Fix, Standing Sync Rule, Handbooks #38-#40, Knowledge/Docs/14 i18n & All Count-Lock Tests | done | coordinator | docs-plugins-countlocks | — | G3 | S3-03 |
 | [S3-05](../work/S3-05.md) | Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD), Gate 3 Live Chrome @2x Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.0 Release | todo | — | verify-qa-release | — | G3 | S3-04 |

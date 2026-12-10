@@ -92,7 +92,7 @@ graph TD
     S2_03["S2-03 · Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Er…"]:::todo
     S2_04["S2-04 · Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guid…"]:::todo
     S2_05["S2-05 · Pass 1 Build — Cloudflare Turnstile Web Contact & Support F…"]:::todo
-    S2_06["S2-06 · Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Control Loops, P…"]:::todo
+    S2_06["S2-06 · Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-hum…"]:::todo
     S2_07["S2-07 · Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP…"]:::todo
   end
   subgraph stage_S3 [S3]

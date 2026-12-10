@@ -41,7 +41,7 @@
 | [S2-03](../work/S2-03.md) | Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Ergonomics & 14-Language i18n/RTL (S1-03 Pro + Clueless-User Critic Fixes) | todo | — | fleshout-ux-i18n | — | G2 | S1-01, S1-02, S1-03, S1-04 |
 | [S2-04](../work/S2-04.md) | Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guided-speedup), Repo Hygiene Cleanup & Strengthen Weak EOS Handbooks/Blueprints | todo | — | fleshout-perf-hygiene-handbooks | — | G2 | S1-01, S1-02, S1-03, S1-04 |
 | [S2-05](../work/S2-05.md) | Pass 1 Build — Cloudflare Turnstile Web Contact & Support Form (epicos.dev + Reusable examples/integrations/cloudflare-turnstile-contact-form/) | todo | — | turnstile-contact-form | — | G2 | S2-02 |
-| [S2-06](../work/S2-06.md) | Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Control Loops, Policy-Sandboxed Skills, wait-human & Always-On Canonical Per-Epic Auto-Sentinels | todo | — | shakeout-loops-skills-wait | — | G2 | S2-01 |
+| [S2-06](../work/S2-06.md) | Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-human, Auto-Sentinels, Pure-Python Destructive-Command Guard (eos guard), gstack Interop, Review-Contract Gate & Skill Context-Bill | todo | — | shakeout-loops-skills-wait | — | G2 | S2-01 |
 | [S2-07](../work/S2-07.md) | Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP MCP, Archive/Trash, Email-to-CoS & Cross-Platform Background Service Installers (macOS/Linux/Windows) + Opt-In Init & Handbook | todo | — | shakeout-http-mcp-email-cos | — | G2 | S2-02, S2-04 |
 
 ### S3
