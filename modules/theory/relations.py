@@ -9,6 +9,7 @@ Relations (written as front-matter lists on cards, as list fields on claims in
   derives_from  A derives_from B: B is a premise A was derived from (B supports A).
   refutes       A refutes B: A is a counterexample or disproof of B.
   contradicts   A contradicts B: A and B cannot both hold (symmetric).
+  governs       A governs B: A (Knowledge / SOP-* / KFL-* card) governs B (card, stream:<name>, or path:<glob>).
 
 A reference is ``[EPIC_ID/][card:|claim:|decision:]ID``. Without a kind prefix it
 names an item of the same kind as the one holding the field (a ``D-YYYYMMDD-NN``
@@ -44,8 +45,9 @@ import re
 import sys
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Mapping
 
 _HERE = Path(__file__).resolve().parent
 for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
@@ -56,13 +58,17 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
 
 import epic as epic_mod  # noqa: E402
 import eos_config  # noqa: E402
+import eos_v19_gates  # noqa: E402
 
-RELATIONS = ("supersedes", "supports", "derives_from", "refutes", "contradicts")
+RELATIONS = ("supersedes", "supports", "derives_from", "refutes", "contradicts", "governs")
 CARD_KEYS = RELATIONS
-KINDS = ("card", "claim", "decision")
+KINDS = ("card", "claim", "decision", "stream", "path")
+KNOWLEDGE_KINDS = ("skill", "domain_knowledge", "data_access")
+VALID_VISIBILITIES = ("public", "tracked", "private")
 STATE_ORDER = ("refuted", "superseded", "contested", "undermined", "stale_premise", "live")
 REF_RE = re.compile(r"^(?:(?P<epic>[A-Za-z0-9_.-]+)/)?(?:(?P<kind>card|claim|decision):)?(?P<id>[A-Za-z0-9][A-Za-z0-9_.:-]*)$")
-NODE_RE = re.compile(r"^(?P<kind>card|claim|decision)/(?P<epic>[^/]+)/(?P<id>.+)$")
+NODE_RE = re.compile(r"^(?P<kind>card|claim|decision|stream|path)/(?P<epic>[^/]+)/(?P<id>.+)$")
+_EPIC_PREFIX_RE = re.compile(r"^EPIC_\d+")
 
 
 @dataclass
@@ -91,6 +97,7 @@ class Graph:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     epics: dict[str, Path] = field(default_factory=dict)
+    card_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     # ---- indexes -------------------------------------------------------
     def build_index(self) -> None:
@@ -102,6 +109,8 @@ class Graph:
         self.refuted_by: dict[str, list[str]] = defaultdict(list)
         self.refutes: dict[str, list[str]] = defaultdict(list)
         self.contra: dict[str, set[str]] = defaultdict(set)
+        self.governs: dict[str, list[str]] = defaultdict(list)  # governor -> governed targets
+        self.governed_by: dict[str, list[str]] = defaultdict(list)  # governed target -> governors
         for e in self.edges:
             if e.rel == "supersedes":
                 _add(self.superseded_by[e.dst], e.src)
@@ -119,6 +128,9 @@ class Graph:
             elif e.rel == "contradicts":
                 self.contra[e.src].add(e.dst)
                 self.contra[e.dst].add(e.src)
+            elif e.rel == "governs":
+                _add(self.governs[e.src], e.dst)
+                _add(self.governed_by[e.dst], e.src)
 
     # ---- derived state -------------------------------------------------
     def is_refuted(self, key: str) -> bool:
@@ -268,6 +280,10 @@ class Graph:
             "in": [{"rel": e.rel, "from": e.src} for e in self.edges if e.dst == key],
         }
 
+    def impact(self, key: str, max_depth: int = 8) -> dict[str, Any]:
+        """Compute bounded cycle-safe transitive downstream impact across governs, supports, derives_from, and supersedes."""
+        return impact(self, key, max_depth=max_depth)
+
 
 def snapshot(g: "Graph") -> dict[str, Any]:
     """Data for the dashboard's Reasoning view: linked items with derived states, edges, chains and problems."""
@@ -359,18 +375,103 @@ def resolve_ref(raw: str, holder_kind: str, holder_epic: str, epics: dict[str, P
     return f"{kind}/{ep}/{rid}", None
 
 
-def ref_key(raw: str, holder_kind: str, holder_epic: str) -> str | None:
+def ref_key(raw: str, holder_kind: str, holder_epic: str, rel: str = "") -> str | None:
     """Node key for a reference without checking that the target exists (for graph rendering)."""
     if not isinstance(raw, str):
         return None
-    if NODE_RE.match(raw.strip()):
-        return raw.strip()
-    m = REF_RE.match(raw.strip())
+    s = raw.strip()
+    if not s:
+        return None
+    if NODE_RE.match(s):
+        return s
+    if s.startswith(("stream:", "streams:")):
+        sname = s.split(":", 1)[1].strip()
+        return f"stream/{sname}" if sname else None
+    if s.startswith("stream/"):
+        sname = s[7:].strip()
+        return f"stream/{sname}" if sname else None
+    if s.startswith("path:"):
+        pname = s[5:].strip()
+        return f"path/{pname}" if pname else None
+    if s.startswith("path/"):
+        pname = s[5:].strip()
+        return f"path/{pname}" if pname else None
+    if rel == "governs" and _looks_like_path_target(s, {}):
+        return f"path/{s}"
+    m = REF_RE.match(s)
     if not m:
         return None
     rid = m.group("id")
     kind = m.group("kind") or ("decision" if epic_mod.D_ID_RE.match(rid) else holder_kind)
     return f"{kind}/{m.group('epic') or holder_epic}/{rid}"
+
+
+def _looks_like_path_target(raw: str, epics: Mapping[str, Path]) -> bool:
+    s = raw.strip()
+    if not s or s.startswith(("card:", "claim:", "decision:")):
+        return False
+    if NODE_RE.match(s):
+        return False
+    if s.startswith(("./", "/", "../")) or "*" in s or "?" in s:
+        return True
+    if "/" in s:
+        head = s.split("/", 1)[0]
+        if head in epics or _EPIC_PREFIX_RE.match(head):
+            return False
+        return True
+    if "." in s:
+        return True
+    return False
+
+
+def _resolve_governs_target(
+    raw: str,
+    holder_kind: str,
+    holder_epic: str,
+    g: Graph,
+) -> tuple[str | None, str | None]:
+    s = raw.strip() if isinstance(raw, str) else ""
+    if not s:
+        return None, f"malformed reference {raw!r}"
+    if s.startswith(("stream:", "streams:")):
+        sname = s.split(":", 1)[1].strip()
+        if not sname:
+            return None, f"malformed stream reference {raw!r}"
+        dst = f"stream/{sname}"
+        g.nodes.setdefault(dst, Node(dst, "stream", holder_epic, sname, f"stream:{sname}"))
+        return dst, None
+    if s.startswith("stream/"):
+        sname = s[7:].strip()
+        if not sname:
+            return None, f"malformed stream reference {raw!r}"
+        dst = f"stream/{sname}"
+        g.nodes.setdefault(dst, Node(dst, "stream", holder_epic, sname, f"stream:{sname}"))
+        return dst, None
+    if s.startswith("path:"):
+        pname = s[5:].strip()
+        if not pname:
+            return None, f"malformed path reference {raw!r}"
+        dst = f"path/{pname}"
+        g.nodes.setdefault(dst, Node(dst, "path", holder_epic, pname, pname))
+        return dst, None
+    if s.startswith("path/"):
+        pname = s[5:].strip()
+        if not pname:
+            return None, f"malformed path reference {raw!r}"
+        dst = f"path/{pname}"
+        g.nodes.setdefault(dst, Node(dst, "path", holder_epic, pname, pname))
+        return dst, None
+
+    dst, err = resolve_ref(s, holder_kind, holder_epic, g.epics)
+    if err is None and dst in g.nodes:
+        return dst, None
+    if _looks_like_path_target(s, g.epics):
+        dst = f"path/{s}"
+        g.nodes.setdefault(dst, Node(dst, "path", holder_epic, s, s))
+        return dst, None
+    if err:
+        return None, err
+    return dst, None
 
 
 def load_graph(repo_root: Path | None = None) -> Graph:
@@ -385,6 +486,7 @@ def load_graph(repo_root: Path | None = None) -> Graph:
                 continue
             key = f"card/{ep_name}/{c.id}"
             g.nodes[key] = Node(key, "card", ep_name, c.id, c.title, c.status)
+            g.card_meta[key] = dict(c.meta)
             for rel in RELATIONS:
                 for raw in c.lst(rel):
                     pending.append((key, rel, raw, "card", ep_name))
@@ -408,7 +510,10 @@ def load_graph(repo_root: Path | None = None) -> Graph:
             for sup in d.supersedes():
                 pending.append((key, "supersedes", sup, "decision", ep_name))
     for holder, rel, raw, hkind, hep in pending:
-        dst, err = resolve_ref(raw, hkind, hep, g.epics)
+        if rel == "governs":
+            dst, err = _resolve_governs_target(raw, hkind, hep, g)
+        else:
+            dst, err = resolve_ref(raw, hkind, hep, g.epics)
         if err:
             g.errors.append(f"{holder}: {rel}: {err}")
             continue
@@ -661,7 +766,461 @@ def check(g: Graph) -> tuple[list[str], list[str]]:
             if all(not g.is_refuted(x) and not g.is_superseded(x) for x in pair):
                 warnings.append(f"contested: {pair[0]} contradicts {pair[1]} and neither is refuted or superseded")
     warnings.extend(check_epics(g.epics))
+    for k, meta in sorted(g.card_meta.items()):
+        raw_kind = meta.get("knowledge_kind")
+        if raw_kind is not None:
+            norm_kind = str(raw_kind).strip().lower()
+            if norm_kind not in KNOWLEDGE_KINDS:
+                errors.append(
+                    f"{k}: unknown knowledge_kind {raw_kind!r} (expected one of {', '.join(KNOWLEDGE_KINDS)})"
+                )
+            elif norm_kind == "data_access":
+                vis = str(meta.get("visibility") or "").strip().lower()
+                if vis and vis != "private":
+                    errors.append(
+                        f"{k}: knowledge_kind 'data_access' defaults strictly to visibility 'private' (got {vis!r})"
+                    )
     return errors, warnings
+
+
+# ---------------------------------------------------------------------------
+# Knowledge Factory: 3-pillar privacy, TTL, stale governance, bounded impact
+# ---------------------------------------------------------------------------
+
+_ISO_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_EOS_DATE_TIME_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})$")
+_CLOSED_CARD_STATUSES = frozenset({"done", "dropped", "moved", "closed"})
+
+
+def _card_mapping(card: Any) -> Mapping[str, Any]:
+    if isinstance(card, Mapping):
+        if "id" not in card and isinstance(card.get("meta"), Mapping):
+            return card["meta"]
+        return card
+    meta = getattr(card, "meta", None)
+    if isinstance(meta, Mapping):
+        return meta
+    raise TypeError(f"Expected card mapping, got {type(card).__name__}")
+
+
+def _coerce_now_utc(now_utc: datetime | str | None) -> datetime:
+    if now_utc is None:
+        return datetime.now(timezone.utc)
+    if isinstance(now_utc, datetime):
+        return now_utc.replace(tzinfo=timezone.utc) if now_utc.tzinfo is None else now_utc.astimezone(timezone.utc)
+    if isinstance(now_utc, date):
+        return datetime(now_utc.year, now_utc.month, now_utc.day, 0, 0, 0, tzinfo=timezone.utc)
+    if isinstance(now_utc, str):
+        parsed = _parse_utc_dt(now_utc, end_of_day_if_date_only=False)
+        if parsed is not None:
+            return parsed
+    raise ValueError(f"Invalid now_utc timestamp: {now_utc!r}")
+
+
+def _parse_utc_dt(raw: Any, *, end_of_day_if_date_only: bool = False) -> datetime | None:
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        return raw.replace(tzinfo=timezone.utc) if raw.tzinfo is None else raw.astimezone(timezone.utc)
+    if isinstance(raw, date):
+        if end_of_day_if_date_only:
+            return datetime(raw.year, raw.month, raw.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+        return datetime(raw.year, raw.month, raw.day, 0, 0, 0, tzinfo=timezone.utc)
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    if _ISO_DATE_ONLY_RE.fullmatch(s):
+        try:
+            d = date.fromisoformat(s)
+        except ValueError:
+            return None
+        if end_of_day_if_date_only:
+            return datetime(d.year, d.month, d.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+        return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=timezone.utc)
+    m_eos = _EOS_DATE_TIME_RE.fullmatch(s)
+    if m_eos:
+        s = f"{m_eos.group(1)}T{m_eos.group(2)}:00+00:00"
+    elif s.endswith("Z") or s.endswith("z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _ttl_days_value(raw: Any) -> int | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return int(raw.strip())
+        except ValueError:
+            return -1
+    return -1
+
+
+def ttl_expired(card: Mapping[str, Any], now_utc: datetime | str | None = None) -> bool:
+    """Return True if a knowledge card's ``valid_until`` or ``ttl_days`` + ``updated``/``created`` has expired."""
+    meta = _card_mapping(card)
+    now_dt = _coerce_now_utc(now_utc)
+
+    raw_until = meta.get("valid_until")
+    if raw_until is not None and str(raw_until).strip() != "":
+        until_dt = _parse_utc_dt(raw_until, end_of_day_if_date_only=True)
+        if until_dt is None:
+            return True  # fail closed on malformed valid_until
+        if now_dt > until_dt:
+            return True
+
+    raw_ttl = meta.get("ttl_days")
+    if raw_ttl is not None and str(raw_ttl).strip() != "":
+        ttl_days = _ttl_days_value(raw_ttl)
+        if ttl_days is None or ttl_days <= 0:
+            return True  # fail closed on invalid or non-positive ttl_days
+        anchor_raw = meta.get("updated") or meta.get("created")
+        anchor_dt = _parse_utc_dt(anchor_raw, end_of_day_if_date_only=False)
+        if anchor_dt is None:
+            return True  # fail closed when ttl_days is set without a valid updated/created anchor
+        if now_dt > (anchor_dt + timedelta(days=ttl_days)):
+            return True
+
+    return False
+
+
+def _string_list(val: Any) -> list[str]:
+    if val is None:
+        return []
+    if isinstance(val, str):
+        s = val.strip()
+        return [s] if s else []
+    if isinstance(val, (list, tuple, set)):
+        out: list[str] = []
+        for item in val:
+            s = str(item or "").strip()
+            if s and s not in out:
+                out.append(s)
+        return out
+    return []
+
+
+def _short_card_ref(raw: str) -> str:
+    s = str(raw or "").strip()
+    if NODE_RE.match(s):
+        return s.split("/", 2)[2]
+    m = REF_RE.match(s)
+    if m:
+        return m.group("id")
+    return s
+
+
+def normalize_knowledge_card_privacy(card: Mapping[str, Any]) -> dict[str, Any]:
+    """Enforce Knowledge Factory 3-pillar privacy defaults (``data_access`` -> strictly ``private``)."""
+    meta = dict(_card_mapping(card))
+    raw_kind = str(meta.get("knowledge_kind") or "").strip().lower()
+    raw_vis = str(meta.get("visibility") or "").strip().lower()
+
+    if raw_kind == "data_access":
+        if not raw_vis:
+            meta["visibility"] = "private"
+            eff_vis = "private"
+            privacy_ok = True
+        else:
+            eff_vis = raw_vis
+            privacy_ok = raw_vis == "private"
+    else:
+        eff_vis = raw_vis or "tracked"
+        if "visibility" not in meta or meta.get("visibility") is None:
+            meta["visibility"] = eff_vis
+        privacy_ok = eff_vis in VALID_VISIBILITIES
+
+    return {
+        "card": meta,
+        "knowledge_kind": raw_kind,
+        "effective_visibility": eff_vis,
+        "privacy_policy_ok": privacy_ok,
+    }
+
+
+def evaluate_knowledge_card_curation(
+    card: Mapping[str, Any],
+    *,
+    now_utc: datetime | str | None = None,
+    no_layer1_target: bool | None = None,
+) -> dict[str, Any]:
+    """Evaluate a Knowledge Factory card through ``eos_v19_gates.evaluate_knowledge_curation_gate``."""
+    meta = _card_mapping(card)
+    priv = normalize_knowledge_card_privacy(meta)
+    kind = priv["knowledge_kind"]
+    schema_valid = kind in KNOWLEDGE_KINDS
+
+    raw_until = meta.get("valid_until")
+    if raw_until is not None and str(raw_until).strip() != "":
+        if _parse_utc_dt(raw_until, end_of_day_if_date_only=True) is None:
+            schema_valid = False
+    raw_ttl = meta.get("ttl_days")
+    if raw_ttl is not None and str(raw_ttl).strip() != "":
+        ttl_days = _ttl_days_value(raw_ttl)
+        if ttl_days is None or ttl_days <= 0:
+            schema_valid = False
+
+    expired = ttl_expired(meta, now_utc=now_utc)
+    ttl_valid = not expired
+
+    if no_layer1_target is None:
+        try:
+            import eos_skills  # noqa: E402
+            targets = _string_list(meta.get("target_paths")) + _string_list(meta.get("owns_paths")) + _string_list(meta.get("governs"))
+            body_text = str(meta.get("body") or meta.get("scope") or "")
+            scan = eos_skills.scan_skill_content(body_text, target_paths=targets)
+            eff_no_l1 = not bool(scan.get("touches_layer1_or_policy"))
+            scan_clean = bool(scan.get("trust_scan_clean"))
+        except Exception:  # noqa: BLE001
+            eff_no_l1 = True
+            scan_clean = True
+    else:
+        eff_no_l1 = bool(no_layer1_target)
+        scan_clean = True
+
+    not_quarantined = (
+        not bool(meta.get("quarantine"))
+        and str(meta.get("trust_tier") or "").strip().lower() != "quarantined"
+        and str(meta.get("status") or "").strip().lower() != "quarantined"
+        and scan_clean
+    )
+    evidence_present = bool(
+        _string_list(meta.get("evidence"))
+        or _string_list(meta.get("supports"))
+        or _string_list(meta.get("derives_from"))
+        or meta.get("evidence_hashes")
+        or bool(meta.get("has_evidence_citation"))
+    )
+
+    decision = eos_v19_gates.evaluate_knowledge_curation_gate(
+        privacy_policy_ok=bool(priv["privacy_policy_ok"]),
+        evidence_present=evidence_present,
+        no_layer1_target=eff_no_l1,
+        ttl_valid=ttl_valid,
+        not_quarantined=not_quarantined,
+        schema_valid=schema_valid,
+    )
+    return {
+        "allowed": decision == "allow_knowledge_curation",
+        "decision": decision,
+        "knowledge_kind": kind,
+        "effective_visibility": priv["effective_visibility"],
+        "ttl_expired": expired,
+        "checks": {
+            "privacy_policy_ok": bool(priv["privacy_policy_ok"]),
+            "evidence_present": evidence_present,
+            "no_layer1_target": eff_no_l1,
+            "ttl_valid": ttl_valid,
+            "not_quarantined": not_quarantined,
+            "schema_valid": schema_valid,
+        },
+    }
+
+
+def stale_governance(
+    cards: Iterable[Mapping[str, Any]],
+    now_utc: datetime | str | None = None,
+) -> list[dict[str, Any]]:
+    """Detect active cards governed by expired, superseded, or refuted knowledge cards."""
+    now_dt = _coerce_now_utc(now_utc)
+    card_list = [dict(_card_mapping(c)) for c in cards]
+    by_id: dict[str, dict[str, Any]] = {}
+    for c in card_list:
+        cid = str(c.get("id") or "").strip()
+        if cid:
+            by_id[cid] = c
+
+    superseded_by_map: dict[str, list[str]] = defaultdict(list)
+    refuted_by_map: dict[str, list[str]] = defaultdict(list)
+
+    for c in card_list:
+        cid = str(c.get("id") or "").strip()
+        if not cid:
+            continue
+        verdict = str(c.get("verdict") or "").strip().lower()
+        status = str(c.get("status") or "").strip().lower()
+        for target in _string_list(c.get("supersedes")):
+            _add(superseded_by_map[_short_card_ref(target)], cid)
+        for sup_by in _string_list(c.get("superseded_by")):
+            _add(superseded_by_map[cid], _short_card_ref(sup_by))
+        if verdict != "refuted" and status != "refuted":
+            for target in _string_list(c.get("refutes")):
+                _add(refuted_by_map[_short_card_ref(target)], cid)
+
+    findings: list[dict[str, Any]] = []
+    for gov in card_list:
+        gov_id = str(gov.get("id") or "").strip()
+        if not gov_id:
+            continue
+        targets = _string_list(gov.get("governs"))
+        if not targets:
+            continue
+
+        expired = ttl_expired(gov, now_utc=now_dt)
+        gov_verdict = str(gov.get("verdict") or "").strip().lower()
+        gov_status = str(gov.get("status") or "").strip().lower()
+        sup_by = sorted(superseded_by_map.get(gov_id, ()))
+        ref_by = sorted(refuted_by_map.get(gov_id, ()))
+        superseded = bool(sup_by) or gov_verdict == "superseded" or gov_status == "superseded"
+        refuted = bool(ref_by) or gov_verdict == "refuted" or gov_status == "refuted"
+
+        reasons: list[str] = []
+        if expired:
+            reasons.append("expired")
+        if superseded:
+            reasons.append("superseded")
+        if refuted:
+            reasons.append("refuted")
+        if not reasons:
+            continue
+
+        for raw_target in targets:
+            tid = _short_card_ref(raw_target)
+            target_card = by_id.get(tid)
+            if target_card is not None:
+                t_status = str(target_card.get("status") or "").strip().lower()
+                if t_status in _CLOSED_CARD_STATUSES:
+                    continue
+                resolved_target = tid
+            else:
+                # Non-card targets (streams/paths) are standing active surfaces; dangling card refs are not active cards.
+                if not (
+                    raw_target.startswith(("stream:", "streams:", "stream/", "path:", "path/"))
+                    or _looks_like_path_target(raw_target, {})
+                ):
+                    continue
+                t_status = "active"
+                resolved_target = raw_target
+            findings.append(
+                {
+                    "card_id": resolved_target,
+                    "card_status": t_status or "todo",
+                    "governed_by": gov_id,
+                    "reasons": list(reasons),
+                    "expired": expired,
+                    "superseded": superseded,
+                    "refuted": refuted,
+                    "superseded_by": sup_by,
+                    "refuted_by": ref_by,
+                    "valid_until": gov.get("valid_until"),
+                    "ttl_days": gov.get("ttl_days"),
+                }
+            )
+
+    findings.sort(key=lambda item: (item["card_id"], item["governed_by"]))
+    return findings
+
+
+def impact(
+    cards_or_graph: Graph | Iterable[Mapping[str, Any]],
+    card_id: str,
+    max_depth: int = 8,
+) -> dict[str, Any]:
+    """Compute bounded cycle-safe transitive downstream impacted cards across governs, supports, derives_from, and supersedes."""
+    eff_max_depth = max(0, int(max_depth))
+    adj: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    known_ids: set[str] = set()
+
+    if isinstance(cards_or_graph, Graph):
+        g = cards_or_graph
+        known_ids.update(g.nodes.keys())
+        seed = str(card_id or "").strip()
+        if seed not in g.nodes:
+            matches = [k for k, n in g.nodes.items() if n.id == seed]
+            if len(matches) == 1:
+                seed = matches[0]
+            elif matches:
+                seed = sorted(matches)[0]
+        for e in g.edges:
+            if e.rel in ("governs", "supports"):
+                adj[e.src].append((e.dst, e.rel))
+            elif e.rel in ("derives_from", "supersedes"):
+                adj[e.dst].append((e.src, e.rel))
+    else:
+        seed = _short_card_ref(str(card_id or "").strip())
+        for raw_card in cards_or_graph:
+            c = _card_mapping(raw_card)
+            cid = str(c.get("id") or "").strip()
+            if not cid:
+                continue
+            known_ids.add(cid)
+            for tgt in _string_list(c.get("governs")):
+                norm_tgt = tgt if tgt.startswith(("stream:", "streams:", "stream/", "path:", "path/")) else _short_card_ref(tgt)
+                adj[cid].append((norm_tgt, "governs"))
+                known_ids.add(norm_tgt)
+            for tgt in _string_list(c.get("supports")):
+                norm_tgt = _short_card_ref(tgt)
+                adj[cid].append((norm_tgt, "supports"))
+                known_ids.add(norm_tgt)
+            for src in _string_list(c.get("derives_from")):
+                norm_src = _short_card_ref(src)
+                adj[norm_src].append((cid, "derives_from"))
+                known_ids.add(norm_src)
+            for src in _string_list(c.get("supersedes")):
+                norm_src = _short_card_ref(src)
+                adj[norm_src].append((cid, "supersedes"))
+                known_ids.add(norm_src)
+            for nxt in _string_list(c.get("superseded_by")):
+                norm_nxt = _short_card_ref(nxt)
+                adj[cid].append((norm_nxt, "supersedes"))
+                known_ids.add(norm_nxt)
+
+    # Sort neighbor lists deterministically
+    for k in adj:
+        adj[k] = sorted(dict.fromkeys(adj[k]), key=lambda pair: (pair[0], pair[1]))
+
+    found = seed in known_ids
+    visited: set[str] = {seed}
+    depth_map: dict[str, int] = {seed: 0}
+    queue: deque[str] = deque([seed])
+    impacted_nodes: list[dict[str, Any]] = []
+    traversed_edges: list[dict[str, Any]] = []
+    cycles_detected: list[dict[str, str]] = []
+    truncated = False
+
+    while queue:
+        cur = queue.popleft()
+        cur_depth = depth_map[cur]
+        neighbors = adj.get(cur, [])
+        if cur_depth >= eff_max_depth:
+            if neighbors:
+                truncated = True
+            continue
+        for nxt, rel in neighbors:
+            if nxt in visited:
+                cycles_detected.append({"from": cur, "rel": rel, "to": nxt})
+                continue
+            visited.add(nxt)
+            nxt_depth = cur_depth + 1
+            depth_map[nxt] = nxt_depth
+            traversed_edges.append({"from": cur, "rel": rel, "to": nxt, "depth": nxt_depth})
+            impacted_nodes.append({
+                "id": g.nodes[nxt].id if (isinstance(cards_or_graph, Graph) and nxt in g.nodes) else nxt,
+                "key": nxt,
+                "depth": nxt_depth,
+                "via": rel,
+                "from": cur,
+            })
+            queue.append(nxt)
+
+    return {
+        "seed": seed,
+        "found": found,
+        "max_depth": eff_max_depth,
+        "impacted_ids": [item["key"] for item in impacted_nodes] if (isinstance(cards_or_graph, Graph) and "/" in str(card_id or "")) else [item["id"] for item in impacted_nodes],
+        "impacted": impacted_nodes,
+        "edges": traversed_edges,
+        "truncated": truncated,
+        "cycles_detected": cycles_detected,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -752,16 +1311,20 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--repo", help="repository root (default: the repo containing the cwd)")
     p.add_argument("--format", choices=("text", "json"), default="text")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("validate", "heads", "contested"):
+    for name in ("validate", "heads", "contested", "stale-governance"):
         s = sub.add_parser(name)
         s.add_argument("--epic", help="limit the listing to this epic (all epics are still loaded to resolve links)")
-    for name in ("show", "latest", "chain"):
+        if name == "stale-governance":
+            s.add_argument("--now", help="override UTC timestamp (ISO date/datetime)")
+    for name in ("show", "latest", "chain", "impact"):
         s = sub.add_parser(name)
         s.add_argument("ref", help="card/claim/decision ID, [EPIC/][kind:]ID, or a node id like claim/EPIC/ID")
         s.add_argument("--epic", help="epic folder used to resolve a short reference")
         if name == "chain":
             s.add_argument("--direction", choices=("both", "upstream", "downstream"), default="both")
             s.add_argument("--depth", type=int, default=64)
+        elif name == "impact":
+            s.add_argument("--depth", type=int, default=8)
     s = sub.add_parser("relate")
     s.add_argument("card")
     s.add_argument("rel", choices=RELATIONS)
@@ -776,7 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     g = load_graph(Path(a.repo) if a.repo else None)
-    epic_name = epic_mod.Epic(Path(a.epic).resolve()).name if getattr(a, "epic", None) and a.cmd in ("validate", "heads", "contested") else None
+    epic_name = epic_mod.Epic(Path(a.epic).resolve()).name if getattr(a, "epic", None) and a.cmd in ("validate", "heads", "contested", "stale-governance") else None
     out: Any
     if a.cmd == "validate":
         errs, warns = check(g)
@@ -797,6 +1360,17 @@ def main(argv: list[str] | None = None) -> int:
             for r in out:
                 print(f"{'LIVE' if r['live'] else 'DEAD'} {_label(g, r['head'])} [{r['state']}] ({r['older_versions']} older version(s))")
             print(f"{len(out)} supersession heads")
+    elif a.cmd == "stale-governance":
+        cards_in_scope = [
+            {"id": n.id, "status": n.status, **g.card_meta.get(k, {})}
+            for k, n in sorted(g.nodes.items())
+            if n.kind == "card" and _in_epic(k, epic_name)
+        ]
+        out = stale_governance(cards_in_scope, now_utc=getattr(a, "now", None))
+        if a.format == "text":
+            for item in out:
+                print(f"STALE {item['card_id']} <- {item['governed_by']} ({', '.join(item['reasons'])})")
+            print(f"{len(out)} stale governance finding(s)")
     elif a.cmd == "contested":
         out = {k: [r for r in v if _in_epic(r["key"], epic_name)] for k, v in g.contested().items()}
         if a.format == "text":
@@ -829,6 +1403,12 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"  head: {_label(g, out['head'])} [{out['head_state']['state']}]")
                 elif out["status"] == "fork":
                     print(f"  fork at {out['fork_at']}: {', '.join(out['successors'])} (no single head; do not pick one)")
+        elif a.cmd == "impact":
+            out = g.impact(key, max_depth=a.depth)
+            if a.format == "text":
+                print(f"impact({key}) max_depth={out['max_depth']} impacted={len(out['impacted'])}")
+                for item in out["impacted"]:
+                    print(f"  [d={item['depth']}] {item['key']} via {item['via']} from {item['from']}")
         else:
             out = g.chain(key, a.direction, a.depth)
             if a.format == "text":

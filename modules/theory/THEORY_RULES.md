@@ -11,10 +11,12 @@ reasoning links or supersession records; if a user asks for theory work there,
 ask them to install the module first (§9).
 
 This module gives every kind of theory item (hypothesis, open question, note,
-derivation, proof, refutation, decision, finding) exactly one home in EOS; adds
-five reasoning relations (supersedes, supports, derives_from, refutes,
-contradicts) that the validator checks; and provides query tools that walk
-supersession to the latest version and support chains to their end points.
+derivation, proof, refutation, decision, finding, knowledge card) exactly one
+home in EOS; adds six reasoning and governance relations (`supersedes`,
+`supports`, `derives_from`, `refutes`, `contradicts`, `governs`) that the
+validator checks; and provides query tools that walk supersession to the latest
+version, support chains to their end points, TTL / stale governance, and bounded
+downstream impact.
 
 **Precedence.** These rules add conventions on top of `EOS_AGENT_RULES.md`. The
 repo's own `AGENTS.md` / `CLAUDE.md`, its governing docs and the core rulebook
@@ -199,6 +201,7 @@ needed, and the tools rebuild the graph from the files on every call.
 | `derives_from` | A was derived from B (B is a premise of A). For the derived states this is the same as `B supports A`; only `derives_from` caps A's verdict (§2) | no circular derivation |
 | `refutes` | A is a counterexample or disproof of B | A may not also support B |
 | `contradicts` | A and B cannot both hold (symmetric; write it once) | A may not also support B |
+| `governs` | A (Knowledge / `SOP-*` / `KFL-*` card) governs B (card, `stream:<name>`, or `path:<glob>`) | enforces TTL freshness and 3-pillar Knowledge Factory privacy |
 
 **References.** `[EPIC_ID/][card:|claim:|decision:]ID`. Without a kind prefix a
 reference names an item of the same kind as the one holding it (a
@@ -288,7 +291,7 @@ refuters that count under `by` and the ones marked `refuted` under `ignored`.
 | claim `owners` | `claims.yaml` | `owned_by` (claim → card) |
 | claim `depends_on` | `claims.yaml` | `depends_on` (claim → claim) |
 | decision `supersedes` | `DECISIONS.md` | `supersedes` |
-| `supersedes`, `supports`, `derives_from`, `refutes`, `contradicts` | `REL relate` / front matter / `claims.yaml` | same name |
+| `supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`, `governs` | `REL relate` / front matter / `claims.yaml` | same name |
 
 `depends_on` is workflow order (what must finish first); `derives_from` and
 `supports` are logical. Use both where both hold. A card with no links appears
@@ -438,3 +441,25 @@ them first or keep the module on).
 
 Do not create hypothesis cards, reasoning links or supersession records. Tell the
 user the `theory` module provides them, and install it (§8) only when they agree.
+
+---
+
+## 10. Git-Native Knowledge Factory (`v1.9.0`)
+
+The Knowledge Factory organizes durable organizational and technical guidance into
+three explicit pillars (`knowledge_kind`), governed by `governs` edges, explicit
+TTL freshness, and `eos_v19_gates.evaluate_knowledge_curation_gate()`:
+
+| Pillar (`knowledge_kind`) | Purpose | Default Visibility | Layer-1 & Gate Rules |
+| :--- | :--- | :--- | :--- |
+| `skill` | Reusable agent skills / operational recipes | `tracked` (opt-in `public`/`private`) | Bridged via `eos_skills.index_knowledge_skills()`; rejects any target touching `LAYER1_IMMUTABLE_PATH_PATTERNS` or failing `evaluate_knowledge_curation_gate()` |
+| `domain_knowledge` | Architecture invariants, SOPs, domain notes | `tracked` (opt-in `public`/`private`) | Requires evidence/citations, TTL (`valid_until` or `ttl_days`), and `supersedes` lineage instead of silent overwrites |
+| `data_access` | Sensitive internal data-access guidance | **`private` (strict default)** | Denied by `evaluate_knowledge_curation_gate()` if set to `public` or `tracked`; stays isolated in private storage |
+
+### Knowledge Factory Operators (`relations.py` & `hooks.py`)
+
+- **`governs`:** Links Knowledge / `SOP-*` / `KFL-*` cards to governed cards (`S2-01`), streams (`stream:<name>`), or file/glob paths (`path:<glob>`).
+- **`ttl_expired(card, now_utc=None)`:** Returns `True` if explicit `valid_until` (ISO date/datetime) has passed or `updated`/`created` + `ttl_days` has elapsed (failing closed on malformed TTL values).
+- **`stale_governance(cards, now_utc=None)`:** Detects active (non-closed) cards or standing streams/paths governed by expired, superseded, or refuted knowledge cards.
+- **`impact(cards_or_graph, card_id, max_depth=8)`:** Computes bounded, cycle-safe transitive downstream impacted items across `governs`, `supports`, `derives_from`, and `supersedes` (useful via `REL impact <REF> --epic EPIC --depth 8`).
+- **`evaluate_knowledge_card_curation(card, now_utc=None)`:** Enforces `knowledge_kind in {"skill", "domain_knowledge", "data_access"}`, strict `data_access -> visibility: private`, evidence presence, clean Layer-1/trust scan, non-quarantined status, and valid TTL via `eos_v19_gates.evaluate_knowledge_curation_gate()`.

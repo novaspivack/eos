@@ -1,0 +1,26 @@
+name: knowledge-card
+title: "Knowledge Card ({{knowledge_kind}}): {{topic}}"
+description: "Git-native Knowledge Factory card (skill, domain_knowledge, or data_access) with governs edges, TTL, and supersession lineage."
+stage: KFL
+kind: task
+tags: [knowledge-factory, knowledge-card]
+vars:
+  topic: "Knowledge Topic"
+  knowledge_kind: "domain_knowledge"
+  valid_until: "2027-12-31"
+  ttl_days: "90"
+extra_meta:
+  knowledge_kind: "{{knowledge_kind}}"
+  governs: []
+  valid_until: "{{valid_until}}"
+  ttl_days: "{{ttl_days}}"
+  supersedes: []
+scope: |
+  Capture verified {{knowledge_kind}} guidance for {{topic}}:
+  1. Enforce 3-pillar privacy: `data_access` knowledge cards MUST default strictly to `visibility: private` (never tracked/public).
+  2. Attach verifiable evidence (`evidence:` / `supports:` / `derives_from:`), explicit `governs:` targets, and TTL (`valid_until` / `ttl_days`).
+  3. Never reference or mutate Layer-1 immutable safety/constitution files (`constitution.yaml`, `mandates.yaml`, or core gate modules).
+  4. When updating existing knowledge, create a new card with `supersedes:` rather than overwriting history in place.
+acceptance: |
+  `evaluate_knowledge_curation_gate()` passes with valid schema, clean Layer-1/trust scan, verifiable evidence, non-expired TTL, and enforced visibility.
+key_facts: "Template: knowledge-card (kind={{knowledge_kind}}, ttl_days={{ttl_days}})"
