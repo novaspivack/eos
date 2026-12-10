@@ -149,7 +149,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import streams as streams_mod
 
 
-VALID_MCP_PROFILES: tuple[str, ...] = ("readonly", "inbox_only", "cos", "full")
+VALID_MCP_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "inbox_only", "cos", "full")
 VALID_MCP_TOOL_TIERS: tuple[str, ...] = (
     "read",
     "inbox_intake",
@@ -427,6 +427,10 @@ HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "eos_live_outbound_send",
         "live_outbound_send",
         "live-outbound-send",
+        "eos_trash_purge",
+        "trash_purge",
+        "trash-purge",
+        "permanent_purge_trash",
     }
 )
 _HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = HUMAN_ONLY_ESCAPE_TOOLS
@@ -555,7 +559,7 @@ _HEADER_LENGTH_RE = re.compile(r"^content-length\s*:\s*(\d+)\s*$", re.IGNORECASE
 
 
 def evaluate_mcp_tool_gate(profile: str, tool_tier: str) -> str:
-    """Pure 20-state finite decision function for MCP profile least-privilege enforcement.
+    """Pure 25-state finite decision function for MCP profile least-privilege enforcement.
 
     Exported into Lean 4 (``EOSFormal/McpProfileMatrix.lean``) by
     ``scripts/export_eos_tables_to_lean.py``.
@@ -564,10 +568,10 @@ def evaluate_mcp_tool_gate(profile: str, tool_tier: str) -> str:
       - ``human_only_escape`` is ALWAYS ``"deny_human_only"`` across every profile.
       - ``inbox_only`` is strictly blind write-only: ``"allow"`` ONLY for ``inbox_intake``,
         ``"deny_profile"`` for ``read``, ``cos_write``, and ``execution_claim``.
-      - ``read`` is ``"allow"`` for ``readonly``, ``cos``, and ``full``.
-      - ``inbox_intake`` is ``"allow"`` for ``inbox_only``, ``cos``, and ``full``; ``"deny_profile"`` for ``readonly``.
-      - ``cos_write`` is ``"allow"`` for ``cos`` and ``full``, ``"deny_profile"`` for ``readonly`` and ``inbox_only``.
-      - ``execution_claim`` is ``"allow"`` only for ``full``, ``"deny_profile"`` for ``readonly``, ``inbox_only``, and ``cos``.
+      - ``read`` is ``"allow"`` for ``readonly``, ``owner_readonly``, ``cos``, and ``full``.
+      - ``inbox_intake`` is ``"allow"`` for ``inbox_only``, ``cos``, and ``full``; ``"deny_profile"`` for ``readonly`` and ``owner_readonly``.
+      - ``cos_write`` is ``"allow"`` for ``cos`` and ``full``, ``"deny_profile"`` for ``readonly``, ``owner_readonly``, and ``inbox_only``.
+      - ``execution_claim`` is ``"allow"`` only for ``full``, ``"deny_profile"`` for ``readonly``, ``owner_readonly``, ``inbox_only``, and ``cos``.
     """
     if profile not in VALID_MCP_PROFILES:
         raise ValueError(f"Invalid MCP profile: {profile!r}")
@@ -1405,7 +1409,7 @@ def _tool_overview(
     raw_exclude = args.get("exclude_private")
     exclude_private_req = (True if _for_resource else False) if raw_exclude is None else bool(raw_exclude)
     gate_verdict = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=True,
         exclude_private_requested=exclude_private_req,
@@ -1433,7 +1437,7 @@ def _tool_overview(
             or eos_privacy.is_epic_in_private_stream(server.repo_root, ep_dir)
         )
         ep_gate = evaluate_mcp_resource_gate(
-            profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=is_priv_ep,
             exclude_private_requested=exclude_private_req,
@@ -1605,7 +1609,7 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             or _is_private_path_or_epic_ref(ep.display(ep.root), private_epic_ids, private_rel_prefixes)
         )
         ep_gate = evaluate_mcp_resource_gate(
-            profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=ep_private,
             exclude_private_requested=False,
@@ -1630,7 +1634,7 @@ def _tool_ready(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
                 c.meta, repo_root=server.repo_root, epic_root=ep.root
             )
             card_gate = evaluate_mcp_resource_gate(
-                profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
                 is_multi_user=sec_ctx["multi_user"],
                 is_private_stream=card_private,
                 exclude_private_requested=False,
@@ -1736,7 +1740,7 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         card.meta, repo_root=server.repo_root, epic_root=ep.root
     )
     priv_gate = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=is_priv_card,
         exclude_private_requested=False,
@@ -1878,7 +1882,7 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
             card.meta, repo_root=server.repo_root, epic_root=ep.root
         )
         priv_gate = evaluate_mcp_resource_gate(
-            profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+            profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
             is_multi_user=sec_ctx["multi_user"],
             is_private_stream=is_priv_card,
             exclude_private_requested=False,
@@ -1889,6 +1893,19 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         result["security_warnings"] = security_warnings
     if args.get("include_brief"):
         result["brief"] = epic_mod.build_brief(ep, card.id)
+        try:
+            import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+
+            meth_recs = _eos_methodologies.recommend_methodologies(
+                server.repo_root,
+                f"{card.id} {card.title}",
+                card_meta=card.meta,
+                limit=3,
+                include_user_homes=False,
+            )
+            result["methodology_recommendations"] = meth_recs[:3]
+        except Exception:  # noqa: BLE001
+            result["methodology_recommendations"] = []
     return result
 
 
@@ -1905,7 +1922,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
 
     sec_ctx = _security_context(server.repo_root)
     top_gate = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=True,
         exclude_private_requested=exclude_private_req,
@@ -1967,7 +1984,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     )
                 )
                 item_gate = evaluate_mcp_resource_gate(
-                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
                     is_multi_user=sec_ctx["multi_user"],
                     is_private_stream=is_priv_item,
                     exclude_private_requested=exclude_private_req,
@@ -2029,7 +2046,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     or _is_private_path_or_epic_ref(d.get("rel_path"), private_epic_ids, private_rel_prefixes)
                 )
                 dec_gate = evaluate_mcp_resource_gate(
-                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
                     is_multi_user=sec_ctx["multi_user"],
                     is_private_stream=is_priv_dec,
                     exclude_private_requested=exclude_private_req,
@@ -2089,7 +2106,7 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                     or _is_private_path_or_epic_ref(ib.get("message"), private_epic_ids, private_rel_prefixes)
                 )
                 ib_gate = evaluate_mcp_resource_gate(
-                    profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+                    profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
                     is_multi_user=sec_ctx["multi_user"],
                     is_private_stream=is_priv_ib,
                     exclude_private_requested=exclude_private_req,
@@ -2157,7 +2174,7 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
 
     sec_ctx = _security_context(server.repo_root)
     gate_verdict = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=True,
         exclude_private_requested=exclude_private_req,
@@ -2427,7 +2444,7 @@ def _tool_board_snapshot(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     exclude_private_req = bool(args.get("exclude_private", False))
     sec_ctx = _security_context(server.repo_root)
     gate = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=True,
         exclude_private_requested=exclude_private_req,
@@ -3754,7 +3771,7 @@ def _tool_get_card_dirty_diff(server: "EosMcpServer", args: dict[str, Any]) -> d
         card.meta, repo_root=server.repo_root, epic_root=ep.root
     )
     priv_gate = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=sec_ctx["multi_user"],
         is_private_stream=is_priv_card,
         exclude_private_requested=False,
@@ -3859,7 +3876,7 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     )
 
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     private_epic_names, private_rel_prefixes, _ = _collect_private_epic_scope(server.repo_root)
     redacted_epic_names: set[str] = set(private_epic_names)
     redacted_card_indices: set[int] = set()
@@ -4127,7 +4144,7 @@ def _read_resource_decisions(
     exclude_private_requested: bool = True,
 ) -> dict[str, Any]:
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     top_gate = evaluate_mcp_resource_gate(
         profile_allows_private_opt_in=profile_allows_private,
         is_multi_user=sec_ctx["multi_user"],
@@ -4224,7 +4241,7 @@ def _read_resource_proof_packets(
     exclude_private_requested: bool = True,
 ) -> dict[str, Any]:
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     top_gate = evaluate_mcp_resource_gate(
         profile_allows_private_opt_in=profile_allows_private,
         is_multi_user=sec_ctx["multi_user"],
@@ -4322,7 +4339,7 @@ def _read_resource_active_scope(
     exclude_private_requested: bool = True,
 ) -> dict[str, Any]:
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     top_gate = evaluate_mcp_resource_gate(
         profile_allows_private_opt_in=profile_allows_private,
         is_multi_user=sec_ctx["multi_user"],
@@ -4571,7 +4588,7 @@ def _tool_list_worktrees(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         server.repo_root, epic_arg=epic_arg
     )
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(server.repo_root)
 
     rows: list[dict[str, Any]] = []
@@ -4658,7 +4675,7 @@ def _tool_worktree_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[
     wt_arg = str(args.get("worktree") or "").strip() or None
 
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(server.repo_root)
 
     ep_name: str | None = None
@@ -4908,7 +4925,7 @@ def _build_finops_payload(
 
 def _tool_finops_leaderboard(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     exclude_private_req = bool(args.get("exclude_private", True))
     share_card = bool(args.get("share_card", False))
     gate = evaluate_mcp_resource_gate(
@@ -4934,7 +4951,7 @@ def _read_resource_finops(
     exclude_private_requested: bool = True,
 ) -> dict[str, Any]:
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     gate = evaluate_mcp_resource_gate(
         profile_allows_private_opt_in=profile_allows_private,
         is_multi_user=sec_ctx["multi_user"],
@@ -5201,7 +5218,7 @@ def _tool_worktree_gc(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
         card_worktrees=card_worktrees,
     )
     sec_ctx = _security_context(server.repo_root)
-    profile_allows_private = server.profile in ("cos", "full")
+    profile_allows_private = server.profile in ("owner_readonly", "cos", "full")
     private_epic_names, private_epic_rels, _ = _collect_private_epic_scope(server.repo_root)
     priv_wt_paths = {
         card_worktrees[uid]
@@ -5324,7 +5341,7 @@ def _resolve_mcp_exclude_private(
     ctx = sec_ctx if sec_ctx is not None else _security_context(server.repo_root)
     exclude_private_req = bool(args.get("exclude_private", False))
     gate_verdict = evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(server.profile in ("cos", "full")),
+        profile_allows_private_opt_in=(server.profile in ("owner_readonly", "cos", "full")),
         is_multi_user=ctx["multi_user"],
         is_private_stream=True,
         exclude_private_requested=exclude_private_req,
@@ -6555,6 +6572,43 @@ def _tool_knowledge_flag(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     )
 
 
+def _tool_request_human_permission(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
+    assert card_id is not None
+    awaiting_kind = str(args.get("awaiting_kind") or "").strip().lower()
+    reason = str(args.get("reason") or "").strip()
+    if not reason:
+        raise ValueError("reason must not be empty")
+    threshold = float(args.get("reminder_threshold_minutes") or 15.0)
+    res = epic_mod.wait_human_card(
+        ep,
+        card_id,
+        awaiting_kind=awaiting_kind,
+        reason=reason,
+        actor=server.agent,
+        reminder_threshold_minutes=threshold,
+    )
+    return _scrub_host_paths_obj(
+        {
+            "ok": True,
+            "epic": res.get("epic") or ep.name,
+            "card_id": card_id,
+            "status": res.get("status"),
+            "card_status": res.get("card_status"),
+            "awaiting": res.get("awaiting"),
+            "awaiting_kind": res.get("awaiting_kind"),
+            "reason": res.get("reason"),
+            "human_wait_paused": bool(res.get("human_wait_paused", True)),
+            "started_at": res.get("started_at"),
+            "gate_decision": res.get("gate_decision"),
+            "owner_inbox_id": (res.get("owner_inbox") or {}).get("id"),
+            "webhook_event": res.get("webhook_event"),
+            "outcome_state": "applied",
+        },
+        server.repo_root,
+    )
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (25 tools) ----
@@ -7486,6 +7540,34 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["title"],
             ),
             handler=_tool_knowledge_flag,
+        ),
+        McpToolSpec(
+            name="eos_request_human_permission",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Pause a card waiting on human permission, login, external access, or manual action; "
+                "marks status=blocked, awaiting=owner, logs OWNER_INBOX.md, and emits human_permission_required webhook."
+            ),
+            input_schema=_schema(
+                {
+                    "card_id": {"type": "string", "description": "Card ID or EPIC_ID/CARD_ID."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
+                    "awaiting_kind": {
+                        "type": "string",
+                        "enum": ["permission", "login", "external_access", "manual_action"],
+                        "description": "Type of human intervention needed.",
+                    },
+                    "reason": {"type": "string", "description": "Clear explanation of what permission/login/action is needed."},
+                    "reminder_threshold_minutes": {
+                        "type": "number",
+                        "minimum": 0,
+                        "description": "Minutes before emitting a single $0 reminder nudge (default: 15).",
+                    },
+                },
+                required=["card_id", "awaiting_kind", "reason"],
+            ),
+            handler=_tool_request_human_permission,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(

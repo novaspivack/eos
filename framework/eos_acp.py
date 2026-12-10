@@ -1265,11 +1265,43 @@ class AcpServer:
                 )
                 if tr_res.get("outcome_state") == "cancelled":
                     return self._cancelled_response(session_id=sess.session_id, action=action)
+                meth_recs: list[dict[str, Any]] = []
+                ctrl_route: dict[str, Any] | None = None
+                try:
+                    try:
+                        import eos_methodologies as _eos_methodologies  # type: ignore[import-not-found]
+                    except ImportError:
+                        from . import eos_methodologies as _eos_methodologies  # type: ignore[no-redef]
+                    q_txt = str(action_params.get("epic") or "eos status overview").strip()
+                    meth_recs = _eos_methodologies.recommend_methodologies(
+                        self.repo_root,
+                        q_txt,
+                        limit=3,
+                        include_user_homes=False,
+                    )
+                except Exception:  # noqa: BLE001
+                    meth_recs = []
+                try:
+                    try:
+                        import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+                    except ImportError:
+                        from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+                    ctrl_route = _eos_control_loops.route_control_event(
+                        self.repo_root,
+                        event_kind="dispatch",
+                        actor="human" if sess.mode == "readonly" else "cos",
+                        target_epic=str(action_params.get("epic") or "").strip() or None,
+                        watcher_active=True,
+                    )
+                except Exception:  # noqa: BLE001
+                    ctrl_route = None
                 payload = {
                     "overview": ov_res.get("data"),
                     "trust": tr_res.get("data"),
                     "mode": sess.mode,
                     "exclude_private": eff_exclude,
+                    "methodology_recommendations": meth_recs[:3],
+                    "control_loop_routing": ctrl_route,
                     "outcome_state": "done",
                 }
             elif action == "overview":

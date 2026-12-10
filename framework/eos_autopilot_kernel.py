@@ -1049,11 +1049,16 @@ def evaluate_autopilot_dispatch_gate(
     card_auto_dispatch: bool = True,
     trust_tier: str = "local_self",
     human_promoted: bool = False,
+    topology: str = "autopilot_reflex",
+    actor: str = "autopilot",
+    target_swarm_post_verify: bool = False,
+    cyclic_loop_detected: bool = False,
+    watcher_active: bool = True,
 ) -> tuple[bool, str]:
     """Pure finite dispatch gate for Autopilot worker launch (Lean 4 ready).
 
-    Returns ``(True, "allow_dispatch")`` ONLY when all 8 safety preconditions
-    AND the inbox quarantine gate pass.
+    Returns ``(True, "allow_dispatch")`` ONLY when all 8 safety preconditions,
+    the inbox quarantine gate, and ``eos_control_loops.evaluate_control_loop_authority_gate`` pass.
     """
     if not bool(module_enabled):
         return False, "deny_module_disabled"
@@ -1083,6 +1088,20 @@ def evaluate_autopilot_dispatch_gate(
     )
     if q_decision != "allow_dispatch":
         return False, "deny_quarantined"
+    try:
+        import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+    except ImportError:
+        from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+    ctrl_dec = _eos_control_loops.evaluate_control_loop_authority_gate(
+        topology=topology,
+        actor=actor,
+        item_quarantined=False,
+        target_swarm_post_verify=bool(target_swarm_post_verify),
+        cyclic_loop_detected=bool(cyclic_loop_detected),
+        watcher_active=bool(watcher_active),
+    )
+    if ctrl_dec != "allow_dispatch":
+        return False, f"deny_control_loop:{ctrl_dec}"
     return True, "allow_dispatch"
 
 
@@ -2294,6 +2313,35 @@ class StartupContextMiddleware:
         else:
             lines.append("(none)")
 
+        meth_recs: list[dict[str, Any]] = []
+        if not (eff_exclude_private and short_card.get("is_private")):
+            try:
+                try:
+                    import eos_methodologies as _eos_methodologies  # type: ignore[import-not-found]
+                except ImportError:
+                    from . import eos_methodologies as _eos_methodologies  # type: ignore[no-redef]
+                query_parts = [
+                    str(short_card.get("id") or short_card.get("card_id") or ""),
+                    str(short_card.get("title") or ""),
+                    str(short_epic.get("title") or ""),
+                ]
+                q_str = " ".join(p for p in query_parts if p and p != "[redacted]").strip()
+                if q_str:
+                    meth_recs = _eos_methodologies.recommend_methodologies(
+                        self.repo_root,
+                        q_str,
+                        card_meta=active_card if isinstance(active_card, Mapping) else None,
+                        limit=3,
+                        include_user_homes=False,
+                    )
+                    meth_fmt = _eos_methodologies.format_methodology_recommendations(meth_recs)
+                    if meth_fmt:
+                        lines.append("")
+                        lines.append("## Recommended Methodologies ($0)")
+                        lines.append(meth_fmt)
+            except Exception:  # noqa: BLE001
+                meth_recs = []
+
         rendered = "\n".join(lines)
         if len(rendered) > self.max_total_chars:
             rendered = rendered[: max(0, self.max_total_chars - 15)] + "\n...[truncated]"
@@ -2306,6 +2354,7 @@ class StartupContextMiddleware:
                 "fenced_hints": fenced_hints,
                 "truncated_count": truncated_count,
             },
+            "methodology_recommendations": meth_recs[:3],
             "rendered_prompt": rendered,
             "exclude_private": eff_exclude_private,
             "decoupled": True,
@@ -3808,10 +3857,80 @@ def load_budget_reservations(repo_root: Path | str, *, now_ts: float | None = No
     return _prune_and_normalize_reservations_doc(raw, now_ts=now)
 
 
+def compute_effective_wall_minutes_for_card(
+    repo_root: Path | str,
+    epic_id: str,
+    card_id: str,
+    *,
+    total_elapsed_seconds: float | int,
+    now_ts: float | None = None,
+) -> float:
+    """Compute effective wall minutes for a card excluding ``eos_human_wait`` paused intervals."""
+    try:
+        import eos_human_wait as _eos_human_wait  # type: ignore[import-not-found]
+    except ImportError:
+        from . import eos_human_wait as _eos_human_wait  # type: ignore[no-redef]
+    return _eos_human_wait.compute_effective_wall_minutes(
+        repo_root,
+        epic_id,
+        card_id,
+        total_elapsed_seconds=total_elapsed_seconds,
+        now_ts=now_ts,
+    )
+
+
+def _effective_invocations_wall_seconds(
+    repo_root: Path,
+    invocations: Sequence[Mapping[str, Any]],
+    *,
+    hour_cutoff: float,
+    now_ts: float,
+) -> float:
+    """Sum rolling 1h runner wall seconds while subtracting ``eos_human_wait`` paused intervals."""
+    try:
+        import eos_human_wait as _eos_human_wait  # type: ignore[import-not-found]
+    except ImportError:
+        from . import eos_human_wait as _eos_human_wait  # type: ignore[no-redef]
+
+    raw_by_card: dict[tuple[str, str], float] = {}
+    unattributed_s = 0.0
+    for inv in invocations:
+        if float(inv.get("ts") or 0.0) < hour_cutoff:
+            continue
+        raw_s = max(0.0, float(inv.get("wall_seconds") or 0.0))
+        explicit_paused = max(0.0, float(inv.get("paused_wall_seconds") or 0.0))
+        eff_raw_s = max(0.0, raw_s - explicit_paused)
+        cuid = str(inv.get("card_uid") or "").strip()
+        if "/" in cuid:
+            eid, cid = cuid.split("/", 1)
+            eid = eid.strip()
+            cid = cid.strip()
+            if eid and cid:
+                raw_by_card[(eid, cid)] = raw_by_card.get((eid, cid), 0.0) + eff_raw_s
+                continue
+        unattributed_s += eff_raw_s
+
+    total_s = unattributed_s
+    for (eid, cid), card_raw_s in raw_by_card.items():
+        try:
+            eff_min = _eos_human_wait.compute_effective_wall_minutes(
+                repo_root,
+                eid,
+                cid,
+                total_elapsed_seconds=card_raw_s,
+                now_ts=now_ts,
+            )
+            total_s += max(0.0, eff_min * 60.0)
+        except Exception:  # noqa: BLE001
+            total_s += card_raw_s
+    return total_s
+
+
 def get_budget_reservation_summary(repo_root: Path | str, *, now_ts: float | None = None) -> dict[str, Any]:
     """Compute active reserved USD and rolling 1h invocation/wall-time/spend totals."""
+    root = Path(repo_root).expanduser().resolve()
     now = time.time() if now_ts is None else float(now_ts)
-    doc = load_budget_reservations(repo_root, now_ts=now)
+    doc = load_budget_reservations(root, now_ts=now)
     active_usd = 0.0
     active_count = 0
     for rec in doc["reservations"].values():
@@ -3821,13 +3940,12 @@ def get_budget_reservation_summary(repo_root: Path | str, *, now_ts: float | Non
 
     hour_cutoff = now - 3600.0
     inv_1h = 0
-    wall_s_1h = 0.0
     cost_1h = 0.0
     for inv in doc["invocations"]:
         if float(inv.get("ts") or 0.0) >= hour_cutoff:
             inv_1h += 1
-            wall_s_1h += max(0.0, float(inv.get("wall_seconds") or 0.0))
             cost_1h += max(0.0, float(inv.get("cost_usd") or 0.0))
+    wall_s_1h = _effective_invocations_wall_seconds(root, doc["invocations"], hour_cutoff=hour_cutoff, now_ts=now)
 
     return {
         "active_reservations": active_count,
@@ -3871,10 +3989,8 @@ def reserve_dispatch_slots(
         )
         hour_cutoff = now - 3600.0
         inv_1h = sum(1 for inv in doc["invocations"] if float(inv.get("ts") or 0.0) >= hour_cutoff)
-        wall_min_1h = sum(
-            max(0.0, float(inv.get("wall_seconds") or 0.0))
-            for inv in doc["invocations"]
-            if float(inv.get("ts") or 0.0) >= hour_cutoff
+        wall_min_1h = _effective_invocations_wall_seconds(
+            root, doc["invocations"], hour_cutoff=hour_cutoff, now_ts=now
         ) / 60.0
         cost_1h = sum(
             max(0.0, float(inv.get("cost_usd") or 0.0))

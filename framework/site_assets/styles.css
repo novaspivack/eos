@@ -7628,4 +7628,150 @@ dialog.rewind-dialog {
   }
 }
 
+/* Human-Wait Attention + Reversible Archive & Trash Bin (RTL-safe logical properties) */
+.human-wait-section {
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
+  background: color-mix(in srgb, var(--warn) 8%, var(--bg-elevated));
+  border-radius: var(--radius-sm);
+  padding-block: 10px;
+  padding-inline: 12px;
+  margin-block-end: 10px;
+}
+
+.human-wait-heading {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin-block-end: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.human-wait-item {
+  border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
+  background: var(--bg-surface);
+  border-radius: var(--radius-sm);
+  padding-block: 8px;
+  padding-inline: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.human-wait-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.k-lifecycle-drawer {
+  margin-block: 10px;
+  padding-block: 12px;
+  padding-inline: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.k-lifecycle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block-end: 10px;
+}
+
+.k-lifecycle-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.k-lifecycle-pane {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  padding-block: 10px;
+  padding-inline: 12px;
+  min-width: 0;
+}
+
+.k-lifecycle-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-block-end: 8px;
+}
+
+.k-lifecycle-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-block: 8px;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.k-lifecycle-row-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.k-lifecycle-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.trash-purge-dialog {
+  max-width: min(480px, 94vw);
+}
+
+.trash-purge-summary {
+  margin-block: 0 12px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.trash-purge-confirm-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block-end: 14px;
+  font-size: 12.5px;
+}
+
+.trash-purge-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .k-lifecycle-cols {
+    grid-template-columns: 1fr;
+  }
+  .k-lifecycle-row-actions .btn,
+  .human-wait-item .btn,
+  .trash-purge-actions .btn {
+    min-height: 40px;
+  }
+}
+
 

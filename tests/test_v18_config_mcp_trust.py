@@ -263,7 +263,7 @@ def test_load_and_validate_release_playbook_config_clamping(
 
 
 def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
-    assert eos_mcp.VALID_MCP_PROFILES == ("readonly", "inbox_only", "cos", "full")
+    assert eos_mcp.VALID_MCP_PROFILES == ("readonly", "owner_readonly", "inbox_only", "cos", "full")
     assert eos_mcp.VALID_MCP_TOOL_TIERS == (
         "read",
         "inbox_intake",
@@ -278,6 +278,11 @@ def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
         ("readonly", "cos_write"): "deny_profile",
         ("readonly", "execution_claim"): "deny_profile",
         ("readonly", "human_only_escape"): "deny_human_only",
+        ("owner_readonly", "read"): "allow",
+        ("owner_readonly", "inbox_intake"): "deny_profile",
+        ("owner_readonly", "cos_write"): "deny_profile",
+        ("owner_readonly", "execution_claim"): "deny_profile",
+        ("owner_readonly", "human_only_escape"): "deny_human_only",
         ("inbox_only", "read"): "deny_profile",
         ("inbox_only", "inbox_intake"): "allow",
         ("inbox_only", "cos_write"): "deny_profile",
@@ -294,7 +299,7 @@ def test_mcp_tool_gate_20_state_matrix_exhaustive() -> None:
         ("full", "execution_claim"): "allow",
         ("full", "human_only_escape"): "deny_human_only",
     }
-    assert len(expected_matrix) == 20
+    assert len(expected_matrix) == 25
     for (profile, tier), decision in expected_matrix.items():
         assert eos_mcp.evaluate_mcp_tool_gate(profile, tier) == decision
 
@@ -310,16 +315,18 @@ def test_inbox_only_profile_is_strictly_blind_write_only_and_preserves_eos_inbox
     repo = _make_repo(tmp_path, "inbox_only_repo")
     inbox_srv = eos_mcp.EosMcpServer(repo, profile="inbox_only", agent="external-drop-bot")
     ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly")
+    oro_srv = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
     cos_srv = eos_mcp.EosMcpServer(repo, profile="cos")
     full_srv = eos_mcp.EosMcpServer(repo, profile="full")
 
-    # Exact tool counts: readonly=25, inbox_only=1, cos=50, full=52
+    # Exact tool counts: readonly=25, owner_readonly=25, inbox_only=1, cos=51, full=53
     assert len(ro_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]) == 25
+    assert len(oro_srv.handle_message({"jsonrpc": "2.0", "id": 11, "method": "tools/list"})["result"]["tools"]) == 25
     inbox_tools = inbox_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert [t["name"] for t in inbox_tools] == ["eos_intake_add"]
     assert inbox_tools[0]["annotations"]["effect_class"] == "change"
-    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 50
-    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 52
+    assert len(cos_srv.handle_message({"jsonrpc": "2.0", "id": 3, "method": "tools/list"})["result"]["tools"]) == 51
+    assert len(full_srv.handle_message({"jsonrpc": "2.0", "id": 4, "method": "tools/list"})["result"]["tools"]) == 53
 
     # Blind write-only: zero resources or prompts exposed or readable
     assert inbox_srv.handle_message({"jsonrpc": "2.0", "id": 5, "method": "resources/list"})["result"]["resources"] == []

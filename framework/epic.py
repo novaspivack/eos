@@ -85,7 +85,7 @@ if __name__ == "__main__":
     # when vendored eos/epic.py is executed directly as a CLI tool.
     sys.dont_write_bytecode = True
 
-from _atomic import atomic_write_text
+from _atomic import atomic_write_json, atomic_write_text
 import eos_config
 import eos_device
 import eos_factory
@@ -134,7 +134,11 @@ _BASE_OPTIONAL_KEYS = (
     "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
     "session_tool", "session_id", "chat_title",
-    "awaiting", "question", "tags", "issue",
+    "awaiting", "awaiting_kind", "question", "tags", "issue",
+    "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
+    "human_wait_reason", "paused_wall_seconds",
+    "archived", "archived_at", "archived_by", "archived_reason",
+    "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "priority", "hold", "hold_reason", "wake_on",
     "quarantine", "auto_dispatch", "trust_tier", "human_promoted",
     "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
@@ -151,7 +155,10 @@ NULLABLE_STR_KEYS = (
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
-    "awaiting", "question", "hold_reason",
+    "awaiting", "awaiting_kind", "question", "hold_reason",
+    "human_wait_started_at", "human_wait_resumed_at", "human_wait_reason",
+    "archived_at", "archived_by", "archived_reason",
+    "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
 )
@@ -165,7 +172,12 @@ _BASE_FRONT_MATTER_ORDER = (
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
-    "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "question", "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
+    "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "awaiting_kind", "question",
+    "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
+    "human_wait_reason", "paused_wall_seconds",
+    "archived", "archived_at", "archived_by", "archived_reason",
+    "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
+    "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
 )
@@ -3187,10 +3199,28 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         if not isinstance(pf, str) or (not eff_moved_re.match(pf) and not _INB_CARD_ID_RE.match(pf)):
             errs.append(f"{name}: 'promoted_from' {pf!r} must be '<EPIC_ID>/<card id>' (for example EPIC_002_IDE/IDE-12)")
     if meta.get("awaiting") not in (None, ""):
-        if not str(meta.get("question") or "").strip():
+        has_q = bool(str(meta.get("question") or "").strip())
+        has_hw = bool(str(meta.get("awaiting_kind") or "").strip()) and bool(str(meta.get("human_wait_reason") or "").strip())
+        if not has_q and not has_hw:
             errs.append(f"{name}: 'awaiting: {meta.get('awaiting')}' needs a 'question' line (the one question to put to them)")
     elif meta.get("question") not in (None, ""):
         errs.append(f"{name}: 'question' without 'awaiting' (set awaiting, or remove the question once it is answered)")
+    if "awaiting_kind" in meta and meta["awaiting_kind"] is not None:
+        if (
+            not isinstance(meta["awaiting_kind"], str)
+            or meta["awaiting_kind"].strip().lower() not in ("permission", "login", "external_access", "manual_action")
+        ):
+            errs.append(
+                f"{name}: 'awaiting_kind' {meta['awaiting_kind']!r} must be permission, login, external_access, or manual_action"
+            )
+    if "requires_capabilities" in meta and meta["requires_capabilities"] is not None:
+        rc = meta["requires_capabilities"]
+        if not (isinstance(rc, list) and all(isinstance(x, str) and x.strip() for x in rc)):
+            errs.append(f"{name}: 'requires_capabilities' must be a list of non-empty strings or null")
+    if "paused_wall_seconds" in meta and meta["paused_wall_seconds"] is not None:
+        pws = meta["paused_wall_seconds"]
+        if isinstance(pws, bool) or not isinstance(pws, (int, float)) or float(pws) < 0.0:
+            errs.append(f"{name}: 'paused_wall_seconds' must be a non-negative number or null")
     if "issue" in meta and meta["issue"] not in (True, False):
         errs.append(f"{name}: 'issue' must be true or false when present")
     if "priority" in meta and meta["priority"] is not None:
@@ -3228,7 +3258,7 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             )
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
-    for bkey in ("quarantine", "auto_dispatch", "human_promoted"):
+    for bkey in ("quarantine", "auto_dispatch", "human_promoted", "human_wait_paused", "archived", "trashed"):
         if bkey in meta and meta[bkey] is not None and not isinstance(meta[bkey], bool):
             errs.append(f"{name}: '{bkey}' must be true, false, or null")
     if "attachments" in meta and meta["attachments"] is not None:
@@ -8099,10 +8129,25 @@ def assess_card_liveness(
     except Exception:  # noqa: BLE001
         dec_blockers = []
 
+    hw_exempt = False
+    try:
+        import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+        hw_exempt = _eos_human_wait.is_human_wait_exempt_from_reclaim(
+            eff_root, epic.name, card.id, card_meta=card
+        )
+    except Exception:  # noqa: BLE001
+        hw_exempt = False
+
     if is_card_held(card):
         liveness_status = "held"
         stalled = False
         reason = f"card is on hold ({card.opt('hold_reason') or 'owner hold'})"
+        recommended_status = card.status
+    elif hw_exempt:
+        liveness_status = "waiting_for_human"
+        stalled = False
+        reason = f"card is waiting for human ({card.opt('awaiting_kind') or card.opt('awaiting') or 'owner'})"
         recommended_status = card.status
     elif bool(card.opt("awaiting")):
         liveness_status = "awaiting"
@@ -9638,6 +9683,140 @@ def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str |
     return path, inbox_entry
 
 
+def wait_human_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    awaiting_kind: str,
+    reason: str,
+    actor: str = "agent",
+    reminder_threshold_minutes: float = 15.0,
+) -> dict[str, Any]:
+    """Transition a card into ``waiting_for_human`` (`status: blocked`, `awaiting: owner`) safely without nested locks."""
+    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+    repo_root = epic.repo_root or epic.root
+    target_epic = resolve_shared_epic(epic)
+    card_path = target_epic.work / f"{card_id}.md"
+    if not card_path.is_file():
+        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+    pre_card = parse_card(card_path)
+    if pre_card.error:
+        raise EosError(f"{card_path.name}: {pre_card.error}")
+
+    hw_res = _eos_human_wait.request_human_wait(
+        repo_root,
+        target_epic.name,
+        card_id,
+        awaiting_kind=awaiting_kind,
+        reason=reason,
+        actor=actor,
+        reminder_threshold_minutes=reminder_threshold_minutes,
+    )
+    clean_kind = str(hw_res["awaiting_kind"])
+    clean_reason = str(hw_res["reason"])
+    updates: dict[str, Any] = {
+        "status": "blocked",
+        "awaiting": "owner",
+        "awaiting_kind": clean_kind,
+        "question": f"[{clean_kind}] {clean_reason}",
+        "human_wait_paused": True,
+        "human_wait_started_at": hw_res["started_at"],
+        "human_wait_reason": clean_reason,
+    }
+    _mutate_unclaimed_card_front_matter(
+        target_epic,
+        card_id,
+        updates,
+        f"waiting for human [{clean_kind}] ({actor}): {clean_reason}",
+        allow_if_claimed=True,
+    )
+    inbox_entry = append_owner_inbox(
+        target_epic,
+        message=f"[{clean_kind}] {clean_reason}",
+        kind="human_permission_required",
+        card_id=card_id,
+        author=actor,
+    )
+    _emit_webhook_best_effort(
+        repo_root,
+        "human_permission_required",
+        epic=target_epic.name,
+        card=card_id,
+        actor=actor,
+        summary=f"[{clean_kind}] {card_id}: {clean_reason}",
+        metadata=hw_res["webhook_payload"]["metadata"],
+    )
+    return {
+        **hw_res,
+        "epic": target_epic.name,
+        "owner_inbox": inbox_entry,
+    }
+
+
+def resume_human_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    actor: str = "human",
+    note: str = "",
+) -> dict[str, Any]:
+    """Human-only resume from ``waiting_for_human``; clears awaiting/hold/blocked and accumulates paused wall seconds."""
+    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+    repo_root = epic.repo_root or epic.root
+    target_epic = resolve_shared_epic(epic)
+    card_path = target_epic.work / f"{card_id}.md"
+    if not card_path.is_file():
+        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+    pre_card = parse_card(card_path)
+    if pre_card.error:
+        raise EosError(f"{card_path.name}: {pre_card.error}")
+
+    hw_res = _eos_human_wait.resume_human_wait(
+        repo_root,
+        target_epic.name,
+        card_id,
+        actor=actor,
+        note=note,
+    )
+    next_status = "in_progress" if bool(pre_card.opt("agent")) else "todo"
+    clean_note = str(note or "").strip()
+    updates: dict[str, Any] = {
+        "status": next_status,
+        "awaiting": None,
+        "awaiting_kind": None,
+        "question": None,
+        "human_wait_paused": False,
+        "human_wait_resumed_at": hw_res["resumed_at"],
+        "paused_wall_seconds": hw_res["paused_wall_seconds"],
+        "hold": None,
+        "hold_reason": None,
+    }
+    note_suffix = f": {clean_note}" if clean_note else ""
+    _mutate_unclaimed_card_front_matter(
+        target_epic,
+        card_id,
+        updates,
+        f"human resumed from wait ({actor}){note_suffix}",
+        allow_if_claimed=True,
+    )
+    _emit_webhook_best_effort(
+        repo_root,
+        "resumed",
+        epic=target_epic.name,
+        card=card_id,
+        actor=actor,
+        summary=f"Human resumed {card_id} -> {next_status}",
+        metadata=hw_res["webhook_payload"]["metadata"],
+    )
+    return {
+        **hw_res,
+        "epic": target_epic.name,
+        "card_status": next_status,
+    }
+
+
 CARD_COMMENT_RE = re.compile(
     r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?(?:\s+ET)?)\s*\(@?([^)]+?)\):\s*(.+?)\s*$"
 )
@@ -10361,6 +10540,21 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
                 out.extend(["", recall_footer])
         except Exception:  # noqa: BLE001
             pass
+    try:
+        import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+
+        meth_recs = _eos_methodologies.recommend_methodologies(
+            repo_root,
+            f"{card.id} {card.title}",
+            card_meta=card.meta,
+            limit=3,
+            include_user_homes=False,
+        )
+        meth_footer = _eos_methodologies.format_methodology_recommendations(meth_recs)
+        if meth_footer:
+            out.extend(["", "## Recommended Methodologies & Sandboxed Skills ($0)", "", meth_footer])
+    except Exception:  # noqa: BLE001
+        pass
     return "\n".join(out)
 
 
@@ -13159,6 +13353,29 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_cf.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     it_cf.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    it_loc = it_sub.add_parser("init-local", help="initialize gitignored 0o600 .eos-local/inbox_bridge.yaml for Owner Email-to-CoS")
+    it_loc.add_argument("--owner-email", dest="owner_emails", action="append", required=True, help="verified owner email address (repeatable or comma-separated)")
+    it_loc.add_argument("--inbox-address", dest="inbox_address", required=True, help="EOS intake/CoS inbox email address")
+    it_loc.add_argument("--backend", default="gmail", choices=("resend", "cloudflare", "smtp", "gmail"), help="outbound email backend (default: gmail)")
+    it_loc.add_argument("--account-profile", dest="account_profile", default="", help="optional mail client profile label")
+    it_loc.add_argument("--expected-repo-slug", dest="expected_repo_slug", default="", help="optional expected repo slug")
+    it_loc.add_argument("--overwrite", action="store_true", help="overwrite existing .eos-local/inbox_bridge.yaml")
+    it_loc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_loc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_w = it_sub.add_parser("watch-email", help="inspect/run email bridge watcher or install launchd email-watcher service")
+    it_w.add_argument("--install-launchd", dest="install_launchd", action="store_true", help="install macOS launchd plist for dev.epicos.email-watcher")
+    it_w.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files or mutating state")
+    it_w.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
+    it_w.add_argument("--launch-agents-dir", dest="launch_agents_dir", type=Path, default=None, help="override ~/Library/LaunchAgents directory")
+    it_w_src = it_w.add_mutually_exclusive_group()
+    it_w_src.add_argument("--from-json", dest="from_json", type=Path, default=None, help="path to JSON email export/envelope")
+    it_w_src.add_argument("--from-eml", dest="from_eml", type=Path, default=None, help="path to RFC 5322 .eml message")
+    it_w_src.add_argument("--from-mbox", dest="from_mbox", type=Path, default=None, help="path to mbox archive")
+    it_w_src.add_argument("--stdin", dest="use_stdin", action="store_true", help="read JSON or RFC 5322 email from stdin")
+    it_w.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_w.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
     bd_pres = bd_sub.add_parser("presence", help="list active cross-session agents, roles, tools, hosts, cards, and owns_paths")
@@ -13373,6 +13590,13 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     si_pub.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
     si_pub.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
     si_pub.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    si_snap = si_sub.add_parser("export-snapshot", help="export a Dashboard snapshot JSON (opt-in --include-private; strictly excluded by default)")
+    si_snap.add_argument("--out", type=Path, default=Path(".eos-site/snapshot.json"), help="output JSON path or directory (default: .eos-site/snapshot.json)")
+    si_snap.add_argument("--streams-config", type=Path, default=None, help="optional extra streams YAML file")
+    si_snap.add_argument("--include-private", dest="include_private", action="store_true", default=False, help="opt-in: include private: true streams in snapshot (default: false)")
+    si_snap.add_argument("--repo", type=Path, default=None, help="repository root to scan (default: repo root or cwd)")
+    si_snap.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     dev = sub.add_parser("device", help="detect or show local device capacity profile (~/.eos/device_profile.json)")
     dev_sub = dev.add_subparsers(dest="device_cmd", required=True)
@@ -13604,14 +13828,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     import eos_mcp as _eos_mcp_cli
 
-    mcp = sub.add_parser("mcp", help="run or configure the zero-dependency local MCP JSON-RPC 2.0 stdio server")
+    mcp = sub.add_parser("mcp", help="run or configure the zero-dependency local MCP JSON-RPC 2.0 stdio or loopback HTTP server")
     mcp_sub = mcp.add_subparsers(dest="mcp_cmd", required=True)
-    mcp_serve = mcp_sub.add_parser("serve", help="serve EOS over MCP JSON-RPC 2.0 stdio")
+    mcp_serve = mcp_sub.add_parser("serve", help="serve EOS over MCP JSON-RPC 2.0 (stdio or loopback Streamable HTTP)")
     mcp_serve.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mcp_serve.add_argument("--transport", default="stdio", choices=("stdio", "http"), help="MCP transport (default: stdio)")
+    mcp_serve.add_argument("--host", default="127.0.0.1", help="loopback bind host when --transport http (default: 127.0.0.1)")
+    mcp_serve.add_argument("--port", type=int, default=8766, help="loopback port when --transport http (default: 8766)")
+    mcp_serve.add_argument("--rate-limit", dest="rate_limit", type=int, default=60, help="per-token requests/minute when --transport http (default: 60)")
+    mcp_serve.add_argument("--allowed-hosts", dest="allowed_hosts", nargs="*", default=None, help="optional extra allowed Host header hostnames for tunnel forwarding")
     mcp_serve.add_argument(
         "--profile",
         default="cos",
-        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "inbox_only", "cos", "full"))),
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "owner_readonly", "inbox_only", "cos", "full"))),
         help="least-privilege MCP tool profile (default: cos)",
     )
     mcp_serve.add_argument("--agent", default="cos-agent", help="agent identifier used for MCP writes/claims (default: cos-agent)")
@@ -13620,7 +13849,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mcp_cfg.add_argument(
         "--profile",
         default="cos",
-        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "inbox_only", "cos", "full"))),
+        choices=tuple(getattr(_eos_mcp_cli, "VALID_MCP_PROFILES", ("readonly", "owner_readonly", "inbox_only", "cos", "full"))),
         help="least-privilege MCP tool profile (default: cos)",
     )
 
@@ -14228,6 +14457,20 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     dec_list.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     dec_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    dec_reg = dec_sub.add_parser("register", help="register a structured DEC-* decision in .eos-local/decision_ledger.json")
+    dec_reg.add_argument("id", help="DEC-* decision ID")
+    dec_reg.add_argument("--title", required=True, help="decision title")
+    dec_reg.add_argument("--epic", default="", help="optional epic ID")
+    dec_reg.add_argument("--owner-agent", dest="owner_agent", default="", help="optional owning agent handle")
+    dec_reg.add_argument("--actor-type", dest="actor_type", default="agent", choices=("agent", "human"), help="creating actor type (default: agent)")
+    dec_reg.add_argument("--blocked-cards", dest="blocked_cards", nargs="*", default=[], help="card IDs blocked by this decision")
+    dec_reg.add_argument("--target-paths", dest="target_paths", nargs="*", default=[], help="scoped target paths")
+    dec_reg.add_argument("--depends-on-decision", dest="depends_on_decision", nargs="*", default=[], help="parent DEC-* IDs")
+    dec_reg.add_argument("--domain", default="", help="optional decision domain")
+    dec_reg.add_argument("--summary", default="", help="optional decision summary")
+    dec_reg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dec_reg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     dec_res = dec_sub.add_parser("resolve", help="resolve a pending DEC-* decision and stamp lineage/ref/directive")
     dec_res.add_argument("id", help="DEC-* decision ID")
     dec_res.add_argument("--resolution", required=True, help="decision resolution summary")
@@ -14276,6 +14519,62 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     kn_flg.add_argument("--epic", default=None, help="optional epic ID or path")
     kn_flg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     kn_flg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    wh_p = sub.add_parser("wait-human", parents=[common], help="pause a card waiting on human permission, login, external access, or manual action")
+    wh_p.add_argument("id", help="card ID")
+    wh_p.add_argument("--kind", required=True, choices=("permission", "login", "external_access", "manual_action"), help="awaiting_kind")
+    wh_p.add_argument("--reason", required=True, help="human-readable description of what is needed")
+    wh_p.add_argument("--actor", default="agent", help="requesting actor (default: agent)")
+    wh_p.add_argument("--threshold-minutes", dest="threshold_minutes", type=float, default=15.0, help="single-reminder threshold in minutes (default: 15.0)")
+    wh_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rh_p = sub.add_parser("resume-human", parents=[common], help="human-only resume of a waiting_for_human card (accumulates paused wall time)")
+    rh_p.add_argument("id", help="card ID")
+    rh_p.add_argument("--actor", default="human", help="resuming human actor (default: human)")
+    rh_p.add_argument("--note", default="", help="optional human resume note")
+    rh_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    arc_p = sub.add_parser("archive", parents=[common], help="reversibly archive an unclaimed card into _eos/archive/")
+    arc_p.add_argument("id", help="card ID")
+    arc_p.add_argument("--actor", default="human", help="actor handle (default: human)")
+    arc_p.add_argument("--reason", default="", help="optional archive rationale")
+    arc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    unarc_p = sub.add_parser("unarchive", parents=[common], help="restore an archived card from _eos/archive/ back to _eos/work/")
+    unarc_p.add_argument("id", help="card ID")
+    unarc_p.add_argument("--actor", default="human", help="actor handle (default: human)")
+    unarc_p.add_argument("--reason", default="", help="optional unarchive rationale")
+    unarc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    trs_p = sub.add_parser("trash", parents=[common], help="soft-delete an unclaimed card into _eos/trash/ (reversible)")
+    trs_p.add_argument("id", help="card ID")
+    trs_p.add_argument("--actor", default="human", help="actor handle (default: human)")
+    trs_p.add_argument("--reason", default="", help="optional trash rationale")
+    trs_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rst_p = sub.add_parser("restore", parents=[common], help="restore a soft-deleted card from _eos/trash/ back to _eos/work/")
+    rst_p.add_argument("id", help="card ID")
+    rst_p.add_argument("--actor", default="human", help="actor handle (default: human)")
+    rst_p.add_argument("--reason", default="", help="optional restore rationale")
+    rst_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    prg_p = sub.add_parser("purge", parents=[common], help="human-only permanent delete of trashed cards (requires --confirm-purge)")
+    prg_p.add_argument("ids", nargs="*", default=[], help="trashed card ID(s) to permanently delete")
+    prg_p.add_argument("--confirm-purge", dest="confirm_purge", action="store_true", help="explicitly confirm permanent deletion")
+    prg_p.add_argument("--select-all", dest="select_all", action="store_true", help="permanently delete all cards currently in _eos/trash/")
+    prg_p.add_argument("--actor", default="human", help="actor handle (strictly human-only; default: human)")
+    prg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    svc_p = sub.add_parser("service", help="manage macOS launchd auto-start services for EOS Dashboard, Email Watcher, and Tunnel")
+    svc_sub = svc_p.add_subparsers(dest="service_cmd", required=True)
+    svc_la = svc_sub.add_parser("install-launchd", help="generate/install macOS ~/Library/LaunchAgents/dev.epicos.*.plist")
+    svc_la.add_argument("--with-tunnel", dest="with_tunnel", action="store_true", help="also include dev.epicos.tunnel cloudflared plist")
+    svc_la.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview generated plists without writing files")
+    svc_la.add_argument("--launch-agents-dir", dest="launch_agents_dir", type=Path, default=None, help="override ~/Library/LaunchAgents directory")
+    svc_la.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
+    svc_la.add_argument("--tunnel-name", dest="tunnel_name", default="epicos-tunnel", help="cloudflared tunnel name (default: epicos-tunnel)")
+    svc_la.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    svc_la.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -15009,6 +15308,18 @@ def main(argv: list[str] | None = None) -> int:
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.mcp_cmd == "serve":
+                if getattr(args, "transport", "stdio") == "http":
+                    import eos_mcp_http as _eos_mcp_http  # noqa: PLC0415
+
+                    return _eos_mcp_http.serve_mcp_http(
+                        repo_root,
+                        host=args.host,
+                        port=int(args.port),
+                        profile=args.profile,
+                        rate_limit_per_min=int(args.rate_limit),
+                        allowed_hosts=args.allowed_hosts,
+                        agent=args.agent,
+                    )
                 return _eos_mcp.serve_stdio(
                     repo_root,
                     profile=args.profile,
@@ -16046,6 +16357,38 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     if res.get("embed_path"):
                         print(f"emitted embed bundle: {res['widget_path']} + {res['embed_path']}")
+                return 0
+            if args.site_cmd == "export-snapshot":
+                raw_out = args.out if args.out.is_absolute() else (repo_root / args.out)
+                out_file = raw_out if raw_out.suffix.lower() == ".json" else (raw_out / "snapshot.json")
+                if out_file.is_symlink():
+                    raise EosError(f"Refusing to write snapshot through symlink: {out_file}")
+                out_file.parent.mkdir(parents=True, exist_ok=True)
+                include_priv = bool(getattr(args, "include_private", False))
+                snap = eos_site.site_snapshot(
+                    repo_root,
+                    config_path=resolved_cfg,
+                    extra_streams_path=extra_cfg,
+                    exclude_private=not include_priv,
+                    epic_mod=sys.modules[__name__],
+                    lite=False,
+                )
+                atomic_write_json(out_file, snap, indent=2, ensure_ascii=False)
+                counts = (snap.get("meta") or {}).get("counts") or {}
+                summary = {
+                    "ok": True,
+                    "snapshot_path": str(out_file),
+                    "include_private": include_priv,
+                    "exclude_private": not include_priv,
+                    "counts": counts,
+                }
+                if args.as_json:
+                    print(json.dumps(summary, indent=2))
+                else:
+                    print(
+                        f"exported snapshot -> {out_file} (include_private={include_priv}, "
+                        f"{counts.get('streams', 0)} streams, {counts.get('items', 0)} items)"
+                    )
                 return 0
             return 2
         if args.cmd == "verify-repo":
@@ -17356,6 +17699,30 @@ def main(argv: list[str] | None = None) -> int:
                     for d in decs:
                         print(f"  {d.get('id')} [{d.get('status')}] {d.get('title') or ''}")
                 return 0
+            if args.decide_cmd == "register":
+                res = _eos_mandates.register_decision(
+                    repo_root,
+                    args.id,
+                    title=args.title,
+                    epic=args.epic,
+                    owner_agent=args.owner_agent,
+                    actor_type=args.actor_type,
+                    target_paths=args.target_paths,
+                    blocked_cards=args.blocked_cards,
+                    depends_on_decision=args.depends_on_decision,
+                    domain=args.domain,
+                    summary=args.summary,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    dec_info = res.get("decision") if isinstance(res.get("decision"), dict) else res
+                    print(
+                        f"registered decision {dec_info.get('id', args.id)} "
+                        f"[status={dec_info.get('status', 'pending')}]"
+                        + (" (deduplicated)" if res.get("deduplicated") else "")
+                    )
+                return 0
             if args.decide_cmd == "resolve":
                 if args.save_rule:
                     sp = Path(args.save_rule).expanduser()
@@ -17985,6 +18352,110 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(res, indent=2))
                 else:
                     print(res.get("summary_markdown") or "")
+                return 0
+            if args.intake_cmd == "init-local":
+                import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+
+                owner_list: list[str] = []
+                for item in args.owner_emails:
+                    for part in str(item).split(","):
+                        if part.strip():
+                            owner_list.append(part.strip())
+                res = _eos_email_cos.init_local_email_bridge(
+                    repo_root,
+                    owner_emails=owner_list,
+                    inbox_address=args.inbox_address,
+                    backend=args.backend,
+                    account_profile=args.account_profile,
+                    expected_repo_slug=args.expected_repo_slug,
+                    overwrite=bool(args.overwrite),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"initialized local email bridge -> {res['rel_path']} "
+                        f"(backend={res['backend']}, inbox={res['inbox_address']}, owners={len(res['owner_emails'])})"
+                    )
+                return 0
+            if args.intake_cmd == "watch-email":
+                import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+
+                if getattr(args, "install_launchd", False):
+                    res = _eos_email_cos.install_launchd_services(
+                        repo_root,
+                        services=("email-watcher",),
+                        launch_agents_dir=args.launch_agents_dir,
+                        dry_run=bool(args.dry_run),
+                        port=int(args.port or 8765),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        tag = " (dry-run)" if res.get("dry_run") else ""
+                        print(f"watch-email launchd{tag}: {res['count']} service(s) -> {res['launch_agents_dir']}")
+                    return 0
+                has_input = bool(args.use_stdin or args.from_json or args.from_eml or args.from_mbox)
+                if has_input:
+                    stdin_text = sys.stdin.read() if args.use_stdin else None
+                    if args.dry_run:
+                        res = _dry_run_sync_email_inbox(
+                            repo_root,
+                            from_json=args.from_json,
+                            from_eml=args.from_eml,
+                            from_mbox=args.from_mbox,
+                            stdin_text=stdin_text,
+                        )
+                    else:
+                        res = eos_intake.sync_email_inbox(
+                            repo_root,
+                            from_json=args.from_json,
+                            from_eml=args.from_eml,
+                            from_mbox=args.from_mbox,
+                            stdin_text=stdin_text,
+                        )
+                else:
+                    bridge_cfg = _eos_email_cos._load_local_bridge_raw(repo_root)
+                    res = {
+                        "ok": True,
+                        "dry_run": bool(args.dry_run),
+                        "bridge_configured": bool(bridge_cfg),
+                        "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
+                        "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
+                        "backend": str(bridge_cfg.get("outbound_backend") or ""),
+                    }
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"watch-email: bridge_configured={res.get('bridge_configured', True)} "
+                        f"inbox={res.get('inbox_address') or 'none'}"
+                    )
+                return 0
+            return 2
+        if args.cmd == "service":
+            import eos_email_cos as _eos_email_cos  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.service_cmd == "install-launchd":
+                svcs = ["dashboard", "email-watcher"]
+                if getattr(args, "with_tunnel", False):
+                    svcs.append("tunnel")
+                res = _eos_email_cos.install_launchd_services(
+                    repo_root,
+                    services=tuple(svcs),
+                    launch_agents_dir=args.launch_agents_dir,
+                    dry_run=bool(args.dry_run),
+                    port=int(args.port or 8765),
+                    tunnel_name=args.tunnel_name,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    tag = " (dry-run)" if res.get("dry_run") else ""
+                    print(f"install-launchd{tag}: {res['count']} service(s) -> {res['launch_agents_dir']}")
+                    for item in res["services"]:
+                        print(f"  - {item['label']} ({item['service']}): {item['path']}")
                 return 0
             return 2
         if args.cmd == "factory":
@@ -18709,6 +19180,64 @@ def main(argv: list[str] | None = None) -> int:
             for w in reason_diversity_warnings(read_reasons(epic.migration / "FACT_EXPLAINED.csv"), "migration/FACT_EXPLAINED.csv"):
                 print(f"WARN: {w}")
             return 1 if n_missing else 0
+        if args.cmd == "wait-human":
+            res = wait_human_card(
+                epic,
+                args.id,
+                awaiting_kind=args.kind,
+                reason=args.reason,
+                actor=args.actor,
+                reminder_threshold_minutes=float(args.threshold_minutes),
+            )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(f"waiting_for_human {args.id} [{res['awaiting_kind']}]: {res['reason']}")
+            return 0
+        if args.cmd == "resume-human":
+            res = resume_human_card(
+                epic,
+                args.id,
+                actor=args.actor,
+                note=args.note,
+            )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(
+                    f"resumed {args.id} -> {res['card_status']} "
+                    f"(paused={res['paused_wall_minutes']:.1f}m)"
+                )
+            return 0
+        if args.cmd in ("archive", "unarchive", "trash", "restore", "purge"):
+            import eos_card_lifecycle as _eos_card_lifecycle  # noqa: PLC0415
+
+            lc_root = epic.repo_root or epic.root
+            if args.cmd == "archive":
+                res = _eos_card_lifecycle.archive_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
+            elif args.cmd == "unarchive":
+                res = _eos_card_lifecycle.unarchive_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
+            elif args.cmd == "trash":
+                res = _eos_card_lifecycle.trash_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
+            elif args.cmd == "restore":
+                res = _eos_card_lifecycle.restore_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
+            else:
+                res = _eos_card_lifecycle.purge_trashed_cards(
+                    lc_root,
+                    epic.root,
+                    args.ids,
+                    actor=args.actor,
+                    confirm_purge=bool(args.confirm_purge),
+                    select_all=bool(args.select_all),
+                )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                if args.cmd == "purge":
+                    print(f"purged {res['count']} card(s) permanently: {', '.join(res['purged_ids']) or '(none)'}")
+                else:
+                    print(f"{args.cmd}d {res['card_id']} -> {res['new_path']}")
+            return 0
     except (QueuePrecedenceError, ForkedSessionError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
@@ -18740,6 +19269,18 @@ def main(argv: list[str] | None = None) -> int:
             "ReflexError",
             "RecallError",
             "GitHubBridgeGateError",
+            "CardLifecycleError",
+            "CardLifecycleValidationError",
+            "CardLifecycleNotFoundError",
+            "HumanWaitError",
+            "HumanWaitValidationError",
+            "HumanWaitPermissionError",
+            "HumanWaitStateError",
+            "CapabilityPreflightError",
+            "EmailCosError",
+            "EmailCosValidationError",
+            "EmailCosConfigError",
+            "EmailCosAuthorizationError",
         ):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

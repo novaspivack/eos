@@ -3335,6 +3335,38 @@ def orchestrator_tick(
                 },
             )
 
+    control_routing: dict[str, Any] | None = None
+    methodology_recs: list[dict[str, Any]] = []
+    try:
+        try:
+            import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+        control_routing = _eos_control_loops.route_control_event(
+            root,
+            event_kind="dispatch",
+            actor="cos" if pol["leader_type"] == "agent" else "human",
+            target_epic=str(epic) if epic else None,
+            has_cos=(pol["leader_type"] == "agent"),
+            watcher_active=True,
+        )
+    except Exception:  # noqa: BLE001
+        control_routing = None
+    try:
+        try:
+            import eos_methodologies as _eos_methodologies  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_methodologies as _eos_methodologies  # type: ignore[no-redef]
+        meth_query = f"orchestrator watchdog {epic or ''}".strip()
+        methodology_recs = _eos_methodologies.recommend_methodologies(
+            root,
+            meth_query,
+            limit=3,
+            include_user_homes=False,
+        )
+    except Exception:  # noqa: BLE001
+        methodology_recs = []
+
     return {
         "ok": True,
         "enabled": True,
@@ -3342,6 +3374,8 @@ def orchestrator_tick(
         "repo_root": str(root),
         "generated_at": _utc_iso(),
         "zero_overhead": False,
+        "control_loop_routing": control_routing,
+        "methodology_recommendations": methodology_recs[:3],
         "policy_summary": {
             "enabled": True,
             "mode": pol["mode"],
