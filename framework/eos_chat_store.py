@@ -46,14 +46,14 @@ LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 PROVIDER_CATALOG: list[dict[str, Any]] = [
     {
         "id": "local",
-        "label": "Local Deterministic ($0, Offline)",
+        "label": "Built-In Commands Only ($0, No AI)",
         "kind": "local",
         "default_base_url": "",
         "default_model": "eos-local",
         "default_api_key_env": "",
         "requires_key": False,
         "local_detect": False,
-        "notes": "Zero API keys, zero cost, instant grounded Q&A and safe proposal drafting.",
+        "notes": "Zero API keys, zero AI inference: explicit /commands and structured repo lookup only. Choose Ollama/LM Studio ($0 local LLM) or a cloud provider for natural-language reasoning and prose drafting.",
     },
     {
         "id": "ollama",
@@ -143,6 +143,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "api_key_env": "",
     "context_budget_tokens": 16000,
     "auto_rollover_ratio": 0.80,
+    "local_slash_fast_path": True,
 }
 
 # Approximate token cost of the compact grounded EOS snapshot + system prompt per turn
@@ -286,6 +287,14 @@ def _sanitize_settings(raw: dict[str, Any]) -> dict[str, Any]:
         ratio = DEFAULT_SETTINGS["auto_rollover_ratio"]
     ratio = round(max(0.50, min(ratio, 0.95)), 2)
 
+    raw_fast_path = raw.get("local_slash_fast_path", DEFAULT_SETTINGS["local_slash_fast_path"])
+    if isinstance(raw_fast_path, bool):
+        local_slash_fast_path = raw_fast_path
+    elif isinstance(raw_fast_path, str):
+        local_slash_fast_path = raw_fast_path.strip().lower() not in ("0", "false", "no", "off")
+    else:
+        local_slash_fast_path = bool(raw_fast_path)
+
     return {
         "provider": provider,
         "model": model,
@@ -293,6 +302,7 @@ def _sanitize_settings(raw: dict[str, Any]) -> dict[str, Any]:
         "api_key_env": api_key_env,
         "context_budget_tokens": budget,
         "auto_rollover_ratio": ratio,
+        "local_slash_fast_path": local_slash_fast_path,
     }
 
 

@@ -7395,4 +7395,237 @@ dialog.rewind-dialog {
   }
 }
 
+/* --- v1.9.0 Governance, Policy Studio, Flight Recorder, Rollback & Hybrid Chat --- */
+.chat-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px;
+  border-block-end: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+.chat-mode-bar .segmented button {
+  min-height: 36px;
+}
+
+.gov-subview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-block-end: 14px;
+}
+
+.gov-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-block: 12px;
+}
+
+.gov-choice-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding-block: 12px;
+  padding-inline: 12px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: start;
+}
+
+.gov-choice-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gov-choice-btn {
+  min-height: 40px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gov-choice-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.gov-perm-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  margin-block-start: 10px;
+}
+
+.gov-perm-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.4fr) auto minmax(90px, 1fr) minmax(90px, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: 12.5px;
+  text-align: start;
+}
+
+.gov-lock-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  cursor: default;
+  user-select: none;
+}
+
+.gov-constitution-card {
+  border-inline-start: 3px solid var(--accent);
+  padding-block: 10px;
+  padding-inline: 12px;
+  background: var(--bg-surface);
+  border-radius: var(--radius-sm);
+  margin-block: 8px;
+  text-align: start;
+}
+
+.gov-flight-list,
+.gov-proposal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gov-flight-row,
+.gov-proposal-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding-block: 10px;
+  padding-inline: 12px;
+  background: var(--bg-surface);
+  text-align: start;
+}
+
+.gov-proposal-card {
+  border-inline-start: 3px solid var(--warn);
+}
+
+.gov-proposal-card.is-tightens {
+  border-inline-start-color: var(--ok);
+}
+
+.gov-warning-banner {
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--bg-surface));
+  color: var(--text-primary);
+  border-radius: var(--radius);
+  padding-block: 10px;
+  padding-inline: 12px;
+  margin-block-end: 12px;
+  text-align: start;
+}
+
+.gov-diff-stack {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-block: 10px;
+}
+
+.gov-diff-col {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding-block: 8px;
+  padding-inline: 10px;
+  background: var(--bg-surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.pill-waiting {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  background: color-mix(in srgb, var(--warn) 14%, var(--bg-surface));
+  color: var(--text-primary);
+}
+
+.pill-public-gh {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface));
+}
+
+.pill-private-email {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  background: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
+}
+
+.stall-remediate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 6px;
+}
+
+.gov-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.gov-actions-bar .btn,
+.gov-proposal-actions .btn,
+.stall-remediate-bar .btn {
+  min-height: 40px;
+}
+
+.gov-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+
+@media (max-width: 720px) {
+  .gov-setup-grid,
+  .gov-diff-stack,
+  .gov-perm-row {
+    grid-template-columns: 1fr;
+  }
+  .gov-choice-btn,
+  .gov-actions-bar .btn,
+  .gov-proposal-actions .btn,
+  .stall-remediate-bar .btn,
+  .chat-mode-bar .segmented button,
+  .gov-setup-grid input,
+  .gov-setup-grid select {
+    min-height: 40px;
+    max-width: 100%;
+  }
+  .gov-flight-row,
+  .gov-proposal-card,
+  .gov-choice-card {
+    padding-inline: 10px;
+  }
+}
+
 
