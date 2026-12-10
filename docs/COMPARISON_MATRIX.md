@@ -1,6 +1,9 @@
 # EOS Comparison Matrix: Software Factories, Agent Harnesses & Orchestration Frameworks
 
-How **EOS (Epic Operating System)** compares with hosted and self-hosted **AI software factories**, native **coding agent harnesses**, **multi-agent orchestration frameworks**, and **traditional issue trackers**. Your coding models and IDEs are the **brains**; EOS is the **Git-native nervous system for AI agents and swarms** — **not redundant** to existing IDE swarms or harnesses, it **supercharges** them underneath with shared memory, `$0` local reflexes, collision-proof signaling, and safety homeostasis (**zero cloud server**, zero database, and zero mandatory API keys). This guide is factual, fair, and practical — showing where each tool excels, where EOS differs architecturally, and when they work best **together**.
+> **EOS is the agentic nervous system.**
+> **The first cross-platform nervous system for agent and swarm orchestration.**
+
+How **EOS (Epic Operating System)** compares with hosted and self-hosted **AI software factories**, native **coding agent harnesses**, **multi-agent orchestration frameworks**, and **traditional issue trackers**. Your coding models and IDEs are the **brains**; EOS connects the coding agents you already pay for across chats, IDEs, and machines in plain Git files — **not redundant** to existing IDE swarms or harnesses, it **supercharges** them underneath with shared memory, `$0` local reflexes, collision-proof signaling, and safety homeostasis (**zero cloud server**, zero database, and zero mandatory API keys). This guide is factual, fair, and practical — showing where each tool excels, where EOS differs architecturally, and when they work best **together**.
 
 ## Table of Contents
 

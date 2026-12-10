@@ -9,7 +9,10 @@
 [![GitHub stars](https://img.shields.io/github/stars/novaspivack/eos?style=flat)](https://github.com/novaspivack/eos/stargazers)
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
-**EOS is the 100% free, Git-native agentic nervous system — the control plane for AI agents and swarms that turns isolated coding tools across chats, IDEs, and machines into a memory-persistent, collision-proof, formally verified engineering swarm.**
+> **EOS is the agentic nervous system.**
+> **The first cross-platform nervous system for agent and swarm orchestration.**
+
+EOS is the 100% free, Git-native control plane that connects the coding agents you already pay for across chats, IDEs, and machines in plain Git files — turning isolated tools into a memory-persistent, collision-proof, formally verified engineering swarm with zero cloud server, zero database, and zero API keys.
 
 [Quick Start](QUICKSTART.md) · [Platform Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [CLI Cheat Sheet](#cli-cheat-sheet) · [FAQ (84 Q&A)](docs/FAQ.md) · [Handbooks (41 Guides)](docs/handbooks/README.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Releases](https://github.com/novaspivack/eos/releases)
 
