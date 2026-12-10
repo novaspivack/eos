@@ -4754,7 +4754,7 @@ def _pre_extract_chat_context(snapshot: dict[str, Any], message: str) -> dict[st
             "target_card_uid": card_brief["uid"] if card_brief else None,
             "locked_by_claim": bool(mentioned_card.get("claimed")),
         }
-    elif not is_guarded and mentioned_card and re.search(r"\b(priorit|top priority|move to top|rank)\b", action_low):
+    elif not is_guarded and mentioned_card and re.search(r"\b(priorit\w*|top priority|move to top|rank)\b", action_low):
         candidate_intent = {
             "action": "none_locked" if mentioned_card.get("claimed") else "set_priority",
             "confidence": "advisory",

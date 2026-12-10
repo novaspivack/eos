@@ -1263,34 +1263,53 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
                 time.sleep(0.1)
 
             if _can_connect_loopback(http_port) and _can_connect_loopback(site_port):
+                def _loopback_req(
+                    port: int,
+                    method: str,
+                    path: str,
+                    *,
+                    headers: dict[str, str] | None = None,
+                    body: bytes | None = None,
+                    timeout: float = 4.0,
+                ) -> tuple[int, dict[str, str], bytes]:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
+                    try:
+                        conn.request(method, path, body=body, headers=headers or {})
+                        r = conn.getresponse()
+                        raw_b = r.read()
+                        r_hdrs = {k: v for k, v in r.getheaders()}
+                        return r.status, r_hdrs, raw_b
+                    finally:
+                        conn.close()
+
                 # Health check
-                with urllib.request.urlopen(f"http://127.0.0.1:{http_port}/health", timeout=3) as resp:
-                    assert resp.status == 200
-                    assert json.loads(resp.read().decode("utf-8"))["profile"] == "owner_readonly"
+                h_st, _, h_raw = _loopback_req(http_port, "GET", "/health")
+                assert h_st == 200
+                assert json.loads(h_raw.decode("utf-8"))["profile"] == "owner_readonly"
 
                 # 401 on bad token
-                req_bad = urllib.request.Request(
-                    f"http://127.0.0.1:{http_port}/mcp",
-                    data=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode("utf-8"),
+                bad_st, _, _ = _loopback_req(
+                    http_port,
+                    "POST",
+                    "/mcp",
                     headers={"Authorization": "Bearer wrong-token", "Content-Type": "application/json"},
-                    method="POST",
+                    body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode("utf-8"),
                 )
-                with pytest.raises(urllib.error.HTTPError) as exc_401:
-                    urllib.request.urlopen(req_bad, timeout=3)
-                assert exc_401.value.code == 401
+                assert bad_st == 401
 
                 # Initialize + private INBOX read allowed under owner_readonly + write refusal + 429 rate limit
                 def _post_mcp(payload: dict[str, Any], sid: str | None = None) -> tuple[int, dict[str, str], dict[str, Any]]:
                     hdrs = {"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"}
                     if sid:
                         hdrs["Mcp-Session-Id"] = sid
-                    conn = http.client.HTTPConnection("127.0.0.1", http_port, timeout=4)
-                    conn.request("POST", "/mcp", body=json.dumps(payload).encode("utf-8"), headers=hdrs)
-                    r = conn.getresponse()
-                    raw = r.read().decode("utf-8")
-                    res_hdrs = {k: v for k, v in r.getheaders()}
-                    conn.close()
-                    return r.status, res_hdrs, json.loads(raw)
+                    st_c, res_hdrs, raw_b = _loopback_req(
+                        http_port,
+                        "POST",
+                        "/mcp",
+                        headers=hdrs,
+                        body=json.dumps(payload).encode("utf-8"),
+                    )
+                    return st_c, res_hdrs, json.loads(raw_b.decode("utf-8"))
 
                 st_init, hdrs_init, body_init = _post_mcp(
                     {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}}}
@@ -1322,23 +1341,24 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
                     assert stat.S_IMODE(audit_file.stat().st_mode) == 0o600
 
                 # Live site serve --writable + /api/health + Hybrid Chat /ready
-                with urllib.request.urlopen(f"http://127.0.0.1:{site_port}/api/health", timeout=3) as s_resp:
-                    assert s_resp.status == 200
-                    assert json.loads(s_resp.read().decode("utf-8"))["writable"] is True
+                s_st, _, s_raw = _loopback_req(site_port, "GET", "/api/health")
+                assert s_st == 200
+                assert json.loads(s_raw.decode("utf-8"))["writable"] is True
 
-                with urllib.request.urlopen(f"http://127.0.0.1:{site_port}/", timeout=3) as idx_resp:
-                    html = idx_resp.read().decode("utf-8")
-                    csrf_m = re.search(r'"csrf_token"\s*:\s*"([^"]+)"', html)
-                    if csrf_m:
-                        chat_req = urllib.request.Request(
-                            f"http://127.0.0.1:{site_port}/api/chat",
-                            data=json.dumps({"message": "/ready"}).encode("utf-8"),
-                            headers={"Content-Type": "application/json", "X-EOS-CSRF": csrf_m.group(1)},
-                            method="POST",
-                        )
-                        with urllib.request.urlopen(chat_req, timeout=4) as c_resp:
-                            assert c_resp.status == 200
-                            assert "ready" in c_resp.read().decode("utf-8").lower()
+                idx_st, _, idx_raw = _loopback_req(site_port, "GET", "/")
+                assert idx_st == 200
+                html = idx_raw.decode("utf-8")
+                csrf_m = re.search(r'"csrf_token"\s*:\s*"([^"]+)"', html)
+                if csrf_m:
+                    c_st, _, c_raw = _loopback_req(
+                        site_port,
+                        "POST",
+                        "/api/chat",
+                        headers={"Content-Type": "application/json", "X-EOS-CSRF": csrf_m.group(1)},
+                        body=json.dumps({"message": "/ready"}).encode("utf-8"),
+                    )
+                    assert c_st == 200
+                    assert "ready" in c_raw.decode("utf-8").lower()
         finally:
             for p in (mcp_srv, site_srv):
                 p.terminate()

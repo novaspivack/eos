@@ -6609,7 +6609,10 @@ def claim_card(
     effective_wt: str | None = None
     card_branch: str | None = None
     same_primary = True
-    enforce_across_worktrees = bool(strict_paths or eos_config.strict_path_locks())
+    repo_strict_locks = bool((repo_cfg.get("worktree") or {}).get("strict_path_locks")) if isinstance(repo_cfg.get("worktree"), dict) else False
+    if not repo_strict_locks and isinstance(repo_cfg, dict):
+        repo_strict_locks = bool(repo_cfg.get("strict_path_locks"))
+    enforce_across_worktrees = bool(strict_paths or repo_strict_locks or eos_config.strict_path_locks())
     pre_claim_text: str | None = None
     card_uid = f"{target_epic.name}/{card_id}"
     approved_shas: set[str] = set()

@@ -11,15 +11,15 @@
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | S3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S4 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S4 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
 | S5 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **4** | **0** | **0** | **14** | **0** | **0** | **0** | **18** |
+| **Total** | **2** | **0** | **0** | **16** | **0** | **0** | **0** | **18** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 14 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
+| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 16 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
 
 ## Cards
 
@@ -56,8 +56,8 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Pass 2 Spanking Machine — Expanded Lean 4 & TLA+ Invariants, Permanent AST Ratchets, eval-regression-gate & Hostile Seeded Chaos Fuzzing | todo | — | formal-eval-chaos | — | G4 | S3-02, S3-03 |
-| [S4-02](../work/S4-02.md) | Pass 2 Spanking Machine — Multi-Agent Concurrent Stress Simulation (eos sim-lab + Worktree Lab) & Zero-Mock Wheel Stranger E2E | todo | — | simulation-and-stranger-e2e | — | G4 | S3-02, S3-03 |
+| [S4-01](../work/S4-01.md) | Pass 2 Spanking Machine — Expanded Lean 4 & TLA+ Invariants, Permanent AST Ratchets, eval-regression-gate & Hostile Seeded Chaos Fuzzing | done | — | formal-eval-chaos | — | G4 | S3-02, S3-03 |
+| [S4-02](../work/S4-02.md) | Pass 2 Spanking Machine — Multi-Agent Concurrent Stress Simulation (eos sim-lab + Worktree Lab) & Zero-Mock Wheel Stranger E2E | done | — | simulation-and-stranger-e2e | — | G4 | S3-02, S3-03 |
 
 ### S5
 

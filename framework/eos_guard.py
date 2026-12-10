@@ -406,7 +406,7 @@ def _read_freeze_file(root: Path) -> tuple[Path, dict[str, Any]]:
             pass
     try:
         raw = freeze_path.read_text(encoding="utf-8").strip()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise GuardStorageError(f"Failed to read {freeze_path}: {exc}") from exc
     if not raw:
         return freeze_path, {"schema_version": SCHEMA_VERSION, "active": False, "scope_path": ""}
