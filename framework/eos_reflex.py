@@ -1,14 +1,21 @@
-"""Zero-Token Local Reactive Reflex Tree for EOS (v1.7.0).
+"""Zero-Token Local Reactive Reflex Tree & Watch-and-Act Engine for EOS (v1.9.0).
 
-Pure Python 3.9+ stdlib + sibling EOS modules (zero LLM SDKs, zero network
-imports, zero ``shell=True``, zero ``eval``/``exec``, zero ``framework/`` ->
-``modules/`` imports, zero nested ``epic_lock``/``board_lock``).
+Pure Python 3.9+ stdlib + PyYAML (via ``eos_config``) + sibling EOS modules
+(zero LLM SDKs, zero network imports, zero ``shell=True``, zero ``eval``/``exec``,
+zero ``framework/`` -> ``modules/`` imports, zero nested ``epic_lock`` /
+``board_lock`` / ``mandate_lock`` / ``decision_ledger_lock``).
 
-Extends ``v1.6.0`` mechanical ``wake_on:`` triggers (``eos_triggers``) into a
-deterministic ``$0`` local reactive reflex tree that evaluates local
-repo/board/card/budget events and emits wakeup recommendations ONLY when an LLM
-or human owner is genuinely required (``addressed``, ``failed``, or
-``approval``), never on noise, budget-pause, cooldown, or unverified peers.
+Extends ``v1.7.0``/``v1.8.0`` mechanical ``wake_on:`` triggers and inbox
+quarantine with:
+  - Partitioned ``card_hops`` namespace keyed canonically as
+    ``card:<epic_id>/<card_id>`` (immune to bounded event-ring FIFO eviction).
+  - Global rolling 60-second wakes-per-minute token bucket
+    (``DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE = 5``, downward-only via
+    ``eos_mandates.load_effective_governance()`` / ``master_policy.yaml``).
+  - Watch-and-Act trigger kinds (``cron_tick`` via
+    ``eos_triggers.evaluate_card_schedules()``, ``github_issue_opened``,
+    ``github_discussion_opened``, ``email_intake_drop``, ``decision_pending``,
+    ``decision_resolved``) wired to governance & pending ``DEC-*`` blocking.
 """
 
 from __future__ import annotations
@@ -23,7 +30,7 @@ import re
 import stat
 import threading
 import time
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 try:
     import fcntl
@@ -51,6 +58,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_intake
 
 try:
+    import eos_mandates
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_mandates
+
+try:
     import eos_privacy
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
@@ -66,7 +78,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_triggers
 
 
-REFLEX_SCHEMA_VERSION = 1
+REFLEX_SCHEMA_VERSION = 2
 
 DEFAULT_MAX_REFLEX_HOPS = 3
 MIN_REFLEX_HOPS = 1
@@ -80,12 +92,25 @@ DEFAULT_SLOT_CAP = 4
 MIN_SLOT_CAP = 1
 MAX_SLOT_CAP_LIMIT = 64
 
+DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE = 5
+MIN_MAX_REFLEX_WAKES_PER_MINUTE = 1
+MAX_WAKE_TIMESTAMPS = 256
+
 DEFAULT_STALE_CLAIM_SECONDS = 1800
 MAX_DEDUP_HISTORY = 256
 MAX_HOP_ENTRIES = 512
 MAX_COOLDOWN_ENTRIES = 512
 MAX_PRIVATE_KEYS = 1024
 MAX_LOCAL_RULES = 128
+
+WATCH_ACT_TRIGGER_KINDS: tuple[str, ...] = (
+    "cron_tick",
+    "github_issue_opened",
+    "github_discussion_opened",
+    "email_intake_drop",
+    "decision_pending",
+    "decision_resolved",
+)
 
 REFLEX_STATE_REL_PATH = ".eos-local/reflex_state.json"
 REFLEX_LOCK_REL_PATH = ".eos-local/reflex_state.lock"
@@ -311,6 +336,78 @@ DEFAULT_REFLEX_RULES: tuple[dict[str, Any], ...] = (
         "priority": 120,
         "description": "$0 suggest-only triage & dedup hint for quarantined INB-* drops (never auto-dispatches).",
     },
+    {
+        "id": "cron_tick",
+        "event_type": "cron_tick",
+        "classification": "addressed",
+        "action": "wake_scheduled_card",
+        "wake_target": "llm",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 130,
+        "description": "Coalescing UTC schedule due tick for an eligible non-quarantined card.",
+    },
+    {
+        "id": "github_issue_opened",
+        "event_type": "github_issue_opened",
+        "classification": "approval",
+        "action": "triage_github_issue",
+        "wake_target": "owner_inbox",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 170,
+        "description": "New GitHub issue opened; surface to Owner Inbox without autonomous live reply.",
+    },
+    {
+        "id": "github_discussion_opened",
+        "event_type": "github_discussion_opened",
+        "classification": "approval",
+        "action": "triage_github_discussion",
+        "wake_target": "owner_inbox",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 165,
+        "description": "New GitHub discussion opened; surface to Owner Inbox without autonomous live reply.",
+    },
+    {
+        "id": "email_intake_drop",
+        "event_type": "email_intake_drop",
+        "classification": "local_noop",
+        "action": "suggest_inbox_triage",
+        "wake_target": "none",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 120,
+        "description": "$0 suggest-only triage for quarantined email intake drops (never auto-dispatches coding workers).",
+    },
+    {
+        "id": "decision_pending",
+        "event_type": "decision_pending",
+        "classification": "approval",
+        "action": "route_owner_inbox",
+        "wake_target": "owner_inbox",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 210,
+        "description": "Pending DEC-* decision awaiting human adjudication; route to Owner Inbox.",
+    },
+    {
+        "id": "decision_resolved",
+        "event_type": "decision_resolved",
+        "classification": "addressed",
+        "action": "wake_unblocked_card",
+        "wake_target": "llm",
+        "auto_execute": False,
+        "enabled": True,
+        "cooldown_scope": "target",
+        "priority": 140,
+        "description": "Resolved DEC-* decision unblocked card; verify no other pending DEC-* remains before waking.",
+    },
 )
 
 
@@ -404,9 +501,43 @@ def _inproc_lock_for(path: Path) -> threading.Lock:
         return lock
 
 
+def _assert_safe_local_path(root: Path, rel_path: str | Path, *, create_dir: bool = False) -> Path:
+    """Verify every ancestor and leaf under ``root`` is symlink-free and inside ``root``."""
+    parts = Path(rel_path).parts
+    cur = root
+    for idx, part in enumerate(parts):
+        cur = cur / part
+        is_leaf = idx == len(parts) - 1
+        if os.path.islink(str(cur)) or cur.is_symlink():
+            raise ReflexStateError(f"Refusing symlinked reflex path: {cur}")
+        if not is_leaf:
+            if cur.exists():
+                if not cur.is_dir():
+                    raise ReflexStateError(f"Expected directory for reflex path: {cur}")
+                resolved = cur.resolve()
+                if not resolved.is_relative_to(root):
+                    raise ReflexStateError(f"Reflex directory escapes repo root: {resolved}")
+            elif create_dir:
+                cur.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chmod(cur, 0o700)
+                except OSError:
+                    pass
+                resolved = cur.resolve()
+                if not resolved.is_relative_to(root):
+                    raise ReflexStateError(f"Reflex directory escapes repo root: {resolved}")
+            else:
+                return root / rel_path
+    if cur.exists():
+        resolved = cur.resolve()
+        if not resolved.is_relative_to(root):
+            raise ReflexStateError(f"Reflex path escapes repo root: {resolved}")
+    return cur
+
+
 def _ensure_safe_local_dir(root: Path, *, create: bool) -> Path:
     local_dir = root / ".eos-local"
-    if local_dir.is_symlink():
+    if os.path.islink(str(local_dir)) or local_dir.is_symlink():
         raise ReflexStateError(f"Refusing symlinked .eos-local directory at {local_dir}")
     if local_dir.exists():
         if not local_dir.is_dir():
@@ -430,14 +561,7 @@ def _ensure_safe_local_dir(root: Path, *, create: bool) -> Path:
 
 def _validated_local_file(root: Path, rel_path: str, *, create_dir: bool = False) -> Path:
     _ensure_safe_local_dir(root, create=create_dir)
-    cand = root / rel_path
-    if cand.is_symlink():
-        raise ReflexStateError(f"Refusing symlinked reflex path: {cand}")
-    if cand.exists():
-        resolved = cand.resolve()
-        if not resolved.is_relative_to(root):
-            raise ReflexStateError(f"Reflex path escapes repo root: {resolved}")
-    return cand
+    return _assert_safe_local_path(root, rel_path, create_dir=create_dir)
 
 
 @contextlib.contextmanager
@@ -654,10 +778,19 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
                 local_reflex.setdefault(k, v)
 
     merged: dict[str, Any] = {}
+    explicit_wake_rate_configured = False
     for layer in (shared_reflex, local_reflex):
-        for k in ("max_reflex_hops", "cooldown_seconds", "slot_cap", "stale_claim_seconds"):
+        for k in (
+            "max_reflex_hops",
+            "cooldown_seconds",
+            "slot_cap",
+            "stale_claim_seconds",
+            "max_reflex_wakes_per_minute",
+        ):
             if k in layer and layer[k] is not None:
                 merged[k] = layer[k]
+                if k == "max_reflex_wakes_per_minute":
+                    explicit_wake_rate_configured = True
 
     max_reflex_hops = _clamp_int(
         merged.get("max_reflex_hops"),
@@ -682,6 +815,12 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
         default=DEFAULT_STALE_CLAIM_SECONDS,
         minimum=60,
         maximum=86400 * 7,
+    )
+    max_reflex_wakes_per_minute = _clamp_int(
+        merged.get("max_reflex_wakes_per_minute"),
+        default=DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE,
+        minimum=MIN_MAX_REFLEX_WAKES_PER_MINUTE,
+        maximum=DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE,
     )
 
     mp_max_hops_cap: int | None = None
@@ -721,6 +860,26 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
                 maximum=86400 * 7,
             )
             stale_claim_seconds = min(stale_claim_seconds, mp_stale)
+        if "max_reflex_wakes_per_minute" in mp_rx and mp_rx["max_reflex_wakes_per_minute"] is not None:
+            mp_wakes = _clamp_int(
+                mp_rx["max_reflex_wakes_per_minute"],
+                default=max_reflex_wakes_per_minute,
+                minimum=MIN_MAX_REFLEX_WAKES_PER_MINUTE,
+                maximum=DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE,
+            )
+            max_reflex_wakes_per_minute = min(max_reflex_wakes_per_minute, mp_wakes)
+            explicit_wake_rate_configured = True
+
+    for mp_extra in (mp.get("dials"), mp.get("autopilot_v2")):
+        if isinstance(mp_extra, dict) and mp_extra.get("max_reflex_wakes_per_minute") is not None:
+            mp_wakes = _clamp_int(
+                mp_extra["max_reflex_wakes_per_minute"],
+                default=max_reflex_wakes_per_minute,
+                minimum=MIN_MAX_REFLEX_WAKES_PER_MINUTE,
+                maximum=DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE,
+            )
+            max_reflex_wakes_per_minute = min(max_reflex_wakes_per_minute, mp_wakes)
+            explicit_wake_rate_configured = True
 
     rules_by_id: dict[str, dict[str, Any]] = {}
     for base_rule in DEFAULT_REFLEX_RULES:
@@ -783,6 +942,8 @@ def _load_reflex_config(root: Path) -> tuple[dict[str, Any], list[dict[str, Any]
         "cooldown_seconds": cooldown_seconds,
         "slot_cap": slot_cap,
         "stale_claim_seconds": stale_claim_seconds,
+        "max_reflex_wakes_per_minute": max_reflex_wakes_per_minute,
+        "explicit_wake_rate_configured": explicit_wake_rate_configured,
         "auto_route_allowlisted_intel": auto_route_allowlisted_intel,
         "intel_sender_allowlist": intel_allowlist,
     }
@@ -796,14 +957,89 @@ def list_reflex_rules(repo_root: Path | str) -> list[dict[str, Any]]:
     return rules
 
 
+def canonical_card_hop_key(epic_id: str | None = "", card_id: str | None = "") -> str:
+    """Return canonical durable ``card_hops`` key ``card:<epic_id>/<card_id>``.
+
+    When ``epic_id`` is omitted (or encoded inside ``card_id`` as
+    ``<epic_id>/<card_id>`` or ``card:<epic_id>/<card_id>``), extracts both
+    canonically; falls back to ``card:<card_id>`` when no epic ID is present, or
+    ``""`` when neither identifies a card.
+    """
+    eid = str(epic_id or "").strip()
+    cid = str(card_id or "").strip()
+
+    for pfx in ("card:", "wake_on:"):
+        if eid.startswith(pfx):
+            eid = eid[len(pfx) :].strip()
+        if cid.startswith(pfx):
+            cid = cid[len(pfx) :].strip()
+
+    if not eid and "/" in cid:
+        left, right = cid.split("/", 1)
+        eid = left.strip()
+        cid = right.strip()
+    elif not cid and "/" in eid:
+        left, right = eid.split("/", 1)
+        eid = left.strip()
+        cid = right.strip()
+
+    if not cid:
+        return ""
+    if eid:
+        return f"card:{eid}/{cid}"
+    return f"card:{cid}"
+
+
+def _extract_event_card_hop_key(ev: dict[str, Any]) -> str:
+    """Extract canonical ``card:<epic_id>/<card_id>`` key for card events, else ``""``."""
+    eid = str(ev.get("epic_id") or ev.get("epic") or "").strip()
+    cid = str(ev.get("card_id") or "").strip()
+    if not cid:
+        for cand in (ev.get("target_key"), ev.get("chain_id")):
+            s = str(cand or "").strip()
+            for pfx in ("card:", "wake_on:"):
+                if s.startswith(pfx):
+                    s = s[len(pfx) :]
+            if "/" in s and not s.startswith(("board:", "budget:", "schedule:", "unmatched:", "/", "http:", "https:")):
+                left, right = s.split("/", 1)
+                if left.strip() and right.strip() and "/" not in right:
+                    eid = eid or left.strip()
+                    cid = right.strip()
+                    break
+    if not cid:
+        return ""
+    return canonical_card_hop_key(eid, cid)
+
+
+def _legacy_hop_key_to_card_key(raw_key: str) -> str:
+    """Convert a legacy ``hop_counts`` key into a canonical ``card_hops`` key if it names a card."""
+    s = str(raw_key or "").strip()
+    if not s or s.startswith(("board:", "budget:", "schedule:", "unmatched:", "/")):
+        return ""
+    if s.startswith("card:"):
+        return canonical_card_hop_key("", s)
+    if s.startswith("wake_on:"):
+        rest = s[len("wake_on:") :].strip()
+        if "/" in rest:
+            return canonical_card_hop_key("", rest)
+        return canonical_card_hop_key("", rest) if rest else ""
+    if "/" in s:
+        left, right = s.split("/", 1)
+        if left.strip() and right.strip() and "/" not in right:
+            return canonical_card_hop_key(left.strip(), right.strip())
+    return ""
+
+
 def _default_state() -> dict[str, Any]:
     return {
         "schema_version": REFLEX_SCHEMA_VERSION,
         "updated_at": 0.0,
         "updated_iso": "",
+        "card_hops": {},
         "hop_counts": {},
         "last_fired_at": {},
         "dedup_history": [],
+        "wake_timestamps": [],
         "private_keys": [],
         "counters": {
             "total_evaluations": 0,
@@ -813,6 +1049,9 @@ def _default_state() -> dict[str, Any]:
             "total_dedup_hits": 0,
             "total_hop_blocks": 0,
             "total_cooldown_blocks": 0,
+            "total_rate_limit_blocks": 0,
+            "total_governance_blocks": 0,
+            "total_decision_blocks": 0,
         },
     }
 
@@ -831,15 +1070,61 @@ def _coerce_state(raw: Any) -> dict[str, Any]:
     state["updated_at"] = float(raw.get("updated_at") or 0.0)
     state["updated_iso"] = str(raw.get("updated_iso") or "")
 
+    all_hops: dict[str, int] = {}
     raw_hops = raw.get("hop_counts")
     if raw_hops is not None:
         if not isinstance(raw_hops, dict):
             raise ReflexStateError("reflex_state.json hop_counts must be a JSON object")
-        hops: dict[str, int] = {}
         for k, v in raw_hops.items():
             if isinstance(k, str) and k:
-                hops[k] = max(0, int(v)) if not isinstance(v, bool) else 0
-        state["hop_counts"] = _trim_dict_fifo(hops, MAX_HOP_ENTRIES)
+                all_hops[k] = max(0, int(v)) if not isinstance(v, bool) else 0
+        state["hop_counts"] = _trim_dict_fifo(all_hops, MAX_HOP_ENTRIES)
+
+    card_hops: dict[str, int] = {}
+    raw_card_hops = raw.get("card_hops")
+    if raw_card_hops is not None:
+        if not isinstance(raw_card_hops, dict):
+            raise ReflexStateError("reflex_state.json card_hops must be a JSON object")
+        for k, v in raw_card_hops.items():
+            if isinstance(k, str) and k:
+                val = max(0, int(v)) if not isinstance(v, bool) else 0
+                canon = canonical_card_hop_key("", k)
+                if canon:
+                    card_hops[canon] = max(card_hops.get(canon, 0), val)
+
+    raw_hist = raw.get("dedup_history")
+    if raw_hist is not None:
+        if not isinstance(raw_hist, list):
+            raise ReflexStateError("reflex_state.json dedup_history must be a JSON array")
+        hist: list[dict[str, Any]] = []
+        for entry in raw_hist[-MAX_DEDUP_HISTORY:]:
+            if isinstance(entry, dict) and entry.get("fingerprint"):
+                hist.append(dict(entry))
+        state["dedup_history"] = hist
+
+    # Legacy v1 migration: preserve all card hop counts from pre-trim hop_counts
+    # (and dedup_history target mappings when card_hops was absent).
+    raw_ver = raw.get("schema_version")
+    legacy_mode = raw_card_hops is None or (
+        isinstance(raw_ver, int) and not isinstance(raw_ver, bool) and raw_ver < REFLEX_SCHEMA_VERSION
+    )
+    if legacy_mode:
+        for hk, hv in all_hops.items():
+            canon = _legacy_hop_key_to_card_key(hk)
+            if canon:
+                card_hops[canon] = max(card_hops.get(canon, 0), hv)
+        if raw_card_hops is None and isinstance(raw_hist, list):
+            for entry in raw_hist:
+                if not isinstance(entry, dict):
+                    continue
+                tk = str(entry.get("target_key") or "").strip()
+                hk = str(entry.get("hop_key") or "").strip()
+                canon = _legacy_hop_key_to_card_key(tk)
+                if canon and hk in all_hops:
+                    ehop = entry.get("hop_count")
+                    ev_val = max(0, int(ehop)) if isinstance(ehop, int) and not isinstance(ehop, bool) else 0
+                    card_hops[canon] = max(card_hops.get(canon, 0), all_hops[hk], ev_val)
+    state["card_hops"] = card_hops
 
     raw_cd = raw.get("last_fired_at")
     if raw_cd is not None:
@@ -851,15 +1136,15 @@ def _coerce_state(raw: Any) -> dict[str, Any]:
                 cds[k] = float(v)
         state["last_fired_at"] = _trim_dict_fifo(cds, MAX_COOLDOWN_ENTRIES)
 
-    raw_hist = raw.get("dedup_history")
-    if raw_hist is not None:
-        if not isinstance(raw_hist, list):
-            raise ReflexStateError("reflex_state.json dedup_history must be a JSON array")
-        hist: list[dict[str, Any]] = []
-        for entry in raw_hist[-MAX_DEDUP_HISTORY:]:
-            if isinstance(entry, dict) and entry.get("fingerprint"):
-                hist.append(dict(entry))
-        state["dedup_history"] = hist
+    raw_wakes = raw.get("wake_timestamps")
+    if raw_wakes is not None:
+        if not isinstance(raw_wakes, list):
+            raise ReflexStateError("reflex_state.json wake_timestamps must be a JSON array")
+        wakes: list[float] = []
+        for ts in raw_wakes[-MAX_WAKE_TIMESTAMPS:]:
+            if not isinstance(ts, bool):
+                wakes.append(float(ts))
+        state["wake_timestamps"] = wakes
 
     raw_pk = raw.get("private_keys")
     if raw_pk is not None:
@@ -899,30 +1184,59 @@ def _load_reflex_state_readonly(root: Path) -> tuple[dict[str, Any], bool, bool,
         return _default_state(), True, True, False
 
     mode_ok = True
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        st_mode = stat.S_IMODE(state_path.stat().st_mode)
-        mode_ok = (st_mode & 0o077) == 0
+        fd = os.open(str(state_path), flags)
     except OSError:
-        mode_ok = False
+        return _default_state(), True, True, False
 
     try:
-        raw_text = state_path.read_text(encoding="utf-8")
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return _default_state(), True, True, False
+        st_mode = stat.S_IMODE(st.st_mode)
+        mode_ok = (st_mode & 0o077) == 0
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw_text = fh.read()
         if not raw_text.strip():
             return _default_state(), True, True, mode_ok
         loaded = json.loads(raw_text)
         return _coerce_state(loaded), True, False, mode_ok
     except (OSError, ValueError, TypeError, ReflexStateError):
         return _default_state(), True, True, mode_ok
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def _save_reflex_state(root: Path, state: dict[str, Any]) -> Path:
     state_path = _validated_local_file(root, REFLEX_STATE_REL_PATH, create_dir=True)
+    state["schema_version"] = REFLEX_SCHEMA_VERSION
+    # Partitioned card_hops namespace is intentionally isolated from bounded event rings
+    # so unrelated noise storms can NEVER evict active card hop counters.
+    raw_card_hops = dict(state.get("card_hops") or {})
+    clean_card_hops: dict[str, int] = {}
+    for k, v in raw_card_hops.items():
+        if isinstance(k, str) and k and not isinstance(v, bool):
+            canon = canonical_card_hop_key("", k)
+            if canon:
+                clean_card_hops[canon] = max(clean_card_hops.get(canon, 0), max(0, int(v)))
+    state["card_hops"] = clean_card_hops
+
     state["hop_counts"] = _trim_dict_fifo(dict(state.get("hop_counts") or {}), MAX_HOP_ENTRIES)
     state["last_fired_at"] = _trim_dict_fifo(dict(state.get("last_fired_at") or {}), MAX_COOLDOWN_ENTRIES)
     hist = list(state.get("dedup_history") or [])
     if len(hist) > MAX_DEDUP_HISTORY:
         hist = hist[-MAX_DEDUP_HISTORY:]
     state["dedup_history"] = hist
+    wakes = [float(t) for t in (state.get("wake_timestamps") or []) if not isinstance(t, bool)]
+    if len(wakes) > MAX_WAKE_TIMESTAMPS:
+        wakes = wakes[-MAX_WAKE_TIMESTAMPS:]
+    state["wake_timestamps"] = wakes
     pk = [str(k) for k in (state.get("private_keys") or []) if isinstance(k, str) and k]
     if len(pk) > MAX_PRIVATE_KEYS:
         pk = pk[-MAX_PRIVATE_KEYS:]
@@ -1087,7 +1401,7 @@ def _is_triage_or_intake_meta(meta: dict[str, Any], *, is_triage_inbox: bool = F
         or "/streams/inbox/" in card_path
         or "/inbox/_eos/" in card_path
         or meta.get("quarantine") is True
-        or str(meta.get("event_type") or "").strip().lower() == "inbox_new_drop"
+        or str(meta.get("event_type") or "").strip().lower() in ("inbox_new_drop", "email_intake_drop")
     )
 
 
@@ -1712,6 +2026,146 @@ def _collect_repo_events(
     return events, private_epic_ids
 
 
+def _card_to_dict(card: Any) -> dict[str, Any]:
+    """Normalize a dict or Card-like object into a plain metadata dictionary."""
+    if isinstance(card, dict):
+        return dict(card)
+    meta = getattr(card, "meta", None)
+    out = dict(meta) if isinstance(meta, dict) else {}
+    for attr, key in (
+        ("id", "id"),
+        ("status", "status"),
+        ("deps", "depends_on"),
+        ("title", "title"),
+        ("stage", "stage"),
+        ("hold", "hold"),
+        ("agent", "agent"),
+        ("path", "_card_path"),
+    ):
+        val = getattr(card, attr, None)
+        if val is not None and key not in out:
+            out[key] = val
+    return out
+
+
+def _collect_repo_cards_index(
+    root: Path,
+    *,
+    epic_dir: Path | str | None,
+    exclude_private: bool,
+    policy: dict[str, Any],
+    configured_streams: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], set[str]]:
+    """Collect repo cards lock-free for cron scheduling and DEC-* blocker resolution."""
+    cards_out: list[dict[str, Any]] = []
+    cards_by_id: dict[str, dict[str, Any]] = {}
+    private_epic_ids: set[str] = set()
+
+    epic_filter_str: str | None = None
+    explicit_ep_res: Path | None = None
+    if epic_dir is not None:
+        cand = Path(epic_dir)
+        if not cand.is_absolute():
+            cand = root / cand
+        if cand.is_symlink():
+            raise ReflexError(f"Refusing symlinked epic_dir: {cand}")
+        explicit_ep_res = cand.expanduser().resolve()
+        if not explicit_ep_res.is_relative_to(root):
+            raise ReflexError(f"epic_dir escapes repo root: {explicit_ep_res}")
+        if explicit_ep_res.name == "_eos":
+            explicit_ep_res = explicit_ep_res.parent
+        try:
+            epic_filter_str = explicit_ep_res.relative_to(root).as_posix()
+        except ValueError:
+            epic_filter_str = explicit_ep_res.name
+
+    all_epic_dirs = list(
+        eos_triggers._discover_epic_dirs(
+            root,
+            configured_streams,
+            policy,
+            epic_filter=epic_filter_str,
+        )
+    )
+    try:
+        inbox_ep_dir: Path | None = eos_intake.resolve_triage_inbox_epic_dir(root)
+    except Exception:
+        inbox_ep_dir = None
+
+    if inbox_ep_dir is not None and (inbox_ep_dir / "_eos" / "EPIC.md").is_file() and not inbox_ep_dir.is_symlink():
+        inbox_res = inbox_ep_dir.resolve()
+        known_res = {p.resolve() for p in all_epic_dirs}
+        matches_filter = True
+        if explicit_ep_res is not None:
+            matches_filter = inbox_res == explicit_ep_res
+        elif epic_filter_str:
+            try:
+                rel_inb = inbox_res.relative_to(root).as_posix()
+            except ValueError:
+                rel_inb = inbox_res.name
+            matches_filter = epic_filter_str in (rel_inb, inbox_res.name)
+        if matches_filter and inbox_res not in known_res:
+            all_epic_dirs.append(inbox_ep_dir)
+
+    for ep_dir in all_epic_dirs:
+        eid = eos_triggers._epic_id_for_dir(ep_dir)
+        ep_is_triage = _is_epic_triage_inbox(ep_dir, inbox_ep_dir)
+        is_priv_ep = ep_is_triage or eos_privacy.is_epic_in_private_stream(root, ep_dir)
+        if is_priv_ep:
+            private_epic_ids.add(eid)
+            private_epic_ids.add(ep_dir.name)
+            if exclude_private:
+                continue
+        if explicit_ep_res is not None and ep_dir.resolve() != explicit_ep_res:
+            continue
+        for meta in eos_triggers._read_epic_cards(ep_dir):
+            card_priv = is_priv_ep or eos_privacy.card_matches_private_policy(
+                card_meta=meta,
+                policy=policy,
+                repo_root=root,
+            )
+            if exclude_private and card_priv:
+                continue
+            cdict = dict(meta)
+            cdict.setdefault("epic_id", eid)
+            cdict["private"] = card_priv
+            cdict["_is_triage_inbox"] = ep_is_triage
+            cdict["_epic_dir"] = str(ep_dir)
+            cid = str(cdict.get("id") or "").strip()
+            if card_priv and cid:
+                private_epic_ids.add(f"{eid}/{cid}")
+                private_epic_ids.add(f"{ep_dir.name}/{cid}")
+                private_epic_ids.add(canonical_card_hop_key(eid, cid))
+            cards_out.append(cdict)
+            if cid:
+                cards_by_id[f"{eid}/{cid}"] = cdict
+                cards_by_id.setdefault(cid, cdict)
+    return cards_out, cards_by_id, private_epic_ids
+
+
+def _resolve_effective_max_wakes_per_minute(
+    *,
+    cfg: dict[str, Any],
+    gov: dict[str, Any],
+) -> int:
+    """Resolve global wakes/min cap, overridable ONLY downward from 5."""
+    cap = DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE
+    candidates = [
+        cfg.get("max_reflex_wakes_per_minute"),
+        (gov.get("dials") or {}).get("max_reflex_wakes_per_minute"),
+        (gov.get("autopilot_v2_config") or {}).get("max_reflex_wakes_per_minute"),
+    ]
+    for raw in candidates:
+        if raw is not None and not isinstance(raw, bool):
+            try:
+                val = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if val >= MIN_MAX_REFLEX_WAKES_PER_MINUTE:
+                cap = min(cap, val)
+    return max(MIN_MAX_REFLEX_WAKES_PER_MINUTE, min(DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE, cap))
+
+
 def _normalize_override_event(raw: Any, idx: int) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
@@ -1719,12 +2173,27 @@ def _normalize_override_event(raw: Any, idx: int) -> dict[str, Any] | None:
     ev_type = str(
         ev.get("event_type") or ev.get("type") or ev.get("rule_id") or ev.get("kind") or ""
     ).strip()
-    epic_id = str(ev.get("epic_id") or "").strip()
+    epic_id = str(ev.get("epic_id") or ev.get("epic") or "").strip()
     card_id = str(ev.get("card_id") or "").strip()
+    if not card_id and isinstance(ev.get("id"), str):
+        cand_id = str(ev.get("id") or "").strip()
+        if cand_id.upper().startswith(("INB-", "DEC-")):
+            card_id = cand_id
+    fallback_target = (
+        ev.get("decision_id")
+        or ev.get("issue_id")
+        or ev.get("issue_number")
+        or ev.get("discussion_id")
+        or ev.get("discussion_number")
+    )
     target_key = str(
         ev.get("target_key")
         or ev.get("target")
-        or (f"{epic_id}/{card_id}" if epic_id and card_id else card_id or epic_id or ev_type or f"event-{idx}")
+        or (
+            f"{epic_id}/{card_id}"
+            if epic_id and card_id
+            else card_id or epic_id or (str(fallback_target).strip() if fallback_target else "") or ev_type or f"event-{idx}"
+        )
     ).strip()
     chain_id = str(ev.get("chain_id") or ev.get("hop_key") or target_key).strip()
     event_id = str(ev.get("event_id") or ev.get("id") or ev.get("message_id") or "").strip()
@@ -1773,6 +2242,100 @@ def _compute_event_fingerprint(ev: dict[str, Any], rule_id: str) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _prepare_governance_and_blockers(
+    root: Path,
+    *,
+    raw_events: list[dict[str, Any]],
+    rules_by_event: dict[str, dict[str, Any]],
+    cfg: dict[str, Any],
+    eff_now: float,
+    all_cards_by_id: dict[str, dict[str, Any]],
+    epic_dir: Path | str | None,
+) -> tuple[dict[str, Any], int, dict[int, list[dict[str, Any]]], dict[int, str]]:
+    """Pre-compute governance state, rate dial, DEC-* blockers, and mandate policy blocks lock-free."""
+    gov = eos_mandates.load_effective_governance(root, now_ts=eff_now)
+    max_wakes_per_min = _resolve_effective_max_wakes_per_minute(cfg=cfg, gov=gov)
+    gov_frozen = bool(gov.get("autopilot_frozen", False))
+    gov_fail_closed = bool(gov.get("fail_closed", False))
+    gov_shadow = bool(gov.get("shadow_mode", False))
+    gov_enforced = bool(gov.get("configured", False)) and str(gov.get("enforcement_mode") or "off") == "enforced"
+
+    epic_root_path: Path | None = None
+    if epic_dir is not None:
+        epic_root_path = Path(epic_dir)
+        if not epic_root_path.is_absolute():
+            epic_root_path = root / epic_root_path
+
+    # Build clean card map for transitive DEC-* dependency resolution
+    clean_cards_map: dict[str, dict[str, Any]] = {}
+    for k, v in all_cards_by_id.items():
+        if "/" not in k and isinstance(v, dict):
+            clean_cards_map[k] = v
+
+    event_blockers: dict[int, list[dict[str, Any]]] = {}
+    event_policy_blocks: dict[int, str] = {}
+
+    for idx, ev in enumerate(raw_events):
+        ev_type = str(ev.get("event_type") or "").strip()
+        rule = rules_by_event.get(ev_type)
+        rule_enabled = bool(rule is not None and rule.get("enabled", True))
+        classification = str(rule["classification"]) if (rule_enabled and rule is not None) else "local_noop"
+        if classification not in LLM_WAKE_CLASSIFICATIONS:
+            continue
+
+        eid = str(ev.get("epic_id") or "").strip()
+        cid = str(ev.get("card_id") or "").strip()
+        if not cid:
+            cand_tk = str(ev.get("target_key") or "").strip()
+            if "/" in cand_tk and not cand_tk.startswith(("board:", "budget:", "schedule:", "/")):
+                left, right = cand_tk.split("/", 1)
+                eid = eid or left.strip()
+                cid = right.strip()
+
+        # Human escalation events surface pending decisions to Owner Inbox rather than
+        # dispatching a blocked coding worker, so pending DEC-* must not silence them.
+        if cid and ev_type not in ("decision_pending", "owner_decision_required", "human_only_capability"):
+            base_card = (
+                all_cards_by_id.get(f"{eid}/{cid}")
+                or all_cards_by_id.get(cid)
+                or {}
+            )
+            card_obj = dict(base_card)
+            card_obj["id"] = cid
+            if eid:
+                card_obj.setdefault("epic_id", eid)
+            for field in ("depends_on", "depends_on_decision", "awaiting_decision", "owns_paths", "status"):
+                if field in ev and ev[field] is not None:
+                    card_obj[field] = ev[field]
+            ev_ep_root = card_obj.get("_epic_dir") or epic_root_path
+            blockers = eos_mandates.resolve_blocking_decisions(
+                root,
+                ev_ep_root,
+                card_obj,
+                all_cards=clean_cards_map,
+            )
+            if blockers:
+                event_blockers[idx] = blockers
+
+        if gov_enforced and not gov_shadow and not gov_frozen and not gov_fail_closed:
+            pol_ctx = {
+                "action": "reflex_wake",
+                "actor": "reflex_engine",
+                "actor_tier": "L1",
+                "card_id": cid,
+                "epic": eid,
+                "visibility": "private" if ev.get("private") else "public",
+                "trust_tier": _resolve_card_trust_tier(ev),
+                "kind": ev_type,
+                "autonomous": True,
+            }
+            pol_res = eos_mandates.evaluate_policy(root, pol_ctx, now_ts=eff_now)
+            if pol_res.get("blocked"):
+                event_policy_blocks[idx] = str(pol_res.get("gate_decision") or "deny_policy_rule")
+
+    return gov, max_wakes_per_min, event_blockers, event_policy_blocks
+
+
 def _evaluate_events_against_state(
     *,
     events: list[dict[str, Any]],
@@ -1787,6 +2350,13 @@ def _evaluate_events_against_state(
     global_trust_tier_trusted: bool,
     remaining_slots: int,
     mutate_state: bool,
+    enforce_wake_rate_limit: bool = False,
+    max_wakes_per_min: int = DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE,
+    gov_frozen: bool = False,
+    gov_fail_closed: bool = False,
+    gov_shadow_mode: bool = False,
+    event_blockers: dict[int, list[dict[str, Any]]] | None = None,
+    event_policy_blocks: dict[int, str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     evaluated_events: list[dict[str, Any]] = []
     wake_recommendations: list[dict[str, Any]] = []
@@ -1798,14 +2368,22 @@ def _evaluate_events_against_state(
         for item in (state.get("dedup_history") or [])
         if isinstance(item, dict) and item.get("fingerprint")
     }
+    card_hops: dict[str, int] = dict(state.get("card_hops") or {})
     hop_counts: dict[str, int] = dict(state.get("hop_counts") or {})
     last_fired_at: dict[str, float] = dict(state.get("last_fired_at") or {})
     dedup_history: list[dict[str, Any]] = list(state.get("dedup_history") or [])
+    active_wakes: list[float] = [
+        float(ts)
+        for ts in (state.get("wake_timestamps") or [])
+        if not isinstance(ts, bool) and (eff_now - float(ts)) < 60.0
+    ]
     private_keys: list[str] = [str(k) for k in (state.get("private_keys") or []) if isinstance(k, str) and k]
     private_keys_set: set[str] = set(private_keys)
     counters: dict[str, int] = dict(state.get("counters") or _default_state()["counters"])
     initial_slots_left = max(0, int(remaining_slots))
     slots_left = initial_slots_left
+    blockers_map = event_blockers or {}
+    pol_blocks_map = event_policy_blocks or {}
 
     for idx, ev in enumerate(events):
         ev_type = str(ev.get("event_type") or "").strip()
@@ -1823,6 +2401,7 @@ def _evaluate_events_against_state(
 
         target_key = str(ev.get("target_key") or ev_type or f"event-{idx}")
         hop_key = str(ev.get("chain_id") or target_key)
+        card_hop_key = _extract_event_card_hop_key(ev)
         cooldown_scope = str(rule.get("cooldown_scope") or "rule") if rule is not None else "rule"
         cooldown_key = f"{rule_id}::{target_key}" if cooldown_scope == "target" else rule_id
         rule_max_hops = int(rule.get("max_hops") or cfg["max_reflex_hops"]) if rule is not None else cfg["max_reflex_hops"]
@@ -1831,7 +2410,9 @@ def _evaluate_events_against_state(
         fingerprint = _compute_event_fingerprint(ev, rule_id)
         dedup_hit = fingerprint in seen_fps
 
-        persisted_hop = int(hop_counts.get(hop_key, 0))
+        persisted_card_hop = int(card_hops.get(card_hop_key, 0)) if card_hop_key else 0
+        persisted_ring_hop = int(hop_counts.get(hop_key, 0))
+        persisted_hop = max(persisted_card_hop, persisted_ring_hop)
         event_hop = int(ev.get("hop_count") or 0)
         effective_hop = max(persisted_hop, event_hop)
         within_hop_limit = (not state_corrupt) and (effective_hop < rule_max_hops)
@@ -1854,7 +2435,19 @@ def _evaluate_events_against_state(
         ev_trusted = (
             global_trust_tier_trusted
             and _is_trust_tier_trusted(ev_trust_tier)
-            and (ev_type not in ("card_ready_unclaimed", "verify_failed", "ci_failed", "stale_claim_timeout", "wake_on_ready") or ev_quarantine_gate == "allow_dispatch")
+            and (
+                ev_type
+                not in (
+                    "card_ready_unclaimed",
+                    "verify_failed",
+                    "ci_failed",
+                    "stale_claim_timeout",
+                    "wake_on_ready",
+                    "cron_tick",
+                    "decision_resolved",
+                )
+                or ev_quarantine_gate == "allow_dispatch"
+            )
         )
         trigger_matched = bool(rule_enabled and is_wake_cls and not dedup_hit)
 
@@ -1870,9 +2463,41 @@ def _evaluate_events_against_state(
             trigger_matched=trigger_matched,
         )
 
+        blocking_decs = blockers_map.get(idx) or []
+        pol_block_reason = pol_blocks_map.get(idx, "")
+        shadow_observed = False
+
+        if is_wake_cls:
+            if eff_kill_switch or eff_board_paused:
+                pass  # preserve highest-priority kill_switch / board_paused denial
+            elif gov_fail_closed:
+                gate_allowed = False
+                gate_reason = "deny_governance_fail_closed"
+            elif gov_frozen:
+                gate_allowed = False
+                gate_reason = "deny_governance_freeze"
+            elif gate_allowed and blocking_decs:
+                gate_allowed = False
+                gate_reason = "deny_blocked_by_pending_decision"
+            elif not gate_allowed and blocking_decs and gate_reason in ("deny_cooldown", "deny_slot_cap"):
+                gate_reason = "deny_blocked_by_pending_decision"
+            elif gate_allowed and pol_block_reason:
+                gate_allowed = False
+                gate_reason = pol_block_reason
+            elif gate_allowed and enforce_wake_rate_limit and len(active_wakes) >= max_wakes_per_min:
+                gate_allowed = False
+                gate_reason = "deny_rate_limit"
+            elif gate_allowed and gov_shadow_mode:
+                gate_allowed = False
+                gate_reason = "shadow_observe_only"
+                shadow_observed = True
+
         should_wake = bool(gate_allowed and is_wake_cls)
-        if should_wake and wake_target == "llm":
-            slots_left = max(0, slots_left - 1)
+        if should_wake:
+            if wake_target == "llm":
+                slots_left = max(0, slots_left - 1)
+            active_wakes.append(eff_now)
+
         counters["total_evaluations"] = counters.get("total_evaluations", 0) + 1
 
         if not is_wake_cls:
@@ -1887,15 +2512,23 @@ def _evaluate_events_against_state(
                 counters["total_hop_blocks"] = counters.get("total_hop_blocks", 0) + 1
             elif gate_reason == "deny_cooldown":
                 counters["total_cooldown_blocks"] = counters.get("total_cooldown_blocks", 0) + 1
+            elif gate_reason == "deny_rate_limit":
+                counters["total_rate_limit_blocks"] = counters.get("total_rate_limit_blocks", 0) + 1
+            elif gate_reason == "deny_blocked_by_pending_decision":
+                counters["total_decision_blocks"] = counters.get("total_decision_blocks", 0) + 1
+            elif gate_reason in ("deny_governance_freeze", "deny_governance_fail_closed") or pol_block_reason:
+                counters["total_governance_blocks"] = counters.get("total_governance_blocks", 0) + 1
 
         if mutate_state and should_wake and not state_corrupt:
+            if card_hop_key:
+                card_hops[card_hop_key] = effective_hop + 1
             hop_counts.pop(hop_key, None)
             hop_counts[hop_key] = effective_hop + 1
             last_fired_at.pop(cooldown_key, None)
             last_fired_at[cooldown_key] = eff_now
             seen_fps.add(fingerprint)
             if bool(ev.get("private", False)):
-                for pk_cand in (hop_key, target_key, cooldown_key):
+                for pk_cand in (card_hop_key, hop_key, target_key, cooldown_key):
                     if pk_cand:
                         if pk_cand in private_keys_set:
                             private_keys.remove(pk_cand)
@@ -1917,12 +2550,30 @@ def _evaluate_events_against_state(
                 "classification": classification,
                 "target_key": target_key,
                 "hop_key": hop_key,
+                "card_hop_key": card_hop_key,
                 "hop_count": effective_hop + 1,
                 "private": bool(ev.get("private", False)),
                 "decision": gate_reason,
                 "timestamp": eff_now,
                 "timestamp_iso": _utc_iso(eff_now),
             })
+
+        sup_reason = ""
+        if not should_wake and is_wake_cls:
+            if dedup_hit and gate_reason == "deny_no_trigger":
+                sup_reason = "duplicate_event"
+            elif gate_reason == "deny_rate_limit":
+                sup_reason = "max_reflex_wakes_per_minute"
+            elif gate_reason == "deny_governance_freeze":
+                sup_reason = "governance_freeze"
+            elif gate_reason == "deny_governance_fail_closed":
+                sup_reason = "governance_fail_closed"
+            elif gate_reason == "deny_blocked_by_pending_decision":
+                sup_reason = "blocked_by_pending_decision"
+            elif gate_reason == "shadow_observe_only":
+                sup_reason = "shadow_mode"
+            else:
+                sup_reason = gate_reason
 
         record = {
             "event_type": ev_type,
@@ -1936,20 +2587,21 @@ def _evaluate_events_against_state(
             "should_wake": should_wake,
             "gate_allowed": gate_allowed,
             "gate_reason": gate_reason,
+            "shadow_observed": shadow_observed,
             "deduplicated": dedup_hit,
-            "suppressed_reason": (
-                "duplicate_event" if dedup_hit and gate_reason == "deny_no_trigger" else gate_reason
-            ) if not should_wake and is_wake_cls else "",
+            "suppressed_reason": sup_reason,
             "fingerprint": fingerprint,
             "epic_id": str(ev.get("epic_id") or ""),
             "card_id": str(ev.get("card_id") or ""),
             "target_key": target_key,
             "hop_key": hop_key,
+            "card_hop_key": card_hop_key,
             "hop_count": effective_hop + (1 if (mutate_state and should_wake) else 0),
             "max_reflex_hops": rule_max_hops,
             "cooldown_seconds": rule_cooldown,
             "cooldown_elapsed": cooldown_elapsed,
             "trust_tier": ev_trust_tier,
+            "blocking_decisions": [dict(b) for b in blocking_decs],
             "summary": str(ev.get("summary") or ""),
         }
         evaluated_events.append(record)
@@ -1963,136 +2615,35 @@ def _evaluate_events_against_state(
     if mutate_state and not state_corrupt:
         state["updated_at"] = eff_now
         state["updated_iso"] = _utc_iso(eff_now)
+        state["card_hops"] = card_hops
         state["hop_counts"] = _trim_dict_fifo(hop_counts, MAX_HOP_ENTRIES)
         state["last_fired_at"] = _trim_dict_fifo(last_fired_at, MAX_COOLDOWN_ENTRIES)
         state["dedup_history"] = dedup_history[-MAX_DEDUP_HISTORY:]
+        state["wake_timestamps"] = active_wakes[-MAX_WAKE_TIMESTAMPS:]
         state["private_keys"] = private_keys[-MAX_PRIVATE_KEYS:]
         state["counters"] = counters
+    elif not state_corrupt:
+        # Expose rolling window snapshot in memory for caller diagnostics without mutating disk
+        state["wake_timestamps"] = active_wakes[-MAX_WAKE_TIMESTAMPS:]
 
     return evaluated_events, wake_recommendations, suppressed_events, local_noops
 
 
-def evaluate_reflexes(
-    repo_root: Path | str,
+def _process_inbox_suggestions(
+    root: Path,
     *,
-    epic_dir: Path | str | None = None,
-    dry_run: bool = True,
-    exclude_private: bool = False,
-    budget_band: str = "green",
-    kill_switch_active: bool = False,
-    board_paused: bool = False,
-    active_slots: int = 0,
-    trust_tier: str = "trusted_owner",
-    event_overrides: list[dict[str, Any]] | None = None,
-    now: float | None = None,
-) -> dict[str, Any]:
-    """Evaluate local ``$0`` reflexes against repo/board/card/budget events.
-
-    Never makes LLM or network calls, never acquires nested ``epic_lock`` +
-    ``board_lock``, and never auto-executes human-only/owner approvals.
-    When ``dry_run=True`` (default), performs 100% read-only inspection without
-    creating or mutating ``.eos-local/reflex_state.json``.
-    """
-    root = _resolve_repo_root(repo_root)
-    eff_now = float(now) if now is not None else time.time()
-    cfg, rules, config_warnings = _load_reflex_config(root)
-    rules_by_event: dict[str, dict[str, Any]] = {}
-    for r in rules:
-        et = str(r.get("event_type") or "")
-        if et and et not in rules_by_event:
-            rules_by_event[et] = r
-
-    norm_band = str(budget_band or "").strip().lower()
-    budget_band_allows = norm_band in ALLOWING_BUDGET_BANDS
-    eff_kill_switch = bool(kill_switch_active) or _is_kill_switch_active_on_disk(root)
-    eff_board_paused = bool(board_paused) or _is_board_paused_on_disk(root)
-
-    slot_arg = 0 if isinstance(active_slots, bool) else max(0, int(active_slots))
-    eff_active_slots = max(slot_arg, _count_managed_autopilot_slots_on_disk(root))
-    remaining_slots = max(0, cfg["slot_cap"] - eff_active_slots)
-    within_slot_cap = remaining_slots > 0
-
-    eff_trust_tier = str(trust_tier or "").strip() or "unverified_peer"
-    global_trusted = _is_trust_tier_trusted(eff_trust_tier)
-
-    policy = eos_privacy.load_privacy_policy(root)
-    configured_streams = eos_privacy._load_all_configured_streams(root)
-
-    if event_overrides is not None:
-        raw_events: list[dict[str, Any]] = []
-        private_epic_ids: set[str] = set()
-        for ep_d in eos_triggers._discover_epic_dirs(root, configured_streams, policy):
-            if eos_privacy.is_epic_in_private_stream(root, ep_d):
-                private_epic_ids.add(eos_triggers._epic_id_for_dir(ep_d))
-                private_epic_ids.add(ep_d.name)
-        for idx, item in enumerate(event_overrides):
-            norm_ev = _normalize_override_event(item, idx)
-            if norm_ev is None:
-                continue
-            ev_priv = _is_event_private(
-                norm_ev,
-                root=root,
-                policy=policy,
-                private_epic_ids=private_epic_ids,
-            )
-            norm_ev["private"] = ev_priv
-            if exclude_private and ev_priv:
-                continue
-            raw_events.append(norm_ev)
-    else:
-        raw_events, _priv_ids = _collect_repo_events(
-            root,
-            epic_dir=epic_dir,
-            exclude_private=exclude_private,
-            budget_band=norm_band,
-            stale_claim_seconds=cfg["stale_claim_seconds"],
-            now_ts=eff_now,
-            policy=policy,
-            configured_streams=configured_streams,
-        )
-
-    state_corrupt = False
-    state_persisted = False
-
-    if dry_run:
-        state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
-        evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
-            events=raw_events,
-            rules_by_event=rules_by_event,
-            cfg=cfg,
-            state=state,
-            state_corrupt=state_corrupt,
-            eff_now=eff_now,
-            eff_kill_switch=eff_kill_switch,
-            eff_board_paused=eff_board_paused,
-            budget_band_allows=budget_band_allows,
-            global_trust_tier_trusted=global_trusted,
-            remaining_slots=remaining_slots,
-            mutate_state=False,
-        )
-    else:
-        with _reflex_state_lock(root):
-            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
-            evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
-                events=raw_events,
-                rules_by_event=rules_by_event,
-                cfg=cfg,
-                state=state,
-                state_corrupt=state_corrupt,
-                eff_now=eff_now,
-                eff_kill_switch=eff_kill_switch,
-                eff_board_paused=eff_board_paused,
-                budget_band_allows=budget_band_allows,
-                global_trust_tier_trusted=global_trusted,
-                remaining_slots=remaining_slots,
-                mutate_state=not state_corrupt,
-            )
-            if not state_corrupt:
-                _save_reflex_state(root, state)
-                state_persisted = True
-
+    raw_events: list[dict[str, Any]],
+    cfg: dict[str, Any],
+    configured_streams: list[dict[str, Any]],
+    exclude_private: bool,
+    dry_run: bool,
+) -> list[dict[str, Any]]:
     inbox_suggestions: list[dict[str, Any]] = []
-    inbox_drop_events = [ev for ev in raw_events if str(ev.get("event_type") or "") == "inbox_new_drop"]
+    inbox_drop_events = [
+        ev
+        for ev in raw_events
+        if str(ev.get("event_type") or "") in ("inbox_new_drop", "email_intake_drop")
+    ]
     for ev in inbox_drop_events:
         if exclude_private and bool(ev.get("private", True)):
             continue
@@ -2124,7 +2675,7 @@ def evaluate_reflexes(
                         allowlist = list(bridge_cfg.get("sender_allowlist") or [])
                     except Exception:
                         allowlist = []
-                if _sender_matches_allowlist(sender, allowlist) and sug["card_id"]:
+                if _sender_matches_allowlist(sender, allowlist) and sug["card_id"] and ev.get("card_path"):
                     try:
                         route_res = eos_intake.route_intake_card(
                             root,
@@ -2140,7 +2691,133 @@ def evaluate_reflexes(
                     except Exception as exc:
                         sug["auto_route_error"] = str(exc)
         inbox_suggestions.append(sug)
+    return inbox_suggestions
 
+
+def _emit_shadow_observations(
+    root: Path,
+    *,
+    evaluated: list[dict[str, Any]],
+    eff_now: float,
+    dry_run: bool,
+) -> list[dict[str, Any]]:
+    """Log shadow-mode reflex candidates via ``eos_mandates`` outside ``_reflex_state_lock``."""
+    observations: list[dict[str, Any]] = []
+    for rec in evaluated:
+        if not rec.get("shadow_observed"):
+            continue
+        shadow_ctx = {
+            "action": "reflex_wake",
+            "actor": "reflex_engine",
+            "actor_tier": "L1",
+            "card_id": str(rec.get("card_id") or ""),
+            "epic": str(rec.get("epic_id") or ""),
+            "trust_tier": str(rec.get("trust_tier") or "local_self"),
+            "kind": str(rec.get("event_type") or ""),
+            "autonomous": True,
+        }
+        if not dry_run:
+            obs = eos_mandates.evaluate_policy_shadow_readonly(root, shadow_ctx, now_ts=eff_now)
+        else:
+            pol = eos_mandates.evaluate_policy(root, shadow_ctx, now_ts=eff_now)
+            obs = {**pol, "shadow_observed": True, "would_verdict": pol.get("verdict", "allow")}
+        observations.append({
+            "event_type": rec.get("event_type"),
+            "card_id": rec.get("card_id"),
+            "epic_id": rec.get("epic_id"),
+            "action": rec.get("action"),
+            "would_verdict": obs.get("would_verdict"),
+            "would_gate_decision": obs.get("would_gate_decision"),
+            "mandate_epoch": obs.get("mandate_epoch"),
+            "shadow_observed": True,
+        })
+    return observations
+
+
+def _redact_card_hops_for_private(
+    root: Path,
+    raw_card_hops: dict[str, int],
+    *,
+    exclude_private: bool,
+    private_epic_ids: set[str] | None = None,
+    state_private_keys: Iterable[str] = (),
+) -> dict[str, int]:
+    if not exclude_private:
+        return dict(raw_card_hops)
+    priv_ids: set[str] = set(private_epic_ids or ())
+    for pk in state_private_keys:
+        if isinstance(pk, str) and pk:
+            priv_ids.add(pk)
+    if private_epic_ids is None:
+        policy = eos_privacy.load_privacy_policy(root)
+        configured_streams = eos_privacy._load_all_configured_streams(root)
+        for ep_d in eos_triggers._discover_epic_dirs(root, configured_streams, policy):
+            if eos_privacy.is_epic_in_private_stream(root, ep_d):
+                priv_ids.add(eos_triggers._epic_id_for_dir(ep_d))
+                priv_ids.add(ep_d.name)
+            else:
+                eid_pub = eos_triggers._epic_id_for_dir(ep_d)
+                for meta in eos_triggers._read_epic_cards(ep_d):
+                    if eos_privacy.card_matches_private_policy(card_meta=meta, policy=policy, repo_root=root):
+                        cid_priv = str(meta.get("id") or "").strip()
+                        if cid_priv:
+                            priv_ids.add(f"{eid_pub}/{cid_priv}")
+                            priv_ids.add(f"{ep_d.name}/{cid_priv}")
+    out: dict[str, int] = {}
+    for k, v in raw_card_hops.items():
+        if k in priv_ids:
+            continue
+        stripped = k[len("card:") :] if k.startswith("card:") else k
+        if stripped in priv_ids or any(stripped == p or stripped.startswith(p + "/") for p in priv_ids if p):
+            continue
+        if ".eos-local" in k or "/private/" in k.lower():
+            continue
+        out[k] = v
+    return out
+
+
+def _build_reflex_result(
+    *,
+    root: Path,
+    dry_run: bool,
+    exclude_private: bool,
+    norm_band: str,
+    budget_band_allows: bool,
+    eff_kill_switch: bool,
+    eff_board_paused: bool,
+    eff_active_slots: int,
+    cfg: dict[str, Any],
+    within_slot_cap: bool,
+    eff_trust_tier: str,
+    global_trusted: bool,
+    state_persisted: bool,
+    state_corrupt: bool,
+    state: dict[str, Any],
+    eff_now: float,
+    max_wakes_per_min: int,
+    gov: dict[str, Any],
+    evaluated: list[dict[str, Any]],
+    wake_recs: list[dict[str, Any]],
+    suppressed: list[dict[str, Any]],
+    noops: list[dict[str, Any]],
+    inbox_suggestions: list[dict[str, Any]],
+    shadow_observations: list[dict[str, Any]],
+    config_warnings: list[str],
+    private_epic_ids: set[str] | None = None,
+    schedule_result: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    active_wakes = [
+        float(ts)
+        for ts in (state.get("wake_timestamps") or [])
+        if not isinstance(ts, bool) and (eff_now - float(ts)) < 60.0
+    ]
+    visible_card_hops = _redact_card_hops_for_private(
+        root,
+        dict(state.get("card_hops") or {}),
+        exclude_private=exclude_private,
+        private_epic_ids=private_epic_ids,
+        state_private_keys=state.get("private_keys") or (),
+    )
     summary = {
         "total_events": len(evaluated),
         "wake_count": len(wake_recs),
@@ -2158,11 +2835,19 @@ def evaluate_reflexes(
         "kill_switch_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_kill_switch"),
         "board_paused_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_board_paused"),
         "slot_cap_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_slot_cap"),
+        "rate_limited_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_rate_limit"),
+        "decision_blocked_count": sum(1 for r in suppressed if r.get("gate_reason") == "deny_blocked_by_pending_decision"),
+        "governance_blocked_count": sum(
+            1
+            for r in suppressed
+            if str(r.get("gate_reason") or "") in ("deny_governance_freeze", "deny_governance_fail_closed", "deny_policy_rule", "block_hold_for_human", "block_require_cosign")
+        ),
+        "shadow_observed_count": len(shadow_observations),
         "llm_tokens_used": 0,
     }
 
-    return {
-        "ok": not state_corrupt,
+    res: dict[str, Any] = {
+        "ok": not state_corrupt and not bool(gov.get("fail_closed", False)),
         "dry_run": bool(dry_run),
         "exclude_private": bool(exclude_private),
         "budget_band": norm_band or "unknown",
@@ -2176,18 +2861,533 @@ def evaluate_reflexes(
         "trust_tier_trusted": global_trusted,
         "max_reflex_hops": cfg["max_reflex_hops"],
         "cooldown_seconds": cfg["cooldown_seconds"],
+        "max_reflex_wakes_per_minute": max_wakes_per_min,
+        "wakes_in_last_minute": len(active_wakes),
+        "remaining_wakes_in_minute": max(0, max_wakes_per_min - len(active_wakes)),
+        "mandate_epoch": int(gov.get("mandate_epoch") or 1),
+        "governance_frozen": bool(gov.get("autopilot_frozen", False)),
+        "shadow_mode": bool(gov.get("shadow_mode", False)),
+        "fail_closed": bool(gov.get("fail_closed", False)),
         "llm_tokens_used": 0,
         "state_path": REFLEX_STATE_REL_PATH,
         "state_persisted": state_persisted,
         "state_corrupt": state_corrupt,
+        "card_hops": visible_card_hops,
         "events": evaluated,
         "wake_recommendations": wake_recs,
         "suppressed_events": suppressed,
         "local_noops": noops,
         "inbox_suggestions": inbox_suggestions,
+        "shadow_observations": shadow_observations,
         "summary": summary,
         "config_warnings": config_warnings,
     }
+    if schedule_result is not None:
+        res["schedule_result"] = schedule_result
+    return res
+
+
+def evaluate_reflexes(
+    repo_root: Path | str,
+    *,
+    epic_dir: Path | str | None = None,
+    dry_run: bool = True,
+    exclude_private: bool = False,
+    budget_band: str = "green",
+    kill_switch_active: bool = False,
+    board_paused: bool = False,
+    active_slots: int = 0,
+    trust_tier: str = "trusted_owner",
+    event_overrides: list[dict[str, Any]] | None = None,
+    now: float | None = None,
+    enforce_wake_rate_limit: bool | None = None,
+) -> dict[str, Any]:
+    """Evaluate local ``$0`` reflexes against repo/board/card/budget events.
+
+    Never makes LLM or network calls, never acquires nested ``epic_lock`` /
+    ``board_lock`` / ``mandate_lock``, and never auto-executes human-only/owner
+    approvals. When ``dry_run=True`` (default), performs read-only inspection
+    without creating or mutating ``.eos-local/reflex_state.json``.
+    """
+    root = _resolve_repo_root(repo_root)
+    eff_now = float(now) if now is not None else time.time()
+    cfg, rules, config_warnings = _load_reflex_config(root)
+    rules_by_event: dict[str, dict[str, Any]] = {}
+    for r in rules:
+        et = str(r.get("event_type") or "")
+        if et and et not in rules_by_event:
+            rules_by_event[et] = r
+
+    norm_band = str(budget_band or "").strip().lower()
+    budget_band_allows = norm_band in ALLOWING_BUDGET_BANDS
+    eff_kill_switch = bool(kill_switch_active) or _is_kill_switch_active_on_disk(root)
+    eff_board_paused = bool(board_paused) or _is_board_paused_on_disk(root)
+
+    slot_arg = 0 if isinstance(active_slots, bool) else max(0, int(active_slots))
+    eff_active_slots = max(slot_arg, _count_managed_autopilot_slots_on_disk(root))
+    remaining_slots = max(0, cfg["slot_cap"] - eff_active_slots)
+    within_slot_cap = remaining_slots > 0
+
+    eff_trust_tier = str(trust_tier or "").strip() or "unverified_peer"
+    global_trusted = _is_trust_tier_trusted(eff_trust_tier)
+
+    policy = eos_privacy.load_privacy_policy(root)
+    configured_streams = eos_privacy._load_all_configured_streams(root)
+    _cards_list, all_cards_by_id, private_epic_ids = _collect_repo_cards_index(
+        root,
+        epic_dir=epic_dir,
+        exclude_private=False,
+        policy=policy,
+        configured_streams=configured_streams,
+    )
+
+    if event_overrides is not None:
+        raw_events: list[dict[str, Any]] = []
+        for idx, item in enumerate(event_overrides):
+            norm_ev = _normalize_override_event(item, idx)
+            if norm_ev is None:
+                continue
+            ev_priv = _is_event_private(
+                norm_ev,
+                root=root,
+                policy=policy,
+                private_epic_ids=private_epic_ids,
+            )
+            norm_ev["private"] = ev_priv
+            if exclude_private and ev_priv:
+                continue
+            raw_events.append(norm_ev)
+    else:
+        raw_events, scan_priv_ids = _collect_repo_events(
+            root,
+            epic_dir=epic_dir,
+            exclude_private=exclude_private,
+            budget_band=norm_band,
+            stale_claim_seconds=cfg["stale_claim_seconds"],
+            now_ts=eff_now,
+            policy=policy,
+            configured_streams=configured_streams,
+        )
+        private_epic_ids |= scan_priv_ids
+
+    gov, max_wakes_per_min, event_blockers, event_policy_blocks = _prepare_governance_and_blockers(
+        root,
+        raw_events=raw_events,
+        rules_by_event=rules_by_event,
+        cfg=cfg,
+        eff_now=eff_now,
+        all_cards_by_id=all_cards_by_id,
+        epic_dir=epic_dir,
+    )
+    gov_frozen = bool(gov.get("autopilot_frozen", False))
+    gov_fail_closed = bool(gov.get("fail_closed", False))
+    gov_shadow_mode = bool(gov.get("shadow_mode", False))
+    if enforce_wake_rate_limit is None:
+        eff_enforce_rate = bool(cfg.get("explicit_wake_rate_configured")) or bool(gov.get("configured"))
+    else:
+        eff_enforce_rate = bool(enforce_wake_rate_limit)
+
+    state_corrupt = False
+    state_persisted = False
+
+    if dry_run:
+        state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+            events=raw_events,
+            rules_by_event=rules_by_event,
+            cfg=cfg,
+            state=state,
+            state_corrupt=state_corrupt,
+            eff_now=eff_now,
+            eff_kill_switch=eff_kill_switch,
+            eff_board_paused=eff_board_paused,
+            budget_band_allows=budget_band_allows,
+            global_trust_tier_trusted=global_trusted,
+            remaining_slots=remaining_slots,
+            mutate_state=False,
+            enforce_wake_rate_limit=eff_enforce_rate,
+            max_wakes_per_min=max_wakes_per_min,
+            gov_frozen=gov_frozen,
+            gov_fail_closed=gov_fail_closed,
+            gov_shadow_mode=gov_shadow_mode,
+            event_blockers=event_blockers,
+            event_policy_blocks=event_policy_blocks,
+        )
+    else:
+        with _reflex_state_lock(root):
+            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+            evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                events=raw_events,
+                rules_by_event=rules_by_event,
+                cfg=cfg,
+                state=state,
+                state_corrupt=state_corrupt,
+                eff_now=eff_now,
+                eff_kill_switch=eff_kill_switch,
+                eff_board_paused=eff_board_paused,
+                budget_band_allows=budget_band_allows,
+                global_trust_tier_trusted=global_trusted,
+                remaining_slots=remaining_slots,
+                mutate_state=not state_corrupt,
+                enforce_wake_rate_limit=eff_enforce_rate,
+                max_wakes_per_min=max_wakes_per_min,
+                gov_frozen=gov_frozen,
+                gov_fail_closed=gov_fail_closed,
+                gov_shadow_mode=gov_shadow_mode,
+                event_blockers=event_blockers,
+                event_policy_blocks=event_policy_blocks,
+            )
+            if not state_corrupt:
+                _save_reflex_state(root, state)
+                state_persisted = True
+
+    shadow_observations = (
+        _emit_shadow_observations(root, evaluated=evaluated, eff_now=eff_now, dry_run=dry_run)
+        if gov_shadow_mode
+        else []
+    )
+    inbox_suggestions = _process_inbox_suggestions(
+        root,
+        raw_events=raw_events,
+        cfg=cfg,
+        configured_streams=configured_streams,
+        exclude_private=exclude_private,
+        dry_run=dry_run,
+    )
+
+    return _build_reflex_result(
+        root=root,
+        dry_run=dry_run,
+        exclude_private=exclude_private,
+        norm_band=norm_band,
+        budget_band_allows=budget_band_allows,
+        eff_kill_switch=eff_kill_switch,
+        eff_board_paused=eff_board_paused,
+        eff_active_slots=eff_active_slots,
+        cfg=cfg,
+        within_slot_cap=within_slot_cap,
+        eff_trust_tier=eff_trust_tier,
+        global_trusted=global_trusted,
+        state_persisted=state_persisted,
+        state_corrupt=state_corrupt,
+        state=state,
+        eff_now=eff_now,
+        max_wakes_per_min=max_wakes_per_min,
+        gov=gov,
+        evaluated=evaluated,
+        wake_recs=wake_recs,
+        suppressed=suppressed,
+        noops=noops,
+        inbox_suggestions=inbox_suggestions,
+        shadow_observations=shadow_observations,
+        config_warnings=config_warnings,
+        private_epic_ids=private_epic_ids,
+    )
+
+
+def reflex_tick(
+    repo_root: Path | str,
+    *,
+    events: Iterable[dict[str, Any]] = (),
+    cards: Iterable[dict[str, Any]] | None = None,
+    now_utc: datetime | str | int | float | None = None,
+    dry_run: bool = False,
+    epic_dir: Path | str | None = None,
+    exclude_private: bool = False,
+    budget_band: str = "green",
+    kill_switch_active: bool = False,
+    board_paused: bool = False,
+    active_slots: int = 0,
+    trust_tier: str = "trusted_owner",
+) -> dict[str, Any]:
+    """Run one Watch-and-Act reflex tick (v1.9.0).
+
+    Supports ``cron_tick`` (via ``eos_triggers.evaluate_card_schedules()``),
+    ``github_issue_opened``, ``github_discussion_opened``, ``email_intake_drop``,
+    ``decision_pending``, and ``decision_resolved`` alongside all v1.7/v1.8
+    events. Always enforces:
+      - Partitioned ``card_hops`` (``card:<epic_id>/<card_id>``).
+      - Global rolling 60s wakes/min token bucket (default 5, downward-only
+        via ``eos_mandates.load_effective_governance()`` / ``master_policy.yaml``).
+      - Governance freeze / shadow_mode / fail_closed / mandate_epoch.
+      - Pending ``DEC-*`` decision & inbox quarantine suppression.
+    """
+    root = _resolve_repo_root(repo_root)
+    eff_now_dt = eos_triggers._coerce_utc_datetime(now_utc, default_now=True)
+    eff_now = eff_now_dt.timestamp()
+
+    cfg, rules, config_warnings = _load_reflex_config(root)
+    rules_by_event: dict[str, dict[str, Any]] = {}
+    for r in rules:
+        et = str(r.get("event_type") or "")
+        if et and et not in rules_by_event:
+            rules_by_event[et] = r
+
+    norm_band = str(budget_band or "").strip().lower()
+    budget_band_allows = norm_band in ALLOWING_BUDGET_BANDS
+    eff_kill_switch = bool(kill_switch_active) or _is_kill_switch_active_on_disk(root)
+    eff_board_paused = bool(board_paused) or _is_board_paused_on_disk(root)
+
+    slot_arg = 0 if isinstance(active_slots, bool) else max(0, int(active_slots))
+    eff_active_slots = max(slot_arg, _count_managed_autopilot_slots_on_disk(root))
+    remaining_slots = max(0, cfg["slot_cap"] - eff_active_slots)
+    within_slot_cap = remaining_slots > 0
+
+    eff_trust_tier = str(trust_tier or "").strip() or "unverified_peer"
+    global_trusted = _is_trust_tier_trusted(eff_trust_tier)
+
+    policy = eos_privacy.load_privacy_policy(root)
+    configured_streams = eos_privacy._load_all_configured_streams(root)
+
+    repo_cards, all_cards_by_id, private_epic_ids = _collect_repo_cards_index(
+        root,
+        epic_dir=epic_dir,
+        exclude_private=False,
+        policy=policy,
+        configured_streams=configured_streams,
+    )
+
+    explicit_events_list = list(events)
+    if cards is not None:
+        cards_for_cron = [_card_to_dict(c) for c in cards]
+        for cdict in cards_for_cron:
+            cid = str(cdict.get("id") or cdict.get("card_id") or "").strip()
+            eid = str(cdict.get("epic_id") or cdict.get("epic") or "").strip()
+            if cid:
+                if eid:
+                    all_cards_by_id[f"{eid}/{cid}"] = cdict
+                all_cards_by_id.setdefault(cid, cdict)
+    else:
+        cards_for_cron = repo_cards
+
+    # Evaluate coalescing UTC card schedules OUTSIDE _reflex_state_lock.
+    schedule_result: dict[str, Any] | None = None
+    has_cron_pulse = any(
+        isinstance(ev, dict) and str(ev.get("event_type") or "").strip() == "cron_tick"
+        for ev in explicit_events_list
+    )
+    should_eval_cards_cron = (cards is not None) or (not explicit_events_list) or has_cron_pulse
+
+    raw_events: list[dict[str, Any]] = []
+    if should_eval_cards_cron and cards_for_cron:
+        schedule_result = eos_triggers.evaluate_card_schedules(
+            root,
+            cards_for_cron,
+            now_utc=eff_now_dt,
+            record=not dry_run,
+        )
+        for due_item in schedule_result.get("due_schedules") or []:
+            eid = str(due_item.get("epic_id") or "").strip()
+            cid = str(due_item.get("card_id") or "").strip()
+            sched_id = str(due_item.get("schedule_id") or "").strip()
+            tick_iso = str(due_item.get("scheduled_tick_utc") or "")
+            card_meta = (
+                all_cards_by_id.get(f"{eid}/{cid}")
+                or all_cards_by_id.get(cid)
+                or {}
+            )
+            cron_ev: dict[str, Any] = {
+                **card_meta,
+                "event_type": "cron_tick",
+                "event_id": f"cron:{sched_id}:{tick_iso}",
+                "epic_id": eid,
+                "card_id": cid,
+                "card_path": str(due_item.get("card_path") or card_meta.get("_card_path") or ""),
+                "schedule_id": sched_id,
+                "scheduled_tick_utc": tick_iso,
+                "coalesced": bool(due_item.get("coalesced", False)),
+                "target_key": f"{eid}/{cid}" if eid and cid else (cid or sched_id),
+                "chain_id": canonical_card_hop_key(eid, cid) or sched_id,
+                "dedup_key": f"cron:{sched_id}:{tick_iso}",
+                "summary": f"Coalesced cron_tick due for {sched_id} at {tick_iso}",
+            }
+            norm_cron = _normalize_override_event(cron_ev, len(raw_events))
+            if norm_cron is not None:
+                is_triage = bool(card_meta.get("_is_triage_inbox")) or _is_triage_or_intake_meta(norm_cron)
+                norm_cron["trust_tier"] = _resolve_card_trust_tier(norm_cron, is_triage_inbox=is_triage)
+                ev_priv = _is_event_private(
+                    norm_cron,
+                    root=root,
+                    policy=policy,
+                    private_epic_ids=private_epic_ids,
+                )
+                norm_cron["private"] = ev_priv
+                if not (exclude_private and ev_priv):
+                    raw_events.append(norm_cron)
+
+    if explicit_events_list:
+        for idx, item in enumerate(explicit_events_list):
+            if not isinstance(item, dict):
+                continue
+            ev_type = str(
+                item.get("event_type") or item.get("type") or item.get("rule_id") or item.get("kind") or ""
+            ).strip()
+            if ev_type == "cron_tick":
+                if "schedule" in item and item.get("schedule") is not None:
+                    inline_sched = eos_triggers.evaluate_card_schedules(
+                        root,
+                        [item],
+                        now_utc=eff_now_dt,
+                        record=not dry_run,
+                    )
+                    if schedule_result is None:
+                        schedule_result = inline_sched
+                    due_list = inline_sched.get("due_schedules") or []
+                    if not due_list:
+                        continue
+                    due0 = due_list[0]
+                    merged_cron = {
+                        **item,
+                        "event_id": str(item.get("event_id") or f"cron:{due0['schedule_id']}:{due0['scheduled_tick_utc']}"),
+                        "scheduled_tick_utc": due0["scheduled_tick_utc"],
+                        "coalesced": bool(due0.get("coalesced", False)),
+                        "dedup_key": str(item.get("dedup_key") or f"cron:{due0['schedule_id']}:{due0['scheduled_tick_utc']}"),
+                    }
+                    norm_ev = _normalize_override_event(merged_cron, idx)
+                elif not item.get("card_id") and not item.get("target_key") and not item.get("target"):
+                    # Bare cron_tick pulse merely triggered scheduled card evaluation above
+                    continue
+                else:
+                    norm_ev = _normalize_override_event(item, idx)
+            else:
+                norm_ev = _normalize_override_event(item, idx)
+
+            if norm_ev is None:
+                continue
+            ev_priv = _is_event_private(
+                norm_ev,
+                root=root,
+                policy=policy,
+                private_epic_ids=private_epic_ids,
+            )
+            norm_ev["private"] = ev_priv
+            if exclude_private and ev_priv:
+                continue
+            raw_events.append(norm_ev)
+    elif cards is None:
+        scanned_events, scan_priv_ids = _collect_repo_events(
+            root,
+            epic_dir=epic_dir,
+            exclude_private=exclude_private,
+            budget_band=norm_band,
+            stale_claim_seconds=cfg["stale_claim_seconds"],
+            now_ts=eff_now,
+            policy=policy,
+            configured_streams=configured_streams,
+        )
+        private_epic_ids |= scan_priv_ids
+        raw_events.extend(scanned_events)
+
+    gov, max_wakes_per_min, event_blockers, event_policy_blocks = _prepare_governance_and_blockers(
+        root,
+        raw_events=raw_events,
+        rules_by_event=rules_by_event,
+        cfg=cfg,
+        eff_now=eff_now,
+        all_cards_by_id=all_cards_by_id,
+        epic_dir=epic_dir,
+    )
+    gov_frozen = bool(gov.get("autopilot_frozen", False))
+    gov_fail_closed = bool(gov.get("fail_closed", False))
+    gov_shadow_mode = bool(gov.get("shadow_mode", False))
+
+    state_corrupt = False
+    state_persisted = False
+
+    if dry_run:
+        state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+            events=raw_events,
+            rules_by_event=rules_by_event,
+            cfg=cfg,
+            state=state,
+            state_corrupt=state_corrupt,
+            eff_now=eff_now,
+            eff_kill_switch=eff_kill_switch,
+            eff_board_paused=eff_board_paused,
+            budget_band_allows=budget_band_allows,
+            global_trust_tier_trusted=global_trusted,
+            remaining_slots=remaining_slots,
+            mutate_state=False,
+            enforce_wake_rate_limit=True,
+            max_wakes_per_min=max_wakes_per_min,
+            gov_frozen=gov_frozen,
+            gov_fail_closed=gov_fail_closed,
+            gov_shadow_mode=gov_shadow_mode,
+            event_blockers=event_blockers,
+            event_policy_blocks=event_policy_blocks,
+        )
+    else:
+        with _reflex_state_lock(root):
+            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+            evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                events=raw_events,
+                rules_by_event=rules_by_event,
+                cfg=cfg,
+                state=state,
+                state_corrupt=state_corrupt,
+                eff_now=eff_now,
+                eff_kill_switch=eff_kill_switch,
+                eff_board_paused=eff_board_paused,
+                budget_band_allows=budget_band_allows,
+                global_trust_tier_trusted=global_trusted,
+                remaining_slots=remaining_slots,
+                mutate_state=not state_corrupt,
+                enforce_wake_rate_limit=True,
+                max_wakes_per_min=max_wakes_per_min,
+                gov_frozen=gov_frozen,
+                gov_fail_closed=gov_fail_closed,
+                gov_shadow_mode=gov_shadow_mode,
+                event_blockers=event_blockers,
+                event_policy_blocks=event_policy_blocks,
+            )
+            if not state_corrupt:
+                _save_reflex_state(root, state)
+                state_persisted = True
+
+    shadow_observations = (
+        _emit_shadow_observations(root, evaluated=evaluated, eff_now=eff_now, dry_run=dry_run)
+        if gov_shadow_mode
+        else []
+    )
+    inbox_suggestions = _process_inbox_suggestions(
+        root,
+        raw_events=raw_events,
+        cfg=cfg,
+        configured_streams=configured_streams,
+        exclude_private=exclude_private,
+        dry_run=dry_run,
+    )
+
+    return _build_reflex_result(
+        root=root,
+        dry_run=dry_run,
+        exclude_private=exclude_private,
+        norm_band=norm_band,
+        budget_band_allows=budget_band_allows,
+        eff_kill_switch=eff_kill_switch,
+        eff_board_paused=eff_board_paused,
+        eff_active_slots=eff_active_slots,
+        cfg=cfg,
+        within_slot_cap=within_slot_cap,
+        eff_trust_tier=eff_trust_tier,
+        global_trusted=global_trusted,
+        state_persisted=state_persisted,
+        state_corrupt=state_corrupt,
+        state=state,
+        eff_now=eff_now,
+        max_wakes_per_min=max_wakes_per_min,
+        gov=gov,
+        evaluated=evaluated,
+        wake_recs=wake_recs,
+        suppressed=suppressed,
+        noops=noops,
+        inbox_suggestions=inbox_suggestions,
+        shadow_observations=shadow_observations,
+        config_warnings=config_warnings,
+        private_epic_ids=private_epic_ids,
+        schedule_result=schedule_result,
+    )
 
 
 def get_reflex_status(
@@ -2201,10 +3401,19 @@ def get_reflex_status(
     state, exists, corrupt, mode_ok = _load_reflex_state_readonly(root)
     kill_switch_active = _is_kill_switch_active_on_disk(root)
     board_paused = _is_board_paused_on_disk(root)
+    now_ts = time.time()
+    gov = eos_mandates.load_effective_governance(root, now_ts=now_ts)
+    max_wakes_per_min = _resolve_effective_max_wakes_per_minute(cfg=cfg, gov=gov)
 
     raw_hist = list(state.get("dedup_history") or [])
+    raw_card_hops = dict(state.get("card_hops") or {})
     raw_hops = dict(state.get("hop_counts") or {})
     raw_cd = dict(state.get("last_fired_at") or {})
+    raw_wakes = [
+        float(ts)
+        for ts in (state.get("wake_timestamps") or [])
+        if not isinstance(ts, bool) and (now_ts - float(ts)) < 60.0
+    ]
     if exclude_private:
         policy = eos_privacy.load_privacy_policy(root)
         configured_streams = eos_privacy._load_all_configured_streams(root)
@@ -2257,7 +3466,7 @@ def get_reflex_status(
             changed = True
             while changed:
                 changed = False
-                for pfx in ("wake_on:", "board:"):
+                for pfx in ("wake_on:", "board:", "card:"):
                     if cur.startswith(pfx):
                         cur = cur[len(pfx) :]
                         changed = True
@@ -2283,13 +3492,21 @@ def get_reflex_status(
                 continue
             tk = str(entry.get("target_key") or "")
             hk = str(entry.get("hop_key") or "")
-            if bool(entry.get("private", False)) or _is_priv_target(tk) or _is_priv_target(hk):
+            chk = str(entry.get("card_hop_key") or "")
+            if bool(entry.get("private", False)) or _is_priv_target(tk) or _is_priv_target(hk) or _is_priv_target(chk):
                 if hk:
                     priv_hop_keys.add(hk)
+                if chk:
+                    priv_hop_keys.add(chk)
                 if tk:
                     priv_targets.add(tk)
                 continue
             visible_hist.append(entry)
+        visible_card_hops = {
+            k: v
+            for k, v in raw_card_hops.items()
+            if k not in priv_hop_keys and not _is_priv_target(k)
+        }
         visible_hops = {
             k: v
             for k, v in raw_hops.items()
@@ -2304,27 +3521,41 @@ def get_reflex_status(
         }
     else:
         visible_hist = raw_hist
+        visible_card_hops = raw_card_hops
         visible_hops = raw_hops
         visible_cd = raw_cd
 
     return {
         "ok": not corrupt,
         "exclude_private": bool(exclude_private),
+        "schema_version": state.get("schema_version", REFLEX_SCHEMA_VERSION),
         "config": {
             **cfg,
+            "max_reflex_wakes_per_minute": max_wakes_per_min,
             "rules_count": len(rules),
             "enabled_rules_count": sum(1 for r in rules if r.get("enabled", True)),
         },
         "kill_switch_active": kill_switch_active,
         "board_paused": board_paused,
+        "governance": {
+            "mandate_epoch": int(gov.get("mandate_epoch") or 1),
+            "frozen": bool(gov.get("autopilot_frozen", False)),
+            "shadow_mode": bool(gov.get("shadow_mode", False)),
+            "fail_closed": bool(gov.get("fail_closed", False)),
+            "enforcement_mode": str(gov.get("enforcement_mode") or "off"),
+        },
         "state_exists": exists,
         "state_path": REFLEX_STATE_REL_PATH,
         "state_mode_ok": mode_ok,
         "state_corrupt": corrupt,
         "updated_at": state.get("updated_at", 0.0),
         "updated_iso": state.get("updated_iso", ""),
+        "card_hops": visible_card_hops,
         "hop_counts": visible_hops,
         "last_fired_at": visible_cd,
+        "wake_timestamps": raw_wakes,
+        "wakes_in_last_minute": len(raw_wakes),
+        "max_reflex_wakes_per_minute": max_wakes_per_min,
         "dedup_history_count": len(visible_hist),
         "recent_events": visible_hist[-20:],
         "counters": dict(state.get("counters") or {}),
@@ -2339,6 +3570,7 @@ __all__ = [
     "ALLOWLISTED_INTEL_STREAMS",
     "DEFAULT_COOLDOWN_SECONDS",
     "DEFAULT_MAX_REFLEX_HOPS",
+    "DEFAULT_MAX_REFLEX_WAKES_PER_MINUTE",
     "DEFAULT_REFLEX_RULES",
     "DEFAULT_SLOT_CAP",
     "DEFAULT_STALE_CLAIM_SECONDS",
@@ -2354,7 +3586,9 @@ __all__ = [
     "MAX_LOCAL_RULES",
     "MAX_REFLEX_HOPS_LIMIT",
     "MAX_SLOT_CAP_LIMIT",
+    "MAX_WAKE_TIMESTAMPS",
     "MIN_COOLDOWN_SECONDS",
+    "MIN_MAX_REFLEX_WAKES_PER_MINUTE",
     "MIN_REFLEX_HOPS",
     "MIN_SLOT_CAP",
     "REFLEX_DISPATCH_GATE_DECISIONS",
@@ -2365,10 +3599,13 @@ __all__ = [
     "ReflexError",
     "ReflexStateError",
     "TRUSTED_TIERS",
+    "WATCH_ACT_TRIGGER_KINDS",
+    "canonical_card_hop_key",
     "compute_inbox_drop_suggestion",
     "evaluate_reflex_dispatch_gate",
     "evaluate_reflexes",
     "get_reflex_status",
     "list_reflex_rules",
+    "reflex_tick",
     "reset_reflex_state",
 ]
