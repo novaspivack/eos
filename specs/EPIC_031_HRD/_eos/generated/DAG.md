@@ -4,29 +4,29 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane audit-completeness-connectors
+### Lane fleshout-connectors-apis
 
 #### Stream (no stream)
 
-- [S1-02](../work/S1-02.md) — Pass 1 Discovery — External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging Fidelity Audit · gate G1
+- [S2-02](../work/S2-02.md) — Pass 1 Flesh-Out — Solidify External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging (S1-02 Gaps + Contract Tests) · gate G2
 
-### Lane audit-completeness-core
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Pass 1 Discovery — Core Engines & All 8 Optional Modules Depth / Half-Baked Implementation Audit (cold-eye-align + Principal Architect) · gate G1
-
-### Lane audit-perf-hygiene-tests
+### Lane fleshout-core-modules
 
 #### Stream (no stream)
 
-- [S1-04](../work/S1-04.md) — Pass 1 Discovery — Hot-Path cProfile Audit (profile-guided-speedup), Repo Hygiene (hygiene-and-docs-sweep) & Missing-Test Inventory · gate G1
+- [S2-01](../work/S2-01.md) — Pass 1 Flesh-Out — Strengthen & Complete Core Engines & All 8 Optional Modules (S1-01 Gaps + Unit Tests) · gate G2
 
-### Lane audit-ux-and-handbooks
+### Lane fleshout-perf-hygiene-handbooks
 
 #### Stream (no stream)
 
-- [S1-03](../work/S1-03.md) — Pass 1 Discovery — UX, Onboarding, CLI, Dashboard & Handbook Quality Audit (/eos-design system-redesign-audit: Pro + Clueless-User Critics) · gate G1
+- [S2-04](../work/S2-04.md) — Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guided-speedup), Repo Hygiene Cleanup & Strengthen Weak EOS Handbooks/Blueprints · gate G2
+
+### Lane fleshout-ux-i18n
+
+#### Stream (no stream)
+
+- [S2-03](../work/S2-03.md) — Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Ergonomics & 14-Language i18n/RTL (S1-03 Pro + Clueless-User Critic Fixes) · gate G2
 
 ## In progress
 
@@ -40,37 +40,35 @@ _None._
 
 ### G1
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 4 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 7 of 7; open cards upstream of them: 4.
+Open cards on this gate: 7 of 7; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S2-02 (todo) → S2-05 (todo)
+Longest open chain (2 cards): S2-02 (todo) → S2-05 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 11.
+Open cards on this gate: 3 of 3; open cards upstream of them: 7.
 
-Longest open chain (5 cards): S1-01 (todo) → S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (4 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### G4
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 14.
+Open cards on this gate: 2 of 2; open cards upstream of them: 10.
 
-Longest open chain (6 cards): S1-01 (todo) → S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo)
+Longest open chain (5 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo)
 
 ### G5
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 16.
+Open cards on this gate: 2 of 2; open cards upstream of them: 12.
 
-Longest open chain (8 cards): S1-01 (todo) → S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+Longest open chain (7 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ### Longest open chain overall
 
-8 cards: S1-01 (todo) → S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+7 cards: S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -80,12 +78,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Pass 1 Discovery — Core Engines & All 8 Optional Modules De…"]:::todo
-    S1_02["S1-02 · Pass 1 Discovery — External Connectors, Bridges, LLM/MCP/AC…"]:::todo
-    S1_03["S1-03 · Pass 1 Discovery — UX, Onboarding, CLI, Dashboard & Handboo…"]:::todo
-    S1_04["S1-04 · Pass 1 Discovery — Hot-Path cProfile Audit (profile-guided-…"]:::todo
-  end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Pass 1 Flesh-Out — Strengthen & Complete Core Engines & All…"]:::todo
     S2_02["S2-02 · Pass 1 Flesh-Out — Solidify External Connectors, Bridges, L…"]:::todo
@@ -108,22 +100,6 @@ graph TD
     S5_01["S5-01 · Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs…"]:::todo
     S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::todo
   end
-  S1_01 --> S2_01
-  S1_02 --> S2_01
-  S1_03 --> S2_01
-  S1_04 --> S2_01
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S1_03 --> S2_02
-  S1_04 --> S2_02
-  S1_01 --> S2_03
-  S1_02 --> S2_03
-  S1_03 --> S2_03
-  S1_04 --> S2_03
-  S1_01 --> S2_04
-  S1_02 --> S2_04
-  S1_03 --> S2_04
-  S1_04 --> S2_04
   S2_02 --> S2_05
   S2_01 --> S2_06
   S2_02 --> S2_07

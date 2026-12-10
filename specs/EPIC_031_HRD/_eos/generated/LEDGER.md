@@ -8,18 +8,18 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 7 | 0 | 0 | 0 | 0 | 0 | 0 | 7 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S4 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S5 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **18** | **0** | **0** | **0** | **0** | **0** | **0** | **18** |
+| **Total** | **14** | **0** | **0** | **4** | **0** | **0** | **0** | **18** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 0 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
+| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 4 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
 
 ## Cards
 
@@ -27,10 +27,10 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Pass 1 Discovery — Core Engines & All 8 Optional Modules Depth / Half-Baked Implementation Audit (cold-eye-align + Principal Architect) | todo | — | audit-completeness-core | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Pass 1 Discovery — External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging Fidelity Audit | todo | — | audit-completeness-connectors | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Pass 1 Discovery — UX, Onboarding, CLI, Dashboard & Handbook Quality Audit (/eos-design system-redesign-audit: Pro + Clueless-User Critics) | todo | — | audit-ux-and-handbooks | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Pass 1 Discovery — Hot-Path cProfile Audit (profile-guided-speedup), Repo Hygiene (hygiene-and-docs-sweep) & Missing-Test Inventory | todo | — | audit-perf-hygiene-tests | — | G1 | — |
+| [S1-01](../work/S1-01.md) | Pass 1 Discovery — Core Engines & All 8 Optional Modules Depth / Half-Baked Implementation Audit (cold-eye-align + Principal Architect) | done | — | audit-completeness-core | — | G1 | — |
+| [S1-02](../work/S1-02.md) | Pass 1 Discovery — External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging Fidelity Audit | done | — | audit-completeness-connectors | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Pass 1 Discovery — UX, Onboarding, CLI, Dashboard & Handbook Quality Audit (/eos-design system-redesign-audit: Pro + Clueless-User Critics) | done | — | audit-ux-and-handbooks | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Pass 1 Discovery — Hot-Path cProfile Audit (profile-guided-speedup), Repo Hygiene (hygiene-and-docs-sweep) & Missing-Test Inventory | done | — | audit-perf-hygiene-tests | — | G1 | — |
 
 ### S2
 
