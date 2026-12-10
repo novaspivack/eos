@@ -601,3 +601,58 @@ def test_eos_init_posture_detection_interactive_prompt_and_banner(tmp_path: Path
     bad_res = eos_init.run_repo_init(team_repo, yes=True, posture="bogus", home_dir=home, is_tty=False)
     assert bad_res["ok"] is False
     assert bad_res["exit_code"] == 2
+
+
+def test_git_check_ignore_subprocess_failure_fails_closed_with_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """BUG-01: git check-ignore subprocess failures must fail closed AND surface the real error."""
+    repo = tmp_path / "git_err_repo"
+    repo.mkdir()
+    (repo / ".gitignore").write_text(".eos-local/\n", encoding="utf-8")
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    priv_ep = repo / ".eos-local" / "streams" / "inbox"
+    (priv_ep / "_eos" / "work").mkdir(parents=True)
+    (priv_ep / "_eos" / "EPIC.md").write_text("---\nid: INB\nvisibility: private\n---\n", encoding="utf-8")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "commit", "-m", "init")
+
+    # 1. Non-(0, 1) exit code (e.g. rc=128) fails closed with explicit stderr diagnostic
+    real_run_git = eos_privacy._run_git
+
+    def _fail_rc128(root: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 10):
+        if "check-ignore" in args:
+            return subprocess.CompletedProcess(
+                args=["git", *args],
+                returncode=128,
+                stdout=b"",
+                stderr=b"fatal: simulated git check-ignore failure",
+            )
+        return real_run_git(root, args, input_bytes=input_bytes, timeout=timeout)
+
+    monkeypatch.setattr(eos_privacy, "_run_git", _fail_rc128)
+    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_info:
+        eos_privacy.enforce_card_write_privacy(
+            repo,
+            epic_root=priv_ep,
+            card_id="INB-001",
+            visibility="private",
+        )
+    assert exc_info.value.decision == "block_private_not_gitignored"
+    assert "git check-ignore exited with status 128" in str(exc_info.value)
+    assert "simulated git check-ignore failure" in str(exc_info.value)
+    assert "verified via git check-ignore" not in str(exc_info.value)
+    assert "git_check_ignore_error" in exc_info.value.details
+
+    # 2. OSError (missing git executable) fails closed with explicit diagnostic
+    def _fail_oserror(root: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 10):
+        if "check-ignore" in args:
+            raise FileNotFoundError("git binary not found")
+        return real_run_git(root, args, input_bytes=input_bytes, timeout=timeout)
+
+    monkeypatch.setattr(eos_privacy, "_run_git", _fail_oserror)
+    ignored, err = eos_privacy._git_check_ignored_with_error(repo, [".eos-local/streams/inbox/_eos/work/INB-001.md"])
+    assert ignored == set()
+    assert err is not None and "git check-ignore subprocess failed" in err

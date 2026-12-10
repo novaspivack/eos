@@ -260,7 +260,21 @@ def test_sec01_eos_intake_email_workflow_hmac_contract(tmp_path: Path) -> None:
     env["EOS_NO_GLOBAL_SETTINGS"] = "1"
     env["TMPDIR"] = str(tmp_path.resolve())
     env["PYTHONPATH"] = os.pathsep.join(p for p in sys.path if p)
-    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + "/usr/bin:/bin"
+    _git_bin = shutil.which("git")
+    _path_dirs = [str(Path(sys.executable).parent)]
+    if _git_bin:
+        _git_dir = Path(_git_bin).parent
+        if not (_git_dir / "eos").exists():
+            _path_dirs.append(str(_git_dir))
+        else:
+            _iso_git_dir = tmp_path / "_isolated_git_bin"
+            _iso_git_dir.mkdir(parents=True, exist_ok=True)
+            _iso_git = _iso_git_dir / Path(_git_bin).name
+            if not _iso_git.exists():
+                _iso_git.symlink_to(_git_bin)
+            _path_dirs.append(str(_iso_git_dir))
+    _path_dirs.extend(["/usr/bin", "/bin"])
+    env["PATH"] = os.pathsep.join(dict.fromkeys(_path_dirs))
 
     proc = subprocess.run([sys.executable, "-c", py_code], cwd=str(repo), env=env, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"

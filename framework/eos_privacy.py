@@ -1070,21 +1070,28 @@ def _git_tracked_and_staged_files(root: Path) -> tuple[bool, set[str], set[str]]
     return True, tracked, staged
 
 
-def _git_check_ignored(root: Path, rel_paths: list[str]) -> set[str]:
+def _git_check_ignored_with_error(root: Path, rel_paths: list[str]) -> tuple[set[str], str | None]:
     clean_paths = [p for p in rel_paths if p and p != "."]
     if not clean_paths:
-        return set()
+        return set(), None
     payload = ("\x00".join(clean_paths) + "\x00").encode("utf-8")
     try:
         proc = _run_git(root, ["-c", "core.quotepath=false", "check-ignore", "-z", "--stdin"], input_bytes=payload)
-    except (OSError, subprocess.SubprocessError):
-        return set()
+    except (OSError, subprocess.SubprocessError) as exc:
+        return set(), f"git check-ignore subprocess failed: {exc}"
     if proc.returncode not in (0, 1):
-        return set()
+        err_detail = (proc.stderr or b"").decode("utf-8", errors="replace").strip().splitlines()
+        snippet = err_detail[0][:200] if err_detail else "no stderr output"
+        return set(), f"git check-ignore exited with status {proc.returncode}: {snippet}"
     ignored: set[str] = set()
     for raw in proc.stdout.split(b"\x00"):
         if raw:
             ignored.add(raw.decode("utf-8", errors="replace").replace("\\", "/"))
+    return ignored, None
+
+
+def _git_check_ignored(root: Path, rel_paths: list[str]) -> set[str]:
+    ignored, _err = _git_check_ignored_with_error(root, rel_paths)
     return ignored
 
 
@@ -1596,11 +1603,13 @@ def enforce_card_write_privacy(
     is_staged_or_tracked = (
         rel_card in combined_git or bool(_path_has_tracked_or_staged_files(rel_card, combined_git))
     )
+    git_ignore_err: str | None = None
     if is_git:
-        ignored = _git_check_ignored(root, [rel_card, rel_ep])
+        ignored, git_ignore_err = _git_check_ignored_with_error(root, [rel_card, rel_ep])
         target_is_gitignored = rel_card in ignored or (target_is_private_stream and rel_ep in ignored)
     else:
         target_is_gitignored = False
+        git_ignore_err = "not a Git work tree or git executable unavailable on PATH"
 
     decision = evaluate_card_privacy_gate(
         matches_policy,
@@ -1658,6 +1667,20 @@ def enforce_card_write_privacy(
         )
 
     if decision == "block_private_not_gitignored":
+        if git_ignore_err:
+            raise PrivacyPolicyError(
+                f"Privacy guardrail blocked card {card_id!r} in private stream path {rel_ep!r}: "
+                f"could not verify .gitignore coverage for {rel_card!r} (failing closed — {git_ignore_err}). "
+                f"Ensure `git` is available on PATH and `{rel_ep}/` is covered by `.gitignore`.",
+                decision=decision,
+                details={
+                    "card_id": card_id,
+                    "path": rel_card,
+                    "epic_path": rel_ep,
+                    "reasons": reasons,
+                    "git_check_ignore_error": git_ignore_err,
+                },
+            )
         raise PrivacyPolicyError(
             f"Privacy guardrail blocked card {card_id!r} in private stream path {rel_ep!r}: "
             f"path {rel_card!r} is NOT covered by .gitignore (verified via git check-ignore). "
@@ -3514,7 +3537,14 @@ def move_card_to_private_stream(
             decision="block_private_staged_or_tracked",
             details={"dest_path": rel_dest},
         )
-    if rel_dest not in _git_check_ignored(root, [rel_dest]):
+    dest_ignored, dest_ignore_err = _git_check_ignored_with_error(root, [rel_dest])
+    if rel_dest not in dest_ignored:
+        if dest_ignore_err:
+            raise PrivacyPolicyError(
+                f"Destination card path {rel_dest!r} could not be verified by `git check-ignore` (failing closed — {dest_ignore_err}).",
+                decision="block_private_not_gitignored",
+                details={"dest_path": rel_dest, "git_check_ignore_error": dest_ignore_err},
+            )
         raise PrivacyPolicyError(
             f"Destination card path {rel_dest!r} is not gitignored by `git check-ignore`.",
             decision="block_private_not_gitignored",
