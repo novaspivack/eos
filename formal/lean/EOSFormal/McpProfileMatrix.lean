@@ -7,6 +7,7 @@ namespace EOSFormal.McpProfileMatrix
 
 inductive McpProfile where
   | readonly
+  | owner_readonly
   | inbox_only
   | cos
   | full
@@ -27,13 +28,18 @@ inductive McpGateDecision where
   deriving DecidableEq, Repr, BEq
 
 /-- MCP tool gate decision table exported directly from
-    `eos_mcp.evaluate_mcp_tool_gate` (all 20 finite states). -/
+    `eos_mcp.evaluate_mcp_tool_gate` (all 25 finite states). -/
 def evaluateMcpToolGate : McpProfile → McpToolTier → McpGateDecision
   | McpProfile.readonly, McpToolTier.read => McpGateDecision.allow
   | McpProfile.readonly, McpToolTier.inbox_intake => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.cos_write => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.execution_claim => McpGateDecision.deny_profile
   | McpProfile.readonly, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
+  | McpProfile.owner_readonly, McpToolTier.read => McpGateDecision.allow
+  | McpProfile.owner_readonly, McpToolTier.inbox_intake => McpGateDecision.deny_profile
+  | McpProfile.owner_readonly, McpToolTier.cos_write => McpGateDecision.deny_profile
+  | McpProfile.owner_readonly, McpToolTier.execution_claim => McpGateDecision.deny_profile
+  | McpProfile.owner_readonly, McpToolTier.human_only_escape => McpGateDecision.deny_human_only
   | McpProfile.inbox_only, McpToolTier.read => McpGateDecision.deny_profile
   | McpProfile.inbox_only, McpToolTier.inbox_intake => McpGateDecision.allow
   | McpProfile.inbox_only, McpToolTier.cos_write => McpGateDecision.deny_profile
@@ -62,6 +68,15 @@ theorem readonly_only_allows_read :
     evaluateMcpToolGate McpProfile.readonly McpToolTier.cos_write = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.readonly McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
     evaluateMcpToolGate McpProfile.readonly McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
+  decide
+
+/-- The `owner_readonly` profile allows `read` (including owner-private reads) and denies all write/execution/escape tiers. -/
+theorem owner_readonly_only_allows_read :
+    evaluateMcpToolGate McpProfile.owner_readonly McpToolTier.read = McpGateDecision.allow ∧
+    evaluateMcpToolGate McpProfile.owner_readonly McpToolTier.inbox_intake = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.owner_readonly McpToolTier.cos_write = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.owner_readonly McpToolTier.execution_claim = McpGateDecision.deny_profile ∧
+    evaluateMcpToolGate McpProfile.owner_readonly McpToolTier.human_only_escape = McpGateDecision.deny_human_only := by
   decide
 
 /-- The `inbox_only` profile is strictly blind write-only: it allows ONLY `inbox_intake` and denies `read`, `cos_write`, `execution_claim`, and `human_only_escape`. -/
