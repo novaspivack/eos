@@ -75,13 +75,26 @@ SKILL_POLICY_SANDBOX_GATE_DECISIONS: tuple[str, ...] = (
 
 DEFAULT_LOCAL_SKILL_ROOTS: tuple[str, ...] = (
     ".agents/skills",
+    ".claude/skills",
+    ".claude/skills/gstack",
     "~/.gemini/config/skills",
     "~/.gemini/config/plugins/*/skills",
     "~/.claude/skills",
     "~/.claude/skills/gstack",
     "~/.agents/skills",
+    "~/.codex/skills",
     "~/.cursor/skills",
     "~/.config/opencode/skills",
+)
+
+GSTACK_SKILL_NAMES: tuple[str, ...] = (
+    "review",
+    "qa",
+    "office-hours",
+    "careful",
+    "test-audit",
+    "ci-audit",
+    "deslop-shared-libs",
 )
 
 SKILL_WAIVERS_REL_PATH = ".eos-local/skill_waivers.json"
@@ -862,21 +875,31 @@ def _index_local_skills(
                 max_len=MAX_DESCRIPTION_CHARS,
             )
             tags = [str(t).strip() for t in (fm.get("tags") or []) if str(t).strip()][:10]
+            is_gstack = (
+                "gstack" in [part.lower() for part in skill_file.parts]
+                or "gstack" in [part.lower() for part in root_dir.parts]
+                or str(fm.get("ecosystem") or "").strip().lower() == "gstack"
+                or any(t.lower() == "gstack" for t in tags)
+            )
+            if is_gstack and not any(t.lower() == "gstack" for t in tags) and len(tags) < 10:
+                tags.append("gstack")
             target_paths = fm.get("target_paths") or fm.get("paths") or []
             if isinstance(target_paths, str):
                 target_paths = [target_paths]
             elif not isinstance(target_paths, list):
                 target_paths = []
 
+            extra_kw = ["gstack", f"/{slug}"] if is_gstack else []
             out.append(
                 {
                     "id": item_id,
                     "name": clean_name,
                     "kind": "skill",
+                    "ecosystem": "gstack" if is_gstack else "local",
                     "description": desc,
                     "path": _display_path(skill_file, resolved_root),
                     "sha256": _sha256_text(raw_text),
-                    "keywords": _bounded_keywords(clean_name, slug, desc, headings, tags, "skill"),
+                    "keywords": _bounded_keywords(clean_name, slug, desc, headings, tags, extra_kw, "skill"),
                     "stage": str(fm.get("stage") or ""),
                     "tags": tags,
                     "target_paths": [str(tp).strip() for tp in target_paths if str(tp).strip()][:16],
@@ -2075,6 +2098,64 @@ def recommend_methodologies(
     return recommendations
 
 
+def discover_gstack_skills(
+    repo_root: Path | str,
+    *,
+    skill_roots: Sequence[Path | str] | None = None,
+    include_user_homes: bool | None = None,
+    governance: Mapping[str, Any] | None = None,
+    include_denied: bool = False,
+) -> list[dict[str, Any]]:
+    """Discover locally installed ``garrytan/gstack`` skills strictly inside Layer-1 Policy Sandbox."""
+    policy_cfg = resolve_skill_policy_config(repo_root)
+    eff_include_homes = (
+        bool(include_user_homes)
+        if include_user_homes is not None
+        else bool(policy_cfg.get("include_user_homes", False))
+    )
+    eff_skill_roots = skill_roots if skill_roots is not None else policy_cfg.get("skill_roots")
+    catalog = index_available_methodologies(
+        repo_root,
+        skill_roots=eff_skill_roots,
+        include_user_homes=eff_include_homes,
+        max_items=500,
+    )
+    gov = _load_effective_gov_safe(Path(repo_root).expanduser(), governance)
+    discovered: list[dict[str, Any]] = []
+    for entry in catalog:
+        if entry.get("kind") != "skill":
+            continue
+        is_gstack = (
+            entry.get("ecosystem") == "gstack"
+            or "gstack" in str(entry.get("path") or "").lower()
+            or any(str(t).lower() == "gstack" for t in (entry.get("tags") or ()))
+        )
+        if not is_gstack:
+            continue
+        adj = adjudicate_skill_against_policy(repo_root, entry, governance=gov, persist_escalation=False)
+        if adj["verdict"] == "deny_trap_or_constitution_violation" and not include_denied:
+            continue
+        slug = str(entry.get("id") or "").split(":", 1)[-1]
+        discovered.append(
+            {
+                "id": entry["id"],
+                "name": entry["name"],
+                "slash_command": f"/{slug.lstrip('/')}",
+                "ecosystem": "gstack",
+                "description": entry["description"],
+                "path": adj["path"],
+                "sha256": adj["sha256"],
+                "verdict": adj["verdict"],
+                "ok": adj["ok"],
+                "forbidden_steps": adj["forbidden_steps"],
+                "conflicting_clauses": adj["conflicting_clauses"],
+                "sandbox_envelope": adj["sandbox_envelope"],
+                "trap_findings": adj["trap_findings"],
+            }
+        )
+    return discovered
+
+
 def format_methodology_recommendations(recommendations: Sequence[Mapping[str, Any]]) -> str:
     """Format up to 3 methodology pointers into a strict ``<= 3`` line metadata footer."""
     if not recommendations:
@@ -2108,6 +2189,7 @@ __all__ = [
     "DEFAULT_LOCAL_SKILL_ROOTS",
     "DEFAULT_MAX_INDEX_ITEMS",
     "DEFAULT_RECOMMEND_LIMIT",
+    "GSTACK_SKILL_NAMES",
     "MAX_DESCRIPTION_CHARS",
     "MAX_RECOMMEND_LIMIT",
     "SKILL_POLICY_SANDBOX_GATE_DECISIONS",
@@ -2116,6 +2198,7 @@ __all__ = [
     "adjudicate_skill_against_policy",
     "build_skill_sandbox_envelope",
     "decide_skill_waiver",
+    "discover_gstack_skills",
     "evaluate_skill_policy_sandbox_gate",
     "format_methodology_recommendations",
     "index_available_methodologies",

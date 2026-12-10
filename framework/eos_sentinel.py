@@ -25,10 +25,19 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
 from typing import Any
 
 from _atomic import atomic_write_json
 import eos_board
+
+try:
+    import eos_config  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_config  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_config = None  # type: ignore[assignment]
 
 SENTINELS_SUBDIR = "sentinels"
 VALID_SENTINEL_STATUSES: tuple[str, ...] = ("PENDING", "READY", "BLOCKED")
@@ -375,6 +384,209 @@ def format_sentinel_check(res: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _split_frontmatter_yaml(raw_text: str) -> dict[str, Any]:
+    lines = raw_text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end_idx: int | None = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return {}
+    fm_body = "\n".join(lines[1:end_idx])
+    if eos_config is not None:
+        try:
+            loaded = eos_config.yaml_safe_load(fm_body)
+            return dict(loaded) if isinstance(loaded, dict) else {}
+        except Exception:
+            return {}
+    out: dict[str, Any] = {}
+    for ln in fm_body.splitlines():
+        if ":" in ln and not ln.lstrip().startswith(("-", "#")):
+            k, v = ln.split(":", 1)
+            out[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+def _scan_epic_card_progress(repo_root: Path, epic_path: Path) -> tuple[str, int, int, int, int]:
+    """Return ``(epic_id, done_count, total_count, in_progress_count, blocked_count)``."""
+    eos_dir = epic_path / "_eos"
+    epic_id = epic_path.name
+    epic_md = eos_dir / "EPIC.md"
+    if epic_md.is_file() and not epic_md.is_symlink():
+        try:
+            emeta = _split_frontmatter_yaml(epic_md.read_text(encoding="utf-8"))
+            cand_id = str(emeta.get("id") or "").strip()
+            if cand_id:
+                epic_id = cand_id
+        except OSError:
+            pass
+
+    ledger_stages = {"PAP", "CRM", "IDE", "WCH", "NOT", "D"}
+    if eos_config is not None:
+        ledger_stages = {str(s).upper() for s in getattr(eos_config, "CORE_LEDGER_STAGES", ledger_stages)}
+        eff_fn = getattr(eos_config, "effective_ledger_stages", None)
+        if callable(eff_fn):
+            try:
+                ledger_stages |= {str(s).upper() for s in eff_fn(repo_root)}
+            except Exception:
+                pass
+
+    done_count = 0
+    total_count = 0
+    in_progress_count = 0
+    blocked_count = 0
+
+    work_dir = eos_dir / "work"
+    if work_dir.is_dir() and not work_dir.is_symlink():
+        for md_file in sorted(work_dir.glob("*.md")):
+            if md_file.is_symlink() or not md_file.is_file():
+                continue
+            try:
+                meta = _split_frontmatter_yaml(md_file.read_text(encoding="utf-8"))
+            except OSError:
+                continue
+            if not meta:
+                continue
+            if meta.get("archived") is True or meta.get("trashed") is True:
+                continue
+            cid = str(meta.get("id") or md_file.stem).strip()
+            stage = str(meta.get("stage") or (cid.split("-", 1)[0] if "-" in cid else "")).strip().upper()
+            if stage in ledger_stages:
+                continue
+            status = str(meta.get("status") or "todo").strip().lower()
+            if status in ("dropped", "moved"):
+                continue
+            total_count += 1
+            if status == "done":
+                done_count += 1
+            elif status == "in_progress":
+                in_progress_count += 1
+            elif status == "blocked":
+                blocked_count += 1
+
+    return epic_id, done_count, total_count, in_progress_count, blocked_count
+
+
+def sync_epic_auto_sentinel(
+    repo_root: Path | str,
+    epic_dir: Path | str,
+    *,
+    by_agent: str = "coordinator",
+    trigger: str = "checkpoint",
+) -> dict[str, Any]:
+    """Maintain canonical gitignored ``.eos-board/sentinels/<epic_id_lower>.json``.
+
+    - While cards remain open (``done < total``): maintains ``PENDING`` with live
+      ``high_water_marks`` (``completed_cards``, ``total_cards``) and ``head_sha``,
+      NEVER downgrading an explicit ``BLOCKED`` or ``READY + ci_verified_green=true``
+      sentinel.
+    - When ``done == total`` (and ``total > 0``, zero ``blocked``/``in_progress``):
+      auto-promotes to ``READY`` with ``completed_epics: [EPIC_ID]`` and ``head_sha``,
+      leaving ``ci_verified_green: false`` until explicitly confirmed via
+      ``epic.py sentinel set <slug> --status READY --ci-green``.
+    - Fail-safe if ``.eos-board/`` is read-only: logs a warning to stderr and never crashes.
+    """
+    resolved_root = Path(repo_root).expanduser().resolve()
+    resolved_epic = Path(epic_dir).expanduser().resolve()
+    epic_id, done_count, total_count, in_prog_count, blocked_count = _scan_epic_card_progress(
+        resolved_root, resolved_epic
+    )
+
+    raw_slug = epic_id.lower()
+    if SENTINEL_SLUG_RE.match(raw_slug) and ".." not in raw_slug:
+        clean_slug = raw_slug
+    else:
+        clean_slug = re.sub(r"[^a-z0-9._-]+", "-", raw_slug).strip("._-") or "epic"
+        clean_slug = validate_slug(clean_slug[:64])
+
+    head_sha = _detect_git_head(resolved_root)
+    existing: dict[str, Any] | None = None
+    try:
+        spath = sentinel_path(resolved_root, clean_slug)
+        if spath.exists():
+            existing = _read_sentinel_file(spath)
+    except (OSError, SentinelError) as exc:
+        print(f"WARN: auto-sentinel read skipped for {clean_slug}: {exc}", file=sys.stderr)
+        return {
+            "ok": False,
+            "slug": clean_slug,
+            "epic_id": epic_id,
+            "warning": str(exc),
+            "error": str(exc),
+        }
+
+    existing_status = str(existing.get("status") or "").strip().upper() if existing else ""
+    existing_ci_green = bool(existing.get("ci_verified_green", False)) if existing else False
+    existing_hwm = dict(existing.get("high_water_marks") or {}) if existing and isinstance(existing.get("high_water_marks"), dict) else {}
+    existing_hwm["completed_cards"] = done_count
+    existing_hwm["total_cards"] = total_count
+
+    existing_epics = [str(x).strip() for x in (existing.get("completed_epics") or []) if str(x).strip()] if existing else []
+    existing_gates = [str(x).strip() for x in (existing.get("gates_passed") or []) if str(x).strip()] if existing else []
+    existing_ci_runs = dict(existing.get("ci_runs") or {}) if existing and isinstance(existing.get("ci_runs"), dict) else {}
+    existing_next = str(existing.get("next_series") or "") if existing else ""
+    existing_notes = str(existing.get("notes") or "") if existing else ""
+
+    if existing_status == "BLOCKED":
+        target_status = "BLOCKED"
+        target_ci_green = existing_ci_green
+        target_error = str(existing.get("error_summary") or "Upstream reported BLOCKED.")
+        target_epics = existing_epics
+        target_notes = existing_notes
+    elif existing_status == "READY" and existing_ci_green:
+        target_status = "READY"
+        target_ci_green = True
+        target_error = ""
+        target_epics = existing_epics if epic_id in existing_epics else [*existing_epics, epic_id]
+        target_notes = existing_notes
+    else:
+        all_done = total_count > 0 and done_count == total_count and in_prog_count == 0 and blocked_count == 0
+        target_status = "READY" if all_done else "PENDING"
+        target_ci_green = False
+        target_error = ""
+        if target_status == "READY":
+            target_epics = existing_epics if epic_id in existing_epics else [*existing_epics, epic_id]
+        else:
+            target_epics = [e for e in existing_epics if e != epic_id]
+        if existing_notes and not existing_notes.startswith("auto-sentinel ("):
+            target_notes = existing_notes
+        else:
+            target_notes = f"auto-sentinel ({trigger}): {done_count}/{total_count} cards done"
+
+    try:
+        res = set_sentinel(
+            resolved_root,
+            clean_slug,
+            status=target_status,
+            head_sha=head_sha or (str(existing.get("head_sha") or "") if existing else ""),
+            ci_verified_green=target_ci_green,
+            completed_epics=target_epics,
+            gates_passed=existing_gates,
+            ci_runs=existing_ci_runs,
+            high_water_marks=existing_hwm,
+            next_series=existing_next,
+            by_agent=by_agent,
+            error_summary=target_error,
+            notes=target_notes,
+            broadcast=False,
+        )
+        res["epic_id"] = epic_id
+        res["trigger"] = trigger
+        return res
+    except (OSError, SentinelError) as exc:
+        print(f"WARN: auto-sentinel write skipped for {clean_slug}: {exc}", file=sys.stderr)
+        return {
+            "ok": False,
+            "slug": clean_slug,
+            "epic_id": epic_id,
+            "warning": str(exc),
+            "error": str(exc),
+        }
+
+
 __all__ = [
     "SENTINELS_SUBDIR",
     "SENTINEL_SLUG_RE",
@@ -388,6 +600,7 @@ __all__ = [
     "sentinel_path",
     "sentinels_dir",
     "set_sentinel",
+    "sync_epic_auto_sentinel",
     "validate_slug",
     "validate_status",
 ]

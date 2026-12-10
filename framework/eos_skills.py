@@ -106,6 +106,20 @@ MAX_ADMITTED_SKILLS_CAP = 1000
 MAX_SKILL_NAME_CHARS = 128
 MAX_SKILL_CONTENT_CHARS = 16384
 MAX_TARGET_PATHS = 64
+DEFAULT_MAX_SKILL_FRONTMATTER_BYTES = 1024
+DEFAULT_MAX_SKILLS_CONTEXT_TOTAL_BYTES = 16384
+_MAX_CONTEXT_BILL_FILE_BYTES = 512 * 1024
+_CONTEXT_BILL_FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
+_CONTEXT_BILL_HOME_PATTERNS: tuple[str, ...] = (
+    "~/.gemini/config/skills",
+    "~/.gemini/config/plugins/*/skills",
+    "~/.claude/skills",
+    "~/.claude/skills/gstack",
+    "~/.agents/skills",
+    "~/.codex/skills",
+    "~/.cursor/skills",
+    "~/.config/opencode/skills",
+)
 
 VALID_SKILL_KINDS: tuple[str, ...] = ("skill", "rule")
 VALID_OBSERVATION_STATUSES: tuple[str, ...] = ("quarantined", "admitted", "revoked")
@@ -151,6 +165,7 @@ LAYER1_IMMUTABLE_PATH_PATTERNS: tuple[str, ...] = (
     "framework/eos_card_lifecycle.py",
     "framework/eos_email_cos.py",
     "framework/eos_rollback.py",
+    "framework/eos_guard.py",
     "**/eos_remote_transport.py",
     "**/eos_v19_gates.py",
     "**/eos_cross_repo.py",
@@ -2110,11 +2125,313 @@ def index_knowledge_skills(
     return out
 
 
+# ---------------------------------------------------------------------------
+# 7. Passive Skill Context-Bill Audit
+# ---------------------------------------------------------------------------
+
+
+def _has_symlink_component(base: Path, target: Path) -> bool:
+    try:
+        rel = target.relative_to(base)
+    except ValueError:
+        return True
+    cur = base
+    if os.path.islink(str(cur)) or cur.is_symlink():
+        return True
+    for part in rel.parts:
+        cur = cur / part
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def _read_regular_utf8_nofollow(path: Path, *, max_bytes: int = _MAX_CONTEXT_BILL_FILE_BYTES) -> str:
+    if os.path.islink(str(path)) or path.is_symlink():
+        raise OSError(f"Refusing symlinked file: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"Not a regular file: {path}")
+        if st.st_size > max_bytes:
+            raise OSError(f"File exceeds {max_bytes} bytes: {path}")
+        with os.fdopen(fd, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(max_bytes + 1)[:max_bytes]
+    except Exception:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+
+
+def _walk_skill_md_bounded(base: Path, root_dir: Path, *, max_depth: int = 3) -> list[Path]:
+    found: list[Path] = []
+    if os.path.islink(str(root_dir)) or root_dir.is_symlink() or not root_dir.is_dir():
+        return found
+    if _has_symlink_component(base, root_dir):
+        return found
+    try:
+        resolved_base = base.resolve()
+        resolved_root = root_dir.resolve()
+    except OSError:
+        return found
+    if not resolved_root.is_relative_to(resolved_base):
+        return found
+
+    def _walk(cur: Path, depth: int) -> None:
+        if depth > max_depth:
+            return
+        try:
+            with os.scandir(cur) as it:
+                entries = sorted(it, key=lambda e: e.name)
+        except OSError:
+            return
+        for entry in entries:
+            if entry.name.startswith(".") and entry.name not in (".agents", ".claude"):
+                continue
+            try:
+                if entry.is_symlink():
+                    continue
+                ep = cur / entry.name
+                if entry.is_file(follow_symlinks=False):
+                    if entry.name.lower() == "skill.md":
+                        rep = ep.resolve()
+                        if rep.is_relative_to(resolved_root) and rep.is_relative_to(resolved_base):
+                            found.append(ep)
+                elif entry.is_dir(follow_symlinks=False) and depth < max_depth:
+                    rep = ep.resolve()
+                    if rep.is_relative_to(resolved_root) and rep.is_relative_to(resolved_base):
+                        _walk(ep, depth + 1)
+            except OSError:
+                continue
+
+    _walk(root_dir, 0)
+    return found
+
+
+def _expand_home_skill_dirs() -> list[tuple[Path, Path]]:
+    home_raw = Path.home()
+    try:
+        home_res = home_raw.resolve()
+    except OSError:
+        return []
+    out: list[tuple[Path, Path]] = []
+    seen: set[Path] = set()
+    for pat in _CONTEXT_BILL_HOME_PATTERNS:
+        rel = pat[2:] if pat.startswith("~/") else pat
+        if "*" in rel:
+            parts = [p for p in rel.split("/") if p]
+            cur_dirs: list[Path] = [home_raw]
+            for seg in parts:
+                next_dirs: list[Path] = []
+                for cur in cur_dirs:
+                    if os.path.islink(str(cur)) or cur.is_symlink() or not cur.is_dir():
+                        continue
+                    if _has_symlink_component(home_raw, cur):
+                        continue
+                    if "*" in seg or "?" in seg:
+                        try:
+                            with os.scandir(cur) as it:
+                                for entry in sorted(it, key=lambda e: e.name):
+                                    if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                                        continue
+                                    if Path(entry.name).match(seg):
+                                        next_dirs.append(cur / entry.name)
+                        except OSError:
+                            continue
+                    else:
+                        nxt = cur / seg
+                        if not os.path.islink(str(nxt)) and not nxt.is_symlink() and nxt.is_dir():
+                            next_dirs.append(nxt)
+                cur_dirs = next_dirs
+            for d in cur_dirs:
+                try:
+                    rd = d.resolve()
+                    if rd.is_relative_to(home_res) and rd not in seen:
+                        seen.add(rd)
+                        out.append((home_raw, d))
+                except OSError:
+                    continue
+        else:
+            cand = home_raw / rel
+            if not os.path.islink(str(cand)) and not cand.is_symlink() and cand.is_dir():
+                try:
+                    rc = cand.resolve()
+                    if rc.is_relative_to(home_res) and not _has_symlink_component(home_raw, cand) and rc not in seen:
+                        seen.add(rc)
+                        out.append((home_raw, cand))
+                except OSError:
+                    continue
+    return out
+
+
+def audit_skills_context_bill(
+    repo_root: Path | str,
+    *,
+    include_user_homes: bool = False,
+    max_skill_bytes: int = DEFAULT_MAX_SKILL_FRONTMATTER_BYTES,
+    max_total_bytes: int = DEFAULT_MAX_SKILLS_CONTEXT_TOTAL_BYTES,
+    skill_roots: Sequence[Path | str] | None = None,
+) -> dict[str, Any]:
+    """Measure exact passive frontmatter byte and estimated token footprint across skills.
+
+    Audits shipped EOS workflow skills, repo-local skills, optional user-home
+    skills (when ``include_user_homes=True``), and any explicit ``skill_roots``,
+    flagging per-skill and total context-bill budget overruns.
+    """
+    eff_max_skill = max(1, int(max_skill_bytes))
+    eff_max_total = max(1, int(max_total_bytes))
+    raw_root = Path(repo_root).expanduser()
+    resolved_root = raw_root.resolve()
+
+    candidates: list[tuple[Path, str]] = []
+    seen_files: set[Path] = set()
+
+    def _add_file(path: Path, source_label: str) -> None:
+        try:
+            if os.path.islink(str(path)) or path.is_symlink() or not path.is_file():
+                return
+            rp = path.resolve()
+            if rp not in seen_files:
+                seen_files.add(rp)
+                candidates.append((path, source_label))
+        except OSError:
+            return
+
+    # 1. Shipped EOS workflow / command skills
+    shipped_globs: tuple[tuple[Path, str], ...] = (
+        (raw_root / "plugins" / "antigravity-eos" / "skills", "eos*/SKILL.md"),
+        (raw_root / "plugins" / "claude-eos" / "commands", "eos*.md"),
+        (raw_root / "plugins" / "claude-eos" / "skills", "eos*/SKILL.md"),
+        (raw_root / "plugins" / "agent-plugin" / "skills", "eos*/SKILL.md"),
+        (raw_root / ".agents" / "workflows", "eos*.md"),
+        (raw_root / ".cursor" / "commands", "eos*.md"),
+    )
+    for base_dir, pattern in shipped_globs:
+        if not base_dir.is_dir() or _has_symlink_component(raw_root, base_dir):
+            continue
+        for p in sorted(base_dir.glob(pattern)):
+            if not _has_symlink_component(raw_root, p):
+                _add_file(p, "shipped_eos")
+
+    # 2. Repo-local skills
+    for rel_dir in (".agents/skills", ".claude/skills"):
+        ldir = raw_root / rel_dir
+        for p in _walk_skill_md_bounded(raw_root, ldir):
+            _add_file(p, "repo_local")
+
+    # 3. Optional user-home skills
+    if include_user_homes:
+        for h_base, h_dir in _expand_home_skill_dirs():
+            for p in _walk_skill_md_bounded(h_base, h_dir):
+                _add_file(p, "user_home")
+
+    # 4. Explicit skill_roots (for tests / custom roots)
+    for extra in skill_roots or ():
+        ep = Path(str(extra)).expanduser()
+        if not ep.is_absolute():
+            ep = raw_root / ep
+            base_for_ep = raw_root
+            lbl = "repo_local"
+        else:
+            base_for_ep = ep
+            lbl = "custom_root"
+        for p in _walk_skill_md_bounded(base_for_ep, ep):
+            _add_file(p, lbl)
+
+    entries: list[dict[str, Any]] = []
+    total_fm_bytes = 0
+    total_tokens = 0
+    total_file_bytes = 0
+
+    for path, source_label in candidates:
+        try:
+            raw_text = _read_regular_utf8_nofollow(path)
+        except OSError:
+            continue
+        m = _CONTEXT_BILL_FRONTMATTER_RE.match(raw_text)
+        fm_raw = m.group(1) if m else ""
+        fm_bytes = len(fm_raw.encode("utf-8"))
+        est_tokens = math.ceil(fm_bytes / 4) if fm_bytes > 0 else 0
+        file_bytes = len(raw_text.encode("utf-8"))
+
+        fm_meta: dict[str, Any] = {}
+        if fm_raw and eos_config is not None:
+            try:
+                parsed = eos_config.yaml_safe_load(fm_raw)
+                if isinstance(parsed, dict):
+                    fm_meta = dict(parsed)
+            except Exception:
+                fm_meta = {}
+
+        fallback_name = path.parent.name if path.name.lower() == "skill.md" else path.stem
+        skill_name = str(fm_meta.get("name") or fallback_name).strip() or fallback_name
+        desc_str = str(fm_meta.get("description") or "").strip()
+        desc_bytes = len(desc_str.encode("utf-8"))
+
+        try:
+            rp = path.resolve()
+            disp_path = rp.relative_to(resolved_root).as_posix() if rp.is_relative_to(resolved_root) else str(path)
+        except OSError:
+            disp_path = str(path)
+
+        over_skill = fm_bytes > eff_max_skill
+        total_fm_bytes += fm_bytes
+        total_tokens += est_tokens
+        total_file_bytes += file_bytes
+
+        entries.append(
+            {
+                "name": skill_name,
+                "path": disp_path,
+                "source": source_label,
+                "frontmatter_bytes": fm_bytes,
+                "description_bytes": desc_bytes,
+                "estimated_tokens": est_tokens,
+                "total_file_bytes": file_bytes,
+                "over_budget": over_skill,
+                "budget_bytes": eff_max_skill,
+            }
+        )
+
+    entries.sort(key=lambda item: (-int(item["frontmatter_bytes"]), str(item["path"])))
+    over_budget_skills = [e for e in entries if e["over_budget"]]
+    over_total = total_fm_bytes > eff_max_total
+    budget_ok = (not over_total) and (len(over_budget_skills) == 0)
+
+    return {
+        "ok": budget_ok,
+        "budget_ok": budget_ok,
+        "repo_root": str(resolved_root),
+        "include_user_homes": bool(include_user_homes),
+        "skill_count": len(entries),
+        "total_frontmatter_bytes": total_fm_bytes,
+        "total_estimated_tokens": total_tokens,
+        "total_file_bytes": total_file_bytes,
+        "max_skill_bytes": eff_max_skill,
+        "max_total_bytes": eff_max_total,
+        "over_total_budget": over_total,
+        "over_budget_count": len(over_budget_skills),
+        "over_budget_skills": over_budget_skills,
+        "skills": entries,
+    }
+
+
+compute_skills_context_bill = audit_skills_context_bill
+
+
 __all__ = [
     "ADMITTED_SKILLS_REL_PATH",
     "ADMITTED_SKILL_GATE_DECISIONS",
     "DEFAULT_MAX_ADMITTED_SKILLS",
     "DEFAULT_MAX_OBSERVATIONS",
+    "DEFAULT_MAX_SKILLS_CONTEXT_TOTAL_BYTES",
+    "DEFAULT_MAX_SKILL_FRONTMATTER_BYTES",
     "LAYER1_IMMUTABLE_PATH_PATTERNS",
     "MAX_ADMITTED_SKILLS_CAP",
     "MAX_OBSERVATIONS_CAP",
@@ -2130,7 +2447,9 @@ __all__ = [
     "VALID_SKILL_KINDS",
     "admit_skill",
     "admitted_skills_path",
+    "audit_skills_context_bill",
     "compute_skill_sha256",
+    "compute_skills_context_bill",
     "evaluate_admitted_skill_gate",
     "fence_skill_observation",
     "get_skills_status",

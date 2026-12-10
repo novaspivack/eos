@@ -137,6 +137,7 @@ _BASE_OPTIONAL_KEYS = (
     "awaiting", "awaiting_kind", "question", "tags", "issue",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
     "human_wait_reason", "paused_wall_seconds",
+    "review_contract",
     "archived", "archived_at", "archived_by", "archived_reason",
     "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "priority", "hold", "hold_reason", "wake_on",
@@ -175,6 +176,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "awaiting_kind", "question",
     "requires_capabilities", "human_wait_paused", "human_wait_started_at", "human_wait_resumed_at",
     "human_wait_reason", "paused_wall_seconds",
+    "review_contract",
     "archived", "archived_at", "archived_by", "archived_reason",
     "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
@@ -3148,6 +3150,16 @@ def ready_cards(
             fits, _reasons = eos_device.check_card_capacity(c.resources, loaded_profile)
             if not fits:
                 continue
+        if fit_local and c.meta.get("requires_capabilities"):
+            try:
+                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+                _env_k = _eos_human_wait.detect_execution_env(repo_root)
+                _cap_chk = _eos_human_wait.check_card_capability_preflight(c.meta, env_kind=_env_k)
+                if not _cap_chk.get("allowed", True):
+                    continue
+            except Exception:  # noqa: BLE001
+                pass
         out.append(c)
     out.sort(key=card_queue_sort_key)
     return out
@@ -3347,6 +3359,22 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
         rc = meta["requires_capabilities"]
         if not (isinstance(rc, list) and all(isinstance(x, str) and x.strip() for x in rc)):
             errs.append(f"{name}: 'requires_capabilities' must be a list of non-empty strings or null")
+    if "review_contract" in meta and meta["review_contract"] is not None:
+        rvc = meta["review_contract"]
+        if not isinstance(rvc, dict):
+            errs.append(f"{name}: 'review_contract' must be a mapping or null")
+        else:
+            r_checks = rvc.get("required_checks")
+            if r_checks is not None and not (
+                isinstance(r_checks, list) and all(isinstance(x, str) and x.strip() for x in r_checks)
+            ):
+                errs.append(f"{name}: 'review_contract.required_checks' must be a list of non-empty strings")
+            r_triage = rvc.get("require_triage_receipt")
+            if r_triage is not None and not isinstance(r_triage, bool):
+                errs.append(f"{name}: 'review_contract.require_triage_receipt' must be a boolean")
+            r_min = rvc.get("min_checks")
+            if r_min is not None and (isinstance(r_min, bool) or not isinstance(r_min, int) or r_min < 0):
+                errs.append(f"{name}: 'review_contract.min_checks' must be a non-negative integer")
     if "paused_wall_seconds" in meta and meta["paused_wall_seconds"] is not None:
         pws = meta["paused_wall_seconds"]
         if isinstance(pws, bool) or not isinstance(pws, (int, float)) or float(pws) < 0.0:
@@ -6517,6 +6545,7 @@ def claim_card(
 
     budget_exceeded_err: eos_device.CardBudgetExceededError | None = None
     budget_exceeded_eval: dict[str, Any] | None = None
+    capability_preflight_park: dict[str, Any] | None = None
     updated_path: Path | None = None
     for _attempt in range(5):
         need_profile_reload = False
@@ -6555,6 +6584,13 @@ def claim_card(
                 reason = card.opt("hold_reason")
                 suffix = f" ({reason})" if reason else ""
                 raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+            if bool(card.meta.get("human_wait_paused")) and not explicit_reclaim:
+                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+                raise _eos_human_wait.HumanWaitStateError(
+                    f"Cannot claim {card_id}: card is waiting_for_human "
+                    f"({card.opt('awaiting_kind') or 'manual_action'}); resume via `epic.py resume-human {card_id}` first."
+                )
             try:
                 fast_dec_blockers = _card_blocking_decisions_safe(
                     card,
@@ -6743,6 +6779,20 @@ def claim_card(
                             f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
                         )
 
+            if not need_git_authors and card.meta.get("requires_capabilities") and not was_already_claimed:
+                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+                _env_kind = _eos_human_wait.detect_execution_env(board_root)
+                _cap_res = _eos_human_wait.check_card_capability_preflight(card.meta, env_kind=_env_kind)
+                if not _cap_res.get("allowed", True):
+                    if not override_capacity:
+                        capability_preflight_park = _cap_res
+                        break
+                    print(
+                        f"WARN: {card_id} capability preflight failed ({_cap_res['reason']}); proceeding due to override.",
+                        file=sys.stderr,
+                    )
+                    effective_note = f"{effective_note.strip()} [capability override: {_cap_res['reason']}]"
             if not need_git_authors and _has_resources(card.resources):
                 if device_profile is None:
                     need_profile_reload = True
@@ -7180,6 +7230,25 @@ def claim_card(
             device_profile = eos_device.load_effective_device_profile(
                 board_root, allow_detect=False
             )
+    if capability_preflight_park is not None:
+        import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+        park_kind = str(capability_preflight_park.get("recommended_awaiting_kind") or "manual_action")
+        park_reason = str(capability_preflight_park.get("reason") or "Missing required desktop capability")
+        try:
+            wait_human_card(
+                target_epic,
+                card_id,
+                awaiting_kind=park_kind,
+                reason=park_reason,
+                actor=clean_agent,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        raise _eos_human_wait.CapabilityPreflightError(
+            f"Cannot claim {card_id} in {capability_preflight_park.get('env_kind')}: {park_reason} "
+            f"(auto-parked in waiting_for_human; resume via `epic.py resume-human {card_id}`)."
+        )
     if budget_exceeded_err is not None:
         if isinstance(budget_exceeded_eval, dict) and budget_exceeded_eval.get("should_escalate"):
             escalate_card_budget_breach(
@@ -7341,6 +7410,12 @@ def claim_card(
                         card_uid=card_uid,
                         actor=local_handle or clean_agent,
                     )
+                    _sync_auto_sentinel_best_effort(
+                        board_root,
+                        target_epic.root,
+                        by_agent=clean_agent,
+                        trigger="claim",
+                    )
                     return updated_path
             raise exc
         if ack_reason and not was_already_claimed:
@@ -7371,7 +7446,116 @@ def claim_card(
         card_uid=card_uid,
         actor=local_handle or clean_agent,
     )
+    _sync_auto_sentinel_best_effort(
+        board_root,
+        target_epic.root,
+        by_agent=clean_agent,
+        trigger="claim",
+    )
     return updated_path
+
+
+def _sync_auto_sentinel_best_effort(
+    board_root: Path,
+    epic_dir: Path,
+    *,
+    by_agent: str = "coordinator",
+    trigger: str = "checkpoint",
+) -> None:
+    try:
+        import eos_sentinel as _eos_sentinel  # noqa: PLC0415
+
+        _eos_sentinel.sync_epic_auto_sentinel(
+            board_root,
+            epic_dir,
+            by_agent=by_agent or "coordinator",
+            trigger=trigger,
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARN: auto-sentinel sync skipped ({trigger}): {exc}", file=sys.stderr)
+
+
+def _check_review_contract_for_release(
+    epic: Epic,
+    card: Card,
+    *,
+    board_root: Path,
+    note: str = "",
+) -> None:
+    """Mechanically enforce optional ``review_contract:`` frontmatter on ``release --status done``."""
+    raw_rc = card.meta.get("review_contract")
+    if not raw_rc:
+        return
+    if not isinstance(raw_rc, dict):
+        raise EosError(f"Cannot release {card.id} as done: invalid 'review_contract' (expected mapping).")
+
+    req_checks = [str(x).strip() for x in (raw_rc.get("required_checks") or []) if str(x).strip()]
+    req_triage = bool(raw_rc.get("require_triage_receipt", False))
+    min_checks_raw = raw_rc.get("min_checks")
+    min_checks = int(min_checks_raw) if isinstance(min_checks_raw, int) and not isinstance(min_checks_raw, bool) else 0
+
+    if not req_checks and not req_triage and min_checks <= 0:
+        return
+
+    allowed_sections = ("History", "Key facts", "Acceptance", "Comments", "Review", "Evidence")
+    section_lines: list[str] = []
+    for sec_name in allowed_sections:
+        sec_txt = section_text(card.body, sec_name)
+        if sec_txt:
+            section_lines.extend(sec_txt.splitlines())
+
+    evidence_items = [str(x).strip() for x in card.lst("evidence") if str(x).strip()]
+    meta_completed = card.meta.get("completed_checks") or card.meta.get("review_receipts") or []
+    meta_completed_items: list[str] = []
+    if isinstance(meta_completed, dict):
+        for k, v in meta_completed.items():
+            if v:
+                meta_completed_items.append(str(k).strip().lower())
+    elif isinstance(meta_completed, list):
+        meta_completed_items.extend(str(x).strip().lower() for x in meta_completed if str(x).strip())
+
+    def _check_satisfied(check_name: str) -> bool:
+        norm = check_name.strip().lower().lstrip("/")
+        if not norm:
+            return True
+        if any(norm == m.lstrip("/") for m in meta_completed_items):
+            return True
+        for ev in evidence_items:
+            ev_low = ev.lower()
+            if norm in ev_low and not any(bad in ev_low for bad in ("fail", "failed", "missing", "pending")):
+                return True
+        status_tokens = ("pass", "passed", "ok", "verified", "complete", "completed", "done", "[pass]", "[ok]", "[verified]", "[auto-fix]", "[ask]", "review:", "check:")
+        negative_tokens = ("missing", "failed", "fail", "pending", "todo", "[ ]")
+        for line in [*section_lines, note]:
+            low = line.strip().lower()
+            if not low or norm not in low:
+                continue
+            if re.match(r"^\s*[-*]\s*\[x\]", low):
+                return True
+            if any(nt in low for nt in negative_tokens):
+                continue
+            if any(st in low for st in status_tokens):
+                return True
+        return False
+
+    missing_checks = [chk for chk in req_checks if not _check_satisfied(chk)]
+    satisfied_count = len(req_checks) - len(missing_checks)
+    triage_corpus = "\n".join([*evidence_items, *section_lines, note])
+    has_triage_receipt = bool(re.search(r"\[(?:AUTO-FIX|ASK)\]", triage_corpus, re.IGNORECASE))
+
+    errors_out: list[str] = []
+    if missing_checks:
+        errors_out.append(f"missing required specialist check(s): {', '.join(missing_checks)}")
+    if min_checks > 0 and satisfied_count < min_checks:
+        errors_out.append(f"only {satisfied_count}/{min_checks} required specialist checks satisfied")
+    if req_triage and not has_triage_receipt:
+        errors_out.append("missing blocking-bug triage receipt ([AUTO-FIX] or [ASK])")
+
+    if errors_out:
+        raise EosError(
+            f"Cannot release {card.id} as done: review_contract unsatisfied ({'; '.join(errors_out)}). "
+            "Record specialist check receipts and [AUTO-FIX]/[ASK] triage in card Evidence/Comments/History first."
+        )
 
 
 def release_card(
@@ -7507,6 +7691,8 @@ def release_card(
         norm_af = _normalize_model_field_value(auditor_model_family)
         clean_at = str(auditor_tool or "").strip() or None
         clean_sb = str(skeptic_by or "").strip() or None
+        if status == "done":
+            _check_review_contract_for_release(target_epic, card, board_root=board_root, note=eff_note)
         updated_path = _set_status_unlocked(
             target_epic,
             card_id,
@@ -7593,6 +7779,12 @@ def release_card(
                 )
         except Exception:  # noqa: BLE001
             pass
+    _sync_auto_sentinel_best_effort(
+        board_root,
+        target_epic.root,
+        by_agent=rel_agent or "coordinator",
+        trigger="release",
+    )
     return updated_path
 
 
@@ -9869,6 +10061,10 @@ def wait_human_card(
     pre_card = parse_card(card_path)
     if pre_card.error:
         raise EosError(f"{card_path.name}: {pre_card.error}")
+    if pre_card.status in ("done", "moved", "dropped"):
+        raise _eos_human_wait.HumanWaitStateError(
+            f"Cannot pause closed card {card_id} (status={pre_card.status})."
+        )
 
     hw_res = _eos_human_wait.request_human_wait(
         repo_root,
@@ -9897,13 +10093,26 @@ def wait_human_card(
         f"waiting for human [{clean_kind}] ({actor}): {clean_reason}",
         allow_if_claimed=True,
     )
-    inbox_entry = append_owner_inbox(
-        target_epic,
-        message=f"[{clean_kind}] {clean_reason}",
-        kind="human_permission_required",
-        card_id=card_id,
-        author=actor,
-    )
+    expected_msg = f"[{clean_kind}] {clean_reason}"
+    inbox_entry: dict[str, Any] | None = None
+    if hw_res.get("already_waiting"):
+        for existing_ib in load_effective_owner_inbox(target_epic, repo_root=repo_root):
+            if (
+                existing_ib.get("status") == "pending"
+                and existing_ib.get("card") == card_id
+                and existing_ib.get("kind") == "human_permission_required"
+                and existing_ib.get("message") == expected_msg
+            ):
+                inbox_entry = existing_ib
+                break
+    if inbox_entry is None:
+        inbox_entry = append_owner_inbox(
+            target_epic,
+            message=expected_msg,
+            kind="human_permission_required",
+            card_id=card_id,
+            author=actor,
+        )
     _emit_webhook_best_effort(
         repo_root,
         "human_permission_required",
@@ -9938,6 +10147,10 @@ def resume_human_card(
     pre_card = parse_card(card_path)
     if pre_card.error:
         raise EosError(f"{card_path.name}: {pre_card.error}")
+    if pre_card.status in ("done", "moved", "dropped"):
+        raise _eos_human_wait.HumanWaitStateError(
+            f"Cannot resume closed card {card_id} (status={pre_card.status})."
+        )
 
     hw_res = _eos_human_wait.resume_human_wait(
         repo_root,
@@ -9945,6 +10158,7 @@ def resume_human_card(
         card_id,
         actor=actor,
         note=note,
+        card_meta=pre_card.meta,
     )
     next_status = "in_progress" if bool(pre_card.opt("agent")) else "todo"
     clean_note = str(note or "").strip()
@@ -11732,6 +11946,13 @@ def run_checkpoint(epic: Epic, now: datetime | None = None) -> tuple[int, list[s
     now = now or now_et()
     with epic_lock(target_epic):
         rc, lines = _run_checkpoint_unlocked(target_epic, now)
+
+    _sync_auto_sentinel_best_effort(
+        target_epic.repo_root or find_repo_root(target_epic.root) or target_epic.root,
+        target_epic.root,
+        by_agent="coordinator",
+        trigger="checkpoint",
+    )
 
     # Fast cross-epic stale-evidence & claim binding scan runs strictly OUTSIDE epic_lock.
     try:
@@ -14591,6 +14812,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sk_rev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     sk_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    sk_cb = sk_sub.add_parser("context-bill", help="audit passive frontmatter byte/token footprint across EOS and local skills")
+    sk_cb.add_argument("--include-user-homes", dest="include_user_homes", action="store_true", help="also scan user home skill directories")
+    sk_cb.add_argument("--max-skill-bytes", dest="max_skill_bytes", type=int, default=1024, help="per-skill frontmatter byte budget (default: 1024)")
+    sk_cb.add_argument("--max-total-bytes", dest="max_total_bytes", type=int, default=16384, help="total passive frontmatter byte budget (default: 16384)")
+    sk_cb.add_argument("--strict", action="store_true", help="exit 1 if any skill or total exceeds budget")
+    sk_cb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_cb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     ks_p = sub.add_parser("kill-switch", help="inspect, trigger, or clear the <=5s global Autopilot kill-switch")
     ks_sub = ks_p.add_subparsers(dest="kill_switch_cmd", required=True)
     ks_st = ks_sub.add_parser("status", help="show current global kill-switch state")
@@ -14862,6 +15091,31 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     svc_la.add_argument("--tunnel-name", dest="tunnel_name", default="epicos-tunnel", help="cloudflared tunnel name (default: epicos-tunnel)")
     svc_la.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     svc_la.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    gd_p = sub.add_parser("guard", help="pure-Python destructive-command guard and temporary edit-scope freeze")
+    gd_sub = gd_p.add_subparsers(dest="guard_cmd", required=True)
+    gd_chk = gd_sub.add_parser("check-cmd", help="evaluate shell command safety (exit 0=allow/warn, 2=blocked)")
+    gd_chk.add_argument("command", help="shell command string to analyze")
+    gd_chk.add_argument("--explicit-human-approval", dest="explicit_human_approval", action="store_true", help="explicit human approval for destructive command")
+    gd_chk.add_argument("--target-path", dest="target_paths", action="append", default=[], help="optional extra target path(s) to check against freeze/protected rules")
+    gd_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    gd_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    gd_frz = gd_sub.add_parser("freeze", help="temporarily freeze edits to a single directory/path inside the repo")
+    gd_frz.add_argument("path", help="repo-relative or inside-repo directory/path to freeze edits to")
+    gd_frz.add_argument("--actor", default="human", help="actor handle (default: human)")
+    gd_frz.add_argument("--reason", default="", help="optional freeze rationale")
+    gd_frz.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    gd_frz.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    gd_unfrz = gd_sub.add_parser("unfreeze", help="clear the temporary edit-scope freeze")
+    gd_unfrz.add_argument("--actor", default="human", help="actor handle (default: human)")
+    gd_unfrz.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    gd_unfrz.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    gd_st = gd_sub.add_parser("status", help="show current temporary edit-scope freeze status")
+    gd_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    gd_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -17562,6 +17816,79 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"revoked {revoked['skill_id']} (reason={revoked.get('revoked_reason') or 'none'})")
                 return 0
+            if args.skills_cmd == "context-bill":
+                cb_res = _eos_skills.audit_skills_context_bill(
+                    repo_root,
+                    include_user_homes=bool(args.include_user_homes),
+                    max_skill_bytes=int(args.max_skill_bytes),
+                    max_total_bytes=int(args.max_total_bytes),
+                )
+                if args.as_json:
+                    print(json.dumps(cb_res, indent=2))
+                else:
+                    print(
+                        f"skills context-bill ({repo_root}): skills={cb_res['skill_count']} "
+                        f"frontmatter_bytes={cb_res['total_frontmatter_bytes']}/{cb_res['max_total_bytes']} "
+                        f"est_tokens={cb_res['total_estimated_tokens']} "
+                        f"over_budget={cb_res['over_budget_count']} budget_ok={cb_res['budget_ok']}"
+                    )
+                    for item in cb_res.get("over_budget_skills") or []:
+                        print(
+                            f"  OVER BUDGET: {item['name']} ({item['frontmatter_bytes']}B > {item['budget_bytes']}B) [{item['path']}]",
+                            file=sys.stderr,
+                        )
+                return 1 if (args.strict and not cb_res["budget_ok"]) else 0
+            return 2
+        if args.cmd == "guard":
+            import eos_guard as _eos_guard
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.guard_cmd == "check-cmd":
+                res = _eos_guard.check_command_safety(
+                    repo_root,
+                    args.command,
+                    explicit_human_approval=bool(args.explicit_human_approval),
+                    target_paths=list(args.target_paths or []),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"guard check-cmd: decision={res['decision']} risk={res['command_risk']} "
+                        f"allowed={res['allowed']}"
+                    )
+                    for r in res.get("reasons") or []:
+                        print(f"  - {r}")
+                return 0 if res["allowed"] else 2
+            if args.guard_cmd == "freeze":
+                res = _eos_guard.freeze_edit_scope(
+                    repo_root,
+                    args.path,
+                    actor=args.actor,
+                    reason=args.reason,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"guard freeze: active=True scope={res['scope_path']} -> {res['path']}")
+                return 0
+            if args.guard_cmd == "unfreeze":
+                res = _eos_guard.unfreeze_edit_scope(repo_root, actor=args.actor)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"guard unfreeze: active=False (was_active={res['was_active']})")
+                return 0
+            if args.guard_cmd == "status":
+                res = _eos_guard.get_freeze_status(repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    if res["active"]:
+                        print(f"guard freeze: ACTIVE scope={res['scope_path']} actor={res['actor']}")
+                    else:
+                        print("guard freeze: INACTIVE")
+                return 0
             return 2
         if args.cmd == "kill-switch":
             import eos_board as _eos_board
@@ -19579,6 +19906,9 @@ def main(argv: list[str] | None = None) -> int:
             "EmailCosValidationError",
             "EmailCosConfigError",
             "EmailCosAuthorizationError",
+            "GuardError",
+            "GuardStorageError",
+            "GuardBlockedError",
         ):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

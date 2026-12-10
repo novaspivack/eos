@@ -25,9 +25,10 @@ import math
 import os
 from pathlib import Path
 import stat
+import sys
 import threading
 import time
-from typing import Any, Iterator
+from typing import Any, Iterator, Mapping
 
 try:
     import fcntl as _fcntl
@@ -70,6 +71,11 @@ ORDERED_DESKTOP_CAPABILITIES: tuple[str, ...] = (
     "gui_window",
 )
 DESKTOP_ONLY_CAPABILITIES: frozenset[str] = frozenset(ORDERED_DESKTOP_CAPABILITIES)
+_DESKTOP_CAPABILITY_ALIASES: dict[str, str] = {
+    "human_login": "interactive_login",
+    "browser_login": "desktop_browser",
+    "oauth_browser": "desktop_browser",
+}
 
 VALID_HUMAN_WAIT_GATE_ACTIONS: tuple[str, ...] = (
     "enter_wait",
@@ -316,6 +322,78 @@ def _coerce_elapsed_seconds(raw: Any) -> float:
     if not math.isfinite(val):
         raise HumanWaitValidationError(f"total_elapsed_seconds must be finite, got {raw!r}")
     return max(0.0, val)
+
+
+def _coerce_nonneg_finite_float(raw: Any, *, default: float = 0.0) -> float:
+    if raw is None or isinstance(raw, bool):
+        return default
+    try:
+        val = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(val) or val < 0.0:
+        return default
+    return val
+
+
+def _extract_meta_dict(card_meta: Any) -> dict[str, Any] | None:
+    if isinstance(card_meta, dict):
+        return card_meta
+    if hasattr(card_meta, "meta") and isinstance(getattr(card_meta, "meta"), dict):
+        return getattr(card_meta, "meta")
+    return None
+
+
+def detect_execution_env(
+    repo_root: Path | str | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Detect current execution environment (``local_ide``, ``cloud_vm``, or ``headless_ci``)."""
+    environ = env if env is not None else os.environ
+
+    explicit = str(environ.get("EOS_EXECUTION_ENV") or "").strip().lower()
+    if explicit in VALID_EXECUTION_ENVS:
+        return explicit
+
+    for ci_key in ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILDKITE", "CIRCLECI", "JENKINS_URL", "TRAVIS"):
+        val = str(environ.get(ci_key) or "").strip().lower()
+        if val and val not in ("0", "false", "no", "off"):
+            return "headless_ci"
+
+    for cloud_key in (
+        "CODESPACES",
+        "GITPOD_WORKSPACE_ID",
+        "CLOUD_SHELL",
+        "KUBERNETES_SERVICE_HOST",
+        "REMOTE_CONTAINERS",
+        "AWS_EXECUTION_ENV",
+        "ECS_CONTAINER_METADATA_URI",
+    ):
+        val = str(environ.get(cloud_key) or "").strip().lower()
+        if val and val not in ("0", "false", "no", "off"):
+            return "cloud_vm"
+
+    if sys.platform not in ("darwin", "win32"):
+        has_ssh = bool(environ.get("SSH_CONNECTION") or environ.get("SSH_TTY"))
+        has_gui = bool(environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY") or environ.get("TERM_PROGRAM"))
+        if has_ssh and not has_gui:
+            return "cloud_vm"
+
+    if repo_root is not None:
+        try:
+            cfg = eos_config.load_repo_config(repo_root=Path(repo_root).expanduser().resolve())
+            if isinstance(cfg, dict):
+                for section in ("execution", "runtime", "capabilities"):
+                    sec = cfg.get(section)
+                    if isinstance(sec, dict):
+                        ek = str(sec.get("env_kind") or "").strip().lower()
+                        if ek in VALID_EXECUTION_ENVS:
+                            return ek
+        except Exception:  # noqa: BLE001
+            pass
+
+    return "local_ide"
 
 
 def _resolve_safe_repo_root(repo_root: Path | str) -> Path:
@@ -646,7 +724,9 @@ def request_human_wait(
             rec["reminder_threshold_minutes"] = threshold_min
             rec["updated_at"] = _ts_to_iso(ts_now)
             rec["updated_at_ts"] = ts_now
-            started_ts = float(rec.get("started_at_ts") or ts_now)
+            started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=ts_now)
+            rec["started_at_ts"] = started_ts
+            rec["paused_wall_seconds"] = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
             started_iso = str(rec.get("started_at") or _ts_to_iso(started_ts))
             episode_num = int(rec.get("episode_count") or 1)
             episodes = rec.get("episodes")
@@ -658,7 +738,7 @@ def request_human_wait(
             prev_episodes: list[dict[str, Any]] = []
             prev_count = 0
             if isinstance(existing, dict):
-                prev_paused = max(0.0, float(existing.get("paused_wall_seconds") or 0.0))
+                prev_paused = _coerce_nonneg_finite_float(existing.get("paused_wall_seconds"), default=0.0)
                 if isinstance(existing.get("episodes"), list):
                     prev_episodes = copy.deepcopy(existing["episodes"])
                 prev_count = int(existing.get("episode_count") or len(prev_episodes))
@@ -780,6 +860,7 @@ def resume_human_wait(
     actor: str = "human",
     note: str = "",
     now_ts: float | int | datetime | str | None = None,
+    card_meta: Any = None,
 ) -> dict[str, Any]:
     """Human-only resume from ``waiting_for_human``, accumulating ``paused_wall_seconds``."""
     clean_epic_id = _normalize_id(epic_id, "epic_id")
@@ -790,12 +871,71 @@ def resume_human_wait(
     resumed_ts = _coerce_now_ts(now_ts)
     root = _resolve_safe_repo_root(repo_root)
     key = _record_key(clean_epic_id, clean_card_id)
+    meta_dict = _extract_meta_dict(card_meta)
 
     with _human_wait_lock(root):
         state_path, state = _read_state_file(root, create_dir=False)
         records = state["records"]
         rec = records.get(key)
         is_waiting = bool(isinstance(rec, dict) and rec.get("active"))
+        recovered_from_meta = False
+        if not is_waiting and _card_meta_indicates_human_wait(meta_dict):
+            assert meta_dict is not None
+            is_waiting = True
+            recovered_from_meta = True
+            raw_started = meta_dict.get("human_wait_started_at")
+            try:
+                rec_started_ts = _coerce_now_ts(raw_started) if raw_started else resumed_ts
+            except HumanWaitValidationError:
+                rec_started_ts = resumed_ts
+            rec_kind = str(meta_dict.get("awaiting_kind") or "manual_action").strip().lower()
+            if rec_kind not in VALID_AWAITING_KINDS:
+                rec_kind = "manual_action"
+            rec_paused = _coerce_nonneg_finite_float(
+                meta_dict.get("paused_wall_seconds"),
+                default=_coerce_nonneg_finite_float(rec.get("paused_wall_seconds") if isinstance(rec, dict) else 0.0),
+            )
+            prev_eps = list(rec.get("episodes") or []) if isinstance(rec, dict) else []
+            ep_num = int((rec.get("episode_count") if isinstance(rec, dict) else None) or len(prev_eps)) + 1
+            rec = {
+                "epic_id": clean_epic_id,
+                "card_id": clean_card_id,
+                "active": True,
+                "status": "waiting_for_human",
+                "awaiting": "owner",
+                "awaiting_kind": rec_kind,
+                "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
+                "requested_by": "agent",
+                "started_at": _ts_to_iso(rec_started_ts),
+                "started_at_ts": rec_started_ts,
+                "resumed_at": None,
+                "resumed_at_ts": None,
+                "resumed_by": None,
+                "resume_note": "",
+                "paused_wall_seconds": rec_paused,
+                "reminder_threshold_minutes": DEFAULT_REMINDER_THRESHOLD_MINUTES,
+                "reminder_sent": False,
+                "reminder_sent_at": None,
+                "reminder_sent_at_ts": None,
+                "reminder_dedup_key": "",
+                "episode_count": ep_num,
+                "episodes": [
+                    *prev_eps,
+                    {
+                        "episode": ep_num,
+                        "awaiting_kind": rec_kind,
+                        "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
+                        "requested_by": "agent",
+                        "started_at": _ts_to_iso(rec_started_ts),
+                        "started_at_ts": rec_started_ts,
+                        "resumed_at": None,
+                        "resumed_at_ts": None,
+                        "resumed_by": None,
+                        "paused_seconds": 0.0,
+                        "reminder_sent": False,
+                    },
+                ],
+            }
         gate_decision = evaluate_human_wait_gate(
             "resume_wait",
             True,
@@ -814,9 +954,9 @@ def resume_human_wait(
             )
 
         assert isinstance(rec, dict)
-        started_ts = float(rec.get("started_at_ts") or resumed_ts)
+        started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=resumed_ts)
         episode_paused = max(0.0, resumed_ts - started_ts)
-        prev_paused = max(0.0, float(rec.get("paused_wall_seconds") or 0.0))
+        prev_paused = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
         total_paused = prev_paused + episode_paused
         resumed_iso = _ts_to_iso(resumed_ts)
 
@@ -830,6 +970,8 @@ def resume_human_wait(
         rec["paused_wall_seconds"] = total_paused
         rec["updated_at"] = resumed_iso
         rec["updated_at_ts"] = resumed_ts
+        if recovered_from_meta:
+            rec["recovered_from_card_meta"] = True
 
         episodes = rec.get("episodes")
         if isinstance(episodes, list) and episodes:
@@ -936,6 +1078,7 @@ def compute_effective_wall_minutes(
     *,
     total_elapsed_seconds: float | int,
     now_ts: float | int | datetime | str | None = None,
+    card_meta: Any = None,
 ) -> float:
     """Compute effective agent wall minutes excluding completed + active human-wait intervals."""
     clean_epic_id = _normalize_id(epic_id, "epic_id")
@@ -944,18 +1087,34 @@ def compute_effective_wall_minutes(
     root = _resolve_safe_repo_root(repo_root)
     _, state = _read_state_file(root, create_dir=False)
     rec = state["records"].get(_record_key(clean_epic_id, clean_card_id))
+    meta_dict = _extract_meta_dict(card_meta)
 
     if not isinstance(rec, dict):
+        if _card_meta_indicates_human_wait(meta_dict) and meta_dict is not None:
+            evaluate_human_wait_gate("wall_budget_check", True, True, False, False, False)
+            completed_paused = _coerce_nonneg_finite_float(meta_dict.get("paused_wall_seconds"), default=0.0)
+            cur_ts = _coerce_now_ts(now_ts)
+            raw_started = meta_dict.get("human_wait_started_at")
+            try:
+                started_ts = _coerce_now_ts(raw_started) if raw_started else cur_ts
+            except HumanWaitValidationError:
+                started_ts = cur_ts
+            active_paused = max(0.0, cur_ts - started_ts)
+            return max(0.0, total_sec - (completed_paused + active_paused)) / 60.0
+        completed_from_meta = _coerce_nonneg_finite_float(
+            meta_dict.get("paused_wall_seconds") if meta_dict is not None else 0.0,
+            default=0.0,
+        )
         evaluate_human_wait_gate("wall_budget_check", True, False, False, False, False)
-        return total_sec / 60.0
+        return max(0.0, total_sec - completed_from_meta) / 60.0
 
-    completed_paused = max(0.0, float(rec.get("paused_wall_seconds") or 0.0))
+    completed_paused = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
     active = bool(rec.get("active"))
     decision = evaluate_human_wait_gate("wall_budget_check", True, active, False, False, False)
     active_paused = 0.0
     if decision == "pause_wall_clock":
         cur_ts = _coerce_now_ts(now_ts)
-        started_ts = float(rec.get("started_at_ts") or cur_ts)
+        started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=cur_ts)
         active_paused = max(0.0, cur_ts - started_ts)
 
     effective_seconds = max(0.0, total_sec - (completed_paused + active_paused))
@@ -1008,7 +1167,7 @@ def evaluate_human_wait_reminder(
                 "dedup_key": "",
             }
 
-        started_ts = float(rec.get("started_at_ts") or cur_ts)
+        started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=cur_ts)
         elapsed_seconds = max(0.0, cur_ts - started_ts)
         elapsed_minutes = elapsed_seconds / 60.0
         threshold_minutes = _coerce_threshold_minutes(rec.get("reminder_threshold_minutes"))
@@ -1138,10 +1297,11 @@ def check_card_capability_preflight(
         seen.add(norm_cap)
         required_capabilities.append(norm_cap)
 
-    needs_desktop_browser = "desktop_browser" in seen
-    needs_local_keychain = "local_keychain" in seen
-    needs_interactive_login = "interactive_login" in seen
-    needs_gui_window = "gui_window" in seen
+    canonical_seen = {_DESKTOP_CAPABILITY_ALIASES.get(c, c) for c in seen}
+    needs_desktop_browser = "desktop_browser" in canonical_seen
+    needs_local_keychain = "local_keychain" in canonical_seen
+    needs_interactive_login = "interactive_login" in canonical_seen
+    needs_gui_window = "gui_window" in canonical_seen
 
     gate_decision = evaluate_capability_preflight_gate(
         norm_env,
@@ -1151,7 +1311,9 @@ def check_card_capability_preflight(
         needs_gui_window,
     )
     allowed = gate_decision == "allow_preflight"
-    desktop_reqs = [c for c in required_capabilities if c in DESKTOP_ONLY_CAPABILITIES]
+    desktop_reqs = [
+        c for c in required_capabilities if c in DESKTOP_ONLY_CAPABILITIES or c in _DESKTOP_CAPABILITY_ALIASES
+    ]
     missing_caps = desktop_reqs if not allowed else []
 
     if allowed:
@@ -1192,12 +1354,40 @@ def list_active_human_waits(repo_root: Path | str) -> list[dict[str, Any]]:
             active_items.append(copy.deepcopy(rec))
     active_items.sort(
         key=lambda item: (
-            float(item.get("started_at_ts") or 0.0),
+            _coerce_nonneg_finite_float(item.get("started_at_ts"), default=0.0),
             str(item.get("epic_id") or ""),
             str(item.get("card_id") or ""),
         )
     )
     return active_items
+
+
+def evaluate_all_human_wait_reminders(
+    repo_root: Path | str,
+    *,
+    now_ts: float | int | datetime | str | None = None,
+    record_sent: bool = True,
+) -> list[dict[str, Any]]:
+    """Evaluate reminders across all active human-wait cards deterministically."""
+    root = _resolve_safe_repo_root(repo_root)
+    cur_ts = _coerce_now_ts(now_ts)
+    active = list_active_human_waits(root)
+    results: list[dict[str, Any]] = []
+    for item in active:
+        ep = str(item.get("epic_id") or "").strip()
+        cid = str(item.get("card_id") or "").strip()
+        if not ep or not cid:
+            continue
+        results.append(
+            evaluate_human_wait_reminder(
+                root,
+                ep,
+                cid,
+                now_ts=cur_ts,
+                record_sent=record_sent,
+            )
+        )
+    return results
 
 
 __all__ = [
@@ -1219,6 +1409,8 @@ __all__ = [
     "VALID_HUMAN_WAIT_GATE_ACTIONS",
     "check_card_capability_preflight",
     "compute_effective_wall_minutes",
+    "detect_execution_env",
+    "evaluate_all_human_wait_reminders",
     "evaluate_capability_preflight_gate",
     "evaluate_human_wait_gate",
     "evaluate_human_wait_reminder",
