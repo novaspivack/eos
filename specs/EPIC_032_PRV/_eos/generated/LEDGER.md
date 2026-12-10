@@ -10,15 +10,15 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S3 | 1 | 1 | 0 | 1 | 0 | 0 | 0 | 3 |
+| S3 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **4** | **1** | **0** | **7** | **0** | **0** | **0** | **12** |
+| **Total** | **3** | **1** | **0** | **8** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 7 of 12 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03, BUG-01 |
+| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 8 of 12 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03, BUG-01 |
 
 ## Cards
 
@@ -43,8 +43,8 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | 14-Language Dashboard Settings UI for Repo Posture, Policy Disclosure & Human Exceptions (+ RTL) | done | — | ui-i18n | — | G3 | S1-02 |
-| [S3-02](../work/S3-02.md) | v1.9.3 Version Manifests, Rules, Plugins, Handbooks, Assistant Knowledge, $0 Chat Assistant & Canonical Docs Sync | in_progress | — | docs-rules | — | G3 | S1-02, S1-03, S2-01, S2-02 |
-| [S3-03](../work/S3-03.md) | Sync All 14 Front-Door Translation Files (docs/i18n/) with Canonical SHA-256 Parity | todo | — | docs-i18n | — | G3 | S3-02 |
+| [S3-02](../work/S3-02.md) | v1.9.3 Version Manifests, Rules, Plugins, Handbooks, Assistant Knowledge, $0 Chat Assistant & Canonical Docs Sync | done | — | docs-rules | — | G3 | S1-02, S1-03, S2-01, S2-02 |
+| [S3-03](../work/S3-03.md) | Sync All 14 Front-Door Translation Files (docs/i18n/) with Canonical SHA-256 Parity | in_progress | — | docs-i18n | — | G3 | S3-02 |
 
 ### S4
 
