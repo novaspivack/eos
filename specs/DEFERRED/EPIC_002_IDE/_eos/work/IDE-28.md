@@ -82,6 +82,10 @@ Solve the "my laptop is asleep / powered off / traveling / hit a power outage, s
 - End-to-end simulation of (a) brief 5-min outage (zero thrash), (b) planned `handoff` -> companion active -> `takeback`, and (c) abrupt simulated power outage with dirty local worktree -> Companion failover -> Primary returns while Companion is mid-card -> Safe Passive Standby + Drain-Before-Takeback -> `eos node takeback` + Dirty Worktree Diff reconciliation with zero split-brain writes or lost work.
 - Turnkey BYO Companion adapters (`OpenClaw`, `Railway`, `Docker/Fly/VPS`, `spare Mac/Linux/Windows`) + `docs/handbooks/CLOUD_COMPANION_NODE_HANDBOOK.md`.
 
+## Key facts
+
+- BYO always-on Companion Node active-standby failover (`refs/eos/control-lease` CAS, Drain-Before-Takeback, encrypted Context Snapshot, 3 ToS-clean model tiers); deferred candidate for `v1.10.0`.
+
 ## History
 
 - 2026-12-09 21:23 ET — created (deferred, candidate for `v1.10.0`) per Project Owner insight on 24/7 always-on continuity when a developer's laptop sleeps or shuts down during travel.

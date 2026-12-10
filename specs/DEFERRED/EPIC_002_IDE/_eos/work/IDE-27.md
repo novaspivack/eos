@@ -33,6 +33,10 @@ Ship a lightweight, reusable, anti-bot **Web Contact & Support Form** protected 
 
 - Promoted into `EPIC_031_HRD/S2-05` (`EOS v1.9.1`) with unit/contract tests for Turnstile `siteverify` pass/fail, rate limiting, and HMAC signing.
 
+## Key facts
+
+- Turnstile-protected static contact form + Cloudflare Worker feeding `#1 Inbox` (`untrusted_external`); promoted to `EPIC_031_HRD/S2-05`.
+
 ## History
 
 - 2026-12-09 21:23 ET — created and promoted (`status: moved`, `moved_to: EPIC_031_HRD/S2-05`) into `EPIC_031_HRD` (`EOS v1.9.1`).

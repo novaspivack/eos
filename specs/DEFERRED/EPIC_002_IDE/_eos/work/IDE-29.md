@@ -59,6 +59,10 @@ EOS cannot yet:
 - Lean 4 `ModelRoutingBudgetGateMatrix.lean` (`0 sorry`, `0 axiom`) + full pytest coverage (including `429` fallback, `MAX_TOKENS` fail-loud, distinct-family verifier enforcement, and budget-cap downgrade to `$0`).
 - Full 14-locale Dashboard Settings UI + `docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md`.
 
+## Key facts
+
+- Unified optional per-task model router & BYO API key profiles (OpenRouter, DeepSeek, Gemini, Anthropic, OpenAI, xAI, Groq, Mistral, Ollama/vLLM); provider presets split into `v1.9.1`, full router deferred for `v1.10.0`.
+
 ## History
 
 - 2026-12-09 21:39 ET — created (deferred, candidate for `v1.10.0` paired with `IDE-28` Companion Node) per Project Owner request for optional per-task BYO API key routing across OpenRouter, DeepSeek, and all major/local providers.
