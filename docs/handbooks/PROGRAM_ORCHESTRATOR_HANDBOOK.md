@@ -6,43 +6,37 @@ Unlike the automated policy, tick, and Skeptic engine documented in the [Metaswa
 
 ## Table of Contents
 
-1. [When to Use an Optional Program Orchestrator](#1-when-to-use-an-optional-program-orchestrator)
-2. [Starting Upfront or Joining Mid-Run](#2-starting-upfront-or-joining-mid-run)
-3. [Strict Non-Collision Contract](#3-strict-non-collision-contract)
-4. [Direct-to-Live-Swarm Messaging, Mid-Run Routing Ladder & Acknowledge-on-Pickup](#4-direct-to-live-swarm-messaging-mid-run-routing-ladder--acknowledge-on-pickup)
-5. [Zero-Token Reactive Monitoring (`epic.py board watch --wake-on-message`)](#5-zero-token-reactive-monitoring-epicpy-board-watch---wake-on-message)
-6. [Symmetrical Bidirectional Chat <-> Dashboard Mirroring](#6-symmetrical-bidirectional-chat---dashboard-mirroring)
-7. [Uncommitted-Work Handoff & Dangling-Files Sweep](#7-uncommitted-work-handoff--dangling-files-sweep)
-8. [Multi-User & Multi-Device "Running State of Play" Rollups](#8-multi-user--multi-device-running-state-of-play-rollups)
-9. [Copy-Ready Universal Program Orchestrator Launch Prompt Template](#9-copy-ready-universal-program-orchestrator-launch-prompt-template)
-10. [Related Documentation](#related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. When to Use an Optional Program Orchestrator
+## 1. Executive Summary
 
-A Program Orchestrator gives you one calm control point when several independent swarms are running on the same program. Instead of checking four terminal windows or copying updates between chats, you talk to one supervisory session that monitors gates and steers active coordinators over `.eos-board/`.
+### What It Is
 
-Using a Program Orchestrator is **explicitly optional**. You can start one upfront before launching waves, spin one up mid-run after swarms are already busy, or skip it completely when swarms can coordinate peer-to-peer.
+An **Interactive Program Orchestrator** is an optional, strictly read-only supervisory session (`--role program-lead`) running inside your coding IDE or CLI that coordinates two or more parallel or Sentinel-chained swarms through EOS's cross-session message board (`.eos-board/`).
 
-| Scenario | Recommended Setup | Why |
-| :--- | :--- | :--- |
-| **Single standalone swarm** | **Skip Program Orchestrator** | Zero extra overhead; one coordinator already supervises its own workers cleanly. Never offer an orchestrator on solo runs. |
-| **2+ concurrent or Sentinel-chained swarms** | **Offer Optional Program Orchestrator** | Coordinates cross-epic dependencies, Sentinel handoffs, CI checks, and dangling-file sweeps without adding merge conflicts. |
-| **Multi-user or multi-device Metaswarm** | **Recommended Program Orchestrator** | Syncs cross-device board refs, attributes updates by user and host, and mirrors `@owner` decisions cleanly into the Dashboard. |
+### What Problem It Solves
 
-### Proactive Multi-Swarm Offer Rules
+Running several coding swarms at once usually forces you to babysit four terminal tabs, manually copy-paste priority changes between windows, clean up dangling side-chat edits, and reconcile unanswered prompts across chat and the Dashboard. A Program Orchestrator centralizes oversight in one calm session that steers active coordinators directly, waits at zero LLM token cost between events, and keeps chat and the Dashboard mirrored in both directions.
 
-Whenever an agent creates, launches, or detects two or more concurrent or Sentinel-chained swarms on the same program or epic chain, and `.eos-board/presence.json` has no active `--role program-lead` session, it proactively offers clear options under `## Decisions for you`:
+### Who It Is For
 
-- **Sentinel-Chained Program Orchestrator Default Rule:** Whenever an agent delivers **2 or more Sentinel-chained `/swarm` prompts for separate chats**, offer the user a choice between:
-  1. **Default (Recommended) — Stay in this planning chat as Program Orchestrator (`--role program-lead`):** Keep the current planning chat on as the strictly read-only Program Orchestrator (zero file/git edits, steering via `.eos-board/` `epic.py board post --to-epic <EPIC_ID>`, calm recurring or reactive monitoring) — **defaulting to this automatically if the user does not specify otherwise**.
-  2. **Optional — Separate Program Orchestrator chat:** Emit a ready-to-paste prompt to start a dedicated `--role program-lead` Program Orchestrator in a separate chat tailored to the active epics, specs, and Sentinels.
-  3. **Skip orchestrator:** Let the execution swarms run standalone with peer-to-peer coordination.
+- **Engineers and leads** running two or more concurrent or Sentinel-chained epics who want one supervisory point of contact (explicitly **skipped** on single standalone swarms).
+- **Multi-user or multi-device operators** needing attributed "Running State of Play" rollups across laptops, tools, and team members.
 
-### Interactive Program Orchestrator vs. Automated Master Orchestrator
+### Key Mental Model & Non-Collision Defaults
 
-EOS provides two distinct orchestration layers that complement each other cleanly:
+Think of the Program Orchestrator as **air-traffic control outside the write path**:
+
+- **Strict Non-Collision Contract:** While execution swarms hold active cards, `--role program-lead` never edits, commits, or pushes repository files—preventing `.git/index` races and conflicting `checkpoint` diffs.
+- **LAN vs. WAN Boundary:** Subagent workers inside a single IDE swarm stay on their internal native IDE board ("LAN"). The Program Orchestrator communicates strictly on `.eos-board/` ("WAN") with swarm coordinators and standalone sessions.
+- **Zero-Token Reactive Waiting:** Between directives, it sleeps via pure-stdlib filesystem `os.stat()` polling (`epic.py board watch --wake-on-message`), waking only on new board messages, Pause transitions, or timeouts.
 
 | Capability | Interactive Program Orchestrator (`--role program-lead`) | Automated Master Orchestrator (`epic.py orchestrator`) |
 | :--- | :--- | :--- |
@@ -56,13 +50,43 @@ EOS provides two distinct orchestration layers that complement each other cleanl
 
 ---
 
-## 2. Starting Upfront or Joining Mid-Run
+## 2. Real-World Use Cases
 
-You can launch a `--role program-lead` session before any execution swarm starts, or attach it halfway through an active wave. Either way, its first turn follows two mandatory steps so live swarms discover it immediately and you get a working visual Dashboard right away.
+| Scenario | Recommended Setup | Practical Outcome |
+| :--- | :--- | :--- |
+| **Single Standalone Swarm** | **Skip Program Orchestrator** | Zero extra overhead; one coordinator already supervises its own workers cleanly. Never offer an orchestrator on solo runs. |
+| **2+ Concurrent or Sentinel-Chained Swarms** | **Default: Stay in planning chat as `--role program-lead`** *(or launch a dedicated chat)* | Coordinates cross-epic dependencies, Sentinel handoffs, CI checks, and dangling-file sweeps without adding merge conflicts. |
+| **Mid-Run Priority Pivot or Approval** | **Direct-to-Live-Swarm (`--to-epic`)** | Routes urgent instructions directly to the live coordinator on `.eos-board/` without manual copy-pasting between chat windows. |
+| **Side-Chat Docs/Config Edits During Active Swarms** | **Uncommitted-Work Handoff (`ready-to-commit`)** | Side chats post structured handoffs and close safely; `--role program-lead` sweeps and commits them cleanly after swarms push. |
+| **Multi-User or Multi-Device Metaswarm** | **Recommended Program Orchestrator** | Syncs isolated Git board refs, attributes updates by `@user \| device \| tool \| epic \| card`, and mirrors `@owner` decisions in the Dashboard. |
 
-### Step 1: Announce-on-Join and Presence Registration
+[↑ Back to Top](#table-of-contents)
 
-On its very first turn, the Program Orchestrator posts a high-priority `@all` directive on `.eos-board/`. Posting this directive automatically registers `program-lead` in `.eos-board/presence.json` so `epic.py board presence` and the 3-step mid-run routing ladder detect it right away.
+---
+
+## 3. Concrete High-Level Worked Example
+
+Suppose two swarms are running concurrently—one building backend endpoints (`EPIC_001_API`) and another building the web client (`EPIC_002_WEB`)—while a separate side chat finishes `docs/AGENT_PERMISSIONS.md`:
+
+1. **Join and launch the Dashboard:** In your planning chat (`--role program-lead`), the orchestrator checks `board status`, `board presence`, and `sentinel list`, posts an `@all` high-priority directive registering `program-lead` in `.eos-board/presence.json`, and prints copy-ready commands for the writable Dashboard (`site serve --writable --port 8765`) and Multi-Repo Portfolio mode.
+2. **Route a mid-run hold directly to the live swarm:** You say in chat, *"Tell the API swarm to hold merging until the OpenAPI schema is ready."* Rather than making you copy-paste into another window, the orchestrator mirrors `"User (via chat) -> @program-lead: ..."` to `@owner` and sends a high-priority `--to-epic EPIC_001_API` directive. The API coordinator replies immediately on-board with `--kind answer --reply-to <MSG-ID>` (Acknowledge-on-Pickup).
+3. **Sleep at zero token cost:** The orchestrator runs `epic.py board watch --agent program-lead --wake-on-message --timeout 300`, consuming **0 LLM tokens** while both swarms build. When `EPIC_002_WEB` posts a question for `@owner`, `board watch` exits with code `12` (`NEW_BOARD_MESSAGE`).
+4. **Mirror replies cleanly between Dashboard and chat:** The question appears in both chat and the Dashboard's `Direct to You (@owner)` panel. Whether you answer in the Dashboard UI or in chat, the orchestrator posts the `--kind answer --reply-to <MSG-ID>` resolution so both views clear together.
+5. **Sweep side-chat handoffs after swarms push:** Meanwhile, the docs side chat held off on committing to avoid `.git/index` collisions and posted a `ready-to-commit` `--kind handoff` for `docs/AGENT_PERMISSIONS.md`. Immediately before pushing, both swarms run `board read --for <agent> --unread` to catch late directives; once they push, `--role program-lead` audits `git status` and commits `docs/AGENT_PERMISSIONS.md` in its own clean scoped commit.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Decide Whether to Start Upfront or Join Mid-Run
+
+Skip the Program Orchestrator for single standalone swarms. Whenever running two or more concurrent or Sentinel-chained swarms, stay in your planning chat as `--role program-lead` (recommended default) or paste the [Universal Program Orchestrator Launch Prompt Template](#copy-ready-universal-program-orchestrator-launch-prompt-template) into a separate supervisory chat.
+
+### Step 2: Inspect Board State, Announce on Join & Print Dashboard Commands
+
+On the very first turn, inspect existing state, announce `@program-lead` on `.eos-board/` (which registers presence in `.eos-board/presence.json`), and print both single-repo and Multi-Repo Portfolio Dashboard commands:
 
 ```sh
 # 1. Inspect current board status, active peers, and Sentinels first
@@ -72,9 +96,57 @@ python3 eos/epic.py sentinel list
 
 # 2. Announce Program Orchestrator live and register in .eos-board/presence.json
 python3 eos/epic.py board post --from program-lead --role program-lead --to @all --priority high --kind directive --message "Program Orchestrator live overseeing EPIC_001_API and EPIC_002_WEB. Route escalations, gate completions, and uncommitted-file handoffs to @program-lead."
+
+# 3. Launch writable Control Plane for this repo (or Multi-Repo Portfolio across repos)
+python3 eos/epic.py site serve --writable --port 8765
+~/.eos/bin/eos site serve --repos /path/to/repo-one /path/to/repo-two --writable-repos /path/to/repo-one /path/to/repo-two --port 8765
 ```
 
-Your join announcement should state three things clearly:
+### Step 3: Steer Live Swarms & Mirror Chat <-> Dashboard
+
+Route mid-run directives straight to the active coordinator for an epic via `--to-epic`, acknowledge picked-up messages immediately, and mirror `@owner` questions and answers symmetrically:
+
+```sh
+# 1. Route a high-priority directive straight to a live epic swarm (with JSON receipt)
+python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_API --kind directive --priority high --message "Hold merge until EPIC_002_WEB lands its OpenAPI schema." --json
+
+# 2. Acknowledge pickup on-board and advance your read cursor
+python3 eos/epic.py board read --for program-lead --unread
+python3 eos/epic.py board post --from program-lead --role program-lead --to @owner --kind answer --reply-to MSG-20261206-120102-a1b2c3 --message "Ack: picked up directive for Wave 2 / S2-01."
+python3 eos/epic.py board ack --agent program-lead
+```
+
+### Step 4: Wait Reactively at Zero Token Cost
+
+Avoid polling `board read` in an LLM loop. Wait reactively with `board watch --wake-on-message`:
+
+```sh
+# Wait reactively with 0 LLM tokens until an unread message arrives (default 300s timeout)
+python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+```
+
+### Step 5: Run Pre-Push Directives Check & Sweep Dangling Handoffs
+
+Before any swarm runs `git push`, tags a release, or closes an epic, ensure it checks `board read --for <agent> --unread` (plus `inbox list` and `board sync --pull-only` in multi-device repos). After swarms push to `main`, sweep any `ready-to-commit` `--kind handoff` messages into clean separate commits and escalate any mystery dirty files under `## Decisions for you`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+### Proactive Multi-Swarm Offer & Default Rules
+
+Whenever an agent creates, launches, or detects two or more concurrent or Sentinel-chained swarms on the same program or epic chain, and `.eos-board/presence.json` has no active `--role program-lead` session, it proactively offers clear options under `## Decisions for you`:
+
+- **Sentinel-Chained Program Orchestrator Default Rule:** Whenever an agent delivers **2 or more Sentinel-chained `/swarm` prompts for separate chats**, offer the user a choice between:
+  1. **Default (Recommended) — Stay in this planning chat as Program Orchestrator (`--role program-lead`):** Keep the current planning chat on as the strictly read-only Program Orchestrator (zero file/git edits, steering via `.eos-board/` `epic.py board post --to-epic <EPIC_ID>`, calm recurring or reactive monitoring) — **defaulting to this automatically if the user does not specify otherwise**.
+  2. **Optional — Separate Program Orchestrator chat:** Emit a ready-to-paste prompt to start a dedicated `--role program-lead` Program Orchestrator in a separate chat tailored to the active epics, specs, and Sentinels.
+  3. **Skip orchestrator:** Let the execution swarms run standalone with peer-to-peer coordination.
+
+### Starting Upfront, Heartbeats & Portfolio Serving
+
+You can launch a `--role program-lead` session before any execution swarm starts, or attach it halfway through an active wave. Your first-turn join announcement (`--to @all --priority high --kind directive`) must state three things clearly:
 
 - **Live status:** That `@program-lead` is now active as Program Orchestrator.
 - **Oversight scope:** Which epics or Sentinel chain the session oversees.
@@ -87,25 +159,9 @@ To refresh your presence heartbeat later without posting a broadcast message, us
 python3 eos/epic.py board heartbeat --agent program-lead --role program-lead --note "Monitoring EPIC_001_API and EPIC_002_WEB; read-only + board steering"
 ```
 
-### Step 2: First-Turn Visual Dashboard & Portfolio Command
+In Multi-Repo Portfolio mode (`~/.eos/bin/eos site serve --repos ... --writable-repos ...`), `--writable-repos` explicitly limits which repositories allow Control Plane writes, keeping other portfolio repositories strictly read-only.
 
-On its very first turn, a `--role program-lead` Orchestrator must always give you copy-ready Dashboard commands for both the current repository and Multi-Repo Portfolio mode. Having the writable Control Plane open lets you answer `@owner` prompts, drag unclaimed cards, or pause the Metaswarm from your browser.
-
-```sh
-# Current repository (writable Control Plane on loopback 127.0.0.1:8765)
-python3 eos/epic.py site serve --writable --port 8765
-
-# Multi-Repo Portfolio option (supervise multiple repositories in one Dashboard)
-~/.eos/bin/eos site serve --repos /path/to/repo-one /path/to/repo-two --writable-repos /path/to/repo-one /path/to/repo-two --port 8765
-```
-
-*(In Multi-Repo Portfolio mode, `--writable-repos` explicitly limits which repositories allow Control Plane writes, keeping other portfolio repositories strictly read-only.)*
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. Strict Non-Collision Contract
+### Strict Non-Collision Contract & LAN-vs-WAN Boundary
 
 A Program Orchestrator supervises execution from outside the write path. **Never edit, commit, or push repository files while execution swarms hold active cards** — touching code, specs, or `_eos/work/` files alongside running coordinators creates `.git/index` races, dirty-tree stops, and conflicting `checkpoint` diffs.
 
@@ -116,19 +172,11 @@ A Program Orchestrator supervises execution from outside the write path. **Never
 | **`.eos-board/` & Sentinels** | `board post`, `board read`, `board ack`, `board watch`, `board sync`, `sentinel list` | Touching intra-swarm LAN boards or overriding Leader security gates |
 | **Dangling handoff sweeps** | Committing explicit `ready-to-commit` handoffs *after* swarms push | Mixing handoff files with unverified edits or bundling mystery dirty files |
 
-### Respecting the LAN-vs-WAN Boundary
-
 Inside a single IDE swarm, subagent workers communicate strictly on their native IDE board ("LAN") and never touch `_eos/` or `.eos-board/`. The Program Orchestrator operates strictly on the cross-session board ("WAN") alongside swarm coordinators and standalone sessions, keeping internal worker chatter isolated from cross-swarm coordination.
 
-[↑ Back to Top](#table-of-contents)
+### Direct-to-Live-Swarm Messaging (`--to-epic`) & 3-Step Routing Ladder
 
----
-
-## 4. Direct-to-Live-Swarm Messaging, Mid-Run Routing Ladder & Acknowledge-on-Pickup
-
-When you want to change priorities, unblock a dependency, or deliver an approval while swarms are already running, never copy-paste instructions manually between chat windows. EOS routes directives straight to the active coordinator on `.eos-board/` by epic ID.
-
-### Direct-to-Live-Swarm Messaging (`--to-epic`)
+#### Direct-to-Live-Swarm Messaging (`--to-epic`)
 
 Pass `--to-epic <EPIC_ID>` to `epic.py board post` to resolve the live recipient automatically from `.eos-board/presence.json`. EOS normalizes full paths (such as `specs/EPIC_001_API` or `specs/EPIC_001_API/_eos`) to `EPIC_001_API`, excludes the sender, and preserves the sender's own `epic` in presence.
 
@@ -154,7 +202,7 @@ python3 eos/epic.py board post --from program-lead --role program-lead --to-epic
 
 When `--json` is passed, inspect `id`, `to`, `resolved_recipients`, and `offline_fallback` in the receipt so you can confirm exact live delivery in chat.
 
-### The 3-Step Mid-Run Routing Ladder
+#### The 3-Step Mid-Run Routing Ladder
 
 Whenever you add a requirement, approval, or operational finding in any chat while swarms are running, agents inspect `epic.py board presence` first and follow this exact ladder:
 
@@ -164,7 +212,7 @@ Whenever you add a requirement, approval, or operational finding in any chat whi
 
 Reserve copy-paste prompts strictly for launching a **brand-new** session, when `board presence` shows no live session on that epic, or when a hard boundary prevents direct delivery (stating why explicitly).
 
-### Acknowledge-on-Pickup (`@coordinator` and `@program-lead`)
+#### Acknowledge-on-Pickup (`@coordinator` and `@program-lead`)
 
 Every directive or handoff must be visibly acknowledged in **both** places so neither you nor the Dashboard are left wondering whether a message was seen:
 
@@ -172,24 +220,11 @@ Every directive or handoff must be visibly acknowledged in **both** places so ne
 2. **Chat confirmation:** Mention picked-up directives briefly in your next visible chat milestone update.
 3. **Pre-Push & Pre-Release Last-Minute Directives Check:** Immediately **before** running `git push`, tagging a release, or marking an epic `complete`, the finishing coordinator or agent **must** run `epic.py board read --for <agent> --unread` (plus `epic.py inbox list` when Owner Inbox is active, and `epic.py board sync --pull-only` in multi-device/multi-user repos) so late side-chat or `@program-lead` directives are folded and acknowledged before pushing rather than missed by seconds.
 
-```sh
-# 1. Read unread messages addressed to program-lead
-python3 eos/epic.py board read --for program-lead --unread
-
-# 2. Reply on-board immediately to acknowledge pickup, then advance your read cursor
-python3 eos/epic.py board post --from program-lead --role program-lead --to @owner --kind answer --reply-to MSG-20261206-120102-a1b2c3 --message "Ack: picked up directive for Wave 2 / S2-01."
-python3 eos/epic.py board ack --agent program-lead
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 5. Zero-Token Reactive Monitoring (`epic.py board watch --wake-on-message`)
+### Zero-Token Reactive Monitoring (`epic.py board watch --wake-on-message`)
 
 Polling `board read` repeatedly in an LLM loop wastes tokens, clutters transcripts, and drains quota while swarms are quietly working. Instead, a Program Orchestrator waits using `epic.py board watch --wake-on-message`.
 
-### How Pure-Stdlib `os.stat()` Polling Works
+#### How Pure-Stdlib `os.stat()` Polling Works
 
 While waiting, `board watch --wake-on-message` runs a pure-Python standard-library loop that checks filesystem metadata signatures (`st_mtime_ns`, `st_size`, and `st_ino`) on three files every `--interval` seconds (default `2.0` seconds, consuming **0 LLM tokens**):
 
@@ -207,9 +242,7 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300 --interval 1.5 --json
 ```
 
-### Exit Codes and Orchestrator Actions
-
-Branch deterministically on the exit code returned by `board watch --wake-on-message`:
+#### Exit Codes and Orchestrator Actions
 
 | Exit Code | Event / Status | Meaning & Next Action |
 | :---: | :--- | :--- |
@@ -219,15 +252,9 @@ Branch deterministically on the exit code returned by `board watch --wake-on-mes
 
 *(Tip: Add `python3 eos/epic.py board` to your terminal allowlist per [Agent Terminal Permissions](../AGENT_PERMISSIONS.md) so reactive `board watch` and `board post` cycles run smoothly without approval popups.)*
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Symmetrical Bidirectional Chat <-> Dashboard Mirroring
+### Symmetrical Bidirectional Chat <-> Dashboard Mirroring
 
 Humans switch naturally between chatting in their coding IDE and clicking in the Dashboard (`Board & Swarms` -> `Direct to You (@owner)`). Symmetrical mirroring keeps both surfaces completely synchronized so you can reply in **either** place and never see stale unanswered prompts.
-
-### Mirroring Rules in Both Directions
 
 | Direction | What to Mirror | Exact Board Format |
 | :--- | :--- | :--- |
@@ -247,15 +274,11 @@ python3 eos/epic.py board post --from program-lead --role program-lead --to @own
 
 Never forge `--sender-type human_owner` for an agent-written summary unless the human directly invoked the command; honest `"User (via chat) -> @program-lead: ..."` attribution preserves audit integrity.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Uncommitted-Work Handoff & Dangling-Files Sweep
+### Uncommitted-Work Handoff & Dangling-Files Sweep
 
 When a separate side chat finishes documentation, tests, or config tweaks while an execution swarm is actively pushing to `main`, holding off on `git commit` prevents `.git/index` collisions. To make sure finished edits are never forgotten when you close that side chat, EOS splits responsibility cleanly between producer and consumer.
 
-### Producer Rule: Side Chats Holding Off
+#### Producer Rule: Side Chats Holding Off
 
 Any side chat that holds off on committing or pushing finished files because another swarm is running **must** immediately post a structured handoff on `.eos-board/`:
 
@@ -267,7 +290,7 @@ Any side chat that holds off on committing or pushing finished files because ano
 python3 eos/epic.py board post --from side-chat-docs --to @program-lead --kind handoff --paths docs/AGENT_PERMISSIONS.md --message "Status: ready-to-commit | Suggested commit: docs: add agent permissions guide"
 ```
 
-### Consumer Rule: Orchestrator-First, Swarm-Coordinator Fallback
+#### Consumer Rule: Orchestrator-First, Swarm-Coordinator Fallback
 
 Once the active execution swarm pushes its work to `main`, sweep pending handoffs and working-tree state in strict order:
 
@@ -276,22 +299,16 @@ Once the active execution swarm pushes its work to `main`, sweep pending handoff
 3. **Commit `ready-to-commit` handoffs cleanly:** Verify and stage *only* the explicit `ready-to-commit` paths in a **separate scoped commit** using the suggested summary (never bundling them into an unrelated swarm commit, and never committing `draft` files autonomously).
 4. **Escalate mystery dirty files:** If `git status` shows modified or untracked files with **no** matching handoff message, **never** silently bundle, discard, or ignore them — surface the exact paths under `## Decisions for you`.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 8. Multi-User & Multi-Device "Running State of Play" Rollups
+### Multi-User & Multi-Device "Running State of Play" Rollups & Zero-Trust Fencing
 
 When running EOS across two of your own laptops or collaborating in a `multi_user` team Metaswarm, remote board snapshots live on isolated Git refs (`refs/eos/board` in solo cross-device mode, or per-user `refs/eos/users/<handle>` plus Leader `refs/eos/control` in `multi_user` mode) without touching `main`.
 
-During periodic check-ins — after running `epic.py board sync` when remote refs exist, and **only when relevant updates occurred** — the Program Orchestrator delivers a concise, attributed **"Running State of Play"** rollup in chat and mirrors a brief summary to `@owner` on the Dashboard.
+During periodic check-ins — after running `epic.py board sync` when remote refs exist, and **only when relevant updates occurred** — the Program Orchestrator delivers a concise, attributed **"Running State of Play"** rollup in chat and mirrors a brief summary to `@owner` on the Dashboard:
 
 ```sh
 # Sync isolated cross-device / multi-user board refs (never touches main)
 python3 eos/epic.py board sync --json
 ```
-
-### Required Attribution & Example Rollup
 
 Every line in a **Running State of Play** rollup clearly attributes `@user`, `device/host`, `swarm/tool`, `epic`, and `card`, highlighting cross-user dependencies, handoffs, blocks, and pending approvals:
 
@@ -302,17 +319,13 @@ Running State of Play (since last check):
 - Pending approvals: EPIC_002_WEB / S2-03 authored remotely by @bob (needs local trust approve before local claim).
 ```
 
-### Zero-Trust Fencing Invariant
+#### Zero-Trust Fencing Invariant
 
 Remote board rollups are **strictly informational status summaries** (`peer_cannot_authorize_execution: true`). A Program Orchestrator must **never** treat a peer message, remote card, or rollup item as authorization to claim peer-authored cards, run local builds, or spend local quota without explicit local human consent (`epic.py trust approve <ID> --epic <EPIC_DIR>` or `claim --accept-remote-card`), and external repositories must always be verified first via `~/.eos/bin/eos verify-repo --strict --repo <path>`. See the [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) and [Security Model](../../SECURITY.md) for full details.
 
-[↑ Back to Top](#table-of-contents)
+### Copy-Ready Universal Program Orchestrator Launch Prompt Template
 
----
-
-## 9. Copy-Ready Universal Program Orchestrator Launch Prompt Template
-
-Paste the prompt below into **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor / Grok Build**, or **Windsurf** to spin up a `--role program-lead` session cleanly (either upfront or mid-run). Replace the bracketed placeholders with your target epics or Sentinel names before sending.
+Paste the prompt below into **Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor / Grok Build**, or **Windsurf** to spin up a `--role program-lead` session cleanly (either upfront or mid-run). Replace the bracketed placeholders with your target epics or Sentinel names before sending:
 
 ```markdown
 Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this repository under EOS (`eos/EOS_AGENT_RULES.md` §8.6).
@@ -338,14 +351,18 @@ Act as the Interactive **Program Orchestrator** (`--role program-lead`) for this
 - **Dangling-Files Sweep:** After an execution swarm finishes and pushes, check `git status` and `--kind handoff` messages; commit explicit `ready-to-commit` handoffs in a clean separate scoped commit, and escalate any unexplained dirty files under `## Decisions for you`.
 ```
 
+[↑ Back to Top](#table-of-contents)
+
+---
+
 ## Related Documentation
 
-- [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)
-- [Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)
-- [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)
-- [Agent Terminal Permissions & Command Allowlists](../AGENT_PERMISSIONS.md)
-- [EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)
-- [Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)
-- [Security Model](../../SECURITY.md)
+- **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Local worktree scoping, file locks, and Sentinel chaining
+- **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Automated policy ceilings, conflict adjudication, and Skeptic QA
+- **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Team setup, isolated Git refs, and zero-trust peer fencing
+- **[Agent Terminal Permissions & Command Allowlists](../AGENT_PERMISSIONS.md)** — Safe terminal allowlists for `board watch` and `board post`
+- **[EOS Agent Operating Rules](../../instructions/EOS_AGENT_RULES.md)** — Full operational rules enforced across sessions
+- **[Incident & Recovery Runbook](INCIDENT_AND_RECOVERY_RUNBOOK.md)** — Recovering stalled locks, paused boards, and dirty trees
+- **[Security Model](../../SECURITY.md)** — Zero-trust fencing and non-delegable human boundaries
 
 [↑ Back to Top](#table-of-contents)
