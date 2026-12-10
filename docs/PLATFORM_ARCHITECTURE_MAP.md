@@ -1,6 +1,6 @@
 # EOS Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.1`** — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.2`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how EOS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 

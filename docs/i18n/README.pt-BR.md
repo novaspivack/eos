@@ -10,15 +10,14 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](../../LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
 
-**O EOS é o sistema nervoso agêntico.**
+> **O EOS é o sistema nervoso agêntico.**
+> **Uma camada inovadora de coordenação multiplataforma para agentes de IA e enxames.**
 
-Uma camada inovadora de coordenação multiplataforma para agentes de IA e enxames.
+O EOS é o plano de controle 100% gratuito e nativo em Git que conecta os agentes de código pelos quais você já paga entre chats, IDEs e máquinas em arquivos Git simples — transformando ferramentas isoladas em um enxame de engenharia com memória persistente, à prova de colisões e formalmente verificado, com zero servidor na nuvem, zero banco de dados e zero chaves de API.
 
-**100% gratuito, open source (AGPL-3.0), sistema operacional multiagente nativo em Git entre chats, IDEs e repositórios — execute programação diária, enxames autônomos, Metaswarms, fábricas de software/conhecimento ou uma empresa inteira. Quadro compartilhado, memória, locks, provas em Lean 4, Painel e Piloto Automático via MCP/ACP para Claude Code, Codex, Antigravity, Cursor, OpenClaw e Gemini CLI. Sem chaves de API.**
-
-- **Metaswarms entre IDEs:** Coordene múltiplos chats e enxames paralelos no Antigravity, Claude Code, Codex, Cursor e Gemini CLI com locks atômicos de arquivos, negociação ao vivo no quadro e memória compartilhada sem colisões.
-- **Prova Acima do Otimismo:** Todo cartão concluído e PR traz recibos criptográficos SHA-256 de comandos, portões de verificação entre modelos e invariantes formalmente comprovados em Lean 4 + TLA+.
-- **Autonomia Constitucional:** Execute o Piloto Automático opcional sob uma Constituição de 5 Artigos imutável pelos agentes (`Layer 0.5`), limites rígidos de orçamento FinOps e kill-switch de 4 camadas.
+- **Metaswarms entre IDEs:** Coordene chats, ferramentas e laptops distintos (Claude Code, OpenAI Codex, Antigravity, Cursor, Gemini CLI, OpenClaw) no mesmo repositório por meio de reivindicações atômicas de cartões, travas de escopo de arquivos e um quadro sincronizado via Git — com zero servidor na nuvem e zero chaves de API.
+- **Prova Acima do Otimismo:** As tarefas só se fecham com recibos de verificação SHA-256 à prova de adulteração, cenários Holdout cegos opcionais e revisão mecânica entre modelos (`Writer != Auditor`), respaldados por invariantes formais em Lean 4 e TLA+.
+- **Autonomia Constitucional:** Mantenha zero cerimônia no código solo ou ative opcionalmente o Autopilot v2 governado por uma Constituição Padrão de IA imutável para agentes (`Layer 0.5`), reflexos determinísticos de `$0` e um kill switch global de `<= 5s`.
 
 [Início rápido](QUICKSTART.pt-BR.md) · [Mapa da plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz comparativa](../../docs/COMPARISON_MATRIX.md) · [**Folha de referência da CLI**](#folha-de-referência-da-cli) · [**FAQ (84 P&R)**](../../docs/FAQ.md) · [**Manuais (41 Guias)**](../../docs/handbooks/README.md) · [Permissões de agentes](../../docs/AGENT_PERMISSIONS.md) · [Vocabulário](../../docs/VOCABULARY.md) · [Modelo de segurança](../../SECURITY.md) · [Verificação](../../docs/VERIFICATION.md)
 
@@ -59,7 +58,7 @@ Quem constrói software real ou projetos de pesquisa com agentes de programaçã
 - **Colisões entre humanos e múltiplos agentes:** Um humano reprioriza ou edita uma tarefa enquanto um worker do enxame a modifica ativamente, ou agentes paralelos sobrescrevem os mesmos arquivos.
 - **Chats isolados e enxames incomunicáveis:** Mesmo dentro de uma única ferramenta de código — ou entre ferramentas diferentes e máquinas de colegas — chats e enxames separados não têm uma forma nativa de conversar entre si, negociar propriedade de arquivos ou pausar de forma limpa sem atropelar uns aos outros.
 
-**Mais de 15 milhões de linhas de código são geradas ou modificadas todos os dias sem um sistema nervoso compartilhado.** O EOS resolve isso transformando arquivos Markdown e YAML simples versionados no Git, dentro do próprio repositório, em um sistema nervoso rigoroso e autoverificável — sem banco de dados, sem servidor na nuvem e sem dependência de fornecedor.
+O EOS nasceu diretamente da escrita de cerca de **15 milhões de linhas de código agêntico** no Cursor, Claude Code, Codex e Antigravity ([leia a história de origem](#como-o-eos-foi-construído)). Seus modelos de código e IDEs são os **cérebros**; o EOS é o **sistema nervoso nativo em Git** que os conecta — fornecendo memória compartilhada (`DECISIONS.md`, GraphRAG `eos recall`, Memória Negativa `eos rewind`), reflexos locais de `$0` antes de acordar um LLM, coordenação e sinalização (`.eos-board/`, locks atômicos, reservas de escopo de arquivos) e homeostase de segurança (guardrails constitucionais, ritmo de orçamento, kill switch `<= 5s`, recibos de verificação à prova de adulteração).
 
 ### Por que o EOS potencializa enxames integrados à IDE
 

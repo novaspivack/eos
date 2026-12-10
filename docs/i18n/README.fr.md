@@ -10,15 +10,14 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](../../LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
 
-**EOS est le système nerveux agentique.**
+> **EOS est le système nerveux agentique.**
+> **Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.**
 
-Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.
+EOS est le plan de contrôle 100 % gratuit et natif Git qui relie les agents de code que vous payez déjà entre chats, IDE et machines dans de simples fichiers Git — transformant des outils isolés en un essaim d'ingénierie à mémoire persistante, sans collision et formellement vérifié, sans serveur cloud, sans base de données et sans clé API.
 
-**100 % gratuit, open source (AGPL-3.0), système d'exploitation multi-agents natif Git entre chats, IDE et dépôts — exécutez le codage quotidien, des essaims autonomes, des Metaswarms, des usines logicielles/de connaissance ou toute une entreprise. Tableau partagé, mémoire, verrous, preuves Lean 4, tableau de bord et Pilote automatique sur MCP/ACP pour Claude Code, Codex, Antigravity, Cursor, OpenClaw et Gemini CLI. Aucune clé API requise.**
-
-- **Metaswarms inter-IDE :** Coordonnez des chats parallèles et des essaims entre Antigravity, Claude Code, Codex, Cursor et Gemini CLI avec des verrous atomiques sur les fichiers, une négociation en direct sur le tableau et une mémoire partagée sans collisions.
-- **La preuve plutôt que l'optimisme :** Chaque carte terminée et chaque PR embarque des reçus cryptographiques SHA-256 de commandes, des portes de vérification inter-modèles et des invariants prouvés formellement en Lean 4 + TLA+.
-- **Autonomie constitutionnelle :** Exécutez l'Autopilot optionnel sous une Constitution en 5 Articles immuable par les agents (`Layer 0.5`), des plafonds budgétaires FinOps stricts et un kill-switch à 4 niveaux.
+- **Metaswarms inter-IDE :** Coordonnez des chats, outils et ordinateurs distincts (Claude Code, OpenAI Codex, Antigravity, Cursor, Gemini CLI, OpenClaw) sur le même dépôt via des prises en charge atomiques, des verrous de périmètre de fichiers et un tableau synchronisé par Git — sans serveur cloud ni clé API.
+- **La preuve plutôt que l'optimisme :** Les tâches ne se ferment qu'avec des reçus de vérification SHA-256 infalsifiables, des scénarios Holdout aveugles optionnels et une revue mécanique inter-modèles (`Writer != Auditor`), soutenus par des invariants formels Lean 4 et TLA+.
+- **Autonomie constitutionnelle :** Restez sans cérémonie en solo ou activez en option Autopilot v2 gouverné par une Constitution IA par défaut immuable pour les agents (`Layer 0.5`), des réflexes déterministes à `$0` et un kill-switch global `<= 5s`.
 
 [Démarrage rapide](QUICKSTART.fr.md) · [Carte de la plateforme](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matrice comparative](../../docs/COMPARISON_MATRIX.md) · [**Aide-mémoire CLI**](#aide-mémoire-cli) · [**FAQ (84 Q&R)**](../../docs/FAQ.md) · [**Manuels (41 guides)**](../../docs/handbooks/README.md) · [Permissions des agents](../../docs/AGENT_PERMISSIONS.md) · [Vocabulaire](../../docs/VOCABULARY.md) · [Modèle de sécurité](../../SECURITY.md) · [Vérification](../../docs/VERIFICATION.md)
 
@@ -59,7 +58,7 @@ Quiconque développe de vrais logiciels ou mène des projets de recherche avec d
 - **Collisions multi-agents et humaines :** Un humain repriorise ou modifie une tâche pendant qu'un worker d'essaim y travaille activement, ou des agents en parallèle écrasent les mêmes fichiers.
 - **Chats isolés et essaims cloisonnés :** Même au sein d'une seule application de code — ou entre différents outils et postes de coéquipiers — des conversations et des essaims distincts n'ont aucun moyen natif de se parler, de négocier la propriété des fichiers ou de se mettre en pause proprement sans se marcher dessus.
 
-**Plus de 15 millions de lignes de code sont générées ou modifiées chaque jour sans système nerveux partagé.** EOS résout ce problème en transformant de simples fichiers Markdown et YAML versionnés sous Git dans votre dépôt en un système nerveux strict et auto-vérifiant — sans base de données, sans serveur cloud et sans enfermement fournisseur.
+EOS est né directement de l'écriture d'environ **15 millions de lignes de code agentique** sur Cursor, Claude Code, Codex et Antigravity ([lire l'histoire d'origine](#comment-eos-a-été-conçu)). Vos modèles de code et IDE sont les **cerveaux** ; EOS est le **système nerveux natif Git** qui les connecte — apportant une mémoire partagée (`DECISIONS.md`, GraphRAG `eos recall`, mémoire négative `eos rewind`), des réflexes locaux à `$0` avant de réveiller un LLM, la coordination et la signalisation (`.eos-board/`, verrous atomiques, réservations de chemins) ainsi que l'homéostasie de sécurité (garde-fous constitutionnels, régulation budgétaire, kill-switch `<= 5s`, reçus de vérification infalsifiables).
 
 ### Pourquoi EOS démultiplie les essaims intégrés aux IDE
 

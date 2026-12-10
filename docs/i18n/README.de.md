@@ -10,15 +10,14 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](../../LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](../../requirements.txt)
 
-**EOS ist das agentische Nervensystem.**
+> **EOS ist das agentische Nervensystem.**
+> **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.
+EOS ist die 100 % kostenlose, Git-native Steuerzentrale, die die KI-Coding-Agenten, für die du bereits bezahlst, über Chats, IDEs und Rechner hinweg in einfachen Git-Dateien verbindet — und isolierte Tools in einen gedächtnisbeständigen, kollisionsfreien, formal verifizierten Engineering-Swarm verwandelt, ganz ohne Cloud-Server, Datenbank oder API-Keys.
 
-**100 % kostenloses, Open-Source (AGPL-3.0), Git-natives Multi-Agenten-Betriebssystem über Chats, IDEs & Repos hinweg — für tägliches Coding, autonome Swarms, Metaswarms, Software-/Wissensfabriken oder ein ganzes Unternehmen. Geteiltes Board, Memory, Locks, Lean-4-Beweise, Dashboard & Autopilot über MCP/ACP für Claude Code, Codex, Antigravity, Cursor, OpenClaw & Gemini CLI. Keine API-Keys.**
-
-- **IDE-übergreifende Metaswarms:** Koordiniere parallele Chats und Swarms über Antigravity, Claude Code, Codex, Cursor und Gemini CLI hinweg mit atomaren Dateisperren, Live-Board-Aushandlung und kollisionsfreiem gemeinsamem Gedächtnis.
-- **Beweis statt Optimismus:** Jede erledigte Karte und jeder PR trägt kryptografische SHA-256-Befehlsquittungen, Cross-Model-Prüftore sowie formal bewiesene Lean-4- + TLA+-Invarianten.
-- **Konstitutionelle Autonomie:** Betreibe optionalen Autopilot unter einer für Agenten unveränderlichen 5-Artikel-Verfassung (`Layer 0.5`), harten FinOps-Budgetgrenzen und einem 4-Stufen-Kill-Switch.
+- **IDE-übergreifende Metaswarms:** Koordiniere separate Chats, Tools und Laptops (Claude Code, OpenAI Codex, Antigravity, Cursor, Gemini CLI, OpenClaw) im selben Repository über atomare Karten-Claims, deklarierte Dateisperren und ein Git-synchronisiertes Board — ohne Cloud-Server und ohne API-Keys.
+- **Beweis statt Optimismus:** Aufgaben werden nur mit manipulationssicheren SHA-256-Verifikationsquittungen, optionalen blinden Holdout-Szenarien und mechanischer Cross-Model-Prüfung (`Writer != Auditor`) abgeschlossen, gestützt durch formale Lean-4- und TLA+-Invarianten.
+- **Konstitutionelle Autonomie:** Bleibe beim Solo-Coding völlig zeremoniefrei oder aktiviere optional Autopilot v2 unter einer für Agenten unveränderlichen Standard-KI-Verfassung (`Layer 0.5`), deterministischen `$0`-Reflexen und einem globalen `<= 5s`-Kill-Switch.
 
 [Schnellstart](QUICKSTART.de.md) · [Plattform-Architekturkarte](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Vergleichsmatrix](../../docs/COMPARISON_MATRIX.md) · [**CLI-Spickzettel**](#cli-spickzettel) · [**FAQ (84 F&A)**](../../docs/FAQ.md) · [**Handbücher (41 Leitfäden)**](../../docs/handbooks/README.md) · [Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md) · [Vokabular](../../docs/VOCABULARY.md) · [Sicherheitsmodell](../../SECURITY.md) · [Verifikation](../../docs/VERIFICATION.md)
 
@@ -59,7 +58,7 @@ Wer echte Software- oder Forschungsprojekte mit KI-Coding-Agenten (**Antigravity
 - **Kollisionen zwischen Agenten und Menschen:** Ein Mensch priorisiert eine Aufgabe um oder bearbeitet sie, während ein Swarm-Worker sie aktiv ändert, oder parallele Agenten überschreiben dieselben Dateien.
 - **Isolierte Chats & abgeschottete Swarms:** Selbst innerhalb einer einzigen Coding-App — oder über verschiedene Tools und Rechner von Teammitgliedern hinweg — haben getrennte Chats und Swarms keinen nativen Weg, miteinander zu kommunizieren, Dateibesitz auszuhandeln oder sauber zu pausieren, ohne sich gegenseitig in die Quere zu kommen.
 
-**Über 15 Millionen Zeilen Code werden jeden Tag ohne ein gemeinsames Nervensystem erzeugt oder verändert.** EOS löst das, indem es einfache, Git-versionierte Markdown- und YAML-Dateien in deinem Repository in ein strenges, selbstverifizierendes Nervensystem verwandelt — ganz ohne Datenbank, Cloud-Server oder Vendor-Lock-in.
+EOS ist direkt aus der praktischen Arbeit an rund **15 Millionen Zeilen agentengestütztem Code** in Cursor, Claude Code, Codex und Antigravity entstanden ([Entstehungsgeschichte lesen](#wie-eos-entstanden-ist)). Deine Coding-Modelle und IDEs sind die **Gehirne**; EOS ist das **Git-native Nervensystem**, das sie verbindet — mit gemeinsamem Gedächtnis (`DECISIONS.md`, GraphRAG `eos recall`, `eos rewind` Negative Memory), lokalen `$0`-Reflexen vor dem Aufwecken eines LLMs, Koordination und Signalisierung (`.eos-board/`, atomare Sperren, Pfadreservierungen) sowie Sicherheits-Homöostase (Verfassungsleitplanken, Budget-Pacing, `<= 5s`-Kill-Switch, manipulationssichere Verifikationsquittungen).
 
 ### Warum EOS integrierte IDE-Swarms verstärkt
 
@@ -98,107 +97,110 @@ python3 eos/epic.py site serve --writable --port 8765
 
 > **Vollständiger Plattform-Architekturbaum (`1.` – `11.3`):** Du suchst eine nummerierte Gesamtübersicht aller EOS-Subsysteme, Integrationen, Guardrails, optionalen Module, Methodiken und Handbücher? Springe direkt zur **[EOS Plattform-Architektur- & Fähigkeitskarte (`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**.
 
-1. [Warum es EOS gibt](#warum-es-eos-gibt)
-2. [Schnellstart (60 Sekunden)](#schnellstart-60-sekunden)
-3. [Einsatzmöglichkeiten von EOS](#einsatzmöglichkeiten-von-eos)
-   - [1. Tägliches Coding & persönliche Projekte](#1-tägliches-coding--persönliche-projekte)
-   - [2. Multi-Chat- & Multi-IDE-Metaswarms](#2-multi-chat---multi-ide-metaswarms)
-   - [3. Autonome Software-Fabrik](#3-autonome-software-fabrik)
-   - [4. Git-native Knowledge Factory](#4-git-native-knowledge-factory)
-   - [5. Gesamtes Unternehmen & CRM & Business Operations](#5-gesamtes-unternehmen--crm--business-operations)
-4. [Neu in v1.9.2](#neu-in-v192)
-5. [Vollständige Einrichtung, Offizielle IDE-Plugins & Sichere Upgrades](#vollständige-einrichtung-offizielle-ide-plugins--sichere-upgrades)
-6. [Kernvokabular & Betriebsmodell](#kernvokabular--betriebsmodell)
-7. [Metaswarms, Multi-IDE & Multi-User-Sicherheit](#metaswarms-multi-ide--multi-user-sicherheit)
-8. [Nativer MCP-Server, Master Orchestrator & Alarm-Bridges](#nativer-mcp-server-master-orchestrator--alarm-bridges)
-9. [Dashboard-Tour & interaktive Live-Demo](#dashboard-tour--interaktive-live-demo)
-10. [Formale Verifikation & Engineering-Leitplanken](#formale-verifikation--engineering-leitplanken)
-11. [Agenten-Anweisungen, Betriebsregeln & Dashboard-Chat](#agenten-anweisungen-betriebsregeln--dashboard-chat)
-12. [Komponierbare optionale Module & reine YAML-Blueprints](#komponierbare-optionale-module--reine-yaml-blueprints)
-13. [CLI-Spickzettel](#cli-spickzettel)
-14. [Dokumentation & Beispiele](#dokumentation--beispiele)
-15. [Betriebsgrenzen](#betriebsgrenzen)
-16. [Wie EOS entstanden ist](#wie-eos-entstanden-ist)
-17. [Mitwirken, Sicherheit & Multi-Agent-Credits](#mitwirken-sicherheit--multi-agent-credits)
-18. [Lizenz](#lizenz)
+1. [Einsatzmöglichkeiten von EOS](#einsatzmöglichkeiten-von-eos)
+   - [1. Tägliches Coding in einer einzelnen IDE](#1-tägliches-coding-in-einer-einzelnen-ide)
+   - [2. Tägliches Coding über mehrere IDEs gleichzeitig](#2-tägliches-coding-über-mehrere-ides-gleichzeitig)
+   - [3. Metaswarms (Swarms aus Swarms über Chats, IDEs & Rechner hinweg)](#3-metaswarms-swarms-aus-swarms-über-chats-ides--rechner-hinweg)
+   - [4. Optionaler intelligenter konstitutioneller Autopilot](#4-optionaler-intelligenter-konstitutioneller-autopilot)
+   - [5. Domänen-Fabriken & spezialisierte Anwendungsfälle](#5-domänen-fabriken--spezialisierte-anwendungsfälle)
+2. [Neu in `v1.9.2`](#neu-in-v192)
+3. [Vollständige Einrichtung, Offizielle IDE-Plugins & Sichere Upgrades](#vollständige-einrichtung-offizielle-ide-plugins--sichere-upgrades)
+4. [Kernvokabular & Betriebsmodell](#kernvokabular--betriebsmodell)
+5. [Metaswarms, Multi-IDE & Multi-User-Sicherheit](#metaswarms-multi-ide--multi-user-sicherheit)
+6. [Nativer MCP-Server, Master Orchestrator & Alarm-Bridges](#nativer-mcp-server-master-orchestrator--alarm-bridges)
+7. [Dashboard-Tour & interaktive Live-Demo](#dashboard-tour--interaktive-live-demo)
+8. [Formale Verifikation & Engineering-Leitplanken](#formale-verifikation--engineering-leitplanken)
+9. [Agenten-Anweisungen, Betriebsregeln & Dashboard-Chat](#agenten-anweisungen-betriebsregeln--dashboard-chat)
+10. [Komponierbare optionale Module & reine YAML-Blueprints](#komponierbare-optionale-module--reine-yaml-blueprints)
+11. [CLI-Spickzettel](#cli-spickzettel)
+12. [Dokumentation & Beispiele](#dokumentation--beispiele)
+13. [Betriebsgrenzen](#betriebsgrenzen)
+14. [Wie EOS entstanden ist](#wie-eos-entstanden-ist)
+15. [Mitwirken, Sicherheit & Multi-Agent-Credits](#mitwirken-sicherheit--multi-agent-credits)
+16. [Lizenz](#lizenz)
 
 ---
 
 ## Einsatzmöglichkeiten von EOS
 
-EOS passt sich deinem Tempo an — starte mit einer einzigen Memory-Datei im Repo und schalte weiterführende Modi nur bei Bedarf frei.
+Starte auf der Stufe, die zu deiner heutigen Arbeit passt — jede Stufe nutzt darunter denselben einfachen Git-Dateizustand, ganz ohne Zusatzaufwand beim Solo-Arbeiten.
 
-### 1. Tägliches Coding & persönliche Projekte
+### 1. Tägliches Coding in einer einzelnen IDE
 
-Schluss mit Session-Amnesie. Ein einziger `uvx epic-operating-system init`-Aufruf legt geteilten Markdown-Status, abhängigkeitsbewusste Arbeitskarten und Prüfquittungen direkt in Git an — ohne Server oder Account.
+Selbst mit einer einzelnen Entwicklerin oder einem Entwickler und einer einzigen IDE (**Antigravity, Claude Code, Codex oder Cursor**) ersetzt EOS fragiles Chat-Gedächtnis durch spezifikationsgetriebene Karten, atomare Claims, verknüpfte Git-Worktrees und `eos rewind` Negative Memory. Wenn deine Codebasis wächst, sammeln sich Architekturentscheidungen, frühere Fixes (`eos recall`) und Verifikationsquittungen in Git an, statt bei Chat-Kompaktierung zu verdampfen — und wenn du zwei oder drei parallele Chats in derselben IDE öffnest, sperrt EOS deklarierte `owns_paths`, sodass parallele Sessions niemals gegenseitig Dateien überschreiben ([Benutzerhandbuch](../../docs/USER_GUIDE.md) · [Handbuch für Worktrees & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
 
-### 2. Multi-Chat- & Multi-IDE-Metaswarms
+### 2. Tägliches Coding über mehrere IDEs gleichzeitig
 
-Koordiniere parallele Chats über Antigravity, Claude Code, Codex, Cursor und Gemini CLI hinweg im selben Repository mit atomaren Dateisperren, Live-Board-Aushandlung und isolierten Worktrees (`--worktree`).
+Betreibe **Antigravity, Claude Code, Codex und Cursor** Seite an Seite im selben Repository auf einem einzigen Rechner — ohne Einladungen und ohne Server. Jede Session übernimmt ihre eigene Karte mit `owns_paths`-Sperren, koordiniert Verträge über das lokale Cross-Session-Board (`.eos-board/`), bleibt vor Fork-Kollisionen geschützt (`ForkedSessionError`) und zeigt Live-Fortschritt im lokalen Loopback-Dashboard ([Handbuch für lokale Metaswarms](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+
+### 3. Metaswarms (Swarms aus Swarms über Chats, IDEs & Rechner hinweg)
+
+Ein **Metaswarm** koordiniert mehrere unabhängige Swarms über getrennte IDE-Chats, CLI-Sessions, Laptops von Teammitgliedern oder Cloud-Worker-Container hinweg als ein stimmiges Team. Integrierte **Swarm-Chaining-Sentinels** lassen mehrwellige Nachtläufe sauber warten, bis vorgelagerte Commits CI bestehen, während der optionale **Program Orchestrator** (`--role program-lead`) und der **Master Orchestrator** Multi-Worktree-Ausführung überwachen. Für externe Beitragende und Multi-Device-Sync erzwingt EOS Out-of-Repo-Supply-Chain-Prüfung (`~/.eos/bin/eos verify-repo`), gehärtete OCI-Sandboxes und Zero-PII-Portale (**Community Team Swarm**).
+
+Zwei unabhängige Antigravity-`/swarm`-Sessions (`S4-01` und `S4-02`) wurden ohne jede Erwähnung des Message-Boards in ihren Prompts gestartet — beide entdeckten sich über `AGENTS.md`, sperrten ihre Dateibereiche, handelten ihren gemeinsamen Vertrag über 5 verschachtelte Nachrichten aus, bestanden 107/107 kombinierte Tests und landeten saubere sequenzielle Commits:
 
 ![Live-Metaswarm-Aushandlung im EOS-Dashboard](../../docs/images/metaswarm-live-negotiation.jpg)
 
-Mehr dazu im **[Handbuch für lokale Metaswarms (`LOCAL_METASWARM_HANDBOOK.md`)](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)**.
+### 4. Optionaler intelligenter konstitutioneller Autopilot
 
-### 3. Autonome Software-Fabrik
-
-Wenn Agenten eingehende Alarme und Tickets selbstständig triagieren und abarbeiten sollen, aktiviere `eos_factory.yaml`, `$0`-Reflexregeln (`eos reflex eval`) und das optionale Modul `--with-module autopilot` — geschützt durch die 5-Artikel-Verfassung (`Layer 0.5`), harte FinOps-Limits und den 4-Stufen-Kill-Switch ([Handbuch für Autopilot, Reflexe & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+Einfache Headless-Schleifen verbrennen blind Token und vertrauen auf Exit-Code `0`. Der optionale **Autopilot v2** (`--with-module autopilot`) kombiniert begrenzte `eos dispatch`-Ausführung mit einer für Agenten unveränderlichen **Standard-EOS-KI-Verfassung (`Layer 0.5`)**, **8 feinjustierbaren Autonomie-Reglern** im **3-Optionen-Policy-Studio** (von streng eingeschränkt bis kreativ zielsuchend), **deterministischen `$0`-Reflexen**, einem **globalen `<= 5s`-Kill-Switch** und **Causal Decision Rollback**, das bei menschlichen Commits stoppt und Diamant-Abhängigkeiten bewahrt ([Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Handbuch für Autopilot, Reflexe, Skills & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
 
 > [!TIP]
-> **Intelligentes 3-Stufen-Modell-Routing (Qualität sichern, Token sparen):**
-> - **Stufe 1 — Frontier-Modelle (`high`):** Reserviere sie für Architektur, schwieriges Debugging, Epic-Spezifikationen und gegnerische Cross-Model-Audits (`Writer != Auditor`).
-> - **Stufe 2 — Schnelle / Mittelklasse-Modelle:** Nutze sie für klar spezifizierte Kartenimplementierung, Tests und Übersetzungen.
-> - **Stufe 3 — Reines deterministisches Python (`$0.00`):** Lagere Status-Checks, Sentinels, Reflexe, Schema-Validierung und Invarianten-Prüfungen an `epic.py` und Hintergrund-Watcher aus, statt LLMs auf leeren Polling-Ticks zu verbrennen.
+> **Intelligentes 3-Stufen-Modell-Routing (Dauerläufe schnell & bezahlbar halten):** Immer deine Wahl — um unbeaufsichtigte Autopilot-Läufe schnell und kosteneffizient zu halten, ohne auf Architektur- oder Review-Qualität zu verzichten:
+> 1. **Deterministische `$0`-Schicht:** Nutze `eos reflex` und `wake_on:`-Trigger für Polling, Posteingangsfilterung und Ereignis-Triage (`$0` LLM-Token).
+> 2. **Lokale oder kostenoptimierte gehostete Modelle für Dauerläufe:** Erwäge, lange unbeaufsichtigte Autopilot-Schleifen auf lokal gehostete Modelle (**Ollama**, **LM Studio**, **vLLM**) oder kostenoptimierte gehostete Modelle (**DeepSeek**, **OpenRouter** Flash/mini) statt teurer Frontier-Modelle zu routen.
+> 3. **Frontier-Modelle für wirkungsvolle Entscheidungen:** Reserviere Frontier-Modelle für Architektur (`/eos-design`), komplexes dateiübergreifendes Debugging und unabhängige Cross-Model-`@verifier`-Audits (`Writer != Auditor`).
 
-### 4. Git-native Knowledge Factory
+### 5. Domänen-Fabriken & spezialisierte Anwendungsfälle
 
-Für Forschung, Architekturentscheidungen und lebendige Wissensbasen strukturiert die Knowledge Factory (`KFL`/`DEC`) Erkenntnisse, Entscheidungen und Cross-Repo-Links mit lokaler GraphRAG-Suche `O(N)` (`eos recall`). Die Aufbewahrung ist **zerstörungsfrei**: ältere Artefakte folgen konfigurierbaren TTLs und wandern in ein reversibles Archiv, statt stillschweigend gelöscht zu werden ([Knowledge-Factory-Handbuch](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
+Da der EOS-Kern aus einfachen Git-nativen Karten, Streams und mechanischen Prüftoren besteht, betreibt dieselbe Engine über optionale Zero-Dependency-Module und Blueprints spezialisierte Workflows:
 
-### 5. Gesamtes Unternehmen & CRM & Business Operations
-
-Verbinde Universal Inbox (`#1 Inbox`), Cloudflare-Turnstile-Formulare, Bridges zu Jira/Linear/Trello/Notion/Salesforce/HubSpot und die optionalen Module für **CRM & Business Operations** (`--with-module ops`) sowie Wachstumsexperimente (`--with-module growth_lab`) im selben Git-gesteuerten Kontrollzentrum ([Tracker- & CRM-Bridge-Handbuch](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
+- **Software-Fabrik:** Verwandle quarantänisierte `#1 Inbox`-Eingänge (`eos intake`, E-Mail-Bridges, Turnstile-Formulare, Jira/Linear/GitHub-Sync) in geprüfte, getestete PRs mit `Verified by EOS`-Proof-Packets und Merge Confidence ([Handbuch für Inbox & E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Handbuch für PR Proof Packets](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
+- **Knowledge Factory:** Verwandle verteiltes Team-Know-how in Git-versionierte `KFL`/`DEC`-Wissenskarten (*Skills*, *Domain Knowledge*, *Data Access*), verknüpft mit dem Code und den Entscheidungen, die sie regeln, durchsuchbar per `O(N)`-GraphRAG `eos recall`. **EOS löscht, bereinigt oder lässt Wissen niemals stillschweigend ablaufen** — Ablaufdaten (`valid_until`, `ttl_days`) sind rein zerstörungsfreie Erinnerungen zur Überprüfung veralteter Dokumentation ([Handbuch für Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
+- **Theoretische Forschung:** Verfolge Hypothesen, Herleitungen, Widerlegungen und `stale_premise`-Hinweise über Mathematik-, Physik- und Forschungsprogramme hinweg ([Handbuch für Forschung & Theorie](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)).
+- **Lean-4-Beweis-Swarm:** Koordiniere 5–100+ parallele Agenten beim Beweisen von Lean-4-Theoremen gegen eingefrorene Definitionen und disjunkte Blatt-Beweisdateien mit automatischer `#print axioms`-Prüfung ([Handbuch für Lean-4-Beweis-Swarms](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
+- **CRM & Business Operations:** Verwalte Partner-/Investoren-Pipelines, Outreach-Kadenzen und Watchlists in per `.gitignore` ausgeschlossenen privaten Streams mit harten PII-Commit-Sperren — klar getrennt von DevOps/SRE ([Handbuch für CRM & Business Operations](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
+- **AutoResearch / Eval-Ratchet:** Führe mechanisch-orakelbasierte Optimierungsschleifen im Karpathy-Stil (`greedy` oder Top-$k$-`beam`) mit gesperrten Evaluationsskripten und Append-only-Leaderboards aus ([Handbuch für Experimente & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
+- **Master Orchestrator / Chief of Staff & Autonome Bot-Flotte:** Verbinde OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor oder Gemini CLI über Least-Privilege-MCP (`60` Tools, `5` Profile) zur Überwachung von Multi-Repo-Engineering und Unternehmens-Bot-Flotten ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Handbuch für autonome Bot-Flotten](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+- **SRE & Incident Operations:** Führe strikt schreibgeschützte Multi-Plane-Health-Sweeps aus, isoliere Anomalien in `INC-*`/`BUG-*`-Karten und schließe schuldfreie Postmortem-Schleifen ([Handbuch für SRE & Incident Operations](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
+- **Demo-Projekt & Collision Lab:** Erkunde die gebündelte 16-Epic-Demo oder teste lokale Multi-IDE-Koordination in 30 Sekunden unter Last ([Handbuch für Demo-Projekt & Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)).
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
 ---
 
-## Neu in v1.9.2
+## Neu in `v1.9.2`
 
-> [!NOTE]
-> **Neu in `v1.9.2` — Schärferes Profil als agentisches Nervensystem, 3-Stufen-Modell-Routing, zerstörungsfreie Knowledge-Factory-Aufbewahrung & CRM-&-Business-Operations-Abgleich (100 % Open Source / AGPL-3.0)**
->
-> - **Plattformübergreifendes Nervensystem & neu strukturierter Einstieg:** Neuer Kopfbereich (*„EOS ist das agentische Nervensystem“*) mit klaren Säulen für IDE-übergreifende Metaswarms, Beweis statt Optimismus, konstitutionelle Autonomie, 4-Punkte-Swarm-Verstärkung und 5 Einsatzmodi ([`v1.9.2`](../../CHANGELOG.md#192--2026-12-10)).
-> - **3-Stufen-Modell-Routing & zerstörungsfreie Aufbewahrung:** Klar dokumentierte Aufteilung zwischen Frontier-Modellen, schnellen Arbeitsmodellen und deterministischen `$0.00`-Python-Skripten sowie explizite TTL-/Archiv-Politik ohne destruktives Löschen in der Knowledge Factory.
-> - **Konsistente `CRM & Business Operations`-Bezeichnungen:** Einheitliche Benennung über Einstiegsdokumente, Handbücher, Dashboard-UI und optionale Module (`ops` / `growth_lab`).
-> - **Vollständige Verifikation & 8-Sprachen-Synchronisation:** Durchgängiger Abgleich aller Handbücher, des integrierten `$0`-Chat-Assistenten, der Lean-4-Beweise (`0 sorry`, `0 axiom`), der TLA+-Modelle und aller 8 Einstiegssprachen.
->
-> <details>
-> <summary>Frühere Releases (`v1.9.1` → `v1.0.0`) — Destructive Guard, Sentinels, Services, KI-Verfassung, Policy Studio, Autopilot v2 & mehr</summary>
->
-> - **Sicherheits- & Kontroll-Härtung (`v1.9.1`, [`v1.9.1`](../../CHANGELOG.md#191--2026-12-10)):** Destructive-Command-Guard (`eos guard`), `/freeze`, Lean-4-Modul #57 (`DestructiveGuardGateMatrix.lean`), `garrytan/gstack`-Interop, Always-On-Auto-Sentinels, plattformübergreifendes `eos service` (`launchd`/`systemd --user`/Task Scheduler), Cloudflare-Turnstile-Kontaktformular für `#1 Inbox`, DeepSeek/xAI/Groq/Mistral-Presets (`local` + `11` Presets) und `60` MCP-Tools.
->
-> - **Autonomer Projektlebenszyklus, Standard-KI-Verfassung (`Layer 0.5`), 2-Stufen-Support (`support@epicos.dev`) & Git-native Knowledge Factory (`v1.9.0`, [`v1.9.0`](../../CHANGELOG.md#190--2026-12-09)):** Non-Autopilot-Zero-Tax-Standard, agenten-unveränderliche 5-Artikel-KI-Verfassung (`Layer 0.5`), 3-Optionen-Policy-Studio (`9` Vorlagen, `8` Regler, Shadow Mode), Autopilot v2 (`3A–3D`), kausales Entscheidungs-Rollback, 2-Stufen-Support (`support@epicos.dev`) + Loopback-HTTP-MCP (`owner_readonly`), Git-native Knowledge Factory (`KFL`/`DEC`), `O(N)`-GraphRAG `eos recall`, Cross-Repo-Links, `wait-human`, reversibles Archiv/Papierkorb, `DOC-19` und `/eos-govern` ([Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Handbuch für Community & Support](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Knowledge-Factory-Handbuch](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
->
-> - **Inbox-to-Ship KI-Fabrik, Dual-E-Mail-Bridge, `/eos-design`, Merge Confidence & `DOC-18` (`v1.8.0`, [`v1.8.0`](../../CHANGELOG.md#180--2026-12-09)):** Quarantäne-Spur (`eos intake`) + blindes `inbox_only`-MCP + Dual-E-Mail-Bridge, `eos doctor --fix-stale-locks` (`DOC-18` + `EOSStaleLockRace.tla`), `rel init-playbook`/`gate-check`, `/eos-design`, `eos_factory.yaml` und `gemini-cli`-Preset.
->
-> - **Autonomous Factory Layer `v1.7.0` (`eos dispatch`, `eos reflex`, `eos kill-switch`, `eos acp serve`, `eos skills`) ([`v1.7.0`](../../CHANGELOG.md#170--2026-12-09) · [Handbuch für Autopilot, Reflexe & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Optionales Modul `autopilot` mit Budget-Caps und `<= 5s`-Kill-Switch, `$0.00`-Reflexbaum, Stdio-ACP-Interoperabilität, SHA-256-Skills, `DOC-17`, `$0`-Sim-Lab `6/6` und SuperPlane-Rezept.
->
-> - **Hybride Memory-Abfrage (`eos recall`), `wake_on:`-Trigger + `DOC-16`, `eos bakeoff`, Live-`#epic`-Räume, OTLP-FinOps & `$0` Sim-Lab ([`v1.6.0`](../../CHANGELOG.md#160--2026-12-09)):** Reine Stdlib-Hybridsuche (BM25 + Symbole + Aktualität + semantische Embeddings) und MCP-Tool `eos_recall_related`; deklarative Zero-Polling-`wake_on:`-Trigger; Rollen-Stack-Benchmarks (`eos bakeoff compare`) + Holdout-Verifikation (`verify --holdout`) + typisierte Personas; Live-`#epic`-Factory-Räume + `eos top --portfolio` + lokaler OTLP-Listener (`usage otlp-listen`) + Devin-ACUs; `$0`-Sim-Lab `eos sim-lab` und `--client`-Presets für Zed, Goose & Amp ([Handbuch für Recall, Trigger & Bake-offs](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)).
-> - **Vollständiges Sicherheitsaudit, Cross-Seam-Datenschutz-Härtung & Korrektheit ([`v1.5.2`](../../CHANGELOG.md#152--2026-12-09)):** Schließt über 35 Cross-Seam-Befunde, verifiziert auf `0 P0, 0 P1, 0 P2` über 8 unabhängige Kaltprüfungen — vereinheitlicht `exclude_private`-Parität über MCP-Tools/Ressourcen, Dashboard-HTTP/Chronologie/Archive und Bridges, härtet Multi-User-Peer-Fencing, schreibgeschützte `.eos-local`-DevContainer-Mounts, groß-/kleinschreibungsunabhängige/Wildcard-Schutzpfade, 1-Commit-`Owned Files SHA-256`-Ausnahmen, Multi-Epic-Skeptic-Orchestrierung, nicht-mutierende Board-Reader, `doctor --no-global --strict`, Dashboard-Cache/RTL-Verhalten und FinOps-Cache-Write-Preise ([Sicherheitsmodell](../../SECURITY.md) · [Verifikation](../../docs/VERIFICATION.md)).
-> - **Universelle `Verified by EOS`-Badges für direkte Pushes, GitHub-Releases & `README.md` ([`v1.5.1`](../../CHANGELOG.md#151--2026-12-09)):** Das 5-zeilige Proof Gate prüft jetzt neben Pull Requests auch direkte Pushes auf `main` (veröffentlicht vollständige Proof Packets in der Actions-Job-Zusammenfassung und schlägt bei Drift oder nicht verknüpften Commits fail-closed fehl), versieht jedes automatisierte GitHub-Release mit einem `Verified by EOS`-Badge und gibt bei `eos init` offline ein kopierfertiges Live-`README.md`-Badge aus ([PR Proof Packets & Vertrauens-Handbuch](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
-> - **Native Git-Worktrees & IDE-Auto-Erkennung ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Übernimm Karten in isolierte Geschwister-Worktrees (`epic.py claim --worktree`, `epic.py worktree`), erkenne von **Antigravity, Claude Code, Cursor und Devin** erstellte Worktrees automatisch, halte `_eos/` im primären Checkout vereint (`--git-common-dir`), verifiziere Squash-Merges sicher und führe zerstörungsfreies `worktree gc` aus ([Handbuch für Worktrees & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
-> - **Time-Travel-Rollback & Negative Memory (`eos rewind`) ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Archiviere Dirty-Patches und fehlgeschlagene Testquittungen, bevor fehlgeschlagene Versuche auf ihren Pre-Claim-Snapshot zurückgesetzt werden — dabei bleiben zuvor vorhandene ungetrackte Dateien erhalten und ein geheimnissicherer Eintrag `## Prior Attempt Summary (Do Not Repeat)` wird angehängt, damit der nächste Agent denselben Fehler nie wiederholt.
-> - **Live-Terminal-Control-Room (`eos top`) & empirisches FinOps ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Überwache aktive Swarms und Worktrees in einem reinen Stdlib-Terminal-Cockpit (`eos top`), importiere optional lokale Claude-Code-/Codex-Logs (`eos usage ingest`), überschreibe Preise oder Abo-/Lokalmodi und vergleiche Modelle nach **Kosten pro verifizierter Karte** und **Nacharbeits-Verschwendung** ([Handbuch für Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)).
-> - **12 native `/eos*`-Slash-Befehle, Opt-in-Signaturprüfung für Commits, Dashboard-Power-Fleet-UX & frühere Handbücher ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Ergänzt ein **natives `/eos*`-Slash-Befehlspaket mit 12 Befehlen** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden`) für Antigravity, Claude Code, Cursor und OpenCode, optionale GPG-/SSH-Commit-Verifikation (`require_signed_commits`), reine Zähl-Diffstats, Dashboard-Ansichten für Worktree-Gesundheit, Rewind-Zeitleiste und FinOps-Leaderboard, Upgrade-/Reload-Banner, automatisierte GitHub Releases + schwebendes `@v1`-Tag und die Power-/Trust-Handbücher ([Power-Workflows-Handbuch](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [Handbuch für PR Proof Packets & Trust](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Handbuch für Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)).
-> - **PR Proof Packets, `eos init`, `eos replay`, Cross-Model-Gate & Welle-1-Clients ([`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)):** Verifiziere PRs lokal oder mit einer 5-zeiligen GitHub Action (`actions/eos-proof-check`), starte in 10 Sekunden (`uvx epic-operating-system init`), exportiere Build-Filme ohne CDN (`eos replay`), aktiviere optional `Writer != Auditor`-Verifikation und verbinde OpenCode, Cline, Roo Code, OpenHands sowie Sentry-/Datadog-/CI-Log-Aufnahme ([Handbuch für PR Proof Packets & Trust](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Handbuch für Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)).
-> - **Datenschutz-Leitplanken, Dirty-Worktree-Diffs, Cognition Devin & Karten-Hochstufung ([`v1.3.2`](../../CHANGELOG.md#132--2026-12-08)):** Erzwinge per `.gitignore` ausgeschlossene private Streams und Pre-Commit-Hooks (`epic.py check-privacy`), prüfe um Secrets bereinigte Diffs zurückgeholter Worktrees lokal (`epic.py diff`), verbinde Cognition Devin (`--client devin`) und stufe zurückgestellte Ideen atomar hoch (`epic.py promote`).
-> - **Offizielles PyPI-Paket & Multi-Marketplace-Bereitschaft ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** Installiere die eigenständigen CLIs `eos` und `eos-mcp` überall mit `pip install epic-operating-system`, dazu geprüfte Manifeste für die **Offizielle MCP Registry** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` für **Nous Research Hermes Agent**) und strikte **Antigravity Marketplace**-Konformität ([Handbuch für IDE-Plugins & GitHub-Bridge](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
-> - **Tracker-/CRM-Bridge, Fork-Sicherheit & Retry-Loop-Stall-Erkennung ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Synchronisiere gefilterte aktive Ausschnitte aus Jira, Linear, Trello, Notion, Salesforce/HubSpot und benutzerdefinierten JSON-Trackern (`epic.py sync`), zäune geforkte `/fork`-Sessions ein (`ForkedSessionError`), fange hängende Tool-Retry-Schleifen ab (`reclaim.retry_loop_threshold`) und pushe Live-Direktiven des Antigravity-Boards automatisch ([Tracker- & CRM-Bridge-Handbuch](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [Handbuch für lokale Metaswarms](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
-> - **8-Sprachen-Einstiegsdokumentation, 14-Sprachen-RTL-Dashboard & Ökosystem-Bridges ([`v1.0.0`](../../CHANGELOG.md#100--2026-12-06)–[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)):** Lies `README.md` und `QUICKSTART.md` in **8 Sprachen**, schalte das Dashboard zwischen **14 Sprachen** um (mit Arabisch/Hebräisch-RTL und Multi-Monitor-Pop-out-Tabs), konfiguriere signierte Webhooks (`epic.py notify`) sowie `--with-module github_bridge` und verlasse dich auf SHA-256-Nachweisfixierung + `epic.py verify`-Quittungen.
->
-> </details>
->
-> Vollständige technische Details, CLI-Flags und Release-Historie: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Aktuelles Release](https://github.com/novaspivack/eos/releases/latest)**
+**`v1.9.2`: Redaktionelle & Positionierungs-Überarbeitung, Standard-5-Teile-Handbucharchitektur für alle 41 Leitfäden & Leitfaden für intelligentes Modell-Routing** ([`CHANGELOG.md#192--2026-12-10`](../../CHANGELOG.md#192--2026-12-10) · [Dokumentations-Styleguide](../../docs/DOCS_STYLE_GUIDE.md) · [Handbuch-Index](../../docs/handbooks/README.md)):
+
+- **Durchbruch-Einstieg & „Supercharger, nicht redundant“-Positionierung:** `README.md`, `QUICKSTART.md` und `docs/COMPARISON_MATRIX.md` wurden neu aufgebaut, damit Entwickler sofort sehen, *warum* EOS existiert, wie es integrierte IDE-Swarms (Antigravity, Claude Code, Codex, Cursor) verstärkt und wie man von Solo-Coding zu Metaswarms, konstitutionellem Autopilot und Domänen-Fabriken skaliert — mit dem Inhaltsverzeichnis direkt nach dem 60-Sekunden-Schnellstart.
+- **Standard-5-Teile-Handbucharchitektur in allen 41 Leitfäden:** Einheitliche progressive Offenlegung (*Executive Summary → Reale Anwendungsfälle → Konkretes Praxisbeispiel → Schritt-für-Schritt-Einrichtung → Vollständige technische Spezifikation*) in `docs/DOCS_STYLE_GUIDE.md` und jedem Handbuch unter `docs/handbooks/` verankert, bei 100 % erhaltener technischer Tiefe.
+- **Klarere Hinweise zu Knowledge Factory, Business Operations & Autopilot:** Stellt direkt am Anfang klar, dass Knowledge-Factory-TTLs zerstörungsfreie Erinnerungen gegen veraltete Dokumentation sind (EOS löscht niemals Wissen), grenzt `CRM & Business Operations` sauber von DevOps/SRE ab und ergänzt die optionale Empfehlung **Intelligentes 3-Stufen-Modell-Routing** für kontinuierliche Autopilot-Läufe.
+- **Mehrsprachige Synchronisation aller 14 Dateien:** Alle 7 lokalisierten `README.<lang>.md`- und 7 `QUICKSTART.<lang>.md`-Dateien unter `docs/i18n/` auf exakter SHA-256-Parität synchronisiert.
+
+<details>
+<summary><b>Neu in `v1.9.1`, `v1.9.0` und früheren Releases</b></summary>
+
+- **Sicherheits- & Kontroll-Härtung (`v1.9.1`, [`v1.9.1`](../../CHANGELOG.md#191--2026-12-10)):** Destructive-Command-Guard (`eos guard`), `/freeze`, Lean-4-Modul #57 (`DestructiveGuardGateMatrix.lean`), `garrytan/gstack`-Interop, Always-On-Auto-Sentinels, plattformübergreifendes `eos service` (`launchd`/`systemd --user`/Task Scheduler), Cloudflare-Turnstile-Kontaktformular für `#1 Inbox`, DeepSeek/xAI/Groq/Mistral-Presets (`local` + `11` Presets) und `60` MCP-Tools.
+- **Autonomer Projektlebenszyklus, Standard-KI-Verfassung (`Layer 0.5`), 2-Stufen-Support (`support@epicos.dev`) & Git-native Knowledge Factory (`v1.9.0`, [`v1.9.0`](../../CHANGELOG.md#190--2026-12-09)):** Non-Autopilot-Zero-Tax-Standard, agenten-unveränderliche 5-Artikel-KI-Verfassung (`Layer 0.5`), 3-Optionen-Policy-Studio (`9` Vorlagen, `8` Regler, Shadow Mode), Autopilot v2 (`3A–3D`), kausales Entscheidungs-Rollback, 2-Stufen-Support (`support@epicos.dev`) + Loopback-HTTP-MCP (`owner_readonly`), Git-native Knowledge Factory (`KFL`/`DEC`), `O(N)`-GraphRAG `eos recall`, Cross-Repo-Links, `wait-human`, reversibles Archiv/Papierkorb, `DOC-19` und `/eos-govern` ([Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Handbuch für Community & Support](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Knowledge-Factory-Handbuch](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
+- **Inbox-to-Ship KI-Fabrik, Dual-E-Mail-Bridge, `/eos-design`, Merge Confidence & `DOC-18` (`v1.8.0`, [`v1.8.0`](../../CHANGELOG.md#180--2026-12-09)):** Quarantäne-Spur (`eos intake`) + blindes `inbox_only`-MCP + Dual-E-Mail-Bridge, `eos doctor --fix-stale-locks` (`DOC-18` + `EOSStaleLockRace.tla`), `rel init-playbook`/`gate-check`, `/eos-design`, `eos_factory.yaml` und `gemini-cli`-Preset.
+- **Autonomous Factory Layer `v1.7.0` (`eos dispatch`, `eos reflex`, `eos kill-switch`, `eos acp serve`, `eos skills`) ([`v1.7.0`](../../CHANGELOG.md#170--2026-12-09) · [Handbuch für Autopilot, Reflexe & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Optionales Modul `autopilot` mit Budget-Caps und `<= 5s`-Kill-Switch, `$0.00`-Reflexbaum, Stdio-ACP-Interoperabilität, SHA-256-Skills, `DOC-17`, `$0`-Sim-Lab `6/6` und SuperPlane-Rezept.
+- **Hybride Memory-Abfrage (`eos recall`), `wake_on:`-Trigger + `DOC-16`, `eos bakeoff`, Live-`#epic`-Räume, OTLP-FinOps & `$0` Sim-Lab ([`v1.6.0`](../../CHANGELOG.md#160--2026-12-09)):** Reine Stdlib-Hybridsuche (BM25 + Symbole + Aktualität + semantische Embeddings) und MCP-Tool `eos_recall_related`; deklarative Zero-Polling-`wake_on:`-Trigger; Rollen-Stack-Benchmarks (`eos bakeoff compare`) + Holdout-Verifikation (`verify --holdout`) + typisierte Personas; Live-`#epic`-Factory-Räume + `eos top --portfolio` + lokaler OTLP-Listener (`usage otlp-listen`) + Devin-ACUs; `$0`-Sim-Lab `eos sim-lab` und `--client`-Presets für Zed, Goose & Amp ([Handbuch für Recall, Trigger & Bake-offs](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)).
+- **Vollständiges Sicherheitsaudit, Cross-Seam-Datenschutz-Härtung & Korrektheit ([`v1.5.2`](../../CHANGELOG.md#152--2026-12-09)):** Schließt über 35 Cross-Seam-Befunde, verifiziert auf `0 P0, 0 P1, 0 P2` über 8 unabhängige Kaltprüfungen — vereinheitlicht `exclude_private`-Parität über MCP-Tools/Ressourcen, Dashboard-HTTP/Chronologie/Archive und Bridges, härtet Multi-User-Peer-Fencing, schreibgeschützte `.eos-local`-DevContainer-Mounts, groß-/kleinschreibungsunabhängige/Wildcard-Schutzpfade, 1-Commit-`Owned Files SHA-256`-Ausnahmen, Multi-Epic-Skeptic-Orchestrierung, nicht-mutierende Board-Reader, `doctor --no-global --strict`, Dashboard-Cache/RTL-Verhalten und FinOps-Cache-Write-Preise ([Sicherheitsmodell](../../SECURITY.md) · [Verifikation](../../docs/VERIFICATION.md)).
+- **Universelle `Verified by EOS`-Badges für direkte Pushes, GitHub-Releases & `README.md` ([`v1.5.1`](../../CHANGELOG.md#151--2026-12-09)):** Das 5-zeilige Proof Gate prüft jetzt neben Pull Requests auch direkte Pushes auf `main` (veröffentlicht vollständige Proof Packets in der Actions-Job-Zusammenfassung und schlägt bei Drift oder nicht verknüpften Commits fail-closed fehl), versieht jedes automatisierte GitHub-Release mit einem `Verified by EOS`-Badge und gibt bei `eos init` offline ein kopierfertiges Live-`README.md`-Badge aus ([PR Proof Packets & Vertrauens-Handbuch](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
+- **Native Git-Worktrees & IDE-Auto-Erkennung ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Übernimm Karten in isolierte Geschwister-Worktrees (`epic.py claim --worktree`, `epic.py worktree`), erkenne von **Antigravity, Claude Code, Cursor und Devin** erstellte Worktrees automatisch, halte `_eos/` im primären Checkout vereint (`--git-common-dir`), verifiziere Squash-Merges sicher und führe zerstörungsfreies `worktree gc` aus ([Handbuch für Worktrees & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
+- **Time-Travel-Rollback & Negative Memory (`eos rewind`) ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Archiviere Dirty-Patches und fehlgeschlagene Testquittungen, bevor fehlgeschlagene Versuche auf ihren Pre-Claim-Snapshot zurückgesetzt werden — dabei bleiben zuvor vorhandene ungetrackte Dateien erhalten und ein geheimnissicherer Eintrag `## Prior Attempt Summary (Do Not Repeat)` wird angehängt, damit der nächste Agent denselben Fehler nie wiederholt.
+- **Live-Terminal-Control-Room (`eos top`) & empirisches FinOps ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Überwache aktive Swarms und Worktrees in einem reinen Stdlib-Terminal-Cockpit (`eos top`), importiere optional lokale Claude-Code-/Codex-Logs (`eos usage ingest`), überschreibe Preise oder Abo-/Lokalmodi und vergleiche Modelle nach **Kosten pro verifizierter Karte** und **Nacharbeits-Verschwendung** ([Handbuch für Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)).
+- **12 native `/eos*`-Slash-Befehle, Opt-in-Signaturprüfung für Commits, Dashboard-Power-Fleet-UX & frühere Handbücher ([`v1.5.0`](../../CHANGELOG.md#150--2026-12-09)):** Ergänzt ein **natives `/eos*`-Slash-Befehlspaket mit 12 Befehlen** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-audit`, `/eos-harden`) für Antigravity, Claude Code, Cursor und OpenCode, optionale GPG-/SSH-Commit-Verifikation (`require_signed_commits`), reine Zähl-Diffstats, Dashboard-Ansichten für Worktree-Gesundheit, Rewind-Zeitleiste und FinOps-Leaderboard, Upgrade-/Reload-Banner, automatisierte GitHub Releases + schwebendes `@v1`-Tag und die Power-/Trust-Handbücher ([Power-Workflows-Handbuch](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [Handbuch für PR Proof Packets & Trust](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Handbuch für Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)).
+- **PR Proof Packets, `eos init`, `eos replay`, Cross-Model-Gate & Welle-1-Clients ([`v1.4.0`](../../CHANGELOG.md#140--2026-12-09)):** Verifiziere PRs lokal oder mit einer 5-zeiligen GitHub Action (`actions/eos-proof-check`), starte in 10 Sekunden (`uvx epic-operating-system init`), exportiere Build-Filme ohne CDN (`eos replay`), aktiviere optional `Writer != Auditor`-Verifikation und verbinde OpenCode, Cline, Roo Code, OpenHands sowie Sentry-/Datadog-/CI-Log-Aufnahme ([Handbuch für PR Proof Packets & Trust](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Handbuch für Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)).
+- **Datenschutz-Leitplanken, Dirty-Worktree-Diffs, Cognition Devin & Karten-Hochstufung ([`v1.3.2`](../../CHANGELOG.md#132--2026-12-08)):** Erzwinge per `.gitignore` ausgeschlossene private Streams und Pre-Commit-Hooks (`epic.py check-privacy`), prüfe um Secrets bereinigte Diffs zurückgeholter Worktrees lokal (`epic.py diff`), verbinde Cognition Devin (`--client devin`) und stufe zurückgestellte Ideen atomar hoch (`epic.py promote`).
+- **Offizielles PyPI-Paket & Multi-Marketplace-Bereitschaft ([`v1.3.1`](../../CHANGELOG.md#131--2026-12-08)):** Installiere die eigenständigen CLIs `eos` und `eos-mcp` überall mit `pip install epic-operating-system`, dazu geprüfte Manifeste für die **Offizielle MCP Registry** (`registryType: "pypi"`), **Portable Agent Plugins v1.0.0** (`plugins/agent-plugin/` für **Nous Research Hermes Agent**) und strikte **Antigravity Marketplace**-Konformität ([Handbuch für IDE-Plugins & GitHub-Bridge](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+- **Tracker-/CRM-Bridge, Fork-Sicherheit & Retry-Loop-Stall-Erkennung ([`v1.3.0`](../../CHANGELOG.md#130--2026-12-08)):** Synchronisiere gefilterte aktive Ausschnitte aus Jira, Linear, Trello, Notion, Salesforce/HubSpot und benutzerdefinierten JSON-Trackern (`epic.py sync`), zäune geforkte `/fork`-Sessions ein (`ForkedSessionError`), fange hängende Tool-Retry-Schleifen ab (`reclaim.retry_loop_threshold`) und pushe Live-Direktiven des Antigravity-Boards automatisch ([Tracker- & CRM-Bridge-Handbuch](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [Handbuch für lokale Metaswarms](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+- **8-Sprachen-Einstiegsdokumentation, 14-Sprachen-RTL-Dashboard & Ökosystem-Bridges ([`v1.0.0`](../../CHANGELOG.md#100--2026-12-06)–[`v1.2.1`](../../CHANGELOG.md#121--2026-12-08)):** Lies `README.md` und `QUICKSTART.md` in **8 Sprachen**, schalte das Dashboard zwischen **14 Sprachen** um (mit Arabisch/Hebräisch-RTL und Multi-Monitor-Pop-out-Tabs), konfiguriere signierte Webhooks (`epic.py notify`) sowie `--with-module github_bridge` und verlasse dich auf SHA-256-Nachweisfixierung + `epic.py verify`-Quittungen.
+
+Vollständige technische Details, CLI-Flags und Release-Historie: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Aktuelles Release](https://github.com/novaspivack/eos/releases/latest)**
+
+</details>
 
 [↑ Nach oben](#inhaltsverzeichnis)
 

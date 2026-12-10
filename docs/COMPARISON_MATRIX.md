@@ -34,7 +34,7 @@ Most tools in the AI coding ecosystem fall into one of three layers:
 
 ## 2. At-a-Glance Category Matrix
 
-| Dimension | **EOS (`v1.9.1`)** | Hosted Software Factories *(SuperPlane, Factory.ai, Devin)* | Open-Source Agent Runtimes *(OpenHands, Gas Town/Beads)* | Native IDE / CLI Harnesses *(Claude Code, Codex, Cursor, Aider)* | Programmatic Frameworks *(LangGraph, CrewAI)* |
+| Dimension | **EOS (`v1.9.2`)** | Hosted Software Factories *(SuperPlane, Factory.ai, Devin)* | Open-Source Agent Runtimes *(OpenHands, Gas Town/Beads)* | Native IDE / CLI Harnesses *(Claude Code, Codex, Cursor, Aider)* | Programmatic Frameworks *(LangGraph, CrewAI)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Primary Role** | Git-native control plane (coordination, memory, proof & opt-in local Autopilot) | Turnkey server/cloud pipelines that run agents and open PRs | Agent execution runtimes / terminal factories you self-host | Interactive & background coding agent harnesses | SDKs for building custom multi-agent apps & state machines |
 | **Runs Agents For You?** | **Optional** (`modules/autopilot` local `eos dispatch`); coordinates any agent you run | **Yes** (managed cloud sandboxes or self-hosted runners) | **Yes** (Docker/VPC sandboxes or tmux/worktree loops) | **Yes** (each vendor's own model/runtime loop) | **Yes** (you write the agent graph & tool bindings in code) |
