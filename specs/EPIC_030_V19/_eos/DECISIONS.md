@@ -61,3 +61,15 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** Live `.eos-board/` directive `MSG-20261210-010700-2fa6f1` from `program-lead`.
+
+## D-20261209-06 — Reallocate 5 Operational Add-Ons (`S3-02b..S3-02f` + `S3-02g`, Lean 4 `49->56`) Into `v1.9.0` & Approve Cloudflare Worker Deploy + `support@epicos.dev` Live Flip
+
+- **date/time (ET):** 2026-12-09 21:25
+- **by:** Project Owner
+- **decision:** Move 5 operational capabilities forward from `EPIC_031_HRD` into `EPIC_030_V19` (`v1.9.0`) BEFORE `S3-03`/`S3-04`/`S3-05`: (1) `S3-02b` End-to-End Control Loops, Actor Authority & Multi-Swarm Routing (`eos_control_loops.py` + `ControlLoopAuthorityGateMatrix.lean`), (2) `S3-02c` Policy-Sandboxed `$0` Methodology & Local IDE/User Skill Router (`eos_methodologies.py` + `SkillPolicySandboxGateMatrix.lean`), (3) `S3-02d` (from `IDE-24`) Human-in-the-Loop Interactive Permission/Login Wait & Desktop-vs-Cloud Preflight (`eos_human_wait.py` + `HumanWaitGateMatrix.lean` + `CapabilityPreflightGateMatrix.lean`), (4) `S3-02e` (from `IDE-25`) Loopback Streamable-HTTP MCP (`eos_mcp_http.py` + `owner_readonly` profile + `McpHttpAuthGateMatrix.lean` + `cloudflare-tunnel-remote-mcp.md` + `export-snapshot --include-private` + `intake init-local`), (5) `S3-02f` (from `IDE-26`) Reversible Card Archive & Trash Bin (`eos_card_lifecycle.py` + `CardArchiveTrashGateMatrix.lean`), Proactive/Reply Outbound Email Engine & Authenticated Owner Email-to-CoS Loop (`eos_email_cos.py` + `OwnerEmailCosGateMatrix.lean`), and 1-command macOS `launchd` auto-start (`service install-launchd` / `watch-email --install-launchd`), unified via `S3-02g` (`49 -> 56` zero-sorry Lean 4 modules). Additionally, explicitly APPROVE `D-20261209-04` at Gate 6: deploy the upgraded `v1.9.0` Cloudflare Worker (`support_public_quarantined` + HMAC, forwarding `inbox@epicos.dev` to `nova+eos-inbox@novaspivack.com`), flip `support@epicos.dev` ON, and document `support@epicos.dev` in `README.md`/`SECURITY.md`. Commit re-trimmed `specs/EPIC_031_HRD/` (18 cards) and `IDE-23..IDE-28` cleanly on checkpoint.
+- **verbatim:** "UNHOLD & CONFIRMED OWNER SCOPE REALLOCATION FOR EPIC_030_V19 (v1.9.0): Project Owner confirmed moving 5 operational add-on cards INTO EPIC_030_V19 BEFORE S3-03/S3-04/S3-05 (plus D-20261209-04 approval!)... Project Owner explicitly APPROVED deploying the upgraded v1.9.0 Cloudflare Worker ... and flipping support@epicos.dev ON + documenting support@epicos.dev in README.md/SECURITY.md at v1.9.0 Gate 6!"
+- **rationale:** Ships a complete, end-to-end operational software factory in `v1.9.0` while focusing `EPIC_031_HRD` (`v1.9.1`) cleanly on deep hardening, shakeout, and Turnstile web contact form.
+- **supersedes:** [D-20261209-04]
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Live `.eos-board/` directives `MSG-20261210-022457-d299a4` and `MSG-20261210-022535-e16711` from `program-lead`.

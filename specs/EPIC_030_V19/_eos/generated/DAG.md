@@ -4,11 +4,35 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane ast-chaos-e2e
+### Lane archive-trash-email-cos
 
 #### Stream (no stream)
 
-- [S3-03](../work/S3-03.md) — 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Seeded Chaos Fuzz Suite & Zero-Tax + Full Stranger Subprocess E2E · gate G3
+- [S3-02f](../work/S3-02f.md) — Reversible Card Archive & Trash Bin (Human-Only Purge), Proactive/Reply Outbound Email Engine, Authenticated Owner Email-to-CoS Loop & macOS launchd Auto-Start · gate G3
+
+### Lane control-loops-authority
+
+#### Stream (no stream)
+
+- [S3-02b](../work/S3-02b.md) — End-to-End Control Loops, Actor Authority & Multi-Swarm Routing (eos_control_loops.py + ControlLoopAuthorityGate) · gate G3
+
+### Lane human-wait-preflight
+
+#### Stream (no stream)
+
+- [S3-02d](../work/S3-02d.md) — Human-in-the-Loop Interactive Permission/Login Wait, Wall-Clock Pause, Reminder Nudges & Desktop-vs-Cloud Preflight (eos_human_wait.py) · gate G3
+
+### Lane mcp-http-remote
+
+#### Stream (no stream)
+
+- [S3-02e](../work/S3-02e.md) — Hardened Loopback Streamable-HTTP MCP Transport (127.0.0.1 + 0600 Bearer/Rate-Limit/Audit), owner_readonly Support & Cloudflare Tunnel Recipe · gate G3
+
+### Lane methodology-skill-router
+
+#### Stream (no stream)
+
+- [S3-02c](../work/S3-02c.md) — Policy-Sandboxed $0 Methodology, Handbook, Template, Blueprint & Local IDE/User Skill Router (eos_methodologies.py) · gate G3
 
 ## In progress
 
@@ -38,13 +62,13 @@ All 1 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 5; open cards upstream of them: 0.
+Open cards on this gate: 9 of 11; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+Longest open chain (5 cards): S3-02b (todo) → S3-02g (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ### Longest open chain overall
 
-3 cards: S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+5 cards: S3-02b (todo) → S3-02g (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -55,10 +79,27 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
+    S3_02b["S3-02b · End-to-End Control Loops, Actor Authority & Multi-Swarm Rou…"]:::todo
+    S3_02c["S3-02c · Policy-Sandboxed $0 Methodology, Handbook, Template, Bluepr…"]:::todo
+    S3_02d["S3-02d · Human-in-the-Loop Interactive Permission/Login Wait, Wall-C…"]:::todo
+    S3_02e["S3-02e · Hardened Loopback Streamable-HTTP MCP Transport (127.0.0.1…"]:::todo
+    S3_02f["S3-02f · Reversible Card Archive & Trash Bin (Human-Only Purge), Pro…"]:::todo
+    S3_02g["S3-02g · Integrate S3-02b..S3-02f Across Lean 4 (49->56), Core CLI/M…"]:::todo
     S3_03["S3-03 · 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Se…"]:::todo
     S3_04["S3-04 · v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml…"]:::todo
     S3_05["S3-05 · Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD),…"]:::todo
   end
+  S3_02b --> S3_02g
+  S3_02c --> S3_02g
+  S3_02d --> S3_02g
+  S3_02e --> S3_02g
+  S3_02f --> S3_02g
+  S3_02b --> S3_03
+  S3_02c --> S3_03
+  S3_02d --> S3_03
+  S3_02e --> S3_03
+  S3_02f --> S3_03
+  S3_02g --> S3_03
   S3_03 --> S3_04
   S3_04 --> S3_05
 ```

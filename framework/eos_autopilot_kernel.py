@@ -4082,7 +4082,7 @@ def reconcile_budget_reservation(
                 wall_seconds=clean_wall,
                 session_id=session_id,
                 claim_epoch=max(0, int(claim_epoch or 0)),
-                attempt_outcome=attempt_outcome if attempt_outcome in getattr(_eos_dev, "VALID_ATTEMPT_OUTCOMES", ("completed",)) else "completed",
+                attempt_outcome=attempt_outcome if attempt_outcome in getattr(_eos_dev, "VALID_ATTEMPT_OUTCOMES", ("verified_done",)) else "verified_done",
                 source_fingerprint=f"ap-res:{clean_rid}" if clean_rid else "",
             )
         except Exception:  # noqa: BLE001
