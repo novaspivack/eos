@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
-| S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 2 |
+| S3 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **7** | **1** | **0** | **3** | **0** | **0** | **0** | **11** |
+| **Total** | **5** | **2** | **0** | **4** | **0** | **0** | **0** | **11** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 3 of 11 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03 |
+| 032_000_PRV_MASTER_ORCHESTRATION | 032_000_PRV_MASTER_ORCHESTRATION: 4 of 11 done | — | — | S1-01, S1-02, S1-03, S2-01, S2-02, S3-01, S3-02, S3-03, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -27,7 +27,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | Core Privacy Posture Engine (4 Postures x 4 Tiers x 4 Layers), Unified Secret Patterns, Out-of-Band Pin/Exceptions, PRIV-06 & eos init Posture Detection | done | — | privacy-core | — | G1 | — |
-| [S1-02](../work/S1-02.md) | Fix Remaining v1.9.2 Privacy Seams (eos_site, streams, eos_mcp, eos_backlog, eos_recall, eos_doctor, trackers, ops) & Dashboard Privacy APIs | in_progress | — | privacy-seams | — | G1 | S1-01 |
+| [S1-02](../work/S1-02.md) | Fix Remaining v1.9.2 Privacy Seams (eos_site, streams, eos_mcp, eos_backlog, eos_recall, eos_doctor, trackers, ops) & Dashboard Privacy APIs | done | — | privacy-seams | — | G1 | S1-01 |
 | [S1-03](../work/S1-03.md) | Fast-Path Card Creation (eos new --private --auto-id --batch-json), Stdlib YAML Fallback, epic.py Privacy Seam #4 & Lean eos-card Skill | done | — | fastpath-card | — | G1 | — |
 
 ### S2
@@ -35,13 +35,13 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Offline Read-Only 5-Plane Publication Audit (eos audit-public / eos privacy audit-publish) | done | — | audit-public | — | G2 | S1-01 |
-| [S2-02](../work/S2-02.md) | Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicExportFilterMatrix Update, Seeded Chaos Fuzzing & Always-On Context-Budget CI Ratchet | todo | — | formal-ratchets | — | G2 | S1-01 |
+| [S2-02](../work/S2-02.md) | Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicExportFilterMatrix Update, Seeded Chaos Fuzzing & Always-On Context-Budget CI Ratchet | in_progress | — | formal-ratchets | — | G2 | S1-01 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | 14-Language Dashboard Settings UI for Repo Posture, Policy Disclosure & Human Exceptions (+ RTL) | todo | — | ui-i18n | — | G3 | S1-02 |
+| [S3-01](../work/S3-01.md) | 14-Language Dashboard Settings UI for Repo Posture, Policy Disclosure & Human Exceptions (+ RTL) | in_progress | — | ui-i18n | — | G3 | S1-02 |
 | [S3-02](../work/S3-02.md) | v1.9.3 Version Manifests, Rules, Plugins, Handbooks, Assistant Knowledge, $0 Chat Assistant & Canonical Docs Sync | todo | — | docs-rules | — | G3 | S1-02, S1-03, S2-01, S2-02 |
 | [S3-03](../work/S3-03.md) | Sync All 14 Front-Door Translation Files (docs/i18n/) with Canonical SHA-256 Parity | todo | — | docs-i18n | — | G3 | S3-02 |
 

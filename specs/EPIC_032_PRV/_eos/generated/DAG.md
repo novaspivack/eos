@@ -4,15 +4,12 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane formal-ratchets
-
-#### Stream (no stream)
-
-- [S2-02](../work/S2-02.md) — Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicExportFilterMatrix Update, Seeded Chaos Fuzzing & Always-On Context-Budget CI Ratchet · gate G2
+_None._
 
 ## In progress
 
-- [S1-02](../work/S1-02.md) — Fix Remaining v1.9.2 Privacy Seams (eos_site, streams, eos_mcp, eos_backlog, eos_recall, eos_doctor, trackers, ops) & Dashboard Privacy APIs · gate G1
+- [S2-02](../work/S2-02.md) — Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicExportFilterMatrix Update, Seeded Chaos Fuzzing & Always-On Context-Budget CI Ratchet · gate G2
+- [S3-01](../work/S3-01.md) — 14-Language Dashboard Settings UI for Repo Posture, Policy Disclosure & Human Exceptions (+ RTL) · gate G3
 
 ## Blocked
 
@@ -22,31 +19,29 @@ _None._
 
 ### G1
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-02 (in_progress)
+All 3 cards on this gate are done or dropped.
 
 ### G2
 
 Open cards on this gate: 1 of 2; open cards upstream of them: 0.
 
-Longest open chain (1 cards): S2-02 (todo)
+Longest open chain (1 cards): S2-02 (in_progress)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 2.
+Open cards on this gate: 3 of 3; open cards upstream of them: 1.
 
-Longest open chain (3 cards): S1-02 (in_progress) → S3-02 (todo) → S3-03 (todo)
+Longest open chain (3 cards): S2-02 (in_progress) → S3-02 (todo) → S3-03 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 5.
+Open cards on this gate: 3 of 3; open cards upstream of them: 4.
 
-Longest open chain (6 cards): S1-02 (in_progress) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (6 cards): S2-02 (in_progress) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-6 cards: S1-02 (in_progress) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+6 cards: S2-02 (in_progress) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -56,14 +51,11 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_02["S1-02 · Fix Remaining v1.9.2 Privacy Seams (eos_site, streams, eos_…"]:::in_progress
-  end
   subgraph stage_S2 [S2]
-    S2_02["S2-02 · Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicE…"]:::todo
+    S2_02["S2-02 · Lean 4 VisibilityExceptionGateMatrix (384 States) + PublicE…"]:::in_progress
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · 14-Language Dashboard Settings UI for Repo Posture, Policy…"]:::todo
+    S3_01["S3-01 · 14-Language Dashboard Settings UI for Repo Posture, Policy…"]:::in_progress
     S3_02["S3-02 · v1.9.3 Version Manifests, Rules, Plugins, Handbooks, Assist…"]:::todo
     S3_03["S3-03 · Sync All 14 Front-Door Translation Files (docs/i18n/) with…"]:::todo
   end
@@ -72,8 +64,6 @@ graph TD
     S4_02["S4-02 · Release Playbook Gate 3 — Live Chrome @2x Visual QA (EN + R…"]:::todo
     S4_03["S4-03 · Release Playbook Gates 3B, 5 & 6 — Full Local Verification…"]:::todo
   end
-  S1_02 --> S3_01
-  S1_02 --> S3_02
   S2_02 --> S3_02
   S3_02 --> S3_03
   S3_01 --> S4_01
