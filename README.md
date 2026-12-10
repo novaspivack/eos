@@ -9,7 +9,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/novaspivack/eos?style=flat)](https://github.com/novaspivack/eos/stargazers)
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
-**EOS is the 100% free, Git-native control plane that turns isolated AI coding agents across chats, IDEs, and machines into a memory-persistent, collision-proof, formally verified engineering swarm.**
+**EOS is the 100% free, Git-native agentic nervous system — the control plane for AI agents and swarms that turns isolated coding tools across chats, IDEs, and machines into a memory-persistent, collision-proof, formally verified engineering swarm.**
 
 [Quick Start](QUICKSTART.md) · [Platform Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [CLI Cheat Sheet](#cli-cheat-sheet) · [FAQ (84 Q&A)](docs/FAQ.md) · [Handbooks (41 Guides)](docs/handbooks/README.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Releases](https://github.com/novaspivack/eos/releases)
 
@@ -39,7 +39,7 @@ Anyone building real software or research projects with AI coding agents (**Anti
 - **Multi-agent & human collisions:** Parallel sessions overwrite the same files, or a human reprioritizes work while an agent is mid-edit.
 - **Siloed chats & tool lock-in:** Separate chats, different IDEs, and external PM SaaS tools have no shared way to negotiate file ownership, pause cleanly, or keep state inside Git.
 
-EOS emerged directly from writing roughly **15 million lines of agentic code** across Cursor, Claude Code, Codex, and Antigravity ([read the origin story](#how-eos-was-built)).
+EOS emerged directly from writing roughly **15 million lines of agentic code** across Cursor, Claude Code, Codex, and Antigravity ([read the origin story](#how-eos-was-built)). Your coding models and IDEs are the **brains**; EOS is the **Git-native nervous system** connecting them — providing shared memory (`DECISIONS.md`, GraphRAG `eos recall`, `eos rewind` Negative Memory), `$0` local reflexes before waking an LLM, coordination and signaling (`.eos-board/`, atomic locks, file-scope reservations), and safety homeostasis (constitutional guardrails, budget pacing, `<= 5s` kill switch, tamper-evident verification receipts).
 
 ### Why EOS Supercharges Built-In IDE Swarms (Not Redundant)
 

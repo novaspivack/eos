@@ -5,7 +5,7 @@
 >
 > *These 8 pages are the multilingual front door for getting started quickly — the interactive **EOS Dashboard UI** itself supports **14 languages** (including Arabic & Hebrew RTL) via **Settings → Language**.*
 
-**Supercharge the AI coding agents you already run in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** **EOS (Epic Operating System)** sits right inside your Git repository as plain Markdown and YAML, turning isolated coding agents across chats, IDEs, and machines into a memory-persistent, collision-proof, formally verified engineering swarm. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md) for `v1.9.1` → `v1.9.2` release notes).
+**Supercharge the AI coding agents you already run in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** is the **Git-native agentic nervous system** connecting them inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md) for `v1.9.1` → `v1.9.2` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
