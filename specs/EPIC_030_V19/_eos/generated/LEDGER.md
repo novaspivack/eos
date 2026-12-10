@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
-| S3 | 9 | 0 | 0 | 2 | 0 | 0 | 0 | 11 |
-| **Total** | **9** | **0** | **0** | **16** | **0** | **0** | **0** | **25** |
+| S3 | 4 | 0 | 0 | 7 | 0 | 0 | 0 | 11 |
+| **Total** | **4** | **0** | **0** | **21** | **0** | **0** | **0** | **25** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 16 of 25 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g, S3-03, S3-04, S3-05 |
+| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 21 of 25 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g, S3-03, S3-04, S3-05 |
 
 ## Cards
 
@@ -51,11 +51,11 @@
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50, full:52) & Hard human_only_escape Locks | done | — | mcp-v190 | — | G3 | S2-04 |
 | [S3-02](../work/S3-02.md) | Zero-Tax 14-Language RTL Dashboard UX: Fix 2 Zero-Tax Leaks, 3-Choice Policy Studio, Flight Recorder, [Disagree & Roll Back] Modal, Default Constitution Viewer & Full 14-Locale i18n | done | — | dashboard-ux-i18n | — | G3 | S2-04 |
-| [S3-02b](../work/S3-02b.md) | End-to-End Control Loops, Actor Authority & Multi-Swarm Routing (eos_control_loops.py + ControlLoopAuthorityGate) | todo | — | control-loops-authority | — | G3 | S3-01, S3-02 |
-| [S3-02c](../work/S3-02c.md) | Policy-Sandboxed $0 Methodology, Handbook, Template, Blueprint & Local IDE/User Skill Router (eos_methodologies.py) | todo | — | methodology-skill-router | — | G3 | S3-01, S3-02 |
-| [S3-02d](../work/S3-02d.md) | Human-in-the-Loop Interactive Permission/Login Wait, Wall-Clock Pause, Reminder Nudges & Desktop-vs-Cloud Preflight (eos_human_wait.py) | todo | — | human-wait-preflight | — | G3 | S3-01, S3-02 |
-| [S3-02e](../work/S3-02e.md) | Hardened Loopback Streamable-HTTP MCP Transport (127.0.0.1 + 0600 Bearer/Rate-Limit/Audit), owner_readonly Support & Cloudflare Tunnel Recipe | todo | — | mcp-http-remote | — | G3 | S3-01, S3-02 |
-| [S3-02f](../work/S3-02f.md) | Reversible Card Archive & Trash Bin (Human-Only Purge), Proactive/Reply Outbound Email Engine, Authenticated Owner Email-to-CoS Loop & macOS launchd Auto-Start | todo | — | archive-trash-email-cos | — | G3 | S3-01, S3-02 |
+| [S3-02b](../work/S3-02b.md) | End-to-End Control Loops, Actor Authority & Multi-Swarm Routing (eos_control_loops.py + ControlLoopAuthorityGate) | done | — | control-loops-authority | — | G3 | S3-01, S3-02 |
+| [S3-02c](../work/S3-02c.md) | Policy-Sandboxed $0 Methodology, Handbook, Template, Blueprint & Local IDE/User Skill Router (eos_methodologies.py) | done | — | methodology-skill-router | — | G3 | S3-01, S3-02 |
+| [S3-02d](../work/S3-02d.md) | Human-in-the-Loop Interactive Permission/Login Wait, Wall-Clock Pause, Reminder Nudges & Desktop-vs-Cloud Preflight (eos_human_wait.py) | done | — | human-wait-preflight | — | G3 | S3-01, S3-02 |
+| [S3-02e](../work/S3-02e.md) | Hardened Loopback Streamable-HTTP MCP Transport (127.0.0.1 + 0600 Bearer/Rate-Limit/Audit), owner_readonly Support & Cloudflare Tunnel Recipe | done | — | mcp-http-remote | — | G3 | S3-01, S3-02 |
+| [S3-02f](../work/S3-02f.md) | Reversible Card Archive & Trash Bin (Human-Only Purge), Proactive/Reply Outbound Email Engine, Authenticated Owner Email-to-CoS Loop & macOS launchd Auto-Start | done | — | archive-trash-email-cos | — | G3 | S3-01, S3-02 |
 | [S3-02g](../work/S3-02g.md) | Integrate S3-02b..S3-02f Across Lean 4 (49->56), Core CLI/MCP/Autopilot/Reflex/Webhooks, Core Manifests & 14-Locale Dashboard UI | todo | — | addons-integration-lean-ui | — | G3 | S3-02b, S3-02c, S3-02d, S3-02e, S3-02f |
 | [S3-03](../work/S3-03.md) | 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Seeded Chaos Fuzz Suite & Zero-Tax + Full Stranger Subprocess E2E | todo | — | ast-chaos-e2e | — | G3 | S3-01, S3-02, S3-02b, S3-02c, S3-02d, S3-02e, S3-02f, S3-02g |
 | [S3-04](../work/S3-04.md) | v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml Fix, Standing Sync Rule, Handbooks #38-#40, Knowledge/Docs/14 i18n & All Count-Lock Tests | todo | — | docs-plugins-countlocks | — | G3 | S3-03 |
