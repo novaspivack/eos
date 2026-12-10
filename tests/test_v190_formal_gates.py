@@ -1,4 +1,4 @@
-"""Tests for EOS v1.9.0 Formal Lean 4 Gate Matrices (49 Modules), TOCTOU Helpers,
+"""Tests for EOS v1.9.0 Formal Lean 4 Gate Matrices (56 Modules), TOCTOU Helpers,
 and 2 Orthogonal TLA+ Models (9 Models / 18 Configs).
 """
 
@@ -42,8 +42,8 @@ def _assert_theorems_present(lean_text: str, theorem_names: tuple[str, ...]) -> 
 def test_lean_49_modules_and_all_8_v19_matrices_live_parity() -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 49
-    assert len(exporter.generate_lean_files()) == 49
+    assert len(all_mods) == 56
+    assert len(exporter.generate_lean_files()) == 56
 
     for lean_file in sorted(LEAN_DIR.rglob("*.lean")):
         txt = lean_file.read_text(encoding="utf-8")

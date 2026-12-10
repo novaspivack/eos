@@ -47,3 +47,10 @@ import EOSFormal.KnowledgeCurationGateMatrix
 import EOSFormal.MandateEnforcementGateMatrix
 import EOSFormal.PolicyAmendmentGateMatrix
 import EOSFormal.DecisionBlockGateMatrix
+import EOSFormal.ControlLoopAuthorityGateMatrix
+import EOSFormal.SkillPolicySandboxGateMatrix
+import EOSFormal.HumanWaitGateMatrix
+import EOSFormal.CapabilityPreflightGateMatrix
+import EOSFormal.McpHttpAuthGateMatrix
+import EOSFormal.CardArchiveTrashGateMatrix
+import EOSFormal.OwnerEmailCosGateMatrix
