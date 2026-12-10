@@ -39,3 +39,11 @@ import EOSFormal.EmailIntakeGateMatrix
 import EOSFormal.StaleLockRemediationGateMatrix
 import EOSFormal.ReleaseGateDriftMatrix
 import EOSFormal.FactoryApplyPolicyMatrix
+import EOSFormal.OutboundReplyGateMatrix
+import EOSFormal.SelfHealRetryGateMatrix
+import EOSFormal.AutoPrGateMatrix
+import EOSFormal.CrossRepoLinkGateMatrix
+import EOSFormal.KnowledgeCurationGateMatrix
+import EOSFormal.MandateEnforcementGateMatrix
+import EOSFormal.PolicyAmendmentGateMatrix
+import EOSFormal.DecisionBlockGateMatrix
