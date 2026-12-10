@@ -2659,6 +2659,12 @@ def _all_docs_only(diff_paths: list[str]) -> bool:
     return True
 
 
+def _is_ordinary_user_doc_path(rel_path: str) -> bool:
+    """Return True for ordinary user docs (``README.md``, ``QUICKSTART.md``, ``docs/**``)."""
+    norm = rel_path.strip().lstrip("./").lower()
+    return norm in ("readme.md", "quickstart.md") or norm.startswith("docs/")
+
+
 def run_pr_proof_check(
     repo_root: Path | str | None = None,
     *,
@@ -2862,9 +2868,10 @@ def run_pr_proof_check(
         eff_gov = eos_mandates.load_effective_governance(eff_root)
     except Exception:
         eff_gov = {"configured": False, "self_improvement_tier": "L1"}
+    explicit_actor_tier = actor_tier is not None and bool(str(actor_tier).strip())
     raw_actor_tier = (
         str(actor_tier).strip().upper()
-        if actor_tier is not None and str(actor_tier).strip()
+        if explicit_actor_tier
         else str(eff_gov.get("self_improvement_tier") or "L1").strip().upper()
     )
     if raw_actor_tier not in _ACTOR_TIER_RANK:
@@ -2874,6 +2881,14 @@ def run_pr_proof_check(
         if gov_ceil in _ACTOR_TIER_RANK and _ACTOR_TIER_RANK[raw_actor_tier] > _ACTOR_TIER_RANK[gov_ceil]:
             raw_actor_tier = gov_ceil
     eff_actor_rank = _ACTOR_TIER_RANK[raw_actor_tier]
+    is_unconfigured_zero_tax = not bool(eff_gov.get("configured"))
+    is_unlinked_docs_opt_out_eligible = (
+        eff_allow_unlinked
+        and not strict
+        and not has_linked_cards
+        and _all_docs_only(resolved_diff)
+        and str(eff_gov.get("self_improvement_tier") or "L1").strip().upper() != "L0"
+    )
 
     constitutional_violations: list[str] = []
     tier_locked_violations: list[dict[str, Any]] = []
@@ -2886,7 +2901,13 @@ def run_pr_proof_check(
         is_linked_meta = path_tier == "L3" and _matches_any_pattern(
             p, linked_meta_allowed, case_insensitive=case_insensitive
         )
-        if not is_linked_meta and path_rank > eff_actor_rank:
+        is_ordinary_doc_exempt = (
+            (not explicit_actor_tier)
+            and path_tier == "L3"
+            and _is_ordinary_user_doc_path(p)
+            and (is_unconfigured_zero_tax or is_unlinked_docs_opt_out_eligible)
+        )
+        if not is_linked_meta and not is_ordinary_doc_exempt and path_rank > eff_actor_rank:
             tier_locked_violations.append({
                 "path": p,
                 "path_tier": path_tier,

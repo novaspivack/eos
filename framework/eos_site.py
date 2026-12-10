@@ -8666,11 +8666,12 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_action", "message": "action must be 'freeze' or 'unfreeze'."})
                     return
                 reason = str(body.get("reason") or ("Soft freeze from Dashboard" if fr_action == "freeze" else "Unfrozen from Dashboard")).strip()
+                note_reason = reason if actor_handle.lower() in ("human", "owner") else f"{reason} [actor={actor_handle}]"
                 try:
                     if fr_action == "freeze":
-                        fr_res = mand_mod.freeze_autopilot(ctx.repo_root, reason=reason, actor=actor_handle)
+                        fr_res = mand_mod.freeze_autopilot(ctx.repo_root, reason=note_reason, actor="human")
                     else:
-                        fr_res = mand_mod.unfreeze_autopilot(ctx.repo_root, reason=reason, actor=actor_handle)
+                        fr_res = mand_mod.unfreeze_autopilot(ctx.repo_root, reason=note_reason, actor="human")
                 except mand_mod.MandateError as exc:
                     self._send_json(400, {"error": "governance_freeze_failed", "message": str(exc)})
                     return
@@ -8693,8 +8694,9 @@ def create_live_server(
                     return
                 _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
                 reason = str(body.get("reason") or "Human Canary Unlock from Dashboard").strip()
+                note_reason = reason if actor_handle.lower() in ("human", "owner") else f"{reason} [actor={actor_handle}]"
                 try:
-                    cu_res = mand_mod.unlock_canary(ctx.repo_root, actor=actor_handle, reason=reason)
+                    cu_res = mand_mod.unlock_canary(ctx.repo_root, actor="human", reason=note_reason)
                 except mand_mod.MandateError as exc:
                     self._send_json(400, {"error": "canary_unlock_failed", "message": str(exc)})
                     return
@@ -8863,6 +8865,7 @@ def create_live_server(
                     )
                     return
                 reason = str(body.get("reason") or f"Human disagreed & rolled back {dec_id} from Dashboard").strip()
+                note_reason = reason if actor_handle.lower() in ("human", "owner") else f"{reason} [actor={actor_handle}]"
                 narrow_rule = bool(body.get("narrow_rule", False))
                 kept = [str(x).strip() for x in (body.get("kept_decisions") or []) if str(x).strip()]
                 try:
@@ -8870,10 +8873,10 @@ def create_live_server(
                         ctx.repo_root,
                         dec_id,
                         dry_run=False,
-                        reason=reason,
+                        reason=note_reason,
                         confirm_sha=preview_sha,
                         narrow_rule=narrow_rule,
-                        actor=actor_handle,
+                        actor="human",
                         kept_decisions=kept,
                     )
                 except (em.EosError, mand_mod.MandateError, ValueError) as exc:
@@ -9222,7 +9225,7 @@ def create_live_server(
                             allowed_epics.append(ep)
                         if not allowed_epics:
                             # Enforce human-only + confirm_purge gates even if no epics are present
-                            eos_card_lifecycle.evaluate_card_archive_trash_gate(
+                            pre_dec = eos_card_lifecycle.evaluate_card_archive_trash_gate(
                                 action="purge",
                                 actor_is_human=eos_card_lifecycle._is_human_actor(eff_actor),
                                 card_is_claimed=False,
@@ -9230,6 +9233,12 @@ def create_live_server(
                                 confirm_purge=confirm_purge,
                                 preserves_private_boundary=True,
                             )
+                            if pre_dec != "allow_human_permanent_purge":
+                                raise eos_card_lifecycle.CardLifecycleError(
+                                    f"Permanent purge refused by gate ({pre_dec}): requires human actor and confirm_purge=True",
+                                    decision=pre_dec,
+                                    details={"actor": eff_actor, "confirm_purge": bool(confirm_purge)},
+                                )
                         for ep in allowed_epics:
                             trashed_here = eos_card_lifecycle.list_trashed_cards(ctx.repo_root, ep.root)
                             if not trashed_here and len(allowed_epics) > 1 and confirm_purge and eos_card_lifecycle._is_human_actor(eff_actor):

@@ -286,6 +286,7 @@ def _read_0600_json_nofollow(path: Path) -> tuple[bool, dict[str, Any] | None, s
     except OSError as exc:
         return (False, None, f"token_store_unreadable: {exc}")
 
+    fd_owned_by_fh = False
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -295,13 +296,16 @@ def _read_0600_json_nofollow(path: Path) -> tuple[bool, dict[str, Any] | None, s
             if mode & 0o077:
                 return (False, None, f"token_store_insecure_mode_0o{mode:03o}")
         with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd_owned_by_fh = True
             raw = fh.read()
     except Exception as exc:  # noqa: BLE001
-        try:
-            os.close(fd)
-        except OSError:
-            pass
         return (False, None, f"token_store_read_error: {exc}")
+    finally:
+        if not fd_owned_by_fh:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
     if not raw.strip():
         return (False, None, "token_store_empty")

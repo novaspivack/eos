@@ -2012,6 +2012,26 @@ def list_policy_snapshots(repo_root: Path | str) -> list[dict[str, Any]]:
     return out
 
 
+def _merge_policy_patch(base_pol: dict[str, Any], patch_payload: dict[str, Any]) -> dict[str, Any]:
+    """Merge a policy proposal ``patch_payload`` onto ``base_pol`` (shared by propose & approve_live)."""
+    merged_pol = copy.deepcopy(base_pol)
+    for k, v in patch_payload.items():
+        if k == "rules" and isinstance(v, list):
+            existing_rules = [r for r in (merged_pol.get("rules") or []) if isinstance(r, dict)]
+            by_id = {str(r.get("id")): r for r in existing_rules if r.get("id")}
+            for nr in v:
+                if isinstance(nr, dict) and nr.get("id"):
+                    by_id[str(nr["id"])] = nr
+            merged_pol["rules"] = list(by_id.values())
+        elif k == "dials" and isinstance(v, dict):
+            merged_dials = dict(merged_pol.get("dials") or {})
+            merged_dials.update(v)
+            merged_pol["dials"] = merged_dials
+        else:
+            merged_pol[k] = copy.deepcopy(v)
+    return merged_pol
+
+
 def _detect_policy_widening(prev_policy: dict[str, Any] | None, new_policy: dict[str, Any]) -> tuple[bool, bool]:
     """Return ``(is_widening, is_shadow_to_enforced)`` comparing ``prev_policy`` to ``new_policy``."""
     if not prev_policy:
@@ -2314,6 +2334,25 @@ def restore_policy_epoch(
 # ---------------------------------------------------------------------------
 
 
+def _collect_context_paths(context: dict[str, Any]) -> list[str]:
+    """Collect all candidate path strings from ``context['path']`` and ``context['paths']``."""
+    out: list[str] = []
+    raw_single = str(context.get("path") or "").strip()
+    if raw_single:
+        out.append(raw_single)
+    raw_many = context.get("paths")
+    if isinstance(raw_many, (list, tuple, set, frozenset)):
+        for item in raw_many:
+            s = str(item or "").strip()
+            if s and s not in out:
+                out.append(s)
+    elif isinstance(raw_many, str) and raw_many.strip():
+        s = raw_many.strip()
+        if s not in out:
+            out.append(s)
+    return out
+
+
 def _override_matches_context(ov: dict[str, Any], context: dict[str, Any]) -> bool:
     scope = ov.get("scope")
     if not isinstance(scope, dict) or not scope:
@@ -2328,20 +2367,21 @@ def _override_matches_context(ov: dict[str, Any], context: dict[str, Any]) -> bo
                     return False
             elif str(ctx_val or "") != str(v):
                 return False
-        elif k == "path":
-            p = _normalize_rel_path(str(context.get("path") or ""))
-            if not p or not _match_path_pattern(p, str(v)):
+        elif k in ("path", "paths"):
+            cand_paths = [_normalize_rel_path(p) for p in _collect_context_paths(context)]
+            cand_paths = [p for p in cand_paths if p]
+            if not cand_paths or not any(_match_path_pattern(p, str(v)) for p in cand_paths):
                 return False
     return True
 
 
 def _evaluate_against_gov(gov: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
     action = str(context.get("action") or "").strip()
-    path = str(context.get("path") or "").strip()
+    ctx_paths = _collect_context_paths(context)
     mutating = bool(context.get("mutating", True)) and action.lower() not in ("read", "inspect", "lint", "simulate", "defensive_security_audit")
 
     is_wall = is_constitutional_human_only_wall(action)
-    is_const_path = is_constitutional_immutable_path(path) if (path and mutating) else False
+    is_const_path = bool(mutating) and any(is_constitutional_immutable_path(p) for p in ctx_paths)
     layer0_clear = (not is_wall) and (not is_const_path)
 
     combined = "allow"
@@ -3041,8 +3081,17 @@ def resolve_blocking_decisions(
                     "via_card": card_id,
                     "dispute_stage": 4,
                 }
-    except MandateError:
-        pass
+    except MandateError as exc:
+        return [
+            {
+                "decision_id": "DEC-GOVERNANCE-ERROR",
+                "status": "fail_closed",
+                "block_type": "governance_error",
+                "reason": str(exc),
+                "via_card": card_id,
+                "dispute_stage": 4,
+            }
+        ]
 
     def _is_unresolved_dec(dec_id: str) -> tuple[bool, str, dict[str, Any]]:
         ld = ledger_decs.get(dec_id)
@@ -3473,8 +3522,17 @@ def plan_decision_rollback(
             for e in ext_doc["effects"]:
                 if isinstance(e, dict):
                     all_ext.append(dict(e))
-    except MandateError:
-        pass
+    except MandateError as exc:
+        return [
+            {
+                "decision_id": "DEC-GOVERNANCE-ERROR",
+                "status": "fail_closed",
+                "block_type": "governance_error",
+                "reason": str(exc),
+                "via_card": card_id,
+                "dispute_stage": 4,
+            }
+        ]
 
     classified_ext: list[dict[str, Any]] = []
     irrev_ids: list[str] = []
@@ -3752,9 +3810,10 @@ def simulate_policy(
         expected = ctx.get("expected_verdict")
 
         action = str(ctx.get("action") or "").strip()
-        path = str(ctx.get("path") or "").strip()
+        ctx_paths = _collect_context_paths(ctx)
         mutating = bool(ctx.get("mutating", True)) and action.lower() not in ("read", "inspect", "lint", "simulate", "defensive_security_audit")
-        layer0_clear = (not is_constitutional_human_only_wall(action)) and not (is_constitutional_immutable_path(path) if (path and mutating) else False)
+        is_const_path = bool(mutating) and any(is_constitutional_immutable_path(p) for p in ctx_paths)
+        layer0_clear = (not is_constitutional_human_only_wall(action)) and (not is_const_path)
 
         combined = "allow"
         matched: list[str] = []
@@ -3885,6 +3944,47 @@ def list_policy_proposals(repo_root: Path | str) -> list[dict[str, Any]]:
     return [copy.deepcopy(p) for p in raw if isinstance(p, dict)] if isinstance(raw, list) else []
 
 
+def _detect_proposal_widening(
+    root: Path,
+    eff_gov: dict[str, Any],
+    patch_payload: Any,
+    caller_widening: bool,
+) -> bool:
+    """Compute server-side policy widening over ``eos/mandates.yaml`` OR-ed with ``caller_widening``."""
+    detected = False
+    if isinstance(patch_payload, dict):
+        existing_file = _assert_safe_repo_file(root, "eos/mandates.yaml")
+        prev_existing = _load_yaml_mapping_strict(existing_file) if existing_file is not None else None
+        base_for_merge = (
+            copy.deepcopy(prev_existing)
+            if prev_existing is not None
+            else {
+                "schema_version": 1,
+                "enforcement_mode": str(eff_gov.get("enforcement_mode") or "shadow") if eff_gov.get("configured") else "shadow",
+                "self_improvement_tier": str(eff_gov.get("self_improvement_tier") or "L1"),
+                "dials": dict(DEFAULT_DIALS),
+                "rules": [],
+            }
+        )
+        merged_candidate = _merge_policy_patch(base_for_merge, patch_payload)
+        detected, _ = _detect_policy_widening(base_for_merge, merged_candidate)
+        if prev_existing is not None and isinstance(patch_payload.get("rules"), list):
+            prev_by_id = {
+                str(r.get("id")): str(r.get("verdict") or "")
+                for r in (prev_existing.get("rules") or [])
+                if isinstance(r, dict) and r.get("id")
+            }
+            for nr in patch_payload["rules"]:
+                if isinstance(nr, dict) and nr.get("id"):
+                    old_v = prev_by_id.get(str(nr["id"]))
+                    new_v = str(nr.get("verdict") or "")
+                    if old_v and new_v and eos_v19_gates._VERDICT_RANK.get(new_v, 0) < eos_v19_gates._VERDICT_RANK.get(old_v, 5):
+                        detected = True
+        if str(patch_payload.get("verdict") or "").strip().lower() == "allow":
+            detected = True
+    return bool(caller_widening) or bool(detected)
+
+
 def propose_amendment(
     repo_root: Path | str,
     *,
@@ -3902,10 +4002,26 @@ def propose_amendment(
     norm_actor = _normalize_actor_tier(actor_tier)
     norm_layer = _normalize_target_layer(target_layer)
 
+    eff_gov = load_effective_governance(root)
+    if eff_gov.get("fail_closed"):
+        raise MandateError("Policy proposal blocked: governance is in fail-closed state")
+
+    # Clamp non-human actor_tier against configured repo self_improvement_tier ceiling (or L0 freeze)
+    if norm_actor != "human" and (
+        eff_gov.get("configured")
+        or str(eff_gov.get("self_improvement_tier") or "").strip().upper() == "L0"
+    ):
+        repo_tier = _normalize_actor_tier(str(eff_gov.get("self_improvement_tier") or "L1"))
+        tier_num = {"L0_frozen": 0, "L1_code": 1, "L2_propose": 2, "L3_spec": 3}
+        if tier_num.get(norm_actor, 0) > tier_num.get(repo_tier, 1):
+            norm_actor = repo_tier
+
+    eff_widening = _detect_proposal_widening(root, eff_gov, patch_payload, bool(is_widening))
+
     gate_dec = eos_v19_gates.evaluate_policy_amendment_gate(
         norm_actor,
         norm_layer,
-        bool(is_widening),
+        eff_widening,
         False,
         False,
         False,
@@ -3933,7 +4049,7 @@ def propose_amendment(
             patch_payload,
             actor_tier=norm_actor,
             mandate_epoch=epoch,
-            is_widening=bool(is_widening),
+            is_widening=eff_widening,
         )
         # Reject re-proposing an already rejected & locked identical payload
         payload_digest = _canonical_sha256(patch_payload)
@@ -3952,8 +4068,8 @@ def propose_amendment(
             "actor_tier": norm_actor,
             "proposer": str(proposer or "agent"),
             "rationale": str(rationale or ""),
-            "is_widening": bool(is_widening),
-            "effect_badge": "loosens" if is_widening else "tightens",
+            "is_widening": eff_widening,
+            "effect_badge": "loosens" if eff_widening else "tightens",
             "mandate_epoch": epoch,
             "patch_payload": copy.deepcopy(patch_payload),
             "payload_sha256": payload_digest,
@@ -3973,7 +4089,7 @@ def propose_amendment(
         summary=f"Created pending policy proposal {prop_id} ({entry['title']}); never auto-activated",
         actor=proposer,
         mandate_epoch=epoch,
-        metadata={"proposal_id": prop_id, "proposal_sha256": prop_sha, "is_widening": bool(is_widening)},
+        metadata={"proposal_id": prop_id, "proposal_sha256": prop_sha, "is_widening": eff_widening},
     )
     return {"ok": True, "proposal": copy.deepcopy(entry), "proposal_sha256": prop_sha}
 
@@ -3997,47 +4113,55 @@ def decide_policy_proposal(
     root = _resolve_primary_root(repo_root)
     prop_id = str(proposal_id or "").strip()
 
-    with mandate_lock(root):
-        doc = _load_private_json_doc(root, _POLICY_PROPOSALS_REL, {"schema_version": 1, "proposals": []})
-        proposals = doc.get("proposals") if isinstance(doc, dict) else []
-        target: dict[str, Any] | None = None
+    def _find_and_validate_target(doc_obj: Any) -> dict[str, Any]:
+        proposals = doc_obj.get("proposals") if isinstance(doc_obj, dict) else []
+        found: dict[str, Any] | None = None
         for item in proposals or []:
             if isinstance(item, dict) and item.get("id") == prop_id:
-                target = item
+                found = item
                 break
-        if target is None:
+        if found is None:
             raise MandateError(f"Unknown policy proposal {prop_id!r}")
-        if str(target.get("proposal_sha256") or "") != str(expected_sha256 or ""):
+        if str(found.get("proposal_sha256") or "") != str(expected_sha256 or ""):
             raise MandateConflictError(
-                f"TOCTOU proposal_sha256 mismatch for {prop_id}: expected {expected_sha256!r}, got {target.get('proposal_sha256')!r}"
+                f"TOCTOU proposal_sha256 mismatch for {prop_id}: expected {expected_sha256!r}, got {found.get('proposal_sha256')!r}"
             )
-        if target.get("status") == "rejected_locked":
+        if found.get("status") == "rejected_locked":
             raise MandateError(f"Proposal {prop_id} is already rejected and locked")
+        return found
 
+    with mandate_lock(root):
+        doc = _load_private_json_doc(root, _POLICY_PROPOSALS_REL, {"schema_version": 1, "proposals": []})
+        target = _find_and_validate_target(doc)
         patch_payload = copy.deepcopy(target.get("patch_payload"))
         is_widening = bool(target.get("is_widening", False))
+        target_title = target.get("title")
 
         if clean_action == "trial_shadow":
             target["status"] = "shadow_trial"
             target["decided_by"] = str(actor)
             target["decided_at_utc"] = _utc_iso()
             _write_private_json_doc(root, _POLICY_PROPOSALS_REL, doc)
+            committed_target = copy.deepcopy(target)
         elif clean_action == "reject_lock":
             target["status"] = "rejected_locked"
             target["locked_by_human"] = True
             target["decided_by"] = str(actor)
             target["decided_at_utc"] = _utc_iso()
             _write_private_json_doc(root, _POLICY_PROPOSALS_REL, doc)
-        elif clean_action in ("approve_ttl", "approve_live"):
-            target["status"] = "approved_ttl" if clean_action == "approve_ttl" else "approved_live"
-            target["decided_by"] = str(actor)
-            target["decided_at_utc"] = _utc_iso()
-            _write_private_json_doc(root, _POLICY_PROPOSALS_REL, doc)
+            committed_target = copy.deepcopy(target)
+        else:
+            # Validate approve_ttl / approve_live BEFORE writing any status change to disk!
+            if clean_action == "approve_ttl" and is_widening:
+                raise MandateError("Cannot approve a widening proposal via narrowing TTL override")
+            if clean_action == "approve_live" and not isinstance(patch_payload, dict):
+                raise MandateError("approve_live requires a policy dict patch_payload")
 
-    # Execute downstream action outside lock (zero nested locks)
+    # Execute downstream action outside lock (zero nested locks) BEFORE persisting approved_* status
     extra: dict[str, Any] = {}
     if clean_action == "approve_ttl":
-        if is_widening:
+        eff_gov = load_effective_governance(root)
+        if _detect_proposal_widening(root, eff_gov, patch_payload, is_widening):
             raise MandateError("Cannot approve a widening proposal via narrowing TTL override")
         verdict = "hold_for_human"
         scope: dict[str, Any] = {}
@@ -4058,29 +4182,14 @@ def decide_policy_proposal(
             verdict=verdict,
             scope=scope,
             ttl_seconds=ttl_seconds,
-            reason=f"Proposal {prop_id}: {target.get('title')}",
+            reason=f"Proposal {prop_id}: {target_title}",
             actor=actor,
         )
     elif clean_action == "approve_live":
-        if not isinstance(patch_payload, dict):
-            raise MandateError("approve_live requires a policy dict patch_payload")
+        assert isinstance(patch_payload, dict)
         existing_file = _assert_safe_repo_file(root, "eos/mandates.yaml")
         base_pol = _load_yaml_mapping_strict(existing_file) if existing_file is not None else {"schema_version": 1, "enforcement_mode": "enforced", "rules": []}
-        merged_pol = copy.deepcopy(base_pol)
-        for k, v in patch_payload.items():
-            if k == "rules" and isinstance(v, list):
-                existing_rules = [r for r in (merged_pol.get("rules") or []) if isinstance(r, dict)]
-                by_id = {str(r.get("id")): r for r in existing_rules if r.get("id")}
-                for nr in v:
-                    if isinstance(nr, dict) and nr.get("id"):
-                        by_id[str(nr["id"])] = nr
-                merged_pol["rules"] = list(by_id.values())
-            elif k == "dials" and isinstance(v, dict):
-                merged_dials = dict(merged_pol.get("dials") or {})
-                merged_dials.update(v)
-                merged_pol["dials"] = merged_dials
-            else:
-                merged_pol[k] = copy.deepcopy(v)
+        merged_pol = _merge_policy_patch(base_pol, patch_payload)
         extra["activation"] = activate_policy(
             root,
             merged_pol,
@@ -4090,6 +4199,16 @@ def decide_policy_proposal(
             is_widening=is_widening,
         )
 
+    if clean_action in ("approve_ttl", "approve_live"):
+        with mandate_lock(root):
+            doc = _load_private_json_doc(root, _POLICY_PROPOSALS_REL, {"schema_version": 1, "proposals": []})
+            target = _find_and_validate_target(doc)
+            target["status"] = "approved_ttl" if clean_action == "approve_ttl" else "approved_live"
+            target["decided_by"] = str(actor)
+            target["decided_at_utc"] = _utc_iso()
+            _write_private_json_doc(root, _POLICY_PROPOSALS_REL, doc)
+            committed_target = copy.deepcopy(target)
+
     append_flight_recorder(
         root,
         event_type=f"policy_proposal_{clean_action}",
@@ -4097,7 +4216,7 @@ def decide_policy_proposal(
         actor=actor,
         metadata={"proposal_id": prop_id, "action": clean_action},
     )
-    return {"ok": True, "proposal_id": prop_id, "action": clean_action, "proposal": copy.deepcopy(target), **extra}
+    return {"ok": True, "proposal_id": prop_id, "action": clean_action, "proposal": committed_target, **extra}
 
 
 def evaluate_dispute_stage(

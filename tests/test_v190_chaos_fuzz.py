@@ -659,7 +659,7 @@ def test_chaos_fuzz_hostile_predicate_ast_and_toctou_tampering(tmp_path: Path) -
             assert eos_mandates.evaluate_predicate(node, {"card_id": "S1-01", "diff_loc": 10}) is False
 
     # 2. TOCTOU hash tampering fuzz across activate_policy, decide_policy_proposal, send_intake_reply
-    good_pol = {"version": 1, "self_improvement_tier": "L1", "rules": []}
+    good_pol = {"version": 1, "self_improvement_tier": "L2", "rules": []}
     with pytest.raises(eos_mandates.MandateConflictError):
         eos_mandates.activate_policy(
             repo,

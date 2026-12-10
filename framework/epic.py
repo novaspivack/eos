@@ -12557,6 +12557,10 @@ def execute_decision_rollback(
             ),
         }
 
+    eff_actor = str(actor or "").strip() or "human"
+    if eff_actor.lower() not in ("human", "owner"):
+        raise _eos_mandates.MandateError("Only a human owner may execute a causal decision rollback")
+
     sagas_dir = _rollback_sagas_dir(root)
     saga: dict[str, Any] | None = None
     saga_path: Path | None = None
@@ -12604,7 +12608,7 @@ def execute_decision_rollback(
             "saga_id": rb_id,
             "decision_id": dec_id,
             "reason": reason or f"Rollback {dec_id}",
-            "actor": actor or "human",
+            "actor": eff_actor,
             "preview_sha256": plan["preview_sha256"],
             "narrow_rule": bool(narrow_rule),
             "status": "IN_PROGRESS",
@@ -12649,7 +12653,7 @@ def execute_decision_rollback(
 
     # Step 1: Bump mandate_epoch, install rollback_fence.json, broadcast directive, terminate targeted PGIDs (NO nested locks)
     if 1 not in completed:
-        ep_bump = _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_start:{dec_id}", actor=actor)
+        ep_bump = _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_start:{dec_id}", actor=eff_actor)
         new_epoch = int(ep_bump["mandate_epoch"])
         fence_path = root / ".eos-local" / "rollback_fence.json"
         with _eos_mandates.mandate_lock(root):
@@ -12669,7 +12673,7 @@ def execute_decision_rollback(
             root,
             marker=f"[mandate_epoch={new_epoch}]",
             summary=f"Causal rollback {rb_id} active for {dec_id}: {saga['reason']}",
-            sender=actor or "coordinator",
+            sender=eff_actor,
             extra_markers=(f"[rollback_active={dec_id}]",),
         )
         pgid_res = _eos_board.terminate_targeted_pgids(root, card_uids=plan["affected_cards"])
@@ -12848,7 +12852,7 @@ def execute_decision_rollback(
             rest_res = _eos_mandates.restore_policy_epoch(
                 root,
                 target_epoch,
-                actor=actor or "human",
+                actor=eff_actor,
                 expected_mandate_epoch=cur_ep,
                 force=True,
                 reason=f"rollback:{dec_id}",
@@ -12864,22 +12868,66 @@ def execute_decision_rollback(
                 try:
                     raw_pol = yaml.safe_load(mandates_file.read_text(encoding="utf-8")) or {}
                     if isinstance(raw_pol, dict):
-                        rules_list = raw_pol.setdefault("rules", [])
+                        if raw_pol.get("rules") is None:
+                            raw_pol["rules"] = []
+                        rules_list = raw_pol.get("rules")
                         if isinstance(rules_list, list):
                             narrow_id = f"narrow-rollback-{re.sub(r'[^A-Za-z0-9]+', '-', dec_id).lower()}"
                             if not any(isinstance(r, dict) and r.get("id") == narrow_id for r in rules_list):
+                                target_paths = [
+                                    str(p).strip()
+                                    for p in ((dec_entry or {}).get("target_paths") or [])
+                                    if str(p).strip()
+                                ]
+                                affected_cards = [
+                                    str(c).strip()
+                                    for c in (plan.get("affected_cards") or (dec_entry or {}).get("blocked_cards") or [])
+                                    if str(c).strip()
+                                ]
+                                epic_ref = str((dec_entry or {}).get("epic") or "").strip()
+                                if len(target_paths) == 1:
+                                    narrow_when: dict[str, Any] = {
+                                        "field": "path",
+                                        "op": "glob_exact",
+                                        "value": target_paths[0],
+                                    }
+                                elif target_paths:
+                                    narrow_when = {
+                                        "any": [
+                                            {"field": "path", "op": "glob_exact", "value": p}
+                                            for p in target_paths[:8]
+                                        ]
+                                    }
+                                elif affected_cards:
+                                    narrow_when = {
+                                        "field": "card_id",
+                                        "op": "in",
+                                        "value": affected_cards[:32],
+                                    }
+                                elif epic_ref:
+                                    narrow_when = {
+                                        "field": "epic",
+                                        "op": "eq",
+                                        "value": epic_ref,
+                                    }
+                                else:
+                                    narrow_when = {
+                                        "field": "tags",
+                                        "op": "has_tag",
+                                        "value": "rolled_back",
+                                    }
                                 rules_list.append(
                                     {
                                         "id": narrow_id,
-                                        "verdict": "escalate",
-                                        "when": {"field": "decision_id", "op": "eq", "value": dec_id},
-                                        "reason": f"Narrowing rule added by rollback {rb_id}: {saga['reason']}",
+                                        "verdict": "hold_for_human",
+                                        "when": narrow_when,
+                                        "description": f"Narrowing rule added by rollback {rb_id}: {saga['reason']}",
                                     }
                                 )
                                 _eos_mandates.activate_policy(
                                     root,
                                     raw_pol,
-                                    actor=actor or "human",
+                                    actor=eff_actor,
                                     toctou_signed=True,
                                     reason=f"narrow_rule:{dec_id}",
                                 )
@@ -12887,7 +12935,7 @@ def execute_decision_rollback(
                 except Exception as exc:  # noqa: BLE001
                     saga["warnings"].append(f"narrow-rule append failed: {exc}")
 
-        _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_policy_restored:{dec_id}", actor=actor or "human")
+        _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_policy_restored:{dec_id}", actor=eff_actor)
         if reversal_d_id:
             for cid, c_obj in sorted(cards_by_id.items()):
                 is_sop = cid.startswith("SOP-") or str(c_obj.opt("knowledge_kind") or "").lower() == "sop" or ("sop" in c_obj.lst("tags"))
@@ -12945,41 +12993,61 @@ def execute_decision_rollback(
 
     # Step 6: Append D-YYYYMMDD-NN to DECISIONS.md, lock_rolled_back_decision, record_cooloff_event, clear fence
     if 6 not in completed:
-        if primary_epic is not None and reversal_d_id:
-            orig_d = None
-            if dec_entry and isinstance(dec_entry.get("decisions_md_id"), str):
-                orig_d = dec_entry["decisions_md_id"]
-            _append_reversal_decision_md(
-                primary_epic,
-                reversal_id=reversal_d_id,
-                decision_id=dec_id,
-                saga_id=rb_id,
-                reason=saga["reason"],
-                actor=actor or "human",
-                supersedes_d_id=orig_d,
-            )
-        if dec_entry is not None:
-            _eos_mandates.lock_rolled_back_decision(
-                root,
-                dec_id,
-                reversal_id=reversal_d_id,
-                actor=actor or "human",
-                reason=saga["reason"],
-            )
-        _eos_mandates.record_cooloff_event(root, kind="rollback", ref_id=dec_id, reason=saga["reason"])
         fence_path = root / ".eos-local" / "rollback_fence.json"
-        with _eos_mandates.mandate_lock(root):
-            _write_eos_local_json_0600(
-                fence_path,
-                {
-                    "active": False,
-                    "decision_id": dec_id,
-                    "saga_id": rb_id,
-                    "cleared_at": datetime.now(timezone.utc).isoformat(),
-                },
-            )
-        saga["status"] = "COMPLETE"
-        _save_step(6)
+        fence_cleared = False
+        try:
+            if primary_epic is not None and reversal_d_id:
+                orig_d = None
+                if dec_entry and isinstance(dec_entry.get("decisions_md_id"), str):
+                    orig_d = dec_entry["decisions_md_id"]
+                _append_reversal_decision_md(
+                    primary_epic,
+                    reversal_id=reversal_d_id,
+                    decision_id=dec_id,
+                    saga_id=rb_id,
+                    reason=saga["reason"],
+                    actor=eff_actor,
+                    supersedes_d_id=orig_d,
+                )
+            if dec_entry is not None:
+                _eos_mandates.lock_rolled_back_decision(
+                    root,
+                    dec_id,
+                    reversal_id=reversal_d_id,
+                    actor=eff_actor,
+                    reason=saga["reason"],
+                )
+            _eos_mandates.record_cooloff_event(root, kind="rollback", ref_id=dec_id, reason=saga["reason"])
+            with _eos_mandates.mandate_lock(root):
+                _write_eos_local_json_0600(
+                    fence_path,
+                    {
+                        "active": False,
+                        "decision_id": dec_id,
+                        "saga_id": rb_id,
+                        "cleared_at": datetime.now(timezone.utc).isoformat(),
+                    },
+                )
+            fence_cleared = True
+            saga["status"] = "COMPLETE"
+            _save_step(6)
+        except Exception:
+            if not fence_cleared and fence_path.exists():
+                try:
+                    with _eos_mandates.mandate_lock(root):
+                        _write_eos_local_json_0600(
+                            fence_path,
+                            {
+                                "active": False,
+                                "decision_id": dec_id,
+                                "saga_id": rb_id,
+                                "cleared_reason": "step6_error_cleanup",
+                                "cleared_at": datetime.now(timezone.utc).isoformat(),
+                            },
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
+            raise
 
     return {
         "ok": True,
@@ -12998,6 +13066,7 @@ def execute_decision_rollback(
         "diamond_conflicts_parked": saga["diamond_conflicts_parked"],
         "compensating_revert_branches": saga["compensating_revert_branches"],
         "compensating_revert_cards": saga["compensating_revert_cards"],
+        "narrow_rule_applied": bool(saga.get("narrow_rule_applied", False)),
         "superseded_sop_cards": saga["superseded_sop_cards"],
         "quarantined_prs": saga["quarantined_prs"],
         "irreversible_external_effects": saga["irreversible_external_effects"],

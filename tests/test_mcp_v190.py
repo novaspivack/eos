@@ -458,6 +458,7 @@ def test_eos_mandate_decide_cosign_propose_and_decision_resolve(tmp_path: Path) 
             [
                 "schema_version: 1",
                 "enforcement_mode: enforced",
+                "self_improvement_tier: L2",
                 "rules:",
                 "  - id: cosign-docs",
                 "    description: Require peer cosign on docs updates",

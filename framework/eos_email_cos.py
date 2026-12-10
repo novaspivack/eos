@@ -1398,19 +1398,28 @@ def process_owner_email_cos(
 
     dedup_path = _cos_dedup_path(root)
     dedup_lock = _cos_dedup_lock_path(root)
+    reserved_dedup = False
     with _local_file_lock(dedup_lock):
         dedup_doc = _read_0600_json_unlocked(dedup_path, {"version": 1, "ids": []})
         seen_ids = [str(x) for x in (dedup_doc.get("ids") or []) if str(x).strip()]
         not_replayed = dedup_key not in set(seen_ids)
-
-    gate_decision = evaluate_owner_email_cos_gate(
-        spf_pass=spf_pass,
-        dkim_pass=dkim_pass,
-        dmarc_pass=dmarc_pass,
-        sender_in_owner_emails=sender_in_owners,
-        not_self_or_auto_loop=not_loop,
-        not_replayed=not_replayed,
-    )
+        gate_decision = evaluate_owner_email_cos_gate(
+            spf_pass=spf_pass,
+            dkim_pass=dkim_pass,
+            dmarc_pass=dmarc_pass,
+            sender_in_owner_emails=sender_in_owners,
+            not_self_or_auto_loop=not_loop,
+            not_replayed=not_replayed,
+        )
+        if gate_decision == "allow_owner_cos_dispatch" and not dry_run:
+            seen_ids.append(dedup_key)
+            seen_ids = seen_ids[-DEFAULT_COS_DEDUP_CAPACITY:]
+            atomic_write_json(
+                dedup_path,
+                {"version": 1, "capacity": DEFAULT_COS_DEDUP_CAPACITY, "ids": seen_ids},
+                mode=0o600,
+            )
+            reserved_dedup = True
 
     if gate_decision != "allow_owner_cos_dispatch":
         quarantine_card_id: str | None = None
@@ -1449,20 +1458,6 @@ def process_owner_email_cos(
             "dedup_key": dedup_key,
         }
 
-    # Authenticated Owner CoS dispatch: persist replay key first (when not dry_run)
-    if not dry_run:
-        with _local_file_lock(dedup_lock):
-            dedup_doc = _read_0600_json_unlocked(dedup_path, {"version": 1, "ids": []})
-            seen_ids = [str(x) for x in (dedup_doc.get("ids") or []) if str(x).strip()]
-            if dedup_key not in seen_ids:
-                seen_ids.append(dedup_key)
-            seen_ids = seen_ids[-DEFAULT_COS_DEDUP_CAPACITY:]
-            atomic_write_json(
-                dedup_path,
-                {"version": 1, "capacity": DEFAULT_COS_DEDUP_CAPACITY, "ids": seen_ids},
-                mode=0o600,
-            )
-
     clean_subject = eos_intake.sanitize_intake_title(raw_subject or "Owner CoS Request")
     clean_body, _truncated = eos_intake.sanitize_intake_body(raw_body, html_body=raw_html)
     existing_refs = " ".join(headers_ci.get("references") or [])
@@ -1484,17 +1479,32 @@ def process_owner_email_cos(
         "auth": auth_verdict,
     }
 
-    if callable(cos_handler):
-        handler_out = cos_handler(cos_request)
-        if isinstance(handler_out, Mapping):
-            reply_text = str(handler_out.get("reply_body") or handler_out.get("summary") or handler_out.get("text") or "")
-            cos_result = dict(handler_out)
+    try:
+        if callable(cos_handler):
+            handler_out = cos_handler(cos_request)
+            if isinstance(handler_out, Mapping):
+                reply_text = str(handler_out.get("reply_body") or handler_out.get("summary") or handler_out.get("text") or "")
+                cos_result = dict(handler_out)
+            else:
+                reply_text = str(handler_out or "")
+                cos_result = {"reply_body": reply_text}
         else:
-            reply_text = str(handler_out or "")
-            cos_result = {"reply_body": reply_text}
-    else:
-        cos_result = _default_cos_handler(root, cos_request)
-        reply_text = str(cos_result["reply_body"])
+            cos_result = _default_cos_handler(root, cos_request)
+            reply_text = str(cos_result["reply_body"])
+    except Exception:
+        if reserved_dedup:
+            try:
+                with _local_file_lock(dedup_lock):
+                    dedup_doc = _read_0600_json_unlocked(dedup_path, {"version": 1, "ids": []})
+                    cur_ids = [str(x) for x in (dedup_doc.get("ids") or []) if str(x).strip() and str(x) != dedup_key]
+                    atomic_write_json(
+                        dedup_path,
+                        {"version": 1, "capacity": DEFAULT_COS_DEDUP_CAPACITY, "ids": cur_ids},
+                        mode=0o600,
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+        raise
 
     if not reply_text.strip():
         reply_text = f"Acknowledged Owner CoS request: {clean_subject}"

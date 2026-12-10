@@ -6149,11 +6149,12 @@ def _tool_mandate_cosign(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     eval_ctx: dict[str, Any] = {
         **raw_ctx,
         "action": clean_action,
+        "mutating": True,
         "cosign_present": False,
         "human_approved": False,
     }
     if card_dict is not None:
-        eval_ctx.setdefault("card_id", card_dict["id"])
+        eval_ctx["card_id"] = card_dict["id"]
     if safe_paths:
         eval_ctx["paths"] = safe_paths
         eval_ctx["path"] = safe_paths[0]
@@ -6579,7 +6580,10 @@ def _tool_request_human_permission(server: "EosMcpServer", args: dict[str, Any])
     reason = str(args.get("reason") or "").strip()
     if not reason:
         raise ValueError("reason must not be empty")
-    threshold = float(args.get("reminder_threshold_minutes") or 15.0)
+    raw_thresh = args.get("reminder_threshold_minutes")
+    if isinstance(raw_thresh, bool):
+        raise ValueError("reminder_threshold_minutes must not be a boolean")
+    threshold = 15.0 if raw_thresh is None else float(raw_thresh)
     res = epic_mod.wait_human_card(
         ep,
         card_id,
