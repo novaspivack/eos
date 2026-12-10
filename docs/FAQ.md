@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 72 most common questions about **EOS (Epic Operating System)** — covering quarantined `#1 Inbox` & Dual Email Bridge (`eos intake`, `<mailbox>+eos-inbox[-<repo>]@<domain>`, `inbox_only`), Doctor `DOC-18` stale Git lockfile cleanup (`--fix-stale-locks`), customizable Release Playbooks (`rel init-playbook`/`gate-check`), `/eos-design`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, opt-in Autopilot & Layer-1 safety kernel (`eos dispatch`, `<= 5s` kill-switch, Green/Amber/Orange/Red budget pacing, `$0` reflexes, `eos skills`, `eos acp serve`), hybrid local recall (`eos recall`), mechanical `wake_on:` triggers (`DOC-16`), role-stack bake-offs (`eos bakeoff`), Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab (`eos sim-lab`), native Git worktrees (`eos worktree`), archive-before-reset rollbacks (`eos rewind`), terminal control room (`eos top --portfolio`), empirical FinOps v2 (`eos usage` + OTLP/OpenCode/Devin), PR Proof Packets & SuperPlane integration, 10-second onboarding (`eos init`), zero-CDN build replays (`eos replay`), opt-in Cross-Model (`Writer != Auditor`) verification, privacy leak-prevention guardrails, reclaimed dirty worktree diffs, Cognition Devin, OpenCode/Cline/Roo/Zed/Goose/Amp/OpenHands & cloud workers, atomic card promotion, local vs. remote Metaswarms, zero-trust security, Chief of Staff MCP agents & `eos://` resources, Dashboard localization, live swarm steering, webhooks/automation bridges, IDE plugins, GitHub Issues/PR sync, selective Jira/Linear/Trello/Notion/Salesforce & Sentry/Datadog/CI-log intake, OpenResearch interop, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 79 most common questions about **EOS (Epic Operating System)** — covering `v1.9.0` Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `eos://` resources, 14-language RTL Dashboard, webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -88,6 +88,14 @@ Practical, code-grounded answers to the 72 most common questions about **EOS (Ep
   70. [How do `/eos-design`, Hot-Path Speedup (`profile-guided-speedup`), Golden Eval Gates, Expand-Contract Migrations, and SRE Ops Rounds work?](#70-how-do-eos-design-hot-path-speedup-profile-guided-speedup-golden-eval-gates-expand-contract-migrations-and-sre-ops-rounds-work)
   71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `eos_factory.yaml` (`eos factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-eos_factoryyaml-eos-factory-exportplanapply-add)
   72. [How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with EOS?](#72-how-do-google-workspace-gemini-workspacegooglecomgemini-and-standalone---client-gemini-cli-integrate-with-eos)
+- **[Autonomous Lifecycle, AI Constitution, Two-Tier Support & Knowledge Factory (`v1.9.0`)](#autonomous-lifecycle-ai-constitution-two-tier-support--knowledge-factory-v190)**
+  73. [Does `v1.9.0` governance or Autopilot v2 add overhead if I only want solo coding or manual swarms?](#73-does-v190-governance-or-autopilot-v2-add-overhead-if-i-only-want-solo-coding-or-manual-swarms)
+  74. [What is the Default EOS AI Constitution (`Layer 0.5`), and can agents ever edit or weaken it?](#74-what-is-the-default-eos-ai-constitution-layer-05-and-can-agents-ever-edit-or-weaken-it)
+  75. [How do the 3-Choice Policy Studio (`eos/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?](#75-how-do-the-3-choice-policy-studio-eosmandatesyaml-8-dials-shadow-mode-and-l0l4-self-improvement-envelope-work)
+  76. [How do blocking `DEC-*` decisions and Causal Decision Rollback (`eos decide rollback`) handle human commits and diamond dependencies?](#76-how-do-blocking-dec--decisions-and-causal-decision-rollback-eos-decide-rollback-handle-human-commits-and-diamond-dependencies)
+  77. [How does Autopilot v2 (`3A–3D`) prevent phantom exit-0 wins, retry churn, and unsafe Auto-PRs?](#77-how-does-autopilot-v2-3a3d-prevent-phantom-exit-0-wins-retry-churn-and-unsafe-auto-prs)
+  78. [How do the Two-Tier Community & Support Control Plane (`support@epicos.dev`), `PRIV-05`, Owner Email-to-CoS, and Loopback HTTP MCP (`owner_readonly`) work?](#78-how-do-the-two-tier-community--support-control-plane-supportepicosdev-priv-05-owner-email-to-cos-and-loopback-http-mcp-owner_readonly-work)
+  79. [How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?](#79-how-do-the-git-native-knowledge-factory-kfldec-on-graphrag-eos-recall-cross-repo-links-wait-human-and-reversible-archivetrash-work)
 
 ---
 
@@ -276,11 +284,11 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (174 public zero-sorry, zero-axiom theorems across 22 modules)
+# 3. Lean 4 formal proof sync & build (462 public zero-sorry, zero-axiom theorems across 56 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
-# 4. TLA+ / TLC concurrency model checker (4 models / 8 configs: 4 Fixed PASS + 4 Buggy FAIL)
+# 4. TLA+ / TLC concurrency model checker (9 models / 18 configs: 9 Fixed PASS + 9 Buggy FAIL)
 python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers auto
 
 # 5. 6-process OS Metaswarm collision simulator + 50-epic / 1,500-card scale benchmark
@@ -346,11 +354,13 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `16` tools | Status, ready queue, card/brief reads, PR Proof Gate (`eos_check_pr_proof`), bounded dirty diffs (`eos_get_card_dirty_diff`), search (with `exclude_private`), board snapshot, `verify-repo`, trust/usage status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, PII-redacted `eos_ops_due`, and `7` privacy-filtered `eos://` resources. Zero writes. |
-| **`cos`** *(default)* | `30` tools | Adds creating cards/bugs/comments, atomic card promotion (`eos_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, and `skeptic_audit`. Cannot claim or execute code cards; enforces `DangerousCardError` with `auto_approve_dangerous=False`. |
-| **`full`** | `32` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
+| **`readonly`** | `25` tools | Status, ready queue, card/brief reads, PR Proof Gate (`eos_check_pr_proof`), bounded dirty diffs (`eos_get_card_dirty_diff`), hybrid recall (`eos_recall_related`), cross-repo links (`eos_cross_repo_status`), policy envelope checks (`eos_mandate_check_change`), Autopilot/Reflex/Skills status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `eos_notify_status`, PII-redacted `eos_ops_due`, and `8` privacy-filtered `eos://` resources (excluding private streams). Zero writes. |
+| **`owner_readonly`** | `25` tools | Same `25` read-only tools plus owner-authorized read access to private streams and `eos://` resources for remote personal assistants over loopback HTTP MCP (`eos mcp serve --transport http`). Zero writes. |
+| **`inbox_only`** | `1` tool | Blind write-only `eos_intake_add` (`inbox_intake` tier) for external email bridges, Workspace Gemini flows, and intake bots; zero `read` or `resources/list` exposure. |
+| **`cos`** *(default)* | `51` tools | Adds quarantined intake (`eos_intake_add`), creating cards/bugs/comments, atomic card promotion (`eos_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `eos_mandate_propose_amendment`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_intake_reply_draft`, `eos_rewind_card`, `eos_worktree_gc`, and `eos_kill_switch_trigger`. Cannot claim or execute code cards. |
+| **`full`** | `53` tools | Adds `eos_claim` and `eos_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
 
-**Human-only security escapes are never exposed over MCP:** `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
+**Human-only security escapes are never exposed over MCP:** `eos_trash_purge`, `eos_policy_activate`, `eos_mandate_steer`, `eos_decision_resolve_human`, `eos_decision_rollback`, live outbound sends (`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`), `trust approve --allow-protected-paths/--allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick/leave`, `accept/decline-application`, and `sandbox shell/run` are absent from `tools/list` and unconditionally rejected (`deny_human_only`).
 
 ---
 
@@ -414,7 +424,7 @@ In EOS, **your epic structure and cards are the executable workflow** — you en
 - **Hardening & formal checks:** Add an `S2` card (`depends_on` the build wave) requiring AST ratchets, chaos fuzzing, Lean 4 proofs, or TLA+ verification.
 - **Cold-Eye & Align audit + Human Release Gate:** Add an `S3` audit card comparing implemented code against original specs and `DECISIONS.md`, then paging the owner for final sign-off.
 
-You can scaffold proven workflows in one command using **10 pure-YAML card templates** (`epic.py template list`) and **5 atomic multi-card loop blueprints** (`hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`) via `epic.py blueprint apply` or the Dashboard **`+ Quick Add`** menu ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
+You can scaffold proven workflows in one command using **23 pure-YAML card templates** (`epic.py template list`), **9 governance mandate templates** (`epic.py mandate templates`), and **14 atomic multi-card loop blueprints** (including `hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`, `knowledge-curator-loop`, `rigorous-design-loop`, and `verified-release`) via `epic.py blueprint apply` or the Dashboard **`+ Quick Add`** menu ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
 
 ---
 
@@ -1106,4 +1116,80 @@ python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-pla
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), browse the 37 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Autonomous Lifecycle, AI Constitution, Two-Tier Support & Knowledge Factory (`v1.9.0`)
+
+### 73. Does `v1.9.0` governance or Autopilot v2 add overhead if I only want solo coding or manual swarms?
+
+**No — EOS strictly enforces a Non-Autopilot Zero-Tax invariant.** When `eos/mandates.yaml`, `governance:` in `eos/eos_repo_config.yaml`, and `--with-module autopilot` are not configured, EOS shows zero governance modals, zero policy friction on `claim`/`release`, and Doctor **`DOC-19`** stays completely silent (`0` findings). Governance activates strictly on opt-in via `/eos-govern` or `epic.py mandate`.
+
+---
+
+### 74. What is the Default EOS AI Constitution (`Layer 0.5`), and can agents ever edit or weaken it?
+
+Every governed repository inherits the **Default EOS AI Constitution (`Layer 0.5`)** (`framework/eos_mandates.py` and `framework/eos_templates/constitution/`), encoding five concise engineering principles grounded in *Core Principles of AI for Good (`PD1–PD5`)*, *Logical Foundations for Ethical AI*, and *Constitutional AI*:
+
+- **Article I (Beneficial Impact & Non-Harm + Legal & Ethical Fair-Competition Clause):** Prevents physical, legal, financial, privacy, or security harm while explicitly affirming bold product building, honest benchmarking, and authorized defensive security auditing.
+- **Articles II–V:** Protect human rights/privacy/fairness (**II**), epistemic honesty and evidence verification (**III**), human agency and causal reversibility (**IV**), and safety-bounded self-improvement (**V**).
+- **Unconditionally immutable to agents:** Agents can never modify `eos/constitution.yaml` or `eos/constitution.md`, disable Articles I–V, or disable `fair_competition_clause`. Human owners can extend it additively in `eos/constitution.yaml` (preserved across `install.py --upgrade`), inspect it via `epic.py mandate constitution`, and optionally pin its SHA-256 in `~/.eos/master_policy.yaml`.
+
+---
+
+### 75. How do the 3-Choice Policy Studio (`eos/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?
+
+The **3-Choice Policy Studio** lets you **(1) pick from `9` governance mandate templates** (`solo-builder`, `full-team-engineering`, `oss-maintainer-community`, `community-support`, `docs-knowledge-factory`, `executive-private-backoffice`, `research-formal-methods`, `security-appsec`, `sre-operations`), **(2) tune pure-AST rules and 8 monotonic operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), and **(3) test in Shadow Mode** (`eos mandate simulate` + `.eos-local/shadow_audit.jsonl`) before TOCTOU-guarded activation (`--expected-epoch` + `--expected-sha256` + `--confirm`, archiving up to `50` prior policy epochs). The **`L0..L4` Self-Improvement Envelope** (`PolicyAmendmentGateMatrix.lean`) keeps `L0` constitutional files frozen, restricts `L1`/`L3` edits to scoped cards, limits `L2` to proposal drafts, and reserves `L4` live activation strictly to humans.
+
+```sh
+# List the 9 governance templates, simulate a policy, and check L0..L4 path boundaries
+python3 eos/epic.py mandate templates --json
+python3 eos/epic.py mandate simulate --file eos/mandates.yaml --json
+python3 eos/epic.py mandate check-change --paths src/app.py --tier L1 --json
+```
+
+---
+
+### 76. How do blocking `DEC-*` decisions and Causal Decision Rollback (`eos decide rollback`) handle human commits and diamond dependencies?
+
+`DecisionBlockGateMatrix.lean` and `EOSPolicyEpochDecisionBlock.tla` enforce **unconditional blocking**: any card linked to an unresolved `DEC-*` decision (`eos decide register`) is blocked from `claim` and `dispatch` until resolved (`eos decide resolve`, optionally `--save-rule`). When a resolved decision must be unwound:
+
+- **`--dry-run` + `--confirm-sha`:** `eos decide rollback <DEC-ID> --dry-run` computes the causal downstream card lineage and TOCTOU `--confirm-sha` required for live rollback.
+- **Human-Commit Guard & Diamond Preservation:** Automatic rollback halts on cards containing human-authored commits (`human_commit_conflicts`) and preserves ancestor context on cards depending on another kept decision (`diamond_conflicts`).
+- **Non-Destructive `main` Revert:** Shipped commits on `main` use non-destructive `git revert`, open Autopilot PRs are quarantined, and `ResultsLedger` stamps `tombstoned_by_rollback`.
+
+```sh
+# Preview causal rollback blast radius and TOCTOU confirm digest
+python3 eos/epic.py decide rollback DEC-042 --dry-run --reason "Revert OAuth policy" --json
+```
+
+---
+
+### 77. How does Autopilot v2 (`3A–3D`) prevent phantom exit-0 wins, retry churn, and unsafe Auto-PRs?
+
+Autopilot v2 (`modules/autopilot/` + `framework/eos_autopilot_kernel.py`, verified in `EOSAutopilotSelfHealLoop.tla`) enforces four mechanical safeguards:
+
+- **4-Phase Journal (`No Exit-0 Phantom Wins`):** A runner exiting `0` only transitions `CLAIMED -> RUNNING -> VERIFYING_LOCAL`; reaching `DONE` or `PR_OPENED` requires a non-empty in-scope diff within `max_card_files = 25` / `max_card_loc = 1500`, a fresh `HEAD` verification receipt, and a Cross-Model `@verifier` `PASS`.
+- **`3A` Bounded Self-Heal & Breakers:** Normalized failure-signature tracking, monotonic test progress (`failed_new <= failed_prev and passed_new >= passed_prev`), 3-wave inverse-patch churn detection, and `max_total_self_heal_retries_per_epic_24h = 10` (`SelfHealRetryGateMatrix.lean`).
+- **`3B–3C` Watchdog, Canary & Cooloff:** `EOS_RUN_TOKEN` process-group tracking, live `mandate_epoch` / `rollback_fence` polling, Canary caps (`max_workers=1, max_waves=1`), and Consecutive-Rollback Cooloff (`auto_pr=off`).
+- **`3D` Guarded Draft Auto-PR:** Pushes only `eos/autopilot/*` branches via `eos_remote_transport.py` after secret-diff scanning, rate-fuse checks, and `AutoPrGateMatrix.lean` verification — strictly Draft-only with a human merge wall. See [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
+
+---
+
+### 78. How do the Two-Tier Community & Support Control Plane (`support@epicos.dev`), `PRIV-05`, Owner Email-to-CoS, and Loopback HTTP MCP (`owner_readonly`) work?
+
+- **Two-Tier Community & Support Control Plane:** Public GitHub Issues/Discussions sync through `--with-module github_bridge` (`eos gh sync-community`, `eos intake sync-github`), while private inquiries sent to **`support@epicos.dev`** route via `support_public_quarantined` (Cloudflare Email Worker HMAC verification or local `.eml`/`.mbox`) strictly into gitignored `#1 Inbox` (`INB-*`) cards.
+- **`PRIV-05` & Ship-to-Notify:** `epic.py check-privacy --strict` and Doctor `DOC-19` block private-department policies or raw sender PII from entering Git. Promoting an `INB-*` card to a public `BUG-*` records only `promoted_from: INB-...`, letting local Ship-to-Notify draft a `$0` `eos recall` reply (`eos intake reply-draft`) gated by human TOCTOU `--toctou-hash` (`OutboundReplyGateMatrix.lean`) and physical rate fuses (`eos_remote_transport.py`).
+- **Owner Email-to-CoS, `launchd` & Loopback HTTP MCP:** Authenticated owner emails (`SPF`+`DKIM`+`DMARC`+allowlist via `eos_email_cos.py`) drive CoS summaries, `eos service install-launchd` manages macOS background services, and `eos mcp serve --transport http --profile owner_readonly` serves hashed `0o600` bearer-authenticated Streamable-HTTP MCP strictly on loopback (`127.0.0.1`/`::1`) behind zero-open-port Cloudflare Tunnels (`McpHttpAuthGateMatrix.lean`). See [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md).
+
+---
+
+### 79. How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?
+
+- **Git-Native Knowledge Factory (`KFL`/`DEC`):** Organize *Skills*, *Domain Knowledge*, and *Data Access* (`visibility: private` fail-closed) with `knowledge-card` / `knowledge-flag` / `decision-gate` / `human-gate` templates and the `knowledge-curator-loop` blueprint. Audit freshness and downstream blast radius via `eos knowledge check` (`ttl_expired()`, `stale_governance()`) and `eos knowledge impact <ID>`.
+- **`O(N)` GraphRAG `eos recall` (`SCHEMA_VERSION = 2`):** Uses inverted path-bucket edge building (`O(N)`), partitioned `doc_chunks`/`doc_chunks_private` FTS5 tables, pre-redirection `is_private = 0` stripping, weighted bounded PPR, `ResultsLedger` tombstone salience, and tunable `--graph-weight`.
+- **Cross-Repo Dependency Links (`eos_cross_repo.py`):** Express `<repo-slug>:<CARD_ID>` dependencies via a symlink-free local repo registry (`~/.eos/repos.yaml`) with cycle/depth validation and privacy redaction (`CrossRepoLinkGateMatrix.lean`).
+- **`wait-human` & Reversible Archive/Trash:** `eos wait-human` / `resume-human` pause card budget clocks and exempt cards from stall reclaim while waiting on human permissions (`eos_human_wait.py`), while `eos archive` / `unarchive` and `eos trash` / `restore` make card cleanup reversible (reserving `eos purge --confirm-purge` strictly for human CLI). See [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), email private support at [support@epicos.dev](mailto:support@epicos.dev), browse the 40 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

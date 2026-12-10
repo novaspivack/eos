@@ -1,6 +1,6 @@
 # EOS Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.8.0`** — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.0`** — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how EOS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -11,7 +11,8 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.8.0
    - [1.2 Atomic Claims, File-Scope Locks & Protected Paths](#12-atomic-claims-file-scope-locks--protected-paths)
    - [1.3 Native Linked Git Worktrees & IDE Auto-Discovery](#13-native-linked-git-worktrees--ide-auto-discovery)
    - [1.4 Time-Travel Recovery (`eos rewind`) & Negative Memory](#14-time-travel-recovery-eos-rewind--negative-memory)
-   - [1.5 Onboarding (`eos init`) & Doctor Health Diagnostics (`DOC-01`..`DOC-18`)](#15-onboarding-eos-init--doctor-health-diagnostics-doc-01doc-18)
+   - [1.5 Onboarding (`eos init`) & Doctor Health Diagnostics (`DOC-01`..`DOC-19`)](#15-onboarding-eos-init--doctor-health-diagnostics-doc-01doc-19)
+   - [1.6 Reversible Card Archive, Trash Bin & `wait-human` Gates](#16-reversible-card-archive-trash-bin--wait-human-gates)
 2. [Multi-Agent Swarms, Metaswarms & Cross-Session Coordination](#2-multi-agent-swarms-metaswarms--cross-session-coordination)
    - [2.1 Local Metaswarms, Cross-Session Board & `#epic` Factory Rooms](#21-local-metaswarms-cross-session-board--epic-factory-rooms)
    - [2.2 Conversation `/fork` Safety & Retry-Loop Stall Detection](#22-conversation-fork-safety--retry-loop-stall-detection)
@@ -20,9 +21,9 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.8.0
    - [2.5 Multi-User Metaswarms, Hidden Git Sibling Refs & Community Portal](#25-multi-user-metaswarms-hidden-git-sibling-refs--community-portal)
 3. [Persistent Memory, Hybrid Recall & Reactive Triggers](#3-persistent-memory-hybrid-recall--reactive-triggers)
    - [3.1 Session Handoff (`EOS_HOME.md`, `STATE.md`, `DECISIONS.md` & `eos brief`)](#31-session-handoff-eos_homemd-statemd-decisionsmd--eos-brief)
-   - [3.2 Hybrid Local Recall (`eos recall` Dual-Table FTS5 + 2-Hop Graph)](#32-hybrid-local-recall-eos-recall-dual-table-fts5--2-hop-graph)
-   - [3.3 Declarative `wake_on:` Conditional Triggers](#33-declarative-wake_on-conditional-triggers)
-   - [3.4 Federated Knowledge Inventories & Drift Detection](#34-federated-knowledge-inventories--drift-detection)
+   - [3.2 Hybrid Local Recall (`eos recall` `O(N)` GraphRAG Schema v2)](#32-hybrid-local-recall-eos-recall-on-graphrag-schema-v2)
+   - [3.3 Declarative `wake_on:` Conditional Triggers & Cross-Repo Links](#33-declarative-wake_on-conditional-triggers--cross-repo-links)
+   - [3.4 Git-Native Knowledge Factory (`KFL`/`DEC`) & Drift Detection](#34-git-native-knowledge-factory-kfldec--drift-detection)
 4. [Verification, PR Proof Gates & Formal Assurance](#4-verification-pr-proof-gates--formal-assurance)
    - [4.1 Tamper-Evident Verify Receipts (`Owned Files SHA-256`) & Holdout Scenarios](#41-tamper-evident-verify-receipts-owned-files-sha-256--holdout-scenarios)
    - [4.2 `Verified by EOS` PR Proof Packets, Merge Confidence & Direct-Push Badges](#42-verified-by-eos-pr-proof-packets-merge-confidence--direct-push-badges)
@@ -31,22 +32,22 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.8.0
    - [4.5 Role-Stack Bake-Offs (`eos bakeoff`) & `$0` Digital-Twin Sim-Lab (`eos sim-lab`)](#45-role-stack-bake-offs-eos-bakeoff--0-digital-twin-sim-lab-eos-sim-lab)
 5. [Quarantined Intake, Triage Inbox & Email Bridges](#5-quarantined-intake-triage-inbox--email-bridges)
    - [5.1 First-Class Stream #1 `Inbox` & Blind Write-Only `inbox_only` MCP](#51-first-class-stream-1-inbox--blind-write-only-inbox_only-mcp)
-   - [5.2 Dual Email Bridge (Gmail Plus-Addressing & Cloudflare Email Worker)](#52-dual-email-bridge-gmail-plus-addressing--cloudflare-email-worker)
-   - [5.3 Push-on-Intake Board Notifications & `$0` 60s `--watch-inbox` Polling](#53-push-on-intake-board-notifications--0-60s---watch-inbox-polling)
-6. [Opt-In Autopilot, Safety Kernel, Reflexes & Admitted Skills](#6-opt-in-autopilot-safety-kernel-reflexes--admitted-skills)
-   - [6.1 Layer-1 Capability Profiles, Budget Pacing & `<= 5s` Global Kill-Switch](#61-layer-1-capability-profiles-budget-pacing---5s-global-kill-switch)
-   - [6.2 Opt-In `eos dispatch` Autopilot & Isolated Worktree Runners](#62-opt-in-eos-dispatch-autopilot--isolated-worktree-runners)
-   - [6.3 `$0` Reactive Reflex Tree (`eos reflex`) & SHA-256 Admitted Skills (`eos skills`)](#63-0-reactive-reflex-tree-eos-reflex--sha-256-admitted-skills-eos-skills)
-   - [6.4 Factory-as-Code (`eos_factory.yaml`) & Readiness Scoring (`ready --score`)](#64-factory-as-code-eos_factoryyaml--readiness-scoring-ready---score)
+   - [5.2 Two-Tier Community & Support Control Plane (`support@epicos.dev` & Email Bridges)](#52-two-tier-community--support-control-plane-supportepicosdev--email-bridges)
+   - [5.3 Outbound Reply Gate, Owner Email-to-CoS, `launchd` & `--watch-inbox`](#53-outbound-reply-gate-owner-email-to-cos-launchd----watch-inbox)
+6. [Opt-In Autopilot v2, Policy Studio, AI Constitution & Causal Rollback](#6-opt-in-autopilot-v2-policy-studio-ai-constitution--causal-rollback)
+   - [6.1 Default EOS AI Constitution (`Layer 0.5`), Policy Studio & `L0..L4` Envelope](#61-default-eos-ai-constitution-layer-05-policy-studio--l0l4-envelope)
+   - [6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal & `<= 5s` Global Kill-Switch](#62-autopilot-v2-3a3d-4-phase-journal---5s-global-kill-switch)
+   - [6.3 Blocking `DEC-*` Decisions, Causal Rollback & Closed-Loop Authority](#63-blocking-dec--decisions-causal-rollback--closed-loop-authority)
+   - [6.4 `$0` Reactive Reflexes, Admitted Skills, Sandboxed Methodologies & `eos_factory.yaml`](#64-0-reactive-reflexes-admitted-skills-sandboxed-methodologies--eos_factoryyaml)
 7. [Dashboard, Terminal Control Room & Empirical FinOps](#7-dashboard-terminal-control-room--empirical-finops)
    - [7.1 Zero-CDN 14-Language RTL Dashboard & Multi-Repo Portfolio Mode](#71-zero-cdn-14-language-rtl-dashboard--multi-repo-portfolio-mode)
-   - [7.2 Rolling Phased Chat & `$0` Built-In EOS Assistant](#72-rolling-phased-chat--0-built-in-eos-assistant)
+   - [7.2 Rolling Phased Chat & 4-Tier Hybrid Dashboard Chat](#72-rolling-phased-chat--4-tier-hybrid-dashboard-chat)
    - [7.3 Terminal Control Room (`eos top`) & Build Replays (`eos replay`)](#73-terminal-control-room-eos-top--build-replays-eos-replay)
    - [7.4 Empirical FinOps Ledger, OTLP Receiver & Cost-Per-Card Leaderboards](#74-empirical-finops-ledger-otlp-receiver--cost-per-card-leaderboards)
 8. [IDE, Protocol, Tracker & Automation Integrations](#8-ide-protocol-tracker--automation-integrations)
-   - [8.1 Native MCP Server (`43` Tools, `4` Profiles, `8` Resources & `15` Client Presets)](#81-native-mcp-server-43-tools-4-profiles-8-resources--15-client-presets)
+   - [8.1 Native MCP Server (`53` Tools, `5` Profiles, Loopback HTTP MCP & `15` Presets)](#81-native-mcp-server-53-tools-5-profiles-loopback-http-mcp--15-presets)
    - [8.2 Native Agent Client Protocol (`eos acp serve`)](#82-native-agent-client-protocol-eos-acp-serve)
-   - [8.3 Official IDE Plugins & `13` Native `/eos*` Slash Commands](#83-official-ide-plugins--13-native-eos-slash-commands)
+   - [8.3 Official IDE Plugins & `14` Native `/eos*` Slash Commands (`/eos-govern`)](#83-official-ide-plugins--14-native-eos-slash-commands-eos-govern)
    - [8.4 GitHub Bridge, Selective Trackers, Observability Intake & Signed Webhooks](#84-github-bridge-selective-trackers-observability-intake--signed-webhooks)
 9. [Composable Optional Modules (`modules/`)](#9-composable-optional-modules-modules)
    - [9.1 Software Delivery (`autopilot`, `releases`, `github_bridge`, `trackers`)](#91-software-delivery-autopilot-releases-github_bridge-trackers)
@@ -56,7 +57,7 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.8.0
     - [10.1 Rigorous Design Methodology (`/eos-design`) & Adversarial Crucibles](#101-rigorous-design-methodology-eos-design--adversarial-crucibles)
     - [10.2 Hot-Path Profiling & Language-Agnostic Speedup Methodology](#102-hot-path-profiling--language-agnostic-speedup-methodology)
     - [10.3 Customizable Release Playbooks, Formal QA & SRE Incident Ops](#103-customizable-release-playbooks-formal-qa--sre-incident-ops)
-    - [10.4 `20` Card Templates, `13` Loop Blueprints & UI Highlight Decks](#104-20-card-templates-13-loop-blueprints--ui-highlight-decks)
+    - [10.4 `23` Card Templates, `9` Mandate Templates, `14` Blueprints & UI Highlight Decks](#104-23-card-templates-9-mandate-templates-14-blueprints--ui-highlight-decks)
 11. [Security, Zero-Trust Sandboxing, Privacy & Governance](#11-security-zero-trust-sandboxing-privacy--governance)
     - [11.1 Out-of-Repo Trusted Runtime (`~/.eos/trusted/`) & Supply-Chain Verification](#111-out-of-repo-trusted-runtime-eostrusted--supply-chain-verification)
     - [11.2 Asymmetric OCI Sandboxes, Cloud Workers & 24h Quotas](#112-asymmetric-oci-sandboxes-cloud-workers--24h-quotas)
@@ -92,11 +93,17 @@ Before claiming a card, EOS pins a lightweight Git snapshot (`refs/eos/pre-claim
 
 - **Learn more:** [Worktree & `eos rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [Incident & Recovery Runbook](handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md)
 
-### 1.5 Onboarding (`eos init`) & Doctor Health Diagnostics (`DOC-01`..`DOC-18`)
+### 1.5 Onboarding (`eos init`) & Doctor Health Diagnostics (`DOC-01`..`DOC-19`)
 
-New repositories onboard in under 60 seconds with read-only X-Ray analysis (`uvx epic-operating-system init --dry-run`), multi-language profiler hints, and optional starter-epic installation via `scripts/install.py --with-starter`. `epic.py doctor` runs **18 automated health checks** (`DOC-01`..`DOC-18`), including private-leak detection, stale backlog reconciliation, plugin drift checks, and TOCTOU-hardened stale Git lockfile remediation (`DOC-18`, `--fix-stale-locks`).
+New repositories onboard in under 60 seconds with read-only X-Ray analysis (`uvx epic-operating-system init --dry-run`), multi-language profiler hints, and optional starter-epic installation via `scripts/install.py --with-starter`. `epic.py doctor` runs **19 automated health checks** (`DOC-01`..`DOC-19`), including private-leak detection (`PRIV-05`), stale backlog reconciliation, plugin drift checks, TOCTOU-hardened stale Git lockfile remediation (`DOC-18`, `--fix-stale-locks`), and silent-when-unconfigured governance hygiene (`DOC-19`).
 
 - **Learn more:** [Quick Start](../QUICKSTART.md) · [Installation Guide](INSTALLATION.md) · [Adopting an Existing Repo Handbook](handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)
+
+### 1.6 Reversible Card Archive, Trash Bin & `wait-human` Gates
+
+`framework/eos_card_lifecycle.py` supports reversible `eos archive` / `unarchive` (`_eos/archive/`) and `eos trash` / `restore` (`_eos/trash/`), while reserving `eos purge --confirm-purge` strictly for local human CLI (`CardArchiveTrashGateMatrix.lean`). `framework/eos_human_wait.py` (`eos wait-human` / `resume-human`) pauses wall-minute budget clocks and exempts human-gated cards from stall reclaim (`HumanWaitGateMatrix.lean`).
+
+- **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -150,23 +157,23 @@ Every new session rehydrates deterministically from `specs/EOS_HOME.md`, `_eos/S
 
 - **Learn more:** [EOS Best Practices Handbook](handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [User Guide](USER_GUIDE.md)
 
-### 3.2 Hybrid Local Recall (`eos recall` Dual-Table FTS5 + 2-Hop Graph)
+### 3.2 Hybrid Local Recall (`eos recall` `O(N)` GraphRAG Schema v2)
 
-`epic.py recall` searches shipped cards, standing decisions, Negative Memory, and specs using a local-only `.eos-local/recall_index.sqlite` (`0600`, symlink-guarded) with strictly partitioned dual FTS5 tables (`fts_public` vs. `fts_private`), 45-day recency decay, 2-hop Knowledge Graph bridges (pre-stripping private vertices), and opt-in loopback-only embeddings.
+`epic.py recall` searches shipped cards, standing decisions, Negative Memory, and specs using a local-only `.eos-local/recall_index.sqlite` (`SCHEMA_VERSION = 2`, `0600`, `O_NOFOLLOW`) with `O(N)` inverted path-bucket edge indexing, strictly partitioned `fts_public`/`doc_chunks` vs. `fts_private`/`doc_chunks_private` tables, pre-redirection `is_private = 0` stripping, weighted bounded PPR, `ResultsLedger` tombstone salience, `--graph-weight`, 45-day recency decay, and opt-in loopback-only embeddings.
 
-- **Learn more:** [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)
+- **Learn more:** [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)
 
-### 3.3 Declarative `wake_on:` Conditional Triggers
+### 3.3 Declarative `wake_on:` Conditional Triggers & Cross-Repo Links
 
-Deferred or parked cards can declare read-only `wake_on:` conditions (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`). EOS evaluates them passively at `$0` LLM cost inside `epic.py ready`, `epic.py status`, `epic.py doctor` (`DOC-16`), and the Dashboard `/api/wake-triggers` panel (`Wake to Todo` / `Snooze 7d`).
+Deferred or parked cards can declare read-only `wake_on:` conditions (`date`, `epic_complete`, `card_done`, `git_tag`, `sentinel_ready`) evaluated passively at `$0` LLM cost (`DOC-16`, `Wake to Todo` / `Snooze 7d`). Multi-repo teams can also declare `<repo-slug>:<CARD_ID>` links via `framework/eos_cross_repo.py` (`~/.eos/repos.yaml`, cycle/depth validation, and `CrossRepoLinkGateMatrix.lean` privacy redaction).
 
-- **Learn more:** [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)
+- **Learn more:** [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)
 
-### 3.4 Federated Knowledge Inventories & Drift Detection
+### 3.4 Git-Native Knowledge Factory (`KFL`/`DEC`) & Drift Detection
 
-`framework/knowledge.py`, `audit_state.py`, and `epic.py snapshot` build sharded lexical inventories across local repositories, verify exact Markdown section hashes, and flag stale claims (`NEEDS_REVIEW`) whenever upstream specs or code drift.
+Curate *Skills* (Layer-1 immutable), *Domain Knowledge*, and *Data Access* (`visibility: private` fail-closed) under stage `KFL` using `knowledge-card` / `knowledge-flag` templates and the `knowledge-curator-loop` blueprint (`eos knowledge check|flag|impact`). `framework/knowledge.py`, `audit_state.py`, and `epic.py snapshot` build sharded lexical inventories across local repositories and flag stale claims (`NEEDS_REVIEW`).
 
-- **Learn more:** [Architecture §1](ARCHITECTURE.md#1-system-overview--record-ownership) · [Knowledge Base & Non-Code Handbook](handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
+- **Learn more:** [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Architecture §1](ARCHITECTURE.md#1-system-overview--record-ownership) · [Knowledge Base & Non-Code Handbook](handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -198,12 +205,12 @@ Cards support typed **Factory Personas** (e.g., read-only spec reviewers or veri
 
 EOS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v1.8.0`) |
+| Layer | Technology | Current Verified Coverage (`v1.9.0`) |
 | :--- | :--- | :--- |
-| **1. Static CI Ratchets** | `scripts/check_eos_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy & anchor ratchets |
-| **2. Seeded Chaos Fuzzing** | Pure Python stdlib property/chaos suites | Multi-process claim races, corruption recovery, symlink/traversal fuzzing |
-| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **41 modules / 325 public theorems** (`297` public `decide`, `359` total) exported directly from live Python |
-| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **7 models / 14 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2.97M+` states) |
+| **1. Static CI Ratchets** | `scripts/check_eos_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`), constitution & anchor ratchets |
+| **2. Seeded Chaos Fuzzing** | Pure Python stdlib property/chaos suites | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback fuzzing |
+| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **56 modules / 462 public theorems** exported directly from live Python |
+| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **9 models / 18 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,987,770` Fixed states) |
 
 - **Learn more:** [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](VERIFICATION.md)
 
@@ -227,49 +234,49 @@ Stream #1 **`Inbox`** (`kind: triage_inbox`, `auto_dispatch: false`) quarantines
 
 - **Learn more:** [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)
 
-### 5.2 Dual Email Bridge (Gmail Plus-Addressing & Cloudflare Email Worker)
+### 5.2 Two-Tier Community & Support Control Plane (`support@epicos.dev` & Email Bridges)
 
-Ingest verified emails into Stream #1 `Inbox` from mobile devices, teammates, or Google Workspace Gemini using either Gmail plus-addressing (`<mailbox>+eos-inbox[-<repo>]@<domain>`) or a custom domain routed through an HMAC-SHA256-signed Cloudflare Email Worker (`eos intake sync-email`), with DKIM/DMARC/sender-allowlist checks and replay-nonce deduplication proven in `EmailIntakeGateMatrix.lean`.
+Pair EOS's **Public GitHub Front Door** (`eos gh sync-community`, `eos intake sync-github` with conditional `ETag` polling via `eos_remote_transport.py`) with a **Private `support@epicos.dev` Back Office** (`support_public_quarantined` Cloudflare Email Worker HMAC + local `.eml`/`.mbox` sync, `PRIV-05` tracked PII/policy guards, and Ship-to-Notify zero-PII `promoted_from` linkage).
 
-- **Learn more:** [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)
+- **Learn more:** [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)
 
-### 5.3 Push-on-Intake Board Notifications & `$0` 60s `--watch-inbox` Polling
+### 5.3 Outbound Reply Gate, Owner Email-to-CoS, `launchd` & `--watch-inbox`
 
-Every new quarantined `INB-*` drop emits a metadata-only Push-on-Intake notice onto `.eos-board/` so active swarms see relevant intake immediately — backed by a `$0` 60-second fallback watcher (`eos board watch --watch-inbox`) and suggest-only `eos reflex eval` triage hints.
+Every new quarantined `INB-*` drop emits a metadata-only Push-on-Intake notice onto `.eos-board/` backed by `$0` 60-second `board watch --watch-inbox` polling. Outbound replies use `$0` `eos recall` draft generation (`eos intake reply-draft`) gated by human TOCTOU `--toctou-hash` checks (`OutboundReplyGateMatrix.lean`) and physical rate fuses, while `framework/eos_email_cos.py` adds authenticated Owner Email-to-CoS and macOS `launchd` service setup (`eos service install-launchd`).
 
-- **Learn more:** [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)
+- **Learn more:** [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 6. Opt-In Autopilot, Safety Kernel, Reflexes & Admitted Skills
+## 6. Opt-In Autopilot v2, Policy Studio, AI Constitution & Causal Rollback
 
-EOS stays passive and human-driven by default, with an opt-in, formally bounded local Autopilot layer when you want agents to dispatch and verify cards continuously.
+EOS enforces a strict **Non-Autopilot Zero-Tax default** (`is_governance_configured()` is `False` on unconfigured repos, keeping `DOC-19` silent and standard swarms zero-friction). When opted in via `/eos-govern`, `eos/mandates.yaml`, or `--with-module autopilot`, EOS provides bounded governance, formal safety walls, and autonomous execution.
 
-### 6.1 Layer-1 Capability Profiles, Budget Pacing & `<= 5s` Global Kill-Switch
+### 6.1 Default EOS AI Constitution (`Layer 0.5`), Policy Studio & `L0..L4` Envelope
 
-`framework/eos_autopilot_kernel.py` enforces immutable Layer-1 `allow:`/`deny:` capability lattices (`basic` / `engineer` profiles monotonically clamped by `master_policy.yaml`), four-band Green/Amber/Orange/Red budget pacing, symmetric Positive+Negative `ResultsLedger` (`0600`), and a `<= 5s` global kill-switch (`eos kill-switch`, `os.killpg` + board pause, verified in `EOSAutopilotKillSwitch.tla` and `DOC-17`).
+`framework/eos_mandates.py` enforces the agent-immutable **`Layer 0.5` Default EOS AI Constitution** (Articles I–V + Legal & Ethical Fair-Competition Clause; additive human `eos/constitution.yaml` preserved on `--upgrade`), the **3-Choice Policy Studio** (`9` governance mandate templates, pure declarative predicate AST without `eval()` or user regexes, `8` monotonic dials, Shadow Mode simulation, `mandate_epoch` + `50`-epoch snapshot ring, TTL steering), and the **`L0..L4` Self-Improvement Envelope** (`PolicyAmendmentGateMatrix.lean`).
 
-- **Learn more:** [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
+- **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)
 
-### 6.2 Opt-In `eos dispatch` Autopilot & Isolated Worktree Runners
+### 6.2 Autopilot v2 (`3A–3D`), 4-Phase Journal & `<= 5s` Global Kill-Switch
 
-Enable `--with-module autopilot` to run bounded local `eos dispatch` loops over ready cards inside isolated sibling Git worktrees with scrubbed runner environments, 5-second watchdog termination, and automatic `eos rewind` on crash or budget overrun.
+`framework/eos_autopilot_kernel.py` and optional `modules/autopilot/` enforce Layer-1 `allow:`/`deny:` lattices (`basic`/`engineer` clamped by `master_policy.yaml`), Green/Amber/Orange/Red budget pacing + `$0.50` per-slot budget reservations, the **4-Phase Journal** (exit `0` cannot mark `done` directly without diff-size checks, fresh `HEAD` receipt, and Cross-Model audit), `3A` self-heal oscillation/monotonic/churn breakers, `3B–3C` Canary/Cooloff/watchdog, `3D` guarded Draft Auto-PR via `eos_remote_transport.py`, and the `<= 5s` `os.killpg` global kill-switch (`EOSAutopilotKillSwitch.tla`, `EOSAutopilotSelfHealLoop.tla`).
 
-- **Learn more:** [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
+- **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 
-### 6.3 `$0` Reactive Reflex Tree (`eos reflex`) & SHA-256 Admitted Skills (`eos skills`)
+### 6.3 Blocking `DEC-*` Decisions, Causal Rollback & Closed-Loop Authority
 
-`eos reflex` evaluates deterministic `$0` local reactive rules (`addressed` / `failed` / `approval`) with hop-limit and slot-cap guards. `eos skills` manages a SHA-256-pinned Admitted Skill Library (`AdmittedSkillPromotionGateMatrix.lean`) preventing silent prompt or script drift.
+Pending `DEC-*` decisions unconditionally block affected cards from `claim` and `dispatch` (`DecisionBlockGateMatrix.lean`, `EOSPolicyEpochDecisionBlock.tla`). `eos decide rollback` computes a `--dry-run` causal lineage + TOCTOU `--confirm-sha`, halts on human-authored commits (`human_commit_conflicts`), preserves diamond dependencies (`diamond_conflicts`), and reverts `main` non-destructively while quarantining open Autopilot PRs. `framework/eos_control_loops.py` enforces single-owner control authority to prevent dual-supervisor tug-of-war.
 
-- **Learn more:** [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
+- **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)
 
-### 6.4 Factory-as-Code (`eos_factory.yaml`) & Readiness Scoring (`ready --score`)
+### 6.4 `$0` Reactive Reflexes, Admitted Skills, Sandboxed Methodologies & `eos_factory.yaml`
 
-Declare repo-native factory stages, verification hooks, and review policy in a single reviewable `eos_factory.yaml` compiled atomically via `epic.py factory plan|apply` (`FactoryApplyPolicyMatrix.lean`, strictly subordinate to `master_policy.yaml`). Score every candidate card for agent readiness before claiming via `epic.py ready --score`.
+`eos reflex` evaluates deterministic `$0` local reactive rules (`addressed`/`failed`/`approval`) with hop-limit and slot-cap guards, while `eos skills` manages SHA-256-pinned Admitted Skills and `framework/eos_methodologies.py` wraps external skills in `L0..L4` policy sandboxes alongside a `$0` skill router. `eos_factory.py` compiles declarative `eos_factory.yaml` into `eos/eos_repo_config.yaml`, and `eos ready --score` scores candidate card readiness `0–100`.
 
-- **Learn more:** [Inbox Triage, Push-on-Intake & Dual Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)
+- **Learn more:** [Autonomous Project Lifecycle Handbook](handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)
 
 [↑ Back to Top](#table-of-contents)
 
@@ -281,13 +288,13 @@ Supervise single repos or multi-repo portfolios visually in the browser or headl
 
 ### 7.1 Zero-CDN 14-Language RTL Dashboard & Multi-Repo Portfolio Mode
 
-`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, and **14-language RTL UI** (`1,954` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
+`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,090` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [Architecture §3](ARCHITECTURE.md#3-dashboard-multi-repo-portfolio--public-export-boundaries)
 
-### 7.2 Rolling Phased Chat & `$0` Built-In EOS Assistant
+### 7.2 Rolling Phased Chat & 4-Tier Hybrid Dashboard Chat
 
-The Dashboard includes an embedded **`$0` Local EOS Assistant** (grounded dynamically in `EOS_ASSISTANT_KNOWLEDGE.md` and live repo state with zero API key needed) plus optional multi-provider Rolling Phased Chat (Ollama, OpenRouter, Gemini, OpenAI, Anthropic) with automatic context rollover, cross-phase archive search, and server-side claimed-card mutation stripping.
+The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local grounded mode via `EOS_ASSISTANT_KNOWLEDGE.md` + local Ollama/LM Studio detection + BYO-LLM OpenRouter/Gemini/OpenAI/Anthropic via env vars only + automatic context-rollover search across `.eos-chat/`), delivering zero-API-key local answers, cross-phase memory, and `[Approve & Apply]` proposals with server-side claimed-card mutation stripping.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [FAQ](FAQ.md)
 
@@ -311,11 +318,11 @@ The Dashboard includes an embedded **`$0` Local EOS Assistant** (grounded dynami
 
 EOS plugs directly into the coding agents, editors, issue trackers, and automation pipelines you already run.
 
-### 8.1 Native MCP Server (`43` Tools, `4` Profiles, `8` Resources & `15` Client Presets)
+### 8.1 Native MCP Server (`53` Tools, `5` Profiles, Loopback HTTP MCP & `15` Presets)
 
-`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server with **4 least-privilege profiles** (`readonly`: `23` tools, `inbox_only`: `1` blind write-only tool, `cos`: `41` tools, `full`: `43` tools), typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **15 `--client` presets** (`claude`, `antigravity`, `cursor`, `devin`, `openclaw`, `vscode`, `windsurf`, `generic`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`, `gemini-cli`).
+`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `eos mcp serve --transport http` with `0o600` hashed bearer tokens and `60 req/min` rate limits) with **5 least-privilege profiles** (`readonly`: `25` tools, `owner_readonly`: `25` tools with owner private-stream access, `inbox_only`: `1` blind write-only tool, `cos`: `51` tools, `full`: `53` tools), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `5` profiles, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **15 `--client` presets**.
 
-- **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
+- **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 
 ### 8.2 Native Agent Client Protocol (`eos acp serve`)
 
@@ -323,9 +330,9 @@ EOS plugs directly into the coding agents, editors, issue trackers, and automati
 
 - **Learn more:** [Autopilot Safety Kernel, Reflexes, Skills & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)
 
-### 8.3 Official IDE Plugins & `13` Native `/eos*` Slash Commands
+### 8.3 Official IDE Plugins & `14` Native `/eos*` Slash Commands (`/eos-govern`)
 
-`scripts/install_plugin.py` packages and installs native EOS bundles for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, and Amp — shipping **13 native `/eos*` slash commands** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-plan`, `/eos-design`, `/eos-crucible`, `/eos-audit`, `/eos-harden`, `/eos-rewind`, `/eos-ship`, `/eos-top`).
+`scripts/install_plugin.py` packages and installs native EOS bundles for Antigravity, Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, and Amp — shipping **14 native `/eos*` slash commands** (`/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-plan`, `/eos-design`, `/eos-govern`, `/eos-crucible`, `/eos-audit`, `/eos-harden`, `/eos-rewind`, `/eos-ship`, `/eos-top`) and `15` skills.
 
 - **Learn more:** [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)
 
@@ -397,9 +404,9 @@ Measure-first Tier 0/1/2 performance optimization loops across Python (`cProfile
 
 - **Learn more:** [Releases & Postmortems Handbook](handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [SRE & Incident Operations Handbook](handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)
 
-### 10.4 `20` Card Templates, `13` Loop Blueprints & UI Highlight Decks
+### 10.4 `23` Card Templates, `9` Mandate Templates, `14` Blueprints & UI Highlight Decks
 
-Instantiate **20 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`), **13 atomic multi-card loop blueprints** (`epic.py blueprint apply`: `autoresearch`, `eval-driven-feature`, `expand-contract-migration`, `hardened-epic`, `hygiene-and-docs-sweep`, `incident-postmortem-loop`, `lean-proof-campaign`, `nested-program`, `profile-guided-speedup`, `research-discovery`, `rigorous-design-loop`, `system-redesign-audit`, `verified-release`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
+Instantiate **23 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`), **9 governance mandate templates** (`epic.py mandate templates`), **14 atomic multi-card loop blueprints** (`epic.py blueprint apply`: adding `knowledge-curator-loop`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
 
 - **Learn more:** [Templates, Blueprints & UI Highlight Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)
 
@@ -431,6 +438,6 @@ EOS separates public repo state from private gitignored streams (`.eos-local/pri
 
 ---
 
-*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 37 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (72 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
+*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 40 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (79 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)
