@@ -9,17 +9,17 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
-| S2 | 3 | 0 | 0 | 4 | 0 | 0 | 0 | 7 |
+| S2 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
 | S4 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S5 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **10** | **0** | **0** | **8** | **0** | **0** | **0** | **18** |
+| **Total** | **7** | **0** | **0** | **11** | **0** | **0** | **0** | **18** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 8 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
+| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 11 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
 
 ## Cards
 
@@ -40,9 +40,9 @@
 | [S2-02](../work/S2-02.md) | Pass 1 Flesh-Out — Solidify External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging (S1-02 Gaps + Contract Tests) | done | — | fleshout-connectors-apis | — | G2 | S1-01, S1-02, S1-03, S1-04 |
 | [S2-03](../work/S2-03.md) | Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Ergonomics & 14-Language i18n/RTL (S1-03 Pro + Clueless-User Critic Fixes) | done | — | fleshout-ux-i18n | — | G2 | S1-01, S1-02, S1-03, S1-04 |
 | [S2-04](../work/S2-04.md) | Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guided-speedup), Repo Hygiene Cleanup & Strengthen Weak EOS Handbooks/Blueprints | done | — | fleshout-perf-hygiene-handbooks | — | G2 | S1-01, S1-02, S1-03, S1-04 |
-| [S2-05](../work/S2-05.md) | Pass 1 Build — Cloudflare Turnstile Web Contact & Support Form (epicos.dev + Reusable examples/integrations/cloudflare-turnstile-contact-form/) | todo | — | turnstile-contact-form | — | G2 | S2-02 |
-| [S2-06](../work/S2-06.md) | Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-human, Auto-Sentinels, Pure-Python Destructive-Command Guard (eos guard), gstack Interop, Review-Contract Gate & Skill Context-Bill | todo | — | shakeout-loops-skills-wait | — | G2 | S2-01 |
-| [S2-07](../work/S2-07.md) | Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP MCP, Archive/Trash, Email-to-CoS & Cross-Platform Background Service Installers (macOS/Linux/Windows) + Opt-In Init & Handbook | todo | — | shakeout-http-mcp-email-cos | — | G2 | S2-02, S2-04 |
+| [S2-05](../work/S2-05.md) | Pass 1 Build — Cloudflare Turnstile Web Contact & Support Form (epicos.dev + Reusable examples/integrations/cloudflare-turnstile-contact-form/) | done | — | turnstile-contact-form | — | G2 | S2-02 |
+| [S2-06](../work/S2-06.md) | Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-human, Auto-Sentinels, Pure-Python Destructive-Command Guard (eos guard), gstack Interop, Review-Contract Gate & Skill Context-Bill | done | — | shakeout-loops-skills-wait | — | G2 | S2-01 |
+| [S2-07](../work/S2-07.md) | Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP MCP, Archive/Trash, Email-to-CoS & Cross-Platform Background Service Installers (macOS/Linux/Windows) + Opt-In Init & Handbook | done | — | shakeout-http-mcp-email-cos | — | G2 | S2-02, S2-04 |
 
 ### S3
 

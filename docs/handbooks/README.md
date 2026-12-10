@@ -213,6 +213,7 @@ python3 framework/epic.py sim-lab --json
 38. **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Run opt-in Autopilot v2 (`3A–3D` self-healing, 4-phase journal, guarded Draft Auto-PR), 3-Choice Policy Studio (`eos/mandates.yaml`, `9` mandate templates, `8` dials, Shadow mode, `50`-epoch ring, TTL steering), Default EOS AI Constitution (`Layer 0.5`, Articles I–V), Causal Decision Rollback (`DEC-*`, Human-Commit Guard, diamond preservation), `L0..L4` self-improvement envelope, closed-loop authority (`eos_control_loops.py`), policy-sandboxed methodologies (`eos_methodologies.py`), `wait-human`/`resume-human`, and reversible `archive`/`trash`/`restore` (`DOC-19`, Non-Autopilot Zero-Tax default).
 39. **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Operate the Two-Tier Community & Support Control Plane (Public GitHub Front Door via `github_bridge` + Private `support@epicos.dev` Back Office via `support_public_quarantined`), `PRIV-05` privacy guards, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies, physical rate fuses, Owner Email-to-CoS, macOS `launchd` watchers (`service install-launchd`), and hardened loopback HTTP MCP (`owner_readonly`).
 40. **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — Curate `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*), audit `governs` / `ttl_expired` / `stale_governance` / `impact()`, query large repositories in `O(N)` with `eos recall` Schema v2 GraphRAG (path-bucket index, `doc_chunks`, weighted PPR, `ResultsLedger` tombstone salience, `--graph-weight`), and enforce cycle/privacy-checked Cross-Repo Dependency Links (`eos_cross_repo.py`).
+41. **[Background Services & Auto-Start Handbook](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)** — Opt-in cross-platform non-root background services (`eos service render|install|status|uninstall`) for macOS `launchd`, Linux `systemd --user`, and Windows Task Scheduler, sleep/wake catch-up matrix, log inspection, and strict `[y/N]` consent in `eos init`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -262,6 +263,7 @@ python3 framework/epic.py sim-lab --json
 | Configure Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` AI Constitution, Causal Decision Rollback, `wait-human`, or reversible archive/trash | [AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) |
 | Run the Two-Tier GitHub + `support@epicos.dev` Support Control Plane, Owner Email-to-CoS, `launchd`, or loopback HTTP MCP (`owner_readonly`) | [COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) |
 | Build a Git-native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, or Cross-Repo Dependency Links | [KNOWLEDGE_FACTORY_HANDBOOK.md](KNOWLEDGE_FACTORY_HANDBOOK.md) |
+| Install opt-in background services (`eos service`) on macOS `launchd`, Linux `systemd`, or Windows Task Scheduler | [BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) |
 
 ---
 

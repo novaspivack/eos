@@ -88,15 +88,15 @@ jobs:
               print("ERROR: Missing hmac_envelope in email dispatch payload (failing closed).", file=sys.stderr)
               sys.exit(1)
 
-          verified = eos_intake.verify_cloudflare_hmac_envelope(
-              payload_str=str(envelope.get("payload") or ""),
+          ok, reason = eos_intake.verify_cloudflare_hmac_envelope(
+              str(envelope.get("payload") or "").encode("utf-8"),
+              secret=secret,
               signature_header=str(envelope.get("signature") or ""),
               timestamp_header=str(envelope.get("timestamp") or ""),
-              nonce=str(envelope.get("nonce") or ""),
-              secret=secret,
+              nonce_header=str(envelope.get("nonce") or ""),
           )
-          if not verified.get("ok"):
-              print(f"ERROR: HMAC verification failed: {verified.get('reason')}", file=sys.stderr)
+          if not ok:
+              print(f"ERROR: HMAC verification failed: {reason}", file=sys.stderr)
               sys.exit(1)
 
           with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:

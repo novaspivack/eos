@@ -378,7 +378,7 @@ MCP_RESOURCE_GATE_VERDICTS: tuple[str, ...] = (
     "allow_private_local",
     "filter_private",
 )
-SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-03-26", "2024-11-05")
+SUPPORTED_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 
 HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(

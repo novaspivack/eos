@@ -13530,6 +13530,9 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp.add_argument("--no-open", dest="no_open", action="store_true", help="do not auto-open the local EOS Dashboard in a browser after init")
         sp.add_argument("--allow-non-git", dest="allow_non_git", action="store_true", help="allow repo onboarding outside a Git repository")
         sp.add_argument("--port", type=int, default=8765, help="dashboard port when launching UI (default: 8765)")
+        sp.add_argument("--install-services", dest="install_services", action="store_true", help="opt-in install user-level OS background services (macOS launchd / Linux systemd / Windows Task Scheduler)")
+        sp.add_argument("--services", dest="services", nargs="+", default=None, help="background services to install with --install-services (watcher, reflex, dashboard, mcp_http)")
+        sp.add_argument("--service-os", dest="service_os", default=None, choices=("macos", "linux", "windows"), help="override target OS for --install-services")
         sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     ini = sub.add_parser("init", help="onboard a repository (`eos init`) or bootstrap _eos/ for an epic (`epic.py init --epic ... --id ... --title ...`)")
@@ -13858,6 +13861,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     it_w = it_sub.add_parser("watch-email", help="inspect/run email bridge watcher or install launchd email-watcher service")
     it_w.add_argument("--install-launchd", dest="install_launchd", action="store_true", help="install macOS launchd plist for dev.epicos.email-watcher")
+    it_w.add_argument("--once", action="store_true", help="run a single lockfile-guarded email poll tick")
+    it_w.add_argument("--loop", action="store_true", help="run continuous email polling loop with exponential backoff")
+    it_w.add_argument("--interval", type=float, default=60.0, help="poll interval in seconds when --loop is set (default: 60)")
+    it_w.add_argument("--max-iterations", dest="max_iterations", type=int, default=None, help="optional max loop iterations")
+    it_w.add_argument("--max-burst", dest="max_burst", type=int, default=20, help="max messages per sleep/wake catch-up burst (default: 20)")
     it_w.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing files or mutating state")
     it_w.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
     it_w.add_argument("--launch-agents-dir", dest="launch_agents_dir", type=Path, default=None, help="override ~/Library/LaunchAgents directory")
@@ -15081,16 +15089,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prg_p.add_argument("--actor", default="human", help="actor handle (strictly human-only; default: human)")
     prg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    svc_p = sub.add_parser("service", help="manage macOS launchd auto-start services for EOS Dashboard, Email Watcher, and Tunnel")
-    svc_sub = svc_p.add_subparsers(dest="service_cmd", required=True)
-    svc_la = svc_sub.add_parser("install-launchd", help="generate/install macOS ~/Library/LaunchAgents/dev.epicos.*.plist")
-    svc_la.add_argument("--with-tunnel", dest="with_tunnel", action="store_true", help="also include dev.epicos.tunnel cloudflared plist")
-    svc_la.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview generated plists without writing files")
-    svc_la.add_argument("--launch-agents-dir", dest="launch_agents_dir", type=Path, default=None, help="override ~/Library/LaunchAgents directory")
-    svc_la.add_argument("--port", type=int, default=8765, help="dashboard port (default: 8765)")
-    svc_la.add_argument("--tunnel-name", dest="tunnel_name", default="epicos-tunnel", help="cloudflared tunnel name (default: epicos-tunnel)")
-    svc_la.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
-    svc_la.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    import eos_service as _eos_service_cli  # noqa: PLC0415
+    import eos_email_cos as _eos_email_cos_cli  # noqa: PLC0415
+
+    _eos_service_cli.register_service_cli(sub)
+    _eos_email_cos_cli.register_email_cos_cli(sub)
 
     gd_p = sub.add_parser("guard", help="pure-Python destructive-command guard and temporary edit-scope freeze")
     gd_sub = gd_p.add_subparsers(dest="guard_cmd", required=True)
@@ -15205,6 +15208,9 @@ def main(argv: list[str] | None = None) -> int:
                 no_open=bool(getattr(args, "no_open", False)),
                 allow_non_git=bool(getattr(args, "allow_non_git", False)),
                 port=int(getattr(args, "port", 8765) or 8765),
+                install_services=True if getattr(args, "install_services", False) else None,
+                services=tuple(args.services) if getattr(args, "services", None) else None,
+                service_os=getattr(args, "service_os", None),
             )
             if getattr(args, "as_json", False):
                 print(json.dumps(res, indent=2, default=str))
@@ -19019,6 +19025,8 @@ def main(argv: list[str] | None = None) -> int:
                         tag = " (dry-run)" if res.get("dry_run") else ""
                         print(f"watch-email launchd{tag}: {res['count']} service(s) -> {res['launch_agents_dir']}")
                     return 0
+                if getattr(args, "loop", False) or getattr(args, "once", False):
+                    return _eos_email_cos.run_email_cos_cli(args, repo_root)
                 has_input = bool(args.use_stdin or args.from_json or args.from_eml or args.from_mbox)
                 if has_input:
                     stdin_text = sys.stdin.read() if args.use_stdin else None
@@ -19058,30 +19066,15 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             return 2
         if args.cmd == "service":
+            import eos_service as _eos_service  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            return _eos_service.run_service_cli(args, repo_root)
+        if args.cmd == "mail":
             import eos_email_cos as _eos_email_cos  # noqa: PLC0415
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
-            if args.service_cmd == "install-launchd":
-                svcs = ["dashboard", "email-watcher"]
-                if getattr(args, "with_tunnel", False):
-                    svcs.append("tunnel")
-                res = _eos_email_cos.install_launchd_services(
-                    repo_root,
-                    services=tuple(svcs),
-                    launch_agents_dir=args.launch_agents_dir,
-                    dry_run=bool(args.dry_run),
-                    port=int(args.port or 8765),
-                    tunnel_name=args.tunnel_name,
-                )
-                if args.as_json:
-                    print(json.dumps(res, indent=2))
-                else:
-                    tag = " (dry-run)" if res.get("dry_run") else ""
-                    print(f"install-launchd{tag}: {res['count']} service(s) -> {res['launch_agents_dir']}")
-                    for item in res["services"]:
-                        print(f"  - {item['label']} ({item['service']}): {item['path']}")
-                return 0
-            return 2
+            return _eos_email_cos.run_email_cos_cli(args, repo_root)
         if args.cmd == "factory":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
             if args.factory_cmd == "export":
