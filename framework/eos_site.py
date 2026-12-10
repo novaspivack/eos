@@ -19,6 +19,7 @@ import html
 import http.server
 import inspect
 import json
+import logging
 import os
 import re
 import secrets
@@ -30,6 +31,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import warnings
 import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +49,7 @@ import eos_control
 import eos_privacy
 import eos_proof
 import eos_replay
+import eos_secret_patterns
 try:
     import eos_finops
 except ImportError:  # pragma: no cover
@@ -267,20 +270,22 @@ def _is_forbidden_doc_path(rel_parts: tuple[str, ...], *, allow_private_stream_m
     return False
 
 
-def _is_private_visibility_card_file(path: Path) -> bool:
-    """Return True if a Markdown file's YAML front matter declares ``visibility: private``."""
-    if path.suffix.lower() != ".md" or not path.is_file():
-        return False
+def _is_private_visibility_card_file(path: Path, *, include_repo_private: bool = False) -> bool:
+    """Fail-closed check returning True if a Markdown file declares private visibility or fails to read/parse."""
     try:
+        if path.is_symlink():
+            return True
+        if path.suffix.lower() != ".md" or not path.is_file():
+            return False
         with path.open("r", encoding="utf-8", errors="replace") as fh:
             head = fh.read(65536)
     except OSError:
-        return False
+        return True
     if not head.startswith("---"):
         return False
     lines = head.splitlines()
     if not lines or lines[0].strip() != "---":
-        return False
+        return True
     fm_lines: list[str] = []
     closed = False
     for ln in lines[1:]:
@@ -289,14 +294,22 @@ def _is_private_visibility_card_file(path: Path) -> bool:
             break
         fm_lines.append(ln)
     if not closed:
-        return False
+        return True
     try:
         parsed = eos_config.yaml_safe_load("\n".join(fm_lines)) or {}
-    except Exception:  # noqa: BLE001
-        return False
+    except Exception:  # noqa: BLE001 — fail closed on malformed frontmatter
+        return True
     if not isinstance(parsed, dict):
+        return True
+    if bool(parsed.get("private", False)):
+        return True
+    raw_vis = parsed.get("visibility")
+    if raw_vis is None or (isinstance(raw_vis, str) and not raw_vis.strip()):
         return False
-    return str(parsed.get("visibility") or "").strip().lower() == "private"
+    try:
+        return eos_privacy.is_private_visibility(raw_vis, include_repo_private=include_repo_private)
+    except ValueError:
+        return True
 
 
 def _extract_host_port(host_header: str) -> int | None:
@@ -1409,6 +1422,35 @@ def build_site(
         epic_mod=epic_mod,
         lite=False,
     )
+    static_warnings: list[str] = []
+    if not exclude_private:
+        priv_stream_count = sum(
+            1
+            for s in (snapshot.get("streams") or [])
+            if isinstance(s, dict)
+            and (
+                bool(s.get("private"))
+                or str(s.get("visibility") or "").strip().lower() in ("private", "local_private", "repo_private", "tracked")
+            )
+        )
+        priv_item_count = sum(
+            1
+            for it in (snapshot.get("items") or [])
+            if isinstance(it, dict)
+            and (
+                bool(it.get("private"))
+                or str(it.get("visibility") or "").strip().lower() in ("private", "local_private", "repo_private", "tracked")
+            )
+        )
+        if priv_stream_count or priv_item_count:
+            warn_msg = (
+                f"build_site(exclude_private=False) wrote {priv_stream_count} private/repo_private stream(s) "
+                f"and {priv_item_count} private/repo_private item(s) to static site output {out.name}; "
+                "use exclude_private=True or export_public_progress() before publishing."
+            )
+            static_warnings.append(warn_msg)
+            logging.getLogger("eos_site").warning(warn_msg)
+            warnings.warn(warn_msg, UserWarning, stacklevel=2)
     html_doc = render_site_html(snapshot, live_api_url=None, writable=False, csrf_token=None)
     index_path = atomic_write_text(out / "index.html", html_doc, encoding="utf-8")
     snapshot_path = atomic_write_json(out / "snapshot.json", snapshot, indent=2, ensure_ascii=False)
@@ -1416,6 +1458,7 @@ def build_site(
         "index_path": index_path,
         "snapshot_path": snapshot_path,
         "snapshot": snapshot,
+        "warnings": static_warnings,
     }
 
 
@@ -1424,15 +1467,9 @@ class PublicExportHygieneError(ValueError):
 
 
 _PUBLIC_HYGIENE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Email address / PII", re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")),
-    ("OpenAI/Anthropic-style key", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
-    ("GitHub personal access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
-    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("AWS access key ID", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("Private key PEM header", re.compile(r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----")),
-    ("Bearer/JWT token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("Local macOS/Linux user home path", re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")),
+    ("Email address / PII", eos_secret_patterns._EMAIL_RE),
+    *eos_secret_patterns.SECRET_PATTERNS,
+    ("Local macOS/Linux user home path", eos_secret_patterns.LOCAL_HOME_PATH_PATTERN),
     ("Local Windows user home path", re.compile(r"[A-Za-z]:\\\\Users\\\\[A-Za-z0-9._-]+\\\\")),
 )
 
@@ -1472,6 +1509,7 @@ _FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
 
 
 VALID_PUBLIC_STREAM_VISIBILITIES: tuple[str, ...] = ("public", "private", "ops")
+_EXTENDED_PUBLIC_STRIP_VISIBILITIES: frozenset[str] = frozenset({"repo_private", "tracked", "local_private"})
 VALID_PUBLIC_FIELD_CLASSES: tuple[str, ...] = (
     "public_summary",
     "ops_pii",
@@ -1504,11 +1542,12 @@ def evaluate_public_export_filter(
     ``formal/lean/EOSFormal/PublicExportFilterMatrix.lean``.
 
     Invariants (unconditional strip regardless of visibility or module):
-      - Private streams (``stream_visibility == "private"``) and ops streams (``"ops"``).
+      - Private streams (``"private"``, ``"local_private"``, ``"repo_private"``, ``"tracked"``)
+        and ops streams (``"ops"``).
       - Forbidden sensitive field classes: ``ops_pii``, ``repo_root``, ``board``, ``owner_inbox``.
       - ``ops`` module artifacts (``module_type == "ops"``).
     """
-    if stream_visibility not in VALID_PUBLIC_STREAM_VISIBILITIES:
+    if stream_visibility not in VALID_PUBLIC_STREAM_VISIBILITIES and stream_visibility not in _EXTENDED_PUBLIC_STRIP_VISIBILITIES:
         raise ValueError(f"Invalid stream_visibility: {stream_visibility!r}")
     if field_class not in VALID_PUBLIC_FIELD_CLASSES:
         raise ValueError(f"Invalid field_class: {field_class!r}")
@@ -1517,7 +1556,7 @@ def evaluate_public_export_filter(
     if repo_visibility not in VALID_PUBLIC_REPO_VISIBILITIES:
         raise ValueError(f"Invalid repo_visibility: {repo_visibility!r}")
 
-    if stream_visibility in ("private", "ops"):
+    if stream_visibility in ("private", "ops", "repo_private", "tracked", "local_private"):
         return "strip"
     if field_class in ("ops_pii", "repo_root", "board", "owner_inbox"):
         return "strip"
@@ -1609,7 +1648,21 @@ def check_public_secret_hygiene(
 
     for label, pat in _PUBLIC_HYGIENE_PATTERNS:
         if pat.search(serialized):
-            violations.append(f"Public export hygiene violation ({label})")
+            msg = f"Public export hygiene violation ({label})"
+            if msg not in violations:
+                violations.append(msg)
+
+    for sh in eos_secret_patterns.scan_secrets(serialized):
+        msg = f"Public export hygiene violation ({sh['label']})"
+        if msg not in violations:
+            violations.append(msg)
+
+    if eos_secret_patterns.has_raw_credential(serialized):
+        for pii_lbl, pii_pat in eos_secret_patterns.HARD_NEVER_COMMIT_PII_PATTERNS:
+            if pii_pat.search(serialized):
+                msg = f"Public export hygiene violation ({pii_lbl})"
+                if msg not in violations:
+                    violations.append(msg)
 
     if repo_root is not None:
         resolved = str(Path(repo_root).expanduser().resolve())
@@ -1770,7 +1823,15 @@ def export_public_progress(
             continue
         sid = str(s.get("id") or "").strip()
         cat = str(s.get("category") or "").strip().lower()
-        s_vis = "private" if s.get("private") else ("ops" if (cat == "ops" or sid.lower() == "ops") else "public")
+        s_raw_vis = str(s.get("visibility") or "").strip().lower()
+        if s.get("private") or s_raw_vis in ("private", "local_private"):
+            s_vis = "private"
+        elif s_raw_vis in ("repo_private", "tracked"):
+            s_vis = "repo_private"
+        elif cat == "ops" or sid.lower() == "ops":
+            s_vis = "ops"
+        else:
+            s_vis = "public"
         mod_t = "ops" if (cat == "ops" or sid.lower() == "ops") else "core"
         if evaluate_public_export_filter(s_vis, "public_summary", mod_t, repo_vis) == "strip":
             if sid:
@@ -1785,7 +1846,15 @@ def export_public_progress(
         ep_id = str(ep.get("id") or "").strip()
         sid = str(ep.get("stream_id") or "").strip()
         cat = str(ep.get("category") or "").strip().lower()
-        ep_vis = "private" if (ep.get("private") or sid in excluded_stream_ids) else ("ops" if cat == "ops" else "public")
+        ep_raw_vis = str(ep.get("visibility") or "").strip().lower()
+        if ep.get("private") or sid in excluded_stream_ids or ep_raw_vis in ("private", "local_private"):
+            ep_vis = "private"
+        elif ep_raw_vis in ("repo_private", "tracked"):
+            ep_vis = "repo_private"
+        elif cat == "ops":
+            ep_vis = "ops"
+        else:
+            ep_vis = "public"
         ep_mod_t = "ops" if cat == "ops" else "core"
         if evaluate_public_export_filter(ep_vis, "public_summary", ep_mod_t, repo_vis) == "strip":
             if ep_id:
@@ -1812,12 +1881,20 @@ def export_public_progress(
         cat = str(item.get("category") or "").strip().lower()
         stage = str(item.get("stage") or "").strip()
         raw_vis = str(item.get("visibility") or "").strip().lower()
-        is_item_private = bool(item.get("private")) or raw_vis == "private"
-        item_vis = (
-            "private"
-            if (is_item_private or ep_id in excluded_epic_ids or sid in excluded_stream_ids)
-            else ("ops" if (cat == "ops" or stage.upper() == "CRM") else "public")
-        )
+        item_disk_private = False
+        raw_item_path = str(item.get("path") or "").strip()
+        if raw_item_path:
+            item_disk_private = _is_private_visibility_card_file(Path(raw_item_path), include_repo_private=True)
+        is_item_private = bool(item.get("private")) or raw_vis in ("private", "local_private") or item_disk_private
+        is_repo_private = raw_vis in ("repo_private", "tracked")
+        if is_item_private or ep_id in excluded_epic_ids or sid in excluded_stream_ids:
+            item_vis = "private"
+        elif is_repo_private:
+            item_vis = "repo_private"
+        elif cat == "ops" or stage.upper() == "CRM":
+            item_vis = "ops"
+        else:
+            item_vis = "public"
         item_mod_t = "ops" if (cat == "ops" or stage.upper() == "CRM") else "core"
         if evaluate_public_export_filter(item_vis, "public_summary", item_mod_t, repo_vis) == "strip":
             continue
@@ -2681,6 +2758,52 @@ def _sanitize_governance_payload_for_privacy(
             out[ks] = _sanitize_governance_payload_for_privacy(v, repo_root, exclude_private=True)
         return out
     return payload
+
+
+def _collect_privacy_posture_payload(ctx: _RepoContext) -> dict[str, Any]:
+    root = ctx.repo_root
+    try:
+        policy = eos_privacy.load_privacy_policy(root)
+    except eos_privacy.PrivacyPolicyError as exc:
+        return {
+            "ok": False,
+            "error": exc.decision,
+            "message": str(exc),
+            "repo_id": ctx.repo_id,
+            "repo_posture": "private_may_publish",
+            "source": "error",
+            "has_remote": False,
+            "oss_signals": [],
+            "pin": {"ok": False, "valid": False, "reason": exc.decision, "message": str(exc)},
+            "banner": f"EOS Privacy Posture Error: {exc}",
+            "valid_postures": list(eos_privacy.VALID_REPO_POSTURES),
+            "exceptions": [],
+        }
+
+    posture_info = eos_privacy.resolve_repo_posture(root, policy=policy)
+    pin_info = dict(eos_privacy.verify_repo_privacy_pin(root, policy))
+    banner_txt = eos_privacy.format_posture_banner(root, policy)
+    if ctx.exclude_private:
+        pin_info.pop("ledger_path", None)
+        exceptions_out: list[dict[str, Any]] = []
+    else:
+        try:
+            exceptions_out = eos_privacy.list_privacy_exceptions(root)
+        except eos_privacy.PrivacyPolicyError:
+            exceptions_out = []
+
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "repo_posture": posture_info["posture"],
+        "source": posture_info["source"],
+        "has_remote": posture_info["has_remote"],
+        "oss_signals": posture_info["oss_signals"],
+        "pin": pin_info,
+        "banner": banner_txt,
+        "valid_postures": list(eos_privacy.VALID_REPO_POSTURES),
+        "exceptions": exceptions_out,
+    }
 
 
 def _collect_governance_state_payload(ctx: _RepoContext) -> dict[str, Any]:
@@ -6415,6 +6538,17 @@ def create_live_server(
                     return
                 self._send_json(200, eos_control.list_private_streams(target_ctx.repo_root), head_only=head_only)
                 return
+            if route_path == "/api/privacy/posture":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                self._send_json(200, _collect_privacy_posture_payload(target_ctx), head_only=head_only)
+                return
             if route_path == "/api/replay/download":
                 req_repo = (qs.get("repo") or [""])[0].strip()
                 target_ctx = ctx
@@ -6831,6 +6965,145 @@ def create_live_server(
                             self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo})
                             return
                         ctx = found_ctx
+
+            if route_path == "/api/privacy/posture":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "change repository privacy posture")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                posture = str(body.get("repo_posture") or body.get("posture") or "").strip().lower()
+                if posture not in eos_privacy.VALID_REPO_POSTURES:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "invalid_repo_posture",
+                            "message": (
+                                f"Invalid repo_posture {posture!r}; expected one of "
+                                f"{', '.join(eos_privacy.VALID_REPO_POSTURES)}."
+                            ),
+                            "valid_postures": list(eos_privacy.VALID_REPO_POSTURES),
+                        },
+                    )
+                    return
+                try:
+                    pin_res = eos_privacy.pin_repo_privacy_posture(
+                        ctx.repo_root,
+                        posture,
+                        by="dashboard_human",
+                        update_config=True,
+                    )
+                except eos_privacy.PrivacyPolicyError as exc:
+                    self._send_json(400, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                out_payload = _collect_privacy_posture_payload(ctx)
+                out_payload["pin_result"] = pin_res
+                self._send_json(200, out_payload)
+                return
+
+            if route_path == "/api/privacy/exception":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "grant privacy exception")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                rel_path = str(body.get("rel_path") or "").strip()
+                rule_code = str(body.get("rule_code") or "").strip()
+                reason = str(body.get("reason") or "").strip()
+                raw_exp = body.get("expires_at")
+                expires_at = str(raw_exp).strip() or None if raw_exp is not None else None
+                if not rel_path or not rule_code or not reason:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "missing_exception_fields",
+                            "message": "Provide rel_path, rule_code, and non-empty reason.",
+                        },
+                    )
+                    return
+                if rule_code.strip().lower() == "priv-08":
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "deny_hard_never_commit",
+                            "message": f"Layer-0 rule {rule_code!r} cannot be bypassed by human exceptions.",
+                        },
+                    )
+                    return
+                try:
+                    clean_rel = eos_privacy._normalize_rel_for_policy(ctx.repo_root, rel_path)
+                    target_file = ctx.repo_root / clean_rel
+                    if (
+                        target_file.is_file()
+                        and not target_file.is_symlink()
+                        and target_file.resolve().is_relative_to(ctx.repo_root.resolve())
+                        and not eos_secret_patterns.is_synthetic_fixture_path(clean_rel)
+                    ):
+                        raw_txt = target_file.read_text(encoding="utf-8", errors="replace")
+                        if eos_secret_patterns.has_raw_credential(raw_txt):
+                            self._send_json(
+                                400,
+                                {
+                                    "ok": False,
+                                    "error": "deny_hard_never_commit",
+                                    "message": "Target file contains a Layer-0 raw credential, SSN, or payment PAN and cannot receive a privacy exception.",
+                                },
+                            )
+                            return
+                    exc_rec = eos_privacy.add_privacy_exception(
+                        ctx.repo_root,
+                        rel_path,
+                        rule_code,
+                        reason,
+                        expires_at=expires_at,
+                        granted_by="dashboard_human",
+                        caller_surface="dashboard_human",
+                    )
+                except eos_privacy.PrivacyPolicyError as exc:
+                    self._send_json(400, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "exception": exc_rec})
+                return
+
+            if route_path == "/api/privacy/exception-revoke":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "revoke privacy exception")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                exception_id = str(body.get("exception_id") or body.get("id") or "").strip()
+                if not exception_id:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "missing_exception_id",
+                            "message": "Provide exception_id.",
+                        },
+                    )
+                    return
+                try:
+                    revoked = eos_privacy.revoke_privacy_exception(ctx.repo_root, exception_id)
+                except eos_privacy.PrivacyPolicyError as exc:
+                    self._send_json(400, {"ok": False, "error": exc.decision, "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "revoked": bool(revoked)})
+                return
 
             if route_path == "/api/check-updates":
                 if not ctx.writable:

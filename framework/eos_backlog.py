@@ -473,8 +473,9 @@ def promote_card(
         raw_src_vis = src_card.opt("visibility")
         norm_src_vis = str(raw_src_vis or "").strip().lower() or None
         src_in_private_stream = eos_privacy.is_epic_in_private_stream(root, src_ep.root)
+        dest_in_private_stream = eos_privacy.is_epic_in_private_stream(root, dest_ep.root)
         src_matches_private = (
-            norm_src_vis == "private"
+            norm_src_vis in ("private", "local_private")
             or src_in_private_stream
             or eos_privacy.card_matches_private_policy(
                 visibility=norm_src_vis,
@@ -483,7 +484,8 @@ def promote_card(
                 repo_root=root,
             )
         )
-        eff_visibility = "private" if src_matches_private else norm_src_vis
+        eff_visibility = "private" if (src_matches_private or dest_in_private_stream) else norm_src_vis
+        priv06_split = bool(not src_matches_private and dest_in_private_stream)
 
         privacy_res = eos_privacy.enforce_card_write_privacy(
             root,
@@ -505,6 +507,28 @@ def promote_card(
                 },
             )
 
+        if not dest_in_private_stream and eff_visibility not in ("private", "local_private", "repo_private", "tracked"):
+            cand_meta = {
+                "id": target_id,
+                "visibility": eff_visibility or "public",
+                "depends_on": src_card.lst("depends_on"),
+                "spec": src_card.lst("spec"),
+                "promoted_from": src_uid,
+            }
+            cand_body = "\n".join(x for x in (scope_val, acc_val or "", kf_val) if x)
+            p6_hits = eos_privacy.check_priv06_references(
+                root,
+                card_path=dest_path,
+                meta=cand_meta,
+                body=cand_body,
+            )
+            if p6_hits:
+                raise eos_privacy.PrivacyPolicyError(
+                    p6_hits[0]["reason"],
+                    decision="PRIV-06",
+                    details={"src_uid": src_uid, "dest_epic": dest_ep.name, "priv06": p6_hits},
+                )
+
         plan = {
             "src_uid": src_uid,
             "dest_uid": f"{dest_ep.name}/{target_id}",
@@ -515,6 +539,7 @@ def promote_card(
             "lane": eff_lane,
             "tags": eff_tags,
             "visibility": eff_visibility,
+            "priv06_split": priv06_split,
             "kind": src_card.opt("kind"),
             "severity": src_card.opt("severity"),
             "external_refs": src_card.lst("external_refs") or None,
@@ -537,7 +562,9 @@ def promote_card(
             "dest_uid": plan["dest_uid"],
             "dest_path": dest_ep.display(dest_path),
             "promoted_from": plan["src_uid"],
-            "moved_to": plan["dest_uid"],
+            "moved_to": None if plan["priv06_split"] else plan["dest_uid"],
+            "has_private_companion": bool(plan["priv06_split"]),
+            "public_ref": plan["src_uid"] if plan["priv06_split"] else None,
             "stage": clean_stage,
             "gate": plan["gate"],
             "lane": plan["lane"],
@@ -588,17 +615,43 @@ def promote_card(
                 auto_approve_dangerous=False,
             )
             _update_created_card_history(created_path, src_uid=plan["src_uid"], note=note)
+            if plan["priv06_split"]:
+                em._mutate_card_front_matter_unlocked(
+                    dest_ep,
+                    target_id,
+                    {"public_ref": plan["src_uid"]},
+                    f"Recorded one-way PRIV-06 public_ref {plan['src_uid']}",
+                    allow_if_claimed=True,
+                )
 
-            hist_note = f"Promoted to {plan['dest_uid']}"
-            if note and note.strip():
-                hist_note = f"{hist_note} — {note.strip()}"
-            em._set_status_unlocked(
-                src_ep,
-                src_card.id,
-                "moved",
-                hist_note,
-                moved_to=plan["dest_uid"],
-            )
+            if plan["priv06_split"]:
+                hist_note = "Moved to confidential companion (PRIV-06 opaque reference)"
+                if note and note.strip():
+                    hist_note = f"{hist_note} — {note.strip()}"
+                em._set_status_unlocked(
+                    src_ep,
+                    src_card.id,
+                    "done",
+                    hist_note,
+                )
+                em._mutate_card_front_matter_unlocked(
+                    src_ep,
+                    src_card.id,
+                    {"has_private_companion": True},
+                    "Recorded opaque has_private_companion: true (PRIV-06)",
+                    allow_if_claimed=True,
+                )
+            else:
+                hist_note = f"Promoted to {plan['dest_uid']}"
+                if note and note.strip():
+                    hist_note = f"{hist_note} — {note.strip()}"
+                em._set_status_unlocked(
+                    src_ep,
+                    src_card.id,
+                    "moved",
+                    hist_note,
+                    moved_to=plan["dest_uid"],
+                )
 
             dest_render_lines = em.render_epic(dest_ep)
             src_render_lines = em.render_epic(src_ep)
@@ -617,7 +670,9 @@ def promote_card(
         "dest_uid": plan["dest_uid"],
         "dest_path": dest_ep.display(dest_path),
         "promoted_from": plan["src_uid"],
-        "moved_to": plan["dest_uid"],
+        "moved_to": None if plan["priv06_split"] else plan["dest_uid"],
+        "has_private_companion": bool(plan["priv06_split"]),
+        "public_ref": plan["src_uid"] if plan["priv06_split"] else None,
         "stage": clean_stage,
         "gate": plan["gate"],
         "lane": plan["lane"],
@@ -1073,10 +1128,19 @@ def audit_backlog_reconciliation(
                         src_is_open = src_card.status in em.OPEN_STATUSES
                         src_mt = src_card.opt("moved_to")
                         dest_complete = epic_status_by_id.get(ep.name) == "complete"
-                        links_match = (src_card.status == "moved" and src_mt == uid)
+                        dest_is_priv_split = (
+                            (
+                                eos_privacy.is_epic_in_private_stream(root, ep.root)
+                                or str(c.opt("visibility") or "").strip().lower() in ("private", "local_private", "repo_private", "tracked")
+                            )
+                            and src_card.meta.get("has_private_companion") is True
+                            and not src_mt
+                            and src_card.status in ("done", "dropped")
+                        )
+                        links_match = (src_card.status == "moved" and src_mt == uid) or dest_is_priv_split
                         verdict = evaluate_backlog_promotion_gate(
                             src_is_open=src_is_open,
-                            has_moved_to=bool(src_mt),
+                            has_moved_to=bool(src_mt) or dest_is_priv_split,
                             dest_has_promoted_from=True,
                             dest_epic_complete=dest_complete,
                             links_match=links_match,

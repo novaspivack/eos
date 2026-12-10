@@ -835,6 +835,50 @@ def _discover_all_epics(repo_root: Path) -> list[epic_mod.Epic]:
     return epics
 
 
+def _is_private_or_repo_private_visibility(vis_raw: Any) -> bool:
+    """Return True for ``private``, ``local_private``, ``repo_private``, or ``tracked``."""
+    return str(vis_raw or "").strip().lower() in ("private", "local_private", "repo_private", "tracked")
+
+
+def _is_private_companion_ref(
+    raw_ref: Any,
+    *,
+    priv_epics: set[str],
+    priv_uids: set[str],
+    priv_prefixes: list[str],
+) -> bool:
+    """Return True if ``raw_ref`` names a private epic, private card UID, or private path."""
+    s = str(raw_ref or "").strip()
+    if not s:
+        return False
+    norm = s.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    low = norm.lower()
+    if (
+        ".eos-local/" in low
+        or low.startswith(".eos-local")
+        or "internal/private/" in low
+        or low.startswith("internal/private")
+        or "internal/founder-private/" in low
+        or low.startswith("internal/founder-private")
+    ):
+        return True
+    for pfx in priv_prefixes:
+        p = str(pfx or "").strip().replace("\\", "/").strip("/")
+        if not p:
+            continue
+        if norm == p or norm.startswith(p + "/") or f"/{p}/" in f"/{norm}/":
+            return True
+    if s in priv_uids or s in priv_epics:
+        return True
+    if "/" in s:
+        ep_part = s.split("/", 1)[0].strip()
+        if ep_part in priv_epics:
+            return True
+    return False
+
+
 def _collect_private_scope(repo_root: Path) -> tuple[dict[str, Any], set[str], list[str], set[Path], list[dict[str, Any]]]:
     root = _resolve_repo_root(repo_root)
     policy = eos_privacy.load_privacy_policy(root)
@@ -1036,9 +1080,14 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     for ep in epics:
         ep_real = Path(os.path.realpath(str(ep.root)))
         epic_id = ep.name
+        owning_stream = eos_privacy._resolve_stream_for_epic(ep.root, root, all_streams)
+        owning_stream_vis = str(
+            (owning_stream or {}).get("_normalized_visibility") or (owning_stream or {}).get("visibility") or ""
+        ).strip().lower()
         ep_is_private = (
             ep_real in priv_dirs
             or epic_id in priv_names
+            or _is_private_or_repo_private_visibility(owning_stream_vis)
             or eos_privacy.is_epic_in_private_stream(
                 root,
                 ep.root,
@@ -1082,6 +1131,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             vis_raw = str(card.opt("visibility") or ("private" if ep_is_private else "public")).strip().lower()
             is_priv = bool(
                 ep_is_private
+                or _is_private_or_repo_private_visibility(vis_raw)
                 or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
                 or eos_privacy.card_matches_private_policy(
                     visibility=card.opt("visibility"),
@@ -1371,7 +1421,7 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
         is_priv = bool(
             ep_priv_owner
             or stream_privacy_by_rel.get(rel_path, False)
-            or vis_raw == "private"
+            or _is_private_or_repo_private_visibility(vis_raw)
             or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
             or eos_privacy.card_matches_private_policy(
                 visibility=vis_raw,
@@ -1536,6 +1586,67 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
                 return hit
         cands = card_id_global.get(clean) or []
         return cands[0] if len(cands) == 1 else None
+
+    # Strip private-companion metadata and references from public documents before FTS/edge indexing (PRIV-06).
+    all_priv_epics: set[str] = set(priv_names)
+    all_priv_uids: set[str] = set()
+    for d in docs_by_id.values():
+        if int(d.get("is_private", 0)) == 1:
+            ep_v = str(d.get("epic_id") or "").strip()
+            cid_v = str(d.get("card_id") or "").strip()
+            if ep_v:
+                all_priv_epics.add(ep_v)
+            if ep_v and cid_v:
+                all_priv_uids.add(f"{ep_v}/{cid_v}")
+
+    _rel_list_keys = (
+        "owns_paths",
+        "depends_on",
+        "decisions",
+        "specs",
+        "promoted_from",
+        "supersedes",
+        "superseded_by",
+        "supports",
+        "derives_from",
+        "refutes",
+        "contradicts",
+        "governs",
+    )
+    for d in docs_by_id.values():
+        if int(d.get("is_private", 0)) == 1:
+            continue
+        md = d.get("meta_dict")
+        if not isinstance(md, dict):
+            continue
+        md.pop("public_ref", None)
+        md.pop("has_private_companion", None)
+        for rk in _rel_list_keys:
+            vals = md.get(rk)
+            if isinstance(vals, list):
+                md[rk] = [
+                    v
+                    for v in vals
+                    if not _is_private_companion_ref(
+                        v,
+                        priv_epics=all_priv_epics,
+                        priv_uids=all_priv_uids,
+                        priv_prefixes=priv_rels,
+                    )
+                ]
+        if d.get("kind") in ("card", "ledger"):
+            rebuilt_parts = [
+                str(d.get("epic_id") or ""),
+                str(d.get("card_id") or ""),
+                str(d.get("status") or ""),
+                str(md.get("stage") or ""),
+                str(md.get("stream") or ""),
+                str(md.get("author") or ""),
+                " ".join(str(x) for x in (md.get("tags") or []) if x),
+            ]
+            for rk in _rel_list_keys:
+                rebuilt_parts.append(" ".join(str(x) for x in (md.get(rk) or []) if x))
+            d["tokens_meta"] = " ".join(p for p in rebuilt_parts if p)
 
     for src_doc_id, src_epic, mdict in card_edges_pending:
         for dep in mdict.get("depends_on") or []:
@@ -2029,7 +2140,7 @@ def _build_live_privacy_checker(repo_root: Path):
     ) -> bool:
         if int(doc_row["is_private"]) == 1:
             return True
-        if str(doc_row["visibility"] or "").strip().lower() == "private":
+        if _is_private_or_repo_private_visibility(doc_row["visibility"]):
             return True
         epic_id = str(doc_row["epic_id"] or "")
         rel_path = str(doc_row["rel_path"] or "")
@@ -2057,7 +2168,7 @@ def _build_live_privacy_checker(repo_root: Path):
                             return False
                     real_d = Path(os.path.realpath(str(disk_path)))
                     if real_d.is_relative_to(root):
-                        if eos_site._is_private_visibility_card_file(disk_path):
+                        if eos_site._is_private_visibility_card_file(disk_path, include_repo_private=True):
                             return True
                         fm, _title, _txt = _extract_md_frontmatter_and_heading(disk_path)
                         if fm and eos_privacy.card_matches_private_policy(

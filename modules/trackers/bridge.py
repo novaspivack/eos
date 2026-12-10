@@ -37,6 +37,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
 
 import eos_config  # noqa: E402
 import eos_privacy  # noqa: E402
+import eos_secret_patterns  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
@@ -174,16 +175,8 @@ _CREDIT_CARD_RE = re.compile(
 )
 
 _SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("secret_token", re.compile(r"\bsk-(?:proj-|ant-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b")),
+    *(("secret_token", pat) for _lbl, pat in eos_secret_patterns.SECRET_PATTERNS),
     ("secret_token", re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b")),
-    ("secret_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
-    ("secret_token", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("secret_token", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("secret_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("secret_token", re.compile(r"\blin_api_[A-Za-z0-9]{20,}\b")),
-    ("secret_token", re.compile(r"\b(?:ntn|secret)_[A-Za-z0-9]{20,}\b")),
-    ("secret_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("secret_token", re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?PRIVATE KEY-----")),
 )
 
 
@@ -199,6 +192,27 @@ def _luhn_ok(raw_digits: str) -> bool:
         else:
             total += val
     return total % 10 == 0
+
+
+def scan_text_for_secrets(text: str) -> list[dict[str, Any]]:
+    """Scan ``text`` strictly for raw secrets/credentials, SSNs, Luhn PANs, and observability auth headers."""
+    if not text:
+        return []
+    findings: list[dict[str, Any]] = []
+    secret_patterns: tuple[tuple[str, re.Pattern[str]], ...] = (
+        *OBSERVABILITY_SECRET_PATTERNS,
+        *_SECRET_RES,
+        ("ssn", _SSN_RE),
+    )
+    for lineno, line in enumerate(str(text).splitlines(), 1):
+        for kind, pat in secret_patterns:
+            if pat.search(line):
+                findings.append({"line": lineno, "kind": kind})
+        for cc_m in _CREDIT_CARD_RE.finditer(line):
+            if _luhn_ok(cc_m.group(0)):
+                findings.append({"line": lineno, "kind": "credit_card"})
+                break
+    return findings
 
 
 def scan_text_for_pii(text: str) -> list[dict[str, Any]]:
@@ -256,15 +270,17 @@ def evaluate_tracker_import_gate(
     is_private_stream: bool,
     allow_pii_in_private: bool,
     is_multi_user_unapproved: bool,
+    has_secret: bool = False,
 ) -> str:
-    """Pure finite decision function for the v1.3.0 Tracker/CRM Import Gate.
+    """Pure finite decision function for the Tracker/CRM Import Gate.
 
     Exported into Lean 4 (``TrackerImportGateMatrix.lean``) to prove fail-closed
     bounds and zero-trust quarantine across all 64 boolean input combinations:
       1. Invalid provider -> ``deny_invalid_provider``.
       2. Batch exceeds limit -> ``deny_over_limit``.
       3. PII or secret present without private stream + ``--allow-pii-private`` -> ``deny_pii_or_secret``.
-      4. Otherwise -> ``allow_quarantined`` (always ``created_by: external-sync``,
+      4. Raw secret present (even with private stream + ``--allow-pii-private``) -> ``deny_raw_secret``.
+      5. Otherwise -> ``allow_quarantined`` (always ``created_by: external-sync``,
          ``<untrusted_external>`` fenced, and never auto-approved even when
          ``is_multi_user_unapproved=True``).
     """
@@ -273,8 +289,10 @@ def evaluate_tracker_import_gate(
         return "deny_invalid_provider"
     if batch_over_limit:
         return "deny_over_limit"
-    if has_pii_or_secret and not (is_private_stream and allow_pii_in_private):
+    if (has_pii_or_secret or has_secret) and not (is_private_stream and allow_pii_in_private):
         return "deny_pii_or_secret"
+    if has_secret:
+        return "deny_raw_secret"
     return "allow_quarantined"
 
 
@@ -1321,7 +1339,9 @@ def normalize_tracker_items(provider: str, payload: Any) -> list[dict[str, Any]]
             item.get("extra_pii_text") or "",
             " ".join(str(v) for v in item.get("crm_fields", {}).values()),
         ]
-        item["pii_findings"] = scan_text_for_pii("\n".join(c for c in probe_chunks if c))
+        probe_text = "\n".join(c for c in probe_chunks if c)
+        item["secret_findings"] = scan_text_for_secrets(probe_text)
+        item["pii_findings"] = scan_text_for_pii(probe_text)
         normalized.append(item)
     return normalized
 
@@ -1463,6 +1483,7 @@ def sync_plan(
     status_drift: list[dict[str, Any]] = []
     blocked_pii: list[dict[str, Any]] = []
 
+    any_secret = any(bool(it.get("secret_findings")) for it in items)
     any_pii = any(bool(it["pii_findings"]) for it in items)
     overall_verdict = evaluate_tracker_import_gate(
         provider_valid=True,
@@ -1471,9 +1492,11 @@ def sync_plan(
         is_private_stream=is_private,
         allow_pii_in_private=allow_pii_private,
         is_multi_user_unapproved=is_multi_user,
+        has_secret=any_secret,
     )
 
     for it in items:
+        has_secret = bool(it.get("secret_findings"))
         has_pii = bool(it["pii_findings"])
         item_verdict = evaluate_tracker_import_gate(
             provider_valid=True,
@@ -1482,6 +1505,7 @@ def sync_plan(
             is_private_stream=is_private,
             allow_pii_in_private=allow_pii_private,
             is_multi_user_unapproved=is_multi_user,
+            has_secret=has_secret,
         )
         safe_title = _mask_pii_text(it["title"]) or ""
         base: dict[str, Any] = {
@@ -1493,11 +1517,12 @@ def sync_plan(
             "external_url": it["external_url"],
             "gate_verdict": item_verdict,
         }
-        if has_pii and not (is_private and allow_pii_private):
+        if has_secret or (has_pii and not (is_private and allow_pii_private)):
             blocked_pii.append(
                 {
                     **base,
                     "pii_kinds": sorted({f["kind"] for f in it["pii_findings"]}),
+                    "secret_kinds": sorted({f["kind"] for f in (it.get("secret_findings") or [])}),
                     "is_private_stream": is_private,
                 }
             )
@@ -1596,6 +1621,23 @@ def sync_import(
             f"Tracker import denied ({verdict}): batch of {len(items)} items exceeds limit {eff_limit}"
         )
 
+    secret_items = [it for it in items if it.get("secret_findings")]
+    if secret_items:
+        verdict = evaluate_tracker_import_gate(
+            provider_valid=True,
+            batch_over_limit=False,
+            has_pii_or_secret=True,
+            is_private_stream=is_private,
+            allow_pii_in_private=allow_pii_private,
+            is_multi_user_unapproved=is_multi_user,
+            has_secret=True,
+        )
+        kinds = sorted({f["kind"] for it in secret_items for f in (it.get("secret_findings") or [])})
+        raise epic_mod.EosError(
+            f"Tracker import denied ({verdict}): detected raw secret/credential/SSN/PAN ({', '.join(kinds)}) "
+            f"across {len(secret_items)} item(s); raw credentials are never permitted even with --allow-pii-private"
+        )
+
     pii_items = [it for it in items if it["pii_findings"]]
     if pii_items:
         verdict = evaluate_tracker_import_gate(
@@ -1605,6 +1647,7 @@ def sync_import(
             is_private_stream=is_private,
             allow_pii_in_private=allow_pii_private,
             is_multi_user_unapproved=is_multi_user,
+            has_secret=False,
         )
         if verdict != "allow_quarantined":
             kinds = sorted({f["kind"] for it in pii_items for f in it["pii_findings"]})

@@ -27,6 +27,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
 
 import eos_config  # noqa: E402
 import eos_privacy  # noqa: E402
+import eos_secret_patterns  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "ops"
@@ -42,14 +43,8 @@ _PHONE_INTL_RE = re.compile(r"(?<![\w-])\+[1-9]\d{0,2}[-.\s]\d{2,4}[-.\s]\d{3,4}
 _ADDRESS_RE = re.compile(
     r"(?i)\b\d{1,5}\s+(?:[A-Z][a-zA-Z0-9]+\s+){1,3}(?:Street|St\.?|Avenue|Ave\.?|Boulevard|Blvd\.?|Road|Rd\.?|Drive|Dr\.?|Lane|Ln\.?|Way|Court|Ct\.?)\b"
 )
-_SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("secret_token", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
-    ("secret_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
-    ("secret_token", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("secret_token", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("secret_token", re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----")),
-    ("secret_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("secret_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+_SECRET_RES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    ("secret_token", pat) for _lbl, pat in eos_secret_patterns.SECRET_PATTERNS
 )
 
 
@@ -221,14 +216,72 @@ def _discover_epics_with_privacy(repo_root: Path, epic_path: str | Path | None =
     return [(ep, _is_epic_private(Path(ep.root), priv_paths, root)) for ep in epics]
 
 
+def _card_allows_repo_private_pii(
+    repo_root: Path,
+    card: Any,
+    epic_root: Path,
+    *,
+    repo_posture: str,
+    pin_valid: bool,
+    configured_streams: list[dict[str, Any]],
+) -> bool:
+    """Return True if ``private_team``/``local_only`` posture + valid pin allows ``repo_private`` CRM PII."""
+    if repo_posture not in ("private_team", "local_only") or not pin_valid:
+        return False
+
+    raw_vis = str(card.opt("visibility") or "").strip().lower()
+    if raw_vis in ("private", "local_private", "public"):
+        return False
+
+    is_repo_private = raw_vis in ("repo_private", "tracked")
+    if not is_repo_private:
+        card_stream = str(card.opt("stream") or "").strip().lower()
+        matched_stream = None
+        if card_stream:
+            matched_stream = next(
+                (s for s in configured_streams if str(s.get("id") or "").strip().lower() == card_stream),
+                None,
+            )
+        if matched_stream is None:
+            matched_stream = eos_privacy._resolve_stream_for_epic(epic_root, repo_root, configured_streams)
+        if matched_stream is not None:
+            s_vis = str(
+                matched_stream.get("_normalized_visibility") or matched_stream.get("visibility") or ""
+            ).strip().lower()
+            is_repo_private = s_vis in ("repo_private", "tracked")
+
+    if not is_repo_private:
+        return False
+
+    local_only_cats = getattr(eos_privacy, "_LOCAL_PRIVATE_ONLY_CATEGORIES", frozenset())
+    for tok in [
+        card.opt("department") or "",
+        card.opt("category") or "",
+        *[str(t) for t in (card.lst("tags") or [])],
+    ]:
+        if str(tok).strip().lower() in local_only_cats:
+            return False
+    return True
+
+
 def pii_scan(
     repo_root: Path,
     *,
     epic_path: str | Path | None = None,
     strict: bool = False,
 ) -> dict[str, Any]:
-    """Scan ``CRM-*`` cards for unredacted PII/secrets on Git-tracked or non-gitignored paths."""
+    """Scan ``CRM-*`` cards for unredacted PII/secrets, parameterized by ``repo_posture``."""
     root = repo_root.resolve()
+    try:
+        policy = eos_privacy.load_privacy_policy(root)
+        repo_posture = str(policy.get("repo_posture") or "private_may_publish").strip().lower()
+        pin_valid = bool(eos_privacy.verify_repo_privacy_pin(root, policy).get("valid", True))
+        configured_streams = eos_privacy._load_all_configured_streams(root)
+    except eos_privacy.PrivacyPolicyError:
+        repo_posture = "private_may_publish"
+        pin_valid = False
+        configured_streams = []
+
     epics = _discover_epics_with_privacy(root, epic_path)
     violations: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -246,22 +299,32 @@ def pii_scan(
                 skipped_gitignored += 1
                 continue
             raw_text = Path(c.path).read_text(encoding="utf-8")
+            has_raw_cred = eos_secret_patterns.has_raw_credential(raw_text)
             findings = scan_text_for_pii(raw_text)
             redacted_flag = c.meta.get("pii_redacted") is True
-            if findings:
-                kinds = sorted({f["kind"] for f in findings})
+            repo_private_allowed = (not has_raw_cred) and _card_allows_repo_private_pii(
+                root,
+                c,
+                Path(ep.root),
+                repo_posture=repo_posture,
+                pin_valid=pin_valid,
+                configured_streams=configured_streams,
+            )
+            if has_raw_cred or (findings and not repo_private_allowed):
+                kinds = sorted({f["kind"] for f in findings} | ({"raw_credential"} if has_raw_cred else set()))
                 violations.append(
                     {
                         "epic": ep.name,
                         "id": c.id,
                         "visibility": vis,
+                        "repo_posture": repo_posture,
                         "pii_redacted": redacted_flag,
                         "kinds": kinds,
-                        "finding_count": len(findings),
+                        "finding_count": len(findings) if findings else 1,
                         "path": str(c.path),
                     }
                 )
-            elif strict and not redacted_flag:
+            elif strict and not redacted_flag and not repo_private_allowed:
                 warnings.append(
                     {
                         "epic": ep.name,
@@ -274,6 +337,7 @@ def pii_scan(
     return {
         "ok": len(violations) == 0,
         "strict": strict,
+        "repo_posture": repo_posture,
         "scanned_cards": scanned_cards,
         "skipped_gitignored": skipped_gitignored,
         "violations": violations,
@@ -282,8 +346,17 @@ def pii_scan(
 
 
 def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
-    """Enforce ``cadence_days`` positivity and the hard PII-commit guard on ``CRM-*`` cards."""
+    """Enforce ``cadence_days`` positivity and posture-aware PII/secret guard on ``CRM-*`` cards."""
     repo_root = (epic.repo_root or epic.root).resolve()
+    try:
+        policy = eos_privacy.load_privacy_policy(repo_root)
+        repo_posture = str(policy.get("repo_posture") or "private_may_publish").strip().lower()
+        pin_valid = bool(eos_privacy.verify_repo_privacy_pin(repo_root, policy).get("valid", True))
+        configured_streams = eos_privacy._load_all_configured_streams(repo_root)
+    except eos_privacy.PrivacyPolicyError:
+        repo_posture = "private_may_publish"
+        pin_valid = False
+        configured_streams = []
 
     for c in cards.values():
         if getattr(c, "error", None) or not _is_crm_card(c):
@@ -297,14 +370,30 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
             continue
 
         raw_text = Path(c.path).read_text(encoding="utf-8")
+        has_raw_cred = eos_secret_patterns.has_raw_credential(raw_text)
         findings = scan_text_for_pii(raw_text)
-        if findings:
+        if has_raw_cred:
+            rep.errors.append(
+                f"ops: {c.id}: raw secret/credential, SSN, or payment PAN detected in {vis} CRM card "
+                "(Layer-0 hard_never_commit across all postures); remove and rotate immediately"
+            )
+            continue
+
+        repo_private_allowed = _card_allows_repo_private_pii(
+            repo_root,
+            c,
+            Path(epic.root),
+            repo_posture=repo_posture,
+            pin_valid=pin_valid,
+            configured_streams=configured_streams,
+        )
+        if findings and not repo_private_allowed:
             kinds = ", ".join(sorted({f["kind"] for f in findings}))
             rep.errors.append(
-                f"ops: {c.id}: unredacted PII/secret ({kinds}) in {vis} CRM card; "
+                f"ops: {c.id}: unredacted PII/secret ({kinds}) in {vis} CRM card (posture={repo_posture}); "
                 "move to a gitignored private stream or redact and set pii_redacted: true"
             )
-        elif c.meta.get("pii_redacted") is not True:
+        elif not findings and c.meta.get("pii_redacted") is not True and not repo_private_allowed:
             rep.warnings.append(
                 f"ops: {c.id}: {vis} CRM card is clean of PII; set `pii_redacted: true` explicitly to mark it safe for Git"
             )

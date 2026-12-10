@@ -23,6 +23,7 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
+import eos_secret_patterns  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
@@ -137,17 +138,8 @@ def _luhn_ok(raw_digits: str) -> bool:
         else:
             total += val
     return total % 10 == 0
-_GENERIC_SECRET_RES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bsk-(?:proj-|ant-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}\b"),
-    re.compile(r"\b(?:sk|pk|rk)_(?:live|test)_[0-9A-Za-z]{16,}\b"),
-    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"),
-    re.compile(r"\blin_api_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"\b(?:ntn|secret)_[A-Za-z0-9]{20,}\b"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
-    re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"),
+_GENERIC_SECRET_RES: tuple[re.Pattern[str], ...] = tuple(
+    pat for _label, pat in eos_secret_patterns.SECRET_PATTERNS
 )
 
 # Patterns exported for fail-closed detection in bridge.scan_text_for_pii / _mask_pii_text.
@@ -299,9 +291,11 @@ def scrub_observability_text(text: str | None, *, scrub_pii: bool = True) -> str
     out = _BEARER_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", out)
     out = _COOKIE_HEADER_RE.sub(r"\1[REDACTED_HEADER]", out)
     out = _SENSITIVE_HEADER_RE.sub(r"\1[REDACTED_HEADER]", out)
-    # 3. Sentry/Datadog tokens and host home directories
+    # 3. Sentry/Datadog tokens, canonical raw secrets, and host home directories
     out = _SENTRY_TOKEN_RE.sub("[REDACTED_TOKEN]", out)
     out = _OBS_ENV_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", out)
+    for pat in _GENERIC_SECRET_RES:
+        out = pat.sub("[REDACTED_TOKEN]", out)
     out = _HOST_HOME_POSIX_RE.sub("[REDACTED_HOME]", out)
     out = _HOST_HOME_WIN_RE.sub("[REDACTED_HOME]", out)
 
@@ -321,8 +315,6 @@ def scrub_observability_text(text: str | None, *, scrub_pii: bool = True) -> str
         out = _PHONE_US_RE.sub("[REDACTED_PHONE]", out)
         out = _PHONE_INTL_RE.sub("[REDACTED_PHONE]", out)
         out = _ADDRESS_RE.sub("[REDACTED_ADDRESS]", out)
-        for pat in _GENERIC_SECRET_RES:
-            out = pat.sub("[REDACTED_TOKEN]", out)
     return out
 
 

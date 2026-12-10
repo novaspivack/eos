@@ -1352,13 +1352,13 @@ def _evidence_candidate_token(raw_ref: Any) -> str | None:
 
 
 def _is_epic_meta_private(epic_meta: Any) -> bool:
-    """Return True if EPIC.md front matter declares ``private: true`` or ``visibility: private``."""
+    """Return True if EPIC.md front matter declares ``private: true`` or local-private visibility."""
     if not isinstance(epic_meta, dict):
         return False
     raw_priv = epic_meta.get("private")
     if raw_priv is True or str(raw_priv or "").strip().lower() in ("true", "yes", "1"):
         return True
-    return str(epic_meta.get("visibility") or "").strip().lower() == "private"
+    return str(epic_meta.get("visibility") or "").strip().lower() in ("private", "local_private")
 
 
 def _card_matches_private_policy(
@@ -2588,6 +2588,7 @@ def _collect_repo_snapshot_impl(
         category: str,
         is_private: bool,
         stream_kind: str = "delivery_epic",
+        stream_visibility: str = "public",
     ) -> int:
         resolved = ep_dir if ep_dir.is_absolute() else ep_dir.resolve()
         if resolved in seen_epic_dirs:
@@ -3352,6 +3353,18 @@ def _collect_repo_snapshot_impl(
             d_sort_date = _norm_sort_date(d_raw_ts)
             d_ts_utc = normalize_et_to_utc(d_raw_ts)
             d_by = dec.fields.get("by", "")
+            dec_vis_raw = str(dec.fields.get("visibility") or "").strip().lower()
+            if dec_vis_raw:
+                try:
+                    dec_vis_norm = _eos_priv.normalize_visibility(dec_vis_raw)
+                except ValueError:
+                    dec_vis_norm = "local_private"
+            else:
+                dec_vis_norm = "local_private" if eff_is_private else (stream_visibility or "public")
+            dec_priv_flag = str(dec.fields.get("private") or "").strip().lower() in ("true", "yes", "1")
+            dec_is_private = bool(eff_is_private or dec_priv_flag or dec_vis_norm == "local_private")
+            if exclude_private and dec_is_private:
+                continue
             supersedes = dec.supersedes()
             amends = dec.amends()
             clean_dec_title = _strip_md_inline(dec.title)
@@ -3364,7 +3377,8 @@ def _collect_repo_snapshot_impl(
                 "epic_num": epic_num_val,
                 "epic_title": epic_title,
                 "stream_id": stream_id,
-                "private": eff_is_private,
+                "visibility": dec_vis_norm,
+                "private": dec_is_private,
                 "title": clean_dec_title,
                 "by": d_by,
                 "date": d_date,
@@ -3435,6 +3449,15 @@ def _collect_repo_snapshot_impl(
             else ""
         )
 
+        raw_ep_vis = str(epic_meta.get("visibility") or "").strip().lower()
+        if raw_ep_vis:
+            try:
+                epic_visibility = _eos_priv.normalize_visibility(raw_ep_vis)
+            except ValueError:
+                epic_visibility = "local_private"
+        else:
+            epic_visibility = "local_private" if eff_is_private else (stream_visibility or "public")
+
         epics_out.append({
             "id": ep.name,
             "epic_num": _epic_num(ep.name),
@@ -3445,6 +3468,7 @@ def _collect_repo_snapshot_impl(
             "stream_title": stream_title,
             "stream_kind": stream_kind,
             "category": category,
+            "visibility": epic_visibility,
             "private": eff_is_private,
             "path": str(resolved),
             "rel_path": _rel_display(resolved, root),
@@ -3506,7 +3530,15 @@ def _collect_repo_snapshot_impl(
 
     # Process each configured/discovered stream
     for raw_stream in configured_streams:
-        is_private = bool(raw_stream.get("private", False))
+        raw_s_vis = raw_stream.get("visibility")
+        if raw_s_vis is not None and str(raw_s_vis).strip():
+            try:
+                stream_visibility = _eos_priv.normalize_visibility(raw_s_vis)
+            except ValueError:
+                stream_visibility = "local_private"
+        else:
+            stream_visibility = "local_private" if bool(raw_stream.get("private", False)) else "public"
+        is_private = bool(raw_stream.get("private", False)) or stream_visibility == "local_private"
         if exclude_private and is_private:
             if raw_stream.get("_builtin_synthetic"):
                 syn_rel = str(raw_stream.get("path") or "").strip()
@@ -3532,7 +3564,7 @@ def _collect_repo_snapshot_impl(
             target = (root / rel_path_str).resolve() if rel_path_str else (root / ".eos-local" / "streams" / "inbox").resolve()
             if (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
-                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                 )
             source_missing = False
         elif kind == "epics_list":
@@ -3540,7 +3572,7 @@ def _collect_repo_snapshot_impl(
                 ep_dir = (root / str(ep_rel)).resolve()
                 if ep_dir.is_dir():
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                     )
         elif kind == "epics_dir":
             base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
@@ -3563,14 +3595,14 @@ def _collect_repo_snapshot_impl(
                     if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved_ep, root, resolved_bases=custom_storage_bases):
                         continue
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                     )
             source_missing = not any_exists
         elif kind in ("epic_stream", "eos_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
             if (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
-                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                 )
             elif kind == "eos_epics" and target.is_dir():
                 for ep_dir in _discover_epic_dirs(
@@ -3579,7 +3611,7 @@ def _collect_repo_snapshot_impl(
                     prune_nested_projects=False,
                 ):
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val, stream_visibility=stream_visibility
                     )
             else:
                 source_missing = True
@@ -3807,6 +3839,7 @@ def _collect_repo_snapshot_impl(
             "stream_kind": stream_kind_val,
             "category": category,
             "color": color,
+            "visibility": stream_visibility,
             "private": is_private,
             "custom": is_custom,
             "deletable": is_deletable,
@@ -4225,6 +4258,17 @@ def _collect_repo_snapshot_impl(
         if (not _cfg_rid or _cfg_rid.lower() in _placeholder_rids) and root.name
         else (_cfg_rid or root.name)
     )
+    _repo_posture_val = str(privacy_policy.get("repo_posture") or "private_may_publish").strip().lower()
+    try:
+        _pin_res = _eos_priv.verify_repo_privacy_pin(root, privacy_policy)
+        _pin_valid = bool(_pin_res.get("valid", True))
+    except Exception:  # noqa: BLE001
+        _pin_valid = False
+    try:
+        _priv_banner = _eos_priv.format_posture_banner(root, privacy_policy)
+    except Exception:  # noqa: BLE001
+        _priv_banner = f"EOS Privacy Posture: {_repo_posture_val}"
+
     snapshot_out: dict[str, Any] = {
         "schema_version": 1,
         "meta": {
@@ -4237,6 +4281,10 @@ def _collect_repo_snapshot_impl(
             "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
             "exclude_private": exclude_private,
             "private_streams_omitted": private_streams_omitted,
+            "repo_posture": _repo_posture_val,
+            "privacy_pin_valid": _pin_valid,
+            "privacy_banner": _priv_banner,
+            "private": _repo_posture_val != "public",
             "lite": bool(lite),
             "snapshot_hash": snapshot_hash,
             "enabled_modules": enabled_mods,

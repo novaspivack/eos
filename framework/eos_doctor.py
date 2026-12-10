@@ -4354,13 +4354,56 @@ def run_doctor(
             )
 
     # 10. Local-only private stream & card leak-prevention check (DOC-11)
+    # Note: PRIV-05 is owned by DOC-19 below so a single PRIV-05 leak is never double-reported.
+    runtime_health: dict[str, Any] = {
+        "python_version": sys.version.split()[0],
+        "pyyaml_installed": False,
+        "fallback_available": False,
+        "yaml_backend": "unavailable",
+    }
+    try:
+        import yaml as _yaml_probe  # noqa: PLC0415
+
+        runtime_health["pyyaml_installed"] = bool(
+            hasattr(_yaml_probe, "safe_load") and getattr(_yaml_probe, "__name__", "") == "yaml"
+        )
+    except Exception:  # noqa: BLE001
+        runtime_health["pyyaml_installed"] = False
+    try:
+        try:
+            import eos_yaml_fallback as _eos_yaml_fallback  # noqa: PLC0415
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import eos_yaml_fallback as _eos_yaml_fallback  # noqa: PLC0415
+
+        runtime_health["fallback_available"] = callable(getattr(_eos_yaml_fallback, "safe_load", None))
+    except Exception:  # noqa: BLE001
+        runtime_health["fallback_available"] = False
+    if runtime_health["pyyaml_installed"]:
+        runtime_health["yaml_backend"] = "pyyaml"
+    elif runtime_health["fallback_available"]:
+        runtime_health["yaml_backend"] = "stdlib_fallback"
+
     try:
         try:
             import eos_privacy as _eos_privacy
         except ImportError:  # pragma: no cover - package-relative fallback
             from . import eos_privacy as _eos_privacy
         priv_report = _eos_privacy.check_privacy(root, strict=True)
+        saw_priv00_pin = False
         for pf in priv_report.get("findings") or []:
+            pf_code = str(pf.get("code") or "")
+            if pf_code == "PRIV-05":
+                continue
+            if pf_code == "PRIV-00" and (pf.get("details") or {}).get("decision") == "deny_policy_pin_tampered":
+                saw_priv00_pin = True
+            pf_details = {
+                k: v
+                for k, v in pf.items()
+                if k not in ("severity", "path", "reason", "remediation")
+            }
+            if isinstance(pf.get("details"), dict):
+                for dk, dv in pf["details"].items():
+                    pf_details.setdefault(dk, dv)
             _add(
                 code="DOC-11",
                 category="privacy_leak",
@@ -4371,11 +4414,50 @@ def run_doctor(
                     pf.get("remediation")
                     or "Run `python3 eos/epic.py check-privacy --strict` and untrack/gitignore or move private files."
                 ),
-                details={
-                    k: v
-                    for k, v in pf.items()
-                    if k not in ("severity", "path", "reason", "remediation")
-                },
+                details=pf_details,
+            )
+        priv_policy = priv_report.get("policy") if isinstance(priv_report.get("policy"), dict) else None
+        posture_info = _eos_privacy.resolve_repo_posture(root, policy=priv_policy)
+        if posture_info.get("posture") == "local_only" and bool(posture_info.get("has_remote")):
+            _add(
+                code="DOC-11",
+                category="privacy_posture_remote_mismatch",
+                severity="warning",
+                path="eos/eos_repo_config.yaml",
+                summary=(
+                    "Repository privacy posture is 'local_only', but a Git remote is now configured. "
+                    "Switch to 'private_may_publish', 'public', or 'private_team' before pushing."
+                ),
+                recommendation=(
+                    "Run `python3 eos/epic.py privacy pin --posture private_may_publish` "
+                    "(or `public` / `private_team`) and run `eos audit-public`."
+                ),
+                details={"repo_posture": "local_only", "has_remote": True},
+            )
+        if not saw_priv00_pin:
+            pin_status = _eos_privacy.verify_repo_privacy_pin(root, priv_policy)
+            if not pin_status.get("valid", True):
+                _add(
+                    code="DOC-11",
+                    category="privacy_pin_tampered",
+                    severity="error",
+                    path=".eos-local/privacy_policy.yaml",
+                    summary=str(
+                        pin_status.get("message")
+                        or "Repository privacy posture pin mismatch or tampered ledger (deny_policy_pin_tampered)."
+                    ),
+                    recommendation="Verify `eos/eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy pin`.",
+                    details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
+                )
+        if runtime_health["yaml_backend"] == "unavailable":
+            _add(
+                code="DOC-11",
+                category="runtime_yaml_unavailable",
+                severity="warning",
+                path="framework/eos_yaml_fallback.py",
+                summary="Neither PyYAML nor stdlib eos_yaml_fallback is available in this Python runtime.",
+                recommendation="Install PyYAML or ensure `eos_yaml_fallback.py` is present alongside `eos_config.py`.",
+                details=dict(runtime_health),
             )
     except Exception as exc:  # noqa: BLE001
         _add(
@@ -4557,6 +4639,7 @@ def run_doctor(
         "autopilot_summary": autopilot_summary,
         "workspace_friction_summary": workspace_friction_summary,
         "governance_hygiene_summary": governance_hygiene_summary,
+        "runtime_health": runtime_health,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }
