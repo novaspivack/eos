@@ -237,6 +237,12 @@
         <button type="button" id="chatCloseBtn" class="btn btn-sm" data-i18n="common.close" data-i18n-title="chat.close_title" title="Close the EOS Assistant chat drawer" data-i18n-aria-label="chat.close_aria" aria-label="Close EOS Assistant">Close</button>
       </div>
     </div>
+    <div id="chatModeBar" class="chat-mode-bar" hidden>
+      <div class="segmented" role="group" data-i18n-aria-label="chat.mode_group_aria" aria-label="Assistant mode">
+        <button type="button" id="chatModeAssistantBtn" data-chat-mode="assistant" aria-pressed="true" data-i18n="chat.mode_assistant">Repo Assistant</button>
+        <button type="button" id="chatModePolicyBtn" data-chat-mode="policy" aria-pressed="false" data-i18n="chat.mode_policy">Policy Studio</button>
+      </div>
+    </div>
     <div id="chatPhaseBar" class="chat-phase-bar" hidden></div>
     <div id="chatHistoryPanel" class="chat-history-panel" hidden></div>
     <div id="chatMessages" class="chat-messages"></div>

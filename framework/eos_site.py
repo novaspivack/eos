@@ -145,6 +145,68 @@ def _load_eos_autopilot_kernel() -> Any | None:
     except ImportError:  # pragma: no cover
         return None
 
+
+def _load_eos_mandates() -> Any | None:
+    try:
+        import eos_mandates as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
+def _compute_governance_runtime_flags(
+    repo_root: Path | str | None,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    config_path: Path | None = None,
+) -> dict[str, Any]:
+    """Compute zero-tax runtime gating flags: autopilot_enabled, governance_configured, pending_human_decisions."""
+    autopilot_enabled = False
+    governance_configured = False
+    pending_human_decisions = 0
+
+    if isinstance(snapshot, dict):
+        mods = snapshot.get("modules") if isinstance(snapshot.get("modules"), dict) else {}
+        ap_mod = mods.get("autopilot") if isinstance(mods.get("autopilot"), dict) else {}
+        if ap_mod.get("enabled"):
+            autopilot_enabled = True
+
+    if repo_root:
+        try:
+            resolved_root = Path(repo_root).expanduser().resolve()
+        except OSError:
+            resolved_root = None
+        if resolved_root is not None and resolved_root.is_dir():
+            try:
+                cfg = eos_config.load_repo_config(path=config_path, repo_root=resolved_root)
+                ap_v1 = eos_config.load_autopilot_config(cfg)
+                ap_v2 = eos_config.load_autopilot_v2_config(cfg)
+                if ap_v1.get("enabled") or ap_v2.get("enabled"):
+                    autopilot_enabled = True
+            except Exception:  # noqa: BLE001
+                pass
+            mand_mod = _load_eos_mandates()
+            if mand_mod is not None:
+                try:
+                    governance_configured = bool(mand_mod.is_governance_configured(resolved_root))
+                except Exception:  # noqa: BLE001
+                    governance_configured = False
+                try:
+                    decs = mand_mod.list_decisions(resolved_root)
+                    pending_human_decisions = sum(
+                        1
+                        for d in (decs or [])
+                        if isinstance(d, dict) and str(d.get("status") or "").strip().lower() in ("pending", "open")
+                    )
+                except Exception:  # noqa: BLE001
+                    pending_human_decisions = 0
+
+    return {
+        "autopilot_enabled": bool(autopilot_enabled),
+        "governance_configured": bool(governance_configured),
+        "pending_human_decisions": int(pending_human_decisions),
+    }
+
 class LocalActorError(Exception):
     """Raised when a POST body's actor handle mismatches local_handle in multi_user mode."""
 
@@ -1140,12 +1202,23 @@ def site_snapshot(
     )
     snapshot = _sanitize_module_snapshots_for_privacy(snapshot, exclude_private=exclude_private)
     snapshot = _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
-    return _enrich_snapshot_execution_metadata(
+    snapshot = _enrich_snapshot_execution_metadata(
         snapshot,
         epic_mod=epic_mod,
         include_worktree_paths=include_worktree_paths,
         repo_root=repo_root,
     )
+    meta = snapshot.setdefault("meta", {})
+    if isinstance(meta, dict):
+        gov_flags = _compute_governance_runtime_flags(
+            repo_root,
+            snapshot=snapshot,
+            config_path=config_path,
+        )
+        meta.setdefault("autopilot_enabled", gov_flags["autopilot_enabled"])
+        meta.setdefault("governance_configured", gov_flags["governance_configured"])
+        meta.setdefault("pending_human_decisions", gov_flags["pending_human_decisions"])
+    return snapshot
 
 
 def render_site_html(
@@ -1181,6 +1254,16 @@ def render_site_html(
     )
     eff_api_base = str(api_base or "").rstrip("/")
     prefix = eff_api_base if eff_api_base else "/api"
+    gov_flags = _compute_governance_runtime_flags(
+        meta.get("repo_root"),
+        snapshot=snapshot,
+    )
+    eff_autopilot_enabled = bool(meta.get("autopilot_enabled", gov_flags["autopilot_enabled"]))
+    eff_governance_configured = bool(meta.get("governance_configured", gov_flags["governance_configured"]))
+    try:
+        eff_pending_decisions = int(meta.get("pending_human_decisions", gov_flags["pending_human_decisions"]) or 0)
+    except (TypeError, ValueError):
+        eff_pending_decisions = 0
     runtime_cfg = {
         "live_api": live_api_url,
         "writable": is_write,
@@ -1255,6 +1338,19 @@ def render_site_html(
         "board_archive_api": f"{prefix}/board/archive" if is_write else None,
         "autopilot_status_api": f"{prefix}/autopilot/status" if is_live else None,
         "autopilot_kill_switch_api": f"{prefix}/autopilot/kill-switch" if is_write else None,
+        "autopilot_enabled": eff_autopilot_enabled,
+        "governance_configured": eff_governance_configured,
+        "pending_human_decisions": eff_pending_decisions,
+        "governance_state_api": f"{prefix}/governance/state" if is_live else None,
+        "governance_setup_api": f"{prefix}/governance/setup" if is_write else None,
+        "governance_freeze_api": f"{prefix}/governance/freeze" if is_write else None,
+        "governance_canary_unlock_api": f"{prefix}/governance/canary-unlock" if is_write else None,
+        "governance_policy_studio_api": f"{prefix}/governance/policy-studio" if is_write else None,
+        "governance_proposal_decide_api": f"{prefix}/governance/proposals/decide" if is_write else None,
+        "flight_recorder_api": f"{prefix}/flight-recorder" if is_live else None,
+        "decision_rollback_preview_api": f"{prefix}/decisions/rollback-preview" if is_write else None,
+        "decision_rollback_api": f"{prefix}/decisions/rollback" if is_write else None,
+        "stall_remediate_api": f"{prefix}/streams/stall-remediate" if is_write else None,
         "i18n_api": f"{prefix}/i18n" if is_live else None,
     }
 
@@ -1341,6 +1437,21 @@ _FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
         "phone",
         "ssh_pub_key",
         "token_hash",
+        "source_visibility",
+        "sender_email",
+        "reply_to",
+        "support_ticket_ref",
+        "email_message_id",
+        "private_policies",
+        "policy_proposals",
+        "mandate_audit",
+        "shadow_audit",
+        "flight_recorder",
+        "decision_lineage",
+        "crm_rules",
+        "vip_list",
+        "outreach_playbook",
+        "crisis_playbook",
     }
 )
 
@@ -2531,6 +2642,382 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
         "ledger": ledger,
         "profiles": profiles,
     }
+
+
+def _sanitize_governance_payload_for_privacy(
+    payload: Any,
+    repo_root: Path,
+    *,
+    exclude_private: bool,
+) -> Any:
+    if not exclude_private:
+        return payload
+    if isinstance(payload, str):
+        s = eos_proof.sanitize_public_text(payload, repo_root=repo_root)
+        return eos_rewind.strip_host_paths(s) if eos_rewind is not None else s
+    if isinstance(payload, list):
+        return [_sanitize_governance_payload_for_privacy(x, repo_root, exclude_private=True) for x in payload]
+    if isinstance(payload, dict):
+        out: dict[str, Any] = {}
+        for k, v in payload.items():
+            ks = str(k)
+            if ks in ("yaml_path", "markdown_path", "_path", "private_policies", "repo_root"):
+                continue
+            out[ks] = _sanitize_governance_payload_for_privacy(v, repo_root, exclude_private=True)
+        return out
+    return payload
+
+
+def _collect_governance_state_payload(ctx: _RepoContext) -> dict[str, Any]:
+    mand_mod = _load_eos_mandates()
+    repo_root = ctx.repo_root
+    excl_priv = bool(ctx.exclude_private)
+    gov_flags = _compute_governance_runtime_flags(repo_root, config_path=ctx.config_path)
+
+    if mand_mod is None:
+        return {
+            "ok": False,
+            "error": "mandates_module_unavailable",
+            "configured": False,
+            "autopilot_enabled": gov_flags["autopilot_enabled"],
+            "pending_human_decisions": gov_flags["pending_human_decisions"],
+        }
+
+    configured = bool(mand_mod.is_governance_configured(repo_root))
+    eff_gov = mand_mod.load_effective_governance(repo_root)
+    mandate_epoch = int(eff_gov.get("mandate_epoch") or mand_mod.get_mandate_epoch(repo_root))
+
+    templates: list[dict[str, Any]] = []
+    constitution: dict[str, Any] = {}
+    if eos_blueprints is not None:
+        try:
+            templates = eos_blueprints.list_mandate_templates(repo_root=repo_root)
+        except Exception:  # noqa: BLE001
+            templates = []
+        try:
+            const_raw = eos_blueprints.load_default_constitution()
+            constitution = {
+                "yaml": const_raw.get("yaml") or {},
+                "markdown": const_raw.get("markdown") or "",
+                "sha256": const_raw.get("sha256") or "",
+            }
+        except Exception:  # noqa: BLE001
+            constitution = {}
+
+    if excl_priv:
+        templates = [
+            t for t in templates
+            if not bool(t.get("private_department")) and str(t.get("visibility") or "").lower() != "private"
+        ]
+
+    try:
+        freeze_info = {
+            "frozen": bool(mand_mod.is_autopilot_frozen(repo_root)),
+            "canary_active": bool(mand_mod.is_canary_active(repo_root)),
+            "cooloff": mand_mod.get_cooloff_state(repo_root),
+        }
+    except Exception:  # noqa: BLE001
+        freeze_info = {"frozen": False, "canary_active": False, "cooloff": {"cooloff_active": False}}
+
+    try:
+        shadow_info = mand_mod.check_shadow_promotion_coverage(repo_root)
+    except Exception:  # noqa: BLE001
+        shadow_info = {"ok": False, "exercised_rules": 0, "total_new_rules": 0, "warnings": []}
+
+    priv_epics, priv_rels, priv_card_uids, priv_only_cids = (
+        _collect_autopilot_private_scope(repo_root, ctx.epic_mod)
+        if excl_priv
+        else (set(), [], set(), set())
+    )
+
+    try:
+        raw_proposals = mand_mod.list_policy_proposals(repo_root)
+    except Exception:  # noqa: BLE001
+        raw_proposals = []
+    proposals: list[dict[str, Any]] = []
+    for prop in raw_proposals:
+        if not isinstance(prop, dict):
+            continue
+        if excl_priv and (
+            str(prop.get("target_layer") or "") == "private"
+            or _is_autopilot_record_private(prop, priv_epics, priv_rels, priv_card_uids, priv_only_cids)
+        ):
+            continue
+        proposals.append(_sanitize_governance_payload_for_privacy(prop, repo_root, exclude_private=excl_priv))
+
+    try:
+        raw_decisions = mand_mod.list_decisions(repo_root)
+    except Exception:  # noqa: BLE001
+        raw_decisions = []
+    decisions: list[dict[str, Any]] = []
+    for dec in raw_decisions:
+        if not isinstance(dec, dict):
+            continue
+        if excl_priv and _is_autopilot_record_private(dec, priv_epics, priv_rels, priv_card_uids, priv_only_cids):
+            continue
+        decisions.append(_sanitize_governance_payload_for_privacy(dec, repo_root, exclude_private=excl_priv))
+
+    pending_cnt = sum(1 for d in decisions if str(d.get("status") or "").lower() in ("pending", "open"))
+
+    try:
+        lint_info = mand_mod.lint_policy(eff_gov, repo_root=repo_root)
+    except Exception as exc:  # noqa: BLE001
+        lint_info = {"ok": False, "errors": [str(exc)[:200]], "warnings": [], "conflicts": []}
+
+    # Strip private department details when exclude_private=True
+    safe_gov = dict(eff_gov)
+    if excl_priv:
+        safe_gov.pop("private_policies", None)
+        safe_gov.pop("private_departments", None)
+        safe_gov = _sanitize_governance_payload_for_privacy(safe_gov, repo_root, exclude_private=True)
+
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "writable": ctx.writable,
+        "exclude_private": excl_priv,
+        "configured": configured,
+        "autopilot_enabled": gov_flags["autopilot_enabled"],
+        "mandate_epoch": mandate_epoch,
+        "policy_version_label": f"Policy v{mandate_epoch} · synced",
+        "effective_governance": safe_gov,
+        "constitution": constitution,
+        "templates": templates,
+        "freeze": freeze_info,
+        "shadow": shadow_info,
+        "lint": lint_info,
+        "proposals": proposals,
+        "decisions": decisions,
+        "pending_human_decisions": pending_cnt,
+    }
+
+
+def _collect_flight_recorder_payload(ctx: _RepoContext, *, limit: int = 100) -> dict[str, Any]:
+    mand_mod = _load_eos_mandates()
+    repo_root = ctx.repo_root
+    excl_priv = bool(ctx.exclude_private)
+    if mand_mod is None:
+        return {"ok": False, "error": "mandates_module_unavailable", "events": [], "mandate_epoch": 0}
+
+    mandate_epoch = int(mand_mod.get_mandate_epoch(repo_root))
+    raw_rows = mand_mod.read_flight_recorder(repo_root, limit=max(1, min(500, int(limit))))
+    priv_epics, priv_rels, priv_card_uids, priv_only_cids = (
+        _collect_autopilot_private_scope(repo_root, ctx.epic_mod)
+        if excl_priv
+        else (set(), [], set(), set())
+    )
+
+    events: list[dict[str, Any]] = []
+    for row in raw_rows:
+        if not isinstance(row, dict):
+            continue
+        if excl_priv and _is_autopilot_record_private(row, priv_epics, priv_rels, priv_card_uids, priv_only_cids):
+            continue
+        item = dict(row)
+        ep_num = int(item.get("mandate_epoch") or mandate_epoch or 0)
+        item["policy_version_label"] = f"Policy v{ep_num} · synced"
+        if excl_priv:
+            if item.get("summary"):
+                item["summary"] = _scrub_autopilot_private_text(item["summary"], repo_root, priv_epics, priv_rels)
+            item = _sanitize_governance_payload_for_privacy(item, repo_root, exclude_private=True)
+        events.append(item)
+
+    return {
+        "ok": True,
+        "repo_id": ctx.repo_id,
+        "exclude_private": excl_priv,
+        "mandate_epoch": mandate_epoch,
+        "policy_version_label": f"Policy v{mandate_epoch} · synced",
+        "count": len(events),
+        "events": list(reversed(events)),
+    }
+
+
+def _normalize_mandate_template_slug(raw_id: Any) -> str:
+    s = str(raw_id or "solo-builder").strip().lower().replace("_", "-")
+    aliases = {
+        "full-team": "full-team-engineering",
+        "oss-maintainer": "oss-maintainer-community",
+        "solo": "solo-builder",
+    }
+    return aliases.get(s, s) or "solo-builder"
+
+
+def _apply_governance_setup(ctx: _RepoContext, body: dict[str, Any], *, actor: str) -> dict[str, Any]:
+    mand_mod = _load_eos_mandates()
+    if mand_mod is None or eos_blueprints is None:
+        raise ValueError("Governance modules are unavailable")
+
+    template_id = _normalize_mandate_template_slug(body.get("template_id") or body.get("preset") or "solo-builder")
+    if "/" in template_id or "\\" in template_id or ".." in template_id:
+        raise ValueError("Invalid template_id")
+
+    safety_mode = str(body.get("safety_mode") or "shadow").strip().lower()
+    if safety_mode in ("observe", "shadow"):
+        enforcement_mode = "shadow"
+    elif safety_mode in ("enforce", "enforced", "guarded"):
+        enforcement_mode = "enforced"
+    else:
+        raise ValueError("safety_mode must be 'shadow' or 'enforced'")
+
+    tier = str(body.get("self_improvement_tier") or "L1").strip().upper()
+    if tier not in ("L1", "L2", "L3", "L4"):
+        raise ValueError("self_improvement_tier must be L1, L2, or L3")
+
+    raw_cap = body.get("daily_cap_usd")
+    daily_cap_usd: float | None = None
+    if raw_cap not in (None, ""):
+        if isinstance(raw_cap, bool):
+            raise ValueError("daily_cap_usd must be a positive number")
+        daily_cap_usd = float(raw_cap)
+        if not (daily_cap_usd > 0.0 and daily_cap_usd < 1_000_000.0):
+            raise ValueError("daily_cap_usd must be positive and finite")
+
+    exp_epoch_raw = body.get("expected_mandate_epoch")
+    exp_epoch: int | None = None
+    if exp_epoch_raw not in (None, ""):
+        if isinstance(exp_epoch_raw, bool):
+            raise ValueError("expected_mandate_epoch must be an integer")
+        exp_epoch = int(exp_epoch_raw)
+
+    base_tpl = eos_blueprints.load_mandate_template(template_id, repo_root=ctx.repo_root)
+    policy_data: dict[str, Any] = {
+        k: v for k, v in base_tpl.items()
+        if not str(k).startswith("_")
+    }
+    policy_data["schema_version"] = int(policy_data.get("schema_version") or 1)
+    policy_data["preset"] = template_id
+    policy_data["enforcement_mode"] = enforcement_mode
+    policy_data["self_improvement_tier"] = tier
+    policy_data["constitution_enabled"] = True
+    policy_data["constitution_immutable"] = True
+    dials = dict(policy_data.get("dials") or {})
+    if daily_cap_usd is not None:
+        rounded_cap = round(daily_cap_usd, 4)
+        policy_data["daily_cap_usd"] = rounded_cap
+        dials["daily_cap_usd"] = rounded_cap
+    if dials:
+        policy_data["dials"] = dials
+
+    advanced = body.get("advanced")
+    if isinstance(advanced, dict):
+        dials = dict(policy_data.get("dials") or {})
+        if isinstance(advanced.get("dials"), dict):
+            dials.update(advanced["dials"])
+            policy_data["dials"] = dials
+        if isinstance(advanced.get("rules"), list):
+            policy_data["rules"] = advanced["rules"]
+        if isinstance(advanced.get("artifact_permissions"), dict):
+            policy_data["artifact_permissions"] = advanced["artifact_permissions"]
+        if isinstance(advanced.get("dispute_knobs"), dict):
+            policy_data["dispute_knobs"] = advanced["dispute_knobs"]
+        if isinstance(advanced.get("constitution_guidelines"), (dict, list)):
+            policy_data["constitution_guidelines"] = advanced["constitution_guidelines"]
+        for int_k in ("max_open_agent_decisions_per_epic", "arbiter_cascade_limit", "default_override_ttl_seconds"):
+            if int_k in advanced and advanced[int_k] not in (None, "") and not isinstance(advanced[int_k], bool):
+                policy_data[int_k] = int(advanced[int_k])
+
+    reason = str(body.get("reason") or f"Dashboard Guided Setup by {actor} ({template_id}, {enforcement_mode}, {tier})").strip()
+    act_res = mand_mod.activate_policy(
+        ctx.repo_root,
+        policy_data,
+        actor="human",
+        expected_mandate_epoch=exp_epoch,
+        reason=reason,
+    )
+    ctx.invalidate_cache()
+    return {
+        "ok": True,
+        "activation": act_res,
+        "state": _collect_governance_state_payload(ctx),
+    }
+
+
+def _run_policy_studio_action(ctx: _RepoContext, body: dict[str, Any], *, actor: str) -> dict[str, Any]:
+    mand_mod = _load_eos_mandates()
+    if mand_mod is None:
+        raise ValueError("eos_mandates module is unavailable")
+
+    mode = str(body.get("mode") or "lint").strip().lower()
+    if mode not in ("lint", "simulate", "propose", "wizard"):
+        raise ValueError("mode must be lint, simulate, propose, or wizard")
+
+    if mode == "wizard":
+        answers = body.get("answers") if isinstance(body.get("answers"), dict) else {}
+        team_choice = _normalize_mandate_template_slug(answers.get("team") or body.get("preset") or "solo-builder")
+        safety_choice = str(answers.get("safety_mode") or body.get("safety_mode") or "shadow").strip().lower()
+        tier_choice = str(answers.get("self_improvement_tier") or body.get("self_improvement_tier") or "L1").strip().upper()
+        if eos_blueprints is not None:
+            tpl = {
+                k: v for k, v in eos_blueprints.load_mandate_template(team_choice, repo_root=ctx.repo_root).items()
+                if not str(k).startswith("_")
+            }
+        else:
+            tpl = {"schema_version": 1, "preset": team_choice, "rules": []}
+        tpl["enforcement_mode"] = "enforced" if safety_choice in ("enforced", "enforce", "guarded") else "shadow"
+        tpl["self_improvement_tier"] = tier_choice if tier_choice in ("L1", "L2", "L3") else "L1"
+        if body.get("daily_cap_usd") not in (None, "") and not isinstance(body.get("daily_cap_usd"), bool):
+            tpl["daily_cap_usd"] = round(float(body["daily_cap_usd"]), 4)
+        lint_res = mand_mod.lint_policy(tpl, repo_root=ctx.repo_root)
+        return {
+            "ok": True,
+            "mode": "wizard",
+            "source": "deterministic_zero_cost",
+            "policy": tpl,
+            "policy_yaml": yaml.safe_dump(tpl, sort_keys=False, allow_unicode=True),
+            "lint": lint_res,
+        }
+
+    raw_policy = body.get("policy")
+    if isinstance(raw_policy, str):
+        parsed_pol = eos_config.yaml_safe_load(raw_policy)
+        if not isinstance(parsed_pol, dict):
+            raise ValueError("Policy YAML must decode to a mapping")
+        pol_dict = parsed_pol
+    elif isinstance(raw_policy, dict):
+        pol_dict = dict(raw_policy)
+    else:
+        eff = mand_mod.load_effective_governance(ctx.repo_root)
+        pol_dict = {
+            "schema_version": int(eff.get("schema_version") or 1),
+            "enforcement_mode": str(eff.get("enforcement_mode") or "shadow"),
+            "self_improvement_tier": str(eff.get("self_improvement_tier") or "L1"),
+            "dials": dict(eff.get("dials") or {}),
+            "rules": list(eff.get("rules") or []),
+        }
+
+    lint_res = mand_mod.lint_policy(pol_dict, repo_root=ctx.repo_root)
+    if mode == "lint":
+        return {"ok": True, "mode": "lint", "lint": lint_res, "policy": pol_dict}
+
+    if mode == "simulate":
+        scenarios = body.get("scenarios") if isinstance(body.get("scenarios"), list) else [
+            {"id": "read-only-status", "action": "read", "mutating": False, "path": "README.md"},
+            {"id": "constitution-edit", "action": "edit", "mutating": True, "path": "eos/constitution.yaml"},
+            {"id": "code-edit", "action": "edit", "mutating": True, "path": "src/app.py"},
+        ]
+        sim_res = mand_mod.simulate_policy(pol_dict, scenarios, repo_root=ctx.repo_root)
+        return {"ok": True, "mode": "simulate", "lint": lint_res, "simulation": sim_res}
+
+    # mode == "propose": stage a pending amendment (NEVER auto-activates)
+    title = str(body.get("title") or "Policy Studio Proposed Amendment").strip()
+    rationale = str(body.get("rationale") or "Proposed from Dashboard Policy Studio").strip()
+    target_layer = str(body.get("target_layer") or "L2").strip()
+    if target_layer.lower() in ("repo", "mandates"):
+        target_layer = "L2"
+    is_widening = bool(body.get("is_widening", False))
+    prop_res = mand_mod.propose_amendment(
+        ctx.repo_root,
+        title=title,
+        target_layer=target_layer,
+        patch_payload=pol_dict,
+        rationale=rationale,
+        proposer=actor,
+        actor_tier=str(body.get("actor_tier") or "L2"),
+        is_widening=is_widening,
+    )
+    ctx.invalidate_cache()
+    return {"ok": True, "mode": "propose", "lint": lint_res, **prop_res}
 
 
 _STREAM_SLUG_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
@@ -4870,7 +5357,7 @@ def create_live_server(
                         "repo_id": ctx.repo_id,
                     },
                 )
-                return False
+                return
             sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
                 gate = evaluate_portfolio_http_gate(
@@ -4883,7 +5370,7 @@ def create_live_server(
                         "message": f"Cross-origin Sec-Fetch-Site ({sec_fetch_site!r}) refused.",
                     },
                 )
-                return False
+                return
             origin = (self.headers.get("Origin") or "").strip()
             if origin:
                 parsed_o = urllib.parse.urlsplit(origin)
@@ -5475,6 +5962,7 @@ def create_live_server(
                     "api_key_present": settings["api_key_present"],
                     "requires_key": settings["requires_key"],
                     "api_key_env": settings["api_key_env"],
+                    "local_slash_fast_path": bool(settings.get("local_slash_fast_path", True)),
                 }
                 self._send_json(200, state_payload, head_only=head_only)
                 return
@@ -5869,6 +6357,33 @@ def create_live_server(
                     target_ctx = found_ctx
                 ap_payload = _collect_autopilot_status_payload(target_ctx)
                 self._send_json(200, ap_payload, head_only=head_only)
+                return
+            if route_path == "/api/governance/state":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                self._send_json(200, _collect_governance_state_payload(target_ctx), head_only=head_only)
+                return
+            if route_path == "/api/flight-recorder":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                raw_lim = (qs.get("limit") or ["100"])[0]
+                try:
+                    lim_val = max(1, min(500, int(raw_lim)))
+                except (TypeError, ValueError):
+                    lim_val = 100
+                self._send_json(200, _collect_flight_recorder_payload(target_ctx, limit=lim_val), head_only=head_only)
                 return
             if route_path == "/api/health":
                 snap = ctx.get_snapshot(force=False)
@@ -7984,6 +8499,381 @@ def create_live_server(
                         "skipped": _sanitize_gc_entries(gc_res.get("skipped") or []),
                     },
                 )
+                return
+
+            if route_path == "/api/governance/setup":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "configure EOS governance")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                mand_mod = _load_eos_mandates()
+                if mand_mod is None:
+                    self._send_json(503, {"error": "mandates_module_unavailable"})
+                    return
+                try:
+                    setup_res = _apply_governance_setup(ctx, body, actor=actor_handle)
+                except mand_mod.MandateConflictError as exc:
+                    self._send_json(409, {"error": "mandate_epoch_conflict", "message": str(exc)})
+                    return
+                except (mand_mod.MandateError, ValueError, eos_blueprints.BlueprintError if eos_blueprints is not None else Exception) as exc:
+                    self._send_json(400, {"error": "governance_setup_failed", "message": str(exc)})
+                    return
+                self._send_json(200, setup_res)
+                return
+
+            if route_path == "/api/governance/freeze":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "freeze or unfreeze Autopilot")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                if mand_mod is None:
+                    self._send_json(503, {"error": "mandates_module_unavailable"})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                fr_action = str(body.get("action") or "").strip().lower()
+                if not fr_action and "frozen" in body:
+                    fr_action = "freeze" if bool(body.get("frozen")) else "unfreeze"
+                if fr_action not in ("freeze", "unfreeze"):
+                    self._send_json(400, {"error": "invalid_action", "message": "action must be 'freeze' or 'unfreeze'."})
+                    return
+                reason = str(body.get("reason") or ("Soft freeze from Dashboard" if fr_action == "freeze" else "Unfrozen from Dashboard")).strip()
+                try:
+                    if fr_action == "freeze":
+                        fr_res = mand_mod.freeze_autopilot(ctx.repo_root, reason=reason, actor=actor_handle)
+                    else:
+                        fr_res = mand_mod.unfreeze_autopilot(ctx.repo_root, reason=reason, actor=actor_handle)
+                except mand_mod.MandateError as exc:
+                    self._send_json(400, {"error": "governance_freeze_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "action": fr_action, "freeze": fr_res, "state": _collect_governance_state_payload(ctx)})
+                return
+
+            if route_path == "/api/governance/canary-unlock":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "unlock canary gate")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                if mand_mod is None:
+                    self._send_json(503, {"error": "mandates_module_unavailable"})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                reason = str(body.get("reason") or "Human Canary Unlock from Dashboard").strip()
+                try:
+                    cu_res = mand_mod.unlock_canary(ctx.repo_root, actor=actor_handle, reason=reason)
+                except mand_mod.MandateError as exc:
+                    self._send_json(400, {"error": "canary_unlock_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "canary": cu_res, "state": _collect_governance_state_payload(ctx)})
+                return
+
+            if route_path == "/api/governance/policy-studio":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "run Policy Studio")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                if mand_mod is None:
+                    self._send_json(503, {"error": "mandates_module_unavailable"})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                try:
+                    studio_res = _run_policy_studio_action(ctx, body, actor=actor_handle)
+                except (mand_mod.MandateError, ValueError, yaml.YAMLError) as exc:
+                    self._send_json(400, {"error": "policy_studio_failed", "message": str(exc)})
+                    return
+                self._send_json(200, studio_res)
+                return
+
+            if route_path == "/api/governance/proposals/decide":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "decide policy proposal")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                if mand_mod is None:
+                    self._send_json(503, {"error": "mandates_module_unavailable"})
+                    return
+                ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                prop_id = str(body.get("proposal_id") or "").strip()
+                prop_action = str(body.get("action") or "").strip()
+                exp_sha = str(body.get("expected_sha256") or body.get("proposal_sha256") or "").strip()
+                raw_ttl = body.get("ttl_seconds", 3600)
+                if isinstance(raw_ttl, bool):
+                    self._send_json(400, {"error": "invalid_ttl_seconds", "message": "ttl_seconds must be an integer."})
+                    return
+                try:
+                    ttl_val = int(raw_ttl) if raw_ttl not in (None, "") else 3600
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "invalid_ttl_seconds", "message": "ttl_seconds must be an integer."})
+                    return
+                if not prop_id or not exp_sha:
+                    self._send_json(400, {"error": "missing_proposal_fields", "message": "proposal_id and expected_sha256 are required."})
+                    return
+                try:
+                    dec_res = mand_mod.decide_policy_proposal(
+                        ctx.repo_root,
+                        prop_id,
+                        action=prop_action,
+                        actor="human",
+                        expected_sha256=exp_sha,
+                        ttl_seconds=ttl_val,
+                    )
+                except mand_mod.MandateConflictError as exc:
+                    self._send_json(409, {"error": "proposal_conflict", "message": str(exc)})
+                    return
+                except (mand_mod.MandateError, ValueError) as exc:
+                    self._send_json(400, {"error": "proposal_decide_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "decision": dec_res, "state": _collect_governance_state_payload(ctx)})
+                return
+
+            if route_path == "/api/decisions/rollback-preview":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "preview decision rollback")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                em = ctx.epic_mod
+                if mand_mod is None or em is None:
+                    self._send_json(503, {"error": "rollback_unavailable"})
+                    return
+                dec_id = str(body.get("decision_id") or "").strip()
+                if not dec_id:
+                    self._send_json(400, {"error": "missing_decision_id", "message": "decision_id is required."})
+                    return
+                kept = [str(x).strip() for x in (body.get("kept_decisions") or []) if str(x).strip()]
+                try:
+                    preview = em.execute_decision_rollback(
+                        ctx.repo_root,
+                        dec_id,
+                        dry_run=True,
+                        kept_decisions=kept,
+                    )
+                except (em.EosError, mand_mod.MandateError, ValueError) as exc:
+                    self._send_json(400, {"error": "rollback_preview_failed", "message": str(exc)})
+                    return
+                ext_effects = list(preview.get("external_effects") or preview.get("irreversible_external_effects") or [])
+                cur_epoch = int(mand_mod.get_mandate_epoch(ctx.repo_root))
+                out_preview = _sanitize_governance_payload_for_privacy(preview, ctx.repo_root, exclude_private=ctx.exclude_private)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "decision_id": dec_id,
+                        "mandate_epoch": cur_epoch,
+                        "policy_version_label": f"Policy v{cur_epoch} · synced",
+                        "preview_sha256": str(preview.get("preview_sha256") or ""),
+                        "irreversible_external_warning": bool(ext_effects),
+                        "external_effects": _sanitize_governance_payload_for_privacy(ext_effects, ctx.repo_root, exclude_private=ctx.exclude_private),
+                        "preview": out_preview,
+                    },
+                )
+                return
+
+            if route_path == "/api/decisions/rollback":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "execute decision rollback")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                mand_mod = _load_eos_mandates()
+                em = ctx.epic_mod
+                if mand_mod is None or em is None:
+                    self._send_json(503, {"error": "rollback_unavailable"})
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                dec_id = str(body.get("decision_id") or "").strip()
+                preview_sha = str(body.get("preview_sha256") or body.get("confirm_sha") or "").strip()
+                exp_epoch_raw = body.get("expected_mandate_epoch")
+                if not dec_id:
+                    self._send_json(400, {"error": "missing_decision_id", "message": "decision_id is required."})
+                    return
+                if not preview_sha:
+                    self._send_json(400, {"error": "missing_preview_sha256", "message": "preview_sha256 from rollback-preview is required."})
+                    return
+                if exp_epoch_raw in (None, "") or isinstance(exp_epoch_raw, bool):
+                    self._send_json(400, {"error": "missing_expected_mandate_epoch", "message": "expected_mandate_epoch is required."})
+                    return
+                try:
+                    exp_epoch = int(exp_epoch_raw)
+                except (TypeError, ValueError):
+                    self._send_json(400, {"error": "invalid_expected_mandate_epoch", "message": "expected_mandate_epoch must be an integer."})
+                    return
+                cur_epoch = int(mand_mod.get_mandate_epoch(ctx.repo_root))
+                if exp_epoch != cur_epoch:
+                    self._send_json(
+                        409,
+                        {
+                            "error": "mandate_epoch_conflict",
+                            "message": f"Policy changed in the meantime (expected epoch {exp_epoch}, current {cur_epoch}). Refresh preview and retry.",
+                            "current_mandate_epoch": cur_epoch,
+                        },
+                    )
+                    return
+                reason = str(body.get("reason") or f"Human disagreed & rolled back {dec_id} from Dashboard").strip()
+                narrow_rule = bool(body.get("narrow_rule", False))
+                kept = [str(x).strip() for x in (body.get("kept_decisions") or []) if str(x).strip()]
+                try:
+                    rb_res = em.execute_decision_rollback(
+                        ctx.repo_root,
+                        dec_id,
+                        dry_run=False,
+                        reason=reason,
+                        confirm_sha=preview_sha,
+                        narrow_rule=narrow_rule,
+                        actor=actor_handle,
+                        kept_decisions=kept,
+                    )
+                except (em.EosError, mand_mod.MandateError, ValueError) as exc:
+                    msg_s = str(exc)
+                    status_c = 409 if "confirm-sha mismatch" in msg_s.lower() or "toctou" in msg_s.lower() else 400
+                    self._send_json(status_c, {"error": "rollback_failed", "message": msg_s})
+                    return
+                ctx.invalidate_cache()
+                new_epoch = int(mand_mod.get_mandate_epoch(ctx.repo_root))
+                fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "decision_id": dec_id,
+                        "mandate_epoch": new_epoch,
+                        "policy_version_label": f"Policy v{new_epoch} · synced",
+                        "rollback": _sanitize_governance_payload_for_privacy(rb_res, ctx.repo_root, exclude_private=ctx.exclude_private),
+                        "snapshot": fresh_snap,
+                    },
+                )
+                return
+
+            if route_path == "/api/streams/stall-remediate":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "remediate stalled card")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                sr_epic = str(body.get("epic_id") or "").strip()
+                sr_card = str(body.get("card_id") or "").strip()
+                sr_action = str(body.get("action") or "inspect").strip().lower()
+                if not sr_epic or not sr_card:
+                    self._send_json(400, {"error": "missing_card_ref", "message": "epic_id and card_id are required."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, sr_epic, sr_card)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                if sr_action == "clear_hold":
+                    _invoke_control_endpoint(
+                        ctx,
+                        self,
+                        "set_hold",
+                        {"epic_id": sr_epic, "card_id": sr_card, "hold": False},
+                        "set_hold",
+                        body,
+                    )
+                    return
+                if sr_action == "link_decision":
+                    dec_id = str(body.get("decision_id") or "").strip()
+                    if not dec_id:
+                        self._send_json(400, {"error": "missing_decision_id", "message": "decision_id is required for link_decision."})
+                        return
+                    em = ctx.epic_mod
+                    snap = ctx.get_snapshot(force=False, lite=True)
+                    ep = eos_control._resolve_epic(ctx.repo_root, sr_epic, em, snapshot=snap)
+                    try:
+                        with em.epic_lock(ep):
+                            eos_control._mutate_unclaimed_card_front_matter_unlocked(
+                                ep,
+                                sr_card,
+                                {"awaiting_decision": dec_id},
+                                f"linked decision {dec_id} via stall remediation",
+                                epic_mod=em,
+                            )
+                    except eos_control.ControlError as exc:
+                        self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                        return
+                    except em.CardClaimedError as exc:
+                        self._send_json(409, {"error": "card_claimed_by_agent", "message": str(exc), "claimed_by": exc.agent})
+                        return
+                    except em.EosError as exc:
+                        self._send_json(400, {"error": "stall_remediate_failed", "message": str(exc)})
+                        return
+                    ctx.invalidate_cache()
+                    fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                    self._send_json(200, {"ok": True, "action": "link_decision", "epic_id": ep.name, "card_id": sr_card, "decision_id": dec_id, "snapshot": fresh_snap})
+                    return
+                if sr_action == "inspect":
+                    snap = ctx.get_snapshot(force=False, lite=True)
+                    match = next(
+                        (it for it in (snap.get("items") or []) if it.get("epic_id") == sr_epic and it.get("id") == sr_card),
+                        None,
+                    )
+                    if match is None:
+                        self._send_json(404, {"error": "card_not_found", "epic_id": sr_epic, "card_id": sr_card})
+                        return
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "action": "inspect",
+                            "card": {
+                                "uid": match.get("uid"),
+                                "epic_id": match.get("epic_id"),
+                                "id": match.get("id"),
+                                "title": match.get("title"),
+                                "status": match.get("status"),
+                                "effective_status": match.get("effective_status"),
+                                "stalled": bool(match.get("stalled")),
+                                "stall_exempt": bool(match.get("stall_exempt")),
+                                "stall_exempt_reasons": list(match.get("stall_exempt_reasons") or []),
+                                "hold": bool(match.get("hold")),
+                                "hold_reason": match.get("hold_reason") or "",
+                                "decision_blocked": bool(match.get("decision_blocked")),
+                                "blocking_decisions": list(match.get("blocking_decisions") or []),
+                                "awaiting_decision": match.get("awaiting_decision") or "",
+                                "claimed": bool(match.get("claimed")),
+                                "claimed_by": match.get("claimed_by") or "",
+                            },
+                        },
+                    )
+                    return
+                self._send_json(400, {"error": "invalid_action", "message": "action must be inspect, clear_hold, or link_decision."})
                 return
 
             self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})
