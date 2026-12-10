@@ -79,7 +79,12 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     _fcntl = None
 
-import yaml
+try:
+    import yaml
+except ModuleNotFoundError:
+    import eos_yaml_fallback as yaml  # type: ignore[no-redef]
+
+    sys.modules.setdefault("yaml", yaml)
 
 if __name__ == "__main__":
     # Never pollute target repos or linked worktrees with eos/__pycache__/*.pyc
@@ -3990,6 +3995,30 @@ def validate(
     except Exception as exc:
         rep.errors.append(f"backlog promotion validation failed: {exc}")
 
+    priv06_fn = getattr(eos_privacy, "check_priv06_references", None)
+    if callable(priv06_fn):
+        try:
+            try:
+                priv06_res = priv06_fn(epic.repo_root or epic.root, epic_root=epic.root)
+            except TypeError:
+                priv06_res = priv06_fn(epic.repo_root or epic.root)
+        except Exception as exc:
+            rep.errors.append(f"PRIV-06 reference check failed: {exc}")
+        else:
+            raw_violations = (
+                (priv06_res.get("violations") or priv06_res.get("errors") or [])
+                if isinstance(priv06_res, dict)
+                else (list(priv06_res) if isinstance(priv06_res, (list, tuple)) else [])
+            )
+            for item in raw_violations:
+                if isinstance(item, dict):
+                    code = str(item.get("code") or "PRIV-06")
+                    msg = str(item.get("message") or item.get("detail") or item.get("reason") or item)
+                    src = str(item.get("source") or item.get("path") or "").strip()
+                    rep.errors.append(f"{code} ({src}): {msg}" if src else f"{code}: {msg}")
+                else:
+                    rep.errors.append(str(item))
+
     try:
         repo_cfg = _effective_repo_config(epic.repo_root or epic.root)
     except (eos_config.EosConfigError, yaml.YAMLError) as exc:
@@ -4597,10 +4626,36 @@ def _counts_table(label: str, groups: dict[str, list[Card]]) -> list[str]:
     return out
 
 
+def _is_private_card_visibility(card: Card) -> bool:
+    vis = str(card.opt("visibility") or "").strip().lower()
+    return vis in ("private", "local_private", "local_private_gitignored")
+
+
+def _filter_cards_for_tracked_render(epic: Epic, cards: dict[str, Card]) -> tuple[dict[str, Card], int]:
+    """Exclude private/local_private cards when rendering tracked LEDGER/DAG for a non-private epic."""
+    repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
+    if eos_privacy.is_epic_in_private_stream(repo_root, epic.root):
+        return dict(cards), 0
+    visible: dict[str, Card] = {}
+    omitted = 0
+    for cid, card in cards.items():
+        if not card.error and _is_private_card_visibility(card):
+            omitted += 1
+            continue
+        visible[cid] = card
+    return visible, omitted
+
+
 def render_ledger(epic: Epic, cards: dict[str, Card]) -> str:
+    visible_cards, omitted_private = _filter_cards_for_tracked_render(epic, cards)
     lines = [f"# {epic.name} — ledger (generated)", "", _generated_banner_for(epic), ""]
-    valid = {k: c for k, c in cards.items() if not c.error}
-    lines.append(f"**Cards:** {len(valid)}" + (f" ({len(cards) - len(valid)} unreadable; run validate)" if len(valid) != len(cards) else "") + ".")
+    valid = {k: c for k, c in visible_cards.items() if not c.error}
+    omitted_note = f" ({omitted_private} private card(s) omitted from tracked render)" if omitted_private else ""
+    lines.append(
+        f"**Cards:** {len(valid)}"
+        + (f" ({len(visible_cards) - len(valid)} unreadable; run validate)" if len(valid) != len(visible_cards) else "")
+        + f".{omitted_note}"
+    )
     lines += ["", "## By stage", ""]
     by_stage: dict[str, list[Card]] = {}
     for c in valid.values():
@@ -4654,8 +4709,11 @@ def _card_line(c: Card) -> str:
 
 
 def render_dag(epic: Epic, cards: dict[str, Card], *, follow: dict[str, str | None] | None = None) -> str:
-    valid = work_cards({k: c for k, c in cards.items() if not c.error})
+    visible_cards, omitted_private = _filter_cards_for_tracked_render(epic, cards)
+    valid = work_cards({k: c for k, c in visible_cards.items() if not c.error})
     lines = [f"# {epic.name} — dependency graph (generated)", "", _generated_banner_for(epic), ""]
+    if omitted_private:
+        lines += [f"> _{omitted_private} private card(s) omitted from tracked render._", ""]
 
     lines += ["## Ready now (status todo, every dependency done)", ""]
     eff_follow = follow if follow is not None else moved_follow(epic, valid)
@@ -11280,10 +11338,11 @@ def render_state_auto(
         for entry in pending_inbox[:AUTO_LIST_CAP]:
             target = f"[{entry['card']}] " if entry.get("card") else ""
             prop_tag = "[proposal] " if entry.get("approval") == "pending_proposal" else ""
-            msg_txt = entry["message"]
-            if entry.get("trust_tier", "local_self") != "local_self":
-                msg_txt = eos_security.sanitize_untrusted_text(msg_txt)
-            out.append(f"- **{entry['id']}** ({entry['kind']}) {prop_tag}{target}{_trunc(msg_txt, 180)}")
+            stamp = str(entry.get("created") or "").strip()
+            stamp_tail = f" · {stamp}" if stamp else ""
+            out.append(f"- **{entry['id']}** ({entry['kind']}) {prop_tag}{target}(metadata only — run `inbox list`){stamp_tail}")
+        if len(pending_inbox) > AUTO_LIST_CAP:
+            out.append(f"- +{len(pending_inbox) - AUTO_LIST_CAP} more pending: run `inbox list`.")
         out.append("")
     out += [f"### Ready now: {len(ready)} cards (todo, every dependency done)", ""]
     by_gate: dict[str, list[Card]] = {}
@@ -13693,6 +13752,706 @@ _DECIDE_SUBCOMMANDS: frozenset[str] = frozenset({
 })
 
 
+def _resolve_epic_dir_for_new(repo_root: Path, epic_arg: str | Path) -> Path:
+    """Resolve an epic path or epic ID/name for CLI ``new`` / ``card``."""
+    raw = str(epic_arg).strip()
+    cand = Path(raw).expanduser()
+    if cand.name == "_eos" and (cand / "EPIC.md").is_file():
+        return cand.parent.resolve()
+    if (cand / "_eos" / "EPIC.md").is_file():
+        return cand.resolve()
+    rel_cand = (repo_root / raw).expanduser()
+    if rel_cand.name == "_eos" and (rel_cand / "EPIC.md").is_file():
+        return rel_cand.parent.resolve()
+    if (rel_cand / "_eos" / "EPIC.md").is_file():
+        return rel_cand.resolve()
+    for ep_obj in _iter_repo_epics_for_board(repo_root):
+        if ep_obj.name == raw or ep_obj.root.name == raw:
+            return ep_obj.root.resolve()
+    for ps in eos_privacy.list_private_streams(repo_root):
+        ep_rel = str(ps.get("epic_dir") or "").strip()
+        if not ep_rel:
+            continue
+        ep_dir = (repo_root / ep_rel).resolve()
+        if (ep_dir / "_eos" / "EPIC.md").is_file() and (
+            ep_dir.name == raw or str(ps.get("id") or "").strip() == raw
+        ):
+            return ep_dir
+    return cand.resolve()
+
+
+def _verify_gitignored_private_epic(repo_root: Path, ep_dir: Path) -> None:
+    """Fail closed if ``ep_dir`` is tracked/staged or not gitignored in a Git repo."""
+    is_git, tracked, staged = eos_privacy._git_tracked_and_staged_files(repo_root)
+    rel_ep = eos_privacy._rel_posix(ep_dir, repo_root)
+    combined = tracked | staged
+    hits = eos_privacy._path_has_tracked_or_staged_files(rel_ep, combined)
+    if hits:
+        raise eos_privacy.PrivacyPolicyError(
+            f"Privacy guardrail blocked private stream {rel_ep!r}: tracked/staged files exist ({hits[0]}).",
+            decision="block_private_staged_or_tracked",
+            details={"epic_path": rel_ep, "tracked_or_staged": hits[:10]},
+        )
+    if is_git:
+        probe_rel = eos_privacy._rel_posix(ep_dir / "_eos" / "work" / ".privacy_probe.md", repo_root)
+        ignored = eos_privacy._git_check_ignored(repo_root, [rel_ep, probe_rel])
+        if rel_ep not in ignored or probe_rel not in ignored:
+            raise eos_privacy.PrivacyPolicyError(
+                f"Privacy guardrail blocked private stream {rel_ep!r}: not covered by .gitignore (verified via git check-ignore).",
+                decision="block_private_not_gitignored",
+                details={"epic_path": rel_ep, "probe_path": probe_rel},
+            )
+
+
+def _resolve_default_private_epic(
+    repo_root: Path,
+    *,
+    explicit_epic: str | None = None,
+) -> tuple[Epic, str | None]:
+    """Resolve the repo's default verified ``.gitignored`` private stream epic."""
+    root = repo_root.resolve()
+    configured_streams = eos_privacy._load_all_configured_streams(root)
+    if explicit_epic:
+        ep_dir = _resolve_epic_dir_for_new(root, explicit_epic)
+        if eos_privacy.is_epic_in_private_stream(root, ep_dir):
+            _verify_gitignored_private_epic(root, ep_dir)
+            stream_obj = eos_privacy._resolve_stream_for_epic(ep_dir, root, configured_streams)
+            return load_epic(ep_dir), (str(stream_obj.get("id") or "").strip() or None if stream_obj else None)
+
+    priv_streams = eos_privacy.list_private_streams(root)
+    safe_streams = [s for s in priv_streams if s.get("safe_destination") and s.get("epic_dir")]
+    if safe_streams:
+        def _priv_rank(s: dict[str, Any]) -> tuple[int, str]:
+            blob = f"{s.get('id', '')} {s.get('category', '')} {s.get('epic_dir', '')}".lower()
+            if "inbox" in blob:
+                return (0, blob)
+            if "private" in blob:
+                return (1, blob)
+            return (2, blob)
+
+        chosen = min(safe_streams, key=_priv_rank)
+        ep_dir = (root / str(chosen["epic_dir"])).resolve()
+        _verify_gitignored_private_epic(root, ep_dir)
+        return load_epic(ep_dir), (str(chosen.get("id") or "").strip() or None)
+
+    # Check direct conventional private directories (.eos-local/private, internal/private/INBOX)
+    candidates: list[Path] = [
+        root / ".eos-local" / "private",
+        root / "internal" / "private" / "INBOX",
+    ]
+    for parent_dir in (root / ".eos-local" / "private", root / "internal" / "private"):
+        if parent_dir.is_dir() and not parent_dir.is_symlink():
+            for child in sorted(parent_dir.iterdir()):
+                if child.is_dir() and not child.is_symlink():
+                    candidates.append(child)
+
+    unignored_err: Exception | None = None
+    for cand in candidates:
+        if cand.is_symlink() or not (cand / "_eos" / "EPIC.md").is_file():
+            continue
+        try:
+            _verify_gitignored_private_epic(root, cand)
+            stream_obj = eos_privacy._resolve_stream_for_epic(cand, root, configured_streams)
+            return load_epic(cand), (str(stream_obj.get("id") or "").strip() or None if stream_obj else None)
+        except eos_privacy.PrivacyPolicyError as exc:
+            unignored_err = exc
+
+    unignored_stream = next(
+        (s for s in priv_streams if s.get("epic_dir") and not s.get("verified_gitignored")),
+        None,
+    )
+    if unignored_stream is not None:
+        raise eos_privacy.PrivacyPolicyError(
+            f"Private stream {unignored_stream['epic_dir']!r} is NOT covered by .gitignore (verified via git check-ignore). "
+            f"Add `{unignored_stream['epic_dir']}/` to `.gitignore` or move it under `.eos-local/private/`.",
+            decision="block_private_not_gitignored",
+            details={"epic_path": unignored_stream["epic_dir"]},
+        )
+    if unignored_err is not None:
+        raise unignored_err
+    raise EosError(
+        "No verified .gitignored private stream found for `--private`. "
+        "Initialize a private epic under `.eos-local/private/` or `internal/private/INBOX` "
+        "(listed with `private: true` in `.eos-local/eos_local_streams.yaml` or `eos/eos_local_streams.yaml` "
+        "and ignored by `.gitignore`), or pass `--epic <PRIVATE_EPIC_DIR>`."
+    )
+
+
+_AUTO_ID_STEM_RE = re.compile(r"^([A-Za-z][A-Za-z0-9]{0,7})-(\d+)$")
+
+
+def _next_auto_card_id(
+    epic: Epic,
+    *,
+    stage: str | None = None,
+    id_prefix: str | None = None,
+    used_ids: set[str] | None = None,
+    prefer_inbox: bool = False,
+) -> tuple[str, str]:
+    """Compute next sequential zero-padded card ID and effective stage for ``epic``."""
+    repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
+    eff_stages = _effective_stages(repo_root)
+    eff_cid_re = _effective_card_id_re(repo_root)
+
+    existing_stems: list[str] = []
+    for folder in (epic.work, epic.eos / "archive", epic.eos / "trash"):
+        if folder.is_dir():
+            for p in sorted(folder.glob("*.md")):
+                existing_stems.append(p.stem)
+    if used_ids:
+        existing_stems.extend(sorted(used_ids))
+
+    eff_stage = str(stage).strip().upper() if stage and str(stage).strip() else None
+    clean_prefix = str(id_prefix).strip().upper().rstrip("-") if id_prefix and str(id_prefix).strip() else None
+
+    if clean_prefix:
+        prefix = clean_prefix
+        if not eff_stage:
+            eff_stage = prefix if prefix in eff_stages else "S1"
+    elif eff_stage:
+        prefix = eff_stage
+    else:
+        counts: dict[str, int] = {}
+        for stem in existing_stems:
+            m = _AUTO_ID_STEM_RE.fullmatch(stem)
+            if m:
+                pfx = m.group(1).upper()
+                if pfx in eff_stages:
+                    counts[pfx] = counts.get(pfx, 0) + 1
+        if counts:
+            prefix = max(counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+        else:
+            name_hint = f"{epic.name} {epic.root.name}".lower()
+            if (prefer_inbox or "inbox" in name_hint) and "INB" in eff_stages:
+                prefix = "INB"
+            else:
+                prefix = "S1"
+        eff_stage = prefix if prefix in eff_stages else "S1"
+
+    if eff_stage not in eff_stages:
+        raise EosError(f"stage {eff_stage!r} not in {', '.join(eff_stages)}")
+
+    max_num = 0
+    pad_width = 3 if prefix == "INB" else 2
+    existing_upper = {s.upper() for s in existing_stems}
+    for stem in existing_stems:
+        m = _AUTO_ID_STEM_RE.fullmatch(stem)
+        if m and m.group(1).upper() == prefix:
+            num_str = m.group(2)
+            max_num = max(max_num, int(num_str, 10))
+            pad_width = max(pad_width, len(num_str))
+
+    seq = max_num + 1
+    while True:
+        cand = f"{prefix}-{seq:0{pad_width}d}"
+        if cand.upper() not in existing_upper and not (epic.work / f"{cand}.md").exists():
+            break
+        seq += 1
+
+    if not eff_cid_re.match(cand):
+        raise EosError(
+            f"Auto-generated card ID {cand!r} is not accepted by repo stage rules "
+            f"(valid stage prefixes: {', '.join(eff_stages)})."
+        )
+    return cand, eff_stage
+
+
+def _parse_batch_json_input(raw_arg: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Parse ``--batch-json`` from a JSON file path or inline JSON string."""
+    txt = str(raw_arg or "").strip()
+    if not txt:
+        raise EosError("--batch-json must not be empty")
+    meta_defaults: dict[str, Any] = {}
+    if txt.startswith(("[", "{")):
+        try:
+            payload = json.loads(txt)
+        except json.JSONDecodeError as exc:
+            raise EosError(f"Invalid JSON in --batch-json: {exc}") from exc
+    else:
+        cand_path = Path(txt[1:] if txt.startswith("@") else txt).expanduser()
+        try:
+            is_file = cand_path.is_file()
+        except OSError:
+            is_file = False
+        if not is_file:
+            raise EosError(f"--batch-json file not found: {cand_path}")
+        try:
+            payload = json.loads(cand_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise EosError(f"Invalid JSON in --batch-json file {cand_path}: {exc}") from exc
+
+    if isinstance(payload, dict) and isinstance(payload.get("cards"), list):
+        meta_defaults = {k: v for k, v in payload.items() if k != "cards"}
+        items = payload["cards"]
+    elif isinstance(payload, list):
+        items = payload
+    elif isinstance(payload, dict):
+        items = [payload]
+    else:
+        raise EosError("--batch-json must decode to a JSON array of card objects or {\"cards\": [...]}")
+    if not items or not all(isinstance(it, dict) for it in items):
+        raise EosError("--batch-json must contain at least one JSON card object")
+    return items, meta_defaults
+
+
+def _resolve_new_command_repo_root(args: argparse.Namespace) -> Path:
+    if getattr(args, "repo", None) is not None:
+        return Path(args.repo).expanduser().resolve()
+    epic_arg = getattr(args, "epic", None)
+    if epic_arg:
+        cand = Path(str(epic_arg)).expanduser()
+        if cand.exists():
+            resolved = cand.resolve()
+            found = find_repo_root(resolved)
+            if found is not None:
+                return found
+            return resolved.parent if resolved.name == "_eos" else resolved
+    return _resolve_cli_repo_root(None)
+
+
+def _handle_cli_new_command(args: argparse.Namespace) -> int:
+    """Handle fast-path ``epic.py new`` / ``epic.py card`` (single or ``--batch-json``)."""
+    import eos_board as _eos_board_new
+
+    t_start = time.monotonic()
+    repo_root = _resolve_new_command_repo_root(args)
+    as_private = bool(getattr(args, "as_private", False))
+    priv_vis = "local_private" if "local_private" in VALID_VISIBILITIES else "private"
+    cli_vis = getattr(args, "visibility", None)
+    if as_private and cli_vis and str(cli_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
+        raise EosError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
+
+    new_ctrl = _eos_board_new.get_control_state(repo_root)
+    if new_ctrl.get("paused"):
+        new_cfg = _effective_repo_config(repo_root)
+        new_mu = eos_config.is_multi_user_mode(new_cfg)
+        blocks_new = (
+            (not new_mu)
+            or _pause_blocks_local_claim(
+                new_ctrl,
+                repo_root,
+                new_cfg,
+                eos_config.resolve_local_identity(repo_root, new_cfg),
+                local_policy=eos_config.load_local_policy(repo_root),
+            )
+        )
+        if blocks_new:
+            try:
+                _eos_board_new.ensure_not_paused(repo_root, action=f"create card {args.id or 'auto'}")
+            except _eos_board_new.BoardPausedError as exc:
+                raise EosError(str(exc)) from exc
+
+    batch_raw = getattr(args, "batch_json", None)
+    if batch_raw is not None:
+        items, batch_defaults = _parse_batch_json_input(batch_raw)
+    else:
+        batch_defaults = {}
+        items = [
+            {
+                "id": args.id,
+                "title": args.title,
+                "stage": args.stage,
+                "status": args.status,
+                "kind": args.kind,
+                "severity": args.severity,
+                "stream": args.stream,
+                "visibility": cli_vis,
+                "lane": args.lane,
+                "gate": args.gate,
+                "owner": args.owner,
+                "depends_on": list(args.depends_on or []),
+                "decisions": list(args.decisions or []),
+                "spec": list(args.spec or []),
+                "evidence": list(args.evidence or []),
+                "owns_paths": list(args.owns_paths or []),
+                "tags": list(args.tags or []),
+                "related": list(args.related or []),
+                "entity_type": args.entity_type,
+                "contact": args.contact,
+                "org": args.org,
+                "account": args.account,
+                "pipeline_stage": args.pipeline_stage,
+                "last_touch": args.last_touch,
+                "next_due": args.next_due,
+                "external_refs": list(args.external_refs or []),
+                "priority": args.priority,
+                "insert_position": args.insert_position,
+                "handle_suffix": args.handle_suffix,
+                "scope": args.scope,
+                "acceptance": getattr(args, "acceptance", ""),
+                "template": getattr(args, "template", None),
+                "vars": list(getattr(args, "template_vars", None) or []),
+                "id_prefix": getattr(args, "id_prefix", None),
+                "auto_id": bool(getattr(args, "auto_id", False)),
+                "private": as_private,
+                "epic": getattr(args, "epic", None),
+            }
+        ]
+
+    created_records: list[dict[str, Any]] = []
+    touched_epics: dict[Path, Epic] = {}
+    used_ids_by_epic: dict[Path, set[str]] = {}
+
+    for idx, raw_item in enumerate(items):
+        item_private = bool(raw_item.get("private", batch_defaults.get("private", as_private)))
+        item_epic_arg = raw_item.get("epic") if raw_item.get("epic") is not None else batch_defaults.get("epic", getattr(args, "epic", None))
+        item_stream = raw_item.get("stream") if raw_item.get("stream") is not None else batch_defaults.get("stream", getattr(args, "stream", None))
+
+        if item_private:
+            target_epic, default_priv_stream = _resolve_default_private_epic(
+                repo_root,
+                explicit_epic=str(item_epic_arg) if item_epic_arg else None,
+            )
+            if not item_stream and default_priv_stream:
+                item_stream = default_priv_stream
+            eff_vis = raw_item.get("visibility") or cli_vis or priv_vis
+            if str(eff_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
+                raise EosError(f"--private conflicts with non-private visibility {eff_vis!r}")
+        else:
+            if not item_epic_arg:
+                raise EosError("--epic is required (or pass --private to auto-route to the default .gitignored private stream)")
+            target_epic = load_epic(_resolve_epic_dir_for_new(repo_root, item_epic_arg))
+            eff_vis = raw_item.get("visibility") if raw_item.get("visibility") is not None else cli_vis
+
+        ep_key = target_epic.root.resolve()
+        eff_root = target_epic.repo_root or repo_root
+
+        tpl_name = raw_item.get("template") if raw_item.get("template") is not None else getattr(args, "template", None)
+        tpl_data: dict[str, Any] | None = None
+        if tpl_name:
+            import eos_blueprints as _eos_bp
+
+            raw_vars = raw_item.get("vars")
+            if isinstance(raw_vars, dict):
+                tpl_vars = {str(k): str(v) for k, v in raw_vars.items()}
+            elif isinstance(raw_vars, list):
+                tpl_vars = _eos_bp.parse_var_assignments(raw_vars)
+            else:
+                tpl_vars = _eos_bp.parse_var_assignments(getattr(args, "template_vars", None))
+            try:
+                tpl_data = _eos_bp.render_card_from_template(
+                    str(tpl_name),
+                    repo_root=eff_root,
+                    variables=tpl_vars,
+                )
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+
+        eff_title = raw_item.get("title")
+        if eff_title is None:
+            eff_title = tpl_data["title"] if tpl_data else None
+        if not eff_title or not str(eff_title).strip():
+            raise EosError(f"--title is required (item #{idx + 1}; or specify --template with a default title)")
+
+        raw_cid = raw_item.get("id")
+        want_auto_id = (
+            bool(raw_item.get("auto_id"))
+            or bool(getattr(args, "auto_id", False))
+            or raw_cid is None
+            or str(raw_cid).strip().lower() in ("", "auto")
+        )
+        if not want_auto_id and raw_cid is None:
+            raise EosError("card id is required (or pass --auto-id)")
+
+        raw_stage = raw_item.get("stage")
+        if raw_stage is None and tpl_data:
+            raw_stage = tpl_data["stage"]
+        if raw_stage is None and batch_raw is None:
+            raw_stage = getattr(args, "stage", None)
+
+        used_set = used_ids_by_epic.setdefault(ep_key, set())
+        item_prefix = raw_item.get("id_prefix") or getattr(args, "id_prefix", None)
+        if want_auto_id:
+            eff_cid, eff_stage = _next_auto_card_id(
+                target_epic,
+                stage=str(raw_stage) if raw_stage else None,
+                id_prefix=str(item_prefix) if item_prefix else None,
+                used_ids=used_set,
+                prefer_inbox=item_private,
+            )
+        else:
+            eff_cid = str(raw_cid).strip()
+            eff_stage = str(raw_stage).strip() if raw_stage else ""
+            if not eff_stage:
+                if item_private or getattr(args, "as_private", False):
+                    eff_stage = "S1"
+                else:
+                    raise EosError("--stage is required (or pass --auto-id / --template with a default stage)")
+
+        eff_scope = raw_item.get("scope") if raw_item.get("scope") is not None else (tpl_data["scope"] if tpl_data else "")
+        if not eff_scope and tpl_data:
+            eff_scope = tpl_data["scope"]
+        eff_acceptance = raw_item.get("acceptance") or getattr(args, "acceptance", "") or (tpl_data.get("acceptance") if tpl_data else None)
+        eff_key_facts = raw_item.get("key_facts") or (tpl_data.get("key_facts") if tpl_data else None)
+        eff_tags = list(dict.fromkeys([*(tpl_data["tags"] if tpl_data else []), *list(raw_item.get("tags") or [])]))
+        eff_kind = raw_item.get("kind") if raw_item.get("kind") is not None else (tpl_data["kind"] if tpl_data else None)
+        eff_sev = raw_item.get("severity") if raw_item.get("severity") is not None else (tpl_data["severity"] if tpl_data else None)
+        raw_status = raw_item.get("status") or "todo"
+        eff_status = raw_status if raw_status != "todo" else (tpl_data["status"] if tpl_data else "todo")
+
+        path = new_card(
+            target_epic,
+            eff_cid,
+            str(eff_title),
+            eff_stage,
+            item_stream,
+            raw_item.get("lane") if raw_item.get("lane") is not None else getattr(args, "lane", None),
+            raw_item.get("gate") if raw_item.get("gate") is not None else getattr(args, "gate", None),
+            raw_item.get("owner") if raw_item.get("owner") is not None else getattr(args, "owner", None),
+            list(raw_item.get("depends_on") or []),
+            list(raw_item.get("decisions") or []),
+            list(raw_item.get("spec") or []),
+            list(raw_item.get("evidence") or []),
+            str(eff_scope or ""),
+            status=str(eff_status),
+            tags=eff_tags,
+            kind=eff_kind,
+            severity=eff_sev,
+            owns_paths=list(raw_item.get("owns_paths") or []),
+            related=list(raw_item.get("related") or []),
+            entity_type=raw_item.get("entity_type"),
+            contact=raw_item.get("contact"),
+            org=raw_item.get("org"),
+            account=raw_item.get("account"),
+            pipeline_stage=raw_item.get("pipeline_stage"),
+            last_touch=raw_item.get("last_touch"),
+            next_due=raw_item.get("next_due"),
+            external_refs=list(raw_item.get("external_refs") or []),
+            priority=raw_item.get("priority"),
+            insert_position=raw_item.get("insert_position"),
+            handle_suffix=raw_item.get("handle_suffix"),
+            awaiting=raw_item.get("awaiting") or (tpl_data.get("awaiting") if tpl_data else None),
+            question=raw_item.get("question") or (tpl_data.get("question") if tpl_data else None),
+            acceptance=eff_acceptance,
+            key_facts=eff_key_facts,
+            extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
+            visibility=str(eff_vis) if eff_vis else None,
+            auto_approve_dangerous=(tpl_data.get("source") == "builtin") if tpl_data else True,
+        )
+        actual_epic_root = path.parent.parent.parent.resolve()
+        actual_epic = touched_epics.get(actual_epic_root) or load_epic(actual_epic_root)
+        touched_epics[actual_epic_root] = actual_epic
+        used_ids_by_epic.setdefault(actual_epic_root, set()).add(path.stem)
+        used_set.add(path.stem)
+
+        try:
+            rel_path = path.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel_path = actual_epic.display(path)
+        try:
+            rel_epic_dir = actual_epic.root.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel_epic_dir = str(actual_epic.root)
+
+        created_records.append(
+            {
+                "id": path.stem,
+                "path": rel_path,
+                "abs_path": str(path.resolve()),
+                "epic": actual_epic.name,
+                "epic_dir": rel_epic_dir,
+                "visibility": str(eff_vis) if eff_vis else None,
+                "status": str(eff_status),
+                "stage": eff_stage,
+                "stream": item_stream,
+            }
+        )
+
+    rendered = False
+    all_errors: list[str] = []
+    all_warnings: list[str] = []
+    validations: dict[str, dict[str, Any]] = {}
+    if getattr(args, "render_validate", True):
+        rendered_any = True
+        for ep_item in sorted(touched_epics.values(), key=lambda e: str(e.root)):
+            try:
+                render_epic(ep_item)
+            except EosError:
+                rendered_any = False
+            rep = validate(ep_item, strict=True)
+            validations[ep_item.name] = {
+                "ok": rep.ok,
+                "errors": list(rep.errors),
+                "warnings": list(rep.warnings),
+            }
+            all_errors.extend(rep.errors)
+            all_warnings.extend(rep.warnings)
+        rendered = rendered_any
+
+    elapsed_ms = round((time.monotonic() - t_start) * 1000.0, 2)
+    validation_summary = {
+        "ok": len(all_errors) == 0,
+        "errors": all_errors,
+        "warnings": all_warnings,
+    }
+    if getattr(args, "as_json", False):
+        payload: dict[str, Any] = {
+            "ok": True,
+            "cards": created_records,
+            "rendered": rendered,
+            "validation": validation_summary,
+            "elapsed_ms": elapsed_ms,
+        }
+        if len(validations) > 1:
+            payload["validations"] = validations
+        print(json.dumps(payload, indent=2))
+    else:
+        for rec in created_records:
+            vis_tag = f" visibility={rec['visibility']}" if rec.get("visibility") else ""
+            print(f"created {rec['id']} -> {rec['path']}{vis_tag}")
+        if getattr(args, "render_validate", True):
+            val_lbl = "ok" if validation_summary["ok"] else f"{len(all_errors)} error(s)"
+            print(f"rendered={rendered} validate={val_lbl} ({elapsed_ms}ms)")
+    return 0
+
+
+def _call_with_supported_kwargs(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Invoke ``fn`` passing only keyword arguments accepted by its signature."""
+    sig = inspect.signature(fn)
+    params = sig.parameters
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return fn(*args, **kwargs)
+    filtered = {k: v for k, v in kwargs.items() if k in params}
+    return fn(*args, **filtered)
+
+
+def _handle_cli_privacy_posture_command(args: argparse.Namespace) -> int:
+    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+    set_val = getattr(args, "set_posture", None)
+    if set_val is not None:
+        pin_fn = getattr(eos_privacy, "pin_repo_privacy_posture", None)
+        if not callable(pin_fn):
+            raise EosError("eos_privacy.pin_repo_privacy_posture() is not available in this build.")
+        res = _call_with_supported_kwargs(
+            pin_fn,
+            repo_root,
+            str(set_val).strip().lower(),
+            actor=getattr(args, "by", "human"),
+            by=getattr(args, "by", "human"),
+        )
+    else:
+        resolve_fn = getattr(eos_privacy, "resolve_repo_posture", None)
+        if not callable(resolve_fn):
+            raise EosError("eos_privacy.resolve_repo_posture() is not available in this build.")
+        res = _call_with_supported_kwargs(resolve_fn, repo_root)
+        if isinstance(res, str):
+            res = {"ok": True, "repo_posture": res}
+    if getattr(args, "as_json", False):
+        print(json.dumps(res, indent=2, default=str))
+    else:
+        banner_fn = getattr(eos_privacy, "format_posture_banner", None)
+        if callable(banner_fn) and isinstance(res, dict):
+            print(_call_with_supported_kwargs(banner_fn, res, repo_root=repo_root))
+        elif isinstance(res, dict):
+            print(f"repo_posture: {res.get('repo_posture') or res.get('posture')} (source={res.get('source', 'resolved')})")
+        else:
+            print(str(res))
+    return 0
+
+
+def _handle_cli_privacy_exception_command(args: argparse.Namespace) -> int:
+    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+    subcmd = args.exception_cmd
+    if subcmd == "add":
+        add_fn = getattr(eos_privacy, "add_privacy_exception", None)
+        if not callable(add_fn):
+            raise EosError("eos_privacy.add_privacy_exception() is not available in this build.")
+        res = _call_with_supported_kwargs(
+            add_fn,
+            repo_root,
+            rel_path=args.path,
+            path=args.path,
+            rule_code=args.rule,
+            rule=args.rule,
+            reason=args.reason,
+            expires_at=args.expires_at,
+            actor=args.by,
+            by=args.by,
+        )
+    elif subcmd == "list":
+        list_fn = getattr(eos_privacy, "list_privacy_exceptions", None)
+        if not callable(list_fn):
+            raise EosError("eos_privacy.list_privacy_exceptions() is not available in this build.")
+        res = _call_with_supported_kwargs(
+            list_fn,
+            repo_root,
+            include_expired=bool(getattr(args, "include_expired", False)),
+            include_revoked=bool(getattr(args, "include_expired", False)),
+        )
+    elif subcmd == "revoke":
+        rev_fn = getattr(eos_privacy, "revoke_privacy_exception", None)
+        if not callable(rev_fn):
+            raise EosError("eos_privacy.revoke_privacy_exception() is not available in this build.")
+        res = _call_with_supported_kwargs(
+            rev_fn,
+            repo_root,
+            args.exception_id,
+            exception_id=args.exception_id,
+            reason=args.reason,
+            actor=args.by,
+            by=args.by,
+        )
+    else:
+        return 2
+    if getattr(args, "as_json", False):
+        print(json.dumps(res, indent=2, default=str))
+    else:
+        if isinstance(res, list):
+            if not res:
+                print("No privacy exceptions recorded.")
+            for item in res:
+                if isinstance(item, dict):
+                    print(f"- {item.get('id', '?')} [{item.get('rule_code', '?')}] {item.get('rel_path', '?')} (expires={item.get('expires_at', 'never')})")
+                else:
+                    print(f"- {item}")
+        elif isinstance(res, dict):
+            print(json.dumps(res, indent=2, default=str))
+        else:
+            print(str(res))
+    return 0
+
+
+def _handle_cli_audit_public_command(args: argparse.Namespace) -> int:
+    import importlib  # noqa: PLC0415
+
+    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+    try:
+        _eos_pub_audit = importlib.import_module("eos_publish_audit")
+    except ModuleNotFoundError as exc:
+        raise EosError("eos_publish_audit module is not installed in this runtime.") from exc
+    run_fn = getattr(_eos_pub_audit, "run_publish_audit", None)
+    if not callable(run_fn):
+        raise EosError("eos_publish_audit.run_publish_audit() is not available in this build.")
+    kwargs: dict[str, Any] = {}
+    if getattr(args, "max_blobs", None) is not None:
+        kwargs["max_blobs"] = int(args.max_blobs)
+    if getattr(args, "max_bytes", None) is not None:
+        kwargs["max_bytes"] = int(args.max_bytes)
+    if getattr(args, "output", None) is not None:
+        kwargs["output_path"] = Path(args.output).expanduser().resolve()
+    report = _call_with_supported_kwargs(run_fn, repo_root, **kwargs)
+    if getattr(args, "as_json", False):
+        print(json.dumps(report, indent=2, default=str))
+    else:
+        fmt_fn = getattr(_eos_pub_audit, "format_publish_audit_report", None)
+        if callable(fmt_fn):
+            print(fmt_fn(report))
+        else:
+            counts = report.get("counts") or {}
+            print(
+                f"audit-public: ok={report.get('ok')} P0={counts.get('P0', 0)} P1={counts.get('P1', 0)} "
+                f"P2={counts.get('P2', 0)} report={report.get('report_path', '')}"
+            )
+    if getattr(args, "strict", False):
+        counts = report.get("counts") if isinstance(report, dict) else {}
+        has_blocking = bool(
+            (not report.get("ok", True))
+            or (isinstance(counts, dict) and (counts.get("P0", 0) or counts.get("P1", 0)))
+        )
+        return 1 if has_blocking else 0
+    return 0
+
+
 def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentParser:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--epic", required=True, help="epic folder (the one containing _eos/), or the _eos/ folder itself")
@@ -13803,17 +14562,23 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     st = sub.add_parser("state", parents=[common], help="regenerate the mechanical sections of STATE.md between the eos:auto markers")
     st.add_argument("--print", dest="print_only", action="store_true", help="print the generated section instead of writing STATE.md")
 
-    n = sub.add_parser("new", parents=[common], help="create a card")
-    n.add_argument("id")
+    n = sub.add_parser("new", aliases=["card"], help="create one or more cards (supports --auto-id, --private, --batch-json, --json)")
+    n.add_argument("id", nargs="?", default=None, help="card ID (optional when --auto-id or --batch-json is set)")
+    n.add_argument("--epic", default=None, help="epic folder or ID (optional when --private is passed to auto-route)")
+    n.add_argument("--repo", type=Path, default=None, help="optional repository root (defaults to owning repo or cwd)")
+    n.add_argument("--auto-id", dest="auto_id", action="store_true", help="auto-assign next sequential card ID in the target epic")
+    n.add_argument("--id-prefix", dest="id_prefix", default=None, help="optional stage/ID prefix for --auto-id (e.g. INB, S1, CRM)")
+    n.add_argument("--private", dest="as_private", action="store_true", help="auto-route to default .gitignored private stream and set private visibility")
+    n.add_argument("--batch-json", dest="batch_json", default=None, help="path to JSON file or inline JSON array/object of cards to create in 1 call")
     n.add_argument("--template", default=None, help="optional YAML card template name (see `epic.py template list`)")
     n.add_argument("--var", dest="template_vars", action="append", default=[], help="template variable assignment KEY=VALUE (repeatable)")
-    n.add_argument("--title", default=None, help="card title (required unless --template provides a default)")
-    n.add_argument("--stage", default=None, help="card stage (required unless --template provides a default)")
+    n.add_argument("--title", default=None, help="card title (required unless --template or --batch-json provides it)")
+    n.add_argument("--stage", default=None, help="card stage (auto-inferred with --auto-id/--private; required otherwise unless --template provides a default)")
     n.add_argument("--status", default="todo", choices=STATUSES)
     n.add_argument("--kind", choices=CARD_KINDS, help="optional card kind: task, bug, chore, or spike")
     n.add_argument("--severity", choices=SEVERITIES, help="optional severity for bugs/urgent work: P0..P3")
     n.add_argument("--stream")
-    n.add_argument("--visibility", choices=VALID_VISIBILITIES, default=None, help="optional card visibility: public, tracked, or private")
+    n.add_argument("--visibility", choices=VALID_VISIBILITIES, default=None, help="optional card visibility")
     n.add_argument("--lane")
     n.add_argument("--gate")
     n.add_argument("--owner")
@@ -13836,6 +14601,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--insert-position", dest="insert_position", choices=("top", "bottom"), default=None, help="place card at top or bottom of queue when created")
     n.add_argument("--handle-suffix", dest="handle_suffix", nargs="?", const=True, default=None, help="append contributor handle suffix to card ID (e.g. S1-05-alice)")
     n.add_argument("--scope", default="", help="initial Scope text")
+    n.add_argument("--acceptance", default="", help="initial Acceptance text")
+    n.add_argument("--render-validate", dest="render_validate", action="store_true", default=True, help="auto-render and validate the touched epic (default: on)")
+    n.add_argument("--no-render-validate", dest="render_validate", action="store_false", help="skip auto-render and validate after card creation")
+    n.add_argument("--json", dest="as_json", action="store_true", help="emit structured JSON output")
 
     bg = sub.add_parser("bug", parents=[common], help="create a first-class bug card (auto-generates BUG-NN if id omitted)")
     bg.add_argument("id", nargs="?", default=None, help="optional bug card id (default: next BUG-NN)")
@@ -14607,7 +15376,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     priv = sub.add_parser(
         "privacy",
-        help="install non-destructive privacy git hooks or safely move a card into a verified gitignored private stream",
+        help="manage repo privacy posture, exceptions, publication audits, privacy git hooks, or private-stream moves",
     )
     priv_sub = priv.add_subparsers(dest="privacy_cmd", required=True)
     priv_hook = priv_sub.add_parser("install-hook", help="install or idempotently update EOS privacy pre-commit/pre-push git hooks")
@@ -14622,6 +15391,49 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     priv_mv.add_argument("--epic", dest="epic", default=None, help="optional epic ID or path when passing a bare card ID")
     priv_mv.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     priv_mv.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_pos = priv_sub.add_parser("posture", help="inspect or pin the repository privacy posture (public, private_may_publish, private_team, local_only)")
+    priv_pos.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_pos.add_argument("--set", dest="set_posture", default=None, help="human-only: pin repository privacy posture")
+    priv_pos.add_argument("--by", default="human", help="human actor identifier when pinning posture")
+    priv_pos.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_exc = priv_sub.add_parser("exception", help="human-only out-of-band privacy exception management (~/.eos/privacy_exceptions.json)")
+    priv_exc_sub = priv_exc.add_subparsers(dest="exception_cmd", required=True)
+    priv_exc_add = priv_exc_sub.add_parser("add", help="grant a TOCTOU-bound privacy exception (never bypasses Layer-0 credentials)")
+    priv_exc_add.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_exc_add.add_argument("--path", required=True, help="repo-relative path of the file to exempt")
+    priv_exc_add.add_argument("--rule", required=True, help="rule code to exempt (e.g. PRIV-01, PRIV-WARN)")
+    priv_exc_add.add_argument("--reason", required=True, help="explicit human justification")
+    priv_exc_add.add_argument("--expires", dest="expires_at", default=None, help="optional ISO-8601 expiry timestamp")
+    priv_exc_add.add_argument("--by", default="human", help="human grantor handle (default: human)")
+    priv_exc_add.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_exc_ls = priv_exc_sub.add_parser("list", help="list active (or all) privacy exceptions for this repo")
+    priv_exc_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_exc_ls.add_argument("--all", dest="include_expired", action="store_true", help="include expired/revoked exceptions")
+    priv_exc_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_exc_rev = priv_exc_sub.add_parser("revoke", help="revoke a previously granted privacy exception")
+    priv_exc_rev.add_argument("exception_id", help="exception ID to revoke")
+    priv_exc_rev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    priv_exc_rev.add_argument("--reason", default="Revoked by human", help="optional revocation rationale")
+    priv_exc_rev.add_argument("--by", default="human", help="human revoker handle (default: human)")
+    priv_exc_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    def _add_audit_public_flags(sp: argparse.ArgumentParser) -> None:
+        sp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+        sp.add_argument("--max-blobs", dest="max_blobs", type=int, default=None, help="max historical Git blobs to scan")
+        sp.add_argument("--max-bytes", dest="max_bytes", type=int, default=None, help="max bytes per scanned Git blob")
+        sp.add_argument("--output", type=Path, default=None, help="optional output path for the 0600 audit punch-list Markdown report")
+        sp.add_argument("--strict", action="store_true", help="exit 1 if any P0/P1 findings exist")
+        sp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    priv_aud = priv_sub.add_parser("audit-publish", help="run offline read-only 5-plane publication audit (alias for `audit-public`)")
+    _add_audit_public_flags(priv_aud)
+
+    aud_pub = sub.add_parser("audit-public", help="run offline read-only 5-plane pre-publication audit before making a repo public")
+    _add_audit_public_flags(aud_pub)
 
     sn = sub.add_parser(
         "sentinel",
@@ -15927,6 +16739,14 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     print(f"moved {res['old_path']} -> {res['new_path']} (stream={res['stream_id']}, gitignored=True)")
                 return 0
+            if args.privacy_cmd == "posture":
+                return _handle_cli_privacy_posture_command(args)
+            if args.privacy_cmd == "exception":
+                return _handle_cli_privacy_exception_command(args)
+            if args.privacy_cmd == "audit-publish":
+                return _handle_cli_audit_public_command(args)
+        if args.cmd == "audit-public":
+            return _handle_cli_audit_public_command(args)
         if args.cmd == "orchestrator":
             import eos_orchestrator as _eos_orch
 
@@ -19307,6 +20127,8 @@ def main(argv: list[str] | None = None) -> int:
                         print(f"  violation: {err}")
                 return 0 if res.get("allowed") else 1
             return 2
+        if args.cmd in ("new", "card"):
+            return _handle_cli_new_command(args)
         epic = load_epic(args.epic)
         shared_epic = resolve_shared_epic(epic)
         if args.cmd == "validate":
@@ -19334,70 +20156,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             path, changed = update_state(shared_epic)
             print(f"{'wrote' if changed else 'unchanged'} {shared_epic.display(path)} (auto section)")
-            return 0
-        if args.cmd == "new":
-            import eos_board as _eos_board_new
-            new_root = epic.repo_root or epic.root
-            new_ctrl = _eos_board_new.get_control_state(new_root)
-            if new_ctrl.get("paused"):
-                new_cfg = _effective_repo_config(new_root)
-                new_mu = eos_config.is_multi_user_mode(new_cfg)
-                blocks_new = (
-                    (not new_mu)
-                    or _pause_blocks_local_claim(
-                        new_ctrl,
-                        new_root,
-                        new_cfg,
-                        eos_config.resolve_local_identity(new_root, new_cfg),
-                        local_policy=eos_config.load_local_policy(new_root),
-                    )
-                )
-                if blocks_new:
-                    try:
-                        _eos_board_new.ensure_not_paused(new_root, action=f"create card {args.id}")
-                    except _eos_board_new.BoardPausedError as exc:
-                        raise EosError(str(exc)) from exc
-            tpl_data: dict[str, Any] | None = None
-            if getattr(args, "template", None):
-                import eos_blueprints as _eos_bp
-                try:
-                    tpl_vars = _eos_bp.parse_var_assignments(getattr(args, "template_vars", None))
-                    tpl_data = _eos_bp.render_card_from_template(
-                        args.template,
-                        repo_root=new_root,
-                        variables=tpl_vars,
-                    )
-                except _eos_bp.BlueprintError as exc:
-                    raise EosError(str(exc)) from exc
-            eff_title = args.title if args.title is not None else (tpl_data["title"] if tpl_data else None)
-            eff_stage = args.stage if args.stage is not None else (tpl_data["stage"] if tpl_data else None)
-            if not eff_title:
-                raise EosError("--title is required (or specify --template with a default title)")
-            if not eff_stage:
-                raise EosError("--stage is required (or specify --template with a default stage)")
-            eff_scope = args.scope if args.scope else (tpl_data["scope"] if tpl_data else "")
-            eff_tags = list(dict.fromkeys([*(tpl_data["tags"] if tpl_data else []), *list(args.tags or [])]))
-            eff_kind = args.kind if args.kind is not None else (tpl_data["kind"] if tpl_data else None)
-            eff_sev = args.severity if args.severity is not None else (tpl_data["severity"] if tpl_data else None)
-            eff_status = args.status if args.status != "todo" else (tpl_data["status"] if tpl_data else "todo")
-            path = new_card(
-                epic, args.id, eff_title, eff_stage, args.stream, args.lane, args.gate, args.owner,
-                args.depends_on, args.decisions, args.spec, args.evidence, eff_scope,
-                status=eff_status, tags=eff_tags, kind=eff_kind, severity=eff_sev,
-                owns_paths=args.owns_paths,
-                related=args.related, entity_type=args.entity_type,
-                contact=args.contact, org=args.org, account=args.account, pipeline_stage=args.pipeline_stage,
-                last_touch=args.last_touch, next_due=args.next_due, external_refs=args.external_refs,
-                priority=args.priority, insert_position=args.insert_position, handle_suffix=args.handle_suffix,
-                awaiting=tpl_data.get("awaiting") if tpl_data else None,
-                question=tpl_data.get("question") if tpl_data else None,
-                acceptance=tpl_data.get("acceptance") if tpl_data else None,
-                key_facts=tpl_data.get("key_facts") if tpl_data else None,
-                extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
-                visibility=getattr(args, "visibility", None),
-                auto_approve_dangerous=(tpl_data.get("source") == "builtin") if tpl_data else True,
-            )
-            print(f"created {epic.display(path)}; run render when done editing")
             return 0
         if args.cmd == "bug":
             import eos_board as _eos_board_bug

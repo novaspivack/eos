@@ -1,30 +1,39 @@
 ---
 name: eos-card
-description: Create a scoped EOS work card (depends_on, owns_paths, acceptance, stage) or deferred idea card and regenerate _eos/generated/DAG.md.
+description: Fast-path creation of 1-N scoped EOS work cards or private cards with auto-ID, auto-render, and validation in one CLI call.
 ---
 
-# /eos-card — Create Scoped EOS Work Card
+# /eos-card — Fast-Path EOS Card Creation
 
-Create a properly structured EOS work card (or deferred idea card) and regenerate the epic DAG.
+File 1 to N cards in **one CLI invocation** (`< 3s`) with automatic ID assignment, rendering, and validation.
 
-## 1. Determine Target & Scope
+**Strict Fast-Path Scope Guard:** When asked to card items, do **not** run unrelated historical card sweeps, repo-wide test greps, or unsolicited web research. Only check the target epic or private stream if needed.
 
-- Inspect `specs/EOS_HOME.md` and `<EPIC_DIR>/_eos/generated/DAG.md` to pick the owning epic (or backlog/deferred epic for ideas) and next sequential `<STAGE>-<NN>` ID.
-- Define explicit `stage`, `depends_on`, `owns_paths`, and verifiable `## Acceptance` criteria before writing.
+## 1. Pick Visibility by Repo Posture
 
-## 2. Create Card
+- Use `--private` for confidential, personal, internal-ops, or ambiguous items on `public` / `private_may_publish` repos (auto-routes to the verified `.gitignored` private stream and sets `local_private` visibility).
+- Omit `--private` and pass `--epic <EPIC_DIR>` only for intentionally public cards (or shared internal cards on a `private_team` / `local_only` repo).
 
-```sh
-python3 eos/epic.py new <CARD_ID> --epic <EPIC_DIR> --title "<concise title>" --stage <STAGE> --depends-on <IDS...> --owns-paths <PATHS...> --scope "<scope and acceptance>"
-```
-- For deferred ideas, pass `--status deferred` (and add a pointer in `specs/EOS_HOME.md` if needed).
-- Optionally use a built-in template from `python3 eos/epic.py template list` via `--template <NAME> --var key=value`.
-- Ensure the resulting `_eos/work/<CARD_ID>.md` contains crisp `## Acceptance` criteria.
+## 2. Create Card(s) in One Command
 
-## 3. Regenerate DAG & Validate
+Single private card (no `--epic`, ID, or `--stage` needed):
 
 ```sh
-python3 eos/epic.py render --epic <EPIC_DIR>
-python3 eos/epic.py validate --strict --epic <EPIC_DIR>
+python3 eos/epic.py new --private --auto-id --title "<concise title>" --scope "<scope>" --acceptance "<done check>" --json
 ```
-Report the new card path, `depends_on`, `owns_paths`, and validation result.
+
+Single epic-scoped card (auto-assigns next ID, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and validates):
+
+```sh
+python3 eos/epic.py new --epic <EPIC_DIR> --auto-id --stage S1 --title "<concise title>" --depends-on <IDS...> --owns-paths <PATHS...> --scope "<scope>" --acceptance "<done check>" --json
+```
+
+Batch create 2+ cards in one call (`--batch-json` accepts a file path or inline JSON array):
+
+```sh
+python3 eos/epic.py new --private --auto-id --batch-json '[{"title":"Item A","scope":"..."},{"title":"Item B","scope":"..."}]' --json
+```
+
+## 3. Report Result
+
+Return clickable `file://` links to the created card path(s), assigned ID(s), visibility, and validation status.

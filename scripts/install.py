@@ -159,6 +159,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_sentinel.py",
     "eos_showcase.py",
     "eos_doctor.py",
+    "eos_yaml_fallback.py",
     "audit_state.py",
     "claim_store.py",
     "knowledge.py",
@@ -249,12 +250,23 @@ def _sync_modules(target: Path, modules) -> list[str]:
     return changed
 
 
+def _import_yaml_safe():
+    try:
+        import yaml
+        return yaml
+    except ModuleNotFoundError:
+        import eos_yaml_fallback as yaml  # type: ignore[no-redef]
+
+        sys.modules.setdefault("yaml", yaml)
+        return yaml
+
+
 def enable_module_in_config(config: Path, name: str) -> bool:
     """Add ``name`` to the top-level ``modules:`` list of a repo config; True if the file changed.
 
     Only the ``modules`` line is added or rewritten; every other line is kept byte for byte.
     """
-    import yaml
+    yaml = _import_yaml_safe()
     text = config.read_text(encoding='utf-8')
     data = yaml.safe_load(text) or {}
     current = data.get('modules')
@@ -633,7 +645,7 @@ def _parse_front_matter_meta(card_path: Path) -> dict:
         return {}
     fm_lines = lines[1:end_idx]
     try:
-        import yaml
+        yaml = _import_yaml_safe()
         loaded = yaml.safe_load("\n".join(fm_lines))
         return loaded if isinstance(loaded, dict) else {}
     except Exception:

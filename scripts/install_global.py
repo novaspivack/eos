@@ -15,7 +15,9 @@ import hashlib
 import json
 import os
 import shlex
+import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -126,6 +128,36 @@ def _launcher_script(python_exe: str, trusted_dir: Path) -> str:
     )
 
 
+def _select_global_python(python_exe: str | None = None) -> str:
+    """Select a Python interpreter for ``~/.eos/bin/eos``, preferring one with ``yaml`` installed."""
+    if python_exe:
+        return python_exe
+    candidates: list[str] = []
+    for cand in (
+        sys.executable,
+        shutil.which("python3"),
+        "/usr/bin/python3",
+        "/opt/homebrew/bin/python3",
+        "/usr/local/bin/python3",
+    ):
+        if cand and cand not in candidates and Path(cand).is_file():
+            candidates.append(cand)
+    for cand in candidates:
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "import yaml"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode == 0:
+                return cand
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return candidates[0] if candidates else (sys.executable or "/usr/bin/env python3")
+
+
 def _resolve_global_prefix(prefix: Path | str | None = None) -> Path:
     if prefix is not None:
         return Path(prefix).expanduser().resolve()
@@ -206,7 +238,7 @@ def install_global_eos(
     _atomic_write_bytes(manifest_path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"), mode=0o444)
 
     launcher_path = bin_dir / "eos"
-    py = python_exe or sys.executable or "/usr/bin/env python3"
+    py = _select_global_python(python_exe)
     _atomic_write_bytes(launcher_path, _launcher_script(py, trusted_dir).encode("utf-8"), mode=0o755)
 
     out: dict[str, Path] = {
