@@ -947,3 +947,40 @@ def test_p2_mcp_request_human_permission_preserves_zero_threshold(tmp_path: Path
     waits = {w["card_id"]: w for w in eos_human_wait.list_active_human_waits(repo)}
     assert waits["S1-01"]["reminder_threshold_minutes"] == 0.0
     assert waits["S1-02"]["reminder_threshold_minutes"] == 15.0
+
+
+# ---------------------------------------------------------------------------
+# 12. [P1-R2] plan_decision_rollback fails closed cleanly on corrupt/insecure external_effects_ledger.json
+# ---------------------------------------------------------------------------
+
+
+def test_p1_plan_decision_rollback_fails_closed_on_corrupt_or_insecure_external_effects(tmp_path: Path) -> None:
+    repo = _init_git_repo(tmp_path / "ext_ledger_corrupt_repo")
+    eos_mandates.register_decision(
+        repo,
+        "DEC-EXT-01",
+        title="External effect decision",
+        blocked_cards=["S1-01"],
+        target_paths=["src/app.py"],
+    )
+    eos_mandates.resolve_decision(repo, "DEC-EXT-01", resolution="Proceed", actor="human")
+
+    ext_path = repo / ".eos-local" / "external_effects_ledger.json"
+    ext_path.parent.mkdir(parents=True, exist_ok=True)
+    # 1. Corrupt JSON must raise MandateError (never NameError or wrong return type)
+    ext_path.write_text("{corrupt-json", encoding="utf-8")
+    os.chmod(ext_path, 0o600)
+    with pytest.raises(eos_mandates.MandateError, match="external effects ledger"):
+        eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+
+    # 2. Group/world-readable (0o644) ledger must also fail closed with MandateError
+    ext_path.write_text(json.dumps({"effects": []}), encoding="utf-8")
+    os.chmod(ext_path, 0o644)
+    with pytest.raises(eos_mandates.MandateError, match="external effects ledger"):
+        eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+
+    # 3. Restoring valid 0o600 ledger returns normal dict plan
+    os.chmod(ext_path, 0o600)
+    plan = eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
+    assert isinstance(plan, dict)
+    assert plan["decision_id"] == "DEC-EXT-01"

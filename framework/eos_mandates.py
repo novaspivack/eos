@@ -3523,16 +3523,9 @@ def plan_decision_rollback(
                 if isinstance(e, dict):
                     all_ext.append(dict(e))
     except MandateError as exc:
-        return [
-            {
-                "decision_id": "DEC-GOVERNANCE-ERROR",
-                "status": "fail_closed",
-                "block_type": "governance_error",
-                "reason": str(exc),
-                "via_card": card_id,
-                "dispute_stage": 4,
-            }
-        ]
+        raise MandateError(
+            f"Cannot plan rollback for {dec_id}: failed closed reading external effects ledger ({exc})"
+        ) from exc
 
     classified_ext: list[dict[str, Any]] = []
     irrev_ids: list[str] = []
