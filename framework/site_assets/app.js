@@ -389,6 +389,8 @@
     chatSearchQuery: "",
     chatSearchHits: [],
     chatSettings: null,
+    privacyPosture: null,
+    privacyPostureError: "",
     chatFabHidden: (() => {
       try {
         return localStorage.getItem("eos_chat_fab_hidden") === "1";
@@ -5409,6 +5411,8 @@
     state.autopilotError = "";
     state.autopilotRepo = null;
     state.autopilotKillReason = "";
+    state.privacyPosture = null;
+    state.privacyPostureError = "";
     state.autopilotKillConfirm = false;
     state.autopilotKillSubmitting = false;
     state.roomChannel = "all";
@@ -18232,6 +18236,609 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     });
   }
 
+  // --- Repository Privacy Posture & Out-of-Band Human Exceptions ---
+  const VALID_PRIVACY_POSTURES = ["public", "private_may_publish", "private_team", "local_only"];
+
+  function getPrivacyApiPrefix() {
+    const base = RUNTIME && typeof RUNTIME.api_base === "string"
+      ? RUNTIME.api_base.trim().replace(/\/+$/, "")
+      : "";
+    return base || "/api";
+  }
+
+  function getPrivacyEndpoint(suffix) {
+    if (suffix === "/privacy/posture" && RUNTIME && typeof RUNTIME.privacy_posture_api === "string" && RUNTIME.privacy_posture_api) {
+      return RUNTIME.privacy_posture_api;
+    }
+    if (suffix === "/privacy/exception" && RUNTIME && typeof RUNTIME.privacy_exception_api === "string" && RUNTIME.privacy_exception_api) {
+      return RUNTIME.privacy_exception_api;
+    }
+    if (suffix === "/privacy/exception-revoke" && RUNTIME && typeof RUNTIME.privacy_exception_revoke_api === "string" && RUNTIME.privacy_exception_revoke_api) {
+      return RUNTIME.privacy_exception_revoke_api;
+    }
+    return `${getPrivacyApiPrefix()}${suffix}`;
+  }
+
+  function isLivePrivacyApiAvailable() {
+    return Boolean(
+      LIVE_API ||
+      (RUNTIME && (RUNTIME.live_api || RUNTIME.settings_api || RUNTIME.privacy_posture_api))
+    );
+  }
+
+  function isPrivacyMutationAllowed() {
+    return Boolean(
+      isLivePrivacyApiAvailable() &&
+      RUNTIME &&
+      RUNTIME.writable &&
+      !RUNTIME.untrusted_forced_readonly
+    );
+  }
+
+  function getPrivacyPostureLabel(posture) {
+    const p = String(posture || "private_may_publish").trim().toLowerCase();
+    if (p === "public") return t("settings.privacy_posture_public_label");
+    if (p === "private_team") return t("settings.privacy_posture_private_team_label");
+    if (p === "local_only") return t("settings.privacy_posture_local_only_label");
+    return t("settings.privacy_posture_private_may_publish_label");
+  }
+
+  function getPrivacyPostureDescription(posture) {
+    const p = String(posture || "private_may_publish").trim().toLowerCase();
+    if (p === "public") return t("settings.privacy_posture_public_desc");
+    if (p === "private_team") return t("settings.privacy_posture_private_team_desc");
+    if (p === "local_only") return t("settings.privacy_posture_local_only_desc");
+    return t("settings.privacy_posture_private_may_publish_desc");
+  }
+
+  function getPrivacyPosturePillClass(posture) {
+    const p = String(posture || "private_may_publish").trim().toLowerCase();
+    if (p === "public") return "pill-live";
+    if (p === "private_team") return "pill-ready";
+    if (p === "local_only") return "pill-held";
+    return "pill-private";
+  }
+
+  function resolvePrivacyFallbackFromSnapshot() {
+    const m = (SNAP && SNAP.meta) || {};
+    const rawPosture = String(m.repo_posture || "").trim().toLowerCase();
+    const posture = VALID_PRIVACY_POSTURES.includes(rawPosture) ? rawPosture : "private_may_publish";
+    const banner = typeof m.privacy_banner === "string" && m.privacy_banner.trim()
+      ? m.privacy_banner
+      : `EOS Privacy Posture: ${posture}`;
+    const pinValid = m.privacy_pin_valid !== false;
+    const pinnedHint = /(?:^|\s)Pin:\s*pinned\b/i.test(banner);
+    return {
+      ok: true,
+      from_snapshot: true,
+      repo_id: m.repo_id || "",
+      repo_posture: posture,
+      source: "snapshot",
+      has_remote: false,
+      oss_signals: [],
+      pin: {
+        ok: pinValid,
+        valid: pinValid,
+        pinned: pinnedHint,
+        reason: pinValid ? (pinnedHint ? "ok" : "unpinned") : "deny_policy_pin_tampered",
+      },
+      banner,
+      valid_postures: VALID_PRIVACY_POSTURES.slice(),
+      exceptions: [],
+    };
+  }
+
+  async function fetchPrivacyPosture(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (!isLivePrivacyApiAvailable()) {
+      const fb = resolvePrivacyFallbackFromSnapshot();
+      state.privacyPosture = fb;
+      state.privacyPostureError = "";
+      return fb;
+    }
+    try {
+      const res = await fetch(getPrivacyEndpoint("/privacy/posture"), { cache: "no-store" });
+      if (!res || !res.ok) {
+        throw new Error(`HTTP ${res ? res.status : "error"}`);
+      }
+      const data = await res.json();
+      if (data && typeof data === "object" && typeof data.repo_posture === "string" && VALID_PRIVACY_POSTURES.includes(data.repo_posture.trim().toLowerCase())) {
+        state.privacyPosture = data;
+        state.privacyPostureError = "";
+        return data;
+      }
+    } catch (_err) {
+      if (!options.silent) {
+        state.privacyPostureError = t("settings.privacy_endpoint_unreachable");
+      }
+    }
+    const fb = resolvePrivacyFallbackFromSnapshot();
+    state.privacyPosture = fb;
+    return fb;
+  }
+
+  function clearDomNode(el) {
+    if (!el) return;
+    if (typeof el.replaceChildren === "function") {
+      el.replaceChildren();
+      return;
+    }
+    while (el.firstChild && typeof el.removeChild === "function") {
+      el.removeChild(el.firstChild);
+    }
+    if (Array.isArray(el.children)) {
+      el.children.length = 0;
+    }
+    el.textContent = "";
+  }
+
+  function makePrivacyEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined && text !== null) el.textContent = String(text);
+    return el;
+  }
+
+  function setPrivacyStatusMsg(el, message, kind) {
+    if (!el) return;
+    const msg = String(message || "").trim();
+    el.textContent = msg;
+    el.hidden = !msg;
+    el.className = kind === "error"
+      ? "privacy-status-msg is-error"
+      : kind === "ok"
+      ? "privacy-status-msg is-ok"
+      : "privacy-status-msg";
+  }
+
+  function setPrivacyLtrAttrs(el) {
+    if (!el) return el;
+    el.dir = "ltr";
+    if (typeof el.setAttribute === "function") {
+      el.setAttribute("dir", "ltr");
+    }
+    return el;
+  }
+
+  async function savePrivacyPosture(posture, statusEl, saveBtn) {
+    const chosen = String(posture || "").trim().toLowerCase();
+    if (!VALID_PRIVACY_POSTURES.includes(chosen) || !isPrivacyMutationAllowed()) return null;
+    if (saveBtn) saveBtn.disabled = true;
+    setPrivacyStatusMsg(statusEl, t("settings.privacy_posture_saving"), "");
+    try {
+      const { res, data } = await apiPostJson(getPrivacyEndpoint("/privacy/posture"), {
+        repo_posture: chosen,
+      });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const msg = (data && (data.message || data.error)) || t("settings.privacy_posture_save_failed");
+        setPrivacyStatusMsg(statusEl, msg, "error");
+        showToast(msg, "error");
+        return null;
+      }
+      state.privacyPosture = data;
+      if (SNAP && SNAP.meta) {
+        SNAP.meta.repo_posture = data.repo_posture;
+        SNAP.meta.privacy_banner = data.banner;
+        SNAP.meta.privacy_pin_valid = Boolean(data.pin && data.pin.valid !== false);
+      }
+      const host = document.getElementById("settingsPrivacyPanel");
+      if (host) renderPrivacySettingsSection(host);
+      showToast(
+        t("settings.privacy_posture_saved_toast", { posture: getPrivacyPostureLabel(data.repo_posture) }),
+        "ok"
+      );
+      return data;
+    } catch (_err) {
+      const msg = t("settings.privacy_endpoint_unreachable");
+      setPrivacyStatusMsg(statusEl, msg, "error");
+      showToast(msg, "error");
+      return null;
+    } finally {
+      if (saveBtn) saveBtn.disabled = !isPrivacyMutationAllowed();
+    }
+  }
+
+  async function addPrivacyException(payload, statusEl, submitBtn) {
+    if (!isPrivacyMutationAllowed()) return null;
+    const relPath = String((payload && payload.rel_path) || "").trim();
+    const ruleCode = String((payload && payload.rule_code) || "").trim();
+    const reason = String((payload && payload.reason) || "").trim();
+    const rawExpires = payload && payload.expires_at != null ? String(payload.expires_at).trim() : "";
+    if (!relPath || !ruleCode || !reason) {
+      setPrivacyStatusMsg(statusEl, t("settings.privacy_exc_fields_required"), "error");
+      return null;
+    }
+    if (submitBtn) submitBtn.disabled = true;
+    setPrivacyStatusMsg(statusEl, t("settings.privacy_exc_submitting"), "");
+    try {
+      const { res, data } = await apiPostJson(getPrivacyEndpoint("/privacy/exception"), {
+        rel_path: relPath,
+        rule_code: ruleCode,
+        reason,
+        expires_at: rawExpires || null,
+      });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const isLayer0 = Boolean(data && data.error === "deny_hard_never_commit");
+        const errMsg = isLayer0
+          ? t("settings.privacy_exc_layer0_denied")
+          : ((data && (data.message || data.error)) || t("settings.privacy_exc_failed"));
+        clearDomNode(statusEl);
+        if (statusEl) {
+          statusEl.hidden = false;
+          statusEl.className = "privacy-status-msg is-error";
+          statusEl.appendChild(makePrivacyEl("span", "", errMsg));
+          if (isLayer0 && data && data.message) {
+            statusEl.appendChild(makePrivacyEl("span", "", " "));
+            const detail = setPrivacyLtrAttrs(makePrivacyEl("span", "privacy-ltr-inline", `(${String(data.message)})`));
+            statusEl.appendChild(detail);
+          }
+        }
+        showToast(errMsg, "error");
+        return null;
+      }
+      const cur = state.privacyPosture && typeof state.privacyPosture === "object"
+        ? state.privacyPosture
+        : resolvePrivacyFallbackFromSnapshot();
+      const refreshed = await fetchPrivacyPosture({ silent: true });
+      if (refreshed && !refreshed.from_snapshot) {
+        state.privacyPosture = refreshed;
+      } else if (data.exception) {
+        const prevList = Array.isArray(cur.exceptions) ? cur.exceptions : [];
+        cur.exceptions = [...prevList, data.exception];
+        state.privacyPosture = cur;
+      }
+      const host = document.getElementById("settingsPrivacyPanel");
+      if (host) renderPrivacySettingsSection(host);
+      showToast(t("settings.privacy_exc_granted_toast"), "ok");
+      return data;
+    } catch (_err) {
+      const msg = t("settings.privacy_endpoint_unreachable");
+      setPrivacyStatusMsg(statusEl, msg, "error");
+      showToast(msg, "error");
+      return null;
+    } finally {
+      if (submitBtn) submitBtn.disabled = !isPrivacyMutationAllowed();
+    }
+  }
+
+  async function revokePrivacyException(exceptionId, btnEl) {
+    const eid = String(exceptionId || "").trim();
+    if (!eid || !isPrivacyMutationAllowed()) return null;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = t("settings.privacy_exception_revoking");
+    }
+    try {
+      const { res, data } = await apiPostJson(getPrivacyEndpoint("/privacy/exception-revoke"), {
+        exception_id: eid,
+      });
+      if (!res || !res.ok || !data || data.ok === false) {
+        const msg = (data && (data.message || data.error)) || t("settings.privacy_exception_revoke_failed");
+        showToast(msg, "error");
+        return null;
+      }
+      const refreshed = await fetchPrivacyPosture({ silent: true });
+      if (refreshed && !refreshed.from_snapshot) {
+        state.privacyPosture = refreshed;
+      } else if (state.privacyPosture && Array.isArray(state.privacyPosture.exceptions)) {
+        state.privacyPosture.exceptions = state.privacyPosture.exceptions.filter((ex) => String((ex && ex.id) || "") !== eid);
+      }
+      const host = document.getElementById("settingsPrivacyPanel");
+      if (host) renderPrivacySettingsSection(host);
+      showToast(t("settings.privacy_exception_revoked_toast"), "ok");
+      return data;
+    } catch (_err) {
+      showToast(t("settings.privacy_endpoint_unreachable"), "error");
+      return null;
+    } finally {
+      if (btnEl) {
+        btnEl.disabled = !isPrivacyMutationAllowed();
+        btnEl.textContent = t("settings.privacy_exception_revoke_btn");
+      }
+    }
+  }
+
+  function renderPrivacySettingsSection(hostEl) {
+    if (!hostEl || !_HAS_DOCUMENT) return;
+    clearDomNode(hostEl);
+
+    const data = state.privacyPosture && typeof state.privacyPosture === "object"
+      ? state.privacyPosture
+      : resolvePrivacyFallbackFromSnapshot();
+    const posture = VALID_PRIVACY_POSTURES.includes(String(data.repo_posture || "").trim().toLowerCase())
+      ? String(data.repo_posture).trim().toLowerCase()
+      : "private_may_publish";
+    const validPostures = Array.isArray(data.valid_postures) && data.valid_postures.length
+      ? data.valid_postures.filter((p) => VALID_PRIVACY_POSTURES.includes(String(p)))
+      : VALID_PRIVACY_POSTURES;
+    const pin = data.pin && typeof data.pin === "object" ? data.pin : {};
+    const pinValid = pin.valid !== false;
+    const pinPinned = Boolean(pin.pinned);
+    const exceptions = Array.isArray(data.exceptions) ? data.exceptions : [];
+    const canMutate = isPrivacyMutationAllowed();
+    const isLive = isLivePrivacyApiAvailable() && !data.from_snapshot;
+    const excludePrivate = Boolean(SNAP && SNAP.meta && SNAP.meta.exclude_private);
+
+    // 1. Active Posture & Policy Disclosure Card
+    const postureCard = makePrivacyEl("div", "panel privacy-settings-card");
+    postureCard.id = "privacyPostureCard";
+
+    const postureHead = makePrivacyEl("div", "privacy-card-head");
+    const postureTitleWrap = makePrivacyEl("div", "privacy-card-title-wrap");
+    postureTitleWrap.appendChild(makePrivacyEl("div", "privacy-card-title", `🛡 ${t("settings.privacy_title")}`));
+    postureTitleWrap.appendChild(makePrivacyEl("div", "privacy-card-sub", t("settings.privacy_subtitle")));
+    postureHead.appendChild(postureTitleWrap);
+
+    const badgesRow = makePrivacyEl("div", "privacy-badges-row");
+    const postureBadge = makePrivacyEl("span", `pill ${getPrivacyPosturePillClass(posture)}`, getPrivacyPostureLabel(posture));
+    postureBadge.id = "privacyPostureBadge";
+    badgesRow.appendChild(postureBadge);
+
+    let pinBadgeCls = "pill pill-held";
+    let pinBadgeTxt = t("settings.privacy_pin_unpinned");
+    if (!pinValid) {
+      pinBadgeCls = "pill pill-danger";
+      pinBadgeTxt = t("settings.privacy_pin_tampered");
+    } else if (pinPinned) {
+      pinBadgeCls = "pill pill-ready";
+      pinBadgeTxt = t("settings.privacy_pin_verified");
+    }
+    const pinBadge = makePrivacyEl("span", pinBadgeCls, pinBadgeTxt);
+    pinBadge.id = "privacyPinBadge";
+    badgesRow.appendChild(pinBadge);
+
+    postureHead.appendChild(badgesRow);
+    postureCard.appendChild(postureHead);
+
+    const explainEl = makePrivacyEl("div", "privacy-posture-explain", getPrivacyPostureDescription(posture));
+    explainEl.id = "privacyPostureExplain";
+    postureCard.appendChild(explainEl);
+
+    if (!pinValid) {
+      const warnBox = makePrivacyEl("div", "dirty-diff-banner is-danger");
+      warnBox.id = "privacyPinWarning";
+      warnBox.appendChild(makePrivacyEl("span", "", t("settings.privacy_pin_tampered_note")));
+      if (pin.message) {
+        warnBox.appendChild(makePrivacyEl("span", "", " "));
+        warnBox.appendChild(setPrivacyLtrAttrs(makePrivacyEl("span", "privacy-ltr-inline", String(pin.message))));
+      }
+      postureCard.appendChild(warnBox);
+    } else if (pin.unpinned_relaxed_remote) {
+      const warnBox = makePrivacyEl("div", "dirty-diff-banner is-warn", t("settings.privacy_unpinned_remote_warn"));
+      warnBox.id = "privacyPinWarning";
+      postureCard.appendChild(warnBox);
+    }
+
+    const bannerWrap = makePrivacyEl("div", "privacy-policy-banner-wrap");
+    bannerWrap.id = "privacyPolicyBanner";
+    bannerWrap.appendChild(makePrivacyEl("div", "privacy-policy-banner-label", t("settings.privacy_banner_label")));
+    const bannerBox = setPrivacyLtrAttrs(
+      makePrivacyEl("pre", "privacy-policy-banner-box", data.banner || `EOS Privacy Posture: ${posture}`)
+    );
+    bannerBox.id = "privacyPolicyBannerText";
+    bannerWrap.appendChild(bannerBox);
+    postureCard.appendChild(bannerWrap);
+
+    const postureForm = makePrivacyEl("form", "privacy-posture-switcher");
+    postureForm.id = "privacyPostureForm";
+    const postureRow = makePrivacyEl("div", "privacy-posture-row");
+    const postureField = makePrivacyEl("label", "privacy-posture-field");
+    postureField.appendChild(makePrivacyEl("span", "", t("settings.privacy_posture_select_label")));
+    const postureSelect = makePrivacyEl("select");
+    postureSelect.id = "privacyPostureSelect";
+    postureSelect.name = "repo_posture";
+    postureSelect.disabled = !canMutate;
+    for (let i = 0; i < validPostures.length; i += 1) {
+      const pCode = validPostures[i];
+      const opt = makePrivacyEl("option", "", getPrivacyPostureLabel(pCode));
+      opt.value = pCode;
+      if (pCode === posture) opt.selected = true;
+      postureSelect.appendChild(opt);
+    }
+    postureSelect.value = posture;
+    postureField.appendChild(postureSelect);
+    postureRow.appendChild(postureField);
+
+    const postureSaveBtn = makePrivacyEl("button", "btn btn-primary btn-sm", t("settings.privacy_posture_save_btn"));
+    postureSaveBtn.id = "privacyPostureSaveBtn";
+    postureSaveBtn.type = "submit";
+    postureSaveBtn.disabled = !canMutate;
+    postureRow.appendChild(postureSaveBtn);
+    postureForm.appendChild(postureRow);
+
+    const postureStatusEl = makePrivacyEl("div", "privacy-status-msg", "");
+    postureStatusEl.id = "privacyPostureStatus";
+    postureStatusEl.hidden = true;
+    postureForm.appendChild(postureStatusEl);
+
+    if (!canMutate) {
+      const roHint = makePrivacyEl("div", "privacy-readonly-hint", t("settings.privacy_readonly_hint"));
+      roHint.id = "privacyPostureReadonlyHint";
+      postureForm.appendChild(roHint);
+    }
+
+    postureForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      void savePrivacyPosture(postureSelect.value, postureStatusEl, postureSaveBtn);
+    });
+    postureCard.appendChild(postureForm);
+    hostEl.appendChild(postureCard);
+
+    // 2. Out-of-Band Human Privacy Exceptions Card
+    const excCard = makePrivacyEl("div", "panel privacy-exceptions-card");
+    excCard.id = "privacyExceptionsCard";
+
+    const excHead = makePrivacyEl("div", "privacy-card-head");
+    const excTitleWrap = makePrivacyEl("div", "privacy-card-title-wrap");
+    excTitleWrap.appendChild(makePrivacyEl("div", "privacy-card-title", `🔐 ${t("settings.privacy_exceptions_title")}`));
+    const excSub = makePrivacyEl("div", "privacy-card-sub");
+    excSub.appendChild(makePrivacyEl("span", "", `${t("settings.privacy_exceptions_subtitle_pre")} `));
+    excSub.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", "~/.eos/privacy_exceptions.json")));
+    excTitleWrap.appendChild(excSub);
+    excHead.appendChild(excTitleWrap);
+
+    const excCountPill = makePrivacyEl(
+      "span",
+      "pill pill-mono",
+      t("settings.privacy_exceptions_count", { count: formatLocalizedNumber(exceptions.length) })
+    );
+    excCountPill.id = "privacyExceptionsCountPill";
+    excHead.appendChild(excCountPill);
+    excCard.appendChild(excHead);
+
+    const layer0Warn = makePrivacyEl("div", "dirty-diff-banner is-shield", `🛡 ${t("settings.privacy_layer0_warning")}`);
+    layer0Warn.id = "privacyLayer0Warning";
+    excCard.appendChild(layer0Warn);
+
+    const excListEl = makePrivacyEl("div", "privacy-exception-list");
+    excListEl.id = "privacyExceptionsList";
+    if (!isLive) {
+      excListEl.appendChild(makePrivacyEl("div", "empty-state", t("settings.privacy_exceptions_live_required")));
+    } else if (excludePrivate && exceptions.length === 0) {
+      excListEl.appendChild(makePrivacyEl("div", "empty-state", t("settings.privacy_exceptions_excluded_note")));
+    } else if (exceptions.length === 0) {
+      excListEl.appendChild(makePrivacyEl("div", "empty-state", t("settings.privacy_exceptions_empty")));
+    } else {
+      for (let i = 0; i < exceptions.length; i += 1) {
+        const exc = exceptions[i] || {};
+        const row = makePrivacyEl("div", "privacy-exception-row");
+        const main = makePrivacyEl("div", "privacy-exception-main");
+        const metaRow = makePrivacyEl("div", "privacy-exception-meta");
+
+        const pathEl = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", String(exc.rel_path || "")));
+        metaRow.appendChild(pathEl);
+
+        if (exc.rule_code) {
+          const rulePill = setPrivacyLtrAttrs(makePrivacyEl("span", "pill pill-mono", String(exc.rule_code)));
+          metaRow.appendChild(rulePill);
+        }
+        if (exc.content_sha256) {
+          const fullSha = String(exc.content_sha256);
+          const shaPill = setPrivacyLtrAttrs(makePrivacyEl("span", "pill pill-mono", `sha256:${fullSha.slice(0, 12)}`));
+          shaPill.title = fullSha;
+          metaRow.appendChild(shaPill);
+        }
+        if (exc.expires_at) {
+          const expPill = makePrivacyEl("span", "pill");
+          expPill.appendChild(makePrivacyEl("span", "", `${t("settings.privacy_exception_expires_label")}: `));
+          expPill.appendChild(setPrivacyLtrAttrs(makePrivacyEl("span", "privacy-ltr-inline", String(exc.expires_at))));
+          metaRow.appendChild(expPill);
+        } else {
+          metaRow.appendChild(makePrivacyEl("span", "pill", t("settings.privacy_exception_no_expiry")));
+        }
+
+        main.appendChild(metaRow);
+        if (exc.reason) {
+          main.appendChild(makePrivacyEl("div", "privacy-exception-reason", String(exc.reason)));
+        }
+        row.appendChild(main);
+
+        if (canMutate && exc.id) {
+          const actWrap = makePrivacyEl("div", "privacy-exception-actions");
+          const revokeBtn = makePrivacyEl("button", "btn btn-sm btn-danger", t("settings.privacy_exception_revoke_btn"));
+          revokeBtn.type = "button";
+          if (revokeBtn.dataset) revokeBtn.dataset.revokeExceptionId = String(exc.id);
+          revokeBtn.setAttribute("data-revoke-exception-id", String(exc.id));
+          revokeBtn.addEventListener("click", () => {
+            void revokePrivacyException(exc.id, revokeBtn);
+          });
+          actWrap.appendChild(revokeBtn);
+          row.appendChild(actWrap);
+        }
+        excListEl.appendChild(row);
+      }
+    }
+    excCard.appendChild(excListEl);
+
+    const excForm = makePrivacyEl("form", "inline-form privacy-exception-form");
+    excForm.id = "privacyExceptionForm";
+    excForm.appendChild(makePrivacyEl("div", "privacy-exc-form-heading", t("settings.privacy_exc_form_heading")));
+
+    const excGrid = makePrivacyEl("div", "privacy-exc-grid");
+
+    const relField = makePrivacyEl("label", "privacy-exc-field");
+    relField.appendChild(makePrivacyEl("span", "", t("settings.privacy_exc_rel_path_label")));
+    const relInput = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    relInput.id = "privacyExcRelPathInput";
+    relInput.name = "rel_path";
+    relInput.type = "text";
+    relInput.placeholder = t("settings.privacy_exc_rel_path_placeholder");
+    relInput.disabled = !canMutate;
+    relField.appendChild(relInput);
+    excGrid.appendChild(relField);
+
+    const ruleField = makePrivacyEl("label", "privacy-exc-field");
+    ruleField.appendChild(makePrivacyEl("span", "", t("settings.privacy_exc_rule_code_label")));
+    const ruleInput = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    ruleInput.id = "privacyExcRuleCodeInput";
+    ruleInput.name = "rule_code";
+    ruleInput.type = "text";
+    ruleInput.placeholder = t("settings.privacy_exc_rule_code_placeholder");
+    ruleInput.disabled = !canMutate;
+    ruleField.appendChild(ruleInput);
+    excGrid.appendChild(ruleField);
+
+    const reasonField = makePrivacyEl("label", "privacy-exc-field");
+    reasonField.appendChild(makePrivacyEl("span", "", t("settings.privacy_exc_reason_label")));
+    const reasonInput = makePrivacyEl("input");
+    reasonInput.id = "privacyExcReasonInput";
+    reasonInput.name = "reason";
+    reasonInput.type = "text";
+    reasonInput.placeholder = t("settings.privacy_exc_reason_placeholder");
+    reasonInput.disabled = !canMutate;
+    reasonField.appendChild(reasonInput);
+    excGrid.appendChild(reasonField);
+
+    const expField = makePrivacyEl("label", "privacy-exc-field");
+    expField.appendChild(makePrivacyEl("span", "", t("settings.privacy_exc_expires_label")));
+    const expInput = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    expInput.id = "privacyExcExpiresInput";
+    expInput.name = "expires_at";
+    expInput.type = "text";
+    expInput.placeholder = t("settings.privacy_exc_expires_placeholder");
+    expInput.disabled = !canMutate;
+    expField.appendChild(expInput);
+    excGrid.appendChild(expField);
+
+    excForm.appendChild(excGrid);
+
+    const excStatusEl = makePrivacyEl("div", "privacy-status-msg", "");
+    excStatusEl.id = "privacyExcStatus";
+    excStatusEl.hidden = true;
+    excForm.appendChild(excStatusEl);
+
+    const excActions = makePrivacyEl("div", "privacy-exc-form-actions");
+    const excSubmitBtn = makePrivacyEl("button", "btn btn-primary btn-sm", t("settings.privacy_exc_submit_btn"));
+    excSubmitBtn.id = "privacyExcSubmitBtn";
+    excSubmitBtn.type = "submit";
+    excSubmitBtn.disabled = !canMutate;
+    excActions.appendChild(excSubmitBtn);
+    excForm.appendChild(excActions);
+
+    excForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const res = await addPrivacyException(
+        {
+          rel_path: relInput.value,
+          rule_code: ruleInput.value,
+          reason: reasonInput.value,
+          expires_at: expInput.value,
+        },
+        excStatusEl,
+        excSubmitBtn
+      );
+      if (res && res.ok) {
+        relInput.value = "";
+        ruleInput.value = "";
+        reasonInput.value = "";
+        expInput.value = "";
+      }
+    });
+
+    excCard.appendChild(excForm);
+    hostEl.appendChild(excCard);
+  }
+
   // --- Model & Provider Settings Modal ---
   async function openSettingsModal() {
     const rawOpts = arguments.length > 0 ? arguments[0] : undefined;
@@ -18250,6 +18857,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           }
         }
       }
+    }
+    if (isLivePrivacyApiAvailable()) {
+      if (!options.preserveOpen || !state.privacyPosture) {
+        await fetchPrivacyPosture({ silent: Boolean(options.preserveOpen) });
+      }
+    } else {
+      state.privacyPosture = resolvePrivacyFallbackFromSnapshot();
     }
 
     state.activeInspectorUid = "__settings__";
@@ -18386,6 +19000,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </label>
         </div>
       </div>
+      <div id="settingsPrivacyPanel" class="settings-privacy-panel"></div>
       ${
         hasBoardTab()
           ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
@@ -18448,6 +19063,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     `;
 
     const langSel = document.getElementById("settingsLanguageSelect");
+    const privacyPanelHost = document.getElementById("settingsPrivacyPanel");
+    if (privacyPanelHost) {
+      renderPrivacySettingsSection(privacyPanelHost);
+    }
     if (langSel) {
       langSel.addEventListener("change", async () => {
         const chosen = langSel.value;
@@ -22784,6 +23403,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       loadLocaleCatalog,
       setLocale,
       openSettingsModal,
+      fetchPrivacyPosture,
+      renderPrivacySettingsSection,
+      savePrivacyPosture,
+      addPrivacyException,
+      revokePrivacyException,
+      resolvePrivacyFallbackFromSnapshot,
       updateHeader,
       renderPrivacyBadgeHtml,
       shouldShowDirtyDiffPanel,
