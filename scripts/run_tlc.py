@@ -35,6 +35,8 @@ KNOWN_TLA_MODULES: tuple[str, ...] = (
     "EOSWorktreeRewind",
     "EOSAutopilotKillSwitch",
     "EOSStaleLockRace",
+    "EOSAutopilotSelfHealLoop",
+    "EOSPolicyEpochDecisionBlock",
 )
 
 
