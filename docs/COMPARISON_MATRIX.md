@@ -1,6 +1,6 @@
 # EOS Comparison Matrix: Software Factories, Agent Harnesses & Orchestration Frameworks
 
-How **EOS (Epic Operating System)** compares with hosted and self-hosted **AI software factories**, native **coding agent harnesses**, **multi-agent orchestration frameworks**, and **traditional issue trackers**. This guide is written to be factual, fair, and practical — showing where each tool excels, where EOS differs architecturally, and when they work best **together**.
+How **EOS (Epic Operating System)** compares with hosted and self-hosted **AI software factories**, native **coding agent harnesses**, **multi-agent orchestration frameworks**, and **traditional issue trackers**. EOS is **not redundant** to your existing IDE swarms or coding harnesses — it **supercharges** them underneath as a 100% free, local-first, Git-native control plane with **zero cloud server**, zero database, and zero mandatory API keys. This guide is factual, fair, and practical — showing where each tool excels, where EOS differs architecturally, and when they work best **together**.
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ Most tools in the AI coding ecosystem fall into one of three layers:
 2. **Hosted Software Factories** (SuperPlane, Factory.ai Droids, Cognition Devin, OpenHands Cloud) run coding agents for you on managed or self-hosted servers, turning backlog issues into pull requests asynchronously.
 3. **Programmatic Orchestration Frameworks** (LangGraph, CrewAI) give developers Python/TypeScript SDKs to build custom stateful multi-agent graphs and products from scratch.
 
-**EOS occupies a distinct layer: the Git-native, local-first software factory control plane.** Instead of replacing your coding agents or forcing you onto a hosted server, EOS lives as plain Markdown and YAML inside your repository — giving *all* the agents and humans you already use one shared board, atomic card claims, file-scope locks, persistent memory, tamper-evident verify receipts, PR Proof gates, and formally verified guardrails (plus an optional local `eos dispatch` Autopilot when you want continuous execution).
+**EOS occupies a distinct layer: the Git-native, local-first control plane that supercharges the coding agents you already run.** Built-in IDE swarms (in Antigravity, Claude Code, Codex, and Cursor) are ephemeral, single-tool, chat-scoped workers. Instead of replacing them or forcing you onto a hosted cloud server, EOS lives as plain Markdown and YAML inside your repository — giving *all* the agents and humans you already use one shared board, atomic card claims, file-scope locks, compaction-proof persistent memory, tamper-evident verify receipts, PR Proof gates, and formally verified guardrails (plus an optional Constitutional local `eos dispatch` Autopilot when you want continuous execution).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -93,7 +93,7 @@ Agent harnesses are the **workers** that actually read code, call LLMs, and edit
 | **Target User** | Developers & teams coordinating real coding agents in Git repos | Power users running autonomous terminal agent colonies | Engineers building custom stateful AI apps & pipelines | Developers building role-based multi-agent workflows in Python |
 | **Human-in-the-Loop Governance** | `Layer 0.5` AI Constitution, 3-Choice Policy Studio, `DEC-*` blocking + Causal Rollback, `<= 5s` kill-switch, 14-language Dashboard, formal Lean 4/TLA+ gates | "Mayor" PM prompt interface over tmux workers | Programmatic `interrupt()` checkpoints you wire into your app | Human-input hooks you wire into Python tasks |
 | **Drop-In Repo Verification (`Verified by EOS`)** | **Built-in** (5-line GitHub Action + PR Proof Packets) | No standardized PR Proof Action | Build your own | Build your own |
-| **Zero-Code & Research Support** | Built-in optional modules (`theory`, `lean`, `experiments`, `ops`) | Code-focused task graph | General-purpose agent graph SDK | General-purpose agent workflow SDK |
+| **Zero-Code & Business Ops Support** | Built-in optional modules (`theory`, `lean`, `experiments`, and `ops` for [CRM & Business Operations](handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)) | Code-focused task graph | General-purpose agent graph SDK | General-purpose agent workflow SDK |
 
 [↑ Back to Top](#table-of-contents)
 

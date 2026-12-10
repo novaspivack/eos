@@ -2,6 +2,8 @@
 
 Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating System)** — covering solo workflows, local multi-IDE Metaswarms, distributed team governance, Chief of Staff MCP setups, cloud worker sandboxes, formal verification, crash recovery, and domain modules. Designed for both **engineers new to multi-agent Git workflows** and **power users** looking for exact CLI commands and reference workflows.
 
+> Every handbook below follows EOS's **Standard 5-Part Architecture**: **1. Executive Summary** → **2. Real-World Use Cases** → **3. Concrete High-Level Worked Example** → **4. Step-by-Step Setup & Implementation Guide** → **5. Full Technical Specification & Reference Details** (100% technical depth preserved).
+
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
@@ -190,7 +192,7 @@ python3 framework/epic.py sim-lab --json
 24. **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — Use `--with-module theory` to track hypotheses, typed reasoning relations, `undermined` or `stale_premise` review signals, and SHA-256 bound proofs and simulations.
 25. **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Use `--with-module experiments` for Karpathy-style mechanical-oracle AutoResearch ratchets across ML, Lean, math, and physics with `greedy` and top-$k$ `beam` frontiers.
 26. **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Use `--with-module lean` for 5–100+ agent Lean 4 formalization campaigns with frozen interface files, disjoint leaf DAGs, `#print axioms` auditing, dead-branch pruning, and Lakefile RCE scanning.
-27. **[CRM, Outreach & Ops Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Combine custom streams, `"card it"` workflows, `--with-module ops`, gitignored private streams, and hard PII-commit guards for outreach and operations.
+27. **[CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Run CRM pipelines, partner/investor outreach, watchlists, and non-engineering business operations (`--with-module ops`) using custom streams, `"card it"` workflows, gitignored private streams, and hard PII-commit guards (distinct from [SRE & Incident Operations](SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
 28. **[Knowledge Base & Non-Code Collaboration Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Run EOS on zero-code repositories for Deferred Ideas promotion, reading lists, watchlists, Knowledge Graph exploration, and Rolling Phased Chat.
 29. **[Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)** — Run a company or multi-bot autonomous fleet (Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet) across code and non-code departments on a private Git-backed EOS repo with external DB/SaaS integration patterns and lightweight CI.
 
@@ -212,7 +214,7 @@ python3 framework/epic.py sim-lab --json
 
 38. **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Run opt-in Autopilot v2 (`3A–3D` self-healing, 4-phase journal, guarded Draft Auto-PR), 3-Choice Policy Studio (`eos/mandates.yaml`, `9` mandate templates, `8` dials, Shadow mode, `50`-epoch ring, TTL steering), Default EOS AI Constitution (`Layer 0.5`, Articles I–V), Causal Decision Rollback (`DEC-*`, Human-Commit Guard, diamond preservation), `L0..L4` self-improvement envelope, closed-loop authority (`eos_control_loops.py`), policy-sandboxed methodologies (`eos_methodologies.py`), `wait-human`/`resume-human`, and reversible `archive`/`trash`/`restore` (`DOC-19`, Non-Autopilot Zero-Tax default).
 39. **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Operate the Two-Tier Community & Support Control Plane (Public GitHub Front Door via `github_bridge` + Private `support@epicos.dev` Back Office via `support_public_quarantined`), `PRIV-05` privacy guards, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies, physical rate fuses, Owner Email-to-CoS, macOS `launchd` watchers (`service install-launchd`), and hardened loopback HTTP MCP (`owner_readonly`).
-40. **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — Curate `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*), audit `governs` / `ttl_expired` / `stale_governance` / `impact()`, query large repositories in `O(N)` with `eos recall` Schema v2 GraphRAG (path-bucket index, `doc_chunks`, weighted PPR, `ResultsLedger` tombstone salience, `--graph-weight`), and enforce cycle/privacy-checked Cross-Repo Dependency Links (`eos_cross_repo.py`).
+40. **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — Turn scattered team know-how into Git-versioned `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*) linked to the code and decisions they govern, with non-destructive doc-rot review reminders (`valid_until`/`ttl_days` — EOS never deletes knowledge), `governs` / `impact()` checks, `O(N)` GraphRAG `eos recall`, and cycle/privacy-checked Cross-Repo Dependency Links (`eos_cross_repo.py`).
 41. **[Background Services & Auto-Start Handbook](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)** — Opt-in cross-platform non-root background services (`eos service render|install|status|uninstall`) for macOS `launchd`, Linux `systemd --user`, and Windows Task Scheduler, sleep/wake catch-up matrix, log inspection, and strict `[y/N]` consent in `eos init`.
 
 [↑ Back to Top](#table-of-contents)
@@ -245,7 +247,7 @@ python3 framework/epic.py sim-lab --json
 | Run a math, physics, or theoretical research programme | [RESEARCH_AND_THEORY_HANDBOOK.md](RESEARCH_AND_THEORY_HANDBOOK.md) |
 | Run Karpathy-style AutoResearch mechanical-oracle optimization swarms | [EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) |
 | Run a 5–100+ agent Lean 4 formalization swarm with soundness auditing | [LEAN_PROOF_SWARMS_HANDBOOK.md](LEAN_PROOF_SWARMS_HANDBOOK.md) |
-| Track CRM leads, outreach, partnerships, and follow-ups in Git | [CRM_OUTREACH_AND_OPS_HANDBOOK.md](CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
+| Track CRM pipelines, partner/investor outreach, and business operations in Git (distinct from DevOps/SRE) | [CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md) |
 | Maintain a Git-native knowledge base, notes, or Deferred Ideas library | [KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) |
 | Run a company or multi-bot autonomous fleet (Grok Bot, OpenClaw, Cowork, Dot, Duet) on a private EOS repo | [AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 | Connect Zapier, IFTTT, n8n, Make, Slack, Discord, PagerDuty, Linear, Jira, or a Mobile Approval Relay | [WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) |

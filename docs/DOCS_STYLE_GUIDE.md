@@ -8,8 +8,9 @@ This guide defines how all public-facing EOS documentation — `README.md`, `QUI
 2. [Readability & Paragraph Rhythm](#2-readability--paragraph-rhythm)
 3. [Commands & Code Blocks (Copy-Ready Rule)](#3-commands--code-blocks-copy-ready-rule)
 4. [Structure, Table of Contents & Cross-Links](#4-structure-table-of-contents--cross-links)
-5. [Terminology & Public-Facing Boundaries](#5-terminology--public-facing-boundaries)
-6. [Checklist Before Finishing Any Documentation Edit](#6-checklist-before-finishing-any-documentation-edit)
+5. [Standard 5-Part Handbook Architecture](#5-standard-5-part-handbook-architecture)
+6. [Terminology & Public-Facing Boundaries](#6-terminology--public-facing-boundaries)
+7. [Checklist Before Finishing Any Documentation Edit](#7-checklist-before-finishing-any-documentation-edit)
 
 ---
 
@@ -70,7 +71,23 @@ EOS speaks to two audiences at once — **experienced engineers** who want exact
 
 ---
 
-## 5. Terminology & Public-Facing Boundaries
+## 5. Standard 5-Part Handbook Architecture
+
+Every operational handbook in `docs/handbooks/` follows a consistent **5-Part Progressive-Disclosure Architecture** so both newcomers and power users find answers in the natural order they read:
+
+- **Title & Summary:** `# <Plain-English Title>` followed by a crisp 1–2 sentence summary of what the handbook covers and who it serves.
+- **Clickable Navigation:** `## Table of Contents` linking with exact GitHub-compatible `#anchor` slugs to every `##` section below it.
+
+1. **`## 1. Executive Summary`** — Plain-English explanation of *what* the capability is, *why* it matters, *who* it is for, and its key mental model and non-destructive defaults. Define EOS-specific terms on first use and keep prose free of backtick soup.
+2. **`## 2. Real-World Use Cases`** — Concrete scenarios (role or team, trigger, and practical outcome) presented in a crisp table or scannable bullet list.
+3. **`## 3. Concrete High-Level Worked Example`** — One realistic end-to-end walkthrough showing what the workflow actually looks like in EOS (cards, board messages, verification receipts, Dashboard views).
+4. **`## 4. Step-by-Step Setup & Implementation Guide`** — Numbered, actionable steps (*Step 1*, *Step 2*, ...) with copy-ready fenced code blocks.
+5. **`## 5. Full Technical Specification & Reference Details`** — 100% of deep technical specifications, architecture internals, CLI flags, YAML/JSON schemas, MCP tools, security boundaries, troubleshooting, and honest operational limits organized cleanly under `###` subheadings (reorganized, never deleted).
+6. **`## Related Documentation`** — Cross-links to sibling handbooks and core reference docs, ending every `##` section cleanly with `[↑ Back to Top](#table-of-contents)`.
+
+---
+
+## 6. Terminology & Public-Facing Boundaries
 
 - **Brand casing:** Always write capital-`M` **Metaswarm** / **Metaswarms** in prose (lowercase `metaswarm` only inside code, filenames, or URLs).
 - **Zero internal devlog talk in public docs:** Never include internal epic IDs (e.g., `(EPIC_002_SEC)`, `(EPIC_006_TRB)`), internal spec filenames, or "changed from previous draft" meta-commentary in public headings or user-facing prose (keep release history strictly in `CHANGELOG.md` and verification logs in `docs/VERIFICATION.md`).
@@ -79,7 +96,7 @@ EOS speaks to two audiences at once — **experienced engineers** who want exact
 
 ---
 
-## 6. Checklist Before Finishing Any Documentation Edit
+## 7. Checklist Before Finishing Any Documentation Edit
 
 Before committing documentation updates, run:
 

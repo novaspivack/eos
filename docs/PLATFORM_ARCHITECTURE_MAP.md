@@ -374,7 +374,7 @@ Core EOS runs with zero optional modules enabled. Eight official SHA-256-verifie
 
 | Module | Purpose | Handbook |
 | :--- | :--- | :--- |
-| **`ops`** | Structured CRM, outreach follow-ups, and company/bot-fleet operations with hard PII-commit guards | [CRM, Outreach & Ops Handbook](handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Autonomous Bot Fleet Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
+| **`ops`** | Structured CRM pipelines, partner/investor outreach, and business operations with hard PII-commit guards (distinct from SRE/DevOps) | [CRM & Business Operations Handbook](handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Autonomous Bot Fleet Handbook](handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) |
 | **Custom Modules** | Author, type-check (`CARD_SCHEMA`), project into snapshots, and SHA-256 package your own domain modules | [Custom Modules Development Handbook](handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [OpenResearch Handbook](handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md) |
 
 [↑ Back to Top](#table-of-contents)
