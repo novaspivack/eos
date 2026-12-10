@@ -1,0 +1,86 @@
+schema_version: 1
+id: security-appsec
+name: "Security & AppSec"
+description: "High-assurance defensive AppSec governance: strict human holds on trust/security boundaries, L1 code-only envelope, zero Auto-PRs, and private disclosure isolation."
+preset_group: department
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L1
+
+dials:
+  daily_cap_usd: 25.0
+  spend_cap_hourly_usd: 8.0
+  max_workers: 2
+  max_waves: 1
+  max_self_heal_retries: 1
+  max_runner_invocations_per_hour: 10
+  max_reflex_wakes_per_minute: 3
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: false
+  stage_2_arbiter: false
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - security-disclosure
+  - incident-private
+
+rules:
+  - id: appsec-hold-trust-boundary-paths
+    description: "Require human sign-off for edits touching trust, security, proof, or gate modules."
+    verdict: hold_for_human
+    when:
+      field: path
+      op: in
+      value:
+        - framework/eos_trust.py
+        - framework/eos_security.py
+        - framework/eos_proof.py
+        - framework/eos_v19_gates.py
+        - framework/eos_mandates.py
+
+  - id: appsec-deny-auto-pr
+    description: "Disable autonomous PR creation in Security & AppSec workflows."
+    verdict: deny
+    when:
+      field: action
+      op: eq
+      value: auto_pr
+
+  - id: appsec-hold-dependency-install
+    description: "Hold any new package or dependency introduction for security review."
+    verdict: hold_for_human
+    when:
+      field: action
+      op: eq
+      value: dependency_install
+
+  - id: appsec-hold-private-disclosures
+    description: "Route security-disclosure and incident-private items strictly to human review."
+    verdict: hold_for_human
+    when:
+      any:
+        - field: tags
+          op: has_tag
+          value: security-disclosure
+        - field: tags
+          op: has_tag
+          value: incident-private
+
+  - id: appsec-allow-defensive-audit-reads
+    description: "Explicitly permit authorized defensive security audits and static invariant checks."
+    verdict: allow
+    when:
+      all:
+        - field: action
+          op: eq
+          value: defensive_security_audit
+        - field: visibility
+          op: neq
+          value: public_leak

@@ -1,0 +1,79 @@
+schema_version: 1
+id: executive-private-backoffice
+name: "Executive Private Back-Office"
+description: "Strictly private governance for executive, CRM, legal, finance, and partnership workflows: isolated in .eos-local/private/policies/, zero public export, and human-only escalation."
+preset_group: department
+visibility: private
+private_department: true
+enforcement_mode: enforced
+self_improvement_tier: L1
+
+dials:
+  daily_cap_usd: 10.0
+  spend_cap_hourly_usd: 4.0
+  max_workers: 1
+  max_waves: 1
+  max_self_heal_retries: 1
+  max_runner_invocations_per_hour: 4
+  max_reflex_wakes_per_minute: 1
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: false
+  stage_2_arbiter: false
+  stage_3_cosign: false
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - executive-private-backoffice
+  - crm
+  - sales
+  - partnerships_commercial
+  - vip
+
+rules:
+  - id: exec-deny-public-export
+    description: "Unconditionally deny exporting executive or CRM back-office records to any public surface."
+    verdict: deny
+    when:
+      all:
+        - field: visibility
+          op: eq
+          value: public
+        - field: department
+          op: in
+          value: [executive-private-backoffice, crm, sales, partnerships_commercial, vip]
+
+  - id: exec-hold-all-external-actions
+    description: "Require direct human executive approval for all outbound communications, spends, or contracts."
+    verdict: hold_for_human
+    when:
+      field: action
+      op: in
+      value: [outbound_reply, external_spend, external_deploy, auto_pr]
+
+  - id: exec-hold-sensitive-tags
+    description: "Keep VIP, CRM, legal, and partnership items strictly held for human handling."
+    verdict: hold_for_human
+    when:
+      any:
+        - field: tags
+          op: has_tag
+          value: vip
+        - field: tags
+          op: has_tag
+          value: partnerships_commercial
+        - field: tags
+          op: has_tag
+          value: crm
+
+  - id: exec-require-private-storage
+    description: "Hold if a private-backoffice policy or record lacks explicit private storage path containment."
+    verdict: hold_for_human
+    when:
+      field: path
+      op: exists
+      value: true

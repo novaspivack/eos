@@ -1,0 +1,89 @@
+schema_version: 1
+id: full-team-engineering
+name: "Full Team Engineering"
+description: "Multi-wave software factory governance with L3 bounded spec/backlog evolution, cross-model co-sign gates, Draft Auto-PRs, and human-held live policy walls."
+preset_group: guided_primary
+guided_order: 3
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L3
+
+dials:
+  daily_cap_usd: 75.0
+  spend_cap_hourly_usd: 20.0
+  max_workers: 4
+  max_waves: 3
+  max_self_heal_retries: 3
+  max_runner_invocations_per_hour: 20
+  max_reflex_wakes_per_minute: 6
+  auto_pr: "draft"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - security-disclosure
+
+rules:
+  - id: team-cosign-l3-spec-mutation
+    description: "Require peer/verifier co-sign for L3 bounded spec and backlog mutations."
+    verdict: require_cosign
+    when:
+      field: target_layer
+      op: eq
+      value: L3_spec_and_backlog
+
+  - id: team-hold-live-policy-activation
+    description: "Require human TOCTOU sign-off for any live policy activation."
+    verdict: hold_for_human
+    when:
+      field: target_layer
+      op: eq
+      value: L4_live_policy
+
+  - id: team-cosign-verified-auto-pr
+    description: "Require co-sign before opening Draft Auto-PRs from multi-wave runs."
+    verdict: require_cosign
+    when:
+      all:
+        - field: action
+          op: eq
+          value: auto_pr
+        - field: has_verifier_pass
+          op: eq
+          value: true
+
+  - id: team-hold-oversized-diff
+    description: "Hold autonomous execution when card diff exceeds 25 files or 1500 LOC."
+    verdict: hold_for_human
+    when:
+      any:
+        - field: diff_files
+          op: gt
+          value: 25
+        - field: diff_loc
+          op: gt
+          value: 1500
+
+  - id: team-draft-outbound-communication
+    description: "Route all outbound replies through draft-only human review."
+    verdict: draft_only
+    when:
+      field: action
+      op: eq
+      value: outbound_reply
+
+  - id: team-deny-constitution-mutation
+    description: "Unconditionally deny agent edits to Layer 0/0.5 constitutional artifacts."
+    verdict: deny
+    when:
+      field: target_layer
+      op: eq
+      value: L0_immutable_constitution_goal

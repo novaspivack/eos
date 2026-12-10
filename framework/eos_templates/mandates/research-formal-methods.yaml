@@ -1,0 +1,75 @@
+schema_version: 1
+id: research-formal-methods
+name: "Research & Formal Methods"
+description: "Governance for Lean 4 proofs, TLA+ model checking, and AutoResearch experiments: zero invariant weakening, zero sorry smuggling, and L2 methodology proposals."
+preset_group: department
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L2
+
+dials:
+  daily_cap_usd: 40.0
+  spend_cap_hourly_usd: 12.0
+  max_workers: 3
+  max_waves: 2
+  max_self_heal_retries: 3
+  max_runner_invocations_per_hour: 12
+  max_reflex_wakes_per_minute: 2
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: false
+  stage_2_arbiter: true
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments: []
+
+rules:
+  - id: formal-hold-lean-statement-edits
+    description: "Hold modifications to locked Lean theorem statements or TLA+ safety invariants for human review."
+    verdict: hold_for_human
+    when:
+      any:
+        - field: path
+          op: endswith_ci
+          value: .lean
+        - field: path
+          op: endswith_ci
+          value: .tla
+
+  - id: formal-deny-axiom-or-sorry-weakening
+    description: "Deny changes that weaken formal theorems or introduce unverified axioms/sorries."
+    verdict: deny
+    when:
+      all:
+        - field: action
+          op: eq
+          value: formal_proof_edit
+        - field: introduces_sorry_or_axiom
+          op: eq
+          value: true
+
+  - id: formal-cosign-experiment-baseline-change
+    description: "Require co-sign before changing AutoResearch experiment evaluation baselines."
+    verdict: require_cosign
+    when:
+      all:
+        - field: action
+          op: eq
+          value: experiment_baseline_update
+        - field: estimated_cost_usd
+          op: lte
+          value: 25.0
+
+  - id: formal-hold-high-cost-sweep
+    description: "Pause for human approval when an experiment sweep exceeds $25 estimated cost."
+    verdict: hold_for_human
+    when:
+      field: estimated_cost_usd
+      op: gt
+      value: 25.0

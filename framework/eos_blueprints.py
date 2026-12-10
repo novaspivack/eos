@@ -10,6 +10,8 @@ Search order (later overrides earlier for same name):
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import deque
 from pathlib import Path
@@ -26,6 +28,34 @@ BUILTIN_TEMPLATES_ROOT = Path(__file__).resolve().parent / "eos_templates"
 SAFE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 VAR_PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 _VALID_WHEN_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(=|==|!=)\s*(.+?)\s*$")
+
+MANDATE_REQUIRED_DIALS: tuple[str, ...] = (
+    "daily_cap_usd",
+    "spend_cap_hourly_usd",
+    "max_workers",
+    "max_waves",
+    "max_self_heal_retries",
+    "max_runner_invocations_per_hour",
+    "max_reflex_wakes_per_minute",
+    "auto_pr",
+)
+
+MANDATE_RULE_OPERATORS: frozenset[str] = frozenset({
+    "eq",
+    "neq",
+    "in",
+    "not_in",
+    "contains_ci",
+    "startswith_ci",
+    "endswith_ci",
+    "lt",
+    "lte",
+    "gt",
+    "gte",
+    "exists",
+    "glob_exact",
+    "has_tag",
+})
 
 
 class BlueprintError(Exception):
@@ -161,6 +191,164 @@ def load_blueprint(name: str, *, repo_root: Path | None = None) -> dict[str, Any
         avail = ", ".join(sorted(entries)) or "none"
         raise BlueprintError(f"Unknown blueprint {slug!r} (available: {avail})")
     return dict(entries[slug])
+
+
+def _resolve_builtin_templates_subdir(subdir: str) -> Path:
+    """Resolve a built-in template subdirectory across repo-local and wheel layouts without following symlinks."""
+    pkg_root = Path(__file__).resolve().parent
+    parent_root = pkg_root.parent
+    candidates = (
+        BUILTIN_TEMPLATES_ROOT / subdir,
+        parent_root / "eos_pkg" / "_framework" / "eos_templates" / subdir,
+        parent_root / "framework" / "eos_templates" / subdir,
+    )
+    for cand in candidates:
+        if cand.is_symlink():
+            raise BlueprintError(f"Refusing symlinked built-in {subdir} directory: {cand}")
+        if cand.is_dir():
+            return cand.resolve()
+    raise BlueprintError(
+        f"Built-in {subdir} templates directory not found under {BUILTIN_TEMPLATES_ROOT / subdir}"
+    )
+
+
+def mandate_templates_dir() -> Path:
+    """Return the resolved built-in governance mandate templates directory."""
+    return _resolve_builtin_templates_subdir("mandates")
+
+
+def constitution_templates_dir() -> Path:
+    """Return the resolved built-in Default EOS AI Constitution directory."""
+    return _resolve_builtin_templates_subdir("constitution")
+
+
+def _discover_mandate_entries(*, repo_root: Path | None = None) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    builtin_mandates = mandate_templates_dir()
+    builtin_root = builtin_mandates.parent
+    for yml in sorted(builtin_mandates.glob("*.yaml")):
+        if yml.is_symlink() or not yml.is_file():
+            continue
+        slug = yml.stem.strip().lower()
+        if not SAFE_NAME_RE.fullmatch(slug):
+            continue
+        data = dict(_load_yaml_file(yml, root_dir=builtin_root))
+        tid = str(data.get("id") or slug).strip().lower()
+        if not SAFE_NAME_RE.fullmatch(tid):
+            raise BlueprintError(f"Invalid mandate template id {tid!r} in {yml.name}")
+        if tid in entries:
+            raise BlueprintError(f"Duplicate mandate template id {tid!r} in {yml.name}")
+        data.setdefault("id", tid)
+        data.setdefault("name", tid)
+        data["_source"] = "builtin"
+        data["_path"] = str(yml.resolve())
+        entries[tid] = data
+
+    if repo_root is not None:
+        for source_label, root_dir in _iter_template_roots(repo_root=repo_root):
+            if root_dir.resolve() == builtin_root.resolve():
+                continue
+            folder = root_dir / "mandates"
+            if not folder.is_dir() or folder.is_symlink():
+                continue
+            for yml in sorted(folder.glob("*.yaml")):
+                if yml.is_symlink() or not yml.is_file():
+                    continue
+                slug = yml.stem.strip().lower()
+                if not SAFE_NAME_RE.fullmatch(slug):
+                    continue
+                data = dict(_load_yaml_file(yml, root_dir=root_dir))
+                tid = str(data.get("id") or slug).strip().lower()
+                if not SAFE_NAME_RE.fullmatch(tid):
+                    raise BlueprintError(f"Invalid mandate template id {tid!r} in {yml.name}")
+                data.setdefault("id", tid)
+                data.setdefault("name", tid)
+                data["_source"] = source_label
+                data["_path"] = str(yml.resolve())
+                entries[tid] = data
+    return entries
+
+
+def _mandate_sort_key(item: dict[str, Any]) -> tuple[int, int, str]:
+    is_guided = 0 if str(item.get("preset_group") or "") == "guided_primary" else 1
+    raw_order = item.get("guided_order")
+    order = int(raw_order) if isinstance(raw_order, int) and not isinstance(raw_order, bool) else 999
+    return (is_guided, order, str(item.get("id") or ""))
+
+
+def list_mandate_templates(*, repo_root: Path | None = None) -> list[dict[str, Any]]:
+    """Return metadata summaries for all available governance mandate templates.
+
+    Sorted with ``guided_primary`` presets (``guided_order`` 1..3) first,
+    followed by ``department`` templates sorted by ``id``.
+    """
+    entries = _discover_mandate_entries(repo_root=repo_root)
+    summaries: list[dict[str, Any]] = []
+    for tid, d in entries.items():
+        raw_order = d.get("guided_order")
+        guided_order = int(raw_order) if isinstance(raw_order, int) and not isinstance(raw_order, bool) else None
+        summaries.append({
+            "id": tid,
+            "name": str(d.get("name") or tid),
+            "description": str(d.get("description") or "").strip(),
+            "preset_group": str(d.get("preset_group") or "department"),
+            "guided_order": guided_order,
+            "visibility": str(d.get("visibility") or "public"),
+            "private_department": bool(d.get("private_department", False)),
+            "enforcement_mode": str(d.get("enforcement_mode") or "enforced"),
+            "self_improvement_tier": str(d.get("self_improvement_tier") or "L1"),
+            "dials": dict(d.get("dials") or {}) if isinstance(d.get("dials"), dict) else {},
+            "private_departments": list(d.get("private_departments") or []),
+            "rule_count": len(d.get("rules") or []) if isinstance(d.get("rules"), list) else 0,
+            "source": str(d.get("_source") or "builtin"),
+        })
+    summaries.sort(key=_mandate_sort_key)
+    return summaries
+
+
+def load_mandate_template(template_id: str, *, repo_root: Path | None = None) -> dict[str, Any]:
+    """Load a single governance mandate template by ID (pure read-only)."""
+    slug = _validate_slug(template_id, kind="mandate template")
+    entries = _discover_mandate_entries(repo_root=repo_root)
+    if slug not in entries:
+        avail = ", ".join(sorted(entries)) or "none"
+        raise BlueprintError(f"Unknown mandate template {slug!r} (available: {avail})")
+    return dict(entries[slug])
+
+
+def load_default_constitution() -> dict[str, Any]:
+    """Load the built-in Default EOS AI Constitution (Layer 0.5) YAML and Markdown (pure read-only)."""
+    cdir = constitution_templates_dir()
+    yaml_path = cdir / "eos_ai_constitution.yaml"
+    md_path = cdir / "EOS_AI_CONSTITUTION.md"
+    for label, path in (("YAML", yaml_path), ("Markdown", md_path)):
+        if path.is_symlink():
+            raise BlueprintError(f"Refusing symlinked Default EOS AI Constitution {label} file: {path}")
+        if not path.is_file():
+            raise BlueprintError(f"Missing Default EOS AI Constitution {label} file: {path}")
+        if not path.resolve().is_relative_to(cdir.resolve()):
+            raise BlueprintError(f"Default EOS AI Constitution {label} path escapes root {cdir}")
+
+    yaml_data = _load_yaml_file(yaml_path, root_dir=cdir)
+    if str(yaml_data.get("layer") or "") != "0.5":
+        raise BlueprintError("Default EOS AI Constitution YAML must declare layer: '0.5'")
+    if yaml_data.get("immutable_to_agents") is not True:
+        raise BlueprintError("Default EOS AI Constitution YAML must declare immutable_to_agents: true")
+    md_text = md_path.resolve().read_text(encoding="utf-8")
+    canonical_payload = json.dumps(
+        {"yaml": yaml_data, "markdown": md_text.replace("\r\n", "\n")},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode("utf-8")
+    digest = hashlib.sha256(canonical_payload).hexdigest()
+    return {
+        "yaml": dict(yaml_data),
+        "markdown": md_text,
+        "yaml_path": str(yaml_path.resolve()),
+        "markdown_path": str(md_path.resolve()),
+        "sha256": digest,
+    }
 
 
 def parse_var_assignments(items: list[str] | None) -> dict[str, str]:

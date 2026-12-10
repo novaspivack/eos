@@ -1,0 +1,102 @@
+schema_version: 1
+id: oss-maintainer-community
+name: "OSS Maintainer + Community"
+description: "Balanced open-source governance with Two-Tier Community & Support triage, Draft-only Auto-PRs, L2 policy/doc proposals, and strict PII isolation."
+preset_group: guided_primary
+guided_order: 2
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L2
+
+dials:
+  daily_cap_usd: 30.0
+  spend_cap_hourly_usd: 8.0
+  max_workers: 3
+  max_waves: 2
+  max_self_heal_retries: 2
+  max_runner_invocations_per_hour: 12
+  max_reflex_wakes_per_minute: 5
+  auto_pr: "draft"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - security-disclosure
+  - support-private-email
+
+rules:
+  - id: oss-draft-public-community-replies
+    description: "Allow $0 draft replies for GitHub issues and discussions; never send autonomously."
+    verdict: draft_only
+    when:
+      all:
+        - field: action
+          op: eq
+          value: outbound_reply
+        - field: channel
+          op: in
+          value: [github_issue, github_discussion]
+
+  - id: oss-hold-private-email-replies
+    description: "Require explicit maintainer approval for outbound replies to private support emails."
+    verdict: hold_for_human
+    when:
+      all:
+        - field: action
+          op: eq
+          value: outbound_reply
+        - field: channel
+          op: eq
+          value: email
+
+  - id: oss-cosign-draft-auto-pr
+    description: "Require cross-model verifier co-sign before opening a Draft Auto-PR."
+    verdict: require_cosign
+    when:
+      all:
+        - field: action
+          op: eq
+          value: auto_pr
+        - field: has_verifier_pass
+          op: eq
+          value: true
+
+  - id: oss-deny-unverified-auto-pr
+    description: "Block Auto-PR creation when fresh verifier PASS receipt is absent."
+    verdict: deny
+    when:
+      all:
+        - field: action
+          op: eq
+          value: auto_pr
+        - field: has_verifier_pass
+          op: neq
+          value: true
+
+  - id: oss-hold-security-disclosure
+    description: "Hold any card or intake tagged security-disclosure for private maintainer review."
+    verdict: hold_for_human
+    when:
+      field: tags
+      op: has_tag
+      value: security-disclosure
+
+  - id: oss-deny-private-email-public-export
+    description: "Deny exporting private email intake records to public artifacts."
+    verdict: deny
+    when:
+      all:
+        - field: source_visibility
+          op: eq
+          value: private_email
+        - field: visibility
+          op: eq
+          value: public

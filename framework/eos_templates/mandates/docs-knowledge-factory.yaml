@@ -1,0 +1,76 @@
+schema_version: 1
+id: docs-knowledge-factory
+name: "Docs & Knowledge Factory"
+description: "Governance for Knowledge Factory (KFL), handbooks, GraphRAG curation, and 14-locale docs/i18n sync: citation-backed L2 curation with private data-access isolation."
+preset_group: department
+visibility: public
+private_department: false
+enforcement_mode: shadow
+self_improvement_tier: L2
+
+dials:
+  daily_cap_usd: 20.0
+  spend_cap_hourly_usd: 6.0
+  max_workers: 2
+  max_waves: 2
+  max_self_heal_retries: 2
+  max_runner_invocations_per_hour: 10
+  max_reflex_wakes_per_minute: 4
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - data-access-guidance
+
+rules:
+  - id: kfl-hold-data-access-knowledge
+    description: "Hold data_access knowledge cards in private isolation for human authorization."
+    verdict: hold_for_human
+    when:
+      field: knowledge_kind
+      op: eq
+      value: data_access
+
+  - id: kfl-cosign-governs-sop-cards
+    description: "Require co-sign before activating SOP or governs knowledge cards."
+    verdict: require_cosign
+    when:
+      any:
+        - field: knowledge_kind
+          op: eq
+          value: sop
+        - field: tags
+          op: has_tag
+          value: governs
+
+  - id: kfl-deny-uncited-knowledge-promotion
+    description: "Deny promoting a KFL knowledge card without verifiable citation or evidence."
+    verdict: deny
+    when:
+      all:
+        - field: action
+          op: eq
+          value: knowledge_promote
+        - field: has_evidence_citation
+          op: neq
+          value: true
+
+  - id: kfl-allow-docs-handbook-updates
+    description: "Allow bounded updates to documentation and handbook markdown paths."
+    verdict: allow
+    when:
+      all:
+        - field: path
+          op: glob_exact
+          value: docs/*
+        - field: visibility
+          op: eq
+          value: public

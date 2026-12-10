@@ -1,0 +1,76 @@
+schema_version: 1
+id: solo-builder
+name: "Solo Builder"
+description: "Lightweight local-first governance for solo developers: low spend caps, code-only L1 boundary, draft-only external replies, and observe-first shadow safety."
+preset_group: guided_primary
+guided_order: 1
+visibility: public
+private_department: false
+enforcement_mode: shadow
+self_improvement_tier: L1
+
+dials:
+  daily_cap_usd: 15.0
+  spend_cap_hourly_usd: 5.0
+  max_workers: 2
+  max_waves: 1
+  max_self_heal_retries: 2
+  max_runner_invocations_per_hour: 8
+  max_reflex_wakes_per_minute: 3
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: false
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments: []
+
+rules:
+  - id: solo-hold-auto-pr
+    description: "Hold autonomous PR creation for explicit solo owner confirmation."
+    verdict: hold_for_human
+    when:
+      field: action
+      op: eq
+      value: auto_pr
+
+  - id: solo-draft-outbound-replies
+    description: "Restrict outbound community or email replies to human-reviewed drafts."
+    verdict: draft_only
+    when:
+      field: action
+      op: eq
+      value: outbound_reply
+
+  - id: solo-hold-large-diff
+    description: "Pause for human review when a single card diff exceeds 800 lines of code."
+    verdict: hold_for_human
+    when:
+      field: diff_loc
+      op: gt
+      value: 800
+
+  - id: solo-hold-release-stage
+    description: "Require human approval for release-stage or external deploy actions."
+    verdict: hold_for_human
+    when:
+      any:
+        - field: stage
+          op: eq
+          value: REL
+        - field: action
+          op: in
+          value: [external_deploy, release_tag]
+
+  - id: solo-deny-constitution-mutation
+    description: "Deny any autonomous edit to constitutional or Layer 0 governance files."
+    verdict: deny
+    when:
+      field: target_layer
+      op: eq
+      value: L0_immutable_constitution_goal
