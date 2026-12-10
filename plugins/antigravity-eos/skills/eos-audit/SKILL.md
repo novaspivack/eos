@@ -25,6 +25,8 @@ Audit subsystem seams (CLI <-> core <-> MCP <-> Dashboard API <-> Frontend JS <-
 - Contract drift, stale caches, missing auth/CSRF/path-containment guards, silent fallbacks, and unverified evidence.
 - Spec-vs-code alignment (**Align**) and fresh-stranger usability from tracked docs (**Cold-Eye**).
 
-## 3. Report Findings Strictly (`P0` / `P1` / `P2`)
+## 3. Report & Triage Findings Strictly (`P0` / `P1` / `P2` + `[AUTO-FIX]` / `[ASK]`)
 
-List every finding citing exact `path:line`, impact, and recommended fix, or state **`0 P0, 0 P1, 0 P2 — PASS`**.
+List every finding citing exact `path:line`, impact, and recommended fix (or state **`0 P0, 0 P1, 0 P2 — PASS`**), and classify remediation items cleanly for diff review:
+- **`[AUTO-FIX]`:** Mechanical, deterministic, strictly scoped defect fixes with zero product ambiguity (missing privacy/auth guard, stale cache invalidation, broken anchor/manifest).
+- **`[ASK]`:** High-impact tradeoffs, schema/behavior changes, or destructive/deletion choices escalated under `## Decisions for you`.

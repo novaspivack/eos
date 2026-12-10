@@ -286,7 +286,7 @@ def test_local_eos_chat_assistant_knows_v120_features_and_retrieves_knowledge(tm
     assert "8-language front-door docs" in res_ver["reply"]
     assert "notify" in res_ver["reply"].lower()
     assert "github_bridge" in res_ver["reply"]
-    assert "56 Lean 4" in res_ver["reply"]
+    assert "57 Lean 4" in res_ver["reply"]
 
     res_wh = eos_control.handle_chat_message(repo, snap, "How do outbound webhooks and Zapier work in EOS?", writable=False)
     assert "webhooks" in res_wh["reply"].lower()

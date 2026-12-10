@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "Git-native coordination, Metaswarm messaging, and Chief of Staff MCP tools for AI agents.",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "epic-operating-system",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

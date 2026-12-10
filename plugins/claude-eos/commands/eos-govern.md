@@ -1,5 +1,5 @@
 ---
-description: Govern EOS v1.9.0 Constitution (Layer 0.5), 3-Choice Policy Studio mandates, DEC-* resolution/rollback, emergency freeze/cool-off/canary unlock, and wait-human/archive/trash lifecycle.
+description: Govern EOS v1.9.1 Constitution (Layer 0.5), 3-Choice Policy Studio mandates, DEC-* resolution/rollback, eos guard /freeze, and wait-human/archive/trash lifecycle.
 ---
 
 # /eos-govern — Governance, Mandates, Decisions & Lifecycle
@@ -27,9 +27,11 @@ Target governance scope / decision / card: `$ARGUMENTS`
    python3 eos/epic.py decide rollback <DEC_ID> --dry-run
    python3 eos/epic.py decide rollback <DEC_ID> --confirm-sha <preview_sha256> --reason "<why>"
    ```
-4. **Emergency freeze, cool-off & canary unlock:**
+4. **Emergency freeze, `eos guard` / `/freeze`, cool-off & canary unlock:**
    ```sh
    python3 eos/epic.py autopilot status
+   python3 eos/epic.py guard status
+   python3 eos/epic.py guard freeze <path> --reason "<why>"
    python3 eos/epic.py autopilot freeze --reason "<why>"
    python3 eos/epic.py autopilot unfreeze --reason "<why>"
    python3 eos/epic.py autopilot canary-unlock --reason "<why>"

@@ -141,9 +141,10 @@ python3 eos/epic.py skills observe --name "Fast pytest target" --target-path tes
 # Promote an observation after verify + positive bakeoff delta
 python3 eos/epic.py skills admit OBS-0001 --verify-receipt-ok --bakeoff-delta 0.25 --human-approved --json
 
-# Re-hash and trap-scan all admitted skills, or revoke one by ID
+# Re-hash and trap-scan all admitted skills, audit passive context footprint, or revoke one by ID
 python3 eos/epic.py skills verify --json
 python3 eos/epic.py skills list --json
+python3 eos/epic.py skills context-bill --json
 python3 eos/epic.py skills revoke SKL-0001 --reason "Superseded" --json
 ```
 
@@ -223,7 +224,7 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer
 ## 9. Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
 
 - **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the EOS Dashboard (`GET /api/autopilot/status`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the color-coded Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
-- **MCP Tools (`42` total):** `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status` (`read` tier), and `eos_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
+- **MCP Tools (`60` total):** `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status` (`read` tier), and `eos_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
 - **Doctor (`DOC-17`):** Audits `.eos-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
 - **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/EOSAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 
@@ -233,7 +234,7 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer
 
 ## 10. Related Documentation
 
-- **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — `v1.9.0` Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, and Causal Rollback.
+- **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — `v1.9.0`–`v1.9.1` Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, `eos guard` / `/freeze`, and Causal Rollback.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger`.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Isolated worktree lifecycles and Negative Memory rewind.
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** · **[Security Model](../../SECURITY.md)**

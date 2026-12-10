@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.0 capabilities."""
-    assert EOS_VERSION == "1.9.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.1 capabilities."""
+    assert EOS_VERSION == "1.9.1"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -40,7 +40,14 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "56 Lean 4 modules with `462` public theorems",
+        "57 Lean 4 modules with `471` public theorems",
+        "DestructiveGuardGateMatrix.lean",
+        "framework/eos_guard.py",
+        "framework/eos_service.py",
+        "framework/eos_rollback.py",
+        "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
+        "eos_card_archive",
+        "eos_email_process_owner",
         "TrackerImportGateMatrix.lean",
         "ForkedSessionGateMatrix.lean",
         "RetryLoopStallGateMatrix.lean",
@@ -132,7 +139,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "40` step-by-step operational handbooks",
+        "41` step-by-step operational handbooks",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -191,11 +198,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-19",
-        "`25` readonly / `25` owner_readonly / `1` inbox_only / `51` cos / `53` full",
-        "56 Lean 4",
-        "462",
+        "`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full",
+        "57 Lean 4",
+        "471",
         "9 TLA+",
-        "15` `--client` presets",
+        "16` `--client` presets",
         "8` `eos://` resources",
         "eos_recall_related",
         "eos_intake_add",
@@ -205,7 +212,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "40 operational handbooks",
+        "41 operational handbooks",
+        "eos guard",
+        "DestructiveGuardGateMatrix.lean",
+        "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
+        "codex",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 

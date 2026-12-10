@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 79 most common questions about **EOS (Epic Operating System)** — covering `v1.9.0` Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `eos://` resources, 14-language RTL Dashboard, webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 84 most common questions about **EOS (Epic Operating System)** — covering `v1.9.1` hardening, `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents (`60` tools, `16` presets) & `eos://` resources, 14-language RTL Dashboard, webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -96,6 +96,12 @@ Practical, code-grounded answers to the 79 most common questions about **EOS (Ep
   77. [How does Autopilot v2 (`3A–3D`) prevent phantom exit-0 wins, retry churn, and unsafe Auto-PRs?](#77-how-does-autopilot-v2-3a3d-prevent-phantom-exit-0-wins-retry-churn-and-unsafe-auto-prs)
   78. [How do the Two-Tier Community & Support Control Plane (`support@epicos.dev`), `PRIV-05`, Owner Email-to-CoS, and Loopback HTTP MCP (`owner_readonly`) work?](#78-how-do-the-two-tier-community--support-control-plane-supportepicosdev-priv-05-owner-email-to-cos-and-loopback-http-mcp-owner_readonly-work)
   79. [How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?](#79-how-do-the-git-native-knowledge-factory-kfldec-on-graphrag-eos-recall-cross-repo-links-wait-human-and-reversible-archivetrash-work)
+- **[Safety Guards, Auto-Sentinels, Background Services, Turnstile Intake & `gstack` Interop (`v1.9.1`)](#safety-guards-auto-sentinels-background-services-turnstile-intake--gstack-interop-v191)**
+  80. [How do `eos guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?](#80-how-do-eos-guard-destructive-command-guard-and-freeze-protect-against-unsafe-shell-commands-and-out-of-scope-edits)
+  81. [How do Always-On Per-Epic Auto-Sentinels (`eos sentinel`) enable plug-and-play downstream swarm chaining?](#81-how-do-always-on-per-epic-auto-sentinels-eos-sentinel-enable-plug-and-play-downstream-swarm-chaining)
+  82. [How does cross-platform `eos service` install opt-in background services on macOS, Linux, and Windows?](#82-how-does-cross-platform-eos-service-install-opt-in-background-services-on-macos-linux-and-windows)
+  83. [How does the Cloudflare Turnstile Web Contact & Support Form feed quarantined `#1 Inbox`?](#83-how-does-the-cloudflare-turnstile-web-contact--support-form-feed-quarantined-1-inbox)
+  84. [How does `garrytan/gstack` MIT-attributed interop integrate with EOS methodologies, `eos skills context-bill`, and `review_contract`?](#84-how-does-garrytangstack-mit-attributed-interop-integrate-with-eos-methodologies-eos-skills-context-bill-and-review_contract)
 
 ---
 
@@ -1110,7 +1116,7 @@ python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-pla
 ### 72. How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with EOS?
 
 - **Google Workspace Gemini (`workspace.google.com/gemini`):** Wire Studio Flows and Gems into quarantined `#1 Inbox` via `<mailbox>+eos-inbox[-<repo>]@<domain>`, pin Workspace Docs/Sheets/Drive artifacts with `epic.py snapshot`, or trigger cloud-to-repo `repository_dispatch` from Google Apps Script ([Google Workspace Gemini Guide](../examples/integrations/google-workspace-gemini-eos.md)).
-- **Standalone Google Gemini CLI (`--client gemini-cli`):** One of `15` `--client` presets (`13` detected clients), generating `~/.gemini/settings.json` (`cos` or blind `inbox_only`) pointing to `~/.eos/bin/eos` plus reversible `<!-- eos:start -->` markers in `GEMINI.md` via `eos init`.
+- **Standalone Google Gemini CLI (`--client gemini-cli`):** One of `16` `--client` presets (`13` detected clients), generating `~/.gemini/settings.json` (`cos` or blind `inbox_only`) pointing to `~/.eos/bin/eos` plus reversible `<!-- eos:start -->` markers in `GEMINI.md` via `eos init`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1192,4 +1198,56 @@ Autopilot v2 (`modules/autopilot/` + `framework/eos_autopilot_kernel.py`, verifi
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), email private support at [support@epicos.dev](mailto:support@epicos.dev), browse the 40 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Safety Guards, Auto-Sentinels, Background Services, Turnstile Intake & `gstack` Interop (`v1.9.1`)
+
+### 80. How do `eos guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?
+
+`framework/eos_guard.py` provides a pure-stdlib shell command analyzer and temporary edit-scope freeze backed by Lean 4 module #57 (`DestructiveGuardGateMatrix.lean`, `48` finite states, `0 sorry`):
+
+- **Destructive-command detection (`eos guard check-cmd`):** Inspects shell pipelines and wrappers (including `bash -lc`/`sh -ec`, `find -delete`/`-exec`, broad `rm -rf`, `/tmp/../` traversals, `git reset --hard`, `git push --force`, `git clean -fdx`, `DROP TABLE`, and protected-path edits) with `100%` destructive recall and `0%` false positives on normal development commands.
+- **Directory `/freeze` (`eos guard freeze <path>`):** Locks edits to a single directory in gitignored `.eos-local/guard_freeze.json` during sensitive debugging until `eos guard unfreeze` is run.
+
+```sh
+# Check a shell command and temporarily freeze edits to one directory
+python3 eos/epic.py guard check-cmd "pytest -q" --json
+python3 eos/epic.py guard freeze src/ --reason "Isolate auth fix"
+python3 eos/epic.py guard unfreeze
+```
+
+---
+
+### 81. How do Always-On Per-Epic Auto-Sentinels (`eos sentinel`) enable plug-and-play downstream swarm chaining?
+
+On every `epic.py claim`, `release`, and `checkpoint`, `framework/eos_sentinel.py` automatically writes a canonical gitignored sentinel at `.eos-board/sentinels/<epic_id_lower>.json` (for example `epic_031_hrd.json`). While cards remain open (`done < total`), it keeps `status: "PENDING"` with live counts; when all cards finish (`done == total`, zero `blocked`/`in_progress`), it promotes `status: "READY"` with `head_sha` while keeping `ci_verified_green: false` until `epic.py sentinel set <slug> --status READY --ci-green` confirms green CI — so downstream swarms can chain immediately without modifying the upstream epic.
+
+---
+
+### 82. How does cross-platform `eos service` install opt-in background services on macOS, Linux, and Windows?
+
+`framework/eos_service.py` adds pure-stdlib, non-root service management across **macOS (`launchd`)**, **Linux (`systemd --user` with `Persistent=true` catch-up timers)**, and **Windows (least-privilege Task Scheduler XML)** for four workloads (`watcher`, `reflex`, `dashboard`, `mcp_http`). Interactive `eos init` strictly defaults to `[y/N]` (`No`), and non-interactive/--yes runs never install OS services without explicit `--install-services`. See the [Background Services & Auto-Start Handbook](handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md).
+
+```sh
+# Preview OS service definitions without mutating host files
+python3 eos/epic.py service render --json
+```
+
+---
+
+### 83. How does the Cloudflare Turnstile Web Contact & Support Form feed quarantined `#1 Inbox`?
+
+[`examples/integrations/cloudflare-turnstile-contact-form/`](../examples/integrations/cloudflare-turnstile-contact-form/README.md) pairs a zero-tracker accessible HTML form with a hardened Cloudflare Worker (`worker.js`) that verifies Turnstile tokens server-side (`siteverify`), enforces per-IP rate limits and `<= 32 KiB` body caps, strips active HTML/scripts/BiDi characters, and dispatches an HMAC-SHA256-signed `eos-intake-web` event to [`examples/ci/eos-intake-web.yml`](../examples/ci/eos-intake-web.yml) — landing strictly in quarantined Stream #1 `Inbox` (`auto_dispatch: false`).
+
+---
+
+### 84. How does `garrytan/gstack` MIT-attributed interop integrate with EOS methodologies, `eos skills context-bill`, and `review_contract`?
+
+Inspired by [`garrytan/gstack`](https://github.com/garrytan/gstack) (MIT) and implemented in 100% pure Python stdlib with zero Bun/Node dependencies:
+
+- **Policy-sandboxed `gstack` discovery (`framework/eos_methodologies.py`):** Discovers locally installed `gstack` skills (`/review`, `/qa`, `/office-hours`, `/careful`, `/test-audit`, `/ci-audit`, `/deslop-shared-libs`) at `$0` strictly inside EOS's `L0..L4` Layer-1 Policy Sandbox.
+- **Quality gates & context budget (`eos skills context-bill`, `review_contract`, `/eos-audit`, `/eos-plan`):** Audits passive skill frontmatter footprint (`eos skills context-bill --json`), enforces opt-in `review_contract:` release gates on `epic.py release`, adds `[AUTO-FIX]`/`[ASK]` triage to `/eos-audit`, and adds `/office-hours` premise interrogation to `/eos-plan` and `/eos-crucible`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), email private support at [support@epicos.dev](mailto:support@epicos.dev), browse the 41 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

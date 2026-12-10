@@ -1,11 +1,11 @@
 ---
 name: eos-govern
-description: Govern EOS v1.9.0 Constitution (Layer 0.5), 3-Choice Policy Studio mandates, DEC-* resolution/rollback, emergency freeze/cool-off/canary unlock, and wait-human/archive/trash lifecycle.
+description: Govern EOS v1.9.1 Constitution (Layer 0.5), 3-Choice Policy Studio mandates, DEC-* resolution/rollback, eos guard /freeze, and wait-human/archive/trash lifecycle.
 ---
 
 # /eos-govern — Governance, Mandates, Decisions & Lifecycle
 
-Inspect and manage the EOS `v1.9.0` constitutional governance stack, policy mandates, structured `DEC-*` decisions, Autopilot safety controls, and reversible card lifecycle.
+Inspect and manage the EOS `v1.9.1` constitutional governance stack, policy mandates, structured `DEC-*` decisions, Autopilot safety controls, `eos guard` destructive-command / `/freeze` protection, and reversible card lifecycle.
 
 ## 1. Inspect Constitution (`Layer 0.5`) & Effective Governance (`L0..L4`)
 
@@ -58,6 +58,9 @@ Inspect Layer-1 Autopilot safety status, budget pacing, and trigger or clear hum
 python3 eos/epic.py autopilot status
 python3 eos/epic.py autopilot budget
 python3 eos/epic.py kill-switch status
+python3 eos/epic.py guard status
+python3 eos/epic.py guard freeze <path> --reason "<why>"
+python3 eos/epic.py guard unfreeze
 python3 eos/epic.py autopilot freeze --reason "<why>"
 python3 eos/epic.py autopilot unfreeze --reason "<why>"
 python3 eos/epic.py autopilot canary-unlock --reason "<why>"

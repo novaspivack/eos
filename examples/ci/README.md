@@ -24,6 +24,7 @@ Drop-in GitHub Actions workflow templates for running strict **EOS (Epic Operati
 | [`eos-github-bridge.yml`](eos-github-bridge.yml) | Syncs labeled GitHub issues to EOS cards and posts PR card summaries. | `issues` + `pull_request`, serialized `concurrency`, `env:`-bound JSON. |
 | [`eos-intake.yml`](eos-intake.yml) | Webhook intake (`card`, `inbox`, `snapshot`) via `repository_dispatch`. | `repository_dispatch`, `<untrusted_external_intake>` quarantine fencing. |
 | [`eos-intake-email.yml`](eos-intake-email.yml) | Cloudflare Email Worker (`eos-intake-email`) HMAC-verified inbox dispatch. | `repository_dispatch`, `verify_cloudflare_hmac_envelope`, `eos intake sync-email`. |
+| [`eos-intake-web.yml`](eos-intake-web.yml) | Cloudflare Turnstile Web Contact Form (`eos-intake-web`) HMAC-verified inbox dispatch. | `repository_dispatch`, `verify_cloudflare_hmac_envelope`, `eos intake add --source-channel web_turnstile`. |
 | [`eos-eval-regression-gate.yml`](eos-eval-regression-gate.yml) | Frozen golden eval regression gate (score, p95 latency, cost bounds). | `pull_request` + `workflow_dispatch`, `contents: read`, 40-char SHA pinned. |
 | [`eos-hygiene-docs-sweep.yml`](eos-hygiene-docs-sweep.yml) | Weekly read-only hygiene, stale, privacy, rule-lint, doctor, and link sweep. | `schedule` + `workflow_dispatch`, `contents: read`, 40-char SHA pinned. |
 

@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: f15c7912c2d437014105715b6af7e89271190d7d61c4a7df4f85567667cf4276 -->
+<!-- eos-i18n-source-sha256: a9b14e9a2cef8fc9f31757043cdf6724afe2cdd5173e11c7077f6eca63bc5cc4 -->
 
-# EOS クイックスタート（2分で完了 — `v1.9.0`）
+# EOS クイックスタート（2分で完了 — `v1.9.1`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -59,7 +59,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | インストールコマンド | インストール内容 | 最適な用途 |
 | :--- | :--- | :--- |
 | プレーンインストール（`--destination <repo>`） | 完全な EOS ランタイム、ルール、テンプレート、ブループリント、ダッシュボード（サンプルカードなし） | 既存リポジトリ、または実際のエピックをすぐ作成するチーム |
-| 10 秒 `eos init`（`uvx epic-operating-system init`） | 安全な読み取り専用リポジトリ X-Ray（`--scan-todos` オプトイン、多言語プロファイラヒント）、Gemini CLI を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--trial`、`--uninstall` | PyPI / `uvx` からの最速ゼロ設定オンボーディング |
+| 10 秒 `eos init`（`uvx epic-operating-system init`） | 安全な読み取り専用リポジトリ X-Ray（`--scan-todos` オプトイン、多言語プロファイラヒント）、Gemini CLI を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、厳格な `[y/N]` オプトインのバックグラウンドサービス同意、`--trial`、`--uninstall` | PyPI / `uvx` からの最速ゼロ設定オンボーディング |
 | スターターインストール（`--with-starter`） | 完全な EOS ランタイム + 4 枚のサンプル導入エピック（`specs/EPIC_000_EOS`）およびスターター `specs/EOS_HOME.md` | 初回の探索や新規のサンドボックスリポジトリ |
 | ドメインモジュール（`--with-module <name>`） | 複数指定可能なオプトインモジュール：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 研究、GitHub Issues/PR 同期、Jira/Linear/Trello/Notion/CRM/Sentry/CI ワーキングセット、証明、リリース、運用などの特化ワークフロー |
 | グローバルトラスト CLI（`scripts/install_global.py`） | 読み取り専用 `~/.eos/trusted/` + `~/.eos/bin/eos` ランチャー | マルチリポジトリ・ポートフォリオモードおよび外部リポジトリのゼロトラスト検証 |
@@ -260,11 +260,12 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### ランブック 6 — Metaswarm マスターオーケストレーター / 参謀長 & アラート連携
 
-ローカル `stdio` JSON-RPC 2.0 経由で、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**Codex**、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、またはカスタム MCP エージェント（**Factory**、**Jules**、**LangGraph**、**CrewAI**、**PydanticAI**）を接続します（`15` 種類の `--client` プリセット）。ポートフォリオモードで複数リポジトリを監視し、単調ポリシー上限とリアルタイムアラートのもとでスウォームを誘導できます（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [マスターオーケストレーターハンドブック](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)）。
+ローカル `stdio` JSON-RPC 2.0 経由で、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**Codex**、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、またはカスタム MCP エージェント（**Factory**、**Jules**、**LangGraph**、**CrewAI**、**PydanticAI**）を接続します（`--client codex` を含む `16` 種類の `--client` プリセット）。ポートフォリオモードで複数リポジトリを監視し、単調ポリシー上限とリアルタイムアラートのもとでスウォームを誘導できます（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [マスターオーケストレーターハンドブック](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)）。
 
 ```sh
 # 1. ユーザーレベルの MCP 設定を生成（リポジトリローカルの .mcp.json は絶対にコミットしないこと）
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
@@ -288,8 +289,8 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | **`readonly`** | `25` ツール | ステータス、`O(N)` GraphRAG メモリ検索（`eos_recall_related`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` チェック（`eos_mandate_check_change`）、着手可能キュー、カード読み取り、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査、FinOps リーダーボード、ダーティ worktree 差分、Autopilot／反応ツリー／スキル読み取り専用確認、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
 | **`owner_readonly`** | `25` ツール | 同じ `25` 個の読み取り専用ツールに加え、ループバック HTTP MCP（`eos mcp serve --transport http`）経由のリモート個人アシスタント向けオーナー承認済みプライベートストリーム読み取りアクセスを提供。 |
 | **`inbox_only`** | `1` ツール | 書き込み専用ブラインド受信 `eos_intake_add`（`inbox_intake` 階層）。外部メールブリッジ、`support@epicos.dev` バックオフィス、Google Workspace Gemini、Slack/Discord ボット向けで、すべての `read`・`cos_write`・`execution_claim`・`resources/list` を拒否します。 |
-| **`cos`** *（デフォルト）* | `51` ツール | 隔離受信（`eos_intake_add`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、`<= 5s` グローバルキルスイッチ（`eos_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
-| **`full`** | `53` ツール | `eos_claim` と `eos_release` を追加。型付き `effect_class`・`outcome_state` メタデータを備え、すべての安全・憲法・クォータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `5` プロファイルで拒否します。 |
+| **`cos`** *（デフォルト）* | `58` ツール | 隔離受信（`eos_intake_add`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、`<= 5s` グローバルキルスイッチ（`eos_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、可逆アーカイブ／ゴミ箱、`$0` 返信ドラフト、Owner Email-to-CoS、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `60` ツール | `eos_claim` と `eos_release` を追加。型付き `effect_class`・`outcome_state` メタデータ（プロトコル `2025-06-18`）を備え、すべての安全・憲法・クォータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `5` プロファイルで拒否します。 |
 
 - **厳格な非 Autopilot ゼロ税デフォルト + オプトイン・ガバナンス：** `/eos-govern` または `eos/mandates.yaml` で有効化するまで、EOS はガバナンス負荷や `DOC-19` 警告を一切発生させません（有効化後はエージェント不変の `Layer 0.5` デフォルト EOS AI 憲法、9 つのマンデートテンプレート、8 つの単調ダイヤル、因果意思決定ロールバックが保護します）。[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)をご覧ください。
 
@@ -316,7 +317,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**次のステップ：** [FAQ](../../docs/FAQ.md)（`79` 問）に目を通すか、[40 の運用ハンドブック](../../docs/handbooks/README.md)（[自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[厳密設計手法（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反応ツリー、スキル & ACP（`v1.7.0`）](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[リコール・トリガー & ベイクオフ（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)（プライベートサポート：`support@epicos.dev`）、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
+**次のステップ：** [FAQ](../../docs/FAQ.md)（`84` 問）に目を通すか、[41 の運用ハンドブック](../../docs/handbooks/README.md)（[バックグラウンドサービス & 自動起動（`eos service`）](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[厳密設計手法（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反応ツリー、スキル & ACP（`v1.7.0`）](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[リコール・トリガー & ベイクオフ（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)（プライベートサポート：`support@epicos.dev`）、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
 
 [↑ 目次へ戻る](#目次)
 
@@ -439,6 +440,7 @@ python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
 python3 eos/epic.py recall "auth timeout"
 python3 eos/epic.py sim-lab --json
+python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
@@ -521,6 +523,10 @@ python3 eos/epic.py decide list --status pending --json
 python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
 python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
 python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 eos/epic.py guard check-cmd "pytest -q" --json
+python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
+python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```

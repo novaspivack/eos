@@ -12,7 +12,7 @@ Stress-test an architecture, design, security boundary, or major epic before loc
 Run 3 focused read-only lenses grounded in live repository files (strictly citing `path:line`):
 1. **Architecture & Systems:** state ownership, coupling, failure modes, scaling, and integration seams.
 2. **Red-Team Security (Strictly Defensive):** trust boundaries, auth/CSRF, path containment, prompt-injection fencing, and secret/PII exposure (static analysis only; never generate live exploits).
-3. **UX, Product & Governance:** user friction, progressive disclosure, backwards compatibility, and EOS rule/policy alignment.
+3. **UX, Product & Governance (`/office-hours` premise check):** user friction, premise validity (is this solving the real bottleneck or over-building?), progressive disclosure, backwards compatibility, and EOS rule/policy alignment.
 
 ## 2. Round 2 — Cross-Examination
 

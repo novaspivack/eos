@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: f15c7912c2d437014105715b6af7e89271190d7d61c4a7df4f85567667cf4276 -->
+<!-- eos-i18n-source-sha256: a9b14e9a2cef8fc9f31757043cdf6724afe2cdd5173e11c7077f6eca63bc5cc4 -->
 
-# EOS-Schnellstart (2 Minuten — `v1.9.0`)
+# EOS-Schnellstart (2 Minuten — `v1.9.1`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -59,7 +59,7 @@ Jede Installation kopiert die **vollständige EOS-Laufzeitumgebung** (`eos/`), A
 | Installationsbefehl | Was installiert wird | Am besten geeignet für |
 | :--- | :--- | :--- |
 | Einfache Installation (`--destination <repo>`) | Vollständige EOS-Laufzeit, Regeln, Vorlagen, Blueprints und Dashboard (keine Beispielkarten) | Bestehende Repos oder Teams, die direkt echte Epics anlegen wollen |
-| 10-Sekunden-`eos init` (`uvx epic-operating-system init`) | Sicheres schreibgeschütztes Repo-X-Ray (`--scan-todos` opt-in, mehrsprachige Profiler-Hinweise), reversible `<!-- eos:start -->`-Markierungen für 13 Clients (inkl. Gemini CLI), `--trial`, `--uninstall` | Schnellstes Zero-Config-Onboarding über PyPI / `uvx` |
+| 10-Sekunden-`eos init` (`uvx epic-operating-system init`) | Sicheres schreibgeschütztes Repo-X-Ray (`--scan-todos` opt-in, mehrsprachige Profiler-Hinweise), reversible `<!-- eos:start -->`-Markierungen für 13 Clients (inkl. Gemini CLI), strikte `[y/N]`-Opt-in-Zustimmung für Hintergrunddienste, `--trial`, `--uninstall` | Schnellstes Zero-Config-Onboarding über PyPI / `uvx` |
 | Starter-Installation (`--with-starter`) | Vollständige EOS-Laufzeit + ein 4-Karten-Beispiel-Epic zum Einstieg (`specs/EPIC_000_EOS`) und Starter-`specs/EOS_HOME.md` | Erstes Kennenlernen oder brandneue Sandbox-Repos |
 | Domain-Module (`--with-module <name>`) | Wiederholbare Opt-in-Module: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Spezialisierte Forschungs-, GitHub-Issues/PR-Sync-, Jira/Linear/Trello/Notion/CRM/Sentry/CI-Working-Set-, Beweis-, Release- oder Ops-Workflows |
 | Globale vertrauenswürdige CLI (`scripts/install_global.py`) | Schreibgeschütztes `~/.eos/trusted/` + `~/.eos/bin/eos`-Launcher | Multi-Repo-Portfolio-Modus & Zero-Trust-Verifikation externer Repos |
@@ -260,11 +260,12 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alarm-Bridges
 
-Verbinde **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp** oder eigene MCP-Agenten (**Factory**, **Jules**, **LangGraph**, **CrewAI**, **PydanticAI**) über lokales `stdio`-JSON-RPC 2.0 (`15` `--client`-Presets). Überwache mehrere Repositories im Portfolio-Modus und steuere Swarms mit monotonen Policy-Obergrenzen und Echtzeit-Alarmen ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master-Orchestrator-Handbuch](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+Verbinde **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp** oder eigene MCP-Agenten (**Factory**, **Jules**, **LangGraph**, **CrewAI**, **PydanticAI**) über lokales `stdio`-JSON-RPC 2.0 (`16` `--client`-Presets, inkl. `--client codex`). Überwache mehrere Repositories im Portfolio-Modus und steuere Swarms mit monotonen Policy-Obergrenzen und Echtzeit-Alarmen ([Chief-of-Staff-MCP-Handbuch](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master-Orchestrator-Handbuch](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. MCP-Konfiguration auf Benutzerebene erzeugen (niemals eine repo-lokale .mcp.json committen)
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
@@ -288,8 +289,8 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 | **`readonly`** | `25` Tools | Status, `O(N)`-GraphRAG-Abfrage (`eos_recall_related`), Cross-Repo-Status (`eos_cross_repo_status`), `L0..L4`-Prüfung (`eos_mandate_check_change`), bereite Warteschlange, Kartenlesen, PR Proof Gate (`eos_check_pr_proof`), Inspektion verknüpfter Worktrees, FinOps-Leaderboard, Dirty-Worktree-Diffs, Nur-Lese-Status für Autopilot/Reflex/Skills, Suche, Board-Snapshot, Trust-/Nutzungsprüfungen, Regel-/Sentinel-/Orchestrator-Ticks, Webhook-Status, PII-geschwärztes `eos_ops_due` und `8` datenschutzgefilterte `eos://`-Ressourcen. |
 | **`owner_readonly`** | `25` Tools | Dieselben `25` Nur-Lese-Tools plus vom Owner autorisierter Privatstream-Lesezugriff für persönliche Remote-Assistenten über Loopback-HTTP-MCP (`eos mcp serve --transport http`). |
 | **`inbox_only`** | `1` Tool | Blinde Nur-Schreiben-Aufnahme `eos_intake_add` (`inbox_intake`) für Cloudflare Email Worker, das private Backoffice `support@epicos.dev`, Google Workspace Gemini und Slack/Discord-Bots; verweigert alle `read`-, `cos_write`-, `execution_claim`- und `resources/list`-Zugriffe. |
-| **`cos`** *(Standard)* | `51` Tools | Ergänzt Quarantäne-Aufnahme (`eos_intake_add`), Karten/Bugs/Kommentare, atomare Backlog-Hochstufung (`eos_promote_card`), Worktree-GC (`eos_worktree_gc`), Archive-before-Reset-Rewind (`eos_rewind_card`), globalen `<= 5s`-Kill-Switch (`eos_kill_switch_trigger`), Policy-Vorschläge, `DEC-*`-Auflösung, `wait-human`, `$0`-Antwortentwürfe, Owner-Inbox-Direktiven, Board-Posts, Pause/Resume, Sentinels, Konfliktentscheidung, Skeptic QA und Checkpoints. |
-| **`full`** | `53` Tools | Ergänzt `eos_claim` und `eos_release`; typisierte Metadaten `effect_class` und `outcome_state` mit allen Sicherheits-, Verfassungs- und Kontingent-Gates sowie in allen `5` Profilen gesperrten `HUMAN_ONLY_ESCAPE_TOOLS`. |
+| **`cos`** *(Standard)* | `58` Tools | Ergänzt Quarantäne-Aufnahme (`eos_intake_add`), Karten/Bugs/Kommentare, atomare Backlog-Hochstufung (`eos_promote_card`), Worktree-GC (`eos_worktree_gc`), Archive-before-Reset-Rewind (`eos_rewind_card`), globalen `<= 5s`-Kill-Switch (`eos_kill_switch_trigger`), Policy-Vorschläge, `DEC-*`-Auflösung, `wait-human`, reversibles Archivieren/Papierkorb, `$0`-Antwortentwürfe, Owner-E-Mail-to-CoS, Owner-Inbox-Direktiven, Board-Posts, Pause/Resume, Sentinels, Konfliktentscheidung, Skeptic QA und Checkpoints. |
+| **`full`** | `60` Tools | Ergänzt `eos_claim` und `eos_release`; typisierte Metadaten `effect_class` und `outcome_state` (Protokoll `2025-06-18`) mit allen Sicherheits-, Verfassungs- und Kontingent-Gates sowie in allen `5` Profilen gesperrten `HUMAN_ONLY_ESCAPE_TOOLS`. |
 
 - **Strikter Non-Autopilot-Zero-Tax-Standard + Opt-in-Governance:** EOS verursacht keinerlei Governance-Overhead oder `DOC-19`-Warnungen, bis du Governance per `/eos-govern` oder `eos/mandates.yaml` aktivierst (geschützt durch die agenten-unveränderliche `Layer 0.5`-EOS-KI-Verfassung, 9 Mandatsvorlagen, 8 monotone Regler und Causal Decision Rollback). Siehe das [Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
@@ -316,7 +317,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`79` F&A), entdecke die [40 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@epicos.dev`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
+**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`84` F&A), entdecke die [41 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Hintergrunddienste & Autostart (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@epicos.dev`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
@@ -439,6 +440,7 @@ python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
 python3 eos/epic.py recall "auth timeout"
 python3 eos/epic.py sim-lab --json
+python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
@@ -521,6 +523,10 @@ python3 eos/epic.py decide list --status pending --json
 python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
 python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
 python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 eos/epic.py guard check-cmd "pytest -q" --json
+python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
+python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```

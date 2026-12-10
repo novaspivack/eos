@@ -16,4 +16,4 @@ Strictly read-only — do not edit product files during the audit.
    python3 eos/epic.py check-privacy --strict
    ```
    Audit seams for contract drift, stale caches, auth/CSRF/path-containment gaps, silent fallbacks, spec-vs-code alignment (**Align**), and fresh-stranger usability (**Cold-Eye**).
-3. **Report strictly:** Cite `path:line` for every finding grouped by `P0` / `P1` / `P2` with impact and recommended fix, or report **`0 P0, 0 P1, 0 P2 — PASS`**.
+3. **Report & triage strictly (`[AUTO-FIX]` / `[ASK]`):** Cite `path:line` for every finding grouped by `P0` / `P1` / `P2` with impact and recommended fix (or report **`0 P0, 0 P1, 0 P2 — PASS`**), tagging mechanical unambiguous fixes `[AUTO-FIX]` and tradeoffs/deletions `[ASK]` under `## Decisions for you`.

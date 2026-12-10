@@ -1,6 +1,6 @@
 {
   "name": "eos",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents.",
   "author": {
     "name": "Nova Spivack",

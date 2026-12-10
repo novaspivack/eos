@@ -7,9 +7,9 @@ description: Turn a goal into a numbered EOS Epic (EPIC_<EEE>_<XXX>) with Master
 
 Convert a high-level goal into a numbered EOS epic with specs, DAG-wired cards, and strict validation.
 
-## 1. Allocate Unique Epic Number & Tag
+## 1. Premise Interrogation (`/office-hours` Mode) & Unique Epic ID
 
-Check active and completed specs (`specs/`, `specs/COMPLETE/`) to choose the next unused `EPIC_<EEE>_<XXX>` directory and unique 3-char `<XXX>` suffix.
+For new product bets or ambiguous goals, run a brief `/office-hours` premise interrogation first (who is the user, what evidence proves the need, what is the simplest viable wedge, what happens if we skip it) before locking specs. Then check active and completed specs (`specs/`, `specs/COMPLETE/`) to choose the next unused `EPIC_<EEE>_<XXX>` directory and unique 3-char `<XXX>` suffix.
 
 ## 2. Bootstrap Epic & Write Specs
 

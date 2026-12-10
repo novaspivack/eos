@@ -25,12 +25,12 @@ Never rely on chat memory or stale handoffs. Read live repository state first:
 
 ## 2. Pre-Dispatch Claim & Verification Receipts
 
-- **Claim before editing or dispatching workers:** Swarm coordinators and solo agents acquire atomic locks on the primary checkout before starting work:
+- **Claim before editing or dispatching workers:** Swarm coordinators and solo agents acquire atomic locks on the primary checkout before starting work (automatically updating `.eos-board/sentinels/<epic_id_lower>.json`):
   ```sh
   python3 eos/epic.py claim <CARD_ID> --agent <agent-id> --epic <EPIC_DIR> --owns-paths <paths...>
   ```
-  If `QueuePrecedenceError` (exit `2`) fires, honor Inbox directives (`inbox ack`) or higher-priority ready cards unless an audited `--ack-precedence "<reason>"` applies.
-- **Run real command verification receipts (`epic.py verify`):** Execute verification commands through `epic.py verify` so EOS records a tamper-evident `EOS Verification Receipt` log (`evidence/verify-<ID>.log`) and binds its SHA-256 on completion:
+  If `QueuePrecedenceError` (exit `2`) fires, honor Inbox directives (`inbox ack`) or higher-priority ready cards unless an audited `--ack-precedence "<reason>"` applies. Use `eos guard check-cmd "<cmd>"` before risky shell runs and `eos guard freeze <path>` when locking edits to one directory.
+- **Run real command verification receipts (`epic.py verify`):** Execute verification commands through `epic.py verify` so EOS records a tamper-evident `EOS Verification Receipt` log (`evidence/verify-<ID>.log`) and binds its SHA-256 on completion (honoring any configured `review_contract:` specialist gates on `release`, and auditing passive skill overhead via `eos skills context-bill`):
   ```sh
   python3 eos/epic.py verify <CARD_ID> --epic <EPIC_DIR> -- pytest -q
   ```

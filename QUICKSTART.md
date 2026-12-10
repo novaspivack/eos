@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.9.0`)
+# EOS Quick Start (2 Minutes — `v1.9.1`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -53,7 +53,7 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | Install Command | What It Installs | Best For |
 | :--- | :--- | :--- |
 | Plain install (`--destination <repo>`) | Full EOS runtime, rules, templates, blueprints, and Dashboard (no sample cards) | Existing repos or teams ready to scaffold real epics |
-| 10-second `eos init` (`uvx epic-operating-system init`) | Safe read-only repo X-Ray (`--scan-todos` opt-in, multi-language profiler hints), reversible `<!-- eos:start -->` markers across 13 native clients (including Gemini CLI), `--trial`, `--uninstall` | Fastest zero-config onboarding from PyPI / `uvx` |
+| `10-second eos init` (`uvx epic-operating-system init`) | Safe read-only repo X-Ray (`--scan-todos` opt-in, multi-language profiler hints), reversible `<!-- eos:start -->` markers across 13 detected clients (including Gemini CLI), strict `[y/N]` opt-in background service consent, `--trial`, `--uninstall` | Fastest zero-config onboarding from PyPI / `uvx` |
 | Starter install (`--with-starter`) | Full EOS runtime + a 4-card sample onboarding epic (`specs/EPIC_000_EOS`) and starter `specs/EOS_HOME.md` | First-time exploration or brand-new sandbox repos |
 | Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized Autopilot dispatch, research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM/Sentry/CI working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
@@ -433,6 +433,7 @@ python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
 python3 eos/epic.py sim-lab --json
+python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
@@ -475,8 +476,9 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### Native MCP Server, Master Orchestrator & Optional Modules
 
 ```sh
-# Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, Zed, Goose, Amp, OpenClaw, or VS Code, or serve stdio
+# Print least-privilege MCP config for Claude, Antigravity, Cursor, Codex, Devin, OpenCode, Cline, Roo Code, Zed, Goose, Amp, OpenClaw, or VS Code, or serve stdio
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client codex
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed
@@ -517,6 +519,10 @@ python3 eos/epic.py decide list --status pending --json
 python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
 python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
 python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 eos/epic.py guard check-cmd "pytest -q" --json
+python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
+python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```

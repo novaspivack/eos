@@ -173,9 +173,11 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
-### All 9 EOS Lean 4 Modules (74 Public `decide` Theorems)
+### Current Verification Scale (`v1.9.1`: `57` Lean 4 Modules / `471` Public Theorems)
 
-EOS verifies **74 public machine-checked `decide` theorems** across **9 Lean 4 modules** in `formal/lean/EOSFormal/` (`0 sorry`, `0 axiom`, zero Mathlib; `lake -d formal/lean build` compiles `22` jobs cleanly; see [Verification Record](../VERIFICATION.md)):
+EOS currently verifies **`471` public machine-checked theorems** (`425` `decide` uses, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles `118` jobs cleanly) across **`57` Lean 4 modules** in `formal/lean/EOSFormal/`, including `DestructiveGuardGateMatrix.lean` (`eos_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` `v1.9.0` governance/autonomy/add-on matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
+
+### Representative Core EOS Lean 4 Modules
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
@@ -220,7 +222,11 @@ python3 -m pytest -q tests/test_formal_lean.py
 1. **Honest Lock Granularity (`Models:` header):** Declare `\* Models: <repo-relative source files>` at the top of every `.tla` module, and split actions at the *real* lock boundaries in your code. In [`formal/tla/EOSClaimReorder.tla`](../../formal/tla/EOSClaimReorder.tla), claiming a card releases `epic_lock` before acquiring `board_lock`—the model reflects that two-phase boundary explicitly instead of pretending the whole operation is atomic.
 2. **Mandatory Negative `*_Buggy*.cfg` Counterexample:** Every passing `*_Fixed.cfg` spec **must** be paired with at least one `*_Buggy*.cfg` configuration that flips a race toggle (for example, `AllowBuggyRace = TRUE`) and **fails TLC by violating a real invariant**. If the buggy config passes, your invariant or model is vacuous.
 
-### All 4 EOS TLA+ Models (8 Configs)
+### Current EOS TLA+ Coverage (`9` Models / `18` Configs — `2,987,770` Fixed / `2,990,150` Total States)
+
+Alongside the four foundational models below, EOS verifies `EOSWorktreeRewind.tla`, `EOSAutopilotKillSwitch.tla`, `EOSStaleLockRace.tla`, `EOSAutopilotSelfHealLoop.tla`, and `EOSPolicyEpochDecisionBlock.tla` (`18/18` Fixed+Buggy configs PASS; see [Verification Record](../VERIFICATION.md)):
+
+### Representative Foundational TLA+ Models (4 Models / 8 Configs)
 
 | Model | `Models:` Source Files | `*_Fixed.cfg` Result | `*_Buggy.cfg` Counterexample |
 | :--- | :--- | :--- | :--- |

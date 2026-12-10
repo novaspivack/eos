@@ -1,6 +1,6 @@
 # EOS Autonomous Project Lifecycle Handbook (Autopilot v2, Policy Studio, AI Constitution & Causal Rollback)
 
-This handbook is the complete operational guide to **EOS `v1.9.0`'s Autonomous Project Lifecycle** — covering bounded **Autopilot v2 (`3A–3D`)**, the **3-Choice Policy Studio (`eos/mandates.yaml`)**, the **Default EOS AI Constitution (`Layer 0.5`)**, **Causal Decision Rollback Sagas (`DEC-*`)**, the **`L0..L4` Self-Improvement Envelope**, **Closed-Loop Control-Loop Authority**, **Policy-Sandboxed Methodologies**, **`wait-human`/`resume-human` Permission Gates**, and **Reversible Card Archive/Trash**. It is written for solo builders, team leads, and platform engineers running governed autonomous software or knowledge factories — while keeping **strict Non-Autopilot Zero-Tax defaults** intact when governance is not enabled.
+This handbook is the complete operational guide to **EOS `v1.9.0`–`v1.9.1`'s Autonomous Project Lifecycle** — covering bounded **Autopilot v2 (`3A–3D`)**, the **3-Choice Policy Studio (`eos/mandates.yaml`)**, the **Default EOS AI Constitution (`Layer 0.5`)**, **Causal Decision Rollback Sagas (`DEC-*`)**, the **`L0..L4` Self-Improvement Envelope**, **Closed-Loop Control-Loop Authority**, **Policy-Sandboxed Methodologies (`garrytan/gstack` MIT interop)**, **Destructive-Command Guard & `/freeze` (`eos guard`)**, **mechanical `review_contract` release gates**, **`wait-human`/`resume-human` Permission Gates**, and **Reversible Card Archive/Trash**. It is written for solo builders, team leads, and platform engineers running governed autonomous software or knowledge factories — while keeping **strict Non-Autopilot Zero-Tax defaults** intact when governance is not enabled.
 
 ## Table of Contents
 
@@ -210,7 +210,7 @@ python3 eos/epic.py mandate check-change --paths src/auth.py eos/mandates.yaml -
 
 ### Policy-Sandboxed Methodologies (`framework/eos_methodologies.py`)
 
-External or community skills cannot smuggle permissions past EOS's governance layer. `build_skill_sandbox_envelope()` and `evaluate_skill_policy_sandbox_gate()` (`SkillPolicySandboxGateMatrix.lean`) clamp every skill into a least-privilege sandbox bounded by `L0..L4` and `HUMAN_ONLY_ESCAPE_TOOLS`. Meanwhile, `recommend_methodologies()` provides a **`$0` deterministic skill router** suggesting fitting EOS templates/blueprints (such as `crucible`, `rigorous-design-loop`, `profile-guided-speedup`, or `knowledge-curator-loop`) from card context with zero LLM calls.
+External or community skills cannot smuggle permissions past EOS's governance layer. `build_skill_sandbox_envelope()` and `evaluate_skill_policy_sandbox_gate()` (`SkillPolicySandboxGateMatrix.lean`) clamp every skill (including locally installed `garrytan/gstack` skills with MIT attribution) into a least-privilege sandbox bounded by `L0..L4` and `HUMAN_ONLY_ESCAPE_TOOLS`. Meanwhile, `recommend_methodologies()` provides a **`$0` deterministic skill router** suggesting fitting EOS templates/blueprints (such as `crucible`, `rigorous-design-loop`, `profile-guided-speedup`, or `knowledge-curator-loop`) from card context with zero LLM calls, `eos guard check-cmd` + `eos guard freeze <path>` (`DestructiveGuardGateMatrix.lean`) guard shell commands and lock single-directory edits, and optional `review_contract:` gates ensure required specialist reviews complete before `epic.py release`.
 
 ### `wait-human` / `resume-human` Gates & Capability Preflight (`framework/eos_human_wait.py`)
 
@@ -257,6 +257,6 @@ python3 eos/epic.py restore S1-06 --epic specs/EPIC_001_APP --actor owner
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@epicos.dev` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `eos recall`, and cross-repo dependencies.
 - **[Security Model](../../SECURITY.md)** — Threat model, `Layer 0.5` Constitution, and `HUMAN_ONLY_ESCAPE_TOOLS`.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 56 Lean 4 modules (`462` public theorems) and 9 TLA+ models (`18` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 57 Lean 4 modules (`471` public theorems) and 9 TLA+ models (`18` configs).
 
 [↑ Back to Top](#table-of-contents)

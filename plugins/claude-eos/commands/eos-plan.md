@@ -6,7 +6,7 @@ description: Turn a goal into a numbered EOS Epic (EPIC_<EEE>_<XXX>) with Master
 
 Goal to plan: `$ARGUMENTS`
 
-1. **Allocate unique ID:** Inspect `specs/` and `specs/COMPLETE/` to select the next unused `EPIC_<EEE>_<XXX>` directory and unique 3-char `<XXX>` tag.
+1. **Premise interrogation (`/office-hours`) & unique ID:** For ambiguous or greenfield goals, challenge premises briefly (user pain, simplest wedge, skip cost) before locking specs, then inspect `specs/` and `specs/COMPLETE/` to select the next unused `EPIC_<EEE>_<XXX>` directory and unique 3-char `<XXX>` suffix.
 2. **Bootstrap epic & specs:**
    ```sh
    python3 eos/epic.py init-epic --epic specs/EPIC_<EEE>_<XXX> --id EPIC_<EEE>_<XXX> --title "<title>" --scope "<1-line scope>"

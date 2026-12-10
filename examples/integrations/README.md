@@ -72,6 +72,7 @@ python3 scripts/install_plugin.py --target all --upgrade
 | **[Outbound Webhooks Example](webhooks.example.yaml)** | Starter `.eos-local/webhooks.yaml` template (`0o600`). |
 | **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+eos-inbox[-<repo>]@<domain>` pull, `eos intake sync-email`, `$0` 60s `--watch-inbox`, and `_eos/AUTOMATIONS.md` recipe. |
 | **[Cloudflare Email Routing Worker](cloudflare-email-to-eos-inbox/README.md)** | Turnkey Cloudflare Email Worker (`worker.js`, `wrangler.toml.example`) with edge allowlist and HMAC-SHA256 replay protection. |
+| **[Cloudflare Turnstile Contact Form](cloudflare-turnstile-contact-form/README.md)** | Accessible anti-bot static contact form + Cloudflare Worker (`siteverify`, per-IP rate limit, `<= 32 KiB` sanitization, HMAC-SHA256) routing to quarantined `#1 Inbox`. |
 | **[Recurring SRE Ops Round Automation](sre-ops-round-automation.md)** | Read-only multi-plane `sre-ops-round` `_eos/AUTOMATIONS.md` schedule template and clean chat handoff protocol. |
 | **[Hermes Plugin Catalog Entry](hermes-plugin-catalog-eos.yaml)** | Community catalog metadata for the pure-stdlib Hermes EOS plugin. |
 

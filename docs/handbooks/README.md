@@ -5,7 +5,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 40 Handbooks by Domain](#all-40-handbooks-by-domain)
+2. [All 41 Handbooks by Domain](#all-41-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -151,7 +151,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 40 Handbooks by Domain
+## All 41 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -160,7 +160,7 @@ python3 framework/epic.py sim-lab --json
 3. **[Terminal Control Room (`eos top`) & Empirical FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Supervise live fleets in the pure-stdlib `eos top` TUI (`--once --json`, `--status-line`, `[p]`/`[r]`/`[d]`/`[m]`/`[l]`, `--portfolio`), ingest Claude Code / Codex / OpenCode / OTLP telemetry (`eos usage ingest`, `otlp-listen`), record Devin `--acus`, override pricing, audit `DOC-15`, and compare models on cost per verified card.
 4. **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining 10-second `eos init`, parallel worktrees & Antigravity 2.39 `/fork`, `eos rewind` Negative Memory, 5-line `Verified by EOS` GitHub PR gates, `eos top` + FinOps Leaderboard, and zero-CDN `eos replay` build movies.
 5. **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Sync your own second device via hidden Git sibling refs, administer teams (invites, joins, kicks), moderate peer traffic, enforce Pause/Resume, and recover stalled claims.
-6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`15` `--client` presets), VS Code/Copilot, Cursor, Codex, or custom MCP agents to one or many EOS repos using least-privilege profiles (`25`/`25`/`1`/`51`/`53` tools across `readonly`/`owner_readonly`/`inbox_only`/`cos`/`full`, including `eos_intake_add`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_decision_resolve`, `eos_request_human_permission`, and `eos_kill_switch_trigger`, plus typed `effect_class` & `outcome_state`), loopback Streamable-HTTP MCP (`eos mcp serve --transport http`), and `8` privacy-filtered `eos://` resources.
+6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), Codex (`--client codex`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`16` `--client` presets), VS Code/Copilot, Cursor, or custom MCP agents to one or many EOS repos using least-privilege profiles (`25`/`25`/`1`/`58`/`60` tools across `readonly`/`owner_readonly`/`inbox_only`/`cos`/`full`, including `eos_intake_add`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_card_archive`/`unarchive`/`trash`/`restore`, `eos_email_*`, and `eos_kill_switch_trigger`, plus typed `effect_class` & `outcome_state`), loopback Streamable-HTTP MCP (`eos mcp serve --transport http`), and `8` privacy-filtered `eos://` resources.
 7. **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Run Cognition Devin (`devin-cloud`), OpenHands (`openhands-cloud`), Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes inside hardened OCI sandboxes with kernel CFS throttling and SETI@home quotas.
 8. **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Configure the tool-agnostic outer-loop control plane, monotonic policy ceilings, recursive escalation trees terminating at the Root Human, worktree conflict adjudication, and Skeptic QA (including opt-in Cross-Model `Writer != Auditor` verification).
 9. **[Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)** — Run an optional interactive `--role program-lead` supervisory session across `>= 2` concurrent or Sentinel-chained swarms (defaulting to keeping the planning chat on as strictly read-only `--role program-lead` when delivering 2+ Sentinel-chained `/swarm` prompts) with strict non-collision, `--to-epic` steering, zero-token `board watch --wake-on-message`, and bidirectional Chat <-> Dashboard mirroring.
@@ -208,7 +208,7 @@ python3 framework/epic.py sim-lab --json
 36. **[Rigorous Design Methodology (`/eos-design`) Handbook](RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)** — Run `/eos-design` (anti-bloat `<30 LOC` triage, 4-mode classification, optional host design skills, `>=2` role-matched cold critics, live Visual QA, and `rigorous-design-loop` / `system-redesign-audit` blueprints).
 37. **[SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)** — Run strictly read-only multi-plane SRE health rounds (`sre-ops-round`), quarantine net-new anomalies into `INC-*`/`BUG-*` cards, and close blameless postmortem loops (`incident-postmortem-loop`).
 
-### Autonomous Lifecycle, Control Plane & Knowledge Factory (`v1.9.0`)
+### Autonomous Lifecycle, Control Plane, Safety Guards & Background Services (`v1.9.0`–`v1.9.1`)
 
 38. **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Run opt-in Autopilot v2 (`3A–3D` self-healing, 4-phase journal, guarded Draft Auto-PR), 3-Choice Policy Studio (`eos/mandates.yaml`, `9` mandate templates, `8` dials, Shadow mode, `50`-epoch ring, TTL steering), Default EOS AI Constitution (`Layer 0.5`, Articles I–V), Causal Decision Rollback (`DEC-*`, Human-Commit Guard, diamond preservation), `L0..L4` self-improvement envelope, closed-loop authority (`eos_control_loops.py`), policy-sandboxed methodologies (`eos_methodologies.py`), `wait-human`/`resume-human`, and reversible `archive`/`trash`/`restore` (`DOC-19`, Non-Autopilot Zero-Tax default).
 39. **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Operate the Two-Tier Community & Support Control Plane (Public GitHub Front Door via `github_bridge` + Private `support@epicos.dev` Back Office via `support_public_quarantined`), `PRIV-05` privacy guards, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies, physical rate fuses, Owner Email-to-CoS, macOS `launchd` watchers (`service install-launchd`), and hardened loopback HTTP MCP (`owner_readonly`).

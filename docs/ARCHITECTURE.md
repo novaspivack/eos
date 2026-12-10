@@ -8,7 +8,8 @@ This document explains how **EOS (Epic Operating System)** structures ownership 
 2. [Atomic Persistence, Concurrency & Filesystem Boundaries](#2-atomic-persistence-concurrency--filesystem-boundaries)
 3. [Dashboard, Multi-Repo Portfolio & Public Export Boundaries](#3-dashboard-multi-repo-portfolio--public-export-boundaries)
 4. [Coordination, MCP, Security & Orchestrator Subsystems](#4-coordination-mcp-security--orchestrator-subsystems)
-5. [Extending EOS (Optional Modules & Legacy Plugins)](#5-extending-eos-optional-modules--legacy-plugins)
+5. [End-to-End Control Loops, Actor Authority & Multi-Swarm Routing Topology](#5-end-to-end-control-loops-actor-authority--multi-swarm-routing-topology)
+6. [Extending EOS (Optional Modules & Legacy Plugins)](#6-extending-eos-optional-modules--legacy-plugins)
 
 ---
 
@@ -67,17 +68,17 @@ EOS layers optional coordination, MCP access, zero-trust verification, and outer
 | Subsystem | Module | Key Design & Safety Boundaries |
 | :--- | :--- | :--- |
 | **Master Orchestrator** | `framework/eos_orchestrator.py` | Pure-stdlib outer-loop Watchdog, deterministic conflict adjudicator, and Skeptic QA auditor (`orchestrator.enabled` defaults to `false` in `solo` mode, `true` in `multi_user` mode). Enforces monotonic `min_authority` ceilings (`Master -> Parent -> Project`), cycle/depth termination at the Root Human Owner Inbox, unconditional bypass of non-delegable Root Human Escapes, and strict non-nested locking (`board_lock` never nests with `epic_lock`). |
-| **Local MCP & ACP Servers** | `framework/eos_mcp.py`, `eos_mcp_http.py`, `eos_acp.py` | Local `stdio` JSON-RPC 2.0 MCP server and optional hardened loopback Streamable-HTTP MCP server (`eos mcp serve --transport http`, `127.0.0.1`/`::1`/`localhost` only, `0o600` SHA-256 bearer tokens, `60 req/min` rate limiter) exposing `readonly` (`25`), `owner_readonly` (`25`), `inbox_only` (`1`), `cos` (`51`), and `full` (`53`) profiles while denying `HUMAN_ONLY_ESCAPE_TOOLS` across all 5 profiles, typed `effect_class` / `outcome_state`, `15` `--client` presets, and `8` privacy-filtered `eos://` resources, plus native ACP adapter (`eos acp serve`). |
-| **Governance, AI Constitution & Causal Rollback** | `framework/eos_mandates.py`, `eos_v19_gates.py`, `eos_control_loops.py`, `eos_methodologies.py`, `eos_human_wait.py`, `eos_card_lifecycle.py` | Strictly opt-in (`is_governance_configured()` Zero-Tax default). Enforces `Layer 0.5` Default EOS AI Constitution (Articles I–V + Fair-Competition Clause, agent-immutable), 3-Choice Policy Studio (`eos/mandates.yaml`, `9` templates, pure AST predicates, `8` monotonic dials, Shadow mode, `50`-epoch snapshot ring, TTL steering), `L0..L4` envelope, blocking `DEC-*` gates & Causal Rollback Sagas (Human-Commit Guard, diamond preservation, non-destructive `main` revert), closed-loop single-owner control authority, policy-sandboxed methodologies, `wait-human` budget-clock pauses, and reversible `archive`/`trash` (`purge` human-only). |
-| **Two-Tier Support, Outbound Transport & Email-to-CoS** | `framework/eos_remote_transport.py`, `eos_email_cos.py`, `eos_intake.py` | Public GitHub Front Door (`github_bridge`) + Private `support@epicos.dev` Back Office (`support_public_quarantined`), `PRIV-05` tracked PII/policy blocks, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies with TOCTOU `--toctou-hash` human-only send walls (`OutboundReplyGateMatrix.lean`), allowlisted HTTPS-only SSRF-guarded transport (`api.github.com`, `api.cloudflare.com`, `api.resend.com`), physical rate fuses, authenticated Owner Email-to-CoS, and macOS `launchd` watchers (`service install-launchd`). |
+| **Local MCP & ACP Servers** | `framework/eos_mcp.py`, `eos_mcp_http.py`, `eos_acp.py` | Local `stdio` JSON-RPC 2.0 MCP server and optional hardened loopback Streamable-HTTP MCP server (`eos mcp serve --transport http`, `127.0.0.1`/`::1`/`localhost` only, `0o600` SHA-256 bearer tokens, `Mcp-Session-Id` + `2025-06-18` protocol, SSE `GET /mcp`, `60 req/min` rate limiter) exposing `readonly` (`25`), `owner_readonly` (`25`), `inbox_only` (`1`), `cos` (`58`), and `full` (`60`) profiles while denying `HUMAN_ONLY_ESCAPE_TOOLS` across all 5 profiles, typed `effect_class` / `outcome_state`, `16` `--client` presets (incl. `codex`), and `8` privacy-filtered `eos://` resources, plus native ACP adapter (`eos acp serve`). |
+| **Governance, AI Constitution & Causal Rollback** | `framework/eos_mandates.py`, `eos_v19_gates.py`, `eos_control_loops.py`, `eos_methodologies.py`, `eos_human_wait.py`, `eos_card_lifecycle.py`, `eos_guard.py` | Strictly opt-in (`is_governance_configured()` Zero-Tax default). Enforces `Layer 0.5` Default EOS AI Constitution (Articles I–V + Fair-Competition Clause, agent-immutable), 3-Choice Policy Studio (`eos/mandates.yaml`, `9` templates, pure AST predicates, `8` monotonic dials, Shadow mode, `50`-epoch snapshot ring, TTL steering), `L0..L4` envelope, blocking `DEC-*` gates & Causal Rollback Sagas (Human-Commit Guard, diamond preservation, non-destructive `main` revert), closed-loop single-owner control authority, policy-sandboxed methodologies (`garrytan/gstack` MIT interop + `skills context-bill`), pure-Python destructive-command guard & `/freeze` (`DestructiveGuardGateMatrix.lean`), `wait-human` budget-clock pauses, and reversible `archive`/`trash` (`purge` human-only). |
+| **Two-Tier Support, Outbound Transport & Email-to-CoS** | `framework/eos_remote_transport.py`, `eos_email_cos.py`, `eos_intake.py`, `eos_service.py` | Public GitHub Front Door (`github_bridge`) + Private `support@epicos.dev` Back Office (`support_public_quarantined`) + Cloudflare Turnstile Web Contact Form (`web_turnstile`), `PRIV-05` tracked PII/policy blocks, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies with TOCTOU `--toctou-hash` human-only send walls (`OutboundReplyGateMatrix.lean`), allowlisted HTTPS-only SSRF-guarded transport (`api.github.com`, `api.cloudflare.com`, `api.resend.com`), physical rate fuses, authenticated Owner Email-to-CoS, and opt-in cross-platform non-root `eos service` watchers (`launchd` / `systemd --user` / Windows Task Scheduler). |
 | **Autopilot v2 Safety Kernel, Reflexes & Admitted Skills** | `framework/eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py` | Layer-1 immutable safety kernel (`basic`/`engineer` profiles clamped by `master_policy.yaml`, Green/Amber/Orange/Red budget pacing, `0o600` `ResultsLedger`, out-of-process stdio JSON-RPC SPI plugins), 4-phase crash-reconciled journal + `$0.50` budget reservations + `3A–3D` self-heal oscillation/monotonic/diff-size breakers + guarded Draft Auto-PR (`EOSAutopilotSelfHealLoop.tla`), `$0` local reactive reflex tree, SHA-256-pinned admitted skills, and `<= 5s` `os.killpg` global kill-switch (`EOSAutopilotKillSwitch.tla`, `DOC-17`). |
 | **Hybrid Recall (`O(N)` GraphRAG), Cross-Repo Links & Triggers** | `framework/eos_recall.py`, `eos_cross_repo.py`, `eos_triggers.py` | Local-only `.eos-local/recall_index.sqlite` (`SCHEMA_VERSION = 2`, `0o600`, `O_NOFOLLOW`) with `O(N)` path-bucket edge index, partitioned `fts_public`/`doc_chunks` vs. `fts_private`/`doc_chunks_private`, pre-redirection `is_private = 0` stripping, weighted bounded PPR, `ResultsLedger` tombstone salience, `--graph-weight`, opt-in loopback embeddings, cycle/privacy-checked Cross-Repo Dependency Links (`~/.eos/repos.yaml`), and strictly read-only `wake_on:` trigger evaluation (`DOC-16`). |
-| **Bake-Offs & `$0` Sim-Lab** | `framework/eos_bakeoff.py`, `eos_sim.py` | Isolated 2-stack worktree comparison & sequential execution (`BakeoffDispatchGateMatrix.lean`) with scrubbed runner env and privacy-scrubbed `1200x630` SVG scorecards in `.eos-local/bakeoffs/` (`0600`), plus wheel-packaged 6-scenario `$0` Digital-Twin Sim-Lab (`epic.py sim-lab`, incl. `autopilot_safety_cycle`). |
+| **Bake-Offs & `$0` Sim-Lab** | `framework/eos_bakeoff.py`, `eos_sim.py` | Isolated 2-stack worktree comparison & sequential execution (`BakeoffDispatchGateMatrix.lean`) with scrubbed runner env and privacy-scrubbed `1200x630` SVG scorecards in `.eos-local/bakeoffs/` (`0600`), plus wheel-packaged `$0` Digital-Twin Sim-Lab (`epic.py sim-lab`, `6` core scenarios and `12` with `--suite extended`). |
 | **Native Worktrees & Rewind** | `framework/eos_worktree.py`, `eos_rewind.py` | Pure-stdlib linked worktree auto-discovery (`antigravity`/`claude-code`/`cursor`/`devin`), primary `--git-common-dir` `_eos/` routing, squash-merge release gate, non-destructive `worktree gc` (`--dry-run` default), pre-claim `refs/eos/pre-claim/...` snapshots, archive-before-reset `.eos-local/attempts/` (`0600`), and secret-safe Negative Memory (`WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `EOSWorktreeRewind.tla`). |
 | **Terminal Control Room & FinOps** | `framework/eos_top.py`, `eos_finops.py`, `eos_finops_parsers.py` | Zero-dependency `curses`/VT100/`--once --json`/`--portfolio` TUI with mandatory `sanitize_terminal_text()` ANSI/OSC-52 stripping and `evaluate_top_action_gate()`, plus `0600` `.eos-local/usage_ledger.json` empirical FinOps attribution, opt-in loopback OTLP receiver (`OtlpReceiverGateMatrix.lean`), OpenCode RO-SQLite ingestion, and Devin `--acus` (`TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `DOC-15`). |
-| **PR Proof, Holdouts & Personas** | `framework/eos_proof.py`, `eos_init.py`, `eos_replay.py`, `eos_clients.py`, `eos_security.py` | Offline-deterministic blast-radius merge gate (`epic.py check-pr --strict`), read-only Holdout Scenarios (`holdout.paths`, `verify --holdout`), Typed Personas (`can_edit_code: false`), reversible read-only X-Ray onboarding (`eos init` / `uvx epic-operating-system init`, `--scan-todos` opt-in), and zero-CDN strict-CSP HTML/SVG build replays (`eos replay`). |
+| **PR Proof, Holdouts & Personas** | `framework/eos_proof.py`, `eos_init.py`, `eos_replay.py`, `eos_clients.py`, `eos_security.py` | Offline-deterministic blast-radius merge gate (`epic.py check-pr --strict`), read-only Holdout Scenarios (`holdout.paths`, `verify --holdout`), Typed Personas (`can_edit_code: false`), reversible read-only X-Ray onboarding (`eos init` / `uvx epic-operating-system init`, `--scan-todos` opt-in, strict `[y/N]` background service consent), and zero-CDN strict-CSP HTML/SVG build replays (`eos replay`). |
 | **Zero-Trust & Community** | `framework/eos_trust.py`, `eos_sandbox.py`, `eos_community.py` | Enforces out-of-repo trusted execution (`~/.eos/trusted/`), repository supply-chain and Lakefile trap scanning, asymmetric OCI container sandboxing for non-leader multi-user joiners, rolling 24h usage quotas, and SSH proof-of-possession community applications. |
-| **Sentinels & Rule Linter** | `framework/eos_sentinel.py`, `eos_rules_lint.py` | Stores crash-safe Swarm Chaining Sentinels in gitignored `.eos-board/sentinels/` and runs read-only 4-layer rule-conflict linting across repo and global rules. |
+| **Sentinels & Rule Linter** | `framework/eos_sentinel.py`, `eos_rules_lint.py` | Stores crash-safe Swarm Chaining Sentinels in gitignored `.eos-board/sentinels/` (automatically emitting canonical per-epic `<epic_id_lower>.json` sentinels on every `claim`, `release`, and `checkpoint`) and runs read-only 4-layer rule-conflict linting across repo and global rules. |
 | **Privacy, Dirty Diff & Backlog** | `framework/eos_privacy.py`, `eos_diff.py`, `eos_backlog.py` | Zero-network pure-stdlib+PyYAML guardrails: fail-closed private-stream leak checks (`check-privacy`, `DOC-11`), bounded (`25` files/`200` lines/`24 KB`) secret-redacted local-only diffs in `.eos-local/reclaim-diffs/` (`0600`), and atomic cross-epic `promote` + `stale --check-backlog` (`DOC-12`) without nested locks. |
 | **Signed Outbound Webhooks** | `framework/eos_webhooks.py` | Local-only (`.eos-local/webhooks.yaml` or `~/.eos/webhooks.yaml`, `0600`) stdlib HTTPS webhook engine with Lean 4–verified SSRF URL policy (`WebhookSsrfMatrix.lean`), HMAC-SHA256 signing (`X-EOS-Signature-256`), URL redaction, and zero outbound network calls when unconfigured. |
 
@@ -87,7 +88,50 @@ See [SECURITY.md](../SECURITY.md) for the complete threat model and [docs/VERIFI
 
 ---
 
-## 5. Extending EOS (Optional Modules & Legacy Plugins)
+## 5. End-to-End Control Loops, Actor Authority & Multi-Swarm Routing Topology
+
+When human operators, Chief of Staff assistants, `$0` reflexes, opt-in Autopilot, and multiple concurrent coding swarms share one repository, `framework/eos_control_loops.py` (`ControlLoopAuthorityGateMatrix.lean`) and `framework/eos_intake.py` (`InboxQuarantineGateMatrix.lean`) enforce single-owner dispatch authority and prevent double-dispatch wars, dropped directives, or cyclic deadlocks.
+
+```mermaid
+flowchart TD
+    Ext["External Sources (GitHub / support@epicos.dev / Turnstile Form / Email)"] -->|"intake add (untrusted_external)"| Inb1["Stream #1 Inbox (INB-*, auto_dispatch: false)"]
+    Owner["Human Owner (CLI / Dashboard / Authenticated Email-to-CoS)"] -->|"inbox add / Dashboard / Owner Email"| OInbox["_eos/OWNER_INBOX.md (OI-*)"]
+    Owner -->|"MCP HTTP owner_readonly (25 tools)"| HttpMcp["Loopback Streamable-HTTP MCP (127.0.0.1, Bearer SHA-256)"]
+    Inb1 -->|"Human Triage: promote --confirm / route / drop"| ReadyQ["Ready Queue & Topology Gate (eos_control_loops.py)"]
+    OInbox -->|"Ack & Precedence Check"| ReadyQ
+    HttpMcp -.->|"Read-Only Inspection"| ReadyQ
+
+    ReadyQ -->|"Solo / Manual"| Solo["Solo Human + Coding Agent (Zero-Tax)"]
+    ReadyQ -->|"CoS (58-tool MCP)"| CoS["Chief of Staff Coordinator (board post --to-epic)"]
+    ReadyQ -->|"Autopilot + $0 Reflex"| Auto["modules/autopilot + eos_reflex (3A-3D + Kill-Switch)"]
+    ReadyQ -->|"Multi-Swarm (--role program-lead)"| Multi["Concurrent / Sentinel-Chained Swarms (Auto-Sentinels)"]
+
+    Solo --> Exec["Claim + Worktree + Policy-Sandboxed Skills + eos guard (/freeze)"]
+    CoS --> Exec
+    Auto --> Exec
+    Multi --> Exec
+
+    Exec -->|"Needs Human Key / Login"| WaitH["wait-human (Budget Clock Paused, Exempt from Reclaim)"]
+    WaitH -->|"resume-human (Human-Only CLI / Dashboard)"| Exec
+    Exec -->|"verify + check-pr + checkpoint"| Done["Done + Auto-Sentinel READY (ci_verified_green: false until CI)"]
+```
+
+### Routing & Authority Invariants
+
+| Topology / Signal | Authoritative Owner | Preventing Collisions & Dropped Items |
+| :--- | :--- | :--- |
+| **`Solo` (no active coordinator/autopilot)** | Local human + active coding session | Zero-Tax defaults; unacked `OWNER_INBOX.md` directives surface on `ready`/`claim`. |
+| **`CoS` (`--profile cos` / Owner Email-to-CoS)** | Chief of Staff assistant (`58` MCP tools) | Steers running swarms via `board post --to-epic` or `OWNER_INBOX.md`; never steals `execution_claim` locks (`eos_claim` stays `full`-only). |
+| **`Autopilot + $0 Reflex`** | Opt-in `modules/autopilot/` clamped by `Layer 0.5` & `master_policy.yaml` | `evaluate_control_loop_authority_gate()` prevents simultaneous Autopilot dispatch against epics already held by live IDE coordinators; `$0` reflex wakes strictly on `addressed`/`failed` under hop & budget caps. |
+| **`Multi-Swarm` & Hybrid CoS + Running Swarms** | Designated `--role program-lead` or per-epic `@coordinator` | Every `claim`/`release`/`checkpoint` updates canonical `.eos-board/sentinels/<epic_id_lower>.json`; mid-run directives route directly via `--to-epic` rather than duplicating cards. |
+| **External Drops (`#1 Inbox`) vs. `wait-human`** | Human triage / human-only `resume-human` | External `INB-*` items stay quarantined behind `auto_dispatch: false` until promoted; `wait-human` pauses card budget clocks and exempts from stale reclaim until human completion. |
+| **Skill Sandbox & Shell Guard** | `eos_methodologies.py` + `eos_guard.py` | Local skills (`gstack`, `.agents/skills/`) run inside `evaluate_skill_policy_sandbox_gate()` (`L0..L4`), while `eos guard` + `/freeze` block destructive shell commands and out-of-scope edits (`DestructiveGuardGateMatrix.lean`). |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 6. Extending EOS (Optional Modules & Legacy Plugins)
 
 EOS supports two extension mechanisms: modern composable domain modules (`modules/`) and legacy repository-local audit/lifecycle adapters.
 
