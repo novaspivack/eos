@@ -1,14 +1,19 @@
 /**
- * Cloudflare Email Routing Worker -> EOS Quarantined Inbox Bridge (v1.8.0)
+ * Cloudflare Email Routing Worker -> EOS Quarantined Inbox Bridge (v1.9.0)
  *
  * Zero-server, zero-open-port bridge:
- *   - Enforces edge sender allowlist (fail-closed if ALLOWED_SENDERS is empty).
- *   - Enforces official `<mailbox>+eos-inbox[-<repo>]@<domain>` alias convention.
+ *   - Supports private `+eos-inbox` alias routing AND Two-Tier `support_public_quarantined`
+ *     mode (`SUPPORT_PUBLIC_MODE = "support_public_quarantined"`, routing `support@<domain>`
+ *     into quarantined private `#1 Inbox` with `source_visibility: "private_email"` and
+ *     `trust_tier: "untrusted_external"`).
+ *   - Enforces edge sender allowlist (fail-closed if ALLOWED_SENDERS is empty outside
+ *     explicit `support_public_quarantined` addresses) and optional BLOCKED_SENDERS list.
  *   - Strips HTML tags, tracking pixels (<img>), data: URIs, and Markdown beacons.
  *   - Caps sanitized body at <= 32 KiB (MAX_BODY_BYTES) and hashes attachments into
  *     metadata-only `{filename, content_type, size_bytes, sha256}` records.
  *   - Signs payloads with HMAC-SHA256 (`X-EOS-Signature-256`, `X-EOS-Timestamp`,
- *     `X-EOS-Nonce`) for <= 300s replay-window verification.
+ *     `X-EOS-Nonce`) for <= 300s replay-window verification and forwards SPF/DKIM/DMARC
+ *     verdicts via `X-EOS-Auth-Results` and `authentication_results`.
  *   - Routes either to Gmail `+eos-inbox` (`DELIVERY_MODE = "gmail"`) OR to a
  *     verified-private companion GitHub repository via `repository_dispatch`
  *     (`DELIVERY_MODE = "github_dispatch"`).
@@ -17,6 +22,23 @@
 const DEFAULT_MAX_BODY_BYTES = 32768;
 const DEFAULT_REPLAY_WINDOW_SECONDS = 300;
 const PLUS_ALIAS_RE = /^([^+@\s]+)\+eos-inbox(?:-([A-Za-z0-9._-]+))?@([^@\s]+)$/i;
+const VALID_SUPPORT_PUBLIC_MODES = new Set(["support_public_quarantined", "private_only", "disabled"]);
+
+export function resolveSupportPublicMode(env) {
+  const raw = String((env && env.SUPPORT_PUBLIC_MODE) || "private_only").trim().toLowerCase();
+  return VALID_SUPPORT_PUBLIC_MODES.has(raw) ? raw : "private_only";
+}
+
+export function isSupportPublicAddress(address, supportAddressesCsv) {
+  const norm = String(address || "").trim().toLowerCase();
+  if (!norm || !norm.includes("@")) return false;
+  const entries = String(supportAddressesCsv || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (entries.length === 0) return false;
+  return entries.includes(norm);
+}
 
 export function parseRecipientAlias(address) {
   const clean = String(address || "").trim().toLowerCase();
@@ -158,22 +180,35 @@ function extractHeadersAndBody(rawBytes) {
 export default {
   async email(message, env) {
     const sender = String(message.from || "").trim().toLowerCase();
-    if (!isSenderAllowlisted(sender, env.ALLOWED_SENDERS)) {
-      message.setReject("Sender not in EOS intake allowlist");
-      return;
-    }
+    const recipient = String(message.to || "").trim().toLowerCase();
+    const alias = parseRecipientAlias(recipient);
+    const supportMode = resolveSupportPublicMode(env);
+    const isSupportTarget =
+      !alias &&
+      supportMode === "support_public_quarantined" &&
+      isSupportPublicAddress(recipient, env.SUPPORT_ADDRESSES);
 
-    const alias = parseRecipientAlias(message.to);
-    if (!alias) {
-      message.setReject("Recipient does not match +eos-inbox alias convention");
-      return;
+    if (isSupportTarget) {
+      if (!sender || !sender.includes("@") || isSenderAllowlisted(sender, env.BLOCKED_SENDERS)) {
+        message.setReject("Sender rejected by public support intake policy");
+        return;
+      }
+    } else {
+      if (!isSenderAllowlisted(sender, env.ALLOWED_SENDERS)) {
+        message.setReject("Sender not in EOS intake allowlist");
+        return;
+      }
+      if (!alias) {
+        message.setReject("Recipient does not match +eos-inbox alias convention");
+        return;
+      }
     }
 
     const allowedRepos = String(env.ALLOWED_REPOS || "")
       .split(",")
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
-    if (alias.repoSlug && allowedRepos.length > 0 && !allowedRepos.includes(alias.repoSlug)) {
+    if (alias && alias.repoSlug && allowedRepos.length > 0 && !allowedRepos.includes(alias.repoSlug)) {
       message.setReject("Unknown target repository alias");
       return;
     }
@@ -220,13 +255,20 @@ export default {
 
     const rawDigest = await sha256Hex(rawBytes);
     const messageId = message.headers.get("Message-ID") || `cf-${rawDigest.slice(0, 24)}`;
+    const replyTo = String(message.headers.get("Reply-To") || sender).trim().toLowerCase();
     const subject = stripHtmlAndBeacons(message.headers.get("Subject") || "(no subject)").slice(0, 200);
+    const topAuthHeader = authResults.length > 0 ? authResults[0] : "";
 
     const intakePayload = {
       source_channel: "email_cloudflare",
+      source_visibility: "private_email",
+      trust_tier: "untrusted_external",
+      support_mode: isSupportTarget ? "support_public_quarantined" : supportMode,
       sender,
-      recipient: alias.address,
-      repo_slug: alias.repoSlug,
+      sender_email: sender,
+      reply_to: replyTo,
+      recipient: alias ? alias.address : recipient,
+      repo_slug: alias ? alias.repoSlug : null,
       subject,
       message_id: messageId,
       authentication_results: authResults,
@@ -251,11 +293,12 @@ export default {
       headers: {
         Authorization: `Bearer ${ghToken}`,
         Accept: "application/vnd.github+json",
-        "User-Agent": "eos-cloudflare-email-bridge/1.8.0",
+        "User-Agent": "eos-cloudflare-email-bridge/1.9.0",
         "Content-Type": "application/json",
         "X-EOS-Signature-256": signature,
         "X-EOS-Timestamp": String(timestampSec),
         "X-EOS-Nonce": nonce,
+        "X-EOS-Auth-Results": topAuthHeader,
       },
       body: JSON.stringify({
         event_type: "eos-intake-email",

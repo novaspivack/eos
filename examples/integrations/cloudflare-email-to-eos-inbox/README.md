@@ -8,13 +8,14 @@ Use the standardized plus-addressing convention across both Gmail and Cloudflare
 
 - **Primary repository:** `<mailbox>+eos-inbox@<domain>` (for example `intake+eos-inbox@yourdomain.com`)
 - **Multi-repo routing:** `<mailbox>+eos-inbox-<repo>@<domain>` (for example `intake+eos-inbox-eos@yourdomain.com`)
+- **Two-Tier Public Support Front Door (`support_public_quarantined`):** Set `SUPPORT_PUBLIC_MODE = "support_public_quarantined"` and `SUPPORT_ADDRESSES = "support@yourdomain.com"` to quarantine public `support@<domain>` emails into private `#1 Inbox` with `source_visibility: private_email` and `trust_tier: untrusted_external` (while requiring HMAC-SHA256 + `300s` replay window and SPF/DKIM/DMARC verification via `X-EOS-Auth-Results`).
 
 Keep separate domains or mailbox profiles for personal/research vs. organization/work repositories.
 
 ## Security Guarantees
 
-1. **Edge sender allowlist:** `ALLOWED_SENDERS` is fail-closed when empty.
-2. **Authentication gate:** Local sync enforces `Authentication-Results` (`dkim=pass` AND (`spf=pass` OR `dmarc=pass`)).
+1. **Edge sender allowlist & Two-Tier quarantine:** `ALLOWED_SENDERS` is fail-closed when empty for private `+eos-inbox` aliases; `SUPPORT_PUBLIC_MODE = "support_public_quarantined"` accepts `SUPPORT_ADDRESSES` strictly into quarantined private `#1 Inbox` (`source_visibility: private_email`, `trust_tier: untrusted_external`).
+2. **Authentication gate:** Local sync enforces `Authentication-Results` / `X-EOS-Auth-Results` (`dkim=pass` AND (`spf=pass` OR `dmarc=pass`)).
 3. **HTML & beacon stripping:** Drops `<script>`, `<style>`, `<img>` tracking pixels, `data:` URIs, and Markdown image beacons (`![...](...)`), capping body text at `<= 32 KiB`.
 4. **Metadata-only attachments:** Binary attachments are hashed (`{filename, content_type, size_bytes, sha256}`) and never written to disk.
 5. **HMAC-SHA256 + 300s replay window:** `github_dispatch` mode signs payloads with `X-EOS-Signature-256`, `X-EOS-Timestamp`, and `X-EOS-Nonce` (verified via constant-time comparison and `.eos-local/inbox_dedup.json`).
@@ -48,6 +49,9 @@ wrangler deploy
 ```yaml
 account_profile: personal
 expected_recipient_alias: you+eos-inbox@yourdomain.com
+support_mode: support_public_quarantined
+support_addresses:
+  - support@yourdomain.com
 sender_allowlist:
   - agent@example.com
 require_dkim_and_spf_or_dmarc: true

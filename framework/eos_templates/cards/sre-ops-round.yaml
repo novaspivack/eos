@@ -3,6 +3,9 @@ title: "Read-Only Multi-Plane SRE & Ops Health Round: {{environment}}"
 description: "Correlate live errors, metrics, and CI against recent main commits and quarantine net-new defects into INC-*/BUG-* cards."
 stage: S2
 kind: task
+department: sre-operations
+visibility: public
+private_department: false
 tags: [sre, ops, observability]
 vars:
   environment: "staging/prod"

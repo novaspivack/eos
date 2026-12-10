@@ -46,6 +46,43 @@ except ImportError:  # pragma: no cover - package-relative fallback
 
 VALID_VISIBILITIES: tuple[str, ...] = ("public", "tracked", "private")
 
+DEFAULT_FORCE_PRIVATE_CATEGORIES: tuple[str, ...] = (
+    "crm",
+    "sales",
+    "outreach",
+    "vip",
+    "partnerships_commercial",
+    "private-email",
+    "security-disclosure",
+    "incident-private",
+    "salesforce",
+    "hubspot",
+)
+
+DEFAULT_FORCE_PRIVATE_TAGS: tuple[str, ...] = DEFAULT_FORCE_PRIVATE_CATEGORIES
+
+SCOPED_PRIVATE_DEPARTMENTS: frozenset[str] = frozenset({"ops", "support", "crisis"})
+
+_PRIV05_SKIP_PREFIXES: tuple[str, ...] = (
+    "framework/",
+    "modules/",
+    "plugins/",
+    "scripts/",
+    "tests/",
+    "docs/",
+    "examples/",
+    "fixtures/",
+    "test_fixtures/",
+    "formal/",
+    "actions/",
+    "instructions/",
+    "eos/templates/",
+    "eos/eos_templates/",
+    "framework/eos_templates/",
+)
+
+_PRIV05_PII_KEYS: tuple[str, ...] = ("sender_email", "reply_to")
+
 PRIVACY_GATE_DECISIONS: tuple[str, ...] = (
     "allow_tracked",
     "allow_private_gitignored",
@@ -244,8 +281,52 @@ def _find_shared_repo_config_path(root: Path) -> Path | None:
     return None
 
 
-def load_privacy_policy(repo_root: Path | str) -> dict[str, Any]:
-    """Load merged privacy policy from repo config and ``.eos-local/privacy_policy.yaml``."""
+def _extract_master_privacy_layer(master_policy: dict[str, Any] | None) -> dict[str, Any]:
+    """Load and normalize optional privacy settings from ``~/.eos/master_policy.yaml``."""
+    if master_policy is None:
+        try:
+            mp = eos_config.load_master_policy()
+        except Exception as exc:  # noqa: BLE001
+            raise PrivacyPolicyError(
+                f"Failed to load Master Policy for privacy clamping: {exc}",
+                decision="block_private_in_tracked_path",
+            ) from exc
+    elif isinstance(master_policy, dict):
+        mp = dict(master_policy)
+    else:
+        raise PrivacyPolicyError(
+            "master_policy must be a mapping",
+            decision="block_private_in_tracked_path",
+        )
+
+    out: dict[str, Any] = {}
+    nested = mp.get("privacy")
+    if nested is not None:
+        if not isinstance(nested, dict):
+            raise PrivacyPolicyError(
+                "privacy: section in master_policy.yaml must be a YAML mapping",
+                decision="block_private_in_tracked_path",
+            )
+        out.update(nested)
+    for key in (
+        "force_private_categories",
+        "force_private_streams",
+        "force_private_tags",
+        "private_departments",
+        "private_storage_root",
+        "auto_redirect_enabled",
+    ):
+        if key in mp and mp[key] is not None and key not in out:
+            out[key] = mp[key]
+    return out
+
+
+def load_privacy_policy(
+    repo_root: Path | str,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load merged privacy policy from repo config, ``.eos-local/privacy_policy.yaml``, and Master Policy."""
     root = Path(repo_root).expanduser().resolve()
     shared_path = _find_shared_repo_config_path(root)
     shared_doc = _load_yaml_mapping(shared_path, label="eos_repo_config.yaml") if shared_path else {}
@@ -279,9 +360,12 @@ def load_privacy_policy(repo_root: Path | str) -> dict[str, Any]:
             for k, v in local_nested.items():
                 local_priv.setdefault(k, v)
 
+    master_priv = _extract_master_privacy_layer(master_policy)
+
     categories: list[str] = []
     streams_pats: list[str] = []
     tags: list[str] = []
+    private_departments: list[str] = []
 
     def _extend_unique(target: list[str], additions: list[str]) -> None:
         seen = {x.lower() for x in target}
@@ -290,7 +374,7 @@ def load_privacy_policy(repo_root: Path | str) -> dict[str, Any]:
                 seen.add(item.lower())
                 target.append(item)
 
-    for layer in (shared_priv, local_priv):
+    for layer in (shared_priv, local_priv, master_priv):
         _extend_unique(
             categories,
             _coerce_str_list(layer.get("force_private_categories"), field_name="force_private_categories", lower=True),
@@ -303,23 +387,34 @@ def load_privacy_policy(repo_root: Path | str) -> dict[str, Any]:
             tags,
             _coerce_str_list(layer.get("force_private_tags"), field_name="force_private_tags", lower=True),
         )
+        _extend_unique(
+            private_departments,
+            _coerce_str_list(layer.get("private_departments"), field_name="private_departments", lower=True),
+        )
 
     storage_root = DEFAULT_PRIVATE_STORAGE_ROOT
-    if "private_storage_root" in shared_priv and shared_priv["private_storage_root"] is not None:
-        storage_root = _normalize_repo_rel_dir(shared_priv["private_storage_root"], field_name="private_storage_root")
-    if "private_storage_root" in local_priv and local_priv["private_storage_root"] is not None:
-        storage_root = _normalize_repo_rel_dir(local_priv["private_storage_root"], field_name="private_storage_root")
+    for layer in (shared_priv, local_priv, master_priv):
+        if "private_storage_root" in layer and layer["private_storage_root"] is not None:
+            storage_root = _normalize_repo_rel_dir(layer["private_storage_root"], field_name="private_storage_root")
 
     auto_redirect = False
     if "auto_redirect_enabled" in shared_priv and shared_priv["auto_redirect_enabled"] is not None:
         auto_redirect = _coerce_bool(shared_priv["auto_redirect_enabled"], field_name="auto_redirect_enabled")
     if "auto_redirect_enabled" in local_priv and local_priv["auto_redirect_enabled"] is not None:
         auto_redirect = _coerce_bool(local_priv["auto_redirect_enabled"], field_name="auto_redirect_enabled")
+    if "auto_redirect_enabled" in master_priv and master_priv["auto_redirect_enabled"] is not None:
+        master_redir = _coerce_bool(master_priv["auto_redirect_enabled"], field_name="auto_redirect_enabled")
+        if not master_redir:
+            auto_redirect = False
 
     return {
         "force_private_categories": categories,
         "force_private_streams": streams_pats,
         "force_private_tags": tags,
+        "private_departments": private_departments,
+        "builtin_force_private_categories": list(DEFAULT_FORCE_PRIVATE_CATEGORIES),
+        "builtin_force_private_tags": list(DEFAULT_FORCE_PRIVATE_TAGS),
+        "scoped_private_departments": sorted(SCOPED_PRIVATE_DEPARTMENTS),
         "private_storage_root": storage_root,
         "auto_redirect_enabled": auto_redirect,
     }
@@ -560,10 +655,14 @@ def _explain_private_policy_match(
     visibility: str | None = None,
     stream_id: str | None = None,
     stream_category: str | None = None,
+    stream_type: str | None = None,
+    department: str | None = None,
+    source_visibility: str | None = None,
     tags: list[str] | tuple[str, ...] | None = None,
     card_meta: dict[str, Any] | None = None,
     policy: dict[str, Any] | None = None,
     repo_root: Path | str | None = None,
+    _inferred_category: str | None = None,
 ) -> list[str]:
     eff_policy = policy
     if eff_policy is None:
@@ -574,6 +673,10 @@ def _explain_private_policy_match(
                 "force_private_categories": [],
                 "force_private_streams": [],
                 "force_private_tags": [],
+                "private_departments": [],
+                "builtin_force_private_categories": list(DEFAULT_FORCE_PRIVATE_CATEGORIES),
+                "builtin_force_private_tags": list(DEFAULT_FORCE_PRIVATE_TAGS),
+                "scoped_private_departments": sorted(SCOPED_PRIVATE_DEPARTMENTS),
                 "private_storage_root": DEFAULT_PRIVATE_STORAGE_ROOT,
                 "auto_redirect_enabled": False,
             }
@@ -582,19 +685,55 @@ def _explain_private_policy_match(
     eff_vis = visibility if visibility is not None else meta.get("visibility")
     eff_stream = stream_id if stream_id is not None else meta.get("stream")
     eff_tags = tags if tags is not None else (meta.get("tags") or [])
+    eff_dept = department if department is not None else meta.get("department")
+    eff_src_vis = source_visibility if source_visibility is not None else meta.get("source_visibility")
+    eff_stype = stream_type if stream_type is not None else meta.get("stream_type")
 
     eff_cat = stream_category
-    if not eff_cat and eff_stream and repo_root is not None:
+    if (not eff_cat or not eff_stype) and eff_stream and repo_root is not None:
         root = Path(repo_root).expanduser().resolve()
         for s in _load_all_configured_streams(root):
             if str(s.get("id") or "").strip().lower() == str(eff_stream).strip().lower():
-                eff_cat = str(s.get("category") or "").strip()
+                if not eff_cat:
+                    eff_cat = str(s.get("category") or "").strip()
+                if not eff_stype:
+                    eff_stype = str(s.get("stream_type") or s.get("type") or s.get("kind") or "").strip()
                 break
 
     reasons: list[str] = []
     vis_low = str(eff_vis or "").strip().lower()
     if vis_low == "private":
         reasons.append("visibility is 'private'")
+
+    src_vis_low = str(eff_src_vis or "").strip().lower()
+    if src_vis_low == "private_email":
+        reasons.append("source_visibility is 'private_email'")
+
+    builtin_cats = [str(c).strip().lower() for c in (eff_policy.get("builtin_force_private_categories") or []) if str(c).strip()]
+    builtin_tags = [str(t).strip().lower() for t in (eff_policy.get("builtin_force_private_tags") or []) if str(t).strip()]
+    scoped_depts = {str(d).strip().lower() for d in (eff_policy.get("scoped_private_departments") or []) if str(d).strip()}
+    priv_depts = [str(d).strip().lower() for d in (eff_policy.get("private_departments") or []) if str(d).strip()]
+    cfg_cats = [str(c).strip().lower() for c in (eff_policy.get("force_private_categories") or []) if str(c).strip()]
+
+    dept_low = str(eff_dept or "").strip().lower()
+    if dept_low:
+        if dept_low in scoped_depts:
+            reasons.append(f"department {dept_low!r} is in scoped private departments")
+        else:
+            for pat in [*builtin_cats, *cfg_cats, *priv_depts]:
+                if fnmatch.fnmatchcase(dept_low, pat):
+                    reasons.append(f"department {dept_low!r} matches private policy {pat!r}")
+                    break
+
+    stype_low = str(eff_stype or "").strip().lower()
+    if stype_low:
+        if stype_low in scoped_depts or stype_low == "triage_inbox":
+            reasons.append(f"stream_type {stype_low!r} requires private isolation")
+        else:
+            for pat in [*builtin_cats, *cfg_cats]:
+                if fnmatch.fnmatchcase(stype_low, pat):
+                    reasons.append(f"stream_type {stype_low!r} matches private policy {pat!r}")
+                    break
 
     stream_clean = str(eff_stream or "").strip()
     if stream_clean:
@@ -605,12 +744,32 @@ def _explain_private_policy_match(
 
     cat_clean = str(eff_cat or "").strip().lower()
     if cat_clean:
-        for pat in eff_policy.get("force_private_categories") or []:
-            if fnmatch.fnmatchcase(cat_clean, str(pat).lower()):
+        matched_cat = False
+        for pat in cfg_cats:
+            if fnmatch.fnmatchcase(cat_clean, pat):
                 reasons.append(f"stream category {cat_clean!r} matches force_private_categories {pat!r}")
+                matched_cat = True
+                break
+        if not matched_cat:
+            if cat_clean in scoped_depts:
+                reasons.append(f"stream category {cat_clean!r} is a scoped private department")
+            else:
+                for pat in builtin_cats:
+                    if fnmatch.fnmatchcase(cat_clean, pat):
+                        reasons.append(f"stream category {cat_clean!r} matches built-in private category {pat!r}")
+                        break
+    elif _inferred_category:
+        inf_low = str(_inferred_category).strip().lower()
+        for pat in cfg_cats:
+            if fnmatch.fnmatchcase(inf_low, pat):
+                reasons.append(f"stream category {inf_low!r} matches force_private_categories {pat!r}")
                 break
 
-    force_tags = [str(t).strip().lower() for t in (eff_policy.get("force_private_tags") or []) if str(t).strip()]
+    # Built-in defaults NEVER add generic ops/support/crisis to force_private_tags
+    force_tags = [
+        *[str(t).strip().lower() for t in (eff_policy.get("force_private_tags") or []) if str(t).strip()],
+        *builtin_tags,
+    ]
     if isinstance(eff_tags, (list, tuple)):
         for raw_tag in eff_tags:
             t_low = str(raw_tag or "").strip().lower()
@@ -629,6 +788,9 @@ def card_matches_private_policy(
     visibility: str | None = None,
     stream_id: str | None = None,
     stream_category: str | None = None,
+    stream_type: str | None = None,
+    department: str | None = None,
+    source_visibility: str | None = None,
     tags: list[str] | tuple[str, ...] | None = None,
     card_meta: dict[str, Any] | None = None,
     policy: dict[str, Any] | None = None,
@@ -640,6 +802,9 @@ def card_matches_private_policy(
             visibility=visibility,
             stream_id=stream_id,
             stream_category=stream_category,
+            stream_type=stream_type,
+            department=department,
+            source_visibility=source_visibility,
             tags=tags,
             card_meta=card_meta,
             policy=policy,
@@ -817,6 +982,9 @@ def enforce_card_write_privacy(
     card_id: str,
     visibility: str | None = None,
     stream_id: str | None = None,
+    department: str | None = None,
+    source_visibility: str | None = None,
+    stream_type: str | None = None,
     tags: list[str] | tuple[str, ...] | None = None,
 ) -> dict[str, Any]:
     """Enforce ``evaluate_card_privacy_gate()`` before writing a card to disk.
@@ -831,9 +999,15 @@ def enforce_card_write_privacy(
 
     owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
     owning_sid = str((owning_stream or {}).get("id") or "").strip() or None
-    owning_cat = str((owning_stream or {}).get("category") or "").strip() or _infer_epic_category(
-        ep_dir.name, _rel_posix(ep_dir, root)
-    )
+    explicit_cat = str((owning_stream or {}).get("category") or "").strip() or None
+    inferred_cat = None if explicit_cat else _infer_epic_category(ep_dir.name, _rel_posix(ep_dir, root))
+    owning_cat = explicit_cat or inferred_cat
+    owning_stype = str(
+        (owning_stream or {}).get("stream_type")
+        or (owning_stream or {}).get("type")
+        or (owning_stream or {}).get("kind")
+        or ""
+    ).strip() or None
     target_is_private_stream = bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
         ep_dir, root, policy
     )
@@ -843,10 +1017,14 @@ def enforce_card_write_privacy(
         _explain_private_policy_match(
             visibility=visibility,
             stream_id=owning_sid,
-            stream_category=owning_cat,
+            stream_category=explicit_cat,
+            stream_type=stream_type or owning_stype,
+            department=department,
+            source_visibility=source_visibility,
             tags=tags,
             policy=policy,
             repo_root=root,
+            _inferred_category=inferred_cat,
         )
     )
     if stream_id and stream_id != owning_sid:
@@ -855,10 +1033,19 @@ def enforce_card_write_privacy(
             None,
         )
         arg_cat = str((arg_stream_obj or {}).get("category") or "").strip() or None
+        arg_stype = str(
+            (arg_stream_obj or {}).get("stream_type")
+            or (arg_stream_obj or {}).get("type")
+            or (arg_stream_obj or {}).get("kind")
+            or ""
+        ).strip() or None
         for r in _explain_private_policy_match(
             visibility=visibility,
             stream_id=stream_id,
             stream_category=arg_cat,
+            stream_type=stream_type or arg_stype,
+            department=department,
+            source_visibility=source_visibility,
             tags=tags,
             policy=policy,
             repo_root=root,
@@ -1030,9 +1217,16 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
             continue
         owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
         owning_sid = str((owning_stream or {}).get("id") or "").strip() or None
-        owning_cat = str((owning_stream or {}).get("category") or "").strip() or _infer_epic_category(
+        explicit_owning_cat = str((owning_stream or {}).get("category") or "").strip() or None
+        inferred_owning_cat = None if explicit_owning_cat else _infer_epic_category(
             ep_dir.name, _rel_posix(ep_dir, root)
         )
+        owning_stype = str(
+            (owning_stream or {}).get("stream_type")
+            or (owning_stream or {}).get("type")
+            or (owning_stream or {}).get("kind")
+            or ""
+        ).strip() or None
         ep_is_private_stream = bool((owning_stream or {}).get("private", False)) or _is_under_private_storage(
             ep_dir, root, policy
         )
@@ -1041,32 +1235,43 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
                 continue
             meta, _body = _split_card_front_matter(cf)
             card_stream = str(meta.get("stream") or "").strip() or None
-            card_stream_cat = owning_cat
+            card_stream_cat = explicit_owning_cat
+            card_inferred_cat = inferred_owning_cat
+            card_stype = owning_stype
             if card_stream and card_stream != owning_sid:
                 matched_s = next(
                     (s for s in configured_streams if str(s.get("id") or "").strip().lower() == card_stream.lower()),
                     None,
                 )
-                if matched_s is not None and matched_s.get("category"):
-                    card_stream_cat = str(matched_s["category"]).strip()
+                if matched_s is not None:
+                    if matched_s.get("category"):
+                        card_stream_cat = str(matched_s["category"]).strip()
+                        card_inferred_cat = None
+                    stype_val = matched_s.get("stream_type") or matched_s.get("type") or matched_s.get("kind")
+                    if stype_val:
+                        card_stype = str(stype_val).strip()
             reasons = _explain_private_policy_match(
                 visibility=meta.get("visibility"),
                 stream_id=card_stream or owning_sid,
                 stream_category=card_stream_cat,
+                stream_type=card_stype,
                 tags=meta.get("tags") if isinstance(meta.get("tags"), list) else [],
                 card_meta=meta,
                 policy=policy,
                 repo_root=root,
+                _inferred_category=card_inferred_cat,
             )
             if card_stream and owning_sid and card_stream != owning_sid:
                 extra_reasons = _explain_private_policy_match(
                     visibility=meta.get("visibility"),
                     stream_id=owning_sid,
-                    stream_category=owning_cat,
+                    stream_category=explicit_owning_cat,
+                    stream_type=owning_stype,
                     tags=meta.get("tags") if isinstance(meta.get("tags"), list) else [],
                     card_meta=meta,
                     policy=policy,
                     repo_root=root,
+                    _inferred_category=inferred_owning_cat,
                 )
                 for r in extra_reasons:
                     if r not in reasons:
@@ -1225,6 +1430,103 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
                 details={"gate_decision": decision, "card_id": rec["card_id"]},
             )
 
+    # 4. PRIV-05: Detect private-department policies or private_email / sender_email / reply_to PII in tracked/staged files
+    if is_git:
+        priv05_seen: set[str] = set()
+
+        def _check_priv05_mapping(rel_p: str, mapping: dict[str, Any]) -> None:
+            if rel_p in priv05_seen:
+                return
+            hits: list[str] = []
+            if mapping.get("private_department") is True:
+                hits.append("private_department: true")
+            src_vis = str(mapping.get("source_visibility") or "").strip().lower()
+            if src_vis == "private_email":
+                hits.append("source_visibility: private_email")
+            for pii_key in _PRIV05_PII_KEYS:
+                val = mapping.get(pii_key)
+                if val is not None and str(val).strip():
+                    hits.append(f"{pii_key} PII")
+            if hits:
+                priv05_seen.add(rel_p)
+                _add_finding(
+                    code="PRIV-05",
+                    severity="error",
+                    path=rel_p,
+                    reason=(
+                        f"Tracked or staged file {rel_p!r} contains private-department policy or "
+                        f"private_email PII ({', '.join(hits)})."
+                    ),
+                    remediation=(
+                        f"Untrack/unstage (`git rm --cached {rel_p}` / `git reset HEAD -- {rel_p}`) and store "
+                        f"private policies in `.eos-local/private/policies/` or strip sender PII from tracked cards."
+                    ),
+                    details={"priv05_hits": hits},
+                )
+
+        # (a) Any tracked/staged file under .eos-local/private/policies/ (or .eos-local/private/)
+        for rel_p in sorted(combined_git):
+            norm_rel = rel_p.replace("\\", "/")
+            while norm_rel.startswith("./"):
+                norm_rel = norm_rel[2:]
+            if norm_rel.startswith(".eos-local/private/policies/") or norm_rel == ".eos-local/private/policies":
+                priv05_seen.add(norm_rel)
+                _add_finding(
+                    code="PRIV-05",
+                    severity="error",
+                    path=norm_rel,
+                    reason=f"Private-department policy {norm_rel!r} is tracked or staged in Git.",
+                    remediation=f"Untrack/unstage immediately (`git rm --cached {norm_rel}`) and keep `.eos-local/` gitignored.",
+                    details={"priv05_hits": ["private_policies_dir"]},
+                )
+                continue
+
+            if norm_rel.startswith(_PRIV05_SKIP_PREFIXES):
+                continue
+            if norm_rel.startswith("framework/eos_templates/"):
+                continue
+
+            full_p = root / norm_rel
+            if full_p.is_symlink() or not full_p.is_file():
+                continue
+
+            suf = full_p.suffix.lower()
+            if suf == ".md":
+                fm, _ = _split_card_front_matter(full_p)
+                if fm:
+                    _check_priv05_mapping(norm_rel, fm)
+            elif suf in (".yaml", ".yml"):
+                try:
+                    raw_y = full_p.read_text(encoding="utf-8", errors="replace")
+                    parsed_y = eos_config.yaml_safe_load(raw_y)
+                    if isinstance(parsed_y, dict):
+                        _check_priv05_mapping(norm_rel, parsed_y)
+                except Exception:  # noqa: BLE001
+                    pass
+            elif suf == ".json":
+                try:
+                    raw_j = full_p.read_text(encoding="utf-8", errors="replace")
+                    parsed_j = json.loads(raw_j)
+                    if isinstance(parsed_j, dict):
+                        _check_priv05_mapping(norm_rel, parsed_j)
+                except Exception:  # noqa: BLE001
+                    pass
+
+        # (b) Unignored .eos-local/private/policies/ on disk
+        priv_pol_dir = root / ".eos-local" / "private" / "policies"
+        if priv_pol_dir.is_dir() and not priv_pol_dir.is_symlink():
+            probe_pol = ".eos-local/private/policies/.privacy_probe.yaml"
+            pol_ignored = _git_check_ignored(root, [".eos-local/private/policies", probe_pol])
+            if ".eos-local/private/policies" not in pol_ignored and probe_pol not in pol_ignored:
+                _add_finding(
+                    code="PRIV-05",
+                    severity="error",
+                    path=".eos-local/private/policies",
+                    reason="Private-department policies directory `.eos-local/private/policies` is NOT gitignored.",
+                    remediation="Add `.eos-local/` to `.gitignore` immediately.",
+                    details={"priv05_hits": ["unignored_private_policies_dir"]},
+                )
+
     err_count = sum(1 for f in findings if f["severity"] == "error")
     warn_count = sum(1 for f in findings if f["severity"] == "warning")
     ok = (err_count == 0) and (not strict or warn_count == 0)
@@ -1301,6 +1603,7 @@ def _build_hook_block(root: Path) -> str:
     q_epic = shlex.quote(str(local_epic))
     lines = [
         PRIVACY_HOOK_START,
+        "# Enforces PRIV-01..PRIV-05 (private streams/cards, private-department policies, and private_email PII)",
         '_eos_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
         '_eos_py=""',
         'if command -v python3 >/dev/null 2>&1 && python3 -c "import yaml" >/dev/null 2>&1; then',
@@ -1702,11 +2005,14 @@ def move_card_to_private_stream(
 
 
 __all__ = [
+    "DEFAULT_FORCE_PRIVATE_CATEGORIES",
+    "DEFAULT_FORCE_PRIVATE_TAGS",
     "DEFAULT_PRIVATE_STORAGE_ROOT",
     "PRIVACY_GATE_DECISIONS",
     "PRIVACY_HOOK_END",
     "PRIVACY_HOOK_START",
     "PrivacyPolicyError",
+    "SCOPED_PRIVATE_DEPARTMENTS",
     "VALID_VISIBILITIES",
     "card_matches_private_policy",
     "check_privacy",

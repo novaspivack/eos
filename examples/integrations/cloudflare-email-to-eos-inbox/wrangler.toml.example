@@ -9,6 +9,15 @@ compatibility_date = "2026-12-01"
 # Routing mode: "gmail" (forward to +eos-inbox Gmail address) or "github_dispatch" (private companion repo)
 DELIVERY_MODE = "gmail"
 
+# Two-Tier public support mode: "support_public_quarantined", "private_only" (default), or "disabled"
+SUPPORT_PUBLIC_MODE = "private_only"
+
+# Comma-separated public support addresses routed to private #1 Inbox when SUPPORT_PUBLIC_MODE = "support_public_quarantined"
+SUPPORT_ADDRESSES = ""
+
+# Optional comma-separated blocked sender emails or @domain entries for public support intake
+BLOCKED_SENDERS = ""
+
 # Comma-separated exact emails or @domain allowlist (fail-closed when empty)
 ALLOWED_SENDERS = "agent@example.com,@trusted-org.example"
 

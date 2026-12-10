@@ -1,6 +1,9 @@
 name: incident-postmortem-loop
 title: "SRE Ops Round & Blameless Postmortem Loop"
 description: "Read-Only SRE Ops Round -> Quarantine INC-*/BUG-* -> Fix + Regression Test -> Blameless Postmortem & Preventive Ratchet -> Human Gate."
+department: sre-operations
+visibility: public
+private_department: false
 vars:
   environment: "staging/prod"
   incident_title: "Operational Anomaly"
