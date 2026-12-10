@@ -1,0 +1,24 @@
+EOS Verification Receipt (v1.9.0)
+Card: S3-01
+Epic: EPIC_031_HRD
+Agent: roto-auditor
+Git HEAD: dd6946a2715cffcbf15b15ca47ea0003aec5c1c9
+Owned Files SHA-256: sha256:e25cc50eeaf09137f3c3fb18acc70bb0f6d82f3c9a24e8127a9cd116abd7a60b
+Writer Tool: antigravity
+Command: /usr/bin/python3 -c 'import pathlib; p=pathlib.Path('"'"'specs/EPIC_031_HRD/findings/05_ROTO_ROOTER_SECURITY_CONTROL_AUDIT.md'"'"'); assert p.is_file() and p.stat().st_size > 2000'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-10T08:21:31Z
+Finished (UTC): 2026-12-10T08:21:31Z
+Duration (s): 0.027
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-c", "import pathlib; p=pathlib.Path('specs/EPIC_031_HRD/findings/05_ROTO_ROOTER_SECURITY_CONTROL_AUDIT.md'); assert p.is_file() and p.stat().st_size > 2000"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+

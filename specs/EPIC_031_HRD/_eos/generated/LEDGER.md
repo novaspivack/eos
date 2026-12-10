@@ -10,16 +10,16 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
 | S2 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
-| S3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
+| S3 | 2 | 0 | 0 | 1 | 0 | 0 | 0 | 3 |
 | S4 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S5 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **7** | **0** | **0** | **11** | **0** | **0** | **0** | **18** |
+| **Total** | **6** | **0** | **0** | **12** | **0** | **0** | **0** | **18** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 11 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
+| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 12 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
 
 ## Cards
 
@@ -48,7 +48,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Pass 2 Discovery — Cold Cross-Seam Security, Privacy, Control, Concurrency & Recovery Roto-Rooter Hunt (On Final Pass-1 Code) | todo | — | roto-rooter-audit | — | G3 | S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07 |
+| [S3-01](../work/S3-01.md) | Pass 2 Discovery — Cold Cross-Seam Security, Privacy, Control, Concurrency & Recovery Roto-Rooter Hunt (On Final Pass-1 Code) | done | — | roto-rooter-audit | — | G3 | S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07 |
 | [S3-02](../work/S3-02.md) | Pass 2 Remediation — Fix All Security, Privacy, Trust-Boundary & Constitution Defects + Sibling Sweeps & Regression Tests | todo | — | fix-security-privacy | — | G3 | S3-01 |
 | [S3-03](../work/S3-03.md) | Pass 2 Remediation — Fix All Control-Plane, Concurrency, Rollback Saga, Autopilot v2, Doctor & Missing-Test Backfill Gaps | todo | — | fix-control-concurrency-tests | — | G3 | S3-01 |
 
