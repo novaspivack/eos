@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
+<!-- eos-i18n-source-sha256: ae3d5547f7b227278b1cb8eb51dce9b129d34403770ab4c620d171a877ab1192 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: OS multiagente 100 % gratuito, open source y nativo en Git
 
