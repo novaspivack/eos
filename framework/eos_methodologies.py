@@ -20,6 +20,7 @@ Provides:
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -27,8 +28,14 @@ import os
 import re
 import stat
 import sys
+import threading
 from pathlib import Path, PurePosixPath
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    _fcntl = None  # type: ignore[assignment]
 
 try:
     from _atomic import atomic_write_json, atomic_write_text  # type: ignore[import-not-found]
@@ -98,6 +105,89 @@ GSTACK_SKILL_NAMES: tuple[str, ...] = (
 )
 
 SKILL_WAIVERS_REL_PATH = ".eos-local/skill_waivers.json"
+SKILL_WAIVERS_LOCK_FILENAME = ".skill_waivers.lock"
+
+
+class SkillWaiverError(ValueError):
+    """Raised when ``.eos-local/skill_waivers.json`` is corrupt, symlinked, or unreadable."""
+
+
+_WAIVER_LOCK_TLS = threading.local()
+_WAIVER_INPROC_GUARD = threading.Lock()
+_WAIVER_INPROC_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _held_waiver_locks() -> list[str]:
+    held = getattr(_WAIVER_LOCK_TLS, "locks", None)
+    if held is None:
+        held = []
+        _WAIVER_LOCK_TLS.locks = held
+    return held
+
+
+def _waiver_inproc_lock(key: str) -> threading.Lock:
+    with _WAIVER_INPROC_GUARD:
+        lock = _WAIVER_INPROC_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _WAIVER_INPROC_LOCKS[key] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def _skill_waivers_lock(resolved_root: Path) -> Iterator[Path]:
+    """Acquire non-nested ``0o600`` advisory flock on ``.eos-local/.skill_waivers.lock``."""
+    held = _held_waiver_locks()
+    if held:
+        raise SkillWaiverError(f"Forbidden nested skill-waiver lock acquisition: {' -> '.join(held)}")
+    local_dir = resolved_root / ".eos-local"
+    if local_dir.is_symlink():
+        raise SkillWaiverError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(local_dir, 0o700)
+        except OSError:
+            pass
+    if not local_dir.resolve().is_relative_to(resolved_root):
+        raise SkillWaiverError(f".eos-local escapes repository root: {local_dir}")
+    lock_path = local_dir / SKILL_WAIVERS_LOCK_FILENAME
+    if lock_path.is_symlink():
+        raise SkillWaiverError(f"Refusing symlinked {SKILL_WAIVERS_LOCK_FILENAME}: {lock_path}")
+    key = str(lock_path.resolve())
+    inproc = _waiver_inproc_lock(key)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(lock_path), flags, 0o600)
+        except OSError as exc:
+            raise SkillWaiverError(f"Failed opening {lock_path}: {exc}") from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise SkillWaiverError(f"Waiver lock path is not a regular file: {lock_path}")
+            if os.name != "nt" and hasattr(os, "fchmod"):
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX)
+            held.append(SKILL_WAIVERS_LOCK_FILENAME)
+            try:
+                yield lock_path
+            finally:
+                if held and held[-1] == SKILL_WAIVERS_LOCK_FILENAME:
+                    held.pop()
+                elif SKILL_WAIVERS_LOCK_FILENAME in held:
+                    held.remove(SKILL_WAIVERS_LOCK_FILENAME)
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            os.close(fd)
 
 VALID_METHODOLOGY_KINDS: tuple[str, ...] = (
     "handbook",
@@ -1242,33 +1332,64 @@ def _skill_waivers_path(repo_root: Path | str) -> Path:
 
 
 def _read_json_0600_nofollow(path: Path, resolved_root: Path) -> dict[str, Any]:
-    if path.is_symlink() or not path.is_file():
+    if path.is_symlink():
+        raise SkillWaiverError(f"Refusing symlinked skill_waivers.json: {path}")
+    if not path.exists():
         return {"schema_version": 1, "waivers": {}}
+    if not path.is_file():
+        raise SkillWaiverError(f"Expected regular file for skill_waivers.json: {path}")
+    if not path.resolve().is_relative_to(resolved_root):
+        raise SkillWaiverError(f"skill_waivers.json escapes repository root: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     try:
-        if not path.resolve().is_relative_to(resolved_root):
-            return {"schema_version": 1, "waivers": {}}
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(str(path), flags)
-        try:
-            raw = os.read(fd, 2 * 1024 * 1024).decode("utf-8", errors="replace").strip()
-        finally:
-            os.close(fd)
-        doc = json.loads(raw) if raw else {}
-        if not isinstance(doc, dict):
-            return {"schema_version": 1, "waivers": {}}
-        waivers = doc.get("waivers")
-        return {
-            "schema_version": int(doc.get("schema_version") or 1),
-            "waivers": {str(k): dict(v) for k, v in waivers.items() if isinstance(v, dict)} if isinstance(waivers, dict) else {},
-        }
-    except Exception:
-        return {"schema_version": 1, "waivers": {}}
+    except OSError as exc:
+        raise SkillWaiverError(f"Failed opening {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise SkillWaiverError(f"skill_waivers.json is not a regular file: {path}")
+        chunks: list[bytes] = []
+        total = 0
+        max_bytes = 2 * 1024 * 1024
+        while total < max_bytes:
+            chunk = os.read(fd, min(65536, max_bytes - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        raw = b"".join(chunks).decode("utf-8").strip()
+    except UnicodeDecodeError as exc:
+        raise SkillWaiverError(f"Corrupt UTF-8 in {path}: {exc}") from exc
+    except OSError as exc:
+        raise SkillWaiverError(f"Failed reading {path}: {exc}") from exc
+    finally:
+        os.close(fd)
+    if not raw:
+        raise SkillWaiverError(f"Corrupt empty {path} (refusing to overwrite existing ledger)")
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SkillWaiverError(f"Corrupt JSON in {path}: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise SkillWaiverError(f"Invalid skill_waivers.json schema in {path}: expected JSON object")
+    waivers = doc.get("waivers")
+    if waivers is not None and not isinstance(waivers, dict):
+        raise SkillWaiverError(f"Invalid skill_waivers.json schema in {path}: 'waivers' must be an object")
+    return {
+        "schema_version": int(doc.get("schema_version") or 1),
+        "waivers": {str(k): dict(v) for k, v in waivers.items() if isinstance(v, dict)} if isinstance(waivers, dict) else {},
+    }
 
 
 def load_skill_waivers(repo_root: Path | str) -> dict[str, Any]:
     """Load SHA-256-pinned skill waiver approvals/denials from ``0o600`` ``.eos-local/skill_waivers.json``."""
     resolved_root = _resolve_repo_root(repo_root)
-    return _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
+    waivers_path = resolved_root / SKILL_WAIVERS_REL_PATH
+    if not waivers_path.exists() and not waivers_path.is_symlink():
+        return {"schema_version": 1, "waivers": {}}
+    with _skill_waivers_lock(resolved_root):
+        return _read_json_0600_nofollow(waivers_path, resolved_root)
 
 
 def _save_skill_waivers(resolved_root: Path, doc: dict[str, Any]) -> Path:
@@ -1310,12 +1431,13 @@ def request_skill_waiver(
 
     esc = adjudication.get("escalation") if isinstance(adjudication.get("escalation"), Mapping) else {}
     target = "mandated_agent" if verdict == "escalate_to_mandated_agent" else "human"
+    waivers_path = resolved_root / SKILL_WAIVERS_REL_PATH
 
-    doc = _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
-    waivers = doc["waivers"]
-    existing = waivers.get(sha256)
-    if isinstance(existing, dict) and existing.get("decision") in ("pending", "approved", "denied", "constrained"):
-        return {"ok": True, "persisted": False, "already_recorded": True, "waiver": dict(existing)}
+    with _skill_waivers_lock(resolved_root):
+        doc = _read_json_0600_nofollow(waivers_path, resolved_root)
+        existing = doc["waivers"].get(sha256)
+        if isinstance(existing, dict) and existing.get("decision") in ("pending", "approved", "denied", "constrained"):
+            return {"ok": True, "persisted": False, "already_recorded": True, "waiver": dict(existing)}
 
     now_str = _utc_iso_now()
     decision_id: str | None = None
@@ -1386,8 +1508,14 @@ def request_skill_waiver(
         "created_at": now_str,
         "updated_at": now_str,
     }
-    waivers[sha256] = rec
-    _save_skill_waivers(resolved_root, doc)
+    with _skill_waivers_lock(resolved_root):
+        doc = _read_json_0600_nofollow(waivers_path, resolved_root)
+        waivers = doc["waivers"]
+        existing_now = waivers.get(sha256)
+        if isinstance(existing_now, dict) and existing_now.get("decision") in ("pending", "approved", "denied", "constrained"):
+            return {"ok": True, "persisted": False, "already_recorded": True, "waiver": dict(existing_now)}
+        waivers[sha256] = rec
+        _save_skill_waivers(resolved_root, doc)
     return {
         "ok": True,
         "persisted": True,
@@ -1424,25 +1552,27 @@ def decide_skill_waiver(
         raise ValueError(f"Invalid waiver decision {decision!r}; expected approved, denied, or constrained")
 
     norm_atype = str(actor_type or "human").strip().lower()
-    doc = _read_json_0600_nofollow(resolved_root / SKILL_WAIVERS_REL_PATH, resolved_root)
-    waivers = doc["waivers"]
-    rec = dict(waivers.get(clean_sha) or {"sha256": clean_sha, "target": "human", "created_at": _utc_iso_now()})
-    target = str(rec.get("target") or "human")
-    if norm_dec in ("approved", "constrained"):
-        if target == "human" and norm_atype != "human":
-            raise PermissionError("Human-escalated skill waiver requires actor_type='human'")
-        if target == "mandated_agent" and norm_atype not in ("human", "arbiter", "cosign"):
-            raise PermissionError(f"Actor type {actor_type!r} cannot approve mandated-agent skill waiver")
+    waivers_path = resolved_root / SKILL_WAIVERS_REL_PATH
+    with _skill_waivers_lock(resolved_root):
+        doc = _read_json_0600_nofollow(waivers_path, resolved_root)
+        waivers = doc["waivers"]
+        rec = dict(waivers.get(clean_sha) or {"sha256": clean_sha, "target": "human", "created_at": _utc_iso_now()})
+        target = str(rec.get("target") or "human")
+        if norm_dec in ("approved", "constrained"):
+            if target == "human" and norm_atype != "human":
+                raise PermissionError("Human-escalated skill waiver requires actor_type='human'")
+            if target == "mandated_agent" and norm_atype not in ("human", "arbiter", "cosign"):
+                raise PermissionError(f"Actor type {actor_type!r} cannot approve mandated-agent skill waiver")
 
-    now_str = _utc_iso_now()
-    rec["decision"] = norm_dec
-    rec["decided_by"] = str(actor or "human").strip() or "human"
-    rec["decided_actor_type"] = norm_atype
-    rec["reason"] = _clean_single_line(reason, max_len=200)
-    rec["forbidden_steps"] = [_clean_single_line(s, max_len=140) for s in forbidden_steps if str(s).strip()]
-    rec["updated_at"] = now_str
-    waivers[clean_sha] = rec
-    _save_skill_waivers(resolved_root, doc)
+        now_str = _utc_iso_now()
+        rec["decision"] = norm_dec
+        rec["decided_by"] = str(actor or "human").strip() or "human"
+        rec["decided_actor_type"] = norm_atype
+        rec["reason"] = _clean_single_line(reason, max_len=200)
+        rec["forbidden_steps"] = [_clean_single_line(s, max_len=140) for s in forbidden_steps if str(s).strip()]
+        rec["updated_at"] = now_str
+        waivers[clean_sha] = rec
+        _save_skill_waivers(resolved_root, doc)
 
     dec_id = str(rec.get("decision_id") or "").strip()
     if dec_id:
@@ -2194,6 +2324,7 @@ __all__ = [
     "MAX_RECOMMEND_LIMIT",
     "SKILL_POLICY_SANDBOX_GATE_DECISIONS",
     "SKILL_WAIVERS_REL_PATH",
+    "SkillWaiverError",
     "VALID_METHODOLOGY_KINDS",
     "adjudicate_skill_against_policy",
     "build_skill_sandbox_envelope",

@@ -21,6 +21,7 @@ quarantine with:
 from __future__ import annotations
 
 import contextlib
+import copy
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -2357,6 +2358,7 @@ def _evaluate_events_against_state(
     gov_shadow_mode: bool = False,
     event_blockers: dict[int, list[dict[str, Any]]] | None = None,
     event_policy_blocks: dict[int, str] | None = None,
+    cyclic_halted_indices: dict[int, str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     evaluated_events: list[dict[str, Any]] = []
     wake_recommendations: list[dict[str, Any]] = []
@@ -2384,6 +2386,7 @@ def _evaluate_events_against_state(
     slots_left = initial_slots_left
     blockers_map = event_blockers or {}
     pol_blocks_map = event_policy_blocks or {}
+    halted_map = cyclic_halted_indices or {}
 
     for idx, ev in enumerate(events):
         ev_type = str(ev.get("event_type") or "").strip()
@@ -2492,6 +2495,10 @@ def _evaluate_events_against_state(
                 gate_reason = "shadow_observe_only"
                 shadow_observed = True
 
+        if is_wake_cls and idx in halted_map:
+            gate_allowed = False
+            gate_reason = "halt_cyclic_deadlock"
+
         should_wake = bool(gate_allowed and is_wake_cls)
         if should_wake:
             if wake_target == "llm":
@@ -2585,6 +2592,7 @@ def _evaluate_events_against_state(
                 sup_reason = gate_reason
 
         record = {
+            "_event_idx": idx,
             "event_type": ev_type,
             "event_id": str(ev.get("event_id") or ""),
             "rule_id": rule_id,
@@ -2613,6 +2621,8 @@ def _evaluate_events_against_state(
             "blocking_decisions": [dict(b) for b in blocking_decs],
             "summary": str(ev.get("summary") or ""),
         }
+        if idx in halted_map:
+            record["reason"] = halted_map[idx]
         evaluated_events.append(record)
         if not is_wake_cls:
             local_noops.append(record)
@@ -2948,6 +2958,46 @@ def _apply_cyclic_deadlock_guard(
     return tripped
 
 
+def _detect_halted_cyclic_indices(
+    *,
+    root: Path,
+    wake_recs: list[dict[str, Any]],
+    pre_wake_recs: list[dict[str, Any]],
+    suppressed: list[dict[str, Any]],
+    orig_history: list[dict[str, Any]],
+    events: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[int, str]]:
+    """Run ``_apply_cyclic_deadlock_guard`` and map halted candidate wakes to ``{event_idx: reason}``."""
+    trial_suppressed = list(suppressed)
+    cyclic_deadlocks = _apply_cyclic_deadlock_guard(
+        wake_recs,
+        trial_suppressed,
+        history_events=orig_history + events,
+        repo_root=root,
+    )
+    if not cyclic_deadlocks:
+        return [], {}
+    kept_ids = {rec.get("_event_idx") for rec in wake_recs}
+    halted_indices: dict[int, str] = {}
+    for rec in pre_wake_recs:
+        eidx = rec.get("_event_idx")
+        if isinstance(eidx, int) and eidx not in kept_ids:
+            halted_indices[eidx] = "Cyclic dispatch deadlock halted"
+    for sup_rec in trial_suppressed:
+        eidx = sup_rec.get("_event_idx")
+        if isinstance(eidx, int) and eidx in halted_indices and sup_rec.get("reason"):
+            halted_indices[eidx] = str(sup_rec["reason"])
+    return cyclic_deadlocks, halted_indices
+
+
+def _strip_internal_event_indices(
+    *collections: list[dict[str, Any]],
+) -> None:
+    for seq in collections:
+        for rec in seq:
+            rec.pop("_event_idx", None)
+
+
 def _build_reflex_result(
     *,
     root: Path,
@@ -3170,6 +3220,7 @@ def evaluate_reflexes(
 
     if dry_run:
         state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        orig_history = list(state.get("dedup_history") or [])
         evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
             events=raw_events,
             rules_by_event=rules_by_event,
@@ -3191,14 +3242,48 @@ def evaluate_reflexes(
             event_blockers=event_blockers,
             event_policy_blocks=event_policy_blocks,
         )
-    else:
-        with _reflex_state_lock(root):
-            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        cyclic_deadlocks, halted_indices = _detect_halted_cyclic_indices(
+            root=root,
+            wake_recs=wake_recs,
+            pre_wake_recs=list(wake_recs),
+            suppressed=suppressed,
+            orig_history=orig_history,
+            events=raw_events,
+        )
+        if halted_indices:
             evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
                 events=raw_events,
                 rules_by_event=rules_by_event,
                 cfg=cfg,
                 state=state,
+                state_corrupt=state_corrupt,
+                eff_now=eff_now,
+                eff_kill_switch=eff_kill_switch,
+                eff_board_paused=eff_board_paused,
+                budget_band_allows=budget_band_allows,
+                global_trust_tier_trusted=global_trusted,
+                remaining_slots=remaining_slots,
+                mutate_state=False,
+                enforce_wake_rate_limit=eff_enforce_rate,
+                max_wakes_per_min=max_wakes_per_min,
+                gov_frozen=gov_frozen,
+                gov_fail_closed=gov_fail_closed,
+                gov_shadow_mode=gov_shadow_mode,
+                event_blockers=event_blockers,
+                event_policy_blocks=event_policy_blocks,
+                cyclic_halted_indices=halted_indices,
+            )
+        _strip_internal_event_indices(evaluated, wake_recs, suppressed, noops)
+    else:
+        with _reflex_state_lock(root):
+            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+            orig_history = list(state.get("dedup_history") or [])
+            trial_state = copy.deepcopy(state)
+            evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                events=raw_events,
+                rules_by_event=rules_by_event,
+                cfg=cfg,
+                state=trial_state,
                 state_corrupt=state_corrupt,
                 eff_now=eff_now,
                 eff_kill_switch=eff_kill_switch,
@@ -3215,6 +3300,40 @@ def evaluate_reflexes(
                 event_blockers=event_blockers,
                 event_policy_blocks=event_policy_blocks,
             )
+            cyclic_deadlocks, halted_indices = _detect_halted_cyclic_indices(
+                root=root,
+                wake_recs=wake_recs,
+                pre_wake_recs=list(wake_recs),
+                suppressed=suppressed,
+                orig_history=orig_history,
+                events=raw_events,
+            )
+            if halted_indices:
+                evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                    events=raw_events,
+                    rules_by_event=rules_by_event,
+                    cfg=cfg,
+                    state=state,
+                    state_corrupt=state_corrupt,
+                    eff_now=eff_now,
+                    eff_kill_switch=eff_kill_switch,
+                    eff_board_paused=eff_board_paused,
+                    budget_band_allows=budget_band_allows,
+                    global_trust_tier_trusted=global_trusted,
+                    remaining_slots=remaining_slots,
+                    mutate_state=not state_corrupt,
+                    enforce_wake_rate_limit=eff_enforce_rate,
+                    max_wakes_per_min=max_wakes_per_min,
+                    gov_frozen=gov_frozen,
+                    gov_fail_closed=gov_fail_closed,
+                    gov_shadow_mode=gov_shadow_mode,
+                    event_blockers=event_blockers,
+                    event_policy_blocks=event_policy_blocks,
+                    cyclic_halted_indices=halted_indices,
+                )
+            else:
+                state = trial_state
+            _strip_internal_event_indices(evaluated, wake_recs, suppressed, noops)
             if not state_corrupt:
                 _save_reflex_state(root, state)
                 state_persisted = True
@@ -3231,12 +3350,6 @@ def evaluate_reflexes(
         configured_streams=configured_streams,
         exclude_private=exclude_private,
         dry_run=dry_run,
-    )
-    cyclic_deadlocks = _apply_cyclic_deadlock_guard(
-        wake_recs,
-        suppressed,
-        history_events=list(state.get("dedup_history") or []) + raw_events,
-        repo_root=root,
     )
     human_wait_reminders = _collect_human_wait_reminders(
         root,
@@ -3489,6 +3602,7 @@ def reflex_tick(
 
     if dry_run:
         state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        orig_history = list(state.get("dedup_history") or [])
         evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
             events=raw_events,
             rules_by_event=rules_by_event,
@@ -3510,14 +3624,48 @@ def reflex_tick(
             event_blockers=event_blockers,
             event_policy_blocks=event_policy_blocks,
         )
-    else:
-        with _reflex_state_lock(root):
-            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+        cyclic_deadlocks, halted_indices = _detect_halted_cyclic_indices(
+            root=root,
+            wake_recs=wake_recs,
+            pre_wake_recs=list(wake_recs),
+            suppressed=suppressed,
+            orig_history=orig_history,
+            events=raw_events,
+        )
+        if halted_indices:
             evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
                 events=raw_events,
                 rules_by_event=rules_by_event,
                 cfg=cfg,
                 state=state,
+                state_corrupt=state_corrupt,
+                eff_now=eff_now,
+                eff_kill_switch=eff_kill_switch,
+                eff_board_paused=eff_board_paused,
+                budget_band_allows=budget_band_allows,
+                global_trust_tier_trusted=global_trusted,
+                remaining_slots=remaining_slots,
+                mutate_state=False,
+                enforce_wake_rate_limit=True,
+                max_wakes_per_min=max_wakes_per_min,
+                gov_frozen=gov_frozen,
+                gov_fail_closed=gov_fail_closed,
+                gov_shadow_mode=gov_shadow_mode,
+                event_blockers=event_blockers,
+                event_policy_blocks=event_policy_blocks,
+                cyclic_halted_indices=halted_indices,
+            )
+        _strip_internal_event_indices(evaluated, wake_recs, suppressed, noops)
+    else:
+        with _reflex_state_lock(root):
+            state, _exists, state_corrupt, _mode_ok = _load_reflex_state_readonly(root)
+            orig_history = list(state.get("dedup_history") or [])
+            trial_state = copy.deepcopy(state)
+            evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                events=raw_events,
+                rules_by_event=rules_by_event,
+                cfg=cfg,
+                state=trial_state,
                 state_corrupt=state_corrupt,
                 eff_now=eff_now,
                 eff_kill_switch=eff_kill_switch,
@@ -3534,6 +3682,40 @@ def reflex_tick(
                 event_blockers=event_blockers,
                 event_policy_blocks=event_policy_blocks,
             )
+            cyclic_deadlocks, halted_indices = _detect_halted_cyclic_indices(
+                root=root,
+                wake_recs=wake_recs,
+                pre_wake_recs=list(wake_recs),
+                suppressed=suppressed,
+                orig_history=orig_history,
+                events=raw_events,
+            )
+            if halted_indices:
+                evaluated, wake_recs, suppressed, noops = _evaluate_events_against_state(
+                    events=raw_events,
+                    rules_by_event=rules_by_event,
+                    cfg=cfg,
+                    state=state,
+                    state_corrupt=state_corrupt,
+                    eff_now=eff_now,
+                    eff_kill_switch=eff_kill_switch,
+                    eff_board_paused=eff_board_paused,
+                    budget_band_allows=budget_band_allows,
+                    global_trust_tier_trusted=global_trusted,
+                    remaining_slots=remaining_slots,
+                    mutate_state=not state_corrupt,
+                    enforce_wake_rate_limit=True,
+                    max_wakes_per_min=max_wakes_per_min,
+                    gov_frozen=gov_frozen,
+                    gov_fail_closed=gov_fail_closed,
+                    gov_shadow_mode=gov_shadow_mode,
+                    event_blockers=event_blockers,
+                    event_policy_blocks=event_policy_blocks,
+                    cyclic_halted_indices=halted_indices,
+                )
+            else:
+                state = trial_state
+            _strip_internal_event_indices(evaluated, wake_recs, suppressed, noops)
             if not state_corrupt:
                 _save_reflex_state(root, state)
                 state_persisted = True
@@ -3550,12 +3732,6 @@ def reflex_tick(
         configured_streams=configured_streams,
         exclude_private=exclude_private,
         dry_run=dry_run,
-    )
-    cyclic_deadlocks = _apply_cyclic_deadlock_guard(
-        wake_recs,
-        suppressed,
-        history_events=list(state.get("dedup_history") or []) + raw_events,
-        repo_root=root,
     )
     human_wait_reminders = _collect_human_wait_reminders(
         root,

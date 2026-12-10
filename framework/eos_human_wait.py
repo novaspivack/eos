@@ -861,6 +861,7 @@ def resume_human_wait(
     note: str = "",
     now_ts: float | int | datetime | str | None = None,
     card_meta: Any = None,
+    commit: bool = True,
 ) -> dict[str, Any]:
     """Human-only resume from ``waiting_for_human``, accumulating ``paused_wall_seconds``."""
     clean_epic_id = _normalize_id(epic_id, "epic_id")
@@ -878,110 +879,148 @@ def resume_human_wait(
         records = state["records"]
         rec = records.get(key)
         is_waiting = bool(isinstance(rec, dict) and rec.get("active"))
+        already_resumed_rec: dict[str, Any] | None = None
         recovered_from_meta = False
         if not is_waiting and _card_meta_indicates_human_wait(meta_dict):
             assert meta_dict is not None
-            is_waiting = True
-            recovered_from_meta = True
             raw_started = meta_dict.get("human_wait_started_at")
-            try:
-                rec_started_ts = _coerce_now_ts(raw_started) if raw_started else resumed_ts
-            except HumanWaitValidationError:
-                rec_started_ts = resumed_ts
-            rec_kind = str(meta_dict.get("awaiting_kind") or "manual_action").strip().lower()
-            if rec_kind not in VALID_AWAITING_KINDS:
-                rec_kind = "manual_action"
-            rec_paused = _coerce_nonneg_finite_float(
-                meta_dict.get("paused_wall_seconds"),
-                default=_coerce_nonneg_finite_float(rec.get("paused_wall_seconds") if isinstance(rec, dict) else 0.0),
-            )
-            prev_eps = list(rec.get("episodes") or []) if isinstance(rec, dict) else []
-            ep_num = int((rec.get("episode_count") if isinstance(rec, dict) else None) or len(prev_eps)) + 1
-            rec = {
-                "epic_id": clean_epic_id,
-                "card_id": clean_card_id,
-                "active": True,
-                "status": "waiting_for_human",
-                "awaiting": "owner",
-                "awaiting_kind": rec_kind,
-                "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
-                "requested_by": "agent",
-                "started_at": _ts_to_iso(rec_started_ts),
-                "started_at_ts": rec_started_ts,
-                "resumed_at": None,
-                "resumed_at_ts": None,
-                "resumed_by": None,
-                "resume_note": "",
-                "paused_wall_seconds": rec_paused,
-                "reminder_threshold_minutes": DEFAULT_REMINDER_THRESHOLD_MINUTES,
-                "reminder_sent": False,
-                "reminder_sent_at": None,
-                "reminder_sent_at_ts": None,
-                "reminder_dedup_key": "",
-                "episode_count": ep_num,
-                "episodes": [
-                    *prev_eps,
-                    {
-                        "episode": ep_num,
-                        "awaiting_kind": rec_kind,
-                        "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
-                        "requested_by": "agent",
-                        "started_at": _ts_to_iso(rec_started_ts),
-                        "started_at_ts": rec_started_ts,
-                        "resumed_at": None,
-                        "resumed_at_ts": None,
-                        "resumed_by": None,
-                        "paused_seconds": 0.0,
-                        "reminder_sent": False,
-                    },
-                ],
-            }
-        gate_decision = evaluate_human_wait_gate(
-            "resume_wait",
-            True,
-            is_waiting,
-            is_human,
-            bool(rec.get("reminder_sent")) if isinstance(rec, dict) else False,
-            False,
-        )
-        if gate_decision != "allow_human_resume":
+            meta_started_ts: float | None = None
+            if raw_started:
+                try:
+                    meta_started_ts = _coerce_now_ts(raw_started)
+                except HumanWaitValidationError:
+                    meta_started_ts = None
+
+            if isinstance(rec, dict) and str(rec.get("status") or "").strip().lower() == "resumed":
+                existing_started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=-1.0)
+                existing_resumed_ts = _coerce_nonneg_finite_float(rec.get("resumed_at_ts"), default=-1.0)
+                same_or_older_episode = (
+                    meta_started_ts is None
+                    or (existing_started_ts >= 0.0 and abs(meta_started_ts - existing_started_ts) <= 1.0)
+                    or (existing_resumed_ts >= 0.0 and meta_started_ts <= existing_resumed_ts)
+                )
+                if same_or_older_episode:
+                    already_resumed_rec = dict(rec)
+
+            if already_resumed_rec is None:
+                is_waiting = True
+                recovered_from_meta = True
+                rec_started_ts = meta_started_ts if meta_started_ts is not None else resumed_ts
+                rec_kind = str(meta_dict.get("awaiting_kind") or "manual_action").strip().lower()
+                if rec_kind not in VALID_AWAITING_KINDS:
+                    rec_kind = "manual_action"
+                rec_paused = _coerce_nonneg_finite_float(
+                    meta_dict.get("paused_wall_seconds"),
+                    default=_coerce_nonneg_finite_float(rec.get("paused_wall_seconds") if isinstance(rec, dict) else 0.0),
+                )
+                prev_eps = list(rec.get("episodes") or []) if isinstance(rec, dict) else []
+                ep_num = int((rec.get("episode_count") if isinstance(rec, dict) else None) or len(prev_eps)) + 1
+                rec = {
+                    "epic_id": clean_epic_id,
+                    "card_id": clean_card_id,
+                    "active": True,
+                    "status": "waiting_for_human",
+                    "awaiting": "owner",
+                    "awaiting_kind": rec_kind,
+                    "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
+                    "requested_by": "agent",
+                    "started_at": _ts_to_iso(rec_started_ts),
+                    "started_at_ts": rec_started_ts,
+                    "resumed_at": None,
+                    "resumed_at_ts": None,
+                    "resumed_by": None,
+                    "resume_note": "",
+                    "paused_wall_seconds": rec_paused,
+                    "reminder_threshold_minutes": DEFAULT_REMINDER_THRESHOLD_MINUTES,
+                    "reminder_sent": False,
+                    "reminder_sent_at": None,
+                    "reminder_sent_at_ts": None,
+                    "reminder_dedup_key": "",
+                    "episode_count": ep_num,
+                    "episodes": [
+                        *prev_eps,
+                        {
+                            "episode": ep_num,
+                            "awaiting_kind": rec_kind,
+                            "reason": str(meta_dict.get("human_wait_reason") or "Recovered wait episode"),
+                            "requested_by": "agent",
+                            "started_at": _ts_to_iso(rec_started_ts),
+                            "started_at_ts": rec_started_ts,
+                            "resumed_at": None,
+                            "resumed_at_ts": None,
+                            "resumed_by": None,
+                            "paused_seconds": 0.0,
+                            "reminder_sent": False,
+                        },
+                    ],
+                }
+
+        if already_resumed_rec is not None:
             if not is_human:
                 raise HumanWaitPermissionError(
                     f"Only a human owner may resume human-wait card {clean_card_id} (got actor={actor!r})"
                 )
-            raise HumanWaitStateError(
-                f"Card {clean_epic_id}/{clean_card_id} does not have an active human-wait state"
+            total_paused = _coerce_nonneg_finite_float(already_resumed_rec.get("paused_wall_seconds"), default=0.0)
+            resumed_iso = str(already_resumed_rec.get("resumed_at") or _ts_to_iso(resumed_ts))
+            rec_resumed_ts = _coerce_nonneg_finite_float(
+                already_resumed_rec.get("resumed_at_ts"), default=resumed_ts
             )
+            episode_paused = 0.0
+            eps = already_resumed_rec.get("episodes")
+            if isinstance(eps, list) and eps and isinstance(eps[-1], dict):
+                episode_paused = _coerce_nonneg_finite_float(eps[-1].get("paused_seconds"), default=0.0)
+            gate_decision = "allow_human_resume"
+            rec = already_resumed_rec
+        else:
+            gate_decision = evaluate_human_wait_gate(
+                "resume_wait",
+                True,
+                is_waiting,
+                is_human,
+                bool(rec.get("reminder_sent")) if isinstance(rec, dict) else False,
+                False,
+            )
+            if gate_decision != "allow_human_resume":
+                if not is_human:
+                    raise HumanWaitPermissionError(
+                        f"Only a human owner may resume human-wait card {clean_card_id} (got actor={actor!r})"
+                    )
+                raise HumanWaitStateError(
+                    f"Card {clean_epic_id}/{clean_card_id} does not have an active human-wait state"
+                )
 
-        assert isinstance(rec, dict)
-        started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=resumed_ts)
-        episode_paused = max(0.0, resumed_ts - started_ts)
-        prev_paused = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
-        total_paused = prev_paused + episode_paused
-        resumed_iso = _ts_to_iso(resumed_ts)
+            assert isinstance(rec, dict)
+            rec = copy.deepcopy(rec)
+            started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=resumed_ts)
+            episode_paused = max(0.0, resumed_ts - started_ts)
+            prev_paused = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
+            total_paused = prev_paused + episode_paused
+            resumed_iso = _ts_to_iso(resumed_ts)
+            rec_resumed_ts = resumed_ts
 
-        rec["active"] = False
-        rec["status"] = "resumed"
-        rec["awaiting"] = None
-        rec["resumed_at"] = resumed_iso
-        rec["resumed_at_ts"] = resumed_ts
-        rec["resumed_by"] = clean_actor
-        rec["resume_note"] = clean_note
-        rec["paused_wall_seconds"] = total_paused
-        rec["updated_at"] = resumed_iso
-        rec["updated_at_ts"] = resumed_ts
-        if recovered_from_meta:
-            rec["recovered_from_card_meta"] = True
+            rec["active"] = False
+            rec["status"] = "resumed"
+            rec["awaiting"] = None
+            rec["resumed_at"] = resumed_iso
+            rec["resumed_at_ts"] = rec_resumed_ts
+            rec["resumed_by"] = clean_actor
+            rec["resume_note"] = clean_note
+            rec["paused_wall_seconds"] = total_paused
+            rec["updated_at"] = resumed_iso
+            rec["updated_at_ts"] = rec_resumed_ts
+            if recovered_from_meta:
+                rec["recovered_from_card_meta"] = True
 
-        episodes = rec.get("episodes")
-        if isinstance(episodes, list) and episodes:
-            episodes[-1]["resumed_at"] = resumed_iso
-            episodes[-1]["resumed_at_ts"] = resumed_ts
-            episodes[-1]["resumed_by"] = clean_actor
-            episodes[-1]["paused_seconds"] = episode_paused
+            episodes = rec.get("episodes")
+            if isinstance(episodes, list) and episodes:
+                episodes[-1]["resumed_at"] = resumed_iso
+                episodes[-1]["resumed_at_ts"] = rec_resumed_ts
+                episodes[-1]["resumed_by"] = clean_actor
+                episodes[-1]["paused_seconds"] = episode_paused
 
-        records[key] = rec
-        _write_state_file(state_path, state)
+            if commit:
+                records[key] = rec
+                _write_state_file(state_path, state)
 
     webhook_payload = _build_webhook_payload(
         root,
@@ -1009,10 +1048,12 @@ def resume_human_wait(
         "card_status": "todo",
         "awaiting_kind": rec.get("awaiting_kind"),
         "human_wait_paused": False,
+        "already_resumed": already_resumed_rec is not None,
+        "episode_count": int(rec.get("episode_count") or len(rec.get("episodes") or []) or 0),
         "resumed_at": resumed_iso,
-        "resumed_at_ts": resumed_ts,
-        "resumed_by": clean_actor,
-        "resume_note": clean_note,
+        "resumed_at_ts": rec_resumed_ts,
+        "resumed_by": str(rec.get("resumed_by") or clean_actor),
+        "resume_note": str(rec.get("resume_note") if already_resumed_rec is not None else clean_note),
         "episode_paused_seconds": episode_paused,
         "paused_wall_seconds": total_paused,
         "paused_wall_minutes": total_paused / 60.0,

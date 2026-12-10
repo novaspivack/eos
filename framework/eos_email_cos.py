@@ -235,37 +235,80 @@ def _assert_safe_eos_local_file(root: Path, filename: str) -> Path:
     return resolved
 
 
+_EMAIL_COS_LOCK_TLS = threading.local()
+_EMAIL_COS_INPROC_GUARD = threading.Lock()
+_EMAIL_COS_INPROC_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _held_email_cos_locks() -> list[str]:
+    held = getattr(_EMAIL_COS_LOCK_TLS, "locks", None)
+    if held is None:
+        held = []
+        _EMAIL_COS_LOCK_TLS.locks = held
+    return held
+
+
+def _email_cos_inproc_lock(key: str) -> threading.Lock:
+    with _EMAIL_COS_INPROC_GUARD:
+        lock = _EMAIL_COS_INPROC_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _EMAIL_COS_INPROC_LOCKS[key] = lock
+        return lock
+
+
 @contextlib.contextmanager
 def _local_file_lock(lock_path: Path) -> Iterator[None]:
+    held = _held_email_cos_locks()
+    lock_name = lock_path.name
+    if held:
+        raise EmailCosError(
+            f"Forbidden nested email-cos lock acquisition: {' -> '.join(held)} -> {lock_name}"
+        )
+    epic_mod = sys.modules.get("epic") or sys.modules.get("framework.epic")
+    if epic_mod is not None and hasattr(epic_mod, "_held_epic_locks"):
+        held_epics = epic_mod._held_epic_locks()
+        if held_epics:
+            raise EmailCosError(
+                f"Forbidden nested lock acquisition across epic_lock and email-cos {lock_name}"
+            )
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     if os.name != "nt":
         try:
             os.chmod(lock_path.parent, 0o700)
         except OSError:
             pass
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(str(lock_path), flags, 0o600)
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise EmailCosConfigError(f"Lock path is not a regular file: {lock_path}")
-        if os.name != "nt" and hasattr(os, "fchmod"):
-            try:
-                os.fchmod(fd, 0o600)
-            except OSError:
-                pass
-        if _fcntl is not None:
-            _fcntl.flock(fd, _fcntl.LOCK_EX)
+    key = str(lock_path.resolve())
+    inproc = _email_cos_inproc_lock(key)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(lock_path), flags, 0o600)
         try:
-            yield
-        finally:
-            if _fcntl is not None:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise EmailCosConfigError(f"Lock path is not a regular file: {lock_path}")
+            if os.name != "nt" and hasattr(os, "fchmod"):
                 try:
-                    _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    os.fchmod(fd, 0o600)
                 except OSError:
                     pass
-    finally:
-        os.close(fd)
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX)
+            held.append(lock_name)
+            try:
+                yield
+            finally:
+                if held and held[-1] == lock_name:
+                    held.pop()
+                elif lock_name in held:
+                    held.remove(lock_name)
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            os.close(fd)
 
 
 def _read_0600_json_unlocked(path: Path, default_doc: dict[str, Any]) -> dict[str, Any]:
@@ -2109,6 +2152,8 @@ def run_email_watcher_once(
     """Execute one lockfile-guarded Email-to-CoS watcher poll & dispatch pass."""
     root = _resolve_repo_root(repo_root)
     watch_lock = _assert_safe_eos_local_file(root, ".email_watcher.lock")
+    # Zero-nested-lock invariant: hold .email_watcher.lock ONLY to fetch/load inbound records,
+    # releasing it BEFORE process_owner_email_batch acquires .owner_cos_dedup.lock or epic_lock.
     with _local_file_lock(watch_lock):
         bridge_cfg = _load_local_bridge_raw(root)
         records, source = _load_watcher_records_from_source(
@@ -2120,38 +2165,38 @@ def run_email_watcher_once(
             bridge_cfg=bridge_cfg,
             subprocess_runner=subprocess_runner,
         )
-        if not records:
-            return {
-                "ok": True,
-                "dry_run": bool(dry_run),
-                "bridge_configured": bool(bridge_cfg),
-                "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
-                "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
-                "backend": str(bridge_cfg.get("outbound_backend") or ""),
-                "source": source,
-                "total_received": 0,
-                "processed": 0,
-                "authorized": 0,
-                "quarantined": 0,
-                "deferred": 0,
-                "results": [],
-            }
-        batch_res = process_owner_email_batch(
-            root,
-            records,
-            cos_handler=cos_handler,
-            max_burst=max_burst,
-            dry_run=dry_run,
-            now_ts=now_ts,
-        )
+    if not records:
         return {
-            **batch_res,
+            "ok": True,
+            "dry_run": bool(dry_run),
             "bridge_configured": bool(bridge_cfg),
             "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
             "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
             "backend": str(bridge_cfg.get("outbound_backend") or ""),
             "source": source,
+            "total_received": 0,
+            "processed": 0,
+            "authorized": 0,
+            "quarantined": 0,
+            "deferred": 0,
+            "results": [],
         }
+    batch_res = process_owner_email_batch(
+        root,
+        records,
+        cos_handler=cos_handler,
+        max_burst=max_burst,
+        dry_run=dry_run,
+        now_ts=now_ts,
+    )
+    return {
+        **batch_res,
+        "bridge_configured": bool(bridge_cfg),
+        "inbox_address": str(bridge_cfg.get("inbox_address") or ""),
+        "owner_emails_count": len(bridge_cfg.get("owner_emails") or []),
+        "backend": str(bridge_cfg.get("outbound_backend") or ""),
+        "source": source,
+    }
 
 
 def run_email_watcher_loop(
@@ -2288,7 +2333,7 @@ def render_launchd_plist(
         clean_port = _validate_port(port)
         program_args = [*cmd_prefix, "site", "serve", "--writable", "--port", str(clean_port)]
     elif svc == "email-watcher":
-        program_args = [*cmd_prefix, "intake", "watch-email"]
+        program_args = [*cmd_prefix, "intake", "watch-email", "--loop"]
     else:
         clean_tunnel = str(tunnel_name or "").strip()
         if not clean_tunnel or not _SAFE_SLUG_RE.fullmatch(clean_tunnel):

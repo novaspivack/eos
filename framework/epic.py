@@ -61,6 +61,7 @@ import math
 import os
 import re
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -1471,6 +1472,105 @@ def epic_lock(epic: "Epic", *, shared: bool = False) -> Iterator[None]:
             held.discard(key)
             if _fcntl is not None:
                 _fcntl.flock(fh.fileno(), _fcntl.LOCK_UN)
+
+
+_CLAIM_LOCK_TLS = threading.local()
+_CLAIM_INPROC_GUARD = threading.Lock()
+_CLAIM_INPROC_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _held_claim_lock_depths() -> dict[str, int]:
+    depths = getattr(_CLAIM_LOCK_TLS, "depths", None)
+    if depths is None:
+        depths = {}
+        _CLAIM_LOCK_TLS.depths = depths
+    return depths
+
+
+def _claim_inproc_lock(key: str) -> threading.Lock:
+    with _CLAIM_INPROC_GUARD:
+        lock = _CLAIM_INPROC_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _CLAIM_INPROC_LOCKS[key] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def _repo_claim_lock(repo_root: Path) -> Iterator[None]:
+    """Acquire an ordered repo-wide advisory claim lock outside ``epic_lock`` and ``board_lock``.
+
+    Serializes cross-epic ``owns_paths`` overlap checks, card claim writes, and board presence
+    registration without nesting ``epic_lock`` and ``board_lock``.
+    """
+    import eos_board as _eos_board  # noqa: PLC0415
+
+    primary_root = find_repo_root(repo_root)
+    if primary_root is None:
+        base = Path(repo_root).expanduser().resolve()
+        for cand in (base, *base.parents):
+            if (
+                (cand / "eos" / "eos_repo_config.yaml").is_file()
+                or (cand / "eos" / "mandates.yaml").is_file()
+                or (cand / ".eos-local").is_dir()
+                or (cand / ".eos-board").is_dir()
+            ):
+                primary_root = cand
+                break
+    if primary_root is None:
+        primary_root = _eos_board.resolve_primary_repo_root(repo_root)
+    else:
+        primary_root = _eos_board.resolve_primary_repo_root(primary_root)
+    local_dir = primary_root / ".eos-local"
+    if local_dir.is_symlink():
+        raise EosError(f"Refusing symlinked .eos-local directory: {local_dir}")
+    local_dir.mkdir(parents=True, exist_ok=True)
+    if not local_dir.resolve().is_relative_to(primary_root.resolve()):
+        raise EosError(f".eos-local escapes repository root: {local_dir}")
+    lock_path = local_dir / ".claim.lock"
+    if lock_path.is_symlink():
+        raise EosError(f"Refusing symlinked claim lock: {lock_path}")
+    key = str(lock_path.resolve())
+    depths = _held_claim_lock_depths()
+    cur_depth = depths.get(key, 0)
+    if cur_depth > 0:
+        depths[key] = cur_depth + 1
+        try:
+            yield
+        finally:
+            depths[key] = cur_depth
+        return
+
+    inproc = _claim_inproc_lock(key)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        try:
+            fd = os.open(str(lock_path), flags, 0o600)
+        except OSError as exc:
+            raise EosError(f"Failed opening claim lock {lock_path}: {exc}") from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise EosError(f"Claim lock is not a regular file: {lock_path}")
+            if os.name != "nt" and hasattr(os, "fchmod"):
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX)
+            depths[key] = 1
+            try:
+                yield
+            finally:
+                depths.pop(key, None)
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            os.close(fd)
 
 
 # ---------------------------------------------------------------------------
@@ -3061,7 +3161,14 @@ def _card_blocking_decisions_safe(
 ) -> list[dict[str, Any]]:
     eff_epic = epic_root or (card.path.parent.parent if getattr(card, "path", None) else None)
     eff_root: Path | None = None
-    if repo_root is not None and (repo_root / ".eos-local").is_dir():
+    if (
+        repo_root is not None
+        and (repo_root / ".eos-local").is_dir()
+        and (
+            (repo_root / ".eos-local" / "decision_ledger.json").is_file()
+            or not (repo_root / "_eos").is_dir()
+        )
+    ):
         eff_root = repo_root
     else:
         start = repo_root or eff_epic
@@ -6547,689 +6654,854 @@ def claim_card(
     budget_exceeded_eval: dict[str, Any] | None = None
     capability_preflight_park: dict[str, Any] | None = None
     updated_path: Path | None = None
-    for _attempt in range(5):
-        need_profile_reload = False
-        need_git_authors: list[tuple[str, Path]] = []
-        with epic_lock(target_epic):
-            path = target_epic.work / f"{card_id}.md"
-            if not path.exists():
-                raise EosError(f"no card {card_id} at {target_epic.display(path)}")
-            card = parse_card(path)
-            if card.error:
-                raise EosError(f"{path.name}: {card.error}")
-            cur_epoch = card_claim_epoch(card)
-            if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
-                raise StaleClaimEpochError(
-                    card_id,
-                    expected_epoch=expected_claim_epoch,
-                    actual_epoch=cur_epoch,
-                    holder=claimed_by(card),
-                )
-            if card.status in ("done", "moved", "dropped"):
-                raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
-            q_decision, q_info = _evaluate_card_quarantine_for_worker(
-                card,
-                epic_root=target_epic.root,
-                repo_root=board_root,
-            )
-            if q_decision != "allow_dispatch":
-                raise QuarantinedCardError(
-                    card_id,
-                    f"Cannot claim {card_id}: quarantined by inbox quarantine gate "
-                    f"(triage_inbox={q_info['is_triage_inbox']}, auto_dispatch={q_info['auto_dispatch']}, "
-                    f"trust_tier={q_info['trust_tier']}, human_promoted={q_info['human_promoted']}). "
-                    f"Triage via Dashboard #1 Inbox or `epic.py intake triage {card_id} --action promote --to-epic <EPIC> --confirm`.",
-                )
-            if is_card_held(card):
-                reason = card.opt("hold_reason")
-                suffix = f" ({reason})" if reason else ""
-                raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
-            if bool(card.meta.get("human_wait_paused")) and not explicit_reclaim:
-                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
-
-                raise _eos_human_wait.HumanWaitStateError(
-                    f"Cannot claim {card_id}: card is waiting_for_human "
-                    f"({card.opt('awaiting_kind') or 'manual_action'}); resume via `epic.py resume-human {card_id}` first."
-                )
-            try:
-                fast_dec_blockers = _card_blocking_decisions_safe(
+    presence_override_ack = False
+    with _repo_claim_lock(board_root):
+        for _attempt in range(5):
+            need_profile_reload = False
+            need_git_authors: list[tuple[str, Path]] = []
+            with epic_lock(target_epic):
+                path = target_epic.work / f"{card_id}.md"
+                if not path.exists():
+                    raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+                card = parse_card(path)
+                if card.error:
+                    raise EosError(f"{path.name}: {card.error}")
+                cur_epoch = card_claim_epoch(card)
+                if expected_claim_epoch is not None and cur_epoch != expected_claim_epoch:
+                    raise StaleClaimEpochError(
+                        card_id,
+                        expected_epoch=expected_claim_epoch,
+                        actual_epoch=cur_epoch,
+                        holder=claimed_by(card),
+                    )
+                if card.status in ("done", "moved", "dropped"):
+                    raise EosError(f"{card_id} is closed ({card.status}) and cannot be claimed")
+                q_decision, q_info = _evaluate_card_quarantine_for_worker(
                     card,
-                    repo_root=board_root,
                     epic_root=target_epic.root,
-                    all_cards=None,
-                    extra_owns_paths=owns_paths,
+                    repo_root=board_root,
                 )
-            except Exception as exc:  # noqa: BLE001
-                raise QueuePrecedenceError(
-                    f"Cannot claim {card_id}: governance/decision check failed closed ({exc})",
-                    card_id=card_id,
-                    reason_code="blocked_by_pending_decision",
-                ) from exc
-            if fast_dec_blockers:
-                first_dec = fast_dec_blockers[0]
-                raise QueuePrecedenceError(
-                    f"Cannot claim {card_id}: unconditionally blocked by pending decision {first_dec.get('decision_id')} ({first_dec.get('reason')})",
-                    card_id=card_id,
-                    reason_code="blocked_by_pending_decision",
-                )
-            if is_card_claimed(card):
-                holder = claimed_by(card) or "another agent"
-                card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
-                if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
-                    card_sid = ""
-                gate_verdict = evaluate_forked_session_gate(
-                    card_has_agent=True,
-                    agent_matches=(holder == clean_agent),
-                    card_has_session=bool(card_sid),
-                    caller_has_session=bool(caller_sid),
-                    session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
-                    explicit_reclaim=bool(explicit_reclaim),
-                )
-                if gate_verdict == "deny_other_agent":
-                    raise CardClaimedError(
+                if q_decision != "allow_dispatch":
+                    raise QuarantinedCardError(
                         card_id,
-                        holder,
-                        f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
+                        f"Cannot claim {card_id}: quarantined by inbox quarantine gate "
+                        f"(triage_inbox={q_info['is_triage_inbox']}, auto_dispatch={q_info['auto_dispatch']}, "
+                        f"trust_tier={q_info['trust_tier']}, human_promoted={q_info['human_promoted']}). "
+                        f"Triage via Dashboard #1 Inbox or `epic.py intake triage {card_id} --action promote --to-epic <EPIC> --confirm`.",
                     )
-                if gate_verdict == "deny_forked_session_collision":
-                    raise ForkedSessionError(
-                        card_id,
-                        holder,
-                        claimed_session_id=card_sid,
-                        caller_session_id=caller_sid,
-                    )
-                was_already_claimed = True
-                verify_pause_in_board = False
-            else:
-                # Fast unlocked pre-check while emergency Metaswarm pause is active
-                # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
-                ctrl = _eos_board.get_control_state(board_root)
-                if ctrl.get("paused"):
-                    if not multi_user:
-                        try:
-                            _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
-                        except _eos_board.BoardPausedError as exc:
-                            raise EosError(str(exc)) from exc
-                    elif _pause_blocks_local_claim(
-                        ctrl,
-                        board_root,
-                        repo_cfg,
-                        local_identity,
-                        local_git_email=local_git_email,
-                        local_policy=local_policy,
-                    ):
-                        try:
-                            _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
-                        except _eos_board.BoardPausedError as exc:
-                            raise EosError(str(exc)) from exc
-                    else:
-                        verify_pause_in_board = False
-                        print(
-                            f"WARN: ignoring non-authoritative/remote pause from {ctrl.get('paused_by') or 'unknown'} "
-                            f"under local execution sovereignty.",
-                            file=sys.stderr,
-                        )
+                if is_card_held(card):
+                    reason = card.opt("hold_reason")
+                    suffix = f" ({reason})" if reason else ""
+                    raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+                if bool(card.meta.get("human_wait_paused")) and not explicit_reclaim:
+                    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
 
-            effective_note = note
-            if ack_reason and not was_already_claimed:
-                effective_note = f"{effective_note.strip()} [ack_precedence: {ack_reason}]"
-
-            if multi_user:
-                canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
-                has_basic_approval = (
-                    canonical_sha in approved_shas
-                    or eos_security.is_card_approved(board_root, card_uid, canonical_sha, actor_uid=local_uid)
-                )
-                raw_author = (card.opt("created_by") or "").strip()
-                is_local_author = False
-                # Under zero-trust joined_multi_user / require_signed_board, NEVER trust unauthenticated
-                # YAML `created_by` or unsigned git email as local authorship — require a local approval
-                # record in `.eos-local/approvals.json` (created automatically by local `new_card()` or `trust approve`).
-                if not strict_authorship:
-                    if raw_author and _author_matches_local(
-                        raw_author,
-                        local_identity,
-                        team_cfg,
-                        local_git_email=local_git_email,
-                    ):
-                        is_local_author = True
-                    elif not has_basic_approval:
-                        if not raw_author:
-                            if canonical_sha in author_by_sha:
-                                raw_author = author_by_sha[canonical_sha]
-                            else:
-                                need_git_authors.append((canonical_sha, path))
-                        if not need_git_authors:
-                            is_local_author = _author_matches_local(
-                                raw_author,
-                                local_identity,
-                                team_cfg,
-                                local_git_email=local_git_email,
-                            )
-                if not need_git_authors and not is_local_author:
-                    protected_hits, risk_hits = eos_trust.check_peer_card_safety(
-                        card.meta,
-                        card.body,
-                        protected_paths=eos_config.get_protected_paths(repo_cfg),
+                    raise _eos_human_wait.HumanWaitStateError(
+                        f"Cannot claim {card_id}: card is waiting_for_human "
+                        f"({card.opt('awaiting_kind') or 'manual_action'}); resume via `epic.py resume-human {card_id}` first."
                     )
-                    has_danger = bool(protected_hits or risk_hits)
-                    has_full_approval = bool(has_basic_approval) and (
-                        not has_danger
-                        or eos_security.is_card_approved(
-                            board_root,
-                            card_uid,
-                            canonical_sha,
-                            actor_uid=local_uid,
-                            require_protected_approval=bool(protected_hits),
-                            require_high_risk_approval=bool(risk_hits),
-                        )
-                    )
-                    gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
-                        gate_actor_class,
-                        is_sandboxed_now,
-                        (
-                            "peer_full_approved"
-                            if has_full_approval
-                            else "peer_basic_approved"
-                            if has_basic_approval
-                            else "peer_unapproved"
-                        ),
-                        "dangerous" if has_danger else "normal",
-                        bool(accept_remote_card),
-                        "within_quota",
-                    )
-                    if gate_decision == "deny_dangerous_card":
-                        raise eos_trust.DangerousCardError(
-                            card_uid,
-                            protected_hits=protected_hits,
-                            risk_hits=risk_hits,
-                            epic_hint=target_epic.display(target_epic.root),
-                            card_id=card_id,
-                        )
-                    if gate_decision == "deny_consent_required":
-                        display_author = raw_author
-                        if "@" in raw_author and team_cfg.get("members"):
-                            matched = eos_config.find_team_member(team_cfg, email=raw_author)
-                            if matched is not None and matched.get("handle"):
-                                display_author = str(matched["handle"])
-                        existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
-                        if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
-                            reason = (
-                                "--accept-remote-card is disabled for joined multi-user collaborators; "
-                                f"approve each peer card explicitly via `eos trust approve {card_id}`"
-                            )
-                        else:
-                            reason = (
-                                "execution payload changed since approval"
-                                if card_uid in existing_approvals
-                                else "peer-authored card requires local approval"
-                            )
-                        raise eos_security.ConsentRequiredError(
-                            card_id,
-                            card_uid=card_uid,
-                            canonical_sha=canonical_sha,
-                            author=display_author,
-                            epic_hint=target_epic.display(target_epic.root),
-                            reason=reason,
-                        )
-                    if not has_basic_approval:
-                        pending_consent_sha = canonical_sha
-                        effective_note = (
-                            f"{effective_note.strip()} "
-                            f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
-                        )
-
-            if not need_git_authors and card.meta.get("requires_capabilities") and not was_already_claimed:
-                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
-
-                _env_kind = _eos_human_wait.detect_execution_env(board_root)
-                _cap_res = _eos_human_wait.check_card_capability_preflight(card.meta, env_kind=_env_kind)
-                if not _cap_res.get("allowed", True):
-                    if not override_capacity:
-                        capability_preflight_park = _cap_res
-                        break
-                    print(
-                        f"WARN: {card_id} capability preflight failed ({_cap_res['reason']}); proceeding due to override.",
-                        file=sys.stderr,
-                    )
-                    effective_note = f"{effective_note.strip()} [capability override: {_cap_res['reason']}]"
-            if not need_git_authors and _has_resources(card.resources):
-                if device_profile is None:
-                    need_profile_reload = True
-                else:
-                    fits, cap_reasons = eos_device.check_card_capacity(
-                        card.resources, device_profile
-                    )
-                    if not fits:
-                        if not override_capacity:
-                            raise eos_device.CapacityExceededError(
-                                card_id,
-                                cap_reasons,
-                                required=card.resources if isinstance(card.resources, dict) else None,
-                                profile=device_profile,
-                            )
-                        effective_note = (
-                            f"{effective_note.strip()} [capacity override: {'; '.join(cap_reasons)}]"
-                        )
-
-            all_cards: dict[str, Card] | None = None
-            if not need_profile_reload and not need_git_authors:
-                all_cards, _ = load_cards(target_epic)
-                cur_qrev = compute_queue_rev(target_epic, all_cards, repo_root=board_root)
-                if expected_queue_rev is not None and str(expected_queue_rev).strip() != cur_qrev:
-                    raise QueuePrecedenceError(
-                        f"Queue revision mismatch claiming {card_id}: expected {expected_queue_rev}, current is {cur_qrev}. "
-                        f"Re-read `epic.py ready` before claiming.",
-                        card_id=card_id,
-                        queue_rev=cur_qrev,
-                        reason_code="queue_rev_mismatch",
-                    )
-
                 try:
-                    dec_blockers = _card_blocking_decisions_safe(
+                    fast_dec_blockers = _card_blocking_decisions_safe(
                         card,
                         repo_root=board_root,
                         epic_root=target_epic.root,
-                        all_cards=all_cards,
+                        all_cards=None,
                         extra_owns_paths=owns_paths,
                     )
                 except Exception as exc:  # noqa: BLE001
                     raise QueuePrecedenceError(
                         f"Cannot claim {card_id}: governance/decision check failed closed ({exc})",
                         card_id=card_id,
-                        queue_rev=cur_qrev,
                         reason_code="blocked_by_pending_decision",
                     ) from exc
-                if dec_blockers:
-                    first_dec = dec_blockers[0]
+                if fast_dec_blockers:
+                    first_dec = fast_dec_blockers[0]
                     raise QueuePrecedenceError(
                         f"Cannot claim {card_id}: unconditionally blocked by pending decision {first_dec.get('decision_id')} ({first_dec.get('reason')})",
                         card_id=card_id,
-                        queue_rev=cur_qrev,
                         reason_code="blocked_by_pending_decision",
                     )
+                if is_card_claimed(card):
+                    holder = claimed_by(card) or "another agent"
+                    card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
+                    if "claimed_session_id" in card.meta and card.meta.get("claimed_session_id") is None:
+                        card_sid = ""
+                    gate_verdict = evaluate_forked_session_gate(
+                        card_has_agent=True,
+                        agent_matches=(holder == clean_agent),
+                        card_has_session=bool(card_sid),
+                        caller_has_session=bool(caller_sid),
+                        session_matches=(bool(card_sid) and bool(caller_sid) and card_sid == caller_sid),
+                        explicit_reclaim=bool(explicit_reclaim),
+                    )
+                    if gate_verdict == "deny_other_agent":
+                        raise CardClaimedError(
+                            card_id,
+                            holder,
+                            f"Card {card_id} is already claimed by {holder}. Pick another unclaimed card from `epic.py ready`.",
+                        )
+                    if gate_verdict == "deny_forked_session_collision":
+                        raise ForkedSessionError(
+                            card_id,
+                            holder,
+                            claimed_session_id=card_sid,
+                            caller_session_id=caller_sid,
+                        )
+                    was_already_claimed = True
+                    verify_pause_in_board = False
+                else:
+                    # Fast unlocked pre-check while emergency Metaswarm pause is active
+                    # (an active holder expanding owns_paths on its own already-claimed card is allowed so it can finish cleanly).
+                    ctrl = _eos_board.get_control_state(board_root)
+                    if ctrl.get("paused"):
+                        if not multi_user:
+                            try:
+                                _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
+                            except _eos_board.BoardPausedError as exc:
+                                raise EosError(str(exc)) from exc
+                        elif _pause_blocks_local_claim(
+                            ctrl,
+                            board_root,
+                            repo_cfg,
+                            local_identity,
+                            local_git_email=local_git_email,
+                            local_policy=local_policy,
+                        ):
+                            try:
+                                _eos_board.ensure_not_paused(board_root, action=f"claim {card_id}")
+                            except _eos_board.BoardPausedError as exc:
+                                raise EosError(str(exc)) from exc
+                        else:
+                            verify_pause_in_board = False
+                            print(
+                                f"WARN: ignoring non-authoritative/remote pause from {ctrl.get('paused_by') or 'unknown'} "
+                                f"under local execution sovereignty.",
+                                file=sys.stderr,
+                            )
 
-                if not was_already_claimed and not ack_reason:
-                    eff_inbox = load_effective_owner_inbox(target_epic, repo_root=board_root, cfg=repo_cfg)
-                    blocking_inbox = [e for e in eff_inbox if _inbox_entry_blocks_claim(e, card_id)]
-                    if blocking_inbox:
-                        first_ib = blocking_inbox[0]
+                effective_note = note
+                if ack_reason and not was_already_claimed:
+                    effective_note = f"{effective_note.strip()} [ack_precedence: {ack_reason}]"
+
+                if multi_user:
+                    canonical_sha = eos_security.canonical_card_execution_hash(card.meta, card.body)
+                    has_basic_approval = (
+                        canonical_sha in approved_shas
+                        or eos_security.is_card_approved(board_root, card_uid, canonical_sha, actor_uid=local_uid)
+                    )
+                    raw_author = (card.opt("created_by") or "").strip()
+                    is_local_author = False
+                    # Under zero-trust joined_multi_user / require_signed_board, NEVER trust unauthenticated
+                    # YAML `created_by` or unsigned git email as local authorship — require a local approval
+                    # record in `.eos-local/approvals.json` (created automatically by local `new_card()` or `trust approve`).
+                    if not strict_authorship:
+                        if raw_author and _author_matches_local(
+                            raw_author,
+                            local_identity,
+                            team_cfg,
+                            local_git_email=local_git_email,
+                        ):
+                            is_local_author = True
+                        elif not has_basic_approval:
+                            if not raw_author:
+                                if canonical_sha in author_by_sha:
+                                    raw_author = author_by_sha[canonical_sha]
+                                else:
+                                    need_git_authors.append((canonical_sha, path))
+                            if not need_git_authors:
+                                is_local_author = _author_matches_local(
+                                    raw_author,
+                                    local_identity,
+                                    team_cfg,
+                                    local_git_email=local_git_email,
+                                )
+                    if not need_git_authors and not is_local_author:
+                        protected_hits, risk_hits = eos_trust.check_peer_card_safety(
+                            card.meta,
+                            card.body,
+                            protected_paths=eos_config.get_protected_paths(repo_cfg),
+                        )
+                        has_danger = bool(protected_hits or risk_hits)
+                        has_full_approval = bool(has_basic_approval) and (
+                            not has_danger
+                            or eos_security.is_card_approved(
+                                board_root,
+                                card_uid,
+                                canonical_sha,
+                                actor_uid=local_uid,
+                                require_protected_approval=bool(protected_hits),
+                                require_high_risk_approval=bool(risk_hits),
+                            )
+                        )
+                        gate_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                            gate_actor_class,
+                            is_sandboxed_now,
+                            (
+                                "peer_full_approved"
+                                if has_full_approval
+                                else "peer_basic_approved"
+                                if has_basic_approval
+                                else "peer_unapproved"
+                            ),
+                            "dangerous" if has_danger else "normal",
+                            bool(accept_remote_card),
+                            "within_quota",
+                        )
+                        if gate_decision == "deny_dangerous_card":
+                            raise eos_trust.DangerousCardError(
+                                card_uid,
+                                protected_hits=protected_hits,
+                                risk_hits=risk_hits,
+                                epic_hint=target_epic.display(target_epic.root),
+                                card_id=card_id,
+                            )
+                        if gate_decision == "deny_consent_required":
+                            display_author = raw_author
+                            if "@" in raw_author and team_cfg.get("members"):
+                                matched = eos_config.find_team_member(team_cfg, email=raw_author)
+                                if matched is not None and matched.get("handle"):
+                                    display_author = str(matched["handle"])
+                            existing_approvals = eos_security.load_local_approvals(board_root).get("approvals") or {}
+                            if accept_remote_card and gate_actor_class in ("joiner_default", "joiner_opted_out"):
+                                reason = (
+                                    "--accept-remote-card is disabled for joined multi-user collaborators; "
+                                    f"approve each peer card explicitly via `eos trust approve {card_id}`"
+                                )
+                            else:
+                                reason = (
+                                    "execution payload changed since approval"
+                                    if card_uid in existing_approvals
+                                    else "peer-authored card requires local approval"
+                                )
+                            raise eos_security.ConsentRequiredError(
+                                card_id,
+                                card_uid=card_uid,
+                                canonical_sha=canonical_sha,
+                                author=display_author,
+                                epic_hint=target_epic.display(target_epic.root),
+                                reason=reason,
+                            )
+                        if not has_basic_approval:
+                            pending_consent_sha = canonical_sha
+                            effective_note = (
+                                f"{effective_note.strip()} "
+                                f"[accepted remote card sha256:{canonical_sha[:12]} by {local_handle or 'local'}]"
+                            )
+
+                if not need_git_authors and card.meta.get("requires_capabilities") and not was_already_claimed:
+                    import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+                    _env_kind = _eos_human_wait.detect_execution_env(board_root)
+                    _cap_res = _eos_human_wait.check_card_capability_preflight(card.meta, env_kind=_env_kind)
+                    if not _cap_res.get("allowed", True):
+                        if not override_capacity:
+                            capability_preflight_park = _cap_res
+                            break
+                        print(
+                            f"WARN: {card_id} capability preflight failed ({_cap_res['reason']}); proceeding due to override.",
+                            file=sys.stderr,
+                        )
+                        effective_note = f"{effective_note.strip()} [capability override: {_cap_res['reason']}]"
+                if not need_git_authors and _has_resources(card.resources):
+                    if device_profile is None:
+                        need_profile_reload = True
+                    else:
+                        fits, cap_reasons = eos_device.check_card_capacity(
+                            card.resources, device_profile
+                        )
+                        if not fits:
+                            if not override_capacity:
+                                raise eos_device.CapacityExceededError(
+                                    card_id,
+                                    cap_reasons,
+                                    required=card.resources if isinstance(card.resources, dict) else None,
+                                    profile=device_profile,
+                                )
+                            effective_note = (
+                                f"{effective_note.strip()} [capacity override: {'; '.join(cap_reasons)}]"
+                            )
+
+                all_cards: dict[str, Card] | None = None
+                if not need_profile_reload and not need_git_authors:
+                    all_cards, _ = load_cards(target_epic)
+                    cur_qrev = compute_queue_rev(target_epic, all_cards, repo_root=board_root)
+                    if expected_queue_rev is not None and str(expected_queue_rev).strip() != cur_qrev:
                         raise QueuePrecedenceError(
-                            f"Cannot claim {card_id}: unacked Owner Inbox directive {first_ib.get('id')} "
-                            f"({first_ib.get('kind')}) awaits acknowledgment (`inbox ack {first_ib.get('id')}` or pass --ack-precedence).",
+                            f"Queue revision mismatch claiming {card_id}: expected {expected_queue_rev}, current is {cur_qrev}. "
+                            f"Re-read `epic.py ready` before claiming.",
                             card_id=card_id,
                             queue_rev=cur_qrev,
-                            reason_code="unacked_owner_inbox",
+                            reason_code="queue_rev_mismatch",
                         )
 
-                    if card.status == "todo":
-                        lane_filter = (lane or "").strip().lower()
-                        stream_filter = (stream or "").strip().lower()
-                        target_key = card_queue_sort_key(card)
-                        ready_list = ready_cards(all_cards, repo_root=board_root)
-                        higher_candidates: list[Card] = []
-                        for cand in ready_list:
-                            if cand.id == card_id:
-                                continue
-                            if lane_filter and (cand.opt("lane") or "").strip().lower() != lane_filter:
-                                continue
-                            if stream_filter and (cand.opt("stream") or "").strip().lower() != stream_filter:
-                                continue
-                            cand_prio = card_priority(cand)
-                            cand_is_p0 = bool(is_bug_card(cand) and bug_severity(cand) == "P0")
-                            if not (cand_prio is not None or cand_is_p0):
-                                continue
-                            if card_queue_sort_key(cand) >= target_key:
-                                continue
-                            if _has_resources(cand.resources):
-                                if device_profile is None:
-                                    need_profile_reload = True
-                                    continue
-                                fits_cand, _ = eos_device.check_card_capacity(cand.resources, device_profile)
-                                if not fits_cand:
-                                    continue
-                            if multi_user:
-                                cand_uid = f"{target_epic.name}/{cand.id}"
-                                cand_sha = eos_security.canonical_card_execution_hash(cand.meta, cand.body)
-                                if not (
-                                    cand_sha in approved_shas
-                                    or eos_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
-                                ):
-                                    if strict_authorship:
-                                        continue
-                                    cand_author = (cand.opt("created_by") or "").strip()
-                                    if not cand_author:
-                                        if cand_sha in author_by_sha:
-                                            cand_author = author_by_sha[cand_sha]
-                                        else:
-                                            need_git_authors.append((cand_sha, target_epic.work / f"{cand.id}.md"))
-                                            continue
-                                    if not _author_matches_local(
-                                        cand_author,
-                                        local_identity,
-                                        team_cfg,
-                                        local_git_email=local_git_email,
-                                    ):
-                                        continue
-                            higher_candidates.append(cand)
-                        if not need_profile_reload and not need_git_authors and higher_candidates:
-                            top_cand = min(higher_candidates, key=card_queue_sort_key)
-                            top_prio = card_priority(top_cand)
-                            top_desc = (
-                                f"priority {top_prio}"
-                                if top_prio is not None
-                                else "P0 bug"
-                            )
+                    try:
+                        dec_blockers = _card_blocking_decisions_safe(
+                            card,
+                            repo_root=board_root,
+                            epic_root=target_epic.root,
+                            all_cards=all_cards,
+                            extra_owns_paths=owns_paths,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        raise QueuePrecedenceError(
+                            f"Cannot claim {card_id}: governance/decision check failed closed ({exc})",
+                            card_id=card_id,
+                            queue_rev=cur_qrev,
+                            reason_code="blocked_by_pending_decision",
+                        ) from exc
+                    if dec_blockers:
+                        first_dec = dec_blockers[0]
+                        raise QueuePrecedenceError(
+                            f"Cannot claim {card_id}: unconditionally blocked by pending decision {first_dec.get('decision_id')} ({first_dec.get('reason')})",
+                            card_id=card_id,
+                            queue_rev=cur_qrev,
+                            reason_code="blocked_by_pending_decision",
+                        )
+
+                    if not was_already_claimed and not ack_reason:
+                        eff_inbox = load_effective_owner_inbox(target_epic, repo_root=board_root, cfg=repo_cfg)
+                        blocking_inbox = [e for e in eff_inbox if _inbox_entry_blocks_claim(e, card_id)]
+                        if blocking_inbox:
+                            first_ib = blocking_inbox[0]
                             raise QueuePrecedenceError(
-                                f"Cannot claim {card_id}: locally eligible ready card {top_cand.id} ({top_desc}) "
-                                f"ranks higher in queue {cur_qrev}. Claim {top_cand.id} first or pass --ack-precedence \"<reason>\".",
+                                f"Cannot claim {card_id}: unacked Owner Inbox directive {first_ib.get('id')} "
+                                f"({first_ib.get('kind')}) awaits acknowledgment (`inbox ack {first_ib.get('id')}` or pass --ack-precedence).",
                                 card_id=card_id,
-                                top_card_id=top_cand.id,
                                 queue_rev=cur_qrev,
-                                reason_code="higher_priority_ready",
+                                reason_code="unacked_owner_inbox",
                             )
 
-            if not need_profile_reload and not need_git_authors:
-                assert all_cards is not None
-                if not was_already_claimed and device_profile is not None:
-                    active_local_cnt = _count_active_local_claims(
-                        board_root,
-                        all_cards,
-                        multi_user=multi_user,
-                        clean_agent=clean_agent,
-                        local_identity=local_identity,
-                        team_cfg=team_cfg,
-                        current_epic_name=target_epic.name,
-                    )
-                    quota_ok, quota_reasons = eos_device.check_contribution_quotas(
-                        board_root,
-                        device_profile,
-                        active_local_claims=active_local_cnt,
-                    )
-                    if not quota_ok:
-                        q_decision = eos_trust.evaluate_zero_trust_claim_gate(
-                            gate_actor_class,
-                            is_sandboxed_now,
-                            "local_author",
-                            "normal",
-                            False,
-                            "exceeded_overridden" if override_quota else "exceeded",
-                        )
-                        if q_decision == "deny_quota_exceeded":
-                            raise eos_device.QuotaExceededError(
-                                card_id,
-                                quota_reasons,
-                                profile=device_profile,
-                                usage=eos_device.summarize_rolling_24h_usage(board_root),
-                            )
-                        effective_note = (
-                            f"{effective_note.strip()} [quota override: {'; '.join(quota_reasons)}]"
-                        )
-                if not was_already_claimed and (_has_budget(card.budget) or device_profile is not None or repo_quotas):
-                    card_yaml_tok = card.meta.get("tokens") if isinstance(card.meta.get("tokens"), int) and not isinstance(card.meta.get("tokens"), bool) else 0
-                    card_yaml_cost = float(card.meta.get("cost_usd")) if isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool) else 0.0
-                    budget_ok, budget_reasons, budget_eval = eos_device.check_card_budget(
-                        board_root,
-                        card_uid,
-                        card_budget=card.budget if isinstance(card.budget, dict) else None,
-                        profile=device_profile,
-                        repo_quotas=repo_quotas,
-                        card_id=card_id,
-                        claimed_at=card.opt("claimed_at"),
-                        yaml_tokens=card_yaml_tok,
-                        yaml_cost_usd=card_yaml_cost,
-                    )
-                    if budget_eval.get("status") == "warning" and budget_eval.get("warnings"):
-                        print(
-                            f"WARN: {card_id} approaching per-card budget: {'; '.join(budget_eval['warnings'])}",
-                            file=sys.stderr,
-                        )
-                    elif not budget_ok:
-                        b_decision = eos_trust.evaluate_zero_trust_claim_gate(
-                            gate_actor_class,
-                            is_sandboxed_now,
-                            "local_author",
-                            "normal",
-                            False,
-                            "exceeded_overridden" if override_quota else "exceeded",
-                        )
-                        if b_decision == "deny_quota_exceeded":
-                            budget_exceeded_eval = budget_eval
-                            budget_exceeded_err = eos_device.CardBudgetExceededError(
-                                card_id,
-                                budget_reasons,
-                                budget=budget_eval.get("limits"),
-                                usage=budget_eval.get("usage"),
-                                on_exceed=str(budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
-                                ratios=budget_eval.get("ratios"),
-                                profile=device_profile,
-                            )
-                            break
-                        effective_note = (
-                            f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
-                        )
-                effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
-                persona_chk = eos_security.check_persona_claim_permission(clean_agent, effective_owns, repo_cfg)
-                if not persona_chk["allowed"]:
-                    raise eos_security.PersonaPermissionError(persona_chk["reason"])
-                if effective_owns:
-                    import eos_mandates as _eos_mandates  # noqa: PLC0415
+                        if card.status == "todo":
+                            lane_filter = (lane or "").strip().lower()
+                            stream_filter = (stream or "").strip().lower()
+                            target_key = card_queue_sort_key(card)
+                            ready_list = ready_cards(all_cards, repo_root=board_root)
+                            higher_candidates: list[Card] = []
+                            for cand in ready_list:
+                                if cand.id == card_id:
+                                    continue
+                                if lane_filter and (cand.opt("lane") or "").strip().lower() != lane_filter:
+                                    continue
+                                if stream_filter and (cand.opt("stream") or "").strip().lower() != stream_filter:
+                                    continue
+                                cand_prio = card_priority(cand)
+                                cand_is_p0 = bool(is_bug_card(cand) and bug_severity(cand) == "P0")
+                                if not (cand_prio is not None or cand_is_p0):
+                                    continue
+                                if card_queue_sort_key(cand) >= target_key:
+                                    continue
+                                if _has_resources(cand.resources):
+                                    if device_profile is None:
+                                        need_profile_reload = True
+                                        continue
+                                    fits_cand, _ = eos_device.check_card_capacity(cand.resources, device_profile)
+                                    if not fits_cand:
+                                        continue
+                                if multi_user:
+                                    cand_uid = f"{target_epic.name}/{cand.id}"
+                                    cand_sha = eos_security.canonical_card_execution_hash(cand.meta, cand.body)
+                                    if not (
+                                        cand_sha in approved_shas
+                                        or eos_security.is_card_approved(board_root, cand_uid, cand_sha, actor_uid=local_uid)
+                                    ):
+                                        if strict_authorship:
+                                            continue
+                                        cand_author = (cand.opt("created_by") or "").strip()
+                                        if not cand_author:
+                                            if cand_sha in author_by_sha:
+                                                cand_author = author_by_sha[cand_sha]
+                                            else:
+                                                need_git_authors.append((cand_sha, target_epic.work / f"{cand.id}.md"))
+                                                continue
+                                        if not _author_matches_local(
+                                            cand_author,
+                                            local_identity,
+                                            team_cfg,
+                                            local_git_email=local_git_email,
+                                        ):
+                                            continue
+                                higher_candidates.append(cand)
+                            if not need_profile_reload and not need_git_authors and higher_candidates:
+                                top_cand = min(higher_candidates, key=card_queue_sort_key)
+                                top_prio = card_priority(top_cand)
+                                top_desc = (
+                                    f"priority {top_prio}"
+                                    if top_prio is not None
+                                    else "P0 bug"
+                                )
+                                raise QueuePrecedenceError(
+                                    f"Cannot claim {card_id}: locally eligible ready card {top_cand.id} ({top_desc}) "
+                                    f"ranks higher in queue {cur_qrev}. Claim {top_cand.id} first or pass --ack-precedence \"<reason>\".",
+                                    card_id=card_id,
+                                    top_card_id=top_cand.id,
+                                    queue_rev=cur_qrev,
+                                    reason_code="higher_priority_ready",
+                                )
 
-                    const_hits = [p for p in effective_owns if _eos_mandates.is_constitutional_immutable_path(p)]
-                    if const_hits:
-                        raise eos_security.PersonaPermissionError(
-                            f"Cannot claim {card_id}: owns_paths includes constitutional/immutable path(s): {', '.join(const_hits)}"
-                        )
-                    l4_hits = [p for p in effective_owns if _eos_mandates.classify_artifact_path(p) == "L4"]
-                    if l4_hits:
-                        raise eos_security.PersonaPermissionError(
-                            f"Cannot claim {card_id}: owns_paths includes locked policy path(s): {', '.join(l4_hits)}"
-                        )
-                    holdout_pats = tuple(
-                        dict.fromkeys((*eos_security.get_holdout_paths(repo_cfg), "tests/holdout/**", "holdout/**"))
-                    )
-                    holdout_hits = [
-                        p for p in effective_owns if eos_security.matches_holdout_path(p, holdout_paths=holdout_pats)
-                    ]
-                    if holdout_hits:
-                        raise eos_security.PersonaPermissionError(
-                            f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
-                        )
-                    gov_active = _eos_mandates.is_governance_configured(board_root)
-                    runtime_expansion = bool(owns_paths and was_already_claimed)
-                    auto_disp = card.meta.get("auto_dispatch") is True
-                    if gov_active or runtime_expansion or auto_disp:
-                        env_chk = _eos_mandates.check_change_against_envelope(
+                if not need_profile_reload and not need_git_authors:
+                    assert all_cards is not None
+                    if not was_already_claimed and device_profile is not None:
+                        active_local_cnt = _count_active_local_claims(
                             board_root,
-                            paths=effective_owns,
-                            actor_tier="L1",
-                            target_layer="L1",
+                            all_cards,
+                            multi_user=multi_user,
+                            clean_agent=clean_agent,
+                            local_identity=local_identity,
+                            team_cfg=team_cfg,
+                            current_epic_name=target_epic.name,
                         )
-                        if not env_chk.get("allowed", False):
-                            raise eos_security.PersonaPermissionError(
-                                f"Cannot claim {card_id}: owns_paths blocked by governance envelope "
-                                f"(gate={env_chk.get('gate_decision')}, layer={env_chk.get('effective_target_layer')}, "
-                                f"actor_tier={env_chk.get('actor_tier')})"
+                        quota_ok, quota_reasons = eos_device.check_contribution_quotas(
+                            board_root,
+                            device_profile,
+                            active_local_claims=active_local_cnt,
+                        )
+                        if not quota_ok:
+                            q_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                                gate_actor_class,
+                                is_sandboxed_now,
+                                "local_author",
+                                "normal",
+                                False,
+                                "exceeded_overridden" if override_quota else "exceeded",
                             )
-                existing_card_wt = card.opt("worktree")
-                will_spawn = bool(
-                    wants_spawn
-                    and not (was_already_claimed and existing_card_wt and Path(existing_card_wt).is_dir())
-                )
-                effective_wt = bind_wt or existing_card_wt
-                card_branch = card.opt("branch")
-                if not effective_wt and not will_spawn and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
-                    effective_wt = str(epic.repo_root.resolve())
-                same_primary = False if will_spawn else _same_working_tree(effective_wt, None, target_epic.repo_root)
-                if effective_owns:
-                    for other_id, other in sorted(all_cards.items()):
-                        if other_id == card_id or other.error or not is_card_claimed(other):
-                            continue
-                        other_holder = claimed_by(other) or "another agent"
-                        if other_holder == clean_agent:
-                            continue
-                        other_owns = _normalize_owned_paths(other.lst("owns_paths"))
-                        if not other_owns:
-                            continue
-                        overlaps = _find_path_overlaps(effective_owns, other_owns)
-                        if not overlaps:
-                            continue
-                        overlap_desc = ", ".join(
-                            a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
-                        )
-                        same_tree = _same_working_tree(effective_wt, other.opt("worktree"), target_epic.repo_root)
-                        if same_tree and not allow_overlap:
-                            raise CardClaimedError(
-                                card_id,
-                                other_holder,
-                                f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
-                                f"on the same working tree: {overlap_desc}. Use an isolated `git worktree` (--worktree / --branch), "
-                                f"wait for {other_id} to release, or pass --allow-overlap explicitly.",
+                            if q_decision == "deny_quota_exceeded":
+                                raise eos_device.QuotaExceededError(
+                                    card_id,
+                                    quota_reasons,
+                                    profile=device_profile,
+                                    usage=eos_device.summarize_rolling_24h_usage(board_root),
+                                )
+                            effective_note = (
+                                f"{effective_note.strip()} [quota override: {'; '.join(quota_reasons)}]"
                             )
-                        if not same_tree and enforce_across_worktrees and not allow_overlap:
-                            raise CardClaimedError(
-                                card_id,
-                                other_holder,
-                                f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
-                                f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
+                    if not was_already_claimed and (_has_budget(card.budget) or device_profile is not None or repo_quotas):
+                        card_yaml_tok = card.meta.get("tokens") if isinstance(card.meta.get("tokens"), int) and not isinstance(card.meta.get("tokens"), bool) else 0
+                        card_yaml_cost = float(card.meta.get("cost_usd")) if isinstance(card.meta.get("cost_usd"), (int, float)) and not isinstance(card.meta.get("cost_usd"), bool) else 0.0
+                        budget_ok, budget_reasons, budget_eval = eos_device.check_card_budget(
+                            board_root,
+                            card_uid,
+                            card_budget=card.budget if isinstance(card.budget, dict) else None,
+                            profile=device_profile,
+                            repo_quotas=repo_quotas,
+                            card_id=card_id,
+                            claimed_at=card.opt("claimed_at"),
+                            yaml_tokens=card_yaml_tok,
+                            yaml_cost_usd=card_yaml_cost,
+                        )
+                        if budget_eval.get("status") == "warning" and budget_eval.get("warnings"):
+                            print(
+                                f"WARN: {card_id} approaching per-card budget: {'; '.join(budget_eval['warnings'])}",
+                                file=sys.stderr,
                             )
-                        print(
-                            f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
-                            f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
-                            file=sys.stderr,
-                        )
-                    # Cross-epic active claim owns_paths check (read-only scan, zero nested board_lock)
-                    for other_uid, other_holder, other_owns in _eos_board._scan_active_card_path_owners(board_root):
-                        if other_uid == card_uid or other_uid.startswith(f"{target_epic.name}/"):
-                            continue
-                        if other_holder == clean_agent:
-                            continue
-                        overlaps = _find_path_overlaps(effective_owns, other_owns)
-                        if not overlaps:
-                            continue
-                        if not _sibling_card_is_in_progress(board_root, other_uid):
-                            continue
-                        overlap_desc = ", ".join(
-                            a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
-                        )
-                        if (same_primary or enforce_across_worktrees) and not allow_overlap:
-                            raise CardClaimedError(
-                                card_id,
-                                other_holder,
-                                f"Card {card_id} owns_paths overlaps cross-epic active card {other_uid} "
-                                f"(claimed by {other_holder}): {overlap_desc}. Use an isolated worktree, wait for release, "
-                                f"or pass --allow-overlap explicitly.",
+                        elif not budget_ok:
+                            b_decision = eos_trust.evaluate_zero_trust_claim_gate(
+                                gate_actor_class,
+                                is_sandboxed_now,
+                                "local_author",
+                                "normal",
+                                False,
+                                "exceeded_overridden" if override_quota else "exceeded",
                             )
-                        print(
-                            f"WARN: {card_id} owns_paths overlaps cross-epic active card {other_uid} ({other_holder}): {overlap_desc}.",
-                            file=sys.stderr,
-                        )
-                    # Fast unlocked pre-check against active path reservations in .eos-board/reservations.json
-                    res_hits = _eos_board.find_conflicting_path_reservations(
-                        board_root,
-                        effective_owns,
-                        exclude_agent=clean_agent,
-                    )
-                    if res_hits:
-                        first_res = res_hits[0][1]
-                        res_holder = str(first_res.get("agent") or "another agent")
-                        res_desc = ", ".join(
-                            p if p == str(r.get("resource") or "") else f"{p} <-> {r.get('resource')}"
-                            for p, r in res_hits[:5]
-                        )
-                        if same_primary and not allow_overlap:
-                            raise CardClaimedError(
-                                card_id,
-                                res_holder,
-                                f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
-                                f"(held by {res_holder}, expires {first_res.get('expires_at')}): {res_desc}. "
-                                f"Use an isolated `git worktree` (--worktree / --branch), wait for the reservation to release/expire, "
-                                f"or pass --allow-overlap explicitly.",
+                            if b_decision == "deny_quota_exceeded":
+                                budget_exceeded_eval = budget_eval
+                                budget_exceeded_err = eos_device.CardBudgetExceededError(
+                                    card_id,
+                                    budget_reasons,
+                                    budget=budget_eval.get("limits"),
+                                    usage=budget_eval.get("usage"),
+                                    on_exceed=str(budget_eval.get("effective_on_exceed") or "pause_and_escalate"),
+                                    ratios=budget_eval.get("ratios"),
+                                    profile=device_profile,
+                                )
+                                break
+                            effective_note = (
+                                f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                             )
-                        if not same_primary and enforce_across_worktrees and not allow_overlap:
-                            raise CardClaimedError(
-                                card_id,
-                                res_holder,
-                                f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
-                                f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
-                                f"Wait for release/expiry or pass --allow-overlap.",
-                            )
-                        print(
-                            f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
-                            f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
-                            file=sys.stderr,
-                        )
-                if pending_consent_sha is not None:
-                    eos_security.record_card_approval(
-                        board_root,
-                        card_uid,
-                        pending_consent_sha,
-                        approved_by=local_handle,
-                        actor_uid=local_uid,
-                    )
-                pre_claim_text = path.read_text(encoding="utf-8")
-                next_epoch = cur_epoch if was_already_claimed else (cur_epoch + 1)
-                claimed_iso = (
-                    card.opt("claimed_at")
-                    if was_already_claimed and card.opt("claimed_at")
-                    else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                )
-                eff_pid = owner_pid
-                if eff_pid is not None and (isinstance(eff_pid, bool) or not isinstance(eff_pid, int) or eff_pid <= 0):
-                    raise EosError("--owner-pid must be a positive integer")
-                auto_tool_c, _auto_sid_c = detect_agent_session()
-                eff_w_tool = (session_tool or "").strip() or auto_tool_c or None
-                raw_w_model = str(model_family or "").strip() or None
-                eff_w_mf = _normalize_model_field_value(model_family)
-                if not eff_w_mf and eff_w_tool:
-                    import eos_orchestrator as _eos_orch
+                    effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
+                    persona_chk = eos_security.check_persona_claim_permission(clean_agent, effective_owns, repo_cfg)
+                    if not persona_chk["allowed"]:
+                        raise eos_security.PersonaPermissionError(persona_chk["reason"])
+                    if effective_owns:
+                        import eos_mandates as _eos_mandates  # noqa: PLC0415
 
-                    eff_w_mf = _eos_orch._tool_expected_model_family(eff_w_tool)
-                eff_att: str | None = None
-                if cross_model_attestation and str(cross_model_attestation).strip():
-                    eff_att = str(cross_model_attestation).strip().lower()
-                elif os.environ.get("EOS_DISPATCHER_ATTESTATION", "").strip().lower() == "dispatcher_observed":
-                    eff_att = "dispatcher_observed"
-                elif eff_w_mf or eff_w_tool:
-                    has_tr = any(p.is_file() for p in _local_transcript_candidates(caller_sid, eff_w_tool))
-                    if has_tr:
-                        eff_att = "transcript_corroborated"
-                    elif eff_w_mf:
-                        eff_att = "self_reported"
-                claimed_epoch_val = next_epoch
-                claimed_card_uid = card_uid
-                updated_path = _set_status_unlocked(
-                    target_epic,
-                    card_id,
-                    "in_progress",
-                    effective_note,
-                    agent=clean_agent,
-                    worktree=bind_wt,
-                    branch=bind_branch,
-                    session_tool=session_tool,
-                    session_id=caller_sid or None,
-                    chat_title=chat_title,
-                    owns_paths=effective_owns if owns_paths else None,
-                    claim_epoch=next_epoch,
-                    claimed_at=claimed_iso,
-                    owner_pid=eff_pid,
-                    writer_model=raw_w_model,
-                    writer_model_family=eff_w_mf,
-                    writer_tool=eff_w_tool,
-                    cross_model_attestation=eff_att,
-                    clear_claimed_session=(not was_already_claimed and not caller_sid),
+                        const_hits = [p for p in effective_owns if _eos_mandates.is_constitutional_immutable_path(p)]
+                        if const_hits:
+                            raise eos_security.PersonaPermissionError(
+                                f"Cannot claim {card_id}: owns_paths includes constitutional/immutable path(s): {', '.join(const_hits)}"
+                            )
+                        l4_hits = [p for p in effective_owns if _eos_mandates.classify_artifact_path(p) == "L4"]
+                        if l4_hits:
+                            raise eos_security.PersonaPermissionError(
+                                f"Cannot claim {card_id}: owns_paths includes locked policy path(s): {', '.join(l4_hits)}"
+                            )
+                        holdout_pats = tuple(
+                            dict.fromkeys((*eos_security.get_holdout_paths(repo_cfg), "tests/holdout/**", "holdout/**"))
+                        )
+                        holdout_hits = [
+                            p for p in effective_owns if eos_security.matches_holdout_path(p, holdout_paths=holdout_pats)
+                        ]
+                        if holdout_hits:
+                            raise eos_security.PersonaPermissionError(
+                                f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
+                            )
+                        gov_active = _eos_mandates.is_governance_configured(board_root)
+                        runtime_expansion = bool(owns_paths and was_already_claimed)
+                        auto_disp = card.meta.get("auto_dispatch") is True
+                        if gov_active or runtime_expansion or auto_disp:
+                            env_chk = _eos_mandates.check_change_against_envelope(
+                                board_root,
+                                paths=effective_owns,
+                                actor_tier="L1",
+                                target_layer="L1",
+                            )
+                            if not env_chk.get("allowed", False):
+                                raise eos_security.PersonaPermissionError(
+                                    f"Cannot claim {card_id}: owns_paths blocked by governance envelope "
+                                    f"(gate={env_chk.get('gate_decision')}, layer={env_chk.get('effective_target_layer')}, "
+                                    f"actor_tier={env_chk.get('actor_tier')})"
+                                )
+                    existing_card_wt = card.opt("worktree")
+                    will_spawn = bool(
+                        wants_spawn
+                        and not (was_already_claimed and existing_card_wt and Path(existing_card_wt).is_dir())
+                    )
+                    effective_wt = bind_wt or existing_card_wt
+                    card_branch = card.opt("branch")
+                    if not effective_wt and not will_spawn and target_epic.root.resolve() != epic.root.resolve() and epic.repo_root is not None:
+                        effective_wt = str(epic.repo_root.resolve())
+                    same_primary = False if will_spawn else _same_working_tree(effective_wt, None, target_epic.repo_root)
+                    if effective_owns:
+                        for other_id, other in sorted(all_cards.items()):
+                            if other_id == card_id or other.error or not is_card_claimed(other):
+                                continue
+                            other_holder = claimed_by(other) or "another agent"
+                            if other_holder == clean_agent:
+                                continue
+                            other_owns = _normalize_owned_paths(other.lst("owns_paths"))
+                            if not other_owns:
+                                continue
+                            overlaps = _find_path_overlaps(effective_owns, other_owns)
+                            if not overlaps:
+                                continue
+                            overlap_desc = ", ".join(
+                                a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
+                            )
+                            same_tree = _same_working_tree(effective_wt, other.opt("worktree"), target_epic.repo_root)
+                            if same_tree and not allow_overlap:
+                                raise CardClaimedError(
+                                    card_id,
+                                    other_holder,
+                                    f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                                    f"on the same working tree: {overlap_desc}. Use an isolated `git worktree` (--worktree / --branch), "
+                                    f"wait for {other_id} to release, or pass --allow-overlap explicitly.",
+                                )
+                            if not same_tree and enforce_across_worktrees and not allow_overlap:
+                                raise CardClaimedError(
+                                    card_id,
+                                    other_holder,
+                                    f"Card {card_id} owns_paths overlaps active card {other_id} (claimed by {other_holder}) "
+                                    f"under strict_path_locks: {overlap_desc}. Wait for {other_id} to release or pass --allow-overlap.",
+                                )
+                            print(
+                                f"WARN: {card_id} owns_paths overlaps active card {other_id} ({other_holder}): {overlap_desc} "
+                                f"(allowed in separate worktree; resolve any semantic conflict at Git merge time).",
+                                file=sys.stderr,
+                            )
+                        # Cross-epic active claim owns_paths check (serialized by outer _repo_claim_lock, zero nested board_lock)
+                        for other_uid, other_holder, other_owns in _eos_board._scan_active_card_path_owners(board_root):
+                            if other_uid == card_uid or other_uid.startswith(f"{target_epic.name}/"):
+                                continue
+                            if other_holder == clean_agent:
+                                continue
+                            overlaps = _find_path_overlaps(effective_owns, other_owns)
+                            if not overlaps:
+                                continue
+                            if not _sibling_card_is_in_progress(board_root, other_uid):
+                                continue
+                            overlap_desc = ", ".join(
+                                a if a == b else f"{a} <-> {b}" for a, b in overlaps[:5]
+                            )
+                            if (same_primary or enforce_across_worktrees) and not allow_overlap:
+                                raise CardClaimedError(
+                                    card_id,
+                                    other_holder,
+                                    f"Card {card_id} owns_paths overlaps cross-epic active card {other_uid} "
+                                    f"(claimed by {other_holder}): {overlap_desc}. Use an isolated worktree, wait for release, "
+                                    f"or pass --allow-overlap explicitly.",
+                                )
+                            print(
+                                f"WARN: {card_id} owns_paths overlaps cross-epic active card {other_uid} ({other_holder}): {overlap_desc}.",
+                                file=sys.stderr,
+                            )
+                        # Fast pre-check against active path reservations in .eos-board/reservations.json
+                        res_hits = _eos_board.find_conflicting_path_reservations(
+                            board_root,
+                            effective_owns,
+                            exclude_agent=clean_agent,
+                        )
+                        if res_hits:
+                            first_res = res_hits[0][1]
+                            res_holder = str(first_res.get("agent") or "another agent")
+                            res_desc = ", ".join(
+                                p if p == str(r.get("resource") or "") else f"{p} <-> {r.get('resource')}"
+                                for p, r in res_hits[:5]
+                            )
+                            if same_primary and not allow_overlap:
+                                raise CardClaimedError(
+                                    card_id,
+                                    res_holder,
+                                    f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                                    f"(held by {res_holder}, expires {first_res.get('expires_at')}): {res_desc}. "
+                                    f"Use an isolated `git worktree` (--worktree / --branch), wait for the reservation to release/expire, "
+                                    f"or pass --allow-overlap explicitly.",
+                                )
+                            if not same_primary and enforce_across_worktrees and not allow_overlap:
+                                raise CardClaimedError(
+                                    card_id,
+                                    res_holder,
+                                    f"Card {card_id} owns_paths overlaps active path reservation {first_res.get('key')} "
+                                    f"(held by {res_holder}) under strict_path_locks: {res_desc}. "
+                                    f"Wait for release/expiry or pass --allow-overlap.",
+                                )
+                            print(
+                                f"WARN: {card_id} owns_paths overlaps active path reservation {first_res.get('key')} ({res_holder}): {res_desc} "
+                                f"(allowed in separate worktree; coordinate via `epic.py board post --to @{res_holder}`).",
+                                file=sys.stderr,
+                            )
+                    if pending_consent_sha is not None:
+                        eos_security.record_card_approval(
+                            board_root,
+                            card_uid,
+                            pending_consent_sha,
+                            approved_by=local_handle,
+                            actor_uid=local_uid,
+                        )
+                    pre_claim_text = path.read_text(encoding="utf-8")
+                    next_epoch = cur_epoch if was_already_claimed else (cur_epoch + 1)
+                    claimed_iso = (
+                        card.opt("claimed_at")
+                        if was_already_claimed and card.opt("claimed_at")
+                        else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    )
+                    eff_pid = owner_pid
+                    if eff_pid is not None and (isinstance(eff_pid, bool) or not isinstance(eff_pid, int) or eff_pid <= 0):
+                        raise EosError("--owner-pid must be a positive integer")
+                    auto_tool_c, _auto_sid_c = detect_agent_session()
+                    eff_w_tool = (session_tool or "").strip() or auto_tool_c or None
+                    raw_w_model = str(model_family or "").strip() or None
+                    eff_w_mf = _normalize_model_field_value(model_family)
+                    if not eff_w_mf and eff_w_tool:
+                        import eos_orchestrator as _eos_orch
+
+                        eff_w_mf = _eos_orch._tool_expected_model_family(eff_w_tool)
+                    eff_att: str | None = None
+                    if cross_model_attestation and str(cross_model_attestation).strip():
+                        eff_att = str(cross_model_attestation).strip().lower()
+                    elif os.environ.get("EOS_DISPATCHER_ATTESTATION", "").strip().lower() == "dispatcher_observed":
+                        eff_att = "dispatcher_observed"
+                    elif eff_w_mf or eff_w_tool:
+                        has_tr = any(p.is_file() for p in _local_transcript_candidates(caller_sid, eff_w_tool))
+                        if has_tr:
+                            eff_att = "transcript_corroborated"
+                        elif eff_w_mf:
+                            eff_att = "self_reported"
+                    claimed_epoch_val = next_epoch
+                    claimed_card_uid = card_uid
+                    updated_path = _set_status_unlocked(
+                        target_epic,
+                        card_id,
+                        "in_progress",
+                        effective_note,
+                        agent=clean_agent,
+                        worktree=bind_wt,
+                        branch=bind_branch,
+                        session_tool=session_tool,
+                        session_id=caller_sid or None,
+                        chat_title=chat_title,
+                        owns_paths=effective_owns if owns_paths else None,
+                        claim_epoch=next_epoch,
+                        claimed_at=claimed_iso,
+                        owner_pid=eff_pid,
+                        writer_model=raw_w_model,
+                        writer_model_family=eff_w_mf,
+                        writer_tool=eff_w_tool,
+                        cross_model_attestation=eff_att,
+                        clear_claimed_session=(not was_already_claimed and not caller_sid),
+                    )
+                    break
+            if need_git_authors:
+                if not local_git_email and multi_user:
+                    local_git_email = eos_config._read_git_email(board_root)
+                for sha_val, cpath in need_git_authors:
+                    if sha_val not in author_by_sha:
+                        author_by_sha[sha_val] = _git_card_author(board_root, cpath)
+            if need_profile_reload:
+                device_profile = eos_device.load_effective_device_profile(
+                    board_root, allow_detect=False
                 )
-                break
-        if need_git_authors:
-            if not local_git_email and multi_user:
-                local_git_email = eos_config._read_git_email(board_root)
-            for sha_val, cpath in need_git_authors:
-                if sha_val not in author_by_sha:
-                    author_by_sha[sha_val] = _git_card_author(board_root, cpath)
-        if need_profile_reload:
-            device_profile = eos_device.load_effective_device_profile(
-                board_root, allow_detect=False
+        if capability_preflight_park is None and budget_exceeded_err is None:
+            assert updated_path is not None
+
+            if will_spawn:
+                wt_cfg = eos_config.load_worktree_config(repo_cfg)
+                try:
+                    spawned = eos_worktree.spawn_worktree(
+                        board_root,
+                        target_epic.name,
+                        card_id,
+                        epoch=claimed_epoch_val,
+                        base_ref=str(wt_cfg.get("default_target") or "HEAD"),
+                        worktree_root=wt_cfg.get("root"),
+                        branch_prefix=wt_cfg.get("branch_prefix"),
+                        sync_allowlist=True,
+                    )
+                except eos_worktree.WorktreeError as exc:
+                    _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                    raise EosError(str(exc)) from exc
+                effective_wt = str(spawned["worktree"])
+                bind_branch = str(spawned["branch"])
+                with epic_lock(target_epic):
+                    c_path = target_epic.work / f"{card_id}.md"
+                    cur_card = parse_card(c_path)
+                    if not cur_card.error and claimed_by(cur_card) == clean_agent and card_claim_epoch(cur_card) == claimed_epoch_val:
+                        updated_path = _set_status_unlocked(
+                            target_epic,
+                            card_id,
+                            cur_card.status,
+                            f"Spawned sibling worktree {Path(effective_wt).name}",
+                            worktree=effective_wt,
+                            branch=bind_branch,
+                            session_id=caller_sid or None,
+                        )
+
+            if not was_already_claimed and pre_claim_text is not None:
+                try:
+                    import eos_proof as _eos_proof  # noqa: PLC0415
+
+                    _eos_proof.pin_card_acceptance_sha256(
+                        board_root,
+                        target_epic.name,
+                        card_id,
+                        pre_claim_text,
+                        overwrite=False,
+                    )
+                except Exception:  # noqa: BLE001 — fail-soft on permissionless non-proof fixtures
+                    pass
+
+            if not was_already_claimed and has_git_repo:
+                try:
+                    import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+                    _eos_rewind.stamp_pre_claim_ref(
+                        board_root,
+                        target_epic.name,
+                        card_id,
+                        claimed_epoch_val,
+                        worktree_path=effective_wt or board_root,
+                    )
+                except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD / non-git fixtures
+                    pass
+
+            # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
+            verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
+            board_cfg = (
+                dict(repo_cfg["board"])
+                if isinstance(repo_cfg.get("board"), dict)
+                else eos_config.board_config()
             )
+            try:
+                transport = _eos_board.load_transport(board_root, board_cfg)
+            except Exception:  # noqa: BLE001 — transport adapter lookup is advisory
+                transport = None
+            try:
+                auto_tool, _auto_sid = detect_agent_session()
+                eff_presence_sid = caller_sid or None
+                try:
+                    _eos_board.record_presence(
+                        board_root,
+                        agent=clean_agent,
+                        status="active",
+                        tool=(session_tool or "").strip() or auto_tool,
+                        session_id=eff_presence_sid,
+                        epic=target_epic.name,
+                        card=card_id,
+                        owns_paths=effective_owns,
+                        worktree=effective_wt,
+                        branch=bind_branch or card_branch,
+                        note=note,
+                        transport=transport,
+                        verify_not_paused=verify_pause_in_board,
+                        verify_path_reservations=verify_reservations,
+                        allow_overlap=allow_overlap,
+                    )
+                except _eos_board.BoardPausedError as exc:
+                    if multi_user:
+                        ctrl_now = _eos_board.get_control_state(board_root)
+                        if not _pause_blocks_local_claim(
+                            ctrl_now,
+                            board_root,
+                            repo_cfg,
+                            local_identity,
+                            local_git_email=local_git_email,
+                            local_policy=local_policy,
+                        ):
+                            _eos_board.record_presence(
+                                board_root,
+                                agent=clean_agent,
+                                status="active",
+                                tool=(session_tool or "").strip() or auto_tool,
+                                session_id=eff_presence_sid,
+                                epic=target_epic.name,
+                                card=card_id,
+                                owns_paths=effective_owns,
+                                worktree=effective_wt,
+                                branch=bind_branch or card_branch,
+                                note=note,
+                                transport=transport,
+                                verify_not_paused=False,
+                                verify_path_reservations=verify_reservations,
+                                allow_overlap=allow_overlap,
+                            )
+                            presence_override_ack = True
+                        else:
+                            raise exc
+                    else:
+                        raise exc
+                if (presence_override_ack or ack_reason) and not was_already_claimed and ack_reason:
+                    _eos_board.post_message(
+                        board_root,
+                        from_agent=clean_agent,
+                        to="@owner",
+                        kind="note",
+                        epic=target_epic.name,
+                        card=card_id,
+                        message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
+                        transport=transport,
+                        update_presence=False,
+                    )
+            except _eos_board.BoardPausedError as exc:
+                _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                raise EosError(str(exc)) from exc
+            except _eos_board.ReservationConflictError as exc:
+                _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                raise CardClaimedError(card_id, "another agent", str(exc)) from exc
+            except PermissionError as exc:
+                bdir_ro = _eos_board.board_dir(board_root)
+                if not verify_reservations and bdir_ro.exists() and not os.access(bdir_ro, os.W_OK):
+                    print(
+                        f"WARN: board presence registration skipped on read-only board dir ({exc}).",
+                        file=sys.stderr,
+                    )
+                else:
+                    _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                    raise EosError(f"Failed to register claim presence for {card_id}: {exc}") from exc
+            except EosError:
+                _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                raise
+            except Exception as exc:  # noqa: BLE001
+                _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
+                raise EosError(f"Failed to register claim presence for {card_id}: {exc}") from exc
+
     if capability_preflight_park is not None:
         import eos_human_wait as _eos_human_wait  # noqa: PLC0415
 
@@ -7272,172 +7544,6 @@ def claim_card(
         )
         raise budget_exceeded_err
     assert updated_path is not None
-
-    if will_spawn:
-        wt_cfg = eos_config.load_worktree_config(repo_cfg)
-        try:
-            spawned = eos_worktree.spawn_worktree(
-                board_root,
-                target_epic.name,
-                card_id,
-                epoch=claimed_epoch_val,
-                base_ref=str(wt_cfg.get("default_target") or "HEAD"),
-                worktree_root=wt_cfg.get("root"),
-                branch_prefix=wt_cfg.get("branch_prefix"),
-                sync_allowlist=True,
-            )
-        except eos_worktree.WorktreeError as exc:
-            _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-            raise EosError(str(exc)) from exc
-        effective_wt = str(spawned["worktree"])
-        bind_branch = str(spawned["branch"])
-        with epic_lock(target_epic):
-            c_path = target_epic.work / f"{card_id}.md"
-            cur_card = parse_card(c_path)
-            if not cur_card.error and claimed_by(cur_card) == clean_agent and card_claim_epoch(cur_card) == claimed_epoch_val:
-                updated_path = _set_status_unlocked(
-                    target_epic,
-                    card_id,
-                    cur_card.status,
-                    f"Spawned sibling worktree {Path(effective_wt).name}",
-                    worktree=effective_wt,
-                    branch=bind_branch,
-                    session_id=caller_sid or None,
-                )
-
-    if not was_already_claimed and pre_claim_text is not None:
-        try:
-            import eos_proof as _eos_proof  # noqa: PLC0415
-
-            _eos_proof.pin_card_acceptance_sha256(
-                board_root,
-                target_epic.name,
-                card_id,
-                pre_claim_text,
-                overwrite=False,
-            )
-        except Exception:  # noqa: BLE001 — fail-soft on permissionless non-proof fixtures
-            pass
-
-    if not was_already_claimed and has_git_repo:
-        try:
-            import eos_rewind as _eos_rewind  # noqa: PLC0415
-
-            _eos_rewind.stamp_pre_claim_ref(
-                board_root,
-                target_epic.name,
-                card_id,
-                claimed_epoch_val,
-                worktree_path=effective_wt or board_root,
-            )
-        except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD / non-git fixtures
-            pass
-
-    # Zero-nested-lock invariant: epic_lock is released before acquiring board_lock.
-    verify_reservations = bool(effective_owns and not allow_overlap and (same_primary or enforce_across_worktrees))
-    try:
-        auto_tool, _auto_sid = detect_agent_session()
-        eff_presence_sid = caller_sid or None
-        board_cfg = (
-            dict(repo_cfg["board"])
-            if isinstance(repo_cfg.get("board"), dict)
-            else eos_config.board_config()
-        )
-        transport = _eos_board.load_transport(board_root, board_cfg)
-        try:
-            _eos_board.record_presence(
-                board_root,
-                agent=clean_agent,
-                status="active",
-                tool=(session_tool or "").strip() or auto_tool,
-                session_id=eff_presence_sid,
-                epic=target_epic.name,
-                card=card_id,
-                owns_paths=effective_owns,
-                worktree=effective_wt,
-                branch=bind_branch or card_branch,
-                note=note,
-                transport=transport,
-                verify_not_paused=verify_pause_in_board,
-                verify_path_reservations=verify_reservations,
-                allow_overlap=allow_overlap,
-            )
-        except _eos_board.BoardPausedError as exc:
-            if multi_user:
-                ctrl_now = _eos_board.get_control_state(board_root)
-                if not _pause_blocks_local_claim(
-                    ctrl_now,
-                    board_root,
-                    repo_cfg,
-                    local_identity,
-                    local_git_email=local_git_email,
-                    local_policy=local_policy,
-                ):
-                    _eos_board.record_presence(
-                        board_root,
-                        agent=clean_agent,
-                        status="active",
-                        tool=(session_tool or "").strip() or auto_tool,
-                        session_id=eff_presence_sid,
-                        epic=target_epic.name,
-                        card=card_id,
-                        owns_paths=effective_owns,
-                        worktree=effective_wt,
-                        branch=bind_branch or card_branch,
-                        note=note,
-                        transport=transport,
-                        verify_not_paused=False,
-                        verify_path_reservations=verify_reservations,
-                        allow_overlap=allow_overlap,
-                    )
-                    if ack_reason and not was_already_claimed:
-                        _eos_board.post_message(
-                            board_root,
-                            from_agent=clean_agent,
-                            to="@owner",
-                            kind="note",
-                            epic=target_epic.name,
-                            card=card_id,
-                            message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
-                            transport=transport,
-                            update_presence=False,
-                        )
-                    _maybe_record_claim_usage(
-                        board_root,
-                        multi_user=multi_user,
-                        device_profile=device_profile,
-                        was_already_claimed=was_already_claimed,
-                        card_uid=card_uid,
-                        actor=local_handle or clean_agent,
-                    )
-                    _sync_auto_sentinel_best_effort(
-                        board_root,
-                        target_epic.root,
-                        by_agent=clean_agent,
-                        trigger="claim",
-                    )
-                    return updated_path
-            raise exc
-        if ack_reason and not was_already_claimed:
-            _eos_board.post_message(
-                board_root,
-                from_agent=clean_agent,
-                to="@owner",
-                kind="note",
-                epic=target_epic.name,
-                card=card_id,
-                message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
-                transport=transport,
-                update_presence=False,
-            )
-    except _eos_board.BoardPausedError as exc:
-        _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-        raise EosError(str(exc)) from exc
-    except _eos_board.ReservationConflictError as exc:
-        _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
-        raise CardClaimedError(card_id, "another agent", str(exc)) from exc
-    except Exception:  # noqa: BLE001 — presence/transport is advisory; card claim already succeeded
-        pass
     _maybe_record_claim_usage(
         board_root,
         multi_user=multi_user,
@@ -10152,13 +10258,14 @@ def resume_human_card(
             f"Cannot resume closed card {card_id} (status={pre_card.status})."
         )
 
-    hw_res = _eos_human_wait.resume_human_wait(
+    hw_preview = _eos_human_wait.resume_human_wait(
         repo_root,
         target_epic.name,
         card_id,
         actor=actor,
         note=note,
         card_meta=pre_card.meta,
+        commit=False,
     )
     next_status = "in_progress" if bool(pre_card.opt("agent")) else "todo"
     clean_note = str(note or "").strip()
@@ -10168,11 +10275,12 @@ def resume_human_card(
         "awaiting_kind": None,
         "question": None,
         "human_wait_paused": False,
-        "human_wait_resumed_at": hw_res["resumed_at"],
-        "paused_wall_seconds": hw_res["paused_wall_seconds"],
+        "human_wait_resumed_at": hw_preview["resumed_at"],
+        "paused_wall_seconds": hw_preview["paused_wall_seconds"],
         "hold": None,
         "hold_reason": None,
     }
+    pre_card_text = card_path.read_text(encoding="utf-8")
     note_suffix = f": {clean_note}" if clean_note else ""
     _mutate_unclaimed_card_front_matter(
         target_epic,
@@ -10181,6 +10289,22 @@ def resume_human_card(
         f"human resumed from wait ({actor}){note_suffix}",
         allow_if_claimed=True,
     )
+    try:
+        hw_res = _eos_human_wait.resume_human_wait(
+            repo_root,
+            target_epic.name,
+            card_id,
+            actor=actor,
+            note=note,
+            now_ts=hw_preview["resumed_at_ts"],
+            card_meta=pre_card.meta,
+            commit=True,
+        )
+    except Exception:
+        with epic_lock(target_epic):
+            if card_path.is_file():
+                atomic_write_text(card_path, pre_card_text, encoding="utf-8")
+        raise
     _emit_webhook_best_effort(
         repo_root,
         "resumed",
@@ -13179,10 +13303,19 @@ def execute_decision_rollback(
                     ["git", "-C", str(root), "rev-parse", "--verify", "main"],
                     capture_output=True, text=True, timeout=10, check=False,
                 ).returncode == 0 else "HEAD"
-                subprocess.run(
+                br_proc = subprocess.run(
                     ["git", "-C", str(root), "branch", "-f", revert_branch, base_ref],
                     capture_output=True, text=True, timeout=15, check=False,
                 )
+                if br_proc.returncode != 0:
+                    err_detail = (br_proc.stderr or br_proc.stdout or "").strip() or f"exit {br_proc.returncode}"
+                    saga["status"] = "failed"
+                    saga["error"] = (
+                        f"Failed to create compensating revert branch {revert_branch} from {base_ref}: {err_detail}"
+                    )
+                    saga["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    _write_eos_local_json_0600(saga_path, saga)
+                    raise EosError(saga["error"])
             if revert_branch not in saga["compensating_revert_branches"]:
                 saga["compensating_revert_branches"].append(revert_branch)
             comp_epic = card_to_epic.get(merged_cards[0]) or primary_epic
@@ -13231,10 +13364,34 @@ def execute_decision_rollback(
             saga["warnings"].append(f"policy snapshot restore skipped: {exc}")
 
         if narrow_rule:
-            mandates_file = root / "eos" / "mandates.yaml"
-            if mandates_file.is_file():
+            eos_dir = root / "eos"
+            mandates_file = eos_dir / "mandates.yaml"
+            if eos_dir.is_symlink() or mandates_file.is_symlink():
+                raise EosError(f"Refusing symlinked governance policy path: {mandates_file}")
+            if mandates_file.exists():
+                resolved_root = root.resolve()
+                if not mandates_file.resolve().is_relative_to(resolved_root):
+                    raise EosError(f"mandates.yaml escapes repository root: {mandates_file}")
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
                 try:
-                    raw_pol = yaml.safe_load(mandates_file.read_text(encoding="utf-8")) or {}
+                    m_fd = os.open(str(mandates_file), flags)
+                except OSError as exc:
+                    raise EosError(f"Failed opening {mandates_file} safely: {exc}") from exc
+                try:
+                    m_st = os.fstat(m_fd)
+                    if not stat.S_ISREG(m_st.st_mode):
+                        raise EosError(f"mandates.yaml is not a regular file: {mandates_file}")
+                    chunks: list[bytes] = []
+                    while True:
+                        chunk = os.read(m_fd, 65536)
+                        if not chunk:
+                            break
+                        chunks.append(chunk)
+                    mandates_text = b"".join(chunks).decode("utf-8")
+                finally:
+                    os.close(m_fd)
+                try:
+                    raw_pol = eos_config.yaml_safe_load(mandates_text) or {}
                     if isinstance(raw_pol, dict):
                         if raw_pol.get("rules") is None:
                             raw_pol["rules"] = []

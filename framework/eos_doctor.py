@@ -1949,52 +1949,72 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
         )
 
     # 6. Orphaned dead Autopilot PIDs in .eos-board/presence.json
+    agents: list[dict[str, Any]] = []
+    presence_probe_ok = True
     if (root / ".eos-board").is_dir() and not (root / ".eos-board").is_symlink():
         try:
             agents = eos_board.list_agent_registry(root, include_inactive=True, exclude_private=False)
-        except Exception:  # noqa: BLE001
-            agents = []
-    else:
-        agents = []
-    try:
-        orphans: list[dict[str, Any]] = []
-        local_host = eos_board._current_host()
-        for rec in agents:
-            if rec.get("managed_by_autopilot") is not True:
-                continue
-            st = str(rec.get("status") or "").strip().lower()
-            if st not in ("active", "paused"):
-                continue
-            rec_host = str(rec.get("host") or "").strip()
-            if rec_host and rec_host != local_host:
-                continue
-            pid = rec.get("pid")
-            if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
-                if not _is_pid_alive_doc17(pid):
-                    orphans.append(
-                        {
-                            "agent": str(rec.get("agent") or ""),
-                            "pid": pid,
-                            "pgid": rec.get("pgid"),
-                            "status": st,
-                        }
-                    )
-        if orphans:
-            summary["orphaned_autopilot_pids"] = orphans[:20]
-            sample_o = ", ".join(f"{o['agent']} (pid={o['pid']})" for o in orphans[:5])
+        except Exception as exc:  # noqa: BLE001
+            presence_probe_ok = False
             findings.append(
                 {
                     "code": "DOC-17",
-                    "category": "orphaned_autopilot_pid",
+                    "category": "autopilot_presence_probe_error",
                     "severity": "warning",
                     "path": ".eos-board/presence.json",
-                    "summary": f"{len(orphans)} managed Autopilot agent(s) in presence.json have dead PIDs ({sample_o}).",
-                    "recommendation": "Clear stale Autopilot presence or run `python3 eos/epic.py kill-switch trigger --reason \"reap stale\"` + `clear`.",
-                    "details": {"orphans": orphans[:20]},
+                    "summary": f"Failed to inspect Autopilot presence registry: {exc}",
+                    "recommendation": "Inspect `.eos-board/presence.json` and board state for corruption.",
                 }
             )
-    except Exception:  # noqa: BLE001
-        pass
+    if presence_probe_ok:
+        try:
+            orphans: list[dict[str, Any]] = []
+            local_host = eos_board._current_host()
+            for rec in agents:
+                if rec.get("managed_by_autopilot") is not True:
+                    continue
+                st = str(rec.get("status") or "").strip().lower()
+                if st not in ("active", "paused"):
+                    continue
+                rec_host = str(rec.get("host") or "").strip()
+                if rec_host and rec_host != local_host:
+                    continue
+                pid = rec.get("pid")
+                if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1:
+                    if not _is_pid_alive_doc17(pid):
+                        orphans.append(
+                            {
+                                "agent": str(rec.get("agent") or ""),
+                                "pid": pid,
+                                "pgid": rec.get("pgid"),
+                                "status": st,
+                            }
+                        )
+            if orphans:
+                summary["orphaned_autopilot_pids"] = orphans[:20]
+                sample_o = ", ".join(f"{o['agent']} (pid={o['pid']})" for o in orphans[:5])
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "orphaned_autopilot_pid",
+                        "severity": "warning",
+                        "path": ".eos-board/presence.json",
+                        "summary": f"{len(orphans)} managed Autopilot agent(s) in presence.json have dead PIDs ({sample_o}).",
+                        "recommendation": "Clear stale Autopilot presence or run `python3 eos/epic.py kill-switch trigger --reason \"reap stale\"` + `clear`.",
+                        "details": {"orphans": orphans[:20]},
+                    }
+                )
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-17",
+                    "category": "autopilot_presence_probe_error",
+                    "severity": "warning",
+                    "path": ".eos-board/presence.json",
+                    "summary": f"Failed scanning Autopilot presence records for orphaned PIDs: {exc}",
+                    "recommendation": "Inspect `.eos-board/presence.json` and running process state.",
+                }
+            )
 
     return findings, summary
 
@@ -2752,8 +2772,18 @@ def _scan_dead_in_progress_claim_pids_doc18(
                         card.opt("host") or card.opt("owner_host") or "",
                     )
             return findings
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-19",
+                    "category": "privacy_probe_error",
+                    "severity": "warning",
+                    "path": ".eos-local/private/policies",
+                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "auto_fixable": False,
+                }
+            )
 
     epic_dirs: list[Path] = []
     for cur_raw, dirnames, filenames in os.walk(root):
@@ -3342,8 +3372,18 @@ def _scan_governance_and_ledger_hygiene_doc19(
                         "details": dict(pf.get("details") or {}),
                     }
                 )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-19",
+                    "category": "privacy_probe_error",
+                    "severity": "warning",
+                    "path": ".eos-local/private/policies",
+                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "auto_fixable": False,
+                }
+            )
 
     # 3. .eos-local/ ledger 0o600 permissions & symlink hygiene
     local_dir = root / ".eos-local"
@@ -4022,8 +4062,18 @@ def run_doctor(
                     ),
                     details={"cards": [w["uid"] for w in _unhashed[:15]], "total_paths": _total_paths},
                 )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            findings.append(
+                {
+                    "code": "DOC-19",
+                    "category": "privacy_probe_error",
+                    "severity": "warning",
+                    "path": ".eos-local/private/policies",
+                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "auto_fixable": False,
+                }
+            )
 
     # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
     try:
@@ -4076,8 +4126,15 @@ def run_doctor(
                     recommendation="Tighten permissions with `chmod 600 .eos-local/webhooks.yaml`.",
                     details={"mode_octal": f"0o{mode_bits:03o}"},
                 )
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _add(
+            code="DOC-09",
+            category="webhook_hygiene_probe_error",
+            severity="warning",
+            path=".eos-local/webhooks.yaml",
+            summary=f"Failed to inspect webhook configuration hygiene: {exc}",
+            recommendation="Inspect `eos/webhooks.yaml`, `.eos-local/webhooks.yaml`, and Git tracking state.",
+        )
 
     # 7. Unmerged/dirty/split-brain/stale linked git worktrees (DOC-08)
     try:
@@ -4091,8 +4148,15 @@ def run_doctor(
                 recommendation=str(wt_finding.get("recommendation") or ""),
                 details=wt_finding.get("details") if isinstance(wt_finding.get("details"), dict) else None,
             )
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as exc:  # noqa: BLE001
+        _add(
+            code="DOC-08",
+            category="worktree_hygiene_probe_error",
+            severity="warning",
+            path=".git/worktrees",
+            summary=f"Failed to inspect linked Git worktree hygiene: {exc}",
+            recommendation="Run `git worktree list` and inspect linked worktree state.",
+        )
 
     # 9. Multi-IDE EOS plugin staleness check (DOC-10)
     if include_global:

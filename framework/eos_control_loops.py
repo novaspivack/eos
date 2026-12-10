@@ -466,24 +466,48 @@ def _discover_epics_offline(root: Path) -> list[Any]:
     return epics
 
 
-def _read_epic_frontmatter(ep: Any, root: Path) -> dict[str, Any]:
+def _read_epic_frontmatter(ep: Any, root: Path, *, raise_on_error: bool = False) -> dict[str, Any]:
     if ep.root.is_symlink() or ep.eos.is_symlink():
+        if raise_on_error:
+            raise ControlLoopValidationError(f"Refusing symlinked epic directory: {ep.root}")
         return {}
     epic_md = ep.eos / "EPIC.md"
-    if not epic_md.is_file() or epic_md.is_symlink():
+    if epic_md.is_symlink():
+        if raise_on_error:
+            raise ControlLoopValidationError(f"Refusing symlinked EPIC.md: {epic_md}")
+        return {}
+    if not epic_md.is_file():
         return {}
     try:
         if not epic_md.resolve().is_relative_to(root):
+            if raise_on_error:
+                raise ControlLoopValidationError(f"EPIC.md escapes repo root: {epic_md}")
             return {}
-        raw = epic_md.read_text(encoding="utf-8", errors="replace")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(epic_md), flags)
+        try:
+            raw_bytes = os.read(fd, 1024 * 1024)
+        finally:
+            os.close(fd)
+        raw = raw_bytes.decode("utf-8", errors="replace")
         if not raw.startswith("---"):
+            if raise_on_error:
+                raise ControlLoopValidationError(f"EPIC.md missing frontmatter: {epic_md}")
             return {}
         parts = raw.split("---", 2)
         if len(parts) < 3:
+            if raise_on_error:
+                raise ControlLoopValidationError(f"EPIC.md has malformed frontmatter: {epic_md}")
             return {}
         fm = eos_config.yaml_safe_load(parts[1])
+        if fm is not None and not isinstance(fm, Mapping):
+            if raise_on_error:
+                raise ControlLoopValidationError(f"EPIC.md frontmatter is not a mapping: {epic_md}")
+            return {}
         return dict(fm) if isinstance(fm, Mapping) else {}
     except Exception:
+        if raise_on_error:
+            raise
         return {}
 
 
@@ -560,26 +584,36 @@ def _check_epic_post_verify_on_disk(root: Path, epic_token: str) -> bool:
 
 def _check_card_quarantined_on_disk(root: Path, card_id: str | None) -> bool:
     cid = str(card_id or "").strip()
-    if not cid or "/" in cid or "\\" in cid or ".." in cid:
+    if not cid:
         return False
-    for ep in _discover_epics_offline(root):
-        if ep.root.is_symlink() or ep.eos.is_symlink() or ep.work.is_symlink():
-            continue
-        card_path = ep.work / f"{cid}.md"
-        if not card_path.is_file() or card_path.is_symlink():
-            continue
+    if "/" in cid or "\\" in cid or ".." in cid:
+        return True
+    try:
+        epics = _discover_epics_offline(root)
+    except Exception:
+        return True
+    for ep in epics:
         try:
-            if not card_path.resolve().is_relative_to(root):
+            card_path = ep.work / f"{cid}.md"
+            if not card_path.exists() and not card_path.is_symlink():
                 continue
+            if ep.root.is_symlink() or ep.eos.is_symlink() or ep.work.is_symlink():
+                return True
+            if card_path.is_symlink() or not card_path.is_file():
+                return True
+            if not card_path.resolve().is_relative_to(root):
+                return True
             card = epic_mod.parse_card(card_path)
+            if getattr(card, "error", None):
+                return True
             if bool(card.meta.get("quarantine", False)):
                 return True
-            fm = _read_epic_frontmatter(ep, root)
+            fm = _read_epic_frontmatter(ep, root, raise_on_error=True)
             ep_kind = _normalize_token(fm.get("kind"))
             if ep_kind == "triage_inbox" and not bool(card.meta.get("human_promoted", False)):
                 return True
         except Exception:
-            return False
+            return True
     return False
 
 

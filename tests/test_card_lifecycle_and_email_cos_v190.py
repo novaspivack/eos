@@ -797,7 +797,7 @@ def test_launchd_plist_generation_dry_run_and_custom_dir(tmp_path: Path) -> None
             assert "--port" in loaded["ProgramArguments"]
             assert "8899" in loaded["ProgramArguments"]
         elif svc_item["service"] == "email-watcher":
-            assert loaded["ProgramArguments"][-2:] == ["intake", "watch-email"]
+            assert loaded["ProgramArguments"][-3:] == ["intake", "watch-email", "--loop"]
         elif svc_item["service"] == "tunnel":
             assert loaded["ProgramArguments"] == ["cloudflared", "tunnel", "run", "my-eos-tunnel"]
 
