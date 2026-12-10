@@ -388,7 +388,7 @@ def _scan_forgotten_open_cards(root: Path, *, stale_days: int = 7) -> list[dict[
         if rel_parts and any(p in _CARD_SKIP_DIRS for p in rel_parts):
             dirnames[:] = []
             continue
-        if cur != root and (cur / ".git").exists():
+        if cur != root and os.path.exists(cur / ".git"):
             dirnames[:] = []
             continue
         if cur.name == "_eos" and "EPIC.md" in filenames:
@@ -1170,7 +1170,7 @@ def _scan_card_worktree_metadata_light(root: Path) -> tuple[dict[str, str], dict
         if rel_parts and any(part in _CARD_SKIP_DIRS for part in rel_parts):
             dirnames[:] = []
             continue
-        if cur != root and (cur / ".git").exists():
+        if cur != root and os.path.exists(cur / ".git"):
             dirnames[:] = []
             continue
         if cur.name == "_eos" and "EPIC.md" in filenames:
@@ -2287,6 +2287,51 @@ def _resolve_git_dirs_doc18(root: Path) -> tuple[Path | None, Path | None, list[
     return current_git_dir, common_git_dir, findings
 
 
+def _read_linux_pid_cwd_doc18(pid_val: int) -> str | None:
+    """Return resolved realpath of ``/proc/<pid>/cwd`` on Linux, or ``None`` fail-closed."""
+    if not sys.platform.startswith("linux"):
+        return None
+    proc_cwd = f"/proc/{pid_val}/cwd"
+    try:
+        raw_target = os.readlink(proc_cwd)
+    except OSError:
+        return None
+    if not raw_target or raw_target.endswith(" (deleted)") or not os.path.isabs(raw_target):
+        return None
+    try:
+        return os.path.realpath(raw_target)
+    except OSError:
+        return None
+
+
+def _is_unrelated_linux_git_cwd_doc18(
+    pid_val: int,
+    repo_root: Path,
+    git_dir: Path,
+) -> bool:
+    """Return True ONLY when Linux ``/proc/<pid>/cwd`` proves ``pid_val`` is unrelated to ``repo_root``/``git_dir``."""
+    real_cwd = _read_linux_pid_cwd_doc18(pid_val)
+    if not real_cwd:
+        return False
+    real_repo = os.path.realpath(str(repo_root))
+    real_git = os.path.realpath(str(git_dir))
+    target_list = [real_repo, real_git]
+    if real_git and Path(real_git).name == ".git":
+        git_parent = str(Path(real_git).parent)
+        if git_parent:
+            target_list.append(git_parent)
+    for target in dict.fromkeys(target_list):
+        if not target:
+            return False
+        try:
+            common = os.path.commonpath([real_cwd, target])
+        except ValueError:
+            return False
+        if common == real_cwd or common == target:
+            return False
+    return True
+
+
 def _probe_no_active_git_writer_doc18(
     lock_path: Path,
     git_dir: Path,
@@ -2387,6 +2432,8 @@ def _probe_no_active_git_writer_doc18(
                 arg_words = args_str.split()
                 has_explicit_c = "-C" in arg_words or any(w.startswith("--git-dir") for w in arg_words)
                 if not has_explicit_c and any(w in _DOC18_GIT_MUTATING_SUBCOMMANDS for w in arg_words[1:4]):
+                    if _is_unrelated_linux_git_cwd_doc18(pid_val, repo_root, git_dir):
+                        continue
                     return False, f"ps_active_git_writer:pid={pid_val}"
         ps_confirmed = True
         ps_reason = "ps_clean"
@@ -2792,7 +2839,7 @@ def _scan_dead_in_progress_claim_pids_doc18(
         if rel_parts and any(p in _CARD_SKIP_DIRS for p in rel_parts):
             dirnames[:] = []
             continue
-        if cur != root and (cur / ".git").exists():
+        if cur != root and os.path.exists(cur / ".git"):
             dirnames[:] = []
             continue
         if cur.name == "_eos" and "EPIC.md" in filenames:

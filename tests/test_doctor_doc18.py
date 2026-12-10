@@ -640,3 +640,110 @@ def test_doc19_zero_noise_and_governance_ledger_checks(tmp_path: Path) -> None:
     assert any("decision_ledger.json" in str(f.get("summary") or "") and f["severity"] in ("warning", "error") for f in doc19), msgs
     assert any("orphaned" in str(f.get("summary") or "").lower() for f in doc19), msgs
     assert any("mandates.yaml" in str(f.get("summary") or "") or "arbitrary_code" in str(f.get("summary") or "") for f in doc19), msgs
+
+
+def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """DOC-18 scopes Linux ps_active_git_writer via /proc/<pid>/cwd while failing closed on overlap/errors/non-Linux."""
+    repo = _init_clean_repo(tmp_path, "proc_scope_repo")
+    sibling_prefix_repo = tmp_path / "proc_scope_repo2"
+    sibling_prefix_repo.mkdir()
+    sub_dir = repo / "nested" / "pkg"
+    sub_dir.mkdir(parents=True)
+
+    lock_p = repo / ".git" / "index.lock"
+    orig_run = subprocess.run
+    orig_readlink = os.readlink
+
+    def _ps_active_git_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance(cmd, list) and cmd and cmd[0] == "lsof":
+            return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+        if isinstance(cmd, list) and cmd and cmd[0] == "ps":
+            return subprocess.CompletedProcess(cmd, returncode=0, stdout="42424 git git commit -m sibling\n", stderr="")
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
+
+    # 1. Linux + unrelated sibling directory (including tricky shared-prefix sibling) -> skipped safely
+    monkeypatch.setattr(eos_doctor.sys, "platform", "linux")
+    monkeypatch.setattr(
+        eos_doctor.os,
+        "readlink",
+        lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
+    )
+    lock_p.write_text("stale\n", encoding="utf-8")
+    _age_file(lock_p, 300.0)
+    rep_unrelated = eos_doctor.run_doctor(repo, include_global=False, check_epics=False, fix_stale_locks=True)
+    assert not lock_p.exists()
+    assert rep_unrelated["workspace_friction_summary"]["locks_removed"] == 1
+
+    # 2. Linux + same repo root, subdir, .git dir, or ancestor dir -> MUST fail closed (lock preserved)
+    for overlapping_cwd in (repo, sub_dir, repo / ".git", repo.parent):
+        lock_p.write_text("stale\n", encoding="utf-8")
+        _age_file(lock_p, 300.0)
+        monkeypatch.setattr(
+            eos_doctor.os,
+            "readlink",
+            lambda p, target=str(overlapping_cwd): target if p == "/proc/42424/cwd" else orig_readlink(p),
+        )
+        ok, reason = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+        assert ok is False, f"expected fail-closed for overlapping cwd {overlapping_cwd}"
+        assert reason == "ps_active_git_writer:pid=42424"
+
+    # 3. Linux + linked worktree whose common git_dir is <main>/.git: git writer in <main>/sub MUST fail closed
+    main_repo = _init_clean_repo(tmp_path, "proc_main_repo")
+    main_sub = main_repo / "sub"
+    main_sub.mkdir()
+    wt_dir = tmp_path / "proc_linked_wt"
+    subprocess.run(
+        ["git", "-C", str(main_repo), "worktree", "add", "-b", "wt-proc", str(wt_dir), "HEAD"],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(
+        eos_doctor.os,
+        "readlink",
+        lambda p: str(main_sub) if p == "/proc/42424/cwd" else orig_readlink(p),
+    )
+    ok_wt, reason_wt = eos_doctor._probe_no_active_git_writer_doc18(
+        main_repo / ".git" / "packed-refs.lock",
+        main_repo / ".git",
+        wt_dir,
+    )
+    assert ok_wt is False
+    assert reason_wt == "ps_active_git_writer:pid=42424"
+
+    # 4. Linux + unreadable /proc/<pid>/cwd (FileNotFoundError, PermissionError) or deleted cwd -> fail closed
+    for bad_exc in (FileNotFoundError("gone"), PermissionError("hidepid")):
+        def _raise_readlink(p: str, exc: BaseException = bad_exc) -> str:
+            if p == "/proc/42424/cwd":
+                raise exc
+            return orig_readlink(p)
+
+        monkeypatch.setattr(eos_doctor.os, "readlink", _raise_readlink)
+        ok_err, reason_err = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+        assert ok_err is False
+        assert reason_err == "ps_active_git_writer:pid=42424"
+
+    monkeypatch.setattr(
+        eos_doctor.os,
+        "readlink",
+        lambda p: f"{sibling_prefix_repo} (deleted)" if p == "/proc/42424/cwd" else orig_readlink(p),
+    )
+    ok_del, reason_del = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+    assert ok_del is False
+    assert reason_del == "ps_active_git_writer:pid=42424"
+
+    # 5. Non-Linux (macOS) -> ALWAYS fail closed even if readlink would return an unrelated path
+    monkeypatch.setattr(eos_doctor.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        eos_doctor.os,
+        "readlink",
+        lambda p: str(sibling_prefix_repo) if p == "/proc/42424/cwd" else orig_readlink(p),
+    )
+    ok_mac, reason_mac = eos_doctor._probe_no_active_git_writer_doc18(lock_p, repo / ".git", repo)
+    assert ok_mac is False
+    assert reason_mac == "ps_active_git_writer:pid=42424"
+
