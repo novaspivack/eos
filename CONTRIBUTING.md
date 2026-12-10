@@ -12,7 +12,7 @@ To keep both AGPL-3.0 open-source freedoms and commercial dual-licensing viable 
 
 - By submitting a pull request to `novaspivack/eos` and checking the CLA / Contribution Grant box in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), you confirm that you have read and agree to **[CLA.md](CLA.md)**:
   1. Your contribution is your original work (or you have the necessary individual or corporate authority to submit it).
-  2. You grant Nova Spivack and recipients of EOS a perpetual, worldwide, non-exclusive, royalty-free, irrevocable copyright and patent license to use, modify, distribute, and relicense your contribution under **both** `AGPL-3.0` and commercial/proprietary license terms.
+  2. You grant Nova Spivack and recipients of EOS a perpetual, worldwide, non-exclusive, royalty-free, irrevocable copyright and patent license to use, modify, distribute, and relicense your contribution under `AGPL-3.0`, any other open-source, source-available, or Fair Source license (including without limitation FSL, Elastic License 2.0 / ELv2, MPL-2.0, Apache-2.0, MIT, or successor versions), and commercial or proprietary license terms.
 - You retain full copyright ownership of your own contributions.
 
 ---

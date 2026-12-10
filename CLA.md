@@ -2,7 +2,7 @@
 
 Thank you for contributing to **EOS (Epic Operating System)** (`github.com/novaspivack/eos`).
 
-EOS is dual-licensed: it is freely available under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)**, and **Nova Spivack** (the Project Maintainer) also offers commercial licenses for organizations that require non-AGPL, OEM, or proprietary enterprise terms. To keep both open-source freedoms and commercial dual-licensing legally clean for everyone, every external contributor agrees to this lightweight Individual & Corporate Contributor License Agreement before a pull request is merged.
+EOS is currently freely available under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)**, and **Nova Spivack** (the Project Maintainer) also offers commercial licenses and retains the right to distribute or relicense EOS under `AGPL-3.0`, any other open-source, source-available, or Fair Source license, and commercial or proprietary license terms. To keep open-source freedoms, future licensing flexibility, and commercial dual-licensing legally clean for everyone, every external contributor agrees to this lightweight Individual & Corporate Contributor License Agreement before a pull request is merged.
 
 ---
 
@@ -18,7 +18,7 @@ You retain full copyright ownership of your Contributions. Nothing in this agree
 
 ## 3. Grant of Copyright License
 
-Subject to the terms of this agreement, You grant the Project Maintainer and recipients of software distributed by the Project Maintainer a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license** to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contributions and such derivative works — including the explicit right for the Project Maintainer to distribute and relicense Your Contributions under **both** `AGPL-3.0` and commercial or proprietary license terms.
+Subject to the terms of this agreement, You grant the Project Maintainer and recipients of software distributed by the Project Maintainer a **perpetual, worldwide, non-exclusive, no-charge, royalty-free, irrevocable copyright license** to reproduce, prepare derivative works of, publicly display, publicly perform, sublicense, and distribute Your Contributions and such derivative works — including the explicit right for the Project Maintainer to distribute and relicense Your Contributions under `AGPL-3.0`, any other open-source, source-available, or Fair Source license (including without limitation FSL, Elastic License 2.0 / ELv2, MPL-2.0, Apache-2.0, MIT, or successor versions), and commercial or proprietary license terms.
 
 ## 4. Grant of Patent License
 
@@ -29,7 +29,7 @@ Subject to the terms of this agreement, You grant the Project Maintainer and rec
 You represent that:
 1. Each Contribution is your original creation, or you have sufficient rights and permissions to grant the licenses above.
 2. If you are submitting on behalf of an employer or organization (Corporate Contribution), you are legally authorized to submit the Contribution and grant these licenses on behalf of that organization.
-3. If your Contribution includes third-party work, you have clearly identified its license and confirmed it is compatible with both `AGPL-3.0` and commercial relicensing.
+3. If your Contribution includes third-party work, you have clearly identified its license and confirmed it is compatible with `AGPL-3.0`, any other open-source, source-available, or Fair Source license (including without limitation FSL, Elastic License 2.0 / ELv2, MPL-2.0, Apache-2.0, MIT, or successor versions), and commercial or proprietary license terms.
 
 ## 6. No Warranty Disclaimer
 
