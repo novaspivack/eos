@@ -816,3 +816,101 @@ def test_non_nested_lock_guard_and_orchestrator_wiring(tmp_path: Path) -> None:
     assert tick["policy_summary"]["autopilot_frozen"] is True
     assert tick["actions"]
     assert all(a["auto_executable"] is False for a in tick["actions"])
+
+
+def test_v191_consuming_repo_lean_tla_scoping_and_human_directed_claim_envelope(tmp_path: Path) -> None:
+    """Owner Addition #2: EOS-internal immutable paths scope to EOS source repo; human-directed claims aren't blocked by L1 envelope."""
+    import epic as epic_mod  # noqa: E402
+
+    consuming_repo = _make_repo(tmp_path, "consuming_lean_repo")
+    # Configure eos/mandates.yaml so is_governance_configured(consuming_repo) is True
+    (consuming_repo / "eos" / "mandates.yaml").write_text(
+        "version: 1\nenforcement_mode: enforced\nself_improvement_tier: L1\nrules: []\n",
+        encoding="utf-8",
+    )
+    assert eos_mandates.is_governance_configured(consuming_repo) is True
+    assert eos_mandates.is_eos_source_repo(consuming_repo) is False
+    assert eos_mandates.is_eos_source_repo(ROOT) is True
+    assert eos_mandates.is_eos_source_repo(None) is True
+
+    # 1. Consuming repo: own formal/lean/** and formal/tla/** are NOT blocked as EOS-internal immutable
+    assert eos_mandates.is_constitutional_immutable_path("formal/lean/MyProof.lean", repo_root=consuming_repo) is False
+    assert eos_mandates.is_constitutional_immutable_path("formal/tla/MyProtocol.tla", repo_root=consuming_repo) is False
+    assert eos_mandates.classify_artifact_path("formal/lean/MyProof.lean", repo_root=consuming_repo) == "L1"
+    assert eos_mandates.classify_artifact_path("formal/tla/MyProtocol.tla", repo_root=consuming_repo) == "L1"
+
+    # 2. Universal constitutional/governance/holdout paths stay immutable in EVERY repo
+    universal_blocked = (
+        "eos/constitution.yaml",
+        "eos/constitution.md",
+        "EOS_AI_CONSTITUTION.md",
+        "eos_ai_constitution.yaml",
+        "eos/mandates.yaml",
+        "master_policy.yaml",
+        "nested/master_policy.yaml",
+        ".eos-local/mandate_state.json",
+        ".git/config",
+        "eos/templates/mandates/strict.yaml",
+        "tests/holdout/secret_eval.py",
+        "holdout/hidden.py",
+    )
+    for p in universal_blocked:
+        assert eos_mandates.is_constitutional_immutable_path(p, repo_root=consuming_repo) is True, p
+
+    # 3. EOS source repo AND 1-arg default (repo_root=None) STILL block EOS-internal paths
+    for eos_internal in (
+        "formal/lean/EOSFormal.lean",
+        "formal/tla/EOSLock.tla",
+        "framework/eos_mandates.py",
+        "framework/eos_templates/constitution/EOS_AI_CONSTITUTION.md",
+        "scripts/check_eos_invariants.py",
+        "scripts/export_eos_tables_to_lean.py",
+        "scripts/run_tlc.py",
+    ):
+        assert eos_mandates.is_constitutional_immutable_path(eos_internal) is True, eos_internal
+        assert eos_mandates.is_constitutional_immutable_path(eos_internal, repo_root=ROOT) is True, eos_internal
+
+    # 4. epic.py claim: normal human-directed agent cards touching docs/**, README.md, specs/**, .github/**, AGENTS.md, formal/lean/** succeed
+    ep_dir = consuming_repo / "specs" / "EPIC_001_DEV"
+    (ep_dir / "_eos" / "work").mkdir(parents=True)
+    (ep_dir / "_eos" / "EPIC.md").write_text("---\nid: EPIC_001_DEV\ntitle: Dev\nstatus: active\n---\n", encoding="utf-8")
+    (ep_dir / "_eos" / "STATE.md").write_text("# State\n", encoding="utf-8")
+    (ep_dir / "_eos" / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
+
+    def _mk_card(cid: str, owns: list[str], *, auto_dispatch: bool = False) -> None:
+        ad_line = "auto_dispatch: true\n" if auto_dispatch else ""
+        owns_yaml = "\n".join(f"  - {p}" for p in owns)
+        (ep_dir / "_eos" / "work" / f"{cid}.md").write_text(
+            f"---\nid: {cid}\ntitle: Test {cid}\nstage: S1\nstatus: todo\nupdated: \"2026-12-10\"\n{ad_line}owns_paths:\n{owns_yaml}\n---\n\n# {cid}\n\n## Acceptance\n\n- Pass\n\n## History\n\n- 2026-12-10 — created\n",
+            encoding="utf-8",
+        )
+
+    ep = epic_mod.load_epic(ep_dir)
+    _mk_card("S1-DOCS", ["docs/GUIDE.md", "README.md", "specs/EPIC_001_DEV/spec.md", ".github/workflows/ci.yml", "AGENTS.md", "formal/lean/MyProof.lean"])
+    epic_mod.claim_card(ep, "S1-DOCS", agent="worker-a")
+    assert epic_mod.parse_card(ep_dir / "_eos" / "work" / "S1-DOCS.md").opt("agent") == "worker-a"
+
+    # 5. Autonomous/self-improving claims (auto_dispatch: true, autopilot/reflex actor, or runtime owns_paths expansion) remain envelope-blocked on .github/** / AGENTS.md / docs/**
+    _mk_card("S1-AUTO", ["docs/GUIDE.md"], auto_dispatch=True)
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-AUTO", agent="worker-b")
+
+    _mk_card("S1-REFLEX", ["AGENTS.md"])
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-REFLEX", agent="autopilot-worker")
+
+    _mk_card("S1-REFLEX2", [".github/workflows/ci.yml"])
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-REFLEX2", agent="reflex")
+
+    _mk_card("S1-EXPAND", ["src/app.py"])
+    epic_mod.claim_card(ep, "S1-EXPAND", agent="worker-exp")
+    with pytest.raises(epic_mod.eos_security.PersonaPermissionError, match="governance envelope"):
+        epic_mod.claim_card(ep, "S1-EXPAND", agent="worker-exp", owns_paths=["AGENTS.md"])
+
+    # 6. Unconditional constitutional / L4 / holdout blocks stay active even for normal human-directed agents
+    for cid, bad_path in (("S1-C", "eos/constitution.yaml"), ("S1-M", "eos/mandates.yaml"), ("S1-H", "tests/holdout/secret.py")):
+        _mk_card(cid, [bad_path])
+        with pytest.raises(epic_mod.eos_security.PersonaPermissionError):
+            epic_mod.claim_card(ep, cid, agent="worker-a")
+

@@ -7127,12 +7127,18 @@ def claim_card(
                     if effective_owns:
                         import eos_mandates as _eos_mandates  # noqa: PLC0415
 
-                        const_hits = [p for p in effective_owns if _eos_mandates.is_constitutional_immutable_path(p)]
+                        const_hits = [
+                            p for p in effective_owns
+                            if _eos_mandates.is_constitutional_immutable_path(p, repo_root=board_root)
+                        ]
                         if const_hits:
                             raise eos_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes constitutional/immutable path(s): {', '.join(const_hits)}"
                             )
-                        l4_hits = [p for p in effective_owns if _eos_mandates.classify_artifact_path(p) == "L4"]
+                        l4_hits = [
+                            p for p in effective_owns
+                            if _eos_mandates.classify_artifact_path(p, repo_root=board_root) == "L4"
+                        ]
                         if l4_hits:
                             raise eos_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes locked policy path(s): {', '.join(l4_hits)}"
@@ -7147,10 +7153,16 @@ def claim_card(
                             raise eos_security.PersonaPermissionError(
                                 f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
                             )
-                        gov_active = _eos_mandates.is_governance_configured(board_root)
                         runtime_expansion = bool(owns_paths and was_already_claimed)
                         auto_disp = card.meta.get("auto_dispatch") is True
-                        if gov_active or runtime_expansion or auto_disp:
+                        agent_low = clean_agent.lower()
+                        is_autonomous_actor = (
+                            agent_low in ("autopilot", "reflex")
+                            or agent_low.startswith(
+                                ("autopilot-", "autopilot_", "reflex-", "reflex_", "eos-autopilot", "eos-reflex")
+                            )
+                        )
+                        if runtime_expansion or auto_disp or is_autonomous_actor:
                             env_chk = _eos_mandates.check_change_against_envelope(
                                 board_root,
                                 paths=effective_owns,

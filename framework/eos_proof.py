@@ -2936,10 +2936,10 @@ def run_pr_proof_check(
     constitutional_violations: list[str] = []
     tier_locked_violations: list[dict[str, Any]] = []
     for p in resolved_diff:
-        if eos_mandates.is_constitutional_immutable_path(p):
+        if eos_mandates.is_constitutional_immutable_path(p, repo_root=eff_root):
             if p not in constitutional_violations:
                 constitutional_violations.append(p)
-        path_tier = eos_mandates.classify_artifact_path(p)
+        path_tier = eos_mandates.classify_artifact_path(p, repo_root=eff_root)
         path_rank = _PATH_TIER_LOCK_RANK.get(path_tier, 5)
         is_linked_meta = path_tier == "L3" and _matches_any_pattern(
             p, linked_meta_allowed, case_insensitive=case_insensitive

@@ -163,6 +163,31 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     ".git/**",
 )
 
+UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
+    "eos/constitution.yaml",
+    "eos/constitution.md",
+    "EOS_AI_CONSTITUTION.md",
+    "eos_ai_constitution.yaml",
+    "eos/mandates.yaml",
+    "master_policy.yaml",
+    "**/master_policy.yaml",
+    ".eos-local/**",
+    ".git/**",
+    "eos/templates/mandates/**",
+    "tests/holdout/**",
+    "holdout/**",
+)
+
+_EOS_SOURCE_ONLY_L0_PATHS: frozenset[str] = frozenset(
+    {
+        "formal/lean/**",
+        "formal/tla/**",
+        "scripts/check_eos_invariants.py",
+        "scripts/export_eos_tables_to_lean.py",
+        "scripts/run_tlc.py",
+    }
+)
+
 TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
     "L0": (
         "eos/constitution.yaml",
@@ -348,18 +373,50 @@ def _match_path_pattern(norm_path: str, pattern: str) -> bool:
     return fnmatch.fnmatchcase(p_low, pat_low)
 
 
-def is_constitutional_immutable_path(rel_path: str) -> bool:
-    """Return True if ``rel_path`` is unconditionally immutable to autonomous agents."""
+def is_eos_source_repo(repo_root: Path | str | None) -> bool:
+    """Return True when ``repo_root`` is the EOS source repository (or unknown/``None``, fail-closed)."""
+    if repo_root is None:
+        return True
+    try:
+        root = _resolve_primary_root(repo_root)
+        return (root / "framework" / "eos_mandates.py").is_file()
+    except OSError:
+        return True
+
+
+def is_constitutional_immutable_path(
+    rel_path: str,
+    *,
+    repo_root: Path | str | None = None,
+) -> bool:
+    """Return True if ``rel_path`` is unconditionally immutable to autonomous agents.
+
+    Universal constitutional/governance/holdout paths are immutable in every repo.
+    EOS-source-repo-only internal paths (``formal/lean/**``, ``formal/tla/**``,
+    ``framework/eos_*.py``, ``framework/eos_templates/constitution/**``,
+    ``scripts/check_eos_invariants.py``, ``scripts/export_eos_tables_to_lean.py``,
+    ``scripts/run_tlc.py``) are enforced inside the EOS source repository itself
+    (and when ``repo_root`` is omitted, preserving strict 1-arg compatibility),
+    without blocking consuming repositories' own ``formal/lean/`` or ``formal/tla/``.
+    """
     norm = _normalize_rel_path(rel_path)
     if not norm or norm.startswith("/") or ".." in Path(norm).parts:
         return True
     base = norm.split("/")[-1].lower()
     if base in _CONSTITUTIONAL_BASENAMES:
         return True
-    return any(_match_path_pattern(norm, pat) for pat in CONSTITUTIONAL_IMMUTABLE_PATHS)
+    if any(_match_path_pattern(norm, pat) for pat in UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS):
+        return True
+    if is_eos_source_repo(repo_root):
+        return any(_match_path_pattern(norm, pat) for pat in CONSTITUTIONAL_IMMUTABLE_PATHS)
+    return False
 
 
-def classify_artifact_path(rel_path: str) -> str:
+def classify_artifact_path(
+    rel_path: str,
+    *,
+    repo_root: Path | str | None = None,
+) -> str:
     """Classify a repo-relative path into self-improvement tier ``L0``..``L4``."""
     norm = _normalize_rel_path(rel_path)
     if not norm or norm.startswith("/") or ".." in Path(norm).parts:
@@ -370,8 +427,11 @@ def classify_artifact_path(rel_path: str) -> str:
     # Check L2 specific proposal/template overrides before L4 `.eos-local/**` catch-all
     if _match_path_pattern(norm, ".eos-local/policy_proposals.json") or _match_path_pattern(norm, "framework/eos_templates/mandates/**"):
         return "L2"
+    in_eos_src = is_eos_source_repo(repo_root)
     for tier in ("L0", "L4", "L3", "L2", "L1"):
         for pat in TIER_LOCKED_PATHS[tier]:
+            if tier == "L0" and not in_eos_src and pat in _EOS_SOURCE_ONLY_L0_PATHS:
+                continue
             if _match_path_pattern(norm, pat):
                 return tier
     return "L1"
@@ -2381,7 +2441,10 @@ def _evaluate_against_gov(gov: dict[str, Any], context: dict[str, Any]) -> dict[
     mutating = bool(context.get("mutating", True)) and action.lower() not in ("read", "inspect", "lint", "simulate", "defensive_security_audit")
 
     is_wall = is_constitutional_human_only_wall(action)
-    is_const_path = bool(mutating) and any(is_constitutional_immutable_path(p) for p in ctx_paths)
+    gov_root = gov.get("repo_root")
+    is_const_path = bool(mutating) and any(
+        is_constitutional_immutable_path(p, repo_root=gov_root) for p in ctx_paths
+    )
     layer0_clear = (not is_wall) and (not is_const_path)
 
     combined = "allow"
@@ -3805,7 +3868,9 @@ def simulate_policy(
         action = str(ctx.get("action") or "").strip()
         ctx_paths = _collect_context_paths(ctx)
         mutating = bool(ctx.get("mutating", True)) and action.lower() not in ("read", "inspect", "lint", "simulate", "defensive_security_audit")
-        is_const_path = bool(mutating) and any(is_constitutional_immutable_path(p) for p in ctx_paths)
+        is_const_path = bool(mutating) and any(
+            is_constitutional_immutable_path(p, repo_root=repo_root) for p in ctx_paths
+        )
         layer0_clear = (not is_constitutional_human_only_wall(action)) and (not is_const_path)
 
         combined = "allow"
@@ -3900,13 +3965,13 @@ def check_change_against_envelope(
     path_classifications: dict[str, str] = {}
     strictest_layer = req_layer
     for p in paths or ():
-        tier_code = classify_artifact_path(str(p))
+        tier_code = classify_artifact_path(str(p), repo_root=root)
         path_classifications[str(p)] = tier_code
         mapped_layer = _TIER_SHORT_TO_AMENDMENT_LAYER.get(tier_code, "L0_immutable_constitution_goal")
         if _LAYER_PROTECTION_RANK[mapped_layer] > _LAYER_PROTECTION_RANK[strictest_layer]:
             strictest_layer = mapped_layer
         # Any constitutional immutable path non-L4 cannot be mutated by agents
-        if norm_actor != "human" and is_constitutional_immutable_path(str(p)) and tier_code != "L4":
+        if norm_actor != "human" and is_constitutional_immutable_path(str(p), repo_root=root) and tier_code != "L4":
             strictest_layer = "L0_immutable_constitution_goal"
 
     gate_decision = eos_v19_gates.evaluate_policy_amendment_gate(
@@ -4406,6 +4471,8 @@ __all__ = [
     "ALLOWED_PREDICATE_OPERATORS",
     "CONSTITUTIONAL_HUMAN_ONLY_WALLS",
     "CONSTITUTIONAL_IMMUTABLE_PATHS",
+    "UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS",
+    "is_eos_source_repo",
     "DEFAULT_DIALS",
     "DEFAULT_DISPUTE_ESCALATION",
     "DecisionRateLimitError",
