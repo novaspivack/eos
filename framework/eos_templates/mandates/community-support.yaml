@@ -1,0 +1,77 @@
+schema_version: 1
+id: community-support
+name: "Community & Support"
+description: "Two-Tier Community Front Door & Private Support Back Office: $0 recall draft replies, mandatory human send gate, and zero PII cross-contamination."
+preset_group: department
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L1
+
+dials:
+  daily_cap_usd: 15.0
+  spend_cap_hourly_usd: 5.0
+  max_workers: 2
+  max_waves: 1
+  max_self_heal_retries: 1
+  max_runner_invocations_per_hour: 10
+  max_reflex_wakes_per_minute: 5
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: false
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - support-private-email
+  - security-disclosure
+
+rules:
+  - id: support-draft-github-community
+    description: "Prepare $0 draft replies for public GitHub issues and discussions; require human click to send."
+    verdict: draft_only
+    when:
+      all:
+        - field: action
+          op: eq
+          value: outbound_reply
+        - field: source_visibility
+          op: eq
+          value: public_github
+
+  - id: support-hold-private-email-send
+    description: "Hold all outbound support email replies for human TOCTOU sign-off."
+    verdict: hold_for_human
+    when:
+      all:
+        - field: action
+          op: eq
+          value: outbound_reply
+        - field: source_visibility
+          op: eq
+          value: private_email
+
+  - id: support-deny-pii-on-public-cards
+    description: "Deny promotion of private email sender PII onto tracked public engineering cards."
+    verdict: deny
+    when:
+      all:
+        - field: action
+          op: eq
+          value: promote_intake_card
+        - field: contains_sender_pii
+          op: eq
+          value: true
+
+  - id: support-hold-security-intake
+    description: "Escalate security-disclosure intake tickets directly to human maintainers."
+    verdict: hold_for_human
+    when:
+      field: tags
+      op: has_tag
+      value: security-disclosure

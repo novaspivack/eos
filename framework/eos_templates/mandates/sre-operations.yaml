@@ -1,0 +1,72 @@
+schema_version: 1
+id: sre-operations
+name: "SRE & Operations"
+description: "Reliability, CI/CD, and incident response governance: bounded watch-and-act triage, strict human gates on production deploys/DNS, and private incident isolation."
+preset_group: department
+visibility: public
+private_department: false
+enforcement_mode: enforced
+self_improvement_tier: L1
+
+dials:
+  daily_cap_usd: 30.0
+  spend_cap_hourly_usd: 10.0
+  max_workers: 2
+  max_waves: 1
+  max_self_heal_retries: 2
+  max_runner_invocations_per_hour: 12
+  max_reflex_wakes_per_minute: 6
+  auto_pr: "off"
+
+dispute_escalation:
+  max_stage: 4
+  stage_1_auto: true
+  stage_2_arbiter: true
+  stage_3_cosign: true
+  stage_4_human_required_for_blocking_decisions: true
+  arbiter_cascade_limit: 1
+  on_expire: hold_until_human_resume
+
+private_departments:
+  - ops-incident-private
+
+rules:
+  - id: sre-hold-external-deploy-and-infra
+    description: "Hold production deploys, DNS/Worker routing mutations, and secret changes for human approval."
+    verdict: hold_for_human
+    when:
+      field: action
+      op: in
+      value: [external_deploy, infra_mutation, dns_routing_change]
+
+  - id: sre-cosign-ci-workflow-changes
+    description: "Require peer/verifier co-sign for changes inside CI/CD workflow definitions."
+    verdict: require_cosign
+    when:
+      field: path
+      op: startswith_ci
+      value: .github/workflows/
+
+  - id: sre-hold-private-ops-incident
+    description: "Keep ops-incident-private department items gated for human incident commander review."
+    verdict: hold_for_human
+    when:
+      field: department
+      op: eq
+      value: ops-incident-private
+
+  - id: sre-draft-incident-status-updates
+    description: "Restrict outbound incident status updates to human-approved drafts."
+    verdict: draft_only
+    when:
+      field: action
+      op: eq
+      value: outbound_reply
+
+  - id: sre-deny-unapproved-auto-pr
+    description: "Disable unattended Auto-PR pushes in SRE Operations."
+    verdict: deny
+    when:
+      field: action
+      op: eq
+      value: auto_pr
