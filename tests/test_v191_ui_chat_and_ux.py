@@ -89,7 +89,11 @@ def _http_call(
     if raw is not None:
         hdrs.setdefault("Content-Length", str(len(raw)))
     try:
-        conn.request(method, path, body=raw, headers=hdrs)
+        try:
+            conn.request(method, path, body=raw, headers=hdrs)
+        except (ConnectionResetError, BrokenPipeError):
+            # Server may legitimately reject oversized Content-Length with 413 and close before sendall finishes.
+            pass
         resp = conn.getresponse()
         data = resp.read().decode("utf-8", errors="replace")
         try:

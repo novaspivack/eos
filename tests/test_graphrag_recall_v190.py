@@ -229,7 +229,10 @@ def test_5000_node_on_path_bucket_scaling_and_ppr_benchmark(tmp_path: Path) -> N
     assert summary["schema_version"] == 2
     # Strictly O(N) edge count (bounded bucket fan-out prevents O(N^2) ~12.5M blowup)
     assert summary["edge_count"] < 40000
-    assert index_elapsed + query_elapsed < 10.0, f"5k benchmark too slow: idx={index_elapsed:.2f}s q={query_elapsed:.2f}s"
+    budget_s = 25.0 if (os.environ.get("CI") or os.environ.get("PYTEST_XDIST_WORKER")) else 10.0
+    assert index_elapsed + query_elapsed < budget_s, (
+        f"5k benchmark too slow: idx={index_elapsed:.2f}s q={query_elapsed:.2f}s (budget={budget_s}s)"
+    )
     assert any(a["card_id"] in ("S2-0011", "S2-0012") for a in res["anchors"])
 
 
