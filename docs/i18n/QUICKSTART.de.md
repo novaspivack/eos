@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: ff2b5761a3a42aa1398ef4af8b71a58ec402b33f7333a67dfc7fa43e476c2cc9 -->
+<!-- eos-i18n-source-sha256: e7d2f8b166949a7673d4389093d6ca9768e6743bdb3b66b82cf83eea2cb393d9 -->
 
-# EOS-Schnellstart (2 Minuten — `v1.9.2`)
+# EOS-Schnellstart (2 Minuten — `v1.9.3`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **EOS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md) für die Release Notes `v1.9.1` → `v1.9.2`).
+**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#193--2026-12-10) für die Release Notes `v1.9.2` → `v1.9.3`).
 
 > [!NOTE]
 > Die [englische Version (`QUICKSTART.md`)](../../QUICKSTART.md) ist die maßgebliche Quelle; Verbesserungen per Pull Request durch Muttersprachler sind herzlich willkommen.
@@ -326,7 +326,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`84` F&A), entdecke die [41 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Hintergrunddienste & Autostart (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@epicos.dev`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
+**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`87` F&A), entdecke die [41 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Hintergrunddienste & Autostart (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@epicos.dev`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
@@ -360,8 +360,9 @@ python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Co
 python3 eos/epic.py ready --epic specs/EPIC_001_APP --score
 python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
-# Arbeitskarten, erstklassige Bugs anlegen oder doppelte Offline-IDs neu nummerieren
+# Arbeitskarten, `< 3s`-Fast-Path-Privatkarten, erstklassige Bugs anlegen oder doppelte Offline-IDs neu nummerieren
 python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
@@ -453,6 +454,8 @@ python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy posture --json
+python3 eos/epic.py audit-public --strict --json
 python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
