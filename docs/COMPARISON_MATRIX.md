@@ -31,16 +31,16 @@ Most tools in the AI coding ecosystem fall into one of three layers:
 
 ## 2. At-a-Glance Category Matrix
 
-| Dimension | **EOS (`v1.8.0`)** | Hosted Software Factories *(SuperPlane, Factory.ai, Devin)* | Open-Source Agent Runtimes *(OpenHands, Gas Town/Beads)* | Native IDE / CLI Harnesses *(Claude Code, Codex, Cursor, Aider)* | Programmatic Frameworks *(LangGraph, CrewAI)* |
+| Dimension | **EOS (`v1.9.0`)** | Hosted Software Factories *(SuperPlane, Factory.ai, Devin)* | Open-Source Agent Runtimes *(OpenHands, Gas Town/Beads)* | Native IDE / CLI Harnesses *(Claude Code, Codex, Cursor, Aider)* | Programmatic Frameworks *(LangGraph, CrewAI)* |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Primary Role** | Git-native control plane (coordination, memory, proof & opt-in local Autopilot) | Turnkey server/cloud pipelines that run agents and open PRs | Agent execution runtimes / terminal factories you self-host | Interactive & background coding agent harnesses | SDKs for building custom multi-agent apps & state machines |
 | **Runs Agents For You?** | **Optional** (`modules/autopilot` local `eos dispatch`); coordinates any agent you run | **Yes** (managed cloud sandboxes or self-hosted runners) | **Yes** (Docker/VPC sandboxes or tmux/worktree loops) | **Yes** (each vendor's own model/runtime loop) | **Yes** (you write the agent graph & tool bindings in code) |
 | **Works Across Different IDEs & Models Simultaneously?** | **Yes** (15 MCP presets + ACP + CLI; mix Claude, Codex, Antigravity, Cursor, Gemini, OpenClaw in one repo) | Varies (several support BYO models/keys; locked to one orchestration plane) | Mostly model-agnostic; single harness topology | Single vendor harness (e.g. Claude-only or Cursor-only) | Model-agnostic inside code you author and maintain |
-| **State Substrate** | Plain Git-versioned Markdown & YAML + local `0600` SQLite recall index (zero DB server) | Vendor database / SaaS control plane (some export YAML) | Docker runtime state or Git-backed Dolt SQL DB (Beads) | Ephemeral session transcripts + local JSON/task files | PostgreSQL / Redis / SQLite checkpointers you host |
+| **State Substrate** | Plain Git-versioned Markdown & YAML + local `0600` `O(N)` GraphRAG SQLite recall index (zero DB server) | Vendor database / SaaS control plane (some export YAML) | Docker runtime state or Git-backed Dolt SQL DB (Beads) | Ephemeral session transcripts + local JSON/task files | PostgreSQL / Redis / SQLite checkpointers you host |
 | **Multi-Agent File-Scope Locks & Atomic Claims** | **Built-in** (`flock`, `claim_epoch`, `owns_paths`, `protected_paths`, `/fork` guard) | Task-level sandbox isolation (few offer shared-repo file locks) | Worktree isolation (Gas Town) / per-task container (OpenHands) | Built-in worktrees (Codex/Claude Teams); no cross-IDE lock | Up to the application developer |
 | **Cryptographic Verify Receipts & PR Proof Gate** | **Built-in** (`Owned Files SHA-256`, `HEAD`-drift check, Holdouts, `Writer != Auditor`, Merge Confidence) | CI/preview feedback loops & merge-risk checks | Test execution inside sandbox; no standardized proof packet | Agent runs tests in session; no tamper-evident PR receipt | Up to the application developer |
-| **Formal Verification of Guardrails** | **41 Lean 4 modules** (`0 sorry`) + **7 TLA+ models** + AST ratchets | Not documented | Not documented | Not documented | Not documented |
-| **Rollback & Negative Memory** | **Built-in** (`eos rewind` archives patch + logs secret-safe Negative Memory) | Retry loops / PR close | Git branch reset / container discard | Git undo / session checkpoints (Aider auto-commits) | StateGraph time-travel checkpoints |
+| **Formal Verification of Guardrails** | **56 Lean 4 modules** (`462` public theorems, `0 sorry`) + **9 TLA+ models** (`18` configs) + AST ratchets | Not documented | Not documented | Not documented | Not documented |
+| **Governance, Constitution & Causal Rollback** | **Built-in opt-in Zero-Tax Governance** (`Layer 0.5` AI Constitution, 3-Choice Policy Studio, `8` dials, `eos rewind` + Causal `DEC-*` Rollback Sagas) | Workspace RBAC / PR close | Git branch reset / container discard | Git undo / session checkpoints (Aider auto-commits) | StateGraph time-travel checkpoints |
 | **Price & License** | **100% Free** (AGPL-3.0; commercial license optional); zero API keys or usage markup | Freemium / seat + usage / enterprise pricing (SuperPlane Apache 2.0 core + `/ee`) | Free OSS (MIT/Apache); you pay model APIs + host infra | Subscriptions / metered tokens per vendor | OSS core (MIT) + optional paid cloud/platform tiers |
 | **Data Residency** | **100% local & Git-native** (zero outbound network calls by default) | Cloud SaaS by default (VPC/self-host on higher tiers) | Self-hosted or cloud | Local CLI or vendor cloud VMs (Cursor Cloud / Codex Cloud) | Wherever you deploy your service |
 
@@ -52,7 +52,7 @@ Most tools in the AI coding ecosystem fall into one of three layers:
 
 Hosted and self-hosted software factories excel when you want a managed server to pick up routine backlog tickets asynchronously and deliver pull requests without anyone running an IDE locally. EOS excels when you want **multi-agent safety, cross-tool coordination, local sovereignty, and tamper-evident proof** across complex work using the subscriptions you already own.
 
-| Capability | **EOS (`v1.8.0`)** | **SuperPlane (`1.1`)** | **Factory.ai (Droids)** | **Cognition Devin** | **OpenHands** |
+| Capability | **EOS (`v1.9.0`)** | **SuperPlane (`1.1`)** | **Factory.ai (Droids)** | **Cognition Devin** | **OpenHands** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Core Model** | Git-native control plane + opt-in local `eos dispatch` | Open-source automation engine with built-in agent runners | Multi-agent "Droids" & Missions (CLI, Desktop, CI, VPC) | Managed autonomous cloud AI software engineer | Open-source agent runtime & visual workspace (Docker/Cloud) |
 | **License & Cost** | AGPL-3.0, `$0`, zero usage markup | Apache 2.0 core + Enterprise `/ee`; `$0`–`$20`/seat + usage | Commercial (Pro ~$20/mo + metered usage; Enterprise VPC) | Commercial (Pro ~$20/mo; Teams/Enterprise tiers) | MIT OSS (BYO keys/infra) + OpenHands Cloud |
@@ -71,13 +71,13 @@ Hosted and self-hosted software factories excel when you want a managed server t
 
 Agent harnesses are the **workers** that actually read code, call LLMs, and edit files. EOS does not compete with them as an LLM editor — it sits directly beneath them as the shared operating system so multiple harnesses (or multiple sessions of the same harness) never collide or lose context.
 
-| Capability | **EOS (`v1.8.0`)** | **Claude Code & Agent Teams** | **OpenAI Codex (CLI / Cloud)** | **Cursor & Background Agents** | **Aider** | **`the-harness`** |
+| Capability | **EOS (`v1.9.0`)** | **Claude Code & Agent Teams** | **OpenAI Codex (CLI / Cloud)** | **Cursor & Background Agents** | **Aider** | **`the-harness`** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Primary Role** | Cross-harness coordination, memory, proof & safety layer | Anthropic CLI coding harness + native multi-session teams | OpenAI CLI/IDE/Cloud coding harness with worktrees | AI-first IDE + cloud VM background agents | Git-first terminal pair programmer | Lightweight open-source agent execution harness |
 | **Works Across Vendors?** | **Yes** (unifies all 5 harnesses in one shared repo board) | Claude models/runtime | OpenAI models/runtime | Multi-model inside Cursor IDE/Cloud | Multi-model inside Aider CLI | Multi-model inside `the-harness` |
 | **Cross-Session Memory** | Git-native `DECISIONS.md`, `STATE.md`, `eos recall` (FTS5+graph), `eos rewind` Negative Memory | Shared task lists + local JSON mailboxes + `CLAUDE.md` | `AGENTS.md` + task/worktree state | IDE rules/indexing + thread history | Tree-sitter repo map + Git commits | Session memory + harness state |
 | **Cross-Model `Writer != Auditor`** | **Mechanical & CI-enforced** (`eos_proof` + `master_policy.yaml`) | Same-family by default | Same-family by default | Manual model switching | Manual | Manual / prompt-based |
-| **Quarantined Intake & Email Bridge** | **Built-in** (Stream #1 `Inbox`, `inbox_only` MCP, Gmail/Cloudflare bridge) | No | No | Linear/GitHub delegation | No | No |
+| **Quarantined Intake & Two-Tier Support** | **Built-in** (Stream #1 `Inbox`, `inbox_only` MCP, `support@epicos.dev` back office, Owner Email-to-CoS) | No | No | Linear/GitHub delegation | No | No |
 | **Local Dashboard & FinOps** | 14-language RTL Dashboard + `eos top` + multi-tool FinOps ledger | Terminal / IDE UI | CLI / Codex App UI | Cursor IDE / Web UI | Terminal | Terminal |
 
 [↑ Back to Top](#table-of-contents)
@@ -86,12 +86,12 @@ Agent harnesses are the **workers** that actually read code, call LLMs, and edit
 
 ## 5. EOS vs. Git-Native & Programmatic Multi-Agent Frameworks
 
-| Capability | **EOS (`v1.8.0`)** | **Gas Town / Beads / Gas City** | **LangGraph** | **CrewAI** |
+| Capability | **EOS (`v1.9.0`)** | **Gas Town / Beads / Gas City** | **LangGraph** | **CrewAI** |
 | :--- | :--- | :--- | :--- | :--- |
 | **Category** | Git-native AI software factory control plane | Terminal/tmux dark factory + Dolt SQL task graph (`bd`) | Stateful graph orchestration SDK (`StateGraph`) | Role-based multi-agent Python framework (`Crews` & `Flows`) |
 | **Setup & Runtime Footprint** | Pure Python 3.10+ stdlib + `PyYAML`; zero database, zero server | `tmux` + Dolt Git-versioned SQL database + CLI packs | Python/JS library + Postgres/Redis/SQLite checkpointers | Python framework + optional CrewAI Enterprise |
 | **Target User** | Developers & teams coordinating real coding agents in Git repos | Power users running autonomous terminal agent colonies | Engineers building custom stateful AI apps & pipelines | Developers building role-based multi-agent workflows in Python |
-| **Human-in-the-Loop Governance** | Owner Inbox, `protected_paths`, `<= 5s` kill-switch, 14-language Dashboard, formal Lean 4/TLA+ gates | "Mayor" PM prompt interface over tmux workers | Programmatic `interrupt()` checkpoints you wire into your app | Human-input hooks you wire into Python tasks |
+| **Human-in-the-Loop Governance** | `Layer 0.5` AI Constitution, 3-Choice Policy Studio, `DEC-*` blocking + Causal Rollback, `<= 5s` kill-switch, 14-language Dashboard, formal Lean 4/TLA+ gates | "Mayor" PM prompt interface over tmux workers | Programmatic `interrupt()` checkpoints you wire into your app | Human-input hooks you wire into Python tasks |
 | **Drop-In Repo Verification (`Verified by EOS`)** | **Built-in** (5-line GitHub Action + PR Proof Packets) | No standardized PR Proof Action | Build your own | Build your own |
 | **Zero-Code & Research Support** | Built-in optional modules (`theory`, `lean`, `experiments`, `ops`) | Code-focused task graph | General-purpose agent graph SDK | General-purpose agent workflow SDK |
 
@@ -138,6 +138,6 @@ Because EOS is pure Git-native files plus local `stdio` MCP/ACP and a 5-line Git
 
 ---
 
-*See also: [README](../README.md) · [Platform Architecture Map](PLATFORM_ARCHITECTURE_MAP.md) · [Architecture & Limits](ARCHITECTURE.md) · [All 37 Handbooks](handbooks/README.md) · [FAQ (72 Q&A)](FAQ.md)*
+*See also: [README](../README.md) · [Platform Architecture Map](PLATFORM_ARCHITECTURE_MAP.md) · [Architecture & Limits](ARCHITECTURE.md) · [All 40 Handbooks](handbooks/README.md) · [FAQ (79 Q&A)](FAQ.md)*
 
 [↑ Back to Top](#table-of-contents)
