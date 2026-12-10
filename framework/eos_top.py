@@ -1032,6 +1032,7 @@ def _build_snapshot_uncached(
         "repo_name": root.name,
         "repo_root": str(root),
         "epic_filter": epic_filter,
+        "epic_count": len(epic_dirs),
         "eos_version": eos_version.EOS_VERSION,
         "paused": paused,
         "pause_reason": pause_reason,
@@ -2086,6 +2087,14 @@ def render_plain_snapshot(
             completed = [c for c in (idle.get("completed_presence") or []) if isinstance(c, dict)]
             ready_q = [c for c in (idle.get("ready_queue") or []) if isinstance(c, dict)]
             lines.append("Active Fleet: IDLE (0 active agents)")
+            if int(qc.get("total") or 0) == 0 and not stages and int(snapshot.get("epic_count") or 0) == 0:
+                lines.append(
+                    _colorize(
+                        "Onboarding: No EOS epics found — run `eos init` first."[:cols],
+                        "36",
+                        no_color=no_color,
+                    )
+                )
             if completed:
                 lines.append("Recent Completed Sessions:")
                 for c in completed[:4]:

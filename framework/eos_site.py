@@ -2931,6 +2931,8 @@ def _apply_governance_setup(ctx: _RepoContext, body: dict[str, Any], *, actor: s
         for int_k in ("max_open_agent_decisions_per_epic", "arbiter_cascade_limit", "default_override_ttl_seconds"):
             if int_k in advanced and advanced[int_k] not in (None, "") and not isinstance(advanced[int_k], bool):
                 policy_data[int_k] = int(advanced[int_k])
+        if isinstance(advanced.get("shadow_require_coverage"), bool):
+            policy_data["shadow_require_coverage"] = bool(advanced["shadow_require_coverage"])
 
     reason = str(body.get("reason") or f"Dashboard Guided Setup by {actor} ({template_id}, {enforcement_mode}, {tier})").strip()
     act_res = mand_mod.activate_policy(
@@ -2946,6 +2948,194 @@ def _apply_governance_setup(ctx: _RepoContext, body: dict[str, Any], *, actor: s
         "activation": act_res,
         "state": _collect_governance_state_payload(ctx),
     }
+
+
+def _enrich_settings_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Attach boolean-only ``env_presence`` flags for known provider env vars without exposing secrets."""
+    out = dict(payload or {})
+    env_names: set[str] = set()
+    cur_env = str(out.get("api_key_env") or "").strip()
+    if cur_env and eos_chat_store.SAFE_ENV_VAR_RE.match(cur_env):
+        env_names.add(cur_env)
+    for spec in out.get("providers") or []:
+        if isinstance(spec, dict):
+            ev = str(spec.get("default_api_key_env") or "").strip()
+            if ev and eos_chat_store.SAFE_ENV_VAR_RE.match(ev):
+                env_names.add(ev)
+    out["env_presence"] = {
+        name: bool(os.environ.get(name, "").strip())
+        for name in sorted(env_names)
+    }
+    return out
+
+
+def _apply_policy_wizard_prompt(
+    ctx: _RepoContext,
+    tpl: dict[str, Any],
+    prompt: str,
+    *,
+    team_choice: str,
+) -> tuple[dict[str, Any], list[str], str, str]:
+    """Deterministically apply natural-language Policy Studio wizard requests to ``tpl``."""
+    clean = str(prompt or "").strip()
+    if not clean:
+        return tpl, [], "", "deterministic_zero_cost"
+
+    low = clean.lower()
+    changes: list[str] = []
+
+    if low in ("/help", "help", "?"):
+        return (
+            tpl,
+            [],
+            "Supported Policy Studio commands: set preset (`solo-builder`, `oss-maintainer-community`, `full-team-engineering`, `security-appsec`, `sre-operations`), set safety mode (`shadow` / `enforced`), set tier (`L1` / `L2` / `L3`), set daily cap (`daily cap $10`), or adjust dials (`max open decisions 5`, `cascade limit 2`, `override ttl 1800`).",
+            "deterministic_zero_cost",
+        )
+
+    preset_aliases: tuple[tuple[tuple[str, ...], str], ...] = (
+        (("solo-builder", "solo builder", "solo"), "solo-builder"),
+        (("oss-maintainer-community", "oss maintainer", "open source", "oss"), "oss-maintainer-community"),
+        (("full-team-engineering", "full team", "full-team", "team engineering"), "full-team-engineering"),
+        (("security-appsec", "appsec", "security"), "security-appsec"),
+        (("sre-operations", "sre"), "sre-operations"),
+        (("research-formal-methods", "formal methods", "research"), "research-formal-methods"),
+        (("docs-knowledge-factory", "knowledge factory", "docs"), "docs-knowledge-factory"),
+        (("executive-private-backoffice", "executive", "backoffice"), "executive-private-backoffice"),
+        (("community-support", "community support"), "community-support"),
+    )
+    matched_preset: str | None = None
+    for terms, slug in preset_aliases:
+        if any(re.search(rf"(?<![a-z0-9_-]){re.escape(t)}(?![a-z0-9_-])", low) for t in terms):
+            matched_preset = slug
+            break
+    if matched_preset and matched_preset != team_choice and eos_blueprints is not None:
+        try:
+            reloaded = {
+                k: v for k, v in eos_blueprints.load_mandate_template(matched_preset, repo_root=ctx.repo_root).items()
+                if not str(k).startswith("_")
+            }
+            reloaded["enforcement_mode"] = tpl.get("enforcement_mode", "shadow")
+            reloaded["self_improvement_tier"] = tpl.get("self_improvement_tier", "L1")
+            if "daily_cap_usd" in tpl:
+                reloaded["daily_cap_usd"] = tpl["daily_cap_usd"]
+            tpl = reloaded
+            changes.append(f"preset -> {matched_preset}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    if re.search(r"\b(enforced|enforce|strict|blocking)\b", low):
+        tpl["enforcement_mode"] = "enforced"
+        changes.append("enforcement_mode -> enforced")
+    elif re.search(r"\b(shadow|observe|observational|dry[- ]?run)\b", low):
+        tpl["enforcement_mode"] = "shadow"
+        changes.append("enforcement_mode -> shadow")
+
+    tier_m = re.search(r"\b(l1|l2|l3)\b", low)
+    if tier_m:
+        new_tier = tier_m.group(1).upper()
+        tpl["self_improvement_tier"] = new_tier
+        changes.append(f"self_improvement_tier -> {new_tier}")
+
+    cap_m = re.search(
+        r"(?:daily\s*(?:budget|cap|limit)|budget|cap)\s*(?:to|=|:|\s+at|\s+of)?\s*\$?\s*(\d+(?:\.\d+)?)"
+        r"|\$\s*(\d+(?:\.\d+)?)",
+        low,
+    )
+    if cap_m:
+        raw_cap = cap_m.group(1) or cap_m.group(2)
+        if raw_cap is not None:
+            cap_val = round(max(0.01, float(raw_cap)), 4)
+            tpl["daily_cap_usd"] = cap_val
+            dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+            dials["daily_cap_usd"] = cap_val
+            tpl["dials"] = dials
+            changes.append(f"daily_cap_usd -> ${cap_val:g}")
+
+    max_dec_m = re.search(r"(?:max\s*(?:open\s*)?decisions?)\s*(?:to|=|:)?\s*(\d+)", low)
+    if max_dec_m:
+        val = max(1, min(100, int(max_dec_m.group(1))))
+        dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+        dials["max_open_agent_decisions_per_epic"] = val
+        tpl["dials"] = dials
+        changes.append(f"max_open_agent_decisions_per_epic -> {val}")
+
+    casc_m = re.search(r"(?:cascade(?:\s*limit)?|chain\s*depth)\s*(?:to|=|:)?\s*(\d+)", low)
+    if casc_m:
+        val = max(0, min(10, int(casc_m.group(1))))
+        dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+        dials["arbiter_cascade_limit"] = val
+        tpl["dials"] = dials
+        changes.append(f"arbiter_cascade_limit -> {val}")
+
+    ttl_m = re.search(r"(?:override\s*ttl|ttl)\s*(?:to|=|:)?\s*(\d+)", low)
+    if ttl_m:
+        val = max(60, min(86400, int(ttl_m.group(1))))
+        dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+        dials["default_override_ttl_seconds"] = val
+        tpl["dials"] = dials
+        changes.append(f"default_override_ttl_seconds -> {val}s")
+
+    if changes:
+        explanation = f"Applied from prompt ({', '.join(changes)})."
+        return tpl, changes, explanation, "deterministic_zero_cost"
+
+    # Optional non-local LLM fallback for open-ended policy wizard prompts (never auto-activates)
+    try:
+        chat_settings = eos_chat_store.load_settings(ctx.repo_root)
+    except Exception:  # noqa: BLE001
+        chat_settings = {"provider": "local"}
+    prov = str(chat_settings.get("provider") or "local").strip().lower()
+    if prov != "local" and os.environ.get("EOS_CHAT_ENABLED", "1").strip() != "0":
+        env_var = str(chat_settings.get("api_key_env") or "").strip()
+        has_cred = (not chat_settings.get("requires_key")) or bool(env_var and os.environ.get(env_var, "").strip())
+        if has_cred:
+            kind = str(chat_settings.get("provider_kind") or "openai_compat")
+            wiz_prompt = (
+                "Update this EOS policy template JSON according to the user request. "
+                "Return strict JSON with optional keys: enforcement_mode ('shadow'|'enforced'), "
+                "self_improvement_tier ('L1'|'L2'|'L3'), daily_cap_usd (number), "
+                "dials (object), and explanation (string).\n\n"
+                f"CURRENT_POLICY:\n{json.dumps(tpl, ensure_ascii=False)}\n\nREQUEST: {clean}"
+            )
+            if kind == "gemini":
+                raw_txt, _err = eos_control._call_gemini_provider(chat_settings, "", wiz_prompt, [])
+            elif kind == "anthropic":
+                raw_txt, _err = eos_control._call_anthropic_provider(chat_settings, "", wiz_prompt, [])
+            else:
+                raw_txt, _err = eos_control._call_openai_compat_provider(chat_settings, "", wiz_prompt, [])
+            parsed = eos_control._extract_json_object(raw_txt) if raw_txt else None
+            if isinstance(parsed, dict):
+                if parsed.get("enforcement_mode") in ("shadow", "enforced"):
+                    tpl["enforcement_mode"] = parsed["enforcement_mode"]
+                    changes.append(f"enforcement_mode -> {parsed['enforcement_mode']}")
+                if parsed.get("self_improvement_tier") in ("L1", "L2", "L3"):
+                    tpl["self_improvement_tier"] = parsed["self_improvement_tier"]
+                    changes.append(f"self_improvement_tier -> {parsed['self_improvement_tier']}")
+                if isinstance(parsed.get("daily_cap_usd"), (int, float)) and not isinstance(parsed.get("daily_cap_usd"), bool):
+                    cap_v = round(max(0.01, float(parsed["daily_cap_usd"])), 4)
+                    tpl["daily_cap_usd"] = cap_v
+                    dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+                    dials["daily_cap_usd"] = cap_v
+                    tpl["dials"] = dials
+                    changes.append(f"daily_cap_usd -> ${cap_v:g}")
+                if isinstance(parsed.get("dials"), dict):
+                    dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+                    for dk in ("max_open_agent_decisions_per_epic", "arbiter_cascade_limit", "default_override_ttl_seconds", "shadow_require_coverage"):
+                        if dk in parsed["dials"]:
+                            dials[dk] = parsed["dials"][dk]
+                            changes.append(f"{dk} -> {parsed['dials'][dk]}")
+                    tpl["dials"] = dials
+                expl = str(parsed.get("explanation") or "").strip() or (
+                    f"Updated via {prov} ({', '.join(changes)})." if changes else "Reviewed policy with configured model."
+                )
+                return tpl, changes, expl, f"llm:{prov}"
+
+    return (
+        tpl,
+        [],
+        "No matching parameter override found in prompt. Try `daily cap $10`, `enforced`, `shadow`, `L1`/`L2`/`L3`, `max open decisions 5`, or a preset name like `security-appsec`.",
+        "deterministic_zero_cost",
+    )
 
 
 def _run_policy_studio_action(ctx: _RepoContext, body: dict[str, Any], *, actor: str) -> dict[str, Any]:
@@ -2972,12 +3162,26 @@ def _run_policy_studio_action(ctx: _RepoContext, body: dict[str, Any], *, actor:
         tpl["enforcement_mode"] = "enforced" if safety_choice in ("enforced", "enforce", "guarded") else "shadow"
         tpl["self_improvement_tier"] = tier_choice if tier_choice in ("L1", "L2", "L3") else "L1"
         if body.get("daily_cap_usd") not in (None, "") and not isinstance(body.get("daily_cap_usd"), bool):
-            tpl["daily_cap_usd"] = round(float(body["daily_cap_usd"]), 4)
+            cap_val = round(float(body["daily_cap_usd"]), 4)
+            tpl["daily_cap_usd"] = cap_val
+            dials = tpl.get("dials") if isinstance(tpl.get("dials"), dict) else {}
+            dials["daily_cap_usd"] = cap_val
+            tpl["dials"] = dials
+        prompt_text = str(body.get("prompt") or "").strip()
+        tpl, applied_changes, explanation, wiz_source = _apply_policy_wizard_prompt(
+            ctx,
+            tpl,
+            prompt_text,
+            team_choice=team_choice,
+        )
         lint_res = mand_mod.lint_policy(tpl, repo_root=ctx.repo_root)
         return {
             "ok": True,
             "mode": "wizard",
-            "source": "deterministic_zero_cost",
+            "source": wiz_source,
+            "prompt": prompt_text,
+            "applied_changes": applied_changes,
+            "explanation": explanation,
             "policy": tpl,
             "policy_yaml": yaml.safe_dump(tpl, sort_keys=False, allow_unicode=True),
             "lint": lint_res,
@@ -5491,8 +5695,11 @@ def create_live_server(
             except ValueError:
                 self._send_json(400, {"error": "invalid_content_length"})
                 return None
-            if length <= 0 or length > MAX_POST_BYTES:
+            if length <= 0:
                 self._send_json(400, {"error": "invalid_body_size"})
+                return None
+            if length > MAX_POST_BYTES:
+                self._send_json(413, {"error": "payload_too_large", "max_bytes": MAX_POST_BYTES})
                 return None
             raw = self.rfile.read(length)
             try:
@@ -6137,7 +6344,7 @@ def create_live_server(
                 self._send_json(200, {"query": q, "hits": hits}, head_only=head_only)
                 return
             if route_path == "/api/settings":
-                self._send_json(200, eos_chat_store.load_settings(ctx.repo_root), head_only=head_only)
+                self._send_json(200, _enrich_settings_payload(eos_chat_store.load_settings(ctx.repo_root)), head_only=head_only)
                 return
             if route_path == "/api/settings/detect-models":
                 base_url = (qs.get("base_url") or [""])[0]
@@ -6910,7 +7117,7 @@ def create_live_server(
                 except ValueError as exc:
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
-                self._send_json(200, {"ok": True, "settings": updated})
+                self._send_json(200, {"ok": True, "settings": _enrich_settings_payload(updated)})
                 return
 
             if route_path == "/api/board/post":
@@ -9049,7 +9256,7 @@ def create_live_server(
                 self._send_json(400, {"error": "invalid_action", "message": "action must be inspect, clear_hold, or link_decision."})
                 return
 
-            if route_path == "/api/cards/resume-human":
+            if route_path in ("/api/cards/resume-human", "/api/card/resume-human"):
                 if not ctx.writable:
                     self._send_readonly_error(ctx, "resume human-wait card")
                     return

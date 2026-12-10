@@ -191,6 +191,7 @@
     </div>
     <div id="serverUpgradeBanner" class="server-restart-banner server-upgrade-banner" role="status" hidden></div>
     <div id="upstreamReleaseBanner" class="server-restart-banner upstream-release-banner" role="status" hidden></div>
+    <div id="readonlyModeBanner" class="server-restart-banner readonly-mode-banner" role="status" hidden></div>
     <div id="globalTrustAlertBanner" hidden></div>
     <div id="popoutActiveBanner" class="popout-active-banner" role="status" hidden></div>
     <section id="panel-overview" class="tab-panel active" role="tabpanel" aria-labelledby="tab-overview"></section>
@@ -266,7 +267,7 @@
     <form id="recallForm" class="recall-search-bar">
       <div class="recall-search-row">
         <label for="recallSearchInput" class="visually-hidden" data-i18n="recall.search_label">Search local EOS recall</label>
-        <input id="recallSearchInput" type="search" data-i18n-placeholder="recall.search_placeholder" placeholder="Search cards, decisions, negative memory…" autocomplete="off">
+        <input id="recallSearchInput" type="search" data-i18n-placeholder="recall.search_placeholder" placeholder="Search cards, decisions, failed attempts…" autocomplete="off">
         <button type="submit" class="btn btn-primary btn-sm" data-i18n="recall.search_btn">Search</button>
       </div>
       <div class="recall-filter-row">
@@ -275,7 +276,7 @@
         </select>
         <label class="checkbox-label recall-nodecay-label">
           <input id="recallNoDecayChk" type="checkbox">
-          <span data-i18n="recall.no_decay_label">Ignore recency decay (--no-decay)</span>
+          <span data-i18n="recall.no_decay_label">Include older items (ignore recency decay)</span>
         </label>
       </div>
     </form>

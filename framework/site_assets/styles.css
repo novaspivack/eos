@@ -2597,7 +2597,9 @@ dialog.inspector-dialog::backdrop {
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.35;
-  text-align: left;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
   cursor: pointer;
   overflow: hidden;
 }
@@ -4000,6 +4002,7 @@ dialog.inspector-dialog::backdrop {
   }
   .kanban-col {
     flex: 0 0 88vw;
+    max-width: 92vw !important;
   }
   .board-control-bar {
     padding: 8px 10px;
@@ -5217,7 +5220,9 @@ pre,
 .embed-code-block,
 .module-json-pre,
 .path-chip {
-  text-align: left;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
 }
 
 /* Comprehensive RTL Layout Mirroring (ar / he) */
@@ -5946,7 +5951,7 @@ pre,
   max-width: 100%;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
 }
 
 .proof-cmd-code {
@@ -6160,7 +6165,7 @@ dialog.replay-dialog {
   font-size: 11.5px;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
   display: inline-block;
   max-width: 240px;
   overflow: hidden;
@@ -6325,7 +6330,7 @@ dialog.rewind-dialog {
   font-weight: 600;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
@@ -6334,7 +6339,7 @@ dialog.rewind-dialog {
   font-size: 11.5px;
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
   padding-block: 8px;
   padding-inline: 10px;
   border-radius: var(--radius-sm);
@@ -6347,7 +6352,7 @@ dialog.rewind-dialog {
 .finops-share-preview {
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
   font-family: var(--font-mono);
   font-size: 11.5px;
   padding: 10px 12px;
@@ -6719,7 +6724,7 @@ dialog.rewind-dialog {
   background: var(--bg-surface);
   direction: ltr;
   unicode-bidi: isolate;
-  text-align: left;
+  text-align: start;
   overflow-wrap: anywhere;
 }
 
@@ -7771,14 +7776,140 @@ dialog.rewind-dialog {
 }
 
 @media (max-width: 720px) {
-  .k-lifecycle-cols {
+  .k-lifecycle-cols,
+  .gov-setup-grid,
+  .gov-diff-stack,
+  .board-compose-row {
     grid-template-columns: 1fr;
+  }
+  .gov-perm-row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .kanban-col {
+    flex: 0 0 88vw;
+    max-width: 92vw !important;
+  }
+  .chat-drawer,
+  [dir="rtl"] .chat-drawer,
+  .recall-drawer,
+  [dir="rtl"] .recall-drawer {
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    border-radius: 0;
+  }
+  .chat-header {
+    flex-wrap: wrap;
+  }
+  .chat-header > div:first-child {
+    flex: 1 1 180px;
   }
   .k-lifecycle-row-actions .btn,
   .human-wait-item .btn,
   .trash-purge-actions .btn {
     min-height: 40px;
   }
+}
+
+/* v1.9.1 Policy Studio Simulation, Read-Only Banner, Onboarding & Inspector Overflow */
+.readonly-mode-banner {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-surface));
+  margin-block-end: 14px;
+}
+
+.starter-onboarding-card {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-surface));
+  margin-block-end: 18px;
+}
+
+.starter-onboarding-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-block: 10px 4px;
+}
+
+.starter-onboarding-step {
+  padding-block: 10px;
+  padding-inline: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gov-sim-panel {
+  margin-block-start: 10px;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+
+.gov-sim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-block: 6px;
+  border-block-start: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.gov-sim-row:first-child {
+  border-block-start: none;
+}
+
+.gov-template-preview {
+  margin-block-start: 6px;
+  padding-block: 8px;
+  padding-inline: 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.insp-more-actions {
+  display: inline-block;
+}
+
+.insp-more-actions > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.insp-more-actions-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block-start: 8px;
+}
+
+.dirty-file-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  margin-block-end: 8px;
+  background: var(--bg-surface);
+}
+
+.dirty-file-group > summary {
+  cursor: pointer;
+  padding-block: 6px;
+  padding-inline: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
 }
 
 

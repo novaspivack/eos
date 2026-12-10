@@ -501,11 +501,33 @@
     flightRecorderLoading: false,
     policyStudioLint: null,
     policyStudioSim: null,
+    policyStudioOptInPreview: false,
+    govAdvancedOpen: false,
+    govDialMaxDec: null,
+    govDialCascade: null,
+    govDialTtl: null,
+    govDialShadowCov: null,
+    flightRecorderTypeFilter: "all",
+    flightRecorderShowAll: false,
     setupPreset: "solo-builder",
     setupSafetyMode: "shadow",
     setupSelfTier: "L1",
     setupDailyCapUsd: "25",
     setupBrowseAllOpen: false,
+    dismissedReadonlyBanner: (() => {
+      try {
+        return sessionStorage.getItem("eos_ro_banner_dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
+    dismissedOnboarding: (() => {
+      try {
+        return localStorage.getItem("eos_onboarding_dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
     epicStreamKindFilter: "all", // "all" | "delivery_epic" | "standing_stream"
     collapsedPanes: (() => {
       try {
@@ -1178,6 +1200,64 @@
     dismissBtn.textContent = "×";
     dismissBtn.addEventListener("click", () => {
       state.dismissedDiskUpgradeSig = sig;
+      banner.hidden = true;
+    });
+    actions.appendChild(dismissBtn);
+
+    banner.appendChild(left);
+    banner.appendChild(actions);
+    banner.hidden = false;
+  }
+
+  function renderReadonlyModeBanner() {
+    if (!_HAS_DOCUMENT) return;
+    const banner = document.getElementById("readonlyModeBanner");
+    if (!banner) return;
+    const isForcedRo = Boolean(RUNTIME && RUNTIME.untrusted_forced_readonly);
+    if (!LIVE_API || (RUNTIME && RUNTIME.writable) || isForcedRo || state.dismissedReadonlyBanner) {
+      banner.hidden = true;
+      while (banner.firstChild) banner.removeChild(banner.firstChild);
+      return;
+    }
+    while (banner.firstChild) banner.removeChild(banner.firstChild);
+    const left = document.createElement("div");
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = t("topbar.readonly_banner_title");
+    left.appendChild(titleEl);
+    left.appendChild(document.createTextNode(" — "));
+    const bodySpan = document.createElement("span");
+    bodySpan.textContent = t("topbar.readonly_banner_body");
+    left.appendChild(bodySpan);
+    left.appendChild(document.createTextNode(" "));
+    const portPart = (_HAS_WINDOW && window.location && window.location.port && window.location.port !== "80" && window.location.port !== "443")
+      ? ` --port ${window.location.port}`
+      : "";
+    const cmd = `python3 eos/epic.py site serve --writable${portPart}`;
+    const codeEl = document.createElement("code");
+    codeEl.className = "banner-cmd-code";
+    codeEl.setAttribute("dir", "ltr");
+    codeEl.textContent = cmd;
+    left.appendChild(codeEl);
+
+    const actions = document.createElement("div");
+    actions.className = "banner-actions";
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "btn btn-sm";
+    copyBtn.dataset.copyText = cmd;
+    copyBtn.textContent = t("upgrade.copy_restart_cmd");
+    actions.appendChild(copyBtn);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "btn btn-sm btn-quiet";
+    dismissBtn.setAttribute("aria-label", t("upgrade.dismiss_aria"));
+    dismissBtn.textContent = "×";
+    dismissBtn.addEventListener("click", () => {
+      state.dismissedReadonlyBanner = true;
+      try {
+        sessionStorage.setItem("eos_ro_banner_dismissed", "1");
+      } catch (e) {}
       banner.hidden = true;
     });
     actions.appendChild(dismissBtn);
@@ -2800,15 +2880,15 @@
             </select>
           </label>
           <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_tags"))}
-            <input name="tags" type="text" value="${esc((it.tags || []).join(", "))}" placeholder="frontend, bug">
+            <input name="tags" type="text" value="${esc((it.tags || []).join(", "))}" placeholder="${esc(t("inspector.field_tags_placeholder"))}">
           </label>
         </div>
         <div class="board-compose-row" style="grid-template-columns:repeat(2,minmax(0,1fr))">
           <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_depends_on"))}
-            <input name="depends_on" type="text" value="${esc((it.depends_on_raw || it.depends_on || []).join(", "))}" placeholder="S1-01, S1-02">
+            <input name="depends_on" type="text" value="${esc((it.depends_on_raw || it.depends_on || []).join(", "))}" placeholder="${esc(t("inspector.field_depends_on_placeholder"))}">
           </label>
           <label style="font-size:12px;font-weight:600">${esc(t("inspector.field_owns_paths"))}
-            <input name="owns_paths" type="text" value="${esc((it.owns_paths || []).join(", "))}" placeholder="framework/site_assets/app.js">
+            <input name="owns_paths" type="text" value="${esc((it.owns_paths || []).join(", "))}" placeholder="${esc(t("inspector.field_owns_paths_placeholder"))}">
           </label>
         </div>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -4190,7 +4270,7 @@
         </label>
         <label id="qaStageRow" hidden>
           <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("inspector.meta_stage"))}</div>
-          <input name="stage" id="qaStageInput" type="text" value="S1" placeholder="S1, S2, BUG, …">
+          <input name="stage" id="qaStageInput" type="text" value="S1" placeholder="${esc(t("quick_add.stage_placeholder"))}">
         </label>
         <label id="qaSeverityRow">
           <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.bug_severity"))}</div>
@@ -4216,7 +4296,7 @@
         </label>
         <label id="qaTagsRow">
           <div class="meta-cell-label" style="margin-bottom:4px">${esc(t("quick_add.tags_label"))}</div>
-          <input name="tags" id="qaTagsInput" type="text" placeholder="bug, ux, security">
+          <input name="tags" id="qaTagsInput" type="text" placeholder="${esc(t("quick_add.tags_placeholder"))}">
         </label>
         <div style="display:flex;gap:8px">
           <button type="submit" class="btn btn-primary">${esc(t("quick_add.save_btn"))}</button>
@@ -5551,6 +5631,7 @@
     syncAlertsToggleButton();
     syncBoardTab();
     syncFinopsTab();
+    renderReadonlyModeBanner();
     if (typeof syncAutopilotControlPill === "function") syncAutopilotControlPill();
     if (typeof syncPopoutIndicators === "function") syncPopoutIndicators();
   }
@@ -7691,7 +7772,7 @@
     const iframeHtml = [
       `<iframe`,
       `  src="${esc(iframeSrc)}"`,
-      `  title="EOS Live Progress Map"`,
+      `  title="${esc(t("embed.iframe_title"))}"`,
       `  width="100%"`,
       `  height="540"`,
       `  style="border:0;border-radius:12px;"`,
@@ -10127,7 +10208,7 @@
             <input name="reason" type="text" value="${esc(t("board.archive_reason_default"))}" required placeholder="${esc(t("board.archive_reason_placeholder"))}">
           </label>
           <label style="font-size:12px;font-weight:600">${esc(t("board.archive_epic_label"))} <span style="font-weight:400;color:var(--text-muted)">(${esc(t("board.archive_epic_hint"))})</span>
-            <input name="epic" type="text" placeholder="e.g. EPIC_001_LAB">
+            <input name="epic" type="text" placeholder="${esc(t("board.archive_epic_placeholder"))}">
           </label>
           <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer">
             <input name="clear_released" type="checkbox" checked>
@@ -10507,7 +10588,7 @@
                 <strong style="font-size:12.5px">${esc(t("trust.invite_heading"))}</strong>
                 <div class="board-compose-row">
                   <label style="font-size:11.5px;font-weight:600">${esc(t("trust.github_username"))}
-                    <input name="github_username" type="text" required placeholder="e.g. octocat">
+                    <input name="github_username" type="text" required placeholder="${esc(t("trust.github_username_placeholder"))}">
                   </label>
                   <label style="font-size:11.5px;font-weight:600">${esc(t("trust.handle_optional"))}
                     <input name="handle" type="text" placeholder="${esc(t("trust.handle_optional_placeholder"))}">
@@ -11880,9 +11961,24 @@
                 </label>
                 <label>${esc(t("board.kind_label"))}
                   <select id="boardComposeKind" name="kind">
-                    ${["note", "handoff", "question", "answer", "proposal", "debug", "warning", "request", "reservation", "directive", "escalation"]
-                      .map((k) => `<option value="${k}" ${state.boardComposeKind === k ? "selected" : ""}>${k}</option>`)
-                      .join("")}
+                    ${(() => {
+                      const kindLabels = {
+                        note: t("board.kind_note"),
+                        handoff: t("board.kind_handoff"),
+                        question: t("board.kind_question"),
+                        answer: t("board.kind_answer"),
+                        proposal: t("board.kind_proposal"),
+                        debug: t("board.kind_debug"),
+                        warning: t("board.kind_warning"),
+                        request: t("board.kind_request"),
+                        reservation: t("board.kind_reservation"),
+                        directive: t("board.kind_directive"),
+                        escalation: t("board.kind_escalation"),
+                      };
+                      return ["note", "handoff", "question", "answer", "proposal", "debug", "warning", "request", "reservation", "directive", "escalation"]
+                        .map((k) => `<option value="${k}" ${state.boardComposeKind === k ? "selected" : ""}>${esc(kindLabels[k] || k)}</option>`)
+                        .join("");
+                    })()}
                   </select>
                 </label>
                 <label>${esc(t("board.reply_to_label"))}
@@ -13171,8 +13267,38 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       expandedEpics: state.expandedOverviewEpics,
     });
 
+    const starterOnboardingHtml = !q && !state.dismissedOnboarding && (SNAP.epics || []).length <= 1 && (c.done || 0) === 0
+      ? `<div class="panel starter-onboarding-card" id="overviewOnboardingCard">
+          <div class="pane-header-bar">
+            <div>
+              <h2 class="section-heading" style="margin:0">${esc(t("overview.onboarding_title"))}</h2>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("overview.onboarding_subtitle"))}</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-quiet" id="overviewOnboardingDismissBtn" aria-label="${esc(t("upgrade.dismiss_aria"))}">×</button>
+          </div>
+          <div class="starter-onboarding-steps">
+            <div class="starter-onboarding-step">
+              <strong>1. ${esc(t("overview.onboarding_step1_title"))}</strong>
+              <span style="font-size:12px;color:var(--text-secondary)">${esc(t("overview.onboarding_step1_body"))}</span>
+              <div><button type="button" class="btn btn-sm" data-kpi-jump="kanban-ready">${esc(t("overview.onboarding_step1_btn"))}</button></div>
+            </div>
+            <div class="starter-onboarding-step">
+              <strong>2. ${esc(t("overview.onboarding_step2_title"))}</strong>
+              <span style="font-size:12px;color:var(--text-secondary)">${esc(t("overview.onboarding_step2_body"))}</span>
+              <div><button type="button" class="btn btn-sm" id="onboardingOpenChatBtn">${esc(t("overview.onboarding_step2_btn"))}</button></div>
+            </div>
+            <div class="starter-onboarding-step">
+              <strong>3. ${esc(t("overview.onboarding_step3_title"))}</strong>
+              <span style="font-size:12px;color:var(--text-secondary)">${esc(t("overview.onboarding_step3_body"))}</span>
+              <div><button type="button" class="btn btn-sm" id="onboardingOpenSettingsBtn">${esc(t("overview.onboarding_step3_btn"))}</button></div>
+            </div>
+          </div>
+        </div>`
+      : "";
+
     el.innerHTML = `
       ${renderPauseBannerHtml((SNAP.board && SNAP.board.control) || null)}
+      ${starterOnboardingHtml}
       ${searchResultsHtml}
       <div class="kpi-grid">
         ${kpis
@@ -14164,11 +14290,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   const visibleItems = col.items.slice(0, limit);
                   const remaining = Math.max(0, col.items.length - visibleItems.length);
                   let savedWidth = 0;
-                  try {
-                    const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
-                    const w = Number(widths[col.key]);
-                    if (Number.isFinite(w) && w >= 260 && w <= 720) savedWidth = w;
-                  } catch (e) {}
+                  const isMobileViewport = _HAS_WINDOW && Number(window.innerWidth || 1024) <= 720;
+                  if (!isMobileViewport) {
+                    try {
+                      const widths = JSON.parse(localStorage.getItem("eos_kanban_col_widths") || "{}");
+                      const w = Number(widths[col.key]);
+                      if (Number.isFinite(w) && w >= 260 && w <= 720) savedWidth = w;
+                    } catch (e) {}
+                  }
                   const widthAttr = savedWidth ? ` style="width:${Math.round(savedWidth)}px"` : "";
                   const isInbCol = Boolean(col.stream && isInboxStream(col.stream));
                   const untriagedInbCount = isInbCol
@@ -16010,6 +16139,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (eff.self_improvement_tier) state.setupSelfTier = eff.self_improvement_tier;
       if (eff.dials && eff.dials.daily_cap_usd != null) state.setupDailyCapUsd = String(eff.dials.daily_cap_usd);
       else if (eff.daily_cap_usd != null) state.setupDailyCapUsd = String(eff.daily_cap_usd);
+      state.govDialMaxDec = eff.max_open_agent_decisions_per_epic != null ? String(eff.max_open_agent_decisions_per_epic) : null;
+      state.govDialCascade = eff.arbiter_cascade_limit != null ? String(eff.arbiter_cascade_limit) : null;
+      state.govDialTtl = eff.default_override_ttl_seconds != null ? String(eff.default_override_ttl_seconds) : null;
+      state.govDialShadowCov = typeof eff.shadow_require_coverage === "boolean" ? eff.shadow_require_coverage : null;
       return data;
     } catch (_err) {
       state.governanceError = t("gov.load_failed");
@@ -16060,16 +16193,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const affectedCards = Array.isArray(prev.affected_cards) ? prev.affected_cards : [];
     const affectedDecs = Array.isArray(prev.affected_decisions) ? prev.affected_decisions : [decId];
     const extEffects = Array.isArray(data.external_effects) ? data.external_effects : [];
+    const govDecList = (state.governanceData && Array.isArray(state.governanceData.decisions)) ? state.governanceData.decisions : [];
+    const targetDec = govDecList.find((d) => d && d.id === decId)
+      || (Array.isArray(SNAP.decisions) ? SNAP.decisions.find((d) => d && d.id === decId) : null);
+    const decContextHtml = targetDec
+      ? `<div class="panel" style="margin-bottom:12px;background:var(--bg-elevated)">
+          <div style="font-size:13px;font-weight:700">${esc(targetDec.title || decId)}</div>
+          ${targetDec.summary ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${esc(targetDec.summary)}</div>` : ""}
+        </div>`
+      : "";
     const extBanner = data.irreversible_external_warning || extEffects.length
       ? `<div class="gov-warning-banner" role="alert">
           <strong>⚠ ${esc(t("gov.rollback_ext_banner"))}</strong>
-          ${extEffects.length ? `<ul style="margin:6px 0 0;padding-inline-start:18px">${extEffects.map((ef) => `<li><code dir="ltr">${esc(ef.kind || ef.channel || "external")}</code>: ${esc(ef.summary || ef.target || "")}</li>`).join("")}</ul>` : ""}
+          ${extEffects.length ? `<ul style="margin:6px 0 0;padding-inline-start:18px">${extEffects.map((ef) => `<li><code dir="ltr">${esc(ef.kind || ef.channel || t("gov.rollback_ext_channel_fallback"))}</code>: ${esc(ef.summary || ef.target || "")}</li>`).join("")}</ul>` : ""}
         </div>`
       : "";
     openInspector({
       title: t("gov.rollback_title", { decision: decId }),
       badgesHtml: `<span class="pill pill-mono" dir="ltr">${esc(decId)}</span><span class="pill" dir="ltr">${esc(t("gov.policy_sync_badge", { epoch: data.mandate_epoch || 0 }))}</span>`,
       bodyHtml: `
+        ${decContextHtml}
         ${extBanner}
         <div class="gov-diff-stack">
           <div class="gov-diff-col">
@@ -16083,7 +16226,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
         <form id="govRollbackConfirmForm" class="inline-form" style="margin-top:12px">
           <label style="font-size:12px;font-weight:600">${esc(t("gov.rollback_reason_label"))}
-            <input type="text" name="reason" id="govRollbackReasonInput" required placeholder="Explain why you disagree and are rolling back…">
+            <input type="text" name="reason" id="govRollbackReasonInput" required placeholder="${esc(t("gov.rollback_reason_placeholder"))}">
           </label>
           <label class="checkbox-label">
             <input type="checkbox" name="narrow_rule" id="govRollbackNarrowChk">
@@ -16145,13 +16288,23 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     };
     const constYaml = (gov.constitution && gov.constitution.yaml) || {};
     const articles = Array.isArray(constYaml.articles) ? constYaml.articles : [
-      { id: "I", title: "Human Ownership & Authority" },
-      { id: "II", title: "Privacy & Non-Disclosure" },
-      { id: "III", title: "Integrity & Provenance" },
-      { id: "IV", title: "Bounded Autonomy & No Unsupervised Merges" },
-      { id: "V", title: "Constitutional Immutability" },
+      { id: "I", title: t("gov.article_1_title") },
+      { id: "II", title: t("gov.article_2_title") },
+      { id: "III", title: t("gov.article_3_title") },
+      { id: "IV", title: t("gov.article_4_title") },
+      { id: "V", title: t("gov.article_5_title") },
     ];
     const flightEvents = (state.flightRecorderData && Array.isArray(state.flightRecorderData.events)) ? state.flightRecorderData.events : [];
+    const flightFilter = String(state.flightRecorderTypeFilter || "all");
+    const filteredFlightEvents = flightEvents.filter((ev) => {
+      if (flightFilter === "all") return true;
+      const et = String((ev && ev.event_type) || "").toLowerCase();
+      if (flightFilter === "policy") return et.includes("policy") || et.includes("proposal");
+      if (flightFilter === "decision") return et.includes("decision") || et.includes("rollback");
+      if (flightFilter === "freeze") return et.includes("freeze") || et.includes("canary");
+      return true;
+    });
+    const visibleFlightEvents = state.flightRecorderShowAll ? filteredFlightEvents : filteredFlightEvents.slice(0, 40);
     const epochNum = Number(gov.mandate_epoch || 0);
     const canWrite = Boolean(RUNTIME && RUNTIME.writable);
     const permRows = [
@@ -16165,6 +16318,43 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     ];
     const lintData = state.policyStudioLint || gov.lint || {};
     const lintErrors = Array.isArray(lintData.errors) ? lintData.errors : [];
+    const simData = state.policyStudioSim;
+    const simResults = simData && Array.isArray(simData.results) ? simData.results : [];
+    const simHtml = simData
+      ? `<div class="gov-sim-panel" id="govSimResultsPanel">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <strong>${esc(t("gov.sim_results_title"))}</strong>
+            <span class="pill ${simData.ok ? "pill-ready" : "pill-danger"}">${esc(simData.ok ? t("gov.sim_status_pass", { count: simResults.length }) : t("gov.sim_status_fail", { count: simResults.length }))}</span>
+          </div>
+          ${
+            simResults.length
+              ? `<div>${simResults.map((row) => {
+                  const v = String(row.verdict || "allow");
+                  const vCls = v === "allow" ? "pill-ready" : v === "deny" ? "pill-danger" : "pill-held";
+                  const rulesList = Array.isArray(row.matched_rule_ids) && row.matched_rule_ids.length
+                    ? row.matched_rule_ids.map((rid) => `<code dir="ltr">${esc(rid)}</code>`).join(", ")
+                    : esc(t("gov.sim_no_rule_hit"));
+                  return `<div class="gov-sim-row">
+                    <div>
+                      <span class="pill pill-mono" dir="ltr">${esc(row.id || "")}</span>
+                      ${row.constitutional_wall ? `<span class="pill pill-danger">🔒 ${esc(t("gov.sim_const_wall"))}</span>` : ""}
+                    </div>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                      <span class="pill ${vCls}">${esc(v)}</span>
+                      <span class="pill pill-mono" dir="ltr">${esc(row.gate_decision || "")}</span>
+                      <span style="color:var(--text-secondary)">${rulesList}</span>
+                    </div>
+                  </div>`;
+                }).join("")}</div>`
+              : `<div style="font-size:12px;color:var(--text-muted)">${esc(t("gov.sim_empty"))}</div>`
+          }
+        </div>`
+      : "";
+    const selectedTplObj = templates.find((tpl) => tpl && tpl.id === state.setupPreset) || null;
+    const dialMaxDecVal = state.govDialMaxDec != null ? state.govDialMaxDec : String(eff.max_open_agent_decisions_per_epic || 10);
+    const dialCascVal = state.govDialCascade != null ? state.govDialCascade : String(eff.arbiter_cascade_limit != null ? eff.arbiter_cascade_limit : 1);
+    const dialTtlVal = state.govDialTtl != null ? state.govDialTtl : String(eff.default_override_ttl_seconds || 3600);
+    const dialShadowVal = state.govDialShadowCov != null ? Boolean(state.govDialShadowCov) : (eff.shadow_require_coverage !== false);
     const pendingProposals = proposals.filter((p) => p && p.status === "pending");
 
     return `
@@ -16197,7 +16387,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
               state.setupBrowseAllOpen && templates.length
                 ? `<select id="govAllTemplatesSel" aria-label="${esc(t("gov.choice_team_label"))}">
                     ${templates.map((tpl) => `<option value="${esc(tpl.id)}" ${state.setupPreset === tpl.id ? "selected" : ""}>${esc(tpl.name || tpl.id)}</option>`).join("")}
-                  </select>`
+                  </select>
+                  ${selectedTplObj ? `<div class="gov-template-preview"><div><strong>${esc(selectedTplObj.name || selectedTplObj.id)}</strong></div>${selectedTplObj.description ? `<div style="margin-top:2px">${esc(selectedTplObj.description)}</div>` : ""}${selectedTplObj.dials && selectedTplObj.dials.daily_cap_usd != null ? `<div style="margin-top:4px"><span class="pill">$${esc(selectedTplObj.dials.daily_cap_usd)}/24h</span> <span class="pill">${esc(selectedTplObj.enforcement_mode || "shadow")}</span></div>` : ""}</div>` : ""}`
                 : ""
             }
           </div>
@@ -16226,24 +16417,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           </div>
         </div>
 
-        <details id="govAdvancedDetails" style="margin-top:10px">
+        <details id="govAdvancedDetails" style="margin-top:10px" ${state.govAdvancedOpen ? "open" : ""}>
           <summary style="cursor:pointer;font-weight:600;font-size:13px">${esc(t("gov.adv_title"))}</summary>
           <div style="padding-top:10px">
             <h4 style="margin:6px 0">${esc(t("gov.adv_dials_heading"))}</h4>
             <div class="gov-setup-grid">
               <label style="font-size:12px">${esc(t("gov.dial_max_decisions"))}
-                <input type="number" id="govDialMaxDec" min="1" max="100" value="${esc(eff.max_open_agent_decisions_per_epic || 10)}">
+                <input type="number" id="govDialMaxDec" min="1" max="100" value="${esc(dialMaxDecVal)}">
               </label>
-              <label style="font-size:12px">${esc(t("gov.dial_arbiter_cascade"))}
-                <input type="number" id="govDialCascade" min="0" max="10" value="${esc(eff.arbiter_cascade_limit != null ? eff.arbiter_cascade_limit : 1)}">
+              <label style="font-size:12px" title="${esc(t("gov.dial_arbiter_cascade_title"))}">${esc(t("gov.dial_arbiter_cascade"))}
+                <input type="number" id="govDialCascade" min="0" max="10" value="${esc(dialCascVal)}">
               </label>
-              <label style="font-size:12px">${esc(t("gov.dial_override_ttl"))}
-                <input type="number" id="govDialTtl" min="60" max="86400" value="${esc(eff.default_override_ttl_seconds || 3600)}">
+              <label style="font-size:12px" title="${esc(t("gov.dial_override_ttl_title"))}">${esc(t("gov.dial_override_ttl"))}
+                <input type="number" id="govDialTtl" min="60" max="86400" value="${esc(dialTtlVal)}">
               </label>
               <label class="checkbox-label" style="font-size:12px">
-                <input type="checkbox" id="govDialShadowCov" ${eff.shadow_require_coverage !== false ? "checked" : ""}>
+                <input type="checkbox" id="govDialShadowCov" ${dialShadowVal ? "checked" : ""}>
                 <span>${esc(t("gov.dial_shadow_coverage"))}</span>
               </label>
+            </div>
+            <div class="gov-actions-bar" style="margin-top:8px">
+              <button type="button" class="btn btn-sm" id="govSaveDialsBtn" ${canWrite && RUNTIME.governance_setup_api ? "" : "disabled"}>${esc(t("gov.dials_save_btn"))}</button>
             </div>
 
             <h4 style="margin:12px 0 4px">${esc(t("gov.adv_perm_heading"))}</h4>
@@ -16259,20 +16453,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <h4 style="margin:14px 0 4px">${esc(t("gov.constitution_heading"))}</h4>
             ${articles.map((art) => `<div class="gov-constitution-card">
               <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <strong>Article ${esc(_formatArticleNum(art.id))}: ${esc(art.title || "")}</strong>
+                <strong>${esc(t("gov.article_heading", { num: _formatArticleNum(art.id), title: art.title || "" }))}</strong>
                 <span class="gov-lock-badge" aria-disabled="true">🔒 ${esc(t("gov.article_immutable"))}</span>
               </div>
               ${art.summary ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${esc(art.summary)}</div>` : ""}
             </div>`).join("")}
-            <div class="gov-actions-bar" style="margin-top:8px">
-              <button type="button" class="btn btn-sm" id="govSaveGuidelinesBtn" ${canWrite && RUNTIME.governance_setup_api ? "" : "disabled"}>${esc(t("gov.constitution_save_btn"))}</button>
-            </div>
 
             <h4 style="margin:14px 0 4px">${esc(t("gov.adv_dispute_heading"))} &amp; ${esc(t("gov.adv_linter_heading"))}</h4>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px">
               ${lintErrors.length ? lintErrors.map((er) => `<div class="pill pill-danger">${esc(er)}</div>`).join(" ") : `<span class="pill pill-ready">${esc(t("gov.lint_clean"))}</span>`}
             </div>
             <button type="button" class="btn btn-sm" id="govRunLintSimBtn" ${canWrite && RUNTIME.governance_policy_studio_api ? "" : "disabled"}>${esc(t("gov.lint_sim_btn"))}</button>
+            ${simHtml}
           </div>
         </details>
       </div>
@@ -16328,15 +16520,37 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
 
       <div class="panel">
-        <h2 class="section-heading"><span>${esc(t("gov.flight_heading"))}</span><span class="pill" dir="ltr">${esc(t("gov.policy_sync_badge", { epoch: epochNum }))}</span></h2>
+        <div class="pane-header-bar" style="margin-bottom:8px">
+          <h2 class="section-heading" style="margin:0"><span>${esc(t("gov.flight_heading"))}</span><span class="pill" dir="ltr">${esc(t("gov.policy_sync_badge", { epoch: epochNum }))}</span></h2>
+          ${
+            flightEvents.length
+              ? `<div class="segmented" role="group" style="margin-inline-start:auto">
+                  ${(() => {
+                    const fLabels = {
+                      all: t("gov.flight_filter_all"),
+                      policy: t("gov.flight_filter_policy"),
+                      decision: t("gov.flight_filter_decision"),
+                      freeze: t("gov.flight_filter_freeze"),
+                    };
+                    return ["all", "policy", "decision", "freeze"]
+                      .map((fk) => `<button type="button" data-flight-filter="${fk}" aria-pressed="${flightFilter === fk}">${esc(fLabels[fk] || fk)}</button>`)
+                      .join("");
+                  })()}
+                </div>`
+              : ""
+          }
+        </div>
         ${
-          flightEvents.length
+          visibleFlightEvents.length
             ? `<div class="gov-flight-list">
-                ${flightEvents.slice(0, 40).map((ev) => `<div class="gov-flight-row">
+                ${visibleFlightEvents.map((ev) => {
+                  const evTs = ev.ts || ev.recorded_at || "";
+                  return `<div class="gov-flight-row">
                   <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                       <span class="pill pill-mono">${esc(ev.event_type || "event")}</span>
                       ${ev.decision_id ? `<span class="pill pill-mono" dir="ltr">${esc(ev.decision_id)}</span>` : ""}
+                      ${evTs ? `<span style="font-size:11px;color:var(--text-muted)">${esc(formatTimestamp(evTs))}</span>` : ""}
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                       <span class="pill" dir="ltr">${esc(ev.policy_version_label || t("gov.policy_sync_badge", { epoch: Number(ev.mandate_epoch || epochNum) }))}</span>
@@ -16344,8 +16558,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     </div>
                   </div>
                   <div style="font-size:13px;margin-top:4px">${esc(ev.summary || "")}</div>
-                </div>`).join("")}
-              </div>`
+                </div>`;
+                }).join("")}
+              </div>
+              ${filteredFlightEvents.length > 40 ? `<div style="margin-top:8px"><button type="button" class="btn btn-sm" id="govFlightShowAllBtn">${esc(state.flightRecorderShowAll ? t("gov.flight_show_less") : t("gov.flight_show_all", { count: filteredFlightEvents.length }))}</button></div>` : ""}`
             : `<div class="empty-state">${esc(t("gov.flight_empty"))}</div>`
         }
       </div>
@@ -16360,10 +16576,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (RUNTIME.rules_check_api && state.rulesCheckRepo !== activeRepo && !state.rulesCheckLoading && !state.rulesCheckError) {
       fetchRulesCheck(false);
     }
-    if ((optedIn || state.auditSubView === "governance") && RUNTIME.governance_state_api && state.governanceRepo !== activeRepo && !state.governanceLoading && !state.governanceError) {
+    if ((optedIn || state.policyStudioOptInPreview || state.auditSubView === "governance") && RUNTIME.governance_state_api && state.governanceRepo !== activeRepo && !state.governanceLoading && !state.governanceError) {
       void fetchGovernanceState(false);
     }
-    if ((optedIn || state.auditSubView === "governance") && RUNTIME.flight_recorder_api && !state.flightRecorderData && !state.flightRecorderLoading) {
+    if ((optedIn || state.policyStudioOptInPreview) && RUNTIME.flight_recorder_api && !state.flightRecorderData && !state.flightRecorderLoading) {
       void fetchFlightRecorder(false);
     }
     const subViewBarHtml = `
@@ -16375,6 +16591,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       </div>
     `;
     if (state.auditSubView === "governance") {
+      if (!optedIn && !state.policyStudioOptInPreview) {
+        el.innerHTML = subViewBarHtml + `
+          <div class="panel" id="govZeroTaxOptInCard">
+            <h2 class="section-heading">${esc(t("gov.optin_card_title"))}</h2>
+            <p style="font-size:13px;color:var(--text-secondary);margin:6px 0 12px">${esc(t("gov.optin_card_body"))}</p>
+            <button type="button" class="btn btn-primary btn-sm" id="govOptInPreviewBtn">${esc(t("gov.optin_enable_btn"))}</button>
+          </div>
+        `;
+        return;
+      }
       el.innerHTML = subViewBarHtml + renderGovernanceStudioHtml();
       return;
     }
@@ -18059,7 +18285,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <form id="eosSettingsForm" class="inline-form">
           <label style="font-size:12px;font-weight:600">${esc(t("settings.provider_label"))}
             <select name="provider" id="settingsProviderSelect">
-              ${providers.map((p) => `<option value="${esc(p.id)}" ${p.id === s.provider ? "selected" : ""}>${esc(p.label)}</option>`).join("")}
+              ${(() => {
+                const pLabels = {
+                  local: t("settings.provider_local_label"),
+                  ollama: t("settings.provider_ollama_label"),
+                  lmstudio: t("settings.provider_lmstudio_label"),
+                  openrouter: t("settings.provider_openrouter_label"),
+                  openai: t("settings.provider_openai_label"),
+                  anthropic: t("settings.provider_anthropic_label"),
+                  gemini: t("settings.provider_gemini_label"),
+                  openai_compat: t("settings.provider_openai_compat_label"),
+                  deepseek: t("settings.provider_deepseek_label"),
+                  xai: t("settings.provider_xai_label"),
+                  groq: t("settings.provider_groq_label"),
+                  mistral: t("settings.provider_mistral_label"),
+                };
+                return providers.map((p) => {
+                  const lbl = pLabels[p.id] || p.label || p.id;
+                  return `<option value="${esc(p.id)}" ${p.id === s.provider ? "selected" : ""}>${esc(lbl)}</option>`;
+                }).join("");
+              })()}
             </select>
           </label>
           <div id="settingsProviderHint" style="font-size:12px;color:var(--text-secondary)"></div>
@@ -18075,11 +18320,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <div id="detectedModelsPills" class="detected-models-row"></div>
 
           <label style="font-size:12px;font-weight:600">${esc(t("settings.base_url_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.base_url_hint"))}</span>
-            <input type="text" name="base_url" id="settingsBaseUrlInput" value="${esc(s.base_url || "")}" placeholder="http://127.0.0.1:11434/v1 or https://openrouter.ai/api/v1">
+            <input type="text" name="base_url" id="settingsBaseUrlInput" value="${esc(s.base_url || "")}" placeholder="${esc(t("settings.base_url_placeholder"))}">
           </label>
 
           <label style="font-size:12px;font-weight:600">${esc(t("settings.api_key_env_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.api_key_env_hint"))}</span>
-            <input type="text" name="api_key_env" id="settingsKeyEnvInput" value="${esc(s.api_key_env || "")}" placeholder="e.g. OPENROUTER_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY">
+            <input type="text" name="api_key_env" id="settingsKeyEnvInput" value="${esc(s.api_key_env || "")}" placeholder="${esc(t("settings.api_key_env_placeholder"))}">
           </label>
           <div id="settingsKeyBadge" style="font-size:12px">
             ${
@@ -18279,21 +18524,80 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const modelInput = document.getElementById("settingsModelInput");
       const baseInput = document.getElementById("settingsBaseUrlInput");
       const keyInput = document.getElementById("settingsKeyEnvInput");
+      const keyBadgeEl = document.getElementById("settingsKeyBadge");
       const detectRow = document.getElementById("localDetectRow");
+      const envPresence = (s && typeof s.env_presence === "object" && s.env_presence) ? s.env_presence : {};
+
+      function looksLikeRawSecret(val) {
+        const clean = String(val || "").trim();
+        if (!clean) return false;
+        if (/^(?:sk-|AIza|ghp_|gho_|github_pat_|xox[baprs]-|gsk_|xai-)/i.test(clean)) return true;
+        return clean.length > 48 && /[a-z]/.test(clean) && !/^[A-Z][A-Z0-9_]{0,63}$/.test(clean);
+      }
+
+      function renderKeyBadge(spec, envNameRaw) {
+        if (!keyBadgeEl) return;
+        if (!spec || !spec.requires_key) {
+          keyBadgeEl.innerHTML = `<span class="pill pill-ready">${esc(t("settings.no_key_required"))}</span>`;
+          return;
+        }
+        const envName = String(envNameRaw || "").trim();
+        if (looksLikeRawSecret(envName)) {
+          keyBadgeEl.innerHTML = `<span class="pill pill-danger">${esc(t("settings.raw_key_warning"))}</span>`;
+          return;
+        }
+        if (!envName) {
+          keyBadgeEl.innerHTML = `<span class="pill pill-held">${esc(t("settings.key_missing", { env: spec.default_api_key_env || "API_KEY" }))}</span>`;
+          return;
+        }
+        if (Object.prototype.hasOwnProperty.call(envPresence, envName)) {
+          keyBadgeEl.innerHTML = envPresence[envName]
+            ? `<span class="pill pill-ready">✓ ${esc(t("settings.key_detected", { env: envName }))}</span>`
+            : `<span class="pill pill-held">${esc(t("settings.key_missing", { env: envName }))}</span>`;
+          return;
+        }
+        if (envName === s.api_key_env && s.api_key_present) {
+          keyBadgeEl.innerHTML = `<span class="pill pill-ready">✓ ${esc(t("settings.key_detected", { env: envName }))}</span>`;
+          return;
+        }
+        keyBadgeEl.innerHTML = `<span class="pill pill-held">${esc(t("settings.key_custom_pending", { env: envName }))}</span>`;
+      }
+
+      const providerNotesI18n = {
+        local: t("settings.provider_local_notes"),
+        ollama: t("settings.provider_ollama_notes"),
+        lmstudio: t("settings.provider_lmstudio_notes"),
+        openrouter: t("settings.provider_openrouter_notes"),
+        openai: t("settings.provider_openai_notes"),
+        anthropic: t("settings.provider_anthropic_notes"),
+        gemini: t("settings.provider_gemini_notes"),
+        openai_compat: t("settings.provider_openai_compat_notes"),
+        deepseek: t("settings.provider_deepseek_notes"),
+        xai: t("settings.provider_xai_notes"),
+        groq: t("settings.provider_groq_notes"),
+        mistral: t("settings.provider_mistral_notes"),
+      };
 
       function syncProviderMeta(applyDefaults) {
         const spec = providers.find((p) => p.id === provSel.value) || providers[0];
         if (!spec) return;
-        hintEl.textContent = spec.notes || "";
+        hintEl.textContent = providerNotesI18n[spec.id] || spec.notes || "";
         detectRow.style.display = spec.local_detect ? "flex" : "none";
         if (applyDefaults) {
           modelInput.value = spec.default_model || "";
           baseInput.value = spec.default_base_url || "";
           keyInput.value = spec.default_api_key_env || "";
         }
+        renderKeyBadge(spec, keyInput ? keyInput.value : "");
       }
       syncProviderMeta(false);
       provSel.addEventListener("change", () => syncProviderMeta(true));
+      if (keyInput) {
+        keyInput.addEventListener("input", () => {
+          const spec = providers.find((p) => p.id === provSel.value) || providers[0];
+          renderKeyBadge(spec, keyInput.value);
+        });
+      }
 
       const detectBtn = document.getElementById("detectModelsBtn");
       if (detectBtn) {
@@ -18650,6 +18954,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ? `<div class="chat-bubble system"><div class="md-body">${renderMarkdown(state.chatSelectedSummary)}</div></div>`
         : "";
 
+    const isWelcomeLocal = !state.chatMessages.length && !state.chatViewingArchive && (!s || s.provider === "local") && Boolean(RUNTIME.settings_api);
     box.innerHTML =
       summaryCard +
       msgsToRender
@@ -18688,8 +18993,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           const fallbackNote = m.fallback_reason
             ? `<div style="margin-top:6px;font-size:11px;color:var(--warn)">${esc(t("chat.fallback_prefix"))} ${esc(m.fallback_reason)}</div>`
             : "";
+          const welcomeSettingsBtn = idx === 0 && isWelcomeLocal
+            ? `<div style="margin-top:8px"><button type="button" class="btn btn-sm" id="chatConfigureModelBtn">${esc(t("chat.configure_model_btn"))}</button></div>`
+            : "";
           return `<div class="chat-bubble assistant">
             <div class="md-body">${renderMarkdown(m.text)}</div>
+            ${welcomeSettingsBtn}
             ${fallbackNote}
             ${propsHtml}
           </div>`;
@@ -18726,7 +19035,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     state.chatMessages.push({ role: "user", text: clean });
     renderChat();
 
-    if (state.chatMode === "policy" && RUNTIME.writable && RUNTIME.governance_policy_studio_api) {
+    if (state.chatMode === "policy") {
+      if (!RUNTIME.writable || !RUNTIME.governance_policy_studio_api) {
+        state.chatMessages.push({ role: "assistant", text: t("chat.policy_requires_writable"), proposals: [] });
+        renderChat();
+        return;
+      }
       try {
         const { res, data } = await apiPostJson(RUNTIME.governance_policy_studio_api, {
           mode: "wizard",
@@ -18741,10 +19055,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (!res.ok || !data || data.ok === false) {
           state.chatMessages.push({ role: "assistant", text: `${t("chat.error_prefix")} ${(data && (data.message || data.error)) || res.status}`, proposals: [] });
         } else {
+          const pol = data.policy && typeof data.policy === "object" ? data.policy : null;
+          if (pol) {
+            if (pol.preset) state.setupPreset = String(pol.preset);
+            if (pol.enforcement_mode) state.setupSafetyMode = pol.enforcement_mode === "enforced" ? "enforced" : "shadow";
+            if (pol.self_improvement_tier) state.setupSelfTier = String(pol.self_improvement_tier);
+            const polCap = pol.daily_cap_usd != null ? pol.daily_cap_usd : (pol.dials && pol.dials.daily_cap_usd);
+            if (polCap != null) state.setupDailyCapUsd = String(polCap);
+            if (pol.dials && typeof pol.dials === "object") {
+              if (pol.dials.max_open_agent_decisions_per_epic != null) state.govDialMaxDec = String(pol.dials.max_open_agent_decisions_per_epic);
+              if (pol.dials.arbiter_cascade_limit != null) state.govDialCascade = String(pol.dials.arbiter_cascade_limit);
+              if (pol.dials.default_override_ttl_seconds != null) state.govDialTtl = String(pol.dials.default_override_ttl_seconds);
+              if (typeof pol.dials.shadow_require_coverage === "boolean") state.govDialShadowCov = pol.dials.shadow_require_coverage;
+            }
+            if (state.tab === "audit" && state.auditSubView === "governance") renderAudit();
+          }
           const lintOk = data.lint && data.lint.ok ? t("gov.lint_clean") : ((data.lint && data.lint.errors) || []).join("; ");
+          const explLine = data.explanation ? `${data.explanation}\n\n` : "";
           state.chatMessages.push({
             role: "assistant",
-            text: `**${t("chat.mode_policy")}**\n\n- ${lintOk}\n\n\`\`\`yaml\n${data.policy_yaml || ""}\n\`\`\``,
+            text: `**${t("chat.mode_policy")}**\n\n${explLine}- ${lintOk}\n\n\`\`\`yaml\n${data.policy_yaml || ""}\n\`\`\``,
             proposals: [],
           });
         }
@@ -19086,6 +19416,33 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderAudit();
       return;
     }
+    if (e.target.closest("#govOptInPreviewBtn")) {
+      state.policyStudioOptInPreview = true;
+      void fetchGovernanceState(false);
+      void fetchFlightRecorder(false);
+      renderAudit();
+      return;
+    }
+    if (e.target.closest("#overviewOnboardingDismissBtn")) {
+      state.dismissedOnboarding = true;
+      try {
+        localStorage.setItem("eos_onboarding_dismissed", "1");
+      } catch (err) {}
+      renderOverview();
+      return;
+    }
+    if (e.target.closest("#onboardingOpenChatBtn") || e.target.closest("#chatConfigureModelBtn")) {
+      if (e.target.closest("#chatConfigureModelBtn")) {
+        void openSettingsModal();
+      } else {
+        void toggleChatDrawer(true);
+      }
+      return;
+    }
+    if (e.target.closest("#onboardingOpenSettingsBtn")) {
+      void openSettingsModal();
+      return;
+    }
     const govPresetBtn = e.target.closest("[data-gov-preset]");
     if (govPresetBtn) {
       state.setupPreset = govPresetBtn.dataset.govPreset || "solo-builder";
@@ -19109,16 +19466,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderAudit();
       return;
     }
-    if (e.target.closest("#govActivateSetupBtn") || e.target.closest("#govSaveGuidelinesBtn")) {
+    if (e.target.closest("#govActivateSetupBtn") || e.target.closest("#govSaveDialsBtn")) {
       if (!RUNTIME.writable || !RUNTIME.governance_setup_api) return;
       const capEl = document.getElementById("govDailyCapInput");
       if (capEl) state.setupDailyCapUsd = capEl.value;
       const tplSel = document.getElementById("govAllTemplatesSel");
       if (tplSel && tplSel.value) state.setupPreset = tplSel.value;
       const maxDecEl = document.getElementById("govDialMaxDec");
+      if (maxDecEl) state.govDialMaxDec = maxDecEl.value;
       const cascEl = document.getElementById("govDialCascade");
+      if (cascEl) state.govDialCascade = cascEl.value;
       const ttlEl = document.getElementById("govDialTtl");
+      if (ttlEl) state.govDialTtl = ttlEl.value;
       const shCovEl = document.getElementById("govDialShadowCov");
+      if (shCovEl) state.govDialShadowCov = Boolean(shCovEl.checked);
       const { res, data } = await apiPostJson(RUNTIME.governance_setup_api, {
         template_id: state.setupPreset,
         safety_mode: state.setupSafetyMode,
@@ -19126,10 +19487,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         daily_cap_usd: state.setupDailyCapUsd ? Number(state.setupDailyCapUsd) : undefined,
         expected_mandate_epoch: state.governanceData ? state.governanceData.mandate_epoch : undefined,
         advanced: {
-          max_open_agent_decisions_per_epic: maxDecEl ? Number(maxDecEl.value) : undefined,
-          arbiter_cascade_limit: cascEl ? Number(cascEl.value) : undefined,
-          default_override_ttl_seconds: ttlEl ? Number(ttlEl.value) : undefined,
-          shadow_require_coverage: shCovEl ? Boolean(shCovEl.checked) : undefined,
+          max_open_agent_decisions_per_epic: state.govDialMaxDec != null ? Number(state.govDialMaxDec) : undefined,
+          arbiter_cascade_limit: state.govDialCascade != null ? Number(state.govDialCascade) : undefined,
+          default_override_ttl_seconds: state.govDialTtl != null ? Number(state.govDialTtl) : undefined,
+          shadow_require_coverage: state.govDialShadowCov != null ? Boolean(state.govDialShadowCov) : undefined,
         },
       });
       if (!res.ok || !data || data.ok === false) {
@@ -19146,12 +19507,41 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
     if (e.target.closest("#govRunLintSimBtn")) {
       if (!RUNTIME.writable || !RUNTIME.governance_policy_studio_api) return;
-      const { res, data } = await apiPostJson(RUNTIME.governance_policy_studio_api, { mode: "simulate" });
+      state.govAdvancedOpen = true;
+      const gov = state.governanceData || {};
+      const eff = gov.effective_governance || {};
+      const simPolicy = {
+        schema_version: Number(eff.schema_version || 1),
+        preset: state.setupPreset || eff.preset || "solo-builder",
+        enforcement_mode: state.setupSafetyMode || eff.enforcement_mode || "shadow",
+        self_improvement_tier: state.setupSelfTier || eff.self_improvement_tier || "L1",
+        daily_cap_usd: state.setupDailyCapUsd ? Number(state.setupDailyCapUsd) : (eff.daily_cap_usd || 25),
+        dials: {
+          ...(eff.dials || {}),
+          daily_cap_usd: state.setupDailyCapUsd ? Number(state.setupDailyCapUsd) : (eff.daily_cap_usd || 25),
+        },
+        rules: Array.isArray(eff.rules) ? eff.rules : [],
+      };
+      const { res, data } = await apiPostJson(RUNTIME.governance_policy_studio_api, {
+        mode: "simulate",
+        policy: simPolicy,
+      });
       if (res.ok && data) {
         state.policyStudioLint = data.lint || null;
         state.policyStudioSim = data.simulation || null;
         renderAudit();
       }
+      return;
+    }
+    const flightFilterBtn = e.target.closest("[data-flight-filter]");
+    if (flightFilterBtn) {
+      state.flightRecorderTypeFilter = flightFilterBtn.dataset.flightFilter || "all";
+      renderAudit();
+      return;
+    }
+    if (e.target.closest("#govFlightShowAllBtn")) {
+      state.flightRecorderShowAll = !state.flightRecorderShowAll;
+      renderAudit();
       return;
     }
     if (e.target.closest("#govPauseBtn")) {
@@ -19768,6 +20158,28 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         saveCollapsedPanes();
         updateCollapseAllButton();
       });
+    }
+
+    const auditPanel = document.getElementById("panel-audit");
+    if (auditPanel) {
+      const syncGovFormField = (tgt) => {
+        if (!tgt || !tgt.id) return;
+        if (tgt.id === "govDailyCapInput") state.setupDailyCapUsd = tgt.value;
+        else if (tgt.id === "govAllTemplatesSel") {
+          state.setupPreset = tgt.value || state.setupPreset;
+          renderAudit();
+        } else if (tgt.id === "govDialMaxDec") state.govDialMaxDec = tgt.value;
+        else if (tgt.id === "govDialCascade") state.govDialCascade = tgt.value;
+        else if (tgt.id === "govDialTtl") state.govDialTtl = tgt.value;
+        else if (tgt.id === "govDialShadowCov") state.govDialShadowCov = Boolean(tgt.checked);
+      };
+      auditPanel.addEventListener("input", (ev) => syncGovFormField(ev.target));
+      auditPanel.addEventListener("change", (ev) => syncGovFormField(ev.target));
+      auditPanel.addEventListener("toggle", (ev) => {
+        if (ev.target && ev.target.id === "govAdvancedDetails") {
+          state.govAdvancedOpen = Boolean(ev.target.open);
+        }
+      }, true);
     }
 
     _ensureSyncChannel();
@@ -21483,6 +21895,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     ];
     groupDefs.forEach((g) => {
       const hits = Array.isArray(groups[g.key]) ? groups[g.key] : [];
+      if (anchors.length > 0 && hits.length === 0) return;
       const card = _makeSafeEl("div", "recall-group-card");
       const gHead = _makeSafeEl("div", "recall-group-head");
       gHead.appendChild(_makeSafeEl("span", "", g.label));
@@ -21507,7 +21920,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (h.status) leftMeta.appendChild(_makeSafeEl("span", "pill", String(h.status)));
         rHead.appendChild(leftMeta);
         if (typeof h.score === "number") {
-          rHead.appendChild(_makeSafeEl("span", "pill", h.score.toFixed(3)));
+          const scorePill = _makeSafeEl("span", "pill", h.score.toFixed(3));
+          scorePill.title = t("recall.score_tooltip");
+          rHead.appendChild(scorePill);
         }
         row.appendChild(rHead);
         row.appendChild(_makeSafeEl("div", "recall-hit-title", String(h.title || cid)));
@@ -22418,6 +22833,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       REASON_COLORS,
       REASON_DASH,
       renderAudit,
+      renderGovernanceStudioHtml,
+      renderReadonlyModeBanner,
       renderChat,
       renderEpics,
       renderOverview,

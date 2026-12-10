@@ -4041,7 +4041,7 @@ def _local_grounded_chat(
                 "  - **`DOC-18` (`--fix-stale-locks`):** Read-only stale `.git/*.lock` / worktree `index.lock` diagnostics (`age >= 120s`, zero live writer) + TOCTOU-safe `O_NOFOLLOW` `fstat` remediation proven by `EOSStaleLockRace.tla`.\n"
                 "  - **Release Playbook & `HEAD`-Pinned Formal QA:** `epic.py rel init-playbook --profile minimal|standard|high-assurance` and `epic.py rel gate-check` using public `check_receipt_head_freshness()`.\n"
                 "- **Full-Lifecycle Methodology Packs, `/eos-design`, `$0` Ready Score, Merge Confidence & `eos_factory.yaml` (`v1.8.0`):**\n"
-                "  - **13th Slash Command (`/eos-design`) & Expanded Packs:** **20 templates** (`+10`), **13 blueprints** (`+8` incl. Eval Gate, Expand-Contract Migration, SRE Ops Round, Hygiene Sweep), and **37 operational handbooks** (`+4`).\n"
+                "  - **14 Slash Commands (`/eos-design`, `/eos-govern`) & Expanded Packs:** **23 templates** (expanded from `v1.8.0`'s `20 templates`), **14 blueprints** (expanded from `13 blueprints` incl. Eval Gate, Expand-Contract Migration, SRE Ops Round, Hygiene Sweep), and **40+ handbooks** (`40 operational handbooks`).\n"
                 "  - **`epic.py ready --score`, PR Proof `Merge Confidence` & `eos_factory.yaml`:** Deterministic 5-factor `0–100` `readiness_score`, 1-line `HIGH|MEDIUM|LOW` `compute_merge_confidence()` badge, atomic `eos factory export|plan|apply` (`framework/eos_factory.py`), Google Workspace Gemini guide, and `15` `--client` presets incl. `gemini-cli`.\n"
                 "- **Autopilot & Safety Kernel (`v1.7.0`, `framework/eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py`, `eos_acp.py`, `eos_device.py`, `eos_board.py`):**\n"
                 "  - **Global `<=5s` Kill-Switch (`eos_board.trigger_kill_switch` / `clear_kill_switch`, `POST /api/autopilot/kill-switch`):** Immediately pauses the board and signals managed Autopilot process groups (`SIGTERM` -> `SIGKILL` within `<=5s`), fail-closed on `.eos-local/kill_switch.json`.\n"
@@ -4057,7 +4057,7 @@ def _local_grounded_chat(
                 "- **Sim-Lab, Holdout Scenarios & Typed Personas (`v1.6.0`):** `epic.py sim-lab` deterministic simulation harness, Holdout Scenarios, and Typed Personas for structured multi-agent verification.\n"
                 "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing, read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, and Dashboard cache/RTL fixes.\n"
                 "- **Universal `Verified by EOS` Badges, Worktrees, `eos rewind`, `eos top` & PR Proof (`v1.4.0`–`v1.5.1`):** Direct-push + PR Proof blast-radius merge gate (`epic.py gh check-pr --strict`, `actions/eos-proof-check/`, `GITHUB_STEP_SUMMARY`, `Merge Confidence`, `eos_check_pr_proof`, `eos://proof-packets`), native Git worktrees (`eos_worktree`, `epic.py claim --worktree`, `DOC-08`), `eos_rewind` Negative Memory, `eos_top` TUI, empirical FinOps (`eos_finops`, `eos://finops`, `DOC-15`), privacy & diff viewers (`check-privacy`, `eos_get_card_dirty_diff`), `devin-cloud` + `epic.py promote` / `eos_promote_card`, zero-config `eos init --xray` (`uvx epic-operating-system init`, `DOC-14`), Observability intake (`sentry`, `datadog`, `ci-log`), and Build Replay (`eos replay`).\n"
-                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,090` keys/locale + RTL, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **79 FAQs**, and **40 operational handbooks**.\n"
+                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,090+` keys/locale + RTL, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **79 FAQs**, and **40 operational handbooks** (`40+` guides).\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, Post-Upgrade Doctor (`DOC-01`..`DOC-19`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, `$0` `epic.py sim-lab`, and **56 Lean 4 modules / 462 public theorems (`0 sorry`, `0 axiom`)** + **9 TLA+ models** (`18` configs, `2,987,770` Fixed states).\n"
                 "- **Universal Ecosystem Bridges, MCP & ACP (`v1.2.0`–`v1.9.0`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & Portable Agent Plugin bundles (`plugins/agent-plugin/`, `scripts/install_plugin.py --target all --upgrade`), **14-command native `/eos` Slash Command Pack** (incl. `/eos-design` & `/eos-govern` across Antigravity, Claude Code, Cursor, and OpenCode), `8` official optional modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, `trackers` [`modules/trackers/`, `epic.py sync`], `autopilot`), `/fork` safety (`ForkedSessionError`) + `reclaim.retry_loop_threshold`, native **EOS ACP Adapter** (`epic.py acp serve`), and native Chief of Staff MCP (`eos mcp serve` stdio + loopback `--transport http`, `53` total tools: `25` readonly / `25` owner_readonly / `1` inbox_only / `51` cos / `53` full — `25/25/1/51/53`, `8` `eos://` resources, and `15` `--client` presets including `gemini-cli`)."
             ),
@@ -4171,7 +4171,7 @@ def _local_grounded_chat(
             "provider": "local",
             "reply": (
                 f"**EOS v{EOS_VERSION} `/eos-design`, Methodology Packs & Google Gemini Support:**\n"
-                "- **13th Slash Command (`/eos-design`):** Runs anti-bloat triage, 4-mode classification, and role-matched cold critics (`RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md`) across **20 templates**, **13 blueprints**, and **37 handbooks**.\n"
+                "- **14-Command Slash Pack (`/eos-design`, `/eos-govern`):** Runs anti-bloat triage, 4-mode classification, and role-matched cold critics (`RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md`) across **23 templates**, **14 blueprints**, and **40+ handbooks**.\n"
                 "- **Gemini Ecosystem:** Ships `--client gemini-cli` (`15` presets) plus Google Workspace Gemini (`workspace.google.com/gemini`) intake workflows (`examples/integrations/google-workspace-gemini-eos.md`)."
             ),
             "proposals": [],
@@ -5313,6 +5313,106 @@ def _sanitize_llm_proposals(snapshot: dict[str, Any], raw_proposals: Any) -> lis
     return safe_proposals
 
 
+_OPENAI_COMPAT_PROVIDER_DEFAULTS: dict[str, dict[str, Any]] = {
+    "deepseek": {
+        "base_url": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "api_key_env": "DEEPSEEK_API_KEY",
+        "requires_key": True,
+    },
+    "xai": {
+        "base_url": "https://api.x.ai/v1",
+        "model": "grok-3-mini",
+        "api_key_env": "XAI_API_KEY",
+        "requires_key": True,
+    },
+    "groq": {
+        "base_url": "https://api.groq.com/openai/v1",
+        "model": "llama-3.3-70b-versatile",
+        "api_key_env": "GROQ_API_KEY",
+        "requires_key": True,
+    },
+    "mistral": {
+        "base_url": "https://api.mistral.ai/v1",
+        "model": "mistral-large-latest",
+        "api_key_env": "MISTRAL_API_KEY",
+        "requires_key": True,
+    },
+}
+
+_REASONING_MODEL_RE = re.compile(r"^(?:o[134](?:$|[-._])|gpt-5(?:$|[-._]))")
+_GEMINI_THINKING_MODEL_RE = re.compile(r"(?:gemini-2\.5|gemini-3|thinking)")
+_DEFAULT_LLM_TIMEOUT_SEC = 60
+
+
+def _is_openai_reasoning_model(model: str) -> bool:
+    """Return True when ``model`` is an OpenAI reasoning model requiring ``max_completion_tokens``."""
+    bare = str(model or "").strip().rsplit("/", 1)[-1].lower()
+    return bool(_REASONING_MODEL_RE.match(bare))
+
+
+def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
+    """Read and sanitize an ``HTTPError`` response body so provider diagnostics are never masked."""
+    status = getattr(exc, "code", None)
+    reason = str(getattr(exc, "reason", "") or "").strip()
+    detail = ""
+    try:
+        raw_bytes = exc.read(2048) if hasattr(exc, "read") else b""
+        if isinstance(raw_bytes, bytes) and raw_bytes:
+            raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
+            try:
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, dict):
+                    err_obj = parsed.get("error")
+                    if isinstance(err_obj, dict) and err_obj.get("message"):
+                        detail = str(err_obj["message"])
+                    elif isinstance(err_obj, str):
+                        detail = err_obj
+                    elif parsed.get("message"):
+                        detail = str(parsed["message"])
+                    elif parsed.get("detail"):
+                        detail = str(parsed["detail"])
+            except json.JSONDecodeError:
+                pass
+            if not detail:
+                detail = " ".join(raw_text.split())
+    except Exception:  # noqa: BLE001
+        detail = ""
+    if detail:
+        detail = eos_security.sanitize_untrusted_text(detail)[:360]
+        return f"HTTP {status}: {detail}" if status else detail
+    return f"HTTP {status} {reason}".strip() if status else (reason or str(exc))
+
+
+def _normalize_alternating_turns(turns: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Merge consecutive same-role messages so Anthropic/Gemini receive strict user/assistant alternation."""
+    normalized: list[dict[str, str]] = []
+    for turn in turns:
+        role = str(turn.get("role") or "").strip()
+        content = str(turn.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        if not normalized:
+            if role == "assistant":
+                continue
+            normalized.append({"role": role, "content": content})
+            continue
+        if normalized[-1]["role"] == role:
+            normalized[-1] = {"role": role, "content": f"{normalized[-1]['content']}\n\n{content}"}
+        else:
+            normalized.append({"role": role, "content": content})
+    return normalized
+
+
+def _resolve_llm_timeout(settings: dict[str, Any]) -> int:
+    raw = settings.get("timeout_seconds")
+    try:
+        val = int(raw) if raw not in (None, "") else _DEFAULT_LLM_TIMEOUT_SEC
+    except (TypeError, ValueError):
+        val = _DEFAULT_LLM_TIMEOUT_SEC
+    return max(10, min(180, val))
+
+
 def _prepare_history_turns(history: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Sanitize and fence prior chat history turns so injected history cannot hijack subsequent turns."""
     turns: list[dict[str, str]] = []
@@ -5332,7 +5432,7 @@ def _prepare_history_turns(history: list[dict[str, Any]]) -> list[dict[str, str]
             trust_tier="unverified_peer",
         )
         turns.append({"role": role, "content": fenced})
-    return turns
+    return _normalize_alternating_turns(turns)
 
 
 def _wrap_snapshot_blob(context_blob: str) -> str:
@@ -5350,12 +5450,15 @@ def _call_openai_compat_provider(
     message: str,
     history: list[dict[str, Any]],
 ) -> tuple[str | None, str]:
-    """Call Ollama, LM Studio, OpenRouter, OpenAI, or any OpenAI-compatible /chat/completions endpoint."""
-    base_url = str(settings.get("base_url") or "").rstrip("/")
-    model = str(settings.get("model") or "").strip()
-    env_var = str(settings.get("api_key_env") or "").strip()
+    """Call Ollama, LM Studio, OpenRouter, OpenAI, DeepSeek, xAI, Groq, Mistral, or custom endpoints."""
+    provider_id = str(settings.get("provider") or "openai_compat").strip().lower()
+    fallback = _OPENAI_COMPAT_PROVIDER_DEFAULTS.get(provider_id, {})
+    base_url = str(settings.get("base_url") or fallback.get("base_url") or "").rstrip("/")
+    model = str(settings.get("model") or fallback.get("model") or "").strip()
+    env_var = str(settings.get("api_key_env") or fallback.get("api_key_env") or "").strip()
+    requires_key = settings.get("requires_key") if "requires_key" in settings else fallback.get("requires_key", False)
     api_key = os.environ.get(env_var, "").strip() if env_var else ""
-    if settings.get("requires_key") and not api_key:
+    if requires_key and not api_key:
         return None, f"Environment variable `{env_var}` is not set"
     if not base_url:
         return None, "No base_url configured"
@@ -5369,16 +5472,24 @@ def _call_openai_compat_provider(
     payload: dict[str, Any] = {
         "model": model,
         "messages": messages,
-        "temperature": 0.2,
-        "max_tokens": 4096,
     }
-    if settings.get("provider") in ("openrouter", "openai"):
+    if _is_openai_reasoning_model(model):
+        payload["max_completion_tokens"] = 8192
+    else:
+        payload["temperature"] = 0.2
+        payload["max_tokens"] = 4096
+
+    if provider_id in ("openrouter", "openai") and not _is_openai_reasoning_model(model):
         payload["response_format"] = {"type": "json_object"}
 
-    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"EOS/{EOS_VERSION}",
+    }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
-    if settings.get("provider") == "openrouter":
+    if provider_id == "openrouter":
         headers["HTTP-Referer"] = "http://127.0.0.1"
         headers["X-Title"] = "EOS Dashboard"
 
@@ -5390,20 +5501,23 @@ def _call_openai_compat_provider(
         if parsed_u.hostname in eos_chat_store.LOOPBACK_HOSTS
         else urllib.request.build_opener()
     )
+    timeout_s = _resolve_llm_timeout(settings)
     try:
-        with opener.open(req, timeout=25) as resp:
+        with opener.open(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return None, f"{provider_id or 'provider'} error ({_extract_http_error_detail(exc)})"
     except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        return None, f"Could not reach {settings['provider']} ({exc})"
+        return None, f"Could not reach {provider_id or settings.get('provider', 'provider')} ({exc})"
 
     choices = data.get("choices") or []
     if not choices or not isinstance(choices[0], dict):
-        return None, f"Empty response from {settings['provider']}"
+        return None, f"Empty response from {provider_id}"
     if choices[0].get("finish_reason") == "length":
-        return None, f"Response truncated (max_tokens) from {settings['provider']}"
+        return None, f"Response truncated (max_tokens) from {provider_id}"
     content = (choices[0].get("message") or {}).get("content")
     if not isinstance(content, str) or not content.strip():
-        return None, f"No text returned by {settings['provider']}"
+        return None, f"No text returned by {provider_id}"
     return content, ""
 
 
@@ -5423,8 +5537,9 @@ def _call_anthropic_provider(
 
     wrapped_context = _wrap_snapshot_blob(context_blob)
     clean_message = eos_security.sanitize_untrusted_text(message)
-    messages: list[dict[str, str]] = _prepare_history_turns(history)
-    messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
+    raw_messages: list[dict[str, str]] = _prepare_history_turns(history)
+    raw_messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
+    messages = _normalize_alternating_turns(raw_messages)
 
     body = json.dumps({
         "model": model,
@@ -5435,13 +5550,18 @@ def _call_anthropic_provider(
     }).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"EOS/{EOS_VERSION}",
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
     }
     req = urllib.request.Request(f"{base_url}/messages", data=body, headers=headers, method="POST")
+    timeout_s = _resolve_llm_timeout(settings)
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return None, f"Anthropic error ({_extract_http_error_detail(exc)})"
     except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
         return None, f"Could not reach Anthropic ({exc})"
 
@@ -5470,31 +5590,46 @@ def _call_gemini_provider(
 
     wrapped_context = _wrap_snapshot_blob(context_blob)
     clean_message = eos_security.sanitize_untrusted_text(message)
+    raw_turns = _prepare_history_turns(history)
+    raw_turns.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
+    alt_turns = _normalize_alternating_turns(raw_turns)
     contents = [
         {
             "role": "model" if turn["role"] == "assistant" else "user",
             "parts": [{"text": turn["content"]}],
         }
-        for turn in _prepare_history_turns(history)
+        for turn in alt_turns
     ]
-    contents.append({"role": "user", "parts": [{"text": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"}]})
+
+    gen_cfg: dict[str, Any] = {
+        "responseMimeType": "application/json",
+        "maxOutputTokens": 16384,
+        "temperature": 0.2,
+    }
+    if _GEMINI_THINKING_MODEL_RE.search(model.lower()):
+        gen_cfg["thinkingConfig"] = {"thinkingBudget": 2048}
 
     body = json.dumps({
         "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
         "contents": contents,
-        "generationConfig": {
-            "responseMimeType": "application/json",
-            "maxOutputTokens": 4096,
-            "temperature": 0.2,
-        },
+        "generationConfig": gen_cfg,
     }).encode("utf-8")
 
-    url = f"{base_url}/models/{model}:generateContent"
-    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    quoted_model = urllib.parse.quote(model, safe="")
+    url = f"{base_url}/models/{quoted_model}:generateContent"
+    headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": f"EOS/{EOS_VERSION}",
+        "x-goog-api-key": api_key,
+    }
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    timeout_s = _resolve_llm_timeout(settings)
     try:
-        with urllib.request.urlopen(req, timeout=25) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        return None, f"Gemini error ({_extract_http_error_detail(exc)})"
     except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
         return None, f"Could not reach Gemini ({exc})"
 
