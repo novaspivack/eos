@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S5-02](../work/S5-02.md) — Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 PASS on Final HEAD), Gate 3 Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.1 Release · gate G5
+_None._
 
 ## Blocked
 
@@ -34,23 +34,12 @@ All 2 cards on this gate are done or dropped.
 
 ### G5
 
-Open cards on this gate: 1 of 2; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S5-02 (in_progress)
+All 2 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-1 cards: S5-02 (in_progress)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S5 [S5]
-    S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::in_progress
-  end
-```
+_No open cards._

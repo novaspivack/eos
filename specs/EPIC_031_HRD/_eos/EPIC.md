@@ -1,7 +1,7 @@
 ---
 id: EPIC_031_HRD
 title: "EOS v1.9.1 — Two-Pass Completeness Flesh-Out, Dogfooded Methodology Audit, Deep Hardening & Adversarial Shakeout"
-status: active
+status: complete
 scope: "Two-pass solidification & hardening epic after v1.9.0: Pass 1 dogfoods EOS methodologies (system-redesign-audit /eos-design Pro+Clueless-User critics, cold-eye-align, profile-guided-speedup cProfile, hygiene-and-docs-sweep, connector fidelity) to find and flesh out every shallow/half-baked implementation FIRST; Pass 2 runs deep Roto-Rooter security/privacy/control/concurrency hunt + full remediation, expanded Lean 4/TLA+/AST ratchets, eval-regression-gate, hostile chaos fuzzing, multi-agent stress simulation, Zero-Mock wheel Stranger E2E, Cold Cross-Model @verifier PASS, Visual QA, and v1.9.1 release on the final solidified code."
 supersedes: []
 superseded_by: []

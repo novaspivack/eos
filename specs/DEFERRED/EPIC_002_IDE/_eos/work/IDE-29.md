@@ -4,7 +4,8 @@ title: "Unified Optional Model Router & BYO API Key Profiles (Per-Task/Role Rout
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_031_HRD/S2-02"
 owner: null
 depends_on: []
 decisions: []
@@ -13,7 +14,7 @@ evidence: []
 tags: [idea, llm-router, api-keys, openrouter, deepseek, per-task-routing, finops, fallback-chain, companion-node, v1.10.0]
 created: "2026-12-09"
 created_by: owner
-updated: "2026-12-09"
+updated: "2026-12-10"
 ---
 
 # IDE-29 — Unified Optional Model Router & BYO API Key Profiles (Per-Task Routing)
@@ -67,6 +68,7 @@ EOS cannot yet:
 
 - 2026-12-09 21:39 ET — created (deferred, candidate for `v1.10.0` paired with `IDE-28` Companion Node) per Project Owner request for optional per-task BYO API key routing across OpenRouter, DeepSeek, and all major/local providers.
 - 2026-12-09 21:40 ET — Project Owner confirmed split: direct first-class provider presets (`DeepSeek`, `xAI / Grok`, `Groq`, `Mistral` alongside existing `OpenRouter`) land in `v1.9.1` (`EPIC_031_HRD/S2-02`); full unified per-task `eos_llm_router.py`, ordered fallback chains, cross-model verifier API routing, and FinOps hard caps ship in `v1.10.0` paired with `IDE-28`.
+- 2026-12-10 10:36 ET — status deferred → moved. Part A (4 direct LLM provider presets: DeepSeek, xAI/Grok, Groq, Mistral) shipped in EPIC_031_HRD/S2-02 (v1.9.1); full per-task eos_llm_router.py split cleanly into IDE-29-B for v1.10.0.
 
 ## Remaining
 
