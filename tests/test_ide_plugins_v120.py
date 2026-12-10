@@ -635,7 +635,7 @@ def test_marketplace_manifests_across_ecosystems():
     assert cl_plugin["version"] == EOS_VERSION
     assert cl_plugin["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
     assert cl_plugin["license"] == "AGPL-3.0"
-    assert cl_plugin["skills"] == ["./.agents/skills/eos-workflow"]
+    assert cl_plugin["skills"] == ["./.agents/skills/eos-workflow", "./.agents/skills/eos-govern"]
     assert cl_plugin["mcpServers"]["eos"] == {
         "command": "~/.eos/bin/eos",
         "args": ["mcp", "serve", "--profile", "cos"],
@@ -649,7 +649,7 @@ def test_marketplace_manifests_across_ecosystems():
     assert cur_plugin["author"] == {"name": "Nova Spivack", "url": "https://github.com/novaspivack"}
     assert cur_plugin["license"] == "AGPL-3.0"
     assert (ROOT / cur_plugin["logo"]).is_file()
-    assert cur_plugin["skills"] == ["./.agents/skills/eos-workflow"]
+    assert cur_plugin["skills"] == ["./.agents/skills/eos-workflow", "./.agents/skills/eos-govern"]
     assert cur_plugin["mcpServers"]["eos"] == {
         "command": "~/.eos/bin/eos",
         "args": ["mcp", "serve", "--profile", "cos"],
@@ -667,10 +667,11 @@ def test_marketplace_manifests_across_ecosystems():
     assert pkg["version"] == EOS_VERSION
     assert pkg["runtimeHint"] == "uvx"
     assert pkg["transport"]["type"] == "stdio"
-    assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 23
+    assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 25
+    assert pkg["metadata"]["profiles"]["owner_readonly"]["tools"] == 25
     assert pkg["metadata"]["profiles"]["inbox_only"]["tools"] == 1
-    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 41
-    assert pkg["metadata"]["profiles"]["full"]["tools"] == 43
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 51
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 53
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "<!-- mcp-name: io.github.novaspivack/eos -->" in readme_text
@@ -897,6 +898,7 @@ EXPECTED_SLASH_COMMANDS: tuple[str, ...] = (
     "eos-design",
     "eos-audit",
     "eos-harden",
+    "eos-govern",
 )
 
 
@@ -958,6 +960,14 @@ def test_slash_command_pack_exists_and_valid_across_plugins() -> None:
     # Zero Python runtime files in configuration-only Agent Plugin bundle
     assert not list((ROOT / "plugins" / "agent-plugin").rglob("*.py"))
 
+    # .agents/skills/eos-govern/SKILL.md mirrors Antigravity eos-govern identically
+    agents_govern = ROOT / ".agents" / "skills" / "eos-govern" / "SKILL.md"
+    assert agents_govern.is_file()
+    assert agents_govern.read_text(encoding="utf-8") == (ag_skills_dir / "eos-govern" / "SKILL.md").read_text(encoding="utf-8")
+    govern_text = agents_govern.read_text(encoding="utf-8")
+    for tok in ("mandate constitution", "mandate lint", "decide rollback", "--dry-run", "autopilot freeze", "wait-human", "purge"):
+        assert tok in govern_text, f"Missing {tok!r} in eos-govern SKILL.md"
+
 
 @pytest.mark.parametrize("target", ["antigravity", "claude", "cursor", "opencode"])
 def test_install_plugin_slash_commands_and_non_clobber_upgrade(tmp_path: Path, target: str) -> None:
@@ -990,8 +1000,10 @@ def test_install_plugin_slash_commands_and_non_clobber_upgrade(tmp_path: Path, t
 
     if target == "antigravity":
         assert (prefix / "plugins" / "eos" / "skills" / "eos-workflow" / "SKILL.md").is_file()
+        assert (prefix / "plugins" / "eos" / "skills" / "eos-govern" / "SKILL.md").is_file()
     else:
         assert (prefix / "skills" / "eos-workflow" / "SKILL.md").is_file()
+        assert (prefix / "skills" / "eos-govern" / "SKILL.md").is_file()
         assert custom_cmd is not None and custom_cmd.read_text(encoding="utf-8").endswith("Keep me.\n")
 
     # 2. Modify an installed slash command file -> re-install without --upgrade refuses to clobber

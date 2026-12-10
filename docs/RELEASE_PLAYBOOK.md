@@ -78,7 +78,7 @@ Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / 
 
 ## Gate 4 — Complete Pre-Push Documentation, Assistant Knowledge & i18n Sync
 
-All documentation, version manifests, and translations **MUST** be updated and committed **BEFORE** pushing:
+All documentation, version manifests, architecture/comparison maps, handbooks, full-file Assistant Knowledge audit, and translations **MUST** be re-synced and committed **BEFORE** Gate 5/6 (pushing or tagging) — both for every release and for any post-audit feature add-on:
 
 1. **Sync all version & packaging manifests to `X.Y.Z`:**
    - `framework/eos_version.py` (`EOS_VERSION`)
@@ -92,13 +92,13 @@ All documentation, version manifests, and translations **MUST** be updated and c
    - `README.md` (plain-English What's New linking to `CHANGELOG.md#<anchor>`, updated MCP tool counts, Formal Verification module/theorem counts, FAQ count, and CLI Cheat Sheet)
    - `QUICKSTART.md`
    - `docs/handbooks/` (`CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md`, `CHIEF_OF_STAFF_MCP_HANDBOOK.md`, `IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md`, `docs/handbooks/README.md`, and any new domain handbooks)
-   - `docs/FAQ.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `modules/README.md`
+   - `docs/FAQ.md`, `docs/ARCHITECTURE.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md`, `docs/COMPARISON_MATRIX.md`, `SECURITY.md`, `modules/README.md`
    - `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `instructions/GET_STARTED_PROMPT.md`, and bundled `eos-workflow/SKILL.md` copies
    - `framework/EOS_ASSISTANT_KNOWLEDGE.md` and `framework/eos_control.py`'s built-in `$0` local EOS Chat Assistant (+ `tests/test_eos_assistant.py`).
      - **Mandatory Full-File Assistant Knowledge & `$0` Chat Assistant Freshness Audit:** Do **NOT** merely append a new release section — audit *every* section of `framework/EOS_ASSISTANT_KNOWLEDGE.md` (File & Directory Map, `KNOWN_MODULES`, Dashboard `Modules ▾` dropdown, MCP tool list & profile counts, `DOC-01..DOC-N`, Lean 4 / TLA+ / Sim-Lab / Handbook / FAQ / i18n counts, and `framework/eos_control.py` `$0` Chat Assistant replies) so zero legacy numbers or stale module lists survive mid-file.
    - `specs/EOS_HOME.md`
-3. **Sync all 7 front-door translations (`docs/i18n/`):**
-   - Refresh all 14 files (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with exact canonical `<!-- eos-i18n-source-sha256: <sha256> -->` parity, zero broken anchors/links, zero BiDi characters, zero leaked internal IDs, and 100% parseable CLI fences.
+3. **Sync all 14 front-door translation files (`docs/i18n/`):**
+   - Refresh all 14 files (`README.<lang>.md` and `QUICKSTART.<lang>.md` for `zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) with exact canonical `<!-- eos-i18n-source-sha256: <sha256> -->` parity, zero broken anchors/links, zero BiDi characters, zero leaked internal IDs, and 100% parseable CLI fences before Gate 5/6.
 4. **Record exact verified results in `docs/VERIFICATION.md`:** Include exact pytest counts, Lean 4 module/theorem counts, TLA+ state counts, AST ratchet status, live visual QA summary, and untested limits.
 
 ---

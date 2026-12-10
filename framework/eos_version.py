@@ -1,3 +1,3 @@
 """Single source of truth for the shipped EOS framework version."""
 
-EOS_VERSION = "1.8.0"
+EOS_VERSION = "1.9.0"

@@ -105,8 +105,8 @@ def _write_tree(base: Path, files: dict[str, str]) -> Path:
 def test_lean_41_modules_and_5_new_matrices_plus_20_state_mcp_live_parity() -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 41
-    assert len(exporter.generate_lean_files()) == 41
+    assert len(all_mods) == 56
+    assert len(exporter.generate_lean_files()) == 56
 
     for lean_file in sorted(LEAN_DIR.rglob("*.lean")):
         txt = lean_file.read_text(encoding="utf-8")
@@ -141,7 +141,7 @@ def test_lean_41_modules_and_5_new_matrices_plus_20_state_mcp_live_parity() -> N
         mcp_txt,
         flags=re.MULTILINE,
     )
-    assert len(mcp_arms) == 20
+    assert len(mcp_arms) == 25
     mcp_map = {(p, t): d for p, t, d in mcp_arms}
     for prof in eos_mcp.VALID_MCP_PROFILES:
         for tier in eos_mcp.VALID_MCP_TOOL_TIERS:
@@ -391,11 +391,11 @@ def test_tla_stale_lock_race_spec_invariants_and_14_configs() -> None:
         assert primed | unchanged == all_vars, f"{act} missing vars: {all_vars - (primed | unchanged)}"
 
     configs = run_tlc.discover_configs(TLA_DIR)
-    assert len(configs) == 14
+    assert len(configs) == 18
     by_name = {c["config"].name: c["expected"] for c in configs}
     assert by_name["EOSStaleLockRace_Fixed.cfg"] == "pass"
     assert by_name["EOSStaleLockRace_Buggy.cfg"] == "fail"
-    assert len(run_tlc.KNOWN_TLA_MODULES) == 7
+    assert len(run_tlc.KNOWN_TLA_MODULES) == 9
 
     proc = subprocess.run(
         [sys.executable, str(SCRIPTS / "run_tlc.py"), "--list", "--json"],
@@ -407,7 +407,7 @@ def test_tla_stale_lock_race_spec_invariants_and_14_configs() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 14
+    assert len(payload["configs"]) == 18
 
 
 # ---------------------------------------------------------------------------

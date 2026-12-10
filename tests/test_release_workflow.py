@@ -701,3 +701,99 @@ def test_rewrite_relative_repo_links_in_discussion_comment_and_release_body() ->
     assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_release
     assert "https://github.com/novaspivack/eos/blob/main/docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md" in real_disc
 
+
+def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    rel_doc = yaml.safe_load(RELEASE_WF.read_text(encoding="utf-8"))
+    rel_env = rel_doc["jobs"]["release"]["env"]
+    assert rel_env["GH_TOKEN"] == "${{ secrets.GITHUB_TOKEN }}"
+    assert rel_env["GH_DISCUSSION_TOKEN"] == "${{ secrets.EOS_DISCUSSION_PAT || github.token }}"
+
+    rel_src = RELEASE_WF.read_text(encoding="utf-8")
+    assert "discussion_token" in rel_src
+    assert "post_discussion_announcement(repo, tag, comment_body, discussion_token)" in rel_src
+
+    ns = _load_release_module()
+    post_discussion_announcement = ns["post_discussion_announcement"]
+    build_discussion_comment = ns["build_discussion_comment"]
+
+    comment_body = build_discussion_comment(
+        tag="v1.9.0",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.9.0",
+        heading_text="1.9.0 — 2026-12-10",
+        section_body="- Constitutional governance.",
+    )
+
+    seen_tokens: list[str] = []
+
+    def fake_req_forbidden(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        seen_tokens.append(token)
+        query = str((payload or {}).get("query") or "")
+        if "addDiscussionComment" in query:
+            return {"data": {"addDiscussionComment": {"comment": {"id": "C_190", "url": "https://example/c190"}}}}
+        if "updateDiscussion" in query:
+            return {
+                "errors": [
+                    {
+                        "type": "FORBIDDEN",
+                        "path": ["updateDiscussion"],
+                        "message": "Resource not accessible by integration",
+                    }
+                ]
+            }
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.8.0 is live! (Control Plane)",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    res = post_discussion_announcement(
+        "novaspivack/eos", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_forbidden
+    )
+    assert res == {"id": "C_190", "url": "https://example/c190"}
+    assert seen_tokens == ["pat-tok", "pat-tok", "pat-tok"]
+    captured = capsys.readouterr()
+    assert "Non-fatal:" in captured.err
+    assert "EOS_DISCUSSION_PAT" in captured.err
+    assert "EOS v1.0.0 – v1.9.0 is live!" in captured.err
+
+    # Negative: non-permission GraphQL errors on updateDiscussion still raise
+    def fake_req_internal_error(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        if "updateDiscussion" in query:
+            return {"errors": [{"type": "INTERNAL", "message": "Something went wrong"}]}
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.8.0 is live!",
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [{"id": "C_190", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.0"}],
+                        },
+                    }
+                }
+            }
+        }
+
+    with pytest.raises(RuntimeError, match="INTERNAL"):
+        post_discussion_announcement(
+            "novaspivack/eos", "v1.9.0", comment_body, "pat-tok", request_fn=fake_req_internal_error
+        )
+
+

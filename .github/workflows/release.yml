@@ -32,6 +32,7 @@ jobs:
       GH_INPUT_TAG: ${{ inputs.tag }}
       GH_REPOSITORY: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_DISCUSSION_TOKEN: ${{ secrets.EOS_DISCUSSION_PAT || github.token }}
     steps:
       - name: Validate release tag format
         run: |
@@ -474,6 +475,23 @@ jobs:
               return resp.get("data") or {}
 
 
+          def _is_discussion_permission_error(exc: BaseException) -> bool:
+              if isinstance(exc, urllib.error.HTTPError) and exc.code == 403:
+                  return True
+              msg = str(exc).upper()
+              return any(
+                  tok in msg
+                  for tok in (
+                      "FORBIDDEN",
+                      "RESOURCE NOT ACCESSIBLE BY INTEGRATION",
+                      "INSUFFICIENT_SCOPES",
+                      "DOES NOT HAVE PERMISSION",
+                      "PERMISSION",
+                      "NOT AUTHORIZED",
+                  )
+              )
+
+
           def post_discussion_announcement(
               repo: str,
               tag: str,
@@ -571,15 +589,24 @@ jobs:
                     }
                   }
                   """
-                  _graphql(
-                      update_title_mutation,
-                      {"discussionId": discussion_id, "title": updated_title},
-                      token,
-                      request_fn=request_fn,
-                  )
-                  print(
-                      f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"
-                  )
+                  try:
+                      _graphql(
+                          update_title_mutation,
+                          {"discussionId": discussion_id, "title": updated_title},
+                          token,
+                          request_fn=request_fn,
+                      )
+                      print(
+                          f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"
+                      )
+                  except Exception as exc:  # noqa: BLE001
+                      if not _is_discussion_permission_error(exc):
+                          raise
+                      print(
+                          f"::warning::Non-fatal: Discussion #{discussion_number} updateDiscussion failed with permission error ({exc}). "
+                          f"Set optional repository secret EOS_DISCUSSION_PAT for auto-title/pin updates, or update title manually to {updated_title!r}.",
+                          file=sys.stderr,
+                      )
 
               return comment_obj
 
@@ -590,6 +617,7 @@ jobs:
               input_tag = os.environ.get("GH_INPUT_TAG", "")
               repo = os.environ.get("GH_REPOSITORY", "").strip()
               token = os.environ.get("GH_TOKEN", "").strip()
+              discussion_token = (os.environ.get("GH_DISCUSSION_TOKEN") or "").strip() or token
 
               if not repo or "/" not in repo or not token:
                   print("Missing GH_REPOSITORY or GH_TOKEN", file=sys.stderr)
@@ -622,7 +650,7 @@ jobs:
                   heading_text=heading_text,
                   section_body=section_body,
               )
-              comment_obj = post_discussion_announcement(repo, tag, comment_body, token)
+              comment_obj = post_discussion_announcement(repo, tag, comment_body, discussion_token)
               if comment_obj is not None:
                   print(
                       f"Posted Discussion #{DISCUSSION_NUMBER} comment: {comment_obj.get('url', '')}"

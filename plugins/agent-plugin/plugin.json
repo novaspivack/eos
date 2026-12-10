@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "eos",
-  "version": "1.8.0",
-  "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools (readonly 23, inbox_only 1, cos 41, full 43), and verified work cards for AI coding agents.",
+  "version": "1.9.0",
+  "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools (readonly 25, owner_readonly 25, inbox_only 1, cos 51, full 53), and verified work cards for AI coding agents.",
   "author": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"

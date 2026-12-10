@@ -15,10 +15,11 @@ python3 /path/to/eos/scripts/install_global.py
 
 | Profile | Tools | Capabilities |
 | :--- | :---: | :--- |
-| **`readonly`** | 23 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, and doctor inspection |
+| **`readonly`** | 25 | Read-only portfolio, epic, card, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, and doctor inspection |
+| **`owner_readonly`** | 25 | Owner read-only surface (same 25 read-only inspection tools without mutations) |
 | **`inbox_only`** | 1 | Blind write-only intake drop profile (`eos_intake_add` only; zero read or execution access) |
-| **`cos`** *(default)* | 41 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, and verification |
-| **`full`** | 43 | Full local operator surface (human-only security escapes remain excluded) |
+| **`cos`** *(default)* | 51 | Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification |
+| **`full`** | 53 | Full local operator surface (human-only constitutional security escapes remain excluded) |
 
 ## Python Entrypoint
 

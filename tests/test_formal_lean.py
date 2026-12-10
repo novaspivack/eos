@@ -394,7 +394,7 @@ def test_mcp_profile_matrix_theorems_and_live_python_parity() -> None:
         flags=re.MULTILINE,
     )
     expected_count = len(eos_mcp.VALID_MCP_PROFILES) * len(eos_mcp.VALID_MCP_TOOL_TIERS)
-    assert len(arms) == expected_count == 20
+    assert len(arms) == expected_count == 25
 
     parsed = {(profile, tier): decision for profile, tier, decision in arms}
     for profile in eos_mcp.VALID_MCP_PROFILES:
