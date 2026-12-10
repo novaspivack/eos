@@ -1,0 +1,25 @@
+EOS Verification Receipt (v1.9.1)
+Card: S5-01
+Epic: EPIC_031_HRD
+Agent: docs-sync
+Git HEAD: 6b3d0e3024e9dbdd42f1a5496164e6f52183d2d2
+Owned Files SHA-256: sha256:afe76965370b3eaf1a45056b8ca19ebd8be08d92cada5d2897d0aafa34ef61b0
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_readme_and_quickstart.py tests/test_eos_assistant.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-10T09:50:41Z
+Finished (UTC): 2026-12-10T09:50:43Z
+Duration (s): 1.78
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_readme_and_quickstart.py", "tests/test_eos_assistant.py"]
+Parsed Test Summary: 11 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+...........                                                              [100%]
+11 passed in 1.42s
+
+--- STDERR ---
+

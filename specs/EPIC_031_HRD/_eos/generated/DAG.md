@@ -4,15 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane docs-and-i18n-sync
-
-#### Stream (no stream)
-
-- [S5-01](../work/S5-01.md) — Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs Freshness (hygiene-and-docs-sweep), Assistant Knowledge, 14 docs/i18n/ Sync & VERIFICATION.md · gate G5
+_None._
 
 ## In progress
 
-_None._
+- [S5-02](../work/S5-02.md) — Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 PASS on Final HEAD), Gate 3 Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.1 Release · gate G5
 
 ## Blocked
 
@@ -38,13 +34,13 @@ All 2 cards on this gate are done or dropped.
 
 ### G5
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 0.
+Open cards on this gate: 1 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S5-01 (todo) → S5-02 (todo)
+Longest open chain (1 cards): S5-02 (in_progress)
 
 ### Longest open chain overall
 
-2 cards: S5-01 (todo) → S5-02 (todo)
+1 cards: S5-02 (in_progress)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -55,8 +51,6 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S5 [S5]
-    S5_01["S5-01 · Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs…"]:::todo
-    S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::todo
+    S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::in_progress
   end
-  S5_01 --> S5_02
 ```

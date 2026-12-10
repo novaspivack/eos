@@ -12,14 +12,14 @@
 | S2 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | S3 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S4 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S5 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| **Total** | **2** | **0** | **0** | **16** | **0** | **0** | **0** | **18** |
+| S5 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 2 |
+| **Total** | **0** | **1** | **0** | **17** | **0** | **0** | **0** | **18** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 16 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
+| 031_000_HRD_MASTER_ORCHESTRATION | 031_000_HRD_MASTER_ORCHESTRATION: 17 of 18 done | — | — | S1-01, S1-02, S1-03, S1-04, S2-01, S2-02, S2-03, S2-04, S2-05, S2-06, S2-07, S3-01, S3-02, S3-03, S4-01, S4-02, S5-01, S5-02 |
 
 ## Cards
 
@@ -63,5 +63,5 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S5-01](../work/S5-01.md) | Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs Freshness (hygiene-and-docs-sweep), Assistant Knowledge, 14 docs/i18n/ Sync & VERIFICATION.md | todo | — | docs-and-i18n-sync | — | G5 | S4-01, S4-02 |
-| [S5-02](../work/S5-02.md) | Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 PASS on Final HEAD), Gate 3 Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.1 Release | todo | — | verify-qa-release | — | G5 | S5-01 |
+| [S5-01](../work/S5-01.md) | Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs Freshness (hygiene-and-docs-sweep), Assistant Knowledge, 14 docs/i18n/ Sync & VERIFICATION.md | done | — | docs-and-i18n-sync | — | G5 | S4-01, S4-02 |
+| [S5-02](../work/S5-02.md) | Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 PASS on Final HEAD), Gate 3 Live Chrome Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.1 Release | in_progress | — | verify-qa-release | — | G5 | S5-01 |

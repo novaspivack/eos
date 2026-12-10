@@ -14860,6 +14860,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bo_run.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     sim_p = sub.add_parser("sim-lab", help="run the $0 real-process Sim-Lab scenarios or emit a portable CI template")
+    sim_p.add_argument("--suite", default="core", choices=("core", "extended", "all"), help="scenario suite: core (6 scenarios) or extended/all (12 scenarios)")
     sim_p.add_argument("--emit-template", dest="emit_template", type=Path, default=None, help="write a portable $0 Sim-Lab template into <dir>")
     sim_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -14870,7 +14871,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     acp_serve.add_argument(
         "--mode",
         default="readonly",
-        choices=("readonly", "cos", "full"),
+        choices=("readonly", "owner_readonly", "inbox_only", "cos", "full"),
         help="least-privilege ACP session mode (default: readonly)",
     )
     acp_serve.add_argument(
@@ -17696,7 +17697,7 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(f"emitted Sim-Lab template to {sim_res.get('dest_dir') or args.emit_template}")
                     return 0
-                sim_res = _eos_sim.run_sim_lab()
+                sim_res = _eos_sim.run_sim_lab(suite=getattr(args, "suite", "core"))
             except (ValueError, OSError) as exc:
                 raise EosError(str(exc)) from exc
             if args.as_json:
