@@ -1445,10 +1445,17 @@ button.kpi-card:focus-visible {
 .checkbox-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 8px;
   font-size: 12px;
   color: var(--text-secondary);
   cursor: pointer;
+}
+.checkbox-label input[type="checkbox"] {
+  width: auto;
+  min-width: 14px;
+  margin: 0;
+  flex: 0 0 auto;
 }
 
 /* Kanban Board */

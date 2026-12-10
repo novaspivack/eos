@@ -4219,6 +4219,14 @@ class _RepoContext:
             except Exception:  # noqa: BLE001
                 waits_list = []
             enriched["human_waits"] = waits_list
+        if "card_lifecycle_counts" not in enriched and eos_card_lifecycle is not None:
+            try:
+                lc_payload = _collect_cards_lifecycle_payload(self)
+                arc_n = int(lc_payload.get("archived_count") or 0)
+                tr_n = int(lc_payload.get("trashed_count") or 0)
+                enriched["card_lifecycle_counts"] = {"archived": arc_n, "trashed": tr_n, "total": arc_n + tr_n}
+            except Exception:  # noqa: BLE001
+                enriched["card_lifecycle_counts"] = {"archived": 0, "trashed": 0, "total": 0}
         return enriched
 
     def collect_enriched_board(self) -> dict[str, Any]:

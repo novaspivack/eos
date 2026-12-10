@@ -759,7 +759,14 @@
     if (pendProps > 0) {
       effectiveUnread += pendProps;
     }
-    return { items, unreadCount: effectiveUnread, pendingDecisions: govSum.pendingDecCount, pendingProposals: pendProps };
+    const rawWaits = Array.isArray(b.human_waits) && b.human_waits.length
+      ? b.human_waits
+      : (Array.isArray(SNAP && SNAP.human_waits) ? SNAP.human_waits : []);
+    const activeHumanWaits = rawWaits.length;
+    if (activeHumanWaits > 0) {
+      effectiveUnread += activeHumanWaits;
+    }
+    return { items, unreadCount: effectiveUnread, pendingDecisions: govSum.pendingDecCount, pendingProposals: pendProps, activeHumanWaits };
   }
 
   function getGovernanceRuntimeSummary() {
@@ -13906,6 +13913,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   function renderKanban() {
     const el = document.getElementById("panel-kanban");
+    if (RUNTIME.cards_lifecycle_api && !state.lifecycleLoaded && !state.lifecycleLoading) {
+      void loadCardsLifecycle().then(() => {
+        if (state.tab === "kanban") renderKanban();
+      });
+    }
     const streams = SNAP.streams || [];
     const epics = getSortedEpics(SNAP.epics || [], "newest");
     const allItems = SNAP.items || [];
@@ -14101,7 +14113,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             </div>
           </div>
           ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kNewStreamBtn" title="${esc(t("kanban.new_stream_full_title"))}">${esc(t("kanban.new_stream"))}</button>` : ""}
-          ${RUNTIME.cards_lifecycle_api ? `<button type="button" class="btn btn-sm ${state.lifecycleOpen ? "is-active" : ""}" id="kLifecycleBtn" aria-expanded="${String(Boolean(state.lifecycleOpen))}">🗄 ${esc(t("lifecycle.bin_btn", { count: (state.lifecycleData.archived_count || 0) + (state.lifecycleData.trashed_count || 0) }))}</button>` : ""}
+          ${RUNTIME.cards_lifecycle_api ? `<button type="button" class="btn btn-sm ${state.lifecycleOpen ? "is-active" : ""}" id="kLifecycleBtn" aria-expanded="${String(Boolean(state.lifecycleOpen))}">🗄 ${esc(t("lifecycle.bin_btn", { count: state.lifecycleLoaded ? ((state.lifecycleData.archived_count || 0) + (state.lifecycleData.trashed_count || 0)) : (((SNAP && SNAP.board && SNAP.board.card_lifecycle_counts && SNAP.board.card_lifecycle_counts.total) || 0)) }))}</button>` : ""}
           <span class="pill">${esc(t("kanban.shown_count", { count: filtered.length }))}</span>
         </div>
       </div>
@@ -16108,7 +16120,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const templates = Array.isArray(gov.templates) ? gov.templates : [];
     const proposals = Array.isArray(gov.proposals) ? gov.proposals : [];
     const decisions = Array.isArray(gov.decisions) ? gov.decisions : [];
-    const openDecs = decisions.filter((d) => ["pending", "open"].includes(String((d && d.status) || "").toLowerCase()));
+    const openDecs = decisions.filter((d) => ["pending", "open", "resolved", "active"].includes(String((d && d.status) || "").toLowerCase()));
+    const _formatArticleNum = (rawId) => {
+      const s = String(rawId || "").trim();
+      const map = { article_1: "I", article_2: "II", article_3: "III", article_4: "IV", article_5: "V", "1": "I", "2": "II", "3": "III", "4": "IV", "5": "V" };
+      return map[s.toLowerCase()] || s;
+    };
     const constYaml = (gov.constitution && gov.constitution.yaml) || {};
     const articles = Array.isArray(constYaml.articles) ? constYaml.articles : [
       { id: "I", title: "Human Ownership & Authority" },
@@ -16193,7 +16210,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </div>
 
         <details id="govAdvancedDetails" style="margin-top:10px">
-          <summary style="cursor:pointer;font-weight:600;font-size:13px">▸ ${esc(t("gov.adv_title"))}</summary>
+          <summary style="cursor:pointer;font-weight:600;font-size:13px">${esc(t("gov.adv_title"))}</summary>
           <div style="padding-top:10px">
             <h4 style="margin:6px 0">${esc(t("gov.adv_dials_heading"))}</h4>
             <div class="gov-setup-grid">
@@ -16225,7 +16242,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <h4 style="margin:14px 0 4px">${esc(t("gov.constitution_heading"))}</h4>
             ${articles.map((art) => `<div class="gov-constitution-card">
               <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <strong>Article ${esc(art.id || "")}: ${esc(art.title || "")}</strong>
+                <strong>Article ${esc(_formatArticleNum(art.id))}: ${esc(art.title || "")}</strong>
                 <span class="gov-lock-badge" aria-disabled="true">🔒 ${esc(t("gov.article_immutable"))}</span>
               </div>
               ${art.summary ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${esc(art.summary)}</div>` : ""}
@@ -16299,9 +16316,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           flightEvents.length
             ? `<div class="gov-flight-list">
                 ${flightEvents.slice(0, 40).map((ev) => `<div class="gov-flight-row">
-                  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                    <span class="pill pill-mono">${esc(ev.event_type || "event")}</span>
-                    <span class="pill" dir="ltr">${esc(ev.policy_version_label || t("gov.policy_sync_badge", { epoch: Number(ev.mandate_epoch || epochNum) }))}</span>
+                  <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                      <span class="pill pill-mono">${esc(ev.event_type || "event")}</span>
+                      ${ev.decision_id ? `<span class="pill pill-mono" dir="ltr">${esc(ev.decision_id)}</span>` : ""}
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                      <span class="pill" dir="ltr">${esc(ev.policy_version_label || t("gov.policy_sync_badge", { epoch: Number(ev.mandate_epoch || epochNum) }))}</span>
+                      ${ev.decision_id && canWrite && RUNTIME.decision_rollback_preview_api ? `<button type="button" class="btn btn-sm pill-danger" data-rollback-decision="${esc(ev.decision_id)}">${esc(t("gov.disagree_rollback_btn"))}</button>` : ""}
+                    </div>
                   </div>
                   <div style="font-size:13px;margin-top:4px">${esc(ev.summary || "")}</div>
                 </div>`).join("")}
@@ -18060,8 +18083,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             </label>
           </div>
 
-          <label class="checkbox-label" style="font-size:12px;font-weight:600">
-            <input type="checkbox" name="local_slash_fast_path" id="settingsLocalSlashFastPathChk" ${s.local_slash_fast_path !== false ? "checked" : ""}>
+          <label class="checkbox-label" style="display:flex;align-items:center;gap:8px;justify-content:flex-start;font-size:12px;font-weight:600">
+            <input type="checkbox" name="local_slash_fast_path" id="settingsLocalSlashFastPathChk" style="width:auto;margin:0;flex:0 0 auto" ${s.local_slash_fast_path !== false ? "checked" : ""}>
             <span>${esc(t("settings.local_slash_fast_path_label"))}</span>
           </label>
 
@@ -20958,6 +20981,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           archived_count: Number(data.archived_count || 0),
           trashed_count: Number(data.trashed_count || trashed.length),
         };
+        state.lifecycleLoaded = true;
       }
     } catch (_err) {
       showToast(t("lifecycle.load_failed"), "error");
