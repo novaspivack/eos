@@ -1,17 +1,20 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: d7bae9365c3a9edc7094e6ba741169d8360ee0716247b2799d5b31d923839139 -->
+<!-- eos-i18n-source-sha256: 60af5f28c8bcccb8b38d0c2ae672fde83843119e80dc4f75649a10b16dac5dc1 -->
 
-# Início rápido do EOS (2 minutos — `v1.9.1`)
+# Início rápido do EOS (2 minutos — `v1.9.2`)
 
 > [!TIP]
 > **🌐 Idiomas de acesso rápido (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 **Português** · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
 >
 > *Estas 8 páginas são a porta de entrada multilíngue para começar rapidamente — a própria **UI interativa do Painel do EOS** oferece suporte a **14 idiomas** (incluindo RTL para árabe e hebraico) em **Configurações (Settings) → Idioma**.*
 
+> **O EOS é o sistema nervoso agêntico.**
+> **Uma camada inovadora de coordenação multiplataforma para agentes de IA e enxames.**
+
+**Potencialize em menos de dois minutos os agentes de programação com IA pelos quais você já paga — com zero servidor na nuvem, zero banco de dados e zero chaves de API obrigatórias.** Seus modelos de código e IDEs são os **cérebros**; o **EOS (Epic Operating System)** os conecta em arquivos Git simples dentro do seu repositório, oferecendo a agentes isolados entre chats, IDEs e máquinas memória compartilhada, reflexos locais de `$0`, coordenação à prova de colisões e homeostase de segurança. Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos sete fluxos de trabalho do EOS (veja [CHANGELOG.md](../../CHANGELOG.md) para notas da versão `v1.9.1` → `v1.9.2`).
+
 > [!NOTE]
 > A versão em [inglês (`QUICKSTART.md`)](../../QUICKSTART.md) é a fonte canônica de referência; contribuições via PR de falantes nativos são bem-vindas.
-
-Coloque o **EOS (Epic Operating System)** funcionando no seu repositório Git em menos de dois minutos sem bancos de dados, sem chaves de API e com coordenação multiagente segura contra quedas. Este guia atende tanto avaliadores de primeira viagem experimentando a vitrine incluída quanto engenheiros configurando qualquer um dos sete fluxos de trabalho do EOS.
 
 > **Pré-requisito:** Seu projeto precisa ser um **repositório Git** (`git init`) executando **Python 3.10+** com `PyYAML` no macOS ou Linux.
 
@@ -294,6 +297,12 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 - **Padrão Zero-Tax sem Autopilot + Governança opcional:** O EOS não adiciona sobrecarga de governança nem alertas `DOC-19` até você optar por ativar via `/eos-govern` ou `eos/mandates.yaml` (amparado pela Constituição de IA padrão da `Layer 0.5` imutável a agentes, 9 modelos de mandato, 8 mostradores monotônicos e Causal Decision Rollback). Veja o [Manual do Ciclo de Vida Autônomo do Projeto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
+> [!TIP]
+> **Roteamento inteligente de modelos em 3 camadas (antes de habilitar o Autopilot contínuo):** A escolha é sempre sua — para manter execuções autônomas contínuas rápidas e econômicas sem sacrificar arquitetura ou qualidade de verificação, combine três camadas:
+> 1. **Camada determinística de `$0`:** Use `eos reflex` e gatilhos `wake_on:` para polling, triagem e filtragem de eventos (`$0` tokens de LLM).
+> 2. **Modelos locais ou hospedados de baixo custo para loops contínuos:** Considere direcionar loops longos e autônomos do Autopilot `eos dispatch` para modelos hospedados localmente (**Ollama**, **LM Studio**, **vLLM**) ou modelos hospedados econômicos (**DeepSeek**, **OpenRouter** Flash/mini) em vez de modelos de fronteira caros.
+> 3. **Modelos de fronteira para julgamento de alta alavancagem:** Reserve modelos de fronteira para arquitetura (`/eos-design`), depuração complexa multiarquivo e auditorias independentes entre modelos `@verifier` (`Writer != Auditor`). Veja o [Manual do Piloto Automático, Reflexos e ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md).
+
 - **Alertas em tempo real:** Clique em **`🔔 Alerts`** no cabeçalho do Painel para notificações na área de trabalho do navegador em novas decisões, sentinelas, pausas e conclusões de 100% de épico. Combine relays de chat do OpenClaw (Telegram, WhatsApp, Slack, Discord) ou resumos agendados por e-mail com `cos_daily_briefing` e `eos_ops_due`.
 
 ### Guia 7 — Demo Project + Collision Lab de 30 segundos e Verificação Formal
@@ -317,7 +326,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md) (`84` P&R), explore os [41 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Serviços em Segundo Plano e Inicialização Automática (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Ciclo de Vida Autônomo do Projeto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plano de Controle de Comunidade e Suporte](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Fábrica de Conhecimento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triagem de Caixa e Ponte Dual de E-mail](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Perfilamento de Rotas Quentes e Aceleração](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Metodologia de Design Rigoroso (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE e Operações de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Árvore de Reflexos, Skills e ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers e Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Pacotes de Prova PR e Confiança](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificação entre Modelos e Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) (suporte privado: `support@epicos.dev`) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
+**Próximos passos:** Navegue pela [FAQ](../../docs/FAQ.md) (`84` P&R), explore os [41 Manuais Operacionais](../../docs/handbooks/README.md) (incluindo [Serviços em Segundo Plano e Inicialização Automática (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Ciclo de Vida Autônomo do Projeto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plano de Controle de Comunidade e Suporte](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Fábrica de Conhecimento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triagem de Caixa e Ponte Dual de E-mail](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Perfilamento de Rotas Quentes e Aceleração](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Metodologia de Design Rigoroso (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE e Operações de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Árvore de Reflexos, Skills e ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers e Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Pacotes de Prova PR e Confiança](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificação entre Modelos e Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees e `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de Controle no Terminal e FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Fluxos Avançados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Ponte com Trackers e CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM e Operações de Negócios](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) e [Frota Autônoma de Bots e Operações da Empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou revise as [Permissões de Terminal para Agentes](../../docs/AGENT_PERMISSIONS.md), o [Modelo de Segurança](../../SECURITY.md) (suporte privado: `support@epicos.dev`) e o [Guia de Arquitetura](../../docs/ARCHITECTURE.md).
 
 [↑ Voltar ao topo](#índice)
 
@@ -480,7 +489,7 @@ python3 eos/epic.py team applications
 python3 eos/epic.py team kick bob --reason "Rotating access"
 ```
 
-### Servidor MCP nativo, Orquestador Mestre e Módulos Opcionais
+### Servidor MCP nativo, Orquestrador Mestre e Módulos Opcionais
 
 ```sh
 # Imprima a configuração MCP de privilégio mínimo para Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, Zed, Goose, Amp, OpenClaw ou VS Code, ou sirva via stdio
@@ -491,7 +500,7 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
-# Loop externo do Orquestador Mestre (status, teto de política, tick watchdog, adjudicação, QA Skeptic)
+# Loop externo do Orquestrador Mestre (status, teto de política, tick watchdog, adjudicação, QA Skeptic)
 python3 eos/epic.py orchestrator status
 python3 eos/epic.py orchestrator policy
 python3 eos/epic.py orchestrator tick --json

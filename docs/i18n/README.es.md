@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: d349fc6ace90814487f30c65cdb3ffc2621c7de2d2af92751c3eb9d870a49ae0 -->
+<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: OS multiagente 100 % gratuito, open source y nativo en Git
 
@@ -11,27 +11,55 @@
 [![GitHub stars](https://img.shields.io/github/stars/novaspivack/eos?style=flat)](https://github.com/novaspivack/eos/stargazers)
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
-**100 % gratuito, open source (AGPL-3.0), sistema operativo multiagente nativo en Git entre chats, IDEs y repositorios — ejecuta programación diaria, enjambres autónomos, Metaswarms, fábricas de software/conocimiento o toda una empresa. Tablero compartido, memoria, bloqueos, pruebas en Lean 4, Panel y Autopilot vía MCP/ACP para Claude Code, Codex, Antigravity, Cursor, OpenClaw y Gemini CLI. Sin claves de API.**
+> **EOS es el sistema nervioso agéntico.**
+> **Una innovadora capa de coordinación multiplataforma para agentes de IA y enjambres.**
 
-[Inicio rápido](QUICKSTART.es.md) · [Mapa de plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz comparativa](../../docs/COMPARISON_MATRIX.md) · [**Hoja de referencia de la CLI**](#hoja-de-referencia-de-la-cli) · [**Preguntas frecuentes (84 PyR)**](../../docs/FAQ.md) · [**Manuales (41 guías)**](../../docs/handbooks/README.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Lanzamientos](https://github.com/novaspivack/eos/releases)
+EOS es el plano de control 100 % gratuito y nativo en Git que conecta los agentes de programación por los que ya pagas entre chats, IDEs y máquinas en archivos planos de Git — convirtiendo herramientas aisladas en un enjambre de ingeniería con memoria persistente, a prueba de colisiones y verificado formalmente, con cero servidores en la nube, cero bases de datos y cero claves de API.
+
+[Inicio rápido](QUICKSTART.es.md) · [Mapa de plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz comparativa](../../docs/COMPARISON_MATRIX.md) · [Hoja de referencia de la CLI](#hoja-de-referencia-de-la-cli) · [Preguntas frecuentes (84 PyR)](../../docs/FAQ.md) · [Manuales (41 guías)](../../docs/handbooks/README.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Lanzamientos](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
-### Por qué EOS
+- **Metaswarms multi-IDE:** Coordina chats separados, herramientas y portátiles (Claude Code, OpenAI Codex, Antigravity, Cursor, Gemini CLI, OpenClaw) sobre el mismo repositorio mediante reclamos atómicos de tarjetas, bloqueos por alcance de archivos declarado y un tablero sincronizado por Git — sin servidor en la nube y sin claves de API.
+- **Pruebas por encima del optimismo:** Las tareas solo se cierran con recibos de verificación SHA-256 a prueba de manipulaciones, Escenarios Holdout ciegos opcionales y revisión mecánica entre modelos (`Writer != Auditor`), respaldados por invariantes formales en Lean 4 y TLA+.
+- **Autonomía constitucional:** Trabaja sin ceremonia alguna en programación individual, u opta por Autopilot v2 regido por una Constitución de IA por defecto inmutable para agentes (`Layer 0.5`), reflejos deterministas de `$0` y un kill-switch global de `<= 5s`.
 
-- **Agentes paralelos que no colisionan.** Reclamo atómico de tarjetas y bloqueos por alcance de archivos. Los `owns_paths` superpuestos se rechazan en el mismo checkout; entre worktrees advierten, o se rechazan con `strict_path_locks: true`.
-- **"Terminado" significa verificado.** Una tarjeta solo cuenta como terminada con un recibo de `verify` (código de salida registrado y SHA-256 fijado), con puertas opcionales de QA Skeptic y paquetes de prueba de PR.
-- **Memoria que sobrevive al chat.** Decisiones, estado e historial viven en Git junto a tu código, de modo que una nueva sesión u otro agente retoma exactamente donde se detuvo el anterior. `eos rewind` revierte un intento fallido y conserva lo aprendido.
-- **Local y gratuito.** Licencia AGPL-3.0, stdlib puro de Python 3.10+ más `PyYAML`. El núcleo de EOS nunca llama a un LLM ni necesita claves: tus suscripciones de agentes actuales hacen el trabajo.
-- **Salvaguardas mecánicas.** Presupuestos por tarjeta, flujos privados, sandbox zero-trust para participantes, Autopilot opcional con kill-switch global `<= 5s` y reglas centrales de concurrencia y seguridad verificadas en Lean 4 y TLA+.
+**Compatible con:** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI (incl. Google Workspace Gemini) · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · y cualquier cliente MCP o ACP o framework de agentes (LangGraph, CrewAI, PydanticAI, SDKs de OpenAI y Anthropic). Consulta [Clientes MCP y orquestadores compatibles](#clientes-mcp-y-orquestadores-compatibles).
 
-### Compatible con
+**Cómo se compara EOS:** A diferencia de las fábricas de software alojadas o los harnesses de un solo proveedor, EOS nunca sustituye a tus agentes de programación ni obliga a llevar tu estado a una base de datos en la nube — lee la **[Matriz Comparativa de EOS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)** lado a lado.
 
-Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI (incl. Google Workspace Gemini) · Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · y cualquier cliente MCP o ACP o framework de agentes (LangGraph, CrewAI, PydanticAI, SDKs de OpenAI y Anthropic) mediante `--client generic` o `eos acp serve`. Consulta [Clientes MCP y orquestadores compatibles](#clientes-mcp-y-orquestadores-compatibles).
+**Dale estrella y sigue el proyecto:** Si EOS ayuda a tu flujo de trabajo, **[⭐ dale una estrella a este repositorio](https://github.com/novaspivack/eos)**, activa **Watch → Custom → Releases** (o el [feed Atom de Releases](https://github.com/novaspivack/eos/releases.atom)) y únete a [Discussions](https://github.com/novaspivack/eos/discussions).
 
-### Inicio rápido (unos 60 segundos)
+*También disponible en: [English](../../README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Español** · [Português](README.pt-BR.md) · [Deutsch](README.de.md) · [Français](README.fr.md)* *(y el **Panel UI de EOS** admite **14 idiomas**, incluido RTL para árabe y hebreo)*
 
-Requiere Git y Python 3.10+.
+---
+
+## Por qué existe EOS
+
+Cualquiera que desarrolle software real o proyectos de investigación con agentes de programación de IA (**Antigravity, Claude Code, Codex, Grok Build (antes Cursor)**) choca rápidamente contra cinco muros:
+
+- **Degradación del contexto y amnesia de sesión:** Los chats largos se compactan o reinician, y los agentes olvidan decisiones arquitectónicas, errores abiertos o por qué existía una restricción ayer.
+- **Desincronización del estado:** Los planes viven en un archivo Markdown, las casillas de verificación en otro y los resúmenes de chat en un tercero — hasta que nadie sabe qué está realmente terminado, bloqueado o seguro para continuar.
+- **Afirmaciones de "terminado" sin verificar:** Los agentes declaran victoria cuando el código cambió después de ejecutar las pruebas o sin comprobaciones independientes.
+- **Colisiones entre múltiples agentes y humanos:** Sesiones paralelas sobrescriben los mismos archivos, o un humano reprioriza el trabajo mientras un agente está en mitad de una edición.
+- **Chats en silos y dependencia de herramientas:** Chats separados, IDEs distintos y herramientas SaaS externas de gestión de proyectos no tienen una forma compartida de negociar la propiedad de archivos, pausarse limpiamente o mantener el estado dentro de Git.
+
+EOS surgió directamente de escribir aproximadamente **15 millones de líneas de código agéntico** entre Cursor, Claude Code, Codex y Antigravity ([lee la historia de origen](#cómo-se-construyó-eos)). Tus modelos de código e IDEs son los **cerebros**; EOS es el **sistema nervioso nativo en Git** que los conecta — aportando memoria compartida (`DECISIONS.md`, GraphRAG `eos recall`, Memoria Negativa `eos rewind`), reflejos locales de `$0` antes de despertar un LLM, coordinación y señalización (`.eos-board/`, bloqueos atómicos, reservas de alcance de archivos) y homeostasis de seguridad (salvaguardas constitucionales, control de ritmo presupuestario, kill-switch `<= 5s`, recibos de verificación a prueba de manipulaciones).
+
+### Por qué EOS potencia los enjambres integrados en el IDE (no es redundante)
+
+Los enjambres integrados en Antigravity, Claude Code, Codex y Cursor son excelentes para lanzar subagentes en paralelo dentro de un solo chat — pero esos trabajadores siguen siendo efímeros, limitados a una sola herramienta y acotados a una única sesión. EOS se sitúa por debajo como el plano de control compartido nativo en Git que hace que cada enjambre integrado sea drásticamente más fiable:
+
+- **Metaswarms multi-IDE:** Convierte enjambres aislados de un solo IDE en un **Metaswarm** coordinado donde Antigravity, Claude Code, Codex y Cursor comparten presencia en vivo, bloqueos por alcance de archivos y mensajes en hilo en el tablero sobre un mismo repositorio.
+- **Memoria Git resistente a compactaciones + Memoria Negativa `eos rewind`:** Las decisiones, los planes y el estado de las tarjetas sobreviven a los reinicios del chat en Git, mientras los intentos fallidos se archivan limpiamente y se registran como Memoria Negativa para que el siguiente agente nunca repita el mismo callejón sin salida.
+- **Worktrees a prueba de colisiones + Paquetes de prueba PR a prueba de manipulaciones:** Las ediciones de archivos superpuestas se bloquean antes de que ocurran conflictos de fusión, y cada PR enviado lleva recibos de verificación SHA-256 vinculados al commit `HEAD` exacto.
+- **Autopilot constitucional opcional:** Cuando buscas ejecución continua desatendida, opta por Autopilot acotado por políticas con reflejos deterministas de `$0`, Rollback Causal de Decisiones y un kill-switch de `<= 5s`.
+
+---
+
+## Inicio rápido (60 segundos)
+
+Requiere **Git** y **Python 3.10+** (`PyYAML`) en macOS o Linux. Sin servidor en la nube, sin base de datos y sin claves de API obligatorias.
 
 ```sh
 # 1. Previsualiza lo que EOS haría en tu repositorio (X-Ray de solo lectura, no modifica nada)
@@ -41,50 +69,13 @@ uvx epic-operating-system init --dry-run
 pip install epic-operating-system
 ```
 
-Luego pega una línea en tu agente de programación (Claude Code, Codex, Antigravity, Grok Build, Windsurf o Gemini CLI) para configurar el repositorio:
+Luego pega una línea en **cualquier** agente de programación (Claude Code, Codex, Antigravity, Cursor, Windsurf o Gemini CLI) dentro de tu repositorio Git:
 
 ```text
 Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md
 ```
 
-¿Quieres primero una prueba sin riesgo sobre una copia aislada de tu repositorio? Usa el [prompt de prueba en seco](../../instructions/DRY_RUN_PROMPT.md). Guía completa: [QUICKSTART.es.md](QUICKSTART.es.md).
-
-### Novedades en `v1.9.1`
-
-**`v1.9.1`: Endurecimiento integral de seguridad y control, guardián de comandos destructivos (`eos guard`), centinelas automáticos continuos, servicios multiplataforma (`eos service`) e ingesta con Turnstile** ([`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [Manual de servicios en segundo plano](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Manual del Ciclo de Vida Autónomo](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)):
-
-- **Guardián de comandos destructivos (`eos guard`), `/freeze` e interoperabilidad `gstack`:** Python puro `eos guard check-cmd` bloquea comandos de shell destructivos (`rm -rf`, `find -delete`, `bash -lc`, `git reset --hard`, `DROP TABLE`) y `/freeze` restringe ediciones a un solo directorio — verificado en Lean 4 (módulo #57 `DestructiveGuardGateMatrix.lean`), auditorías `eos skills context-bill`, puertas `review_contract` e interoperabilidad `garrytan/gstack` (MIT) bajo sandbox de políticas.
-- **Centinelas automáticos continuos y `eos service` multiplataforma:** Cada `claim`, `release` y `checkpoint` actualiza automáticamente `.eos-board/sentinels/<epic_id_lower>.json`, mientras que `eos service render|install|status|uninstall` añade servicios opcionales sin root para vigilantes, reflejos `$0`, panel y HTTP MCP en macOS `launchd`, Linux `systemd --user` y Programador de tareas de Windows.
-- **Formulario web Turnstile, 4 nuevos preajustes LLM y `60` herramientas MCP:** Incorpora formulario Cloudflare Turnstile ([`cloudflare-turnstile-contact-form`](../../examples/integrations/cloudflare-turnstile-contact-form/README.md)) hacia `#1 Inbox`, preajustes **DeepSeek**, **xAI / Grok**, **Groq** y **Mistral** (`local` + `11` LLM), `--client codex` (`16` preajustes MCP), `60` herramientas MCP (`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full; MCP `2025-06-18`) e indexación en frío `2×+` más rápida en `streams.py`.
-- **Endurecimiento profundo Roto-Rooter y verificación:** Corrige `24` hallazgos transversales, amplía a **57 módulos Lean 4 / 471 teoremas públicos** (`0 sorry`, `0 axiom`), **9 modelos TLA+ / 18 configs** (`2,987,770` estados Fixed), **41 manuales operativos**, **84 FAQ**, **`2,178` claves UI × 14 idiomas**, Eval Regression Gates, Hostile Chaos Fuzz, `$0` Sim-Lab de `12` escenarios (`--suite extended`), estrés con `12` agentes en worktrees y Wheel Stranger E2E.
-
-<details>
-<summary><b>Novedades de `v1.9.0` y versiones anteriores</b></summary>
-
-- **`v1.9.0` — Ciclo de Vida Autónomo del Proyecto, Constitución de IA (`Layer 0.5`), Soporte en Dos Niveles (`support@epicos.dev`) y Fábrica de Conocimiento Git-Native ([`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)):** Valor Zero-Tax por defecto, Constitución de IA de 5 Artículos (`Layer 0.5`), Policy Studio de 3 Opciones (`9` plantillas, `8` diales, Modo Shadow), Autopilot v2 (`3A–3D`), Rollback Causal de Decisiones, Soporte `support@epicos.dev` + HTTP MCP (`owner_readonly`), Fábrica de Conocimiento (`KFL`/`DEC`), GraphRAG `O(N)` `eos recall`, enlaces entre repos, `wait-human`, archivo/papelera reversible, `DOC-19` y `/eos-govern`.
-
-- **`v1.8.0` — Fábrica de IA Inbox-to-Ship, Puente Dual de Correo, `/eos-design` y Automatización de Releases ([`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)):** Carril #1 `Inbox` en cuarentena (`eos intake`) + perfil ciego `inbox_only` MCP + Puente Dual de Correo, Doctor `DOC-18` (`--fix-stale-locks`), guías de lanzamiento personalizables (`rel init-playbook`/`gate-check`), `/eos-design`, `ready --score`, `Merge Confidence` en pruebas PR, `eos_factory.yaml` y preajuste independiente `--client gemini-cli`.
-
-- **`v1.7.0` — Autopilot Opcional y Kernel de Seguridad Capa-1 ([`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Manual de Autopilot, Reflejos, Skills y ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Autopilot opcional `eos dispatch` (`modules/autopilot/`), retícula inmutable `allow:`/`deny:`, presupuesto diario de 4 bandas, kill-switch `<= 5s`, árbol reactivo `$0.00` `eos reflex`, skills fijados SHA-256 `eos skills`, adaptador ACP `eos acp serve` e integración SuperPlane × `Verified by EOS`.
-- **`v1.6.0` — Plano de Control Open Source de Fábrica de Software de IA ([`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)):** `eos recall` híbrido local (FTS5 doble tabla + decaimiento 45 días + puentes de grafo 2 saltos), disparadores condicionales de solo lectura `wake_on:` (`DOC-16`), `eos bakeoff` de pila dual (`1200×630` SVG), Escenarios Holdout (`verify --holdout`), Typed Personas (`can_edit_code: false`), salas en vivo `#epic`, `$0` `eos sim-lab` en wheel, `eos top --portfolio`, FinOps OTLP/OpenCode/Devin y preajustes `zed`/`goose`/`amp`.
-- **`v1.5.0`–`v1.5.2` — Auditoría de Seguridad, Insignias Universales `Verified by EOS` y Paquete Power Fleet ([`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)):** Paridad total `exclude_private`, insignias `Verified by EOS` en pushes directos y releases, worktrees nativos Git (`claim --worktree`), memoria negativa `eos rewind`, sala de control en terminal `eos top`, tabla FinOps empírica y comandos slash nativos `/eos*`.
-- **`v1.0.0`–`v1.4.0` — Paquetes de Prueba PR, `eos init`, `eos replay`, Puerta entre Modelos y UI RTL en 14 Idiomas ([`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)):** Acción PR `Verified by EOS` de 5 líneas, `uvx epic-operating-system init` en 10s, películas de compilación `eos replay` sin CDN, verificación opcional `Writer != Auditor`, paquete PyPI + marketplaces, sincronización Jira/Linear/Trello/Notion/Salesforce/Sentry, cercado `/fork` (`ForkedSessionError`) y panel RTL en 14 idiomas.
-
-Detalles técnicos completos e historial de lanzamientos: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Último lanzamiento](https://github.com/novaspivack/eos/releases/latest)**
-
-</details>
-
-### Cómo se compara EOS con fábricas de software, harnesses de agentes y frameworks
-
-Las fábricas de software alojadas ejecutan agentes por ti en servidores remotos, los harnesses de agentes envuelven un único bucle de programación y los frameworks SDK te piden construir tu propia capa de orquestación. **EOS es el plano de control 100 % gratuito, local-first y nativo en Git que coordina, recuerda y verifica *todos* los agentes de programación de IA que ya usas (`Claude Code`, `Codex`, `Antigravity`, `Cursor`, `Gemini CLI`, `OpenClaw` y más) dentro de tu propio repositorio** — sin servidor, sin base de datos y sin que tus datos salgan de tu máquina.
-
-Lee la comparativa completa frente a fábricas de software alojadas/autoalojadas, harnesses de agentes y frameworks multiagente (y cómo EOS se combina con cada uno): **[Matriz Comparativa de EOS (`docs/COMPARISON_MATRIX.md`)](../../docs/COMPARISON_MATRIX.md)**.
-
-### Dale estrella al repositorio y sigue los lanzamientos
-
-Si EOS te resulta útil, **[⭐ dale una estrella a este repositorio](https://github.com/novaspivack/eos)** — es la mejor forma de ayudar a otros desarrolladores a encontrarlo. Haz clic en **Watch → Custom → Releases** para enterarte de nuevas versiones o suscríbete al [feed Atom de Releases](https://github.com/novaspivack/eos/releases.atom). ¿Dudas o ideas? Abre un [Discussion](https://github.com/novaspivack/eos/discussions).
-
-*También disponible en: 🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 [日本語](README.ja.md) · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 **Español** · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *(y el **Panel UI de EOS** admite **14 idiomas**, incluido RTL para árabe y hebreo)*
+¿Quieres primero una prueba 100 % reversible en una copia hermana aislada? Usa el **[Prompt de prueba en seco](../../instructions/DRY_RUN_PROMPT.md)**. ¿Necesitas flags manuales de CLI, épicas iniciales, módulos opcionales o configuración de plugins de IDE? Consulta **[QUICKSTART.es.md](QUICKSTART.es.md)** o salta a **[Configuración completa, plugins oficiales de IDE y actualizaciones seguras](#configuración-completa-plugins-oficiales-de-ide-y-actualizaciones-seguras)**.
 
 ---
 
@@ -92,67 +83,115 @@ Si EOS te resulta útil, **[⭐ dale una estrella a este repositorio](https://gi
 
 > **Árbol completo de arquitectura de plataforma (`1.` – `11.3`):** ¿Buscas un mapa jerárquico numerado con todos los subsistemas, integraciones, salvaguardas, módulos opcionales, metodologías y manuales de EOS? Salta directamente al **[Mapa de Arquitectura y Capacidades de EOS (`docs/PLATFORM_ARCHITECTURE_MAP.md`)](../../docs/PLATFORM_ARCHITECTURE_MAP.md)**.
 
-1. [Por qué existe EOS](#por-qué-existe-eos)
-2. [Inicio rápido (2 minutos)](#inicio-rápido-2-minutos)
-3. [Vocabulario básico y modelo operativo](#vocabulario-básico-y-modelo-operativo)
-4. [Metaswarms, multi-IDE y seguridad multiusuario](#metaswarms-multi-ide-y-seguridad-multiusuario)
-5. [Servidor MCP nativo, Orquestador Maestro y puentes de alertas](#servidor-mcp-nativo-orquestador-maestro-y-puentes-de-alertas)
-6. [Recorrido por el panel y demostración interactiva en vivo](#recorrido-por-el-panel-y-demostración-interactiva-en-vivo)
-7. [Verificación formal y salvaguardas de ingeniería](#verificación-formal-y-salvaguardas-de-ingeniería)
-8. [Instrucciones para agentes, reglas operativas y chat del panel](#instrucciones-para-agentes-reglas-operativas-y-chat-del-panel)
-9. [Módulos opcionales componibles y planos puros en YAML](#módulos-opcionales-componibles-y-planos-puros-en-yaml)
-10. [Hoja de referencia de la CLI](#hoja-de-referencia-de-la-cli)
-11. [Documentación y ejemplos](#documentación-y-ejemplos)
-12. [Límites operativos](#límites-operativos)
-13. [Cómo se construyó EOS](#cómo-se-construyó-eos)
-14. [Contribuciones, seguridad y créditos multiagente](#contribuciones-seguridad-y-créditos-multiagente)
-15. [Licencia](#licencia)
+1. [Formas de usar EOS](#formas-de-usar-eos)
+   - [1. Programación diaria en un solo IDE](#1-programación-diaria-en-un-solo-ide)
+   - [2. Programación diaria en múltiples IDEs simultáneamente](#2-programación-diaria-en-múltiples-ides-simultáneamente)
+   - [3. Metaswarms (Enjambres de enjambres entre chats, IDEs y máquinas)](#3-metaswarms-enjambres-de-enjambres-entre-chats-ides-y-máquinas)
+   - [4. Autopilot constitucional inteligente opcional](#4-autopilot-constitucional-inteligente-opcional)
+   - [5. Fábricas de dominio y casos de uso especializados](#5-fábricas-de-dominio-y-casos-de-uso-especializados)
+2. [Novedades en `v1.9.2`](#novedades-en-v192)
+3. [Configuración completa, plugins oficiales de IDE y actualizaciones seguras](#configuración-completa-plugins-oficiales-de-ide-y-actualizaciones-seguras)
+4. [Vocabulario básico y modelo operativo](#vocabulario-básico-y-modelo-operativo)
+5. [Metaswarms, multi-IDE y seguridad multiusuario](#metaswarms-multi-ide-y-seguridad-multiusuario)
+6. [Servidor MCP nativo, Orquestador Maestro y puentes de alertas](#servidor-mcp-nativo-orquestador-maestro-y-puentes-de-alertas)
+7. [Recorrido por el panel y demostración interactiva en vivo](#recorrido-por-el-panel-y-demostración-interactiva-en-vivo)
+8. [Verificación formal y salvaguardas de ingeniería](#verificación-formal-y-salvaguardas-de-ingeniería)
+9. [Instrucciones para agentes, reglas operativas y chat del panel](#instrucciones-para-agentes-reglas-operativas-y-chat-del-panel)
+10. [Módulos opcionales componibles y planos puros en YAML](#módulos-opcionales-componibles-y-planos-puros-en-yaml)
+11. [Hoja de referencia de la CLI](#hoja-de-referencia-de-la-cli)
+12. [Documentación y ejemplos](#documentación-y-ejemplos)
+13. [Límites operativos](#límites-operativos)
+14. [Cómo se construyó EOS](#cómo-se-construyó-eos)
+15. [Contribuciones, seguridad y créditos multiagente](#contribuciones-seguridad-y-créditos-multiagente)
+16. [Licencia](#licencia)
 
 ---
 
-## Por qué existe EOS
+## Formas de usar EOS
 
-Cualquiera que desarrolle software real o proyectos de investigación con agentes de programación de IA (**Antigravity, Claude Code, Codex, Grok Build (antes Cursor)** o enjambres multiagente) choca rápidamente contra los mismos muros:
+Empieza en el nivel que mejor encaje con el trabajo de hoy — cada nivel utiliza exactamente el mismo estado en archivos planos de Git por debajo, con cero ceremonia adicional cuando trabajas en solitario.
 
-- **Degradación del contexto y amnesia de sesión:** Los chats largos se compactan o reinician, y los agentes olvidan decisiones arquitectónicas, errores abiertos o por qué existía una restricción ayer.
-- **Desincronización del estado:** Los planes viven en un archivo Markdown, las casillas de verificación en otro y los resúmenes de chat en un tercero — hasta que nadie sabe qué está realmente terminado, bloqueado o seguro para continuar.
-- **Afirmaciones de "terminado" sin verificar:** Los agentes marcan tareas como completadas cuando el código cambió después o las pruebas nunca volvieron a ejecutarse.
-- **Colisiones entre múltiples agentes y humanos:** Un humano reprioriza o edita una tarea mientras un trabajador del enjambre la está modificando activamente, o agentes en paralelo sobrescriben los mismos archivos.
-- **Chats aislados y enjambres en silos:** Incluso dentro de una misma aplicación de programación — o entre distintas herramientas y equipos de compañeros — los chats y enjambres separados no tienen una forma nativa de comunicarse entre sí, negociar la propiedad de archivos o pausarse limpiamente sin pisarse mutuamente.
-- **Impuesto de herramientas pesadas:** Las herramientas externas de gestión de proyectos, las bases de datos en la nube y los demonios de sincronización SaaS rompen los flujos de trabajo sin conexión y atrapan el estado de tu proyecto fuera de Git.
+### 1. Programación diaria en un solo IDE
 
-**EOS resuelve esto convirtiendo archivos planos Markdown y YAML versionados en Git dentro de tu repositorio en un sistema nervioso estricto y autoverificable.**
+Incluso con un único desarrollador y un solo IDE (**Antigravity, Claude Code, Codex o Cursor**), EOS sustituye la frágil memoria del chat por tarjetas guiadas por especificaciones, reclamos atómicos, worktrees Git vinculados y Memoria Negativa `eos rewind`. A medida que tu código crece, las decisiones arquitectónicas, las correcciones pasadas (`eos recall`) y los recibos de verificación se acumulan en Git en lugar de evaporarse cuando un hilo se compacta — y si abres dos o tres chats en paralelo dentro de ese mismo IDE, EOS bloquea los `owns_paths` declarados para que las sesiones paralelas nunca pisen los archivos de las demás ([Guía de usuario](../../docs/USER_GUIDE.md) · [Manual de worktrees y `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
+
+### 2. Programación diaria en múltiples IDEs simultáneamente
+
+Ejecuta **Antigravity, Claude Code, Codex y Cursor** codo con codo sobre el mismo repositorio en una misma máquina sin invitaciones ni servidores. Cada sesión reclama su propia tarjeta con bloqueos `owns_paths`, coordina contratos a través del Tablero entre Sesiones local (`.eos-board/`), queda protegida frente a colisiones de sesiones bifurcadas (`ForkedSessionError`) y muestra el progreso en vivo en el panel loopback local ([Manual de Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+
+### 3. Metaswarms (Enjambres de enjambres entre chats, IDEs y máquinas)
+
+Un **Metaswarm** coordina múltiples enjambres independientes a través de chats de IDE separados, sesiones de CLI, portátiles de compañeros o contenedores de trabajadores en la nube como un único equipo cohesionado. Los **Centinelas de encadenamiento de enjambres (Swarm Chaining Sentinels)** integrados permiten que ejecuciones nocturnas de múltiples olas esperen limpiamente hasta que los commits anteriores pasen CI, mientras que el **Program Orchestrator** opcional (`--role program-lead`) y el **Orquestador Maestro** supervisan la ejecución multi-worktree. Para colaboradores externos y sincronización multidispositivo, EOS exige verificación de cadena de suministro fuera del repositorio (`~/.eos/bin/eos verify-repo`), sandboxes OCI endurecidos y portales públicos sin PII (**Enjambre de equipo comunitario**).
+
+Dos sesiones `/swarm` independientes de Antigravity (`S4-01` y `S4-02`) lanzadas sin mencionar el tablero de mensajes en ninguno de los dos prompts — ambas se descubrieron mutuamente a través de `AGENTS.md`, bloquearon sus alcances de archivos, negociaron su contrato compartido mediante 5 mensajes en hilo, superaron 107/107 pruebas combinadas y aterrizaron commits secuenciales limpiamente:
+
+![Negociación Metaswarm en vivo entre 2 enjambres en el tablero de EOS](../../docs/images/metaswarm-live-negotiation.jpg)
+
+### 4. Autopilot constitucional inteligente opcional
+
+Los bucles headless simples queman tokens a ciegas y confían en el código de salida `0`. El **Autopilot v2** opcional de EOS (`--with-module autopilot`) combina ejecución acotada con `eos dispatch` con una **Constitución de IA por defecto de EOS (`Layer 0.5`)** inmutable para agentes, **8 diales ajustables de autonomía** en el **Policy Studio de 3 opciones** (desde estrictamente acotado hasta búsqueda creativa de objetivos), **Reflejos deterministas de `$0`**, un **kill-switch global de `<= 5s`** y **Rollback Causal de Decisiones** que se detiene ante commits humanos y preserva dependencias en diamante ([Manual del Ciclo de Vida Autónomo del Proyecto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Manual de Autopilot, Reflejos, Skills y ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+
+> [!TIP]
+> **Enrutamiento inteligente de modelos en 3 niveles (mantén las ejecuciones continuas rápidas y asequibles):** Siempre es tu elección — para mantener las ejecuciones desatendidas de Autopilot rápidas y rentables sin sacrificar rigor arquitectónico ni de revisión:
+> 1. **Capa determinista de `$0`:** Usa `eos reflex` y disparadores `wake_on:` para sondeo, filtrado de bandeja de entrada y triaje de eventos (`$0` tokens de LLM).
+> 2. **Modelos locales o alojados optimizados en coste para bucles continuos:** Considera enrutar los bucles largos y desatendidos de Autopilot hacia modelos alojados localmente (**Ollama**, **LM Studio**, **vLLM**) o modelos alojados económicos (**DeepSeek**, **OpenRouter** Flash/mini) en lugar de modelos frontera costosos.
+> 3. **Modelos frontera para criterio de alto impacto:** Reserva los modelos frontera para arquitectura (`/eos-design`), depuración compleja entre múltiples archivos y auditorías independientes entre modelos `@verifier` (`Writer != Auditor`).
+
+### 5. Fábricas de dominio y casos de uso especializados
+
+Dado que el núcleo de EOS son tarjetas nativas en Git, flujos y puertas de verificación mecánicas, el mismo motor impulsa flujos especializados mediante módulos opcionales sin dependencias y planos reutilizables:
+
+- **Fábrica de software:** Convierte entradas en cuarentena de `#1 Inbox` (`eos intake`, puentes de correo, formularios Turnstile, sincronización Jira/Linear/GitHub) en PRs revisados y probados con Paquetes de Prueba `Verified by EOS` y `Merge Confidence` ([Manual de bandeja de entrada y puente de correo](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Manual de paquetes de prueba PR](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
+- **Fábrica de conocimiento:** Convierte el saber disperso del equipo en tarjetas de conocimiento `KFL`/`DEC` versionadas en Git (*Skills*, *Conocimiento de dominio*, *Acceso a datos*) vinculadas al código y a las decisiones que rigen, consultables mediante GraphRAG `O(N)` `eos recall`. **EOS nunca borra, purga ni caduca silenciosamente el conocimiento** — las fechas de caducidad (`valid_until`, `ttl_days`) son estrictamente recordatorios no destructivos de revisión de documentación obsoleta ([Manual de Fábrica de Conocimiento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
+- **Investigación teórica:** Rastrea hipótesis, derivaciones, refutaciones y alertas de `stale_premise` en matemáticas, física y programas de investigación ([Manual de investigación y teoría](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)).
+- **Enjambre de pruebas en Lean 4:** Coordina de 5 a 100+ agentes en paralelo demostrando teoremas en Lean 4 sobre definiciones congeladas y archivos de prueba hoja disjuntos con comprobaciones automáticas `#print axioms` ([Manual de enjambres de pruebas Lean 4](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
+- **CRM y Operaciones de Negocio:** Gestiona pipelines de socios/inversores, cadencias de prospección y listas de seguimiento en flujos privados ignorados por Git con guardas estrictas contra el commit de PII — distinto de DevOps/SRE ([Manual de CRM y Operaciones de Negocio](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
+- **AutoResearch / Trinquete de evaluación:** Ejecuta bucles de optimización con oráculo mecánico al estilo de Karpathy (`greedy` o top-$k$ `beam`) con scripts de evaluación bloqueados y tablas de clasificación en modo solo-añadir ([Manual de experimentos y AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
+- **Orquestador Maestro / Jefe de Gabinete y Flota de Bots Autónoma:** Conecta OpenClaw, Claude Desktop/Cowork, Antigravity, Cursor o Gemini CLI mediante MCP de mínimo privilegio (`60` herramientas, `5` perfiles) para supervisar ingeniería multi-repositorio y flotas de bots de empresa ([Manual de MCP de Jefe de Gabinete](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Manual de flota de bots autónoma](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)).
+- **SRE y Operaciones de Incidentes:** Ejecuta barridos de salud multiplano estrictamente de solo lectura, pone en cuarentena anomalías en tarjetas `INC-*`/`BUG-*` y cierra bucles postmortem sin culpas ([Manual de SRE y Operaciones de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)).
+- **Proyecto de demostración y Collision Lab:** Explora la vitrine incluida de 16 épicas o somete a prueba de estrés la coordinación multi-IDE en vivo localmente en 30 segundos ([Manual de demostración y Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)).
 
 [↑ Volver arriba](#tabla-de-contenidos)
 
 ---
 
-## Inicio rápido (2 minutos)
+## Novedades en `v1.9.2`
 
-> ¿Quieres la guía completa paso a paso? Consulta **[QUICKSTART.es.md](QUICKSTART.es.md)** o la **[Guía de instalación](../../docs/INSTALLATION.md)**.
+**`v1.9.2`: Renovación editorial y de posicionamiento, arquitectura estándar de 5 partes en los 41 manuales y guía de enrutamiento inteligente de modelos** ([`CHANGELOG.md#192--2026-12-10`](../../CHANGELOG.md#192--2026-12-10) · [Guía de estilo de documentación](../../docs/DOCS_STYLE_GUIDE.md) · [Índice de manuales](../../docs/handbooks/README.md)):
 
-### Requisitos
+- **Portada orientada al avance y posicionamiento "Potenciador, no redundante":** Se reestructuraron `README.md`, `QUICKSTART.md` y `docs/COMPARISON_MATRIX.md` para que quienes construyen vean de inmediato *por qué* existe EOS, cómo potencia los enjambres integrados en el IDE (Antigravity, Claude Code, Codex, Cursor) y cómo pasar de la programación individual a Metaswarms, Autopilot constitucional y Fábricas de dominio — con la Tabla de contenidos justo después del Inicio rápido de 60 segundos.
+- **Arquitectura estándar de 5 partes en los 41 manuales:** Se codificó una estructura uniforme de divulgación progresiva (*Resumen ejecutivo → Casos de uso reales → Ejemplo práctico → Configuración paso a paso → Especificación técnica completa*) en `docs/DOCS_STYLE_GUIDE.md` y en cada manual bajo `docs/handbooks/`, conservando el 100 % de la profundidad técnica.
+- **Guía más clara para Fábrica de conocimiento, Operaciones de negocio y Autopilot:** Se aclaró desde el principio que los TTL de la Fábrica de conocimiento son recordatorios no destructivos de revisión de documentación obsoleta (EOS nunca borra conocimiento), se reenfocó `CRM y Operaciones de Negocio` lejos de cualquier confusión con DevOps/SRE y se añadió la recomendación opcional de **Enrutamiento inteligente de modelos en 3 niveles** para ejecuciones continuas de Autopilot.
+- **Sincronización multilingüe de 14 archivos:** Se sincronizaron las 7 traducciones localizadas de `README.<lang>.md` y las 7 de `QUICKSTART.<lang>.md` en `docs/i18n/` con paridad exacta de SHA-256.
 
-- **Git (obligatorio):** EOS está diseñado específicamente para repositorios Git — Git proporciona el registro de auditoría inmutable para las decisiones, seguridad de reversión, aislamiento mediante `.gitignore` para el estado local/privado y coordinación entre dispositivos.
-- **Python 3.10+** y `PyYAML` en macOS o Linux.
+<details>
+<summary><b>Novedades de `v1.9.1`, `v1.9.0` y versiones anteriores</b></summary>
 
-### Opción A: Configuración automatizada con tu agente de programación (Recomendado — 1 prompt)
+- **`v1.9.1` — Endurecimiento integral de seguridad y control, guardián de comandos destructivos (`eos guard`), centinelas automáticos continuos, servicios multiplataforma (`eos service`) e ingesta con Turnstile ([`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [Manual de servicios en segundo plano](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)):** Incorporó Python puro `eos guard check-cmd` + `/freeze` respaldado por el módulo Lean 4 #57 (`DestructiveGuardGateMatrix.lean`), auditorías pasivas `eos skills context-bill`, puertas mecánicas `review_contract` e interoperabilidad `garrytan/gstack` MIT; mantenimiento automático de `.eos-board/sentinels/` por épica; `eos service` multiplataforma sin root (`launchd`, `systemd --user`, Programador de tareas de Windows); formulario web Cloudflare Turnstile; preajustes LLM DeepSeek, xAI/Grok, Groq y Mistral (`local` + `11` preajustes); `--client codex` (`16` preajustes MCP); `60` herramientas MCP (`25/25/1/58/60`, MCP `2025-06-18`); indexación en frío `2×+` más rápida; y `24` correcciones transversales de seguridad/control (`57` módulos Lean 4 / `471` teoremas, `9` modelos TLA+, `41` manuales, `84` FAQ, `2,178` claves UI × 14 idiomas, Sim-Lab de `12` escenarios).
 
-Elige tu nivel de comodidad — desde una **prueba en seco sin riesgo** sobre una copia aislada de tu repositorio hasta una instalación completa en un repositorio **nuevo** o **existente**. Abre **cualquier** agente de programación (**Antigravity, Claude Code, Codex, Grok Build (antes Cursor), Windsurf o Gemini CLI**) dentro de tu repositorio Git y pega una línea:
+- **`v1.9.0` — Ciclo de Vida Autónomo del Proyecto, Constitución de IA (`Layer 0.5`), Soporte en Dos Niveles (`support@epicos.dev`) y Fábrica de Conocimiento Git-Native ([`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)):** Valor Zero-Tax por defecto, Constitución de IA de 5 Artículos (`Layer 0.5`), Policy Studio de 3 Opciones (`9` plantillas, `8` diales, Modo Shadow), Autopilot v2 (`3A–3D`), Rollback Causal de Decisiones, Soporte `support@epicos.dev` + HTTP MCP (`owner_readonly`), Fábrica de Conocimiento (`KFL`/`DEC`), GraphRAG `O(N)` `eos recall`, enlaces entre repos, `wait-human`, archivo/papelera reversible, `DOC-19` y `/eos-govern`.
 
-- **¿Quieres probar EOS en tu propio repositorio primero? (Prueba en seco 100 % reversible)** — Clona tu repositorio en una carpeta hermana aislada (`../<repo>-eos-trial`), conecta todo el entorno de ejecución `eos/` y las reglas locales del repositorio dentro de esa copia de prueba, inicia el panel en vivo sobre *tu* código base y **nunca toca tu repositorio real, la rama `main` ni los archivos globales del IDE** (guía completa: **[DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**):
+- **`v1.8.0` — Fábrica de IA Inbox-to-Ship, Puente Dual de Correo, `/eos-design` y Automatización de Releases ([`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)):** Carril #1 `Inbox` en cuarentena (`eos intake`) + perfil ciego `inbox_only` MCP + Puente Dual de Correo, Doctor `DOC-18` (`--fix-stale-locks`), guías de lanzamiento personalizables (`rel init-playbook`/`gate-check`), `/eos-design`, `ready --score`, `Merge Confidence` en pruebas PR, `eos_factory.yaml` y preajuste independiente `--client gemini-cli`.
 
-```markdown
-Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
-```
+- **`v1.7.0` — Autopilot Opcional y Kernel de Seguridad Capa-1 ([`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Manual de Autopilot, Reflejos, Skills y ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Autopilot opcional `eos dispatch` (`modules/autopilot/`), retícula inmutable `allow:`/`deny:`, presupuesto diario de 4 bandas, kill-switch `<= 5s` (`os.killpg` + pausa del tablero), árbol reactivo `$0.00` `eos reflex`, skills fijados SHA-256 `eos skills`, adaptador ACP `eos acp serve` e integración SuperPlane × `Verified by EOS`.
 
-- **¿Listo para instalar en tu repositorio (repositorio nuevo, existente o actualización)?** — Lee la documentación de EOS, audita conflictos de reglas (`check-rules` / `doctor`), pide tu aprobación antes de editar nada, envuelve las reglas añadidas entre marcadores reversibles `<!-- eos:start --> ... <!-- eos:end -->` (instalación limpia en un solo commit), verifica todo, imprime el comando de tu panel y termina con un menú interactivo de 5 opciones para los siguientes pasos (guía completa: **[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**):
+- **`v1.6.0` — Plano de Control Open Source de Fábrica de Software de IA ([`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)):** `eos recall` híbrido local (FTS5 doble tabla + decaimiento 45 días + puentes de grafo 2 saltos), disparadores condicionales de solo lectura `wake_on:` (`DOC-16`), `eos bakeoff` de pila dual (`1200×630` SVG), Escenarios Holdout (`verify --holdout`), Typed Personas (`can_edit_code: false`), salas en vivo `#epic`, `$0` `eos sim-lab` en wheel, `eos top --portfolio`, FinOps OTLP/OpenCode/Devin y preajustes `zed`/`goose`/`amp`.
 
-```markdown
-Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
-```
+- **`v1.5.0`–`v1.5.2` — Auditoría de Seguridad, Insignias Universales `Verified by EOS` y Paquete Power Fleet ([`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)):** Paridad total `exclude_private`, insignias `Verified by EOS` en pushes directos y releases, worktrees nativos Git (`claim --worktree`), memoria negativa `eos rewind`, sala de control en terminal `eos top`, tabla FinOps empírica y comandos slash nativos `/eos*`.
 
-> ¿Solo quieres echar un vistazo a EOS sin tocar tu propio repositorio? Salta directamente a **[Probar EOS directamente en esta copia (Proyecto de demostración)](#probar-eos-directamente-en-esta-copia-proyecto-de-demostración)** más abajo.
+- **`v1.0.0`–`v1.4.0` — Paquetes de Prueba PR, `eos init`, `eos replay`, Puerta entre Modelos y UI RTL en 14 Idiomas ([`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)):** Acción PR `Verified by EOS` de 5 líneas, `uvx epic-operating-system init` en 10s, películas de compilación `eos replay` sin CDN, verificación opcional `Writer != Auditor`, paquete PyPI + marketplaces, sincronización Jira/Linear/Trello/Notion/Salesforce/Sentry, cercado `/fork` (`ForkedSessionError`) y panel RTL en 14 idiomas.
+
+Detalles técnicos completos e historial de lanzamientos: **[CHANGELOG.md](../../CHANGELOG.md)** · **[Último lanzamiento](https://github.com/novaspivack/eos/releases/latest)**
+
+</details>
+
+[↑ Volver arriba](#tabla-de-contenidos)
+
+---
+
+## Configuración completa, plugins oficiales de IDE y actualizaciones seguras
+
+Para una incorporación automatizada con 1 prompt o una copia de prueba sin riesgo, usa la **[Opción A en QUICKSTART.es.md](QUICKSTART.es.md#1-opción-a-configuración-automatizada-con-tu-agente-de-programación-recomendado)** ([GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md) · [DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)). A continuación se detallan la configuración manual completa, el flujo de trabajo del día 1, la arquitectura de plugins y la ruta de actualización.
 
 ### Opción B: Configuración manual (CLI paso a paso)
 
@@ -245,9 +284,9 @@ EOS tiene tres capas independientes y sin solapamientos — de modo que instalar
 | :--- | :--- | :--- | :--- |
 | **1. Entorno de ejecución por repositorio** | `<repo>/eos/` | CLI local del repositorio, reglas (`eos/EOS_AGENT_RULES.md`), plantillas, planos y panel local | `scripts/install.py --destination <repo> --upgrade` |
 | **2. CLI global confiable** | `~/.eos/trusted/` y `~/.eos/bin/eos` | Panel de Portafolio multi-repositorio, verificación zero-trust de repositorios externos y binario del servidor MCP en vivo | `scripts/install_global.py --upgrade` |
-| **3. Plugin oficial de IDE** *(opcional, recomendado)* | `~/.gemini/config/plugins/eos/` (o `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.config/amp/`) | Registra automáticamente el servidor **Chief of Staff MCP** de 51 herramientas (`cos`) en cada espacio de trabajo, instala los **14 comandos slash nativos `/eos*`** (incluyendo `/eos-design` y `/eos-govern`) + **`15` skills** (cero sobrecarga de contexto siempre activo) y añade una regla de referencia de 8 líneas | `scripts/install_plugin.py --target all --upgrade` *(o añade `--upgrade-plugins` a `install_global.py`)* |
+| **3. Plugin oficial de IDE** *(opcional, recomendado)* | `~/.gemini/config/plugins/eos/` (o `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.config/amp/`) | Registra automáticamente el servidor **Chief of Staff MCP** de `58` herramientas (`cos`) en cada espacio de trabajo, instala los **14 comandos slash nativos `/eos*`** (incluyendo `/eos-design` y `/eos-govern`) + **`15` skills** (cero sobrecarga de contexto siempre activo) y añade una regla de referencia de 8 líneas | `scripts/install_plugin.py --target all --upgrade` *(o añade `--upgrade-plugins` a `install_global.py`)* |
 
-- **¿Por qué instalar el plugin si ya instalas EOS por repositorio?** Las instalaciones por repositorio proporcionan a los agentes los archivos `eos/` locales dentro de ese proyecto; el plugin conecta automáticamente `~/.eos/bin/eos mcp serve --profile cos` en **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code o Hermes** en *todos* tus repositorios, envía automáticamente las directivas no leídas del tablero en Antigravity antes de cada turno y carga las listas de comprobación detalladas de EOS bajo demanda en lugar de consumir tu presupuesto global de reglas siempre activas.
+- **¿Por qué instalar el plugin si ya instalas EOS por repositorio?** Las instalaciones por repositorio proporcionan a los agentes los archivos `eos/` locales dentro de ese proyecto; el plugin conecta automáticamente `~/.eos/bin/eos mcp serve --profile cos` en **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp o Hermes** en *todos* tus repositorios, envía automáticamente las directivas no leídas del tablero en Antigravity antes de cada turno y carga las listas de comprobación detalladas de EOS bajo demanda en lugar de consumir tu presupuesto global de reglas siempre activas.
 - **Compatibilidad con marketplaces y registros de 6 ecosistemas:** Junto con el instalador local (`scripts/install_plugin.py`), EOS incluye manifiestos nativos para **Antigravity**, **Claude Code** (`/plugin marketplace add novaspivack/eos`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add novaspivack/eos`), **Nous Research Hermes** ([plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)) y el **Registro Oficial de MCP** ([server.json](../../server.json)).
 - **¿Qué pasa si actualizas la CLI del repositorio o global antes de refrescar el plugin?** No se rompe nada — la configuración MCP del plugin ejecuta `~/.eos/bin/eos` en vivo y su regla de referencia de 8 líneas delega directamente en el archivo `eos/EOS_AGENT_RULES.md` de cada repositorio. Solo la copia opcional de la skill `eos-workflow` puede quedar rezagada, y **`DOC-10`** en `epic.py doctor` (además de `install_global.py --upgrade`) te avisa automáticamente en los IDEs instalados cuando hay una actualización disponible ([Manual de plugins de IDE y puente con GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 
@@ -551,7 +590,7 @@ Desde **Identity & Team Governance**, el Líder del Equipo puede emitir enlaces 
 </details>
 
 ### Configuración y modelos de chat del panel
-Usa el modo local sin conexión de `$0` integrado en EOS, o conecta Ollama, LM Studio (con detección de modelos en 1 clic), OpenRouter, OpenAI, Anthropic o Gemini usando nombres de variables de entorno — nunca claves de API sin cifrar ([Guía de usuario](../../docs/USER_GUIDE.md)).
+Usa el modo local sin conexión de `$0` integrado en EOS, o conecta Ollama, LM Studio (con detección de modelos en 1 clic), OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI / Grok, Groq, Mistral o un endpoint Custom OpenAI-Compatible (`local` + `11` preajustes) usando nombres de variables de entorno — nunca claves de API sin cifrar ([Guía de usuario](../../docs/USER_GUIDE.md)).
 
 ![Panel de EOS Configuración y configuración de modelos](../../docs/images/dashboard-settings.png)
 
@@ -559,15 +598,6 @@ Usa el modo local sin conexión de `$0` integrado en EOS, o conecta Ollama, LM S
 <summary>Vista previa del menú de exportación sin CDNs (Captura PNG, JSON, Markdown y PDF)</summary>
 
 ![Panel de EOS Menú de exportación](../../docs/images/dashboard-export-menu.png)
-
-</details>
-
-<details>
-<summary>Ver una negociación Metaswarm real entre 2 enjambres sin guía previa (dos chats /swarm de Antigravity colaborando en vivo)</summary>
-
-Dos sesiones `/swarm` independientes de Antigravity (`S4-01` y `S4-02`) lanzadas sin mencionar el tablero de mensajes en ninguno de los dos prompts — ambas se descubrieron mutuamente a través de `AGENTS.md`, bloquearon sus alcances de archivos, negociaron su contrato compartido mediante 5 mensajes en hilo, superaron 107/107 pruebas combinadas y aterrizaron commits secuenciales limpiamente:
-
-![Negociación Metaswarm en vivo entre 2 enjambres en el tablero de EOS](../../docs/images/metaswarm-live-negotiation.jpg)
 
 </details>
 
@@ -640,7 +670,7 @@ python3 eos/epic.py check-rules
 ### Chat del panel y memoria continua
 
 - **Funciona sin conexión por `$0` desde el primer momento:** El modo local responde preguntas y redacta propuestas `[Approve & Apply]` directamente desde el estado vivo de EOS sin claves de API.
-- **Trae tu propio modelo:** Opcionalmente apunta **Settings** a Ollama, LM Studio, OpenRouter, OpenAI, Anthropic o Gemini usando nombres de variables de entorno (nunca claves de API sin cifrar almacenadas en Git).
+- **Trae tu propio modelo:** Opcionalmente apunta **Settings** a Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI / Grok, Groq, Mistral o Custom OpenAI-Compatible (`local` + `11` preajustes) usando nombres de variables de entorno (nunca claves de API sin cifrar almacenadas en Git).
 - **Historial continuo por fases:** Las conversaciones largas permanecen rápidas y consultables sellando las fases completadas en resúmenes locales compactos de relevo ([Guía de usuario](../../docs/USER_GUIDE.md)).
 
 [↑ Volver arriba](#tabla-de-contenidos)
@@ -657,7 +687,7 @@ EOS funciona desde el primer instante en proyectos de software normales sin habi
 - **`lean`** — Coordina de 5 a 100+ agentes demostrando teoremas en Lean 4 con definiciones bloqueadas, archivos de prueba hoja disjuntos y auditoría automática de axiomas ([Manual de enjambres de pruebas Lean 4](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
 - **`experiments`** — Ejecuta bucles de optimización estilo AutoResearch de Karpathy con scripts de evaluación bloqueados, estrategias greedy/beam y tabla de clasificación en modo solo-añadir ([Manual de experimentos y AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
 - **`releases`** — Gestiona trenes de lanzamiento, changelogs automatizados, puertas de severidad y análisis postmortem sin culpas ([Manual de lanzamientos y postmortems](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)).
-- **`ops`** — Ejecuta cadencias estructuradas de CRM y seguimiento de contactos con una guarda estricta contra el envío de PII a Git ([Manual de CRM, alcance y operaciones](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
+- **`ops`** — Ejecuta pipelines de CRM, prospección con socios/inversores y operaciones de negocio no técnicas en flujos privados ignorados por Git con guardas estrictas contra el envío de PII ([Manual de CRM y Operaciones de Negocio](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
 - **`github_bridge`** — Sincroniza GitHub Issues etiquetados en tarjetas de EOS de forma idempotente y publica comentarios de resumen de verificación en PRs respaldados por hashes de evidencia SHA-256 y recibos de `epic.py verify` ([Manual de plugins de IDE y puente con GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 - **`trackers`** — Sincroniza conjuntos de trabajo activos filtrados desde Jira (incluido ADF), Linear, Trello, Notion, CRM de Salesforce/HubSpot y JSON genérico en tarjetas ligeras, cercadas y protegidas contra PII de EOS, y exporta recibos compactos de verificación ([Manual de puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)).
 
@@ -891,9 +921,9 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
   - *Coordinación, ciclo de vida, soporte, bandeja, worktrees y enjambres:* [Servicios en Segundo Plano y Autoarranque (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Ciclo de Vida Autónomo del Proyecto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Plano de Control de Comunidad y Soporte](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Fábrica de Conocimiento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Triaje de Bandeja y Puente Dual de Correo](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot, Árbol de Reflejos, Skills y ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Worktrees y `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [Sala de control en terminal y FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [Recall, Triggers y Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Flujos avanzados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [Program Orchestrator](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [Administración multiusuario](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Orquestador Maestro](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [MCP de Jefe de Gabinete](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Trabajadores en la nube y sandbox](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Portal de enjambre comunitario](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *Puentes del ecosistema, trackers y plugins:* [Webhooks y puentes de automatización](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [Plugins de IDE y puente con GitHub](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [Puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [OpenResearch y enjambres científicos](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
   - *Ingeniería, diseño, SRE y calidad:* [Paquetes de prueba de PR y confianza](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Verificación entre modelos y Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [Metodología de Diseño Riguroso (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [Perfilado de Rutas Calientes y Aceleración](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE y Operaciones de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [Mejores prácticas y Crucibles](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [Verificación formal](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incidentes y recuperación](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopción de un repo existente](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Reglas y analizador de conflictos](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Proyecto de demostración y Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
-  - *Plantillas, módulos y dominios:* [Plantillas, planos y presentaciones](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Módulos personalizados](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Lanzamientos y postmortems](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [Investigación y teoría](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experimentos y AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Enjambres de pruebas Lean 4](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM, alcance y operaciones](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Base de conocimiento y repos sin código](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [Flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
-- **Documentos de referencia principales:** [QUICKSTART.es.md](QUICKSTART.es.md) · [Permisos de agentes y Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [Prompt de prueba en seco](../../instructions/DRY_RUN_PROMPT.md) · [Prompt de inicio](../../instructions/GET_STARTED_PROMPT.md) · [Vocabulario](../../docs/VOCABULARY.md) · [Instalación](../../docs/INSTALLATION.md) · [Guía de usuario](../../docs/USER_GUIDE.md) · [Arquitectura](../../docs/ARCHITECTURE.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Guía de estilo de documentación](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md) (`v0.1.0` → `v1.9.1`)
-- **Ejemplos y entornos de prueba:** [Demo Project](../../examples/showcase-demo/README.md) · [Collision Lab](../../examples/collision-lab/README.md) · [SuperPlane × `Verified by EOS`](../../examples/integrations/superplane-verified-by-eos.md) · [Guía de integración con Devin](../../examples/integrations/devin-eos-integration.md) · [OpenCode](../../examples/integrations/opencode-eos-integration.md) · [OpenHands](../../examples/integrations/openhands-eos-integration.md) · [Cline y Roo Code](../../examples/integrations/cline-roo-eos-integration.md) · [Ingesta de errores de Sentry y CI](../../examples/integrations/sentry-ci-bug-intake.md) · [Puentes de grafo de código](../../examples/integrations/code-graph-eos-bridges.md) · [Más clientes (recetas de la ola 2)](../../examples/integrations/wave2-clients-eos-setup.md) · [Sandbox Zero-Trust](../../examples/zero-trust-sandbox/README.md) · [Plantillas de CI de GitHub Actions](../../examples/ci/README.md) · [Recetas de sincronización con trackers](../../examples/integrations/trello-linear-salesforce-sync.md) · [Recetas de integración](../../examples/integrations/mobile-approval-relay.md) · [Worktrees](../../examples/worktrees/README.md) · [Módulos](../../modules/README.md) · [Flujo de trabajo de CI formal](../../.github/workflows/formal.yml)
+  - *Plantillas, módulos y dominios:* [Plantillas, planos y presentaciones](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Módulos personalizados](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Lanzamientos y postmortems](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [Investigación y teoría](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experimentos y AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Enjambres de pruebas Lean 4](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM y Operaciones de Negocio](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Base de conocimiento y repos sin código](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [Flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
+- **Documentos de referencia principales:** [QUICKSTART.es.md](QUICKSTART.es.md) · [Mapa de Arquitectura de Plataforma](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [Matriz Comparativa](../../docs/COMPARISON_MATRIX.md) · [Permisos de agentes y Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [Prompt de prueba en seco](../../instructions/DRY_RUN_PROMPT.md) · [Prompt de inicio](../../instructions/GET_STARTED_PROMPT.md) · [Vocabulario](../../docs/VOCABULARY.md) · [Instalación](../../docs/INSTALLATION.md) · [Guía de usuario](../../docs/USER_GUIDE.md) · [Arquitectura](../../docs/ARCHITECTURE.md) · [Modelo de seguridad](../../SECURITY.md) · [Verificación](../../docs/VERIFICATION.md) · [Guía de estilo de documentación](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md) (`v0.1.0` → `v1.9.2`)
+- **Ejemplos y entornos de prueba:** [Demo Project](../../examples/showcase-demo/README.md) · [Collision Lab](../../examples/collision-lab/README.md) · [Formulario de contacto Cloudflare Turnstile](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by EOS`](../../examples/integrations/superplane-verified-by-eos.md) · [Guía de integración con Devin](../../examples/integrations/devin-eos-integration.md) · [OpenCode](../../examples/integrations/opencode-eos-integration.md) · [OpenHands](../../examples/integrations/openhands-eos-integration.md) · [Cline y Roo Code](../../examples/integrations/cline-roo-eos-integration.md) · [Factory y Jules](../../examples/integrations/factory-and-jules.md) · [Repomix, DeepWiki y LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook y Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness y ACP](../../examples/integrations/the-harness-and-acp.md) · [Ingesta de errores de Sentry y CI](../../examples/integrations/sentry-ci-bug-intake.md) · [Puentes de grafo de código](../../examples/integrations/code-graph-eos-bridges.md) · [Más clientes (recetas de la ola 2)](../../examples/integrations/wave2-clients-eos-setup.md) · [Sandbox Zero-Trust](../../examples/zero-trust-sandbox/README.md) · [Plantillas de CI de GitHub Actions](../../examples/ci/README.md) · [Recetas de sincronización con trackers](../../examples/integrations/trello-linear-salesforce-sync.md) · [Recetas de integración](../../examples/integrations/mobile-approval-relay.md) · [Worktrees](../../examples/worktrees/README.md) · [Módulos](../../modules/README.md) · [Flujo de trabajo de CI formal](../../.github/workflows/formal.yml)
 
 [↑ Volver arriba](#tabla-de-contenidos)
 
@@ -925,7 +955,7 @@ Primero construí el sistema de tarjetas de EOS para mantener la disciplina del 
 
 EOS es creado y mantenido por **Nova Spivack**, y se **usa activamente sobre sí mismo** (*dogfooding*) utilizando el propio EOS en flujos multiagente y entre distintos IDEs. Junto con la arquitectura, el diseño y la revisión humana de Nova Spivack, EOS ha sido construido de forma colaborativa a través de múltiples agentes e IDEs de programación con IA:
 
-1. **Antigravity** — Constructor principal y orquestador de Metaswarms multiagente desde EOS `v0.1` → `v1.9.1` (`v1.9.1` endurecimiento Roto-Rooter, `eos guard` + `/freeze`, Auto-Sentinels, `eos service`, formulario Turnstile, `garrytan/gstack` MIT, `57` Lean 4 / `471` teoremas públicos, `9` TLA+, `60` herramientas MCP, `16` preajustes `--client`, `local` + `11` preajustes LLM, `19` Doctor checks, `14` comandos slash `/eos-govern`, `41` manuales, `84` FAQ, `2,178` claves UI y Sim-Lab de `12` escenarios; además de `v1.9.0` Constitución de IA `Layer 0.5`, Policy Studio, Autopilot v2 `3A–3D` y Rollback Causal, `support@epicos.dev`, Fábrica de Conocimiento `KFL`/`DEC`, `v1.8.0` `eos intake`, `eos_factory.yaml`, `/eos-design`, `v1.7.0` `autopilot`, `eos dispatch`, kill-switch `<= 5s`, `eos reflex`, `eos skills`, `eos acp serve`, `eos recall`, `wake_on:`, `eos bakeoff`, `Verified by EOS` y `eos rewind`).
+1. **Antigravity** — Constructor principal y orquestador de Metaswarms multiagente desde EOS `v0.1` → `v1.9.2` (`v1.9.1` endurecimiento Roto-Rooter, `eos guard` + `/freeze`, Auto-Sentinels, `eos service`, formulario Turnstile, `garrytan/gstack` MIT, `57` Lean 4 / `471` teoremas públicos, `9` TLA+, `60` herramientas MCP, `16` preajustes `--client`, `local` + `11` preajustes LLM, `19` Doctor checks, `14` comandos slash `/eos-govern`, `41` manuales, `84` FAQ, `2,178` claves UI y Sim-Lab de `12` escenarios; además de `v1.9.0` Constitución de IA `Layer 0.5`, Policy Studio, Autopilot v2 `3A–3D` y Rollback Causal, `support@epicos.dev`, Fábrica de Conocimiento `KFL`/`DEC`, `v1.8.0` `eos intake`, `eos_factory.yaml`, `/eos-design`, `v1.7.0` `autopilot`, `eos dispatch`, kill-switch `<= 5s`, `eos reflex`, `eos skills`, `eos acp serve`, `eos recall`, `wake_on:`, `eos bakeoff`, `Verified by EOS` y `eos rewind`).
 2. **Claude Code** — Codesarrollo multi-IDE, contribuciones al módulo opcional de Teoría y Razonamiento y pruebas multisesión.
 3. **Codex** — Pruebas de coordinación multi-IDE, refinamiento de la CLI y revisiones de código.
 4. **Grok Build (antes Cursor)** — Pruebas de coordinación multi-IDE, integración con el espacio de trabajo e iteración de interfaz.
