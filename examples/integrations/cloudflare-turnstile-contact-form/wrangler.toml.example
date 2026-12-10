@@ -1,0 +1,40 @@
+# Example Wrangler configuration for Cloudflare Turnstile Contact & Support Form -> EOS Inbox
+# Copy to wrangler.toml, customize placeholders, and store secrets with `wrangler secret put`.
+
+name = "eos-turnstile-contact-form"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Private companion repo ("owner/private-eos-inbox") receiving `eos-intake-web` dispatches
+GITHUB_PRIVATE_REPO = "your-org/private-eos-inbox"
+GITHUB_PRIVATE_REPO_CONFIRMED = "false"
+
+# Comma-separated browser origins permitted by CORS (for example epicos.dev)
+ALLOWED_ORIGINS = "https://epicos.dev,https://www.epicos.dev"
+
+# Comma-separated Turnstile challenge hostnames enforced against siteverify response.hostname
+ALLOWED_HOSTNAMES = "epicos.dev,www.epicos.dev"
+
+# Per-IP sliding-window rate limit (KV-backed when RATE_LIMIT_KV is bound; isolate fallback otherwise)
+RATE_LIMIT_MAX_REQUESTS = "5"
+RATE_LIMIT_WINDOW_SECONDS = "600"
+
+# Safety caps (enforced both at edge and locally in framework/eos_intake.py)
+MAX_BODY_BYTES = "32768"
+MAX_REQUEST_BYTES = "65536"
+REPLAY_WINDOW_SECONDS = "300"
+
+# Optional Workers KV namespaces for cross-POP rate limiting & single-use Turnstile token replay protection:
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "replace-with-your-rate-limit-kv-namespace-id"
+#
+# [[kv_namespaces]]
+# binding = "TURNSTILE_USED_TOKENS"
+# id = "replace-with-your-used-tokens-kv-namespace-id"
+
+# Required secrets (set via `wrangler secret put`, NEVER commit values here):
+#   wrangler secret put TURNSTILE_SECRET_KEY
+#   wrangler secret put EOS_INTAKE_HMAC_SECRET
+#   wrangler secret put GITHUB_DISPATCH_TOKEN
