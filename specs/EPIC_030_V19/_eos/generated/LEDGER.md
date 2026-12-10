@@ -9,15 +9,15 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| S2 | 1 | 0 | 0 | 7 | 0 | 0 | 0 | 8 |
+| S2 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
 | S3 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **Total** | **6** | **0** | **0** | **13** | **0** | **0** | **0** | **19** |
+| **Total** | **5** | **0** | **0** | **14** | **0** | **0** | **0** | **19** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 13 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
+| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 14 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
 
 ## Cards
 
@@ -41,7 +41,7 @@
 | [S2-01c](../work/S2-01c.md) | O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_recall.py, SCHEMA_VERSION=2) | done | — | graphrag-recall | — | G2A | S1-05 |
 | [S2-02](../work/S2-02.md) | Offline-Deterministic GitHub Community Watcher, Quarantined Ingestion, Reply & Auto-PR Payload Bridge | done | — | github-bridge | — | G2A | S1-01, S1-02 |
 | [S2-03](../work/S2-03.md) | Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines, 4-Phase Journal, Oscillation/Diff-Size Breakers, Multi-Wave + Cross-Model Verifier & Guarded Auto-PR | done | — | autopilot-v2 | — | G2B | S1-01, S1-02, S1-04, S1-05, S2-01a, S2-02 |
-| [S2-04](../work/S2-04.md) | Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga, v1.9.0 CLI), Worktree/Rewind/Board/Hook, Streams Stall Fix & Doctor DOC-18/DOC-19 | todo | — | core-cli-doctor | — | G2C | S1-03, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-05, S2-06 |
+| [S2-04](../work/S2-04.md) | Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga, v1.9.0 CLI), Worktree/Rewind/Board/Hook, Streams Stall Fix & Doctor DOC-18/DOC-19 | done | — | core-cli-doctor | — | G2C | S1-03, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-05, S2-06 |
 | [S2-05](../work/S2-05.md) | Git-Native Knowledge Factory & Semantic Graph Reasoning (governs, ttl_expired, impact, eos_skills Layer-1 immutability & Templates) | done | — | knowledge-factory | — | G2A | S1-02, S1-04, S1-05, S1-06 |
 | [S2-06](../work/S2-06.md) | Partitioned Watch-and-Act Reflex Engine (Isolated card_hops Namespace, Global Wakes/Min Bucket & Governance/Decision Wiring) | done | — | watch-act-reflex | — | G2B | S1-02, S1-04, S1-05, S2-01a |
 

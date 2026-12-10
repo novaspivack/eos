@@ -4,11 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane core-cli-doctor
+### Lane dashboard-ux-i18n
 
 #### Stream (no stream)
 
-- [S2-04](../work/S2-04.md) — Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga, v1.9.0 CLI), Worktree/Rewind/Board/Hook, Streams Stall Fix & Doctor DOC-18/DOC-19 · gate G2C
+- [S3-02](../work/S3-02.md) — Zero-Tax 14-Language RTL Dashboard UX: Fix 2 Zero-Tax Leaks, 3-Choice Policy Studio, Flight Recorder, [Disagree & Roll Back] Modal, Default Constitution Viewer & Full 14-Locale i18n · gate G3
+
+### Lane mcp-v190
+
+#### Stream (no stream)
+
+- [S3-01](../work/S3-01.md) — MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50, full:52) & Hard human_only_escape Locks · gate G3
 
 ## In progress
 
@@ -34,19 +40,17 @@ All 3 cards on this gate are done or dropped.
 
 ### G2C
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-04 (todo)
+All 1 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 1.
+Open cards on this gate: 5 of 5; open cards upstream of them: 0.
 
-Longest open chain (5 cards): S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+Longest open chain (4 cards): S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ### Longest open chain overall
 
-5 cards: S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+4 cards: S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -56,9 +60,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_04["S2-04 · Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga,…"]:::todo
-  end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50…"]:::todo
     S3_02["S3-02 · Zero-Tax 14-Language RTL Dashboard UX: Fix 2 Zero-Tax Leaks…"]:::todo
@@ -66,8 +67,6 @@ graph TD
     S3_04["S3-04 · v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml…"]:::todo
     S3_05["S3-05 · Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD),…"]:::todo
   end
-  S2_04 --> S3_01
-  S2_04 --> S3_02
   S3_01 --> S3_03
   S3_02 --> S3_03
   S3_03 --> S3_04
