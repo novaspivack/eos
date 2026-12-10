@@ -450,11 +450,15 @@ api.state.governanceData = {{
 api.state.govAdvancedOpen = true;
 api.state.policyStudioSim = {{
   ok: true,
-  results: [{{ id: "constitution-edit", verdict: "deny", gate_decision: "deny_constitutional_wall", constitutional_wall: true, matched_rule_ids: ["R-CONST"] }}],
+  results: [
+    {{ id: "constitution-edit", verdict: "allow", gate_decision: "deny_constitutional_or_layer0_wall", constitutional_wall: true, matched_rule_ids: ["R-CONST"] }},
+    {{ id: "read-only-status", verdict: "allow", gate_decision: "execute_allowed", constitutional_wall: false, matched_rule_ids: [] }},
+  ],
 }};
 const govHtml = api.renderGovernanceStudioHtml();
 assert(govHtml.includes("govSimResultsPanel"), "policyStudioSim panel must render");
 assert(govHtml.includes("constitution-edit") && govHtml.includes("R-CONST"), "sim results rows must render");
+assert(govHtml.includes('<span class="pill pill-danger">deny</span>'), "constitutional wall deny must render red deny pill even when L2 rule verdict is allow");
 assert(govHtml.includes("govSaveDialsBtn"), "govSaveDialsBtn must be present");
 assert(!govHtml.includes("govSaveGuidelinesBtn"), "redundant govSaveGuidelinesBtn must be removed");
 assert(govHtml.includes('<details id="govAdvancedDetails"') && govHtml.includes('open'), "govAdvancedOpen preserved");

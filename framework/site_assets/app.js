@@ -16329,7 +16329,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           ${
             simResults.length
               ? `<div>${simResults.map((row) => {
-                  const v = String(row.verdict || "allow");
+                  const gateDec = String(row.gate_decision || "");
+                  const isDenied = Boolean(row.constitutional_wall) || gateDec.startsWith("deny");
+                  const v = isDenied ? "deny" : String(row.verdict || "allow");
                   const vCls = v === "allow" ? "pill-ready" : v === "deny" ? "pill-danger" : "pill-held";
                   const rulesList = Array.isArray(row.matched_rule_ids) && row.matched_rule_ids.length
                     ? row.matched_rule_ids.map((rid) => `<code dir="ltr">${esc(rid)}</code>`).join(", ")
