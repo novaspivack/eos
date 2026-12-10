@@ -381,11 +381,24 @@ def test_resources_list_and_privacy_filtered_reads_across_profiles_and_multi_use
                 "eos://finops",
             ]
 
-            # 1. eos://overview never leaks private streams, private cards, or host repo_root
+            # 1. eos://overview respects privacy boundaries:
+            # - readonly and multi_user always exclude private streams/cards
+            # - solo + cos/full exclude private by default unless exclude_private=False
+            # - solo + owner_readonly includes private on standard resources/read unless exclude_private=True
             ov = _read_resource(srv, "eos://overview")
             ov_text = json.dumps(ov)
             assert "repo_root" not in ov, f"{mode_label}/{profile} leaked repo_root key"
             assert str(repo) not in ov_text, f"{mode_label}/{profile} leaked host repo path"
+            if mode_label == "solo" and profile == "owner_readonly":
+                assert "EPIC_002_PRV" in ov_text
+                assert ov["exclude_private"] is False
+                ov_filtered = _read_resource(
+                    srv, "eos://overview", extra_params={"exclude_private": True}
+                )
+                assert "EPIC_002_PRV" not in json.dumps(ov_filtered)
+                assert ov_filtered["exclude_private"] is True
+                continue
+
             assert "EPIC_002_PRV" not in ov_text
             assert "Top Secret Private Epic" not in ov_text
             assert [e["id"] for e in ov["epics"]] == ["EPIC_001_PUB"]
@@ -481,7 +494,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
     repo.mkdir()
     resolved_repo = str(repo.resolve())
 
-    # Exact client set: 8 legacy + 3 Wave 1 (opencode, cline, roo) + 3 Wave 2 (zed, goose, amp) + 1 v1.8 (gemini-cli)
+    # Exact client set: 8 legacy + 4 Wave 1 (opencode, codex, cline, roo) + 3 Wave 2 (zed, goose, amp) + 1 v1.8 (gemini-cli)
     assert eos_mcp.VALID_MCP_CLIENTS == (
         "claude",
         "antigravity",
@@ -492,6 +505,7 @@ def test_declarative_mcp_client_specs_legacy_and_wave1_presets(tmp_path: Path) -
         "windsurf",
         "generic",
         "opencode",
+        "codex",
         "cline",
         "roo",
         "zed",

@@ -18,7 +18,7 @@ permissions: {}
 jobs:
   comment-fork-pr:
     name: Post sanitized EOS Proof Packet on fork PR
-    if: github.event.workflow_run.event == 'pull_request'
+    if: github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.head_repository.fork == true || github.event.workflow_run.head_repository.full_name != github.repository)
     runs-on: ubuntu-latest
     concurrency:
       group: eos-pr-proof-fork-comment-${{ github.event.workflow_run.id }}
@@ -139,9 +139,31 @@ jobs:
               "User-Agent": "eos-pr-proof-fork-comment",
           }
 
-          art_req = urllib.request.Request(f"{api_base}/actions/runs/{run_id}/artifacts", headers=headers)
-          with urllib.request.urlopen(art_req, timeout=20) as resp:
-              artifacts = json.loads(resp.read().decode("utf-8")).get("artifacts") or []
+          def _next_link_url(hdrs):
+              link_val = hdrs.get("Link") or hdrs.get("link") or ""
+              for part in link_val.split(","):
+                  m = re.match(r'\s*<([^>]+)>\s*;\s*rel=["\']?next["\']?', part.strip(), re.IGNORECASE)
+                  if m and m.group(1).startswith("https://api.github.com/"):
+                      return m.group(1)
+              return None
+
+          def _fetch_paginated(start_url, key_name=None):
+              items = []
+              url = start_url
+              for _ in range(10):
+                  if not url:
+                      break
+                  req = urllib.request.Request(url, headers=headers)
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+                      if key_name:
+                          items.extend(data.get(key_name) or [])
+                      elif isinstance(data, list):
+                          items.extend(data)
+                      url = _next_link_url(resp.headers)
+              return items
+
+          artifacts = _fetch_paginated(f"{api_base}/actions/runs/{run_id}/artifacts?per_page=100", key_name="artifacts")
 
           target = next((a for a in artifacts if a.get("name") == "eos-proof-packet" and not a.get("expired")), None)
           if target is None:
@@ -198,14 +220,13 @@ jobs:
               sys.exit(0)
 
           comment_body = sanitize_artifact_markdown(md_raw or str(packet.get("markdown") or ""))
-          list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
           existing_id = None
-          with urllib.request.urlopen(list_req, timeout=15) as resp:
-              comments = json.loads(resp.read().decode("utf-8"))
-              for c in comments:
-                  if (c.get("user") or {}).get("login") == "github-actions[bot]" and MARKER in str(c.get("body") or ""):
-                      existing_id = c.get("id")
-                      break
+          comments = _fetch_paginated(f"{api_base}/issues/{pr_number}/comments?per_page=100")
+          for c in comments:
+              login = str((c.get("user") or {}).get("login") or "")
+              if (login == "github-actions[bot]" or login.endswith("[bot]")) and MARKER in str(c.get("body") or ""):
+                  existing_id = c.get("id")
+                  break
 
           payload_bytes = json.dumps({"body": comment_body}).encode("utf-8")
           if existing_id is not None:

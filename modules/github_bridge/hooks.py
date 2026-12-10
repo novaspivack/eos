@@ -29,6 +29,7 @@ canonical_github_reply_hash = bridge.canonical_github_reply_hash
 build_github_reply_payload = bridge.build_github_reply_payload
 send_github_community_reply = bridge.send_github_community_reply
 build_autopilot_pr_payload = bridge.build_autopilot_pr_payload
+create_autopilot_draft_pr = bridge.create_autopilot_draft_pr
 
 
 def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
@@ -110,6 +111,6 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
         chk_parser.set_defaults(_module_handler=_handle_gh_check_pr)
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, Any]:
     """Return JSON-primitive Dashboard projection under ``snapshot['modules']['github_bridge']``."""
-    return bridge.site_snapshot(repo_root)
+    return bridge.site_snapshot(repo_root, exclude_private=exclude_private)

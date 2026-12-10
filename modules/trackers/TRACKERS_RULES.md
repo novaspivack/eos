@@ -3,7 +3,7 @@
 **Module:** `trackers` · **Status:** optional, opt-in · **Installs to:** `<EOS_DIR>/modules/trackers/`
 (`TRACKERS_RULES.md`, `__init__.py`, `bridge.py`, `observability.py`, `hooks.py`) and adds `trackers` to `modules:` in `<EOS_DIR>/eos_repo_config.yaml`.
 
-**When to install.** Install it in repositories that want deterministic, offline-testable working-set sync with external trackers, CRMs, or observability/CI failure feeds (`jira`, `linear`, `trello`, `notion`, `salesforce`, `generic`, `sentry`, `datadog`, `ci-log`) without EOS ever storing third-party API keys or making network calls.
+**When to install.** Install it in repositories that want deterministic, offline-testable working-set sync with external trackers, CRMs, or observability/CI failure feeds (`jira`, `linear`, `trello`, `notion`, `salesforce`, `hubspot`, `generic`, `sentry`, `datadog`, `ci-log`) without EOS ever storing third-party API keys or making network calls.
 
 ---
 
@@ -37,8 +37,18 @@ gh run view 12345 --log-failed | python eos/epic.py sync import --provider ci-lo
 ```
 
 ```sh
-# Emit compact JSON + Markdown status summary citing external_refs, evidence_hashes, and verify receipts
-python eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --cards S1-01,BUG-01
+# Emit compact JSON, Markdown, Jira ADF, or Linear GraphQL status summary (--dry-run previews outbound payload)
+python eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --cards S1-01,BUG-01 --format jira-adf --dry-run
+```
+
+```sh
+# Import HubSpot tickets/deals (including PII) strictly into a private gitignored stream
+python eos/epic.py sync import --provider hubspot --epic internal/founder-private/EPIC_002_CRM --from-file hubspot-tickets.json --allow-pii-private
+```
+
+```sh
+# Import a single Linear Issue webhook envelope safely
+python eos/epic.py sync import --provider linear --epic specs/EPIC_001_APP --from-file linear-webhook.json
 ```
 
 ---

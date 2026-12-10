@@ -1003,6 +1003,7 @@ def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
         strict=bool(getattr(args, "strict", False)),
         strict_scope=True if getattr(args, "strict_scope", False) else None,
         require_cross_model=True if getattr(args, "require_cross_model", False) else None,
+        require_signed_commits=True if getattr(args, "require_signed_commits", False) else None,
         include_usage=bool(getattr(args, "include_usage", False)),
     )
 
@@ -1112,6 +1113,12 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     chk.add_argument("--strict", action="store_true", help="exit non-zero on any failing PR Proof Gate verdict")
     chk.add_argument("--strict-scope", dest="strict_scope", action="store_true", help="fail on non-protected edits outside owns_paths")
     chk.add_argument("--require-cross-model", dest="require_cross_model", action="store_true", help="require distinct writer vs auditor model/agent")
+    chk.add_argument(
+        "--require-signed-commits",
+        dest="require_signed_commits",
+        action="store_true",
+        help="require valid GPG/SSH/X.509 commit signatures across PR commits",
+    )
     chk.add_argument("--include-usage", dest="include_usage", action="store_true", help="include numeric-only rolling 24h usage aggregates")
     chk.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
     chk.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
@@ -1646,8 +1653,41 @@ def sync_github_community_inbox(
     eff_transport = transport_fn if transport_fn is not None else transport
 
     cursor_states: dict[str, Any] = {}
+    rate_limit_telemetry: dict[str, Any] = {}
     all_not_modified = False
     raw_payloads: Any
+
+    def _parse_next_link(headers_map: Mapping[str, Any] | None) -> str | None:
+        if not isinstance(headers_map, Mapping):
+            return None
+        link_val = headers_map.get("link") or headers_map.get("Link") or ""
+        if not isinstance(link_val, str) or not link_val.strip():
+            return None
+        for part in link_val.split(","):
+            m = re.match(r'\s*<([^>]+)>\s*;\s*rel=["\']?next["\']?', part.strip(), re.IGNORECASE)
+            if m:
+                nxt = m.group(1).strip()
+                parsed_nxt = urlparse(nxt)
+                if parsed_nxt.scheme == "https" and (parsed_nxt.hostname or "").lower() == "api.github.com":
+                    return nxt
+        return None
+
+    def _record_rate_limit(stream_label: str, headers_map: Mapping[str, Any] | None) -> None:
+        if not isinstance(headers_map, Mapping):
+            return
+        low = {str(k).lower(): v for k, v in headers_map.items()}
+        entry: dict[str, Any] = {}
+        if "x-ratelimit-remaining" in low:
+            try:
+                entry["remaining"] = int(low["x-ratelimit-remaining"])
+            except (TypeError, ValueError):
+                entry["remaining"] = str(low["x-ratelimit-remaining"])
+        if "x-ratelimit-reset" in low:
+            entry["reset"] = str(low["x-ratelimit-reset"])
+        if "retry-after" in low:
+            entry["retry_after"] = str(low["retry-after"])
+        if entry:
+            rate_limit_telemetry[stream_label] = entry
 
     if from_json is not None:
         mode = "offline_json"
@@ -1667,40 +1707,25 @@ def sync_github_community_inbox(
                     f"https://api.github.com/repos/{clean_owner_repo}/issues/comments?sort=updated&direction=desc&per_page={min(eff_max, 100)}",
                 )
             )
-        if include_discussions:
-            endpoints.append(
-                (
-                    "discussions",
-                    f"https://api.github.com/repos/{clean_owner_repo}/discussions?per_page={min(eff_max, 100)}",
-                )
-            )
 
         collected: list[Any] = []
         any_modified = False
+        max_pages = max(1, min(10, eff_max))
         for stream_name, url in endpoints:
             cursor_key = f"github_community:{clean_owner_repo}:{stream_name}"
             cursor = eos_remote_transport.load_remote_cursor(root, cursor_key) or {}
-            try:
-                resp = eos_remote_transport.http_request(
-                    url,
-                    method="GET",
-                    headers={"Accept": "application/vnd.github+json"},
-                    token_env=token_env,
-                    require_token=False,
-                    etag=cursor.get("etag"),
-                    if_modified_since=cursor.get("last_modified"),
-                    repo_root=root,
-                    transport_fn=eff_transport,
-                )
-            except eos_remote_transport.RemoteTransportHTTPError as exc:
-                if stream_name == "discussions" and exc.status in (404, 410):
-                    cursor_states[stream_name] = {
-                        "status": exc.status,
-                        "not_modified": True,
-                        "skipped": True,
-                    }
-                    continue
-                raise
+            resp = eos_remote_transport.http_request(
+                url,
+                method="GET",
+                headers={"Accept": "application/vnd.github+json"},
+                token_env=token_env,
+                require_token=False,
+                etag=cursor.get("etag"),
+                if_modified_since=cursor.get("last_modified"),
+                repo_root=root,
+                transport_fn=eff_transport,
+            )
+            _record_rate_limit(stream_name, resp.get("headers"))
 
             if resp.get("not_modified"):
                 cursor_states[stream_name] = {
@@ -1720,10 +1745,44 @@ def sync_github_community_inbox(
                 continue
 
             any_modified = True
+            stream_items: list[Any] = []
+            payload_json = resp.get("json")
+            if isinstance(payload_json, list):
+                stream_items.extend(payload_json)
+            elif payload_json is not None:
+                collected.append(payload_json)
+
+            next_url = _parse_next_link(resp.get("headers")) if isinstance(payload_json, list) else None
+            pages_fetched = 1
+            while next_url and len(stream_items) < eff_max and pages_fetched < max_pages:
+                page_resp = eos_remote_transport.http_request(
+                    next_url,
+                    method="GET",
+                    headers={"Accept": "application/vnd.github+json"},
+                    token_env=token_env,
+                    require_token=False,
+                    repo_root=root,
+                    transport_fn=eff_transport,
+                )
+                _record_rate_limit(stream_name, page_resp.get("headers"))
+                page_json = page_resp.get("json")
+                if isinstance(page_json, list):
+                    stream_items.extend(page_json)
+                    next_url = _parse_next_link(page_resp.get("headers"))
+                else:
+                    if page_json is not None:
+                        collected.append(page_json)
+                    next_url = None
+                pages_fetched += 1
+
+            if stream_items:
+                collected.append({stream_name: stream_items[:eff_max]})
+
             cursor_states[stream_name] = {
                 "status": int(resp.get("status") or 200),
                 "not_modified": False,
                 "etag": resp.get("etag"),
+                "pages": pages_fetched,
             }
             if not dry_run:
                 eos_remote_transport.save_remote_cursor(
@@ -1734,12 +1793,116 @@ def sync_github_community_inbox(
                     url=url,
                     last_status=int(resp.get("status") or 200),
                 )
-            payload_json = resp.get("json")
-            if payload_json is not None:
-                if isinstance(payload_json, list):
-                    collected.append({stream_name: payload_json})
+
+        if include_discussions:
+            gql_owner, gql_repo = clean_owner_repo.split("/", 1)
+            disc_cursor_key = f"github_community:{clean_owner_repo}:discussions"
+            disc_cursor = eos_remote_transport.load_remote_cursor(root, disc_cursor_key) or {}
+            gql_url = "https://api.github.com/graphql"
+            gql_query = (
+                "query($owner: String!, $repo: String!, $first: Int!, $after: String) { "
+                "repository(owner: $owner, name: $repo) { "
+                "discussions(first: $first, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) { "
+                "pageInfo { hasNextPage endCursor } "
+                "nodes { id number title body url createdAt updatedAt author { login } "
+                "comments(first: 20) { nodes { id body url createdAt author { login } } } } "
+                "} } }"
+            )
+            disc_nodes: list[dict[str, Any]] = []
+            disc_after: str | None = None
+            disc_skipped = False
+            disc_status = 200
+            disc_pages = 0
+            for _page_idx in range(max_pages):
+                page_size = max(1, min(100, eff_max - len(disc_nodes)))
+                try:
+                    gql_resp = eos_remote_transport.http_request(
+                        gql_url,
+                        method="POST",
+                        headers={"Accept": "application/vnd.github+json"},
+                        json_body={
+                            "query": gql_query,
+                            "variables": {
+                                "owner": gql_owner,
+                                "repo": gql_repo,
+                                "first": page_size,
+                                "after": disc_after,
+                            },
+                        },
+                        token_env=token_env,
+                        require_token=False,
+                        repo_root=root,
+                        transport_fn=eff_transport,
+                    )
+                except eos_remote_transport.RemoteTransportHTTPError as exc:
+                    if exc.status in (404, 410):
+                        disc_status = exc.status
+                        disc_skipped = True
+                        break
+                    raise
+                _record_rate_limit("discussions", gql_resp.get("headers"))
+                disc_status = int(gql_resp.get("status") or 200)
+                disc_pages += 1
+                gql_json = gql_resp.get("json")
+                if not isinstance(gql_json, dict):
+                    disc_skipped = True
+                    break
+                repo_blk = (gql_json.get("data") or {}).get("repository") if isinstance(gql_json.get("data"), dict) else None
+                disc_conn = repo_blk.get("discussions") if isinstance(repo_blk, dict) else None
+                if disc_conn is None:
+                    if gql_json.get("errors") or repo_blk is None or (isinstance(repo_blk, dict) and "discussions" in repo_blk):
+                        disc_skipped = True
+                    break
+                nodes_raw = disc_conn.get("nodes") if isinstance(disc_conn, dict) else None
+                if isinstance(nodes_raw, list):
+                    disc_nodes.extend(n for n in nodes_raw if isinstance(n, dict))
+                page_info = disc_conn.get("pageInfo") if isinstance(disc_conn, dict) else None
+                if (
+                    isinstance(page_info, dict)
+                    and page_info.get("hasNextPage")
+                    and page_info.get("endCursor")
+                    and len(disc_nodes) < eff_max
+                ):
+                    disc_after = str(page_info["endCursor"])
                 else:
-                    collected.append(payload_json)
+                    break
+
+            if disc_skipped:
+                cursor_states["discussions"] = {
+                    "status": disc_status,
+                    "not_modified": True,
+                    "skipped": True,
+                }
+            else:
+                disc_digest = hashlib.sha256(
+                    json.dumps(disc_nodes[:eff_max], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+                ).hexdigest()
+                disc_etag = f'"gql-{disc_digest[:16]}"'
+                if disc_cursor.get("etag") == disc_etag:
+                    cursor_states["discussions"] = {
+                        "status": disc_status,
+                        "not_modified": True,
+                        "etag": disc_etag,
+                        "pages": disc_pages,
+                    }
+                else:
+                    any_modified = True
+                    if disc_nodes:
+                        collected.append({"discussions": disc_nodes[:eff_max]})
+                    cursor_states["discussions"] = {
+                        "status": disc_status,
+                        "not_modified": False,
+                        "etag": disc_etag,
+                        "pages": disc_pages,
+                    }
+                    if not dry_run:
+                        eos_remote_transport.save_remote_cursor(
+                            root,
+                            disc_cursor_key,
+                            etag=disc_etag,
+                            url=gql_url,
+                            last_status=disc_status,
+                        )
 
         raw_payloads = collected
         all_not_modified = not any_modified
@@ -1800,6 +1963,7 @@ def sync_github_community_inbox(
         "drops": new_drops,
         "ingested": ingested_cards,
         "cursors": cursor_states,
+        "rate_limit": rate_limit_telemetry,
         "dedup_path": str(dedup_path),
     }
 
@@ -2047,8 +2211,40 @@ def send_github_community_reply(
         request_json: dict[str, Any] = {"body": built["body"]}
     else:
         api_url = "https://api.github.com/graphql"
+        raw_disc_ref = str(target_ref).strip()
+        disc_node_id = raw_disc_ref
+        disc_num = _resolve_issue_number_for_reply(raw_disc_ref)
+        if disc_num is not None and (not dry_run or transport_fn is not None):
+            gql_owner, gql_repo = clean_owner_repo.split("/", 1)
+            lookup_resp = eos_remote_transport.http_request(
+                api_url,
+                method="POST",
+                headers={"Accept": "application/vnd.github+json"},
+                json_body={
+                    "query": (
+                        "query($owner: String!, $repo: String!, $number: Int!) { "
+                        "repository(owner: $owner, name: $repo) { "
+                        "discussion(number: $number) { id url } } }"
+                    ),
+                    "variables": {"owner": gql_owner, "repo": gql_repo, "number": disc_num},
+                },
+                token_env=token_env,
+                require_token=(transport_fn is None),
+                repo_root=root,
+                transport_fn=transport_fn,
+            )
+            lookup_json = lookup_resp.get("json") if isinstance(lookup_resp.get("json"), dict) else {}
+            repo_data = (lookup_json.get("data") or {}).get("repository") if isinstance(lookup_json.get("data"), dict) else None
+            disc_obj = repo_data.get("discussion") if isinstance(repo_data, dict) else None
+            resolved_id = str(disc_obj.get("id") or "").strip() if isinstance(disc_obj, dict) else ""
+            if not resolved_id:
+                raise GitHubBridgeGateError(
+                    f"Cannot resolve GraphQL discussion node ID for {clean_owner_repo}#{disc_num}",
+                    decision="deny_invalid_target_ref",
+                )
+            disc_node_id = resolved_id
         variables: dict[str, Any] = {
-            "discussionId": str(target_ref).strip(),
+            "discussionId": disc_node_id,
             "body": built["body"],
         }
         if reply_to_id is not None and str(reply_to_id).strip():
@@ -2300,4 +2496,114 @@ def build_autopilot_pr_payload(
         "proof_summary": safe_proof_md,
         "diff_stats": dict(diff_stats) if isinstance(diff_stats, Mapping) else diff_stats,
         "gate_decision": gate_decision,
+    }
+
+
+def create_autopilot_draft_pr(
+    repo_root: Path | str,
+    *,
+    owner_repo: str,
+    card: Any,
+    branch: str,
+    base_branch: str = "main",
+    proof_summary: Any = "",
+    diff_stats: Any = None,
+    gate_kwargs: Mapping[str, Any] | None = None,
+    token_env: str = "GITHUB_TOKEN",
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    dry_run: bool = False,
+    limits: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Build and optionally create an always-Draft Autopilot PR via ``eos_remote_transport``."""
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    clean_owner_repo = str(owner_repo or "").strip()
+    if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
+        raise GitHubBridgeGateError(f"Invalid GitHub owner_repo {owner_repo!r}", decision="deny_invalid_owner_repo")
+
+    built = build_autopilot_pr_payload(
+        card,
+        branch,
+        base_branch=base_branch,
+        proof_summary=proof_summary,
+        diff_stats=diff_stats,
+        gate_kwargs=gate_kwargs,
+    )
+    api_url = f"https://api.github.com/repos/{clean_owner_repo}/pulls"
+    pr_request = {
+        "title": built["title"],
+        "body": built["body"],
+        "head": built["head"],
+        "base": built["base"],
+        "draft": True,
+    }
+    fuse_res = eos_remote_transport.check_and_record_outbound_fuse(
+        root,
+        kind="pr",
+        target_ref=f"{clean_owner_repo}:{built['head']}",
+        body=built["body"],
+        thread_id=f"github:pr:{clean_owner_repo}:{built['head']}",
+        now_ts=now_ts,
+        limits=limits,
+        dry_run=dry_run,
+        raise_on_deny=False,
+    )
+    if not fuse_res["allowed"]:
+        raise GitHubBridgeGateError(
+            f"Autopilot draft PR blocked by rate fuse: {fuse_res['reason']}",
+            decision="deny_rate_fuse",
+            details={"fuse": fuse_res},
+        )
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "created": False,
+            "owner_repo": clean_owner_repo,
+            "url": eos_remote_transport.redact_url(api_url),
+            "payload": pr_request,
+            "gate_decision": built["gate_decision"],
+            "fuse": fuse_res,
+        }
+
+    resp = eos_remote_transport.http_request(
+        api_url,
+        method="POST",
+        headers={"Accept": "application/vnd.github+json"},
+        json_body=pr_request,
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=root,
+        transport_fn=transport_fn,
+    )
+    resp_json = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+    pr_url = str(resp_json.get("html_url") or resp_json.get("url") or api_url)
+    effect = eos_remote_transport.record_external_effect(
+        root,
+        card_uid=built["card_id"],
+        decision_ids=(),
+        kind="autopilot_draft_pr",
+        target_ref=f"{clean_owner_repo}:{built['head']}",
+        url_or_msg_id=pr_url,
+        reversibility_class=eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+        metadata={"owner_repo": clean_owner_repo, "branch": built["head"], "base": built["base"], "draft": True},
+    )
+    return {
+        "ok": True,
+        "dry_run": False,
+        "created": True,
+        "owner_repo": clean_owner_repo,
+        "url": pr_url,
+        "number": resp_json.get("number"),
+        "draft": True,
+        "auto_merge": False,
+        "payload": pr_request,
+        "gate_decision": built["gate_decision"],
+        "fuse": fuse_res,
+        "effect": effect,
+        "response": resp,
     }

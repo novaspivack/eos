@@ -34,7 +34,7 @@ eos --version
 
 ## Disclosure (Hermes Catalog Rule 13)
 
-- **Configuration-only package:** Contains `plugin.json`, `mcp.json`, `README.md`, and `skills/eos-workflow/SKILL.md` — zero bundled Python runtime code, zero pip dependencies installed by the plugin, zero background daemons, and zero self-updaters.
+- **Configuration-only package:** Contains `plugin.json`, `mcp.json`, `README.md`, `skills/eos-workflow/SKILL.md`, `skills/eos-govern/SKILL.md`, and the 14 `/eos*` skill directories (`skills/eos*/SKILL.md`) — zero bundled Python runtime code, zero pip dependencies installed by the plugin, zero background daemons, and zero self-updaters.
 - **Local executable invocation:** When enabled, the host harness starts the user's locally installed `eos` binary over stdio (`eos mcp serve --profile cos`) to read and manage EOS Markdown state (`_eos/`, `.eos-board/`, `.eos-local/`) inside local Git repositories.
 - **Zero network / zero telemetry / zero credential harvesting:** EOS performs zero outbound network requests, sends zero telemetry, and requires no API keys or OAuth credentials. All human-only security escapes remain blocked from MCP.
 

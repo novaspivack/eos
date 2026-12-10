@@ -68,7 +68,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install PyYAML (only core EOS runtime dependency)
-        run: python -m pip install --upgrade pyyaml
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
 
       - name: Run frozen golden eval suite and enforce fail-closed bounds
         run: |

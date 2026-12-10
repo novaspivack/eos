@@ -1088,10 +1088,39 @@ def generate_postmortem(epic_path: str | Path, inc_id: str) -> dict[str, Any]:
     }
 
 
-def site_snapshot(repo_root: Any) -> dict[str, Any]:
+def _discover_snapshot_epics(root: Path) -> list[Any]:
+    """Discover board epics plus any configured stream epics (including private streams)."""
+    epics = list(epic_mod._iter_repo_epics_for_board(root))
+    seen: set[Path] = {ep.root.resolve() for ep in epics}
+    try:
+        import streams as streams_mod  # noqa: E402
+    except ImportError:
+        return epics
+    _cfg, configured = streams_mod._resolve_configured_streams(root)
+    for st in configured:
+        kind = str(st.get("kind") or "").strip().lower()
+        rel_path = str(st.get("path") or "").strip()
+        if kind not in {"eos_epics", "epics_dir"} or not rel_path:
+            continue
+        base_dir = (root / rel_path).resolve()
+        if not base_dir.is_dir():
+            continue
+        for ep_dir in streams_mod._discover_epic_dirs(base_dir):
+            resolved = ep_dir.resolve()
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            try:
+                epics.append(epic_mod.load_epic(resolved))
+            except epic_mod.EosError:
+                pass
+    return epics
+
+
+def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection for ``snapshot['modules']['releases']``."""
     root = Path(repo_root).expanduser().resolve()
-    epics = epic_mod._iter_repo_epics_for_board(root)
+    epics = _discover_snapshot_epics(root)
     releases: list[dict[str, Any]] = []
     incidents: list[dict[str, Any]] = []
     blocking_bugs: list[dict[str, Any]] = []
@@ -1100,6 +1129,8 @@ def site_snapshot(repo_root: Any) -> dict[str, Any]:
         cards, _ = epic_mod.load_cards(ep)
         for c in cards.values():
             if c.error:
+                continue
+            if exclude_private and eos_proof._is_card_or_epic_private(root, ep, c):
                 continue
             if _is_rel_card(c):
                 releases.append(evaluate_release_gates(ep, cards, c))

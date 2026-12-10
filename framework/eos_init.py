@@ -1556,6 +1556,20 @@ def run_repo_init(
         _launch_dashboard_best_effort(target_root, port=port, serve_fn=serve_fn)
 
     badge_md = build_verified_badge_snippet(resolved_root)
+    starter_epic_dir = str(starter_res.get("epic_dir") or "specs/EPIC_001_...")
+    next_steps = (
+        [
+            f"python3 {trial_dir_str}/eos/epic.py site serve --writable --port 8766",
+            f"python3 {trial_dir_str}/eos/epic.py ready --epic {starter_epic_dir}",
+            f"python3 {trial_dir_str}/eos/epic.py mcp config --client claude",
+        ]
+        if trial
+        else [
+            "eos site serve --writable --port 8766",
+            f"eos ready --epic {starter_epic_dir}",
+            "eos mcp config --client <claude|cursor|codex|antigravity>",
+        ]
+    )
 
     return {
         "ok": True,
@@ -1574,6 +1588,7 @@ def run_repo_init(
         "verification": verify_res,
         "dashboard_opened": bool(should_open),
         "verified_badge_markdown": badge_md,
+        "next_steps": next_steps,
         "message": (
             f"Initialized EOS trial copy at {target_root} (original repo untouched)."
             if trial
@@ -1670,6 +1685,13 @@ def format_init_summary(result: dict[str, Any]) -> str:
     if result.get("trial_dir"):
         lines.append(f"  Trial copy:     {result['trial_dir']}")
         lines.append(f"  Launch UI:      python3 {result['trial_dir']}/eos/epic.py site serve --writable --port 8766")
+    elif result.get("status") == "applied":
+        starter = result.get("starter_epic") if isinstance(result.get("starter_epic"), dict) else {}
+        epic_dir = str(starter.get("epic_dir") or "specs/EPIC_001_...")
+        lines.append("  Next 3 Steps:")
+        lines.append("    1. Launch live UI:   eos site serve --writable --port 8766")
+        lines.append(f"    2. View ready cards: eos ready --epic {epic_dir}")
+        lines.append("    3. Wire IDE / MCP:   eos mcp config --client <claude|cursor|codex|antigravity>")
     return "\n".join(lines)
 
 

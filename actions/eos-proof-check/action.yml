@@ -23,6 +23,10 @@ inputs:
     description: "Require distinct writer vs auditor agent/model family sign-off"
     required: false
     default: "false"
+  require-signed-commits:
+    description: "Require valid GPG/SSH/X.509 commit signatures across PR commits"
+    required: false
+    default: "false"
   fail-on-unlinked:
     description: "Fail when strict=true and no EOS card is linked to the PR"
     required: false
@@ -77,6 +81,7 @@ runs:
         INPUT_STRICT: ${{ inputs.strict }}
         INPUT_STRICT_SCOPE: ${{ inputs.strict-scope }}
         INPUT_REQUIRE_CROSS_MODEL: ${{ inputs.require-cross-model }}
+        INPUT_REQUIRE_SIGNED_COMMITS: ${{ inputs.require-signed-commits }}
         INPUT_FAIL_ON_UNLINKED: ${{ inputs.fail-on-unlinked }}
         INPUT_EOS_VERSION: ${{ inputs.eos-version }}
         INPUT_UPSERT_COMMENT: ${{ inputs.upsert-comment }}
@@ -93,6 +98,7 @@ runs:
         python3 - <<'PY'
         import json
         import os
+        import re
         import subprocess
         import sys
         import urllib.error
@@ -144,7 +150,7 @@ runs:
         try:
             import yaml  # noqa: F401
         except ImportError:
-            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "pyyaml"], check=True)
+            subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PyYAML>=6.0.4,<7"], check=True)
 
         # 3. Locate EOS CLI or fallback to epic-operating-system package
         eos_cli = next(
@@ -261,6 +267,8 @@ runs:
             cmd.append("--strict-scope")
         if _truthy(os.environ.get("INPUT_REQUIRE_CROSS_MODEL", "false")):
             cmd.append("--require-cross-model")
+        if _truthy(os.environ.get("INPUT_REQUIRE_SIGNED_COMMITS", "false")):
+            cmd.append("--require-signed-commits")
 
         proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, check=False)
         if not proof_json_path.is_file():
@@ -306,14 +314,30 @@ runs:
                     "User-Agent": "eos-proof-check",
                 }
                 try:
-                    list_req = urllib.request.Request(f"{api_base}/issues/{pr_number}/comments?per_page=100", headers=headers)
                     existing_id = None
-                    with urllib.request.urlopen(list_req, timeout=15) as resp:
-                        comments = json.loads(resp.read().decode("utf-8"))
-                        for c in comments:
-                            if (c.get("user") or {}).get("login") == "github-actions[bot]" and marker in str(c.get("body") or ""):
-                                existing_id = c.get("id")
+                    comments_url = f"{api_base}/issues/{pr_number}/comments?per_page=100"
+                    for _ in range(10):
+                        if not comments_url:
+                            break
+                        list_req = urllib.request.Request(comments_url, headers=headers)
+                        with urllib.request.urlopen(list_req, timeout=15) as resp:
+                            comments = json.loads(resp.read().decode("utf-8"))
+                            for c in comments:
+                                login = str((c.get("user") or {}).get("login") or "")
+                                body_txt = str(c.get("body") or "")
+                                if marker in body_txt and (login == "github-actions[bot]" or login.endswith("[bot]") or not login):
+                                    existing_id = c.get("id")
+                                    break
+                            if existing_id is not None:
                                 break
+                            link_hdr = resp.headers.get("Link") or resp.headers.get("link") or ""
+                            next_url = None
+                            for part in link_hdr.split(","):
+                                m_link = re.match(r'\s*<([^>]+)>\s*;\s*rel=["\']?next["\']?', part.strip(), re.IGNORECASE)
+                                if m_link and m_link.group(1).startswith("https://api.github.com/"):
+                                    next_url = m_link.group(1)
+                                    break
+                            comments_url = next_url
                     payload_bytes = json.dumps({"body": md_text}).encode("utf-8")
                     if existing_id is not None:
                         req = urllib.request.Request(

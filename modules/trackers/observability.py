@@ -9,6 +9,7 @@ tokens, PII, and host home paths before card rendering or snapshot pinning.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 import sys
@@ -71,7 +72,7 @@ _SENSITIVE_HEADER_RE = re.compile(
     r"(?!\[REDACTED_|\"\[REDACTED_|null\b|None\b)([^\s\r\n,;][^\r\n,;]{3,})"
 )
 
-_SENTRY_TOKEN_RE = re.compile(r"\bsntry[su]_[A-Za-z0-9_=-]{8,}\b")
+_SENTRY_TOKEN_RE = re.compile(r"\bsntry[suo]_[A-Za-z0-9_=-]{8,}\b")
 
 _OBS_ENV_TOKEN_RE = re.compile(
     r"(?im)(\b(?:dd_api_key|dd_app_key|dd_application_key|sentry_auth_token|sentry_dsn|database_url)[ \t]*[:=][ \t]*)"
@@ -89,6 +90,21 @@ _IP_ASSIGN_RE = re.compile(
     r"(?im)(\b(?:ip_address|client_ip|remote_addr|x-forwarded-for|x-real-ip)[ \t]*[:=][ \t]*)"
     r"(?!\[REDACTED_)([0-9a-fA-F:.]{3,})"
 )
+_IPV6_CAND_RE = re.compile(r"(?<![A-Za-z0-9:])(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}(?:%[A-Za-z0-9._-]+)?(?![A-Za-z0-9:])")
+
+
+def _scrub_ipv6_match(m: re.Match[str]) -> str:
+    tok = m.group(0)
+    base = tok.split("%", 1)[0]
+    if base.count(":") < 2:
+        return tok
+    try:
+        addr = ipaddress.ip_address(base)
+    except ValueError:
+        return tok
+    if addr.version != 6 or str(addr) == "::1":
+        return tok
+    return "[REDACTED_IP]"
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _PHONE_US_RE = re.compile(
     r"(?<![\d-])(?:\+?1[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?![\d-])"
@@ -295,6 +311,7 @@ def scrub_observability_text(text: str | None, *, scrub_pii: bool = True) -> str
             lambda m: m.group(0) if m.group(0) in ("127.0.0.1", "0.0.0.0") else "[REDACTED_IP]",
             out,
         )
+        out = _IPV6_CAND_RE.sub(_scrub_ipv6_match, out)
         out = _EMAIL_RE.sub("[REDACTED_EMAIL]", out)
         out = _SSN_RE.sub("[REDACTED_SSN]", out)
         out = _CREDIT_CARD_RE.sub(
@@ -363,6 +380,14 @@ def scrub_observability_payload(
 
 def _extract_label_names(raw_labels: Any) -> list[str]:
     names: list[str] = []
+    if isinstance(raw_labels, str):
+        for part in raw_labels.split(","):
+            clean = " ".join(_sanitize_text(part).splitlines()).strip()
+            if clean and clean not in names:
+                names.append(clean)
+            if len(names) >= 20:
+                break
+        return names
     if isinstance(raw_labels, dict):
         for k, v in list(raw_labels.items())[:15]:
             clean_k = " ".join(_sanitize_text(str(k or "")).splitlines()).strip()
@@ -465,6 +490,21 @@ def normalize_sentry_item(raw: dict[str, Any], raw_unscrubbed: dict[str, Any] | 
         exc_values = [v for v in exc_block["values"] if isinstance(v, dict)]
     elif isinstance(exc_block, dict):
         exc_values = [exc_block]
+
+    entries = scrubbed.get("entries")
+    if isinstance(entries, list):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            etype = str(entry.get("type") or "").strip().lower()
+            edata = entry.get("data") if isinstance(entry.get("data"), dict) else {}
+            if etype == "exception" and not exc_values:
+                if isinstance(edata.get("values"), list):
+                    exc_values = [v for v in edata["values"] if isinstance(v, dict)]
+                elif edata:
+                    exc_values = [edata]
+            elif etype == "message" and not logentry and edata:
+                logentry = edata
 
     first_exc = exc_values[0] if exc_values else {}
     exc_type = str(first_exc.get("type") or metadata.get("type") or "").strip()

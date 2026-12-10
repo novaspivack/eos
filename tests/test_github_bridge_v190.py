@@ -243,7 +243,7 @@ def test_sync_github_community_inbox_etag_304_zero_cost(tmp_path: Path) -> None:
             return {"status": 304, "headers": {"ETag": '"etag-issues-1"'}}
         if headers.get("If-None-Match") == '"etag-comments-1"' and "/issues/comments" in url:
             return {"status": 304, "headers": {"ETag": '"etag-comments-1"'}}
-        if "/discussions" in url:
+        if "/graphql" in url or "/discussions" in url:
             return {"status": 404, "text": "Not Found"}
         if "/issues/comments" in url:
             return {

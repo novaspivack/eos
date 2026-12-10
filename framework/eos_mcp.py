@@ -28,6 +28,7 @@ import json
 import math
 import os
 import re
+import shutil
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -302,6 +303,15 @@ MCP_CLIENT_SPECS: dict[str, McpClientSpec] = {
             transport_fields={"type": "local", "enabled": True},
             default_config_hint="~/.config/opencode/opencode.json",
             rule_targets=("opencode.md",),
+        ),
+        McpClientSpec(
+            client_id="codex",
+            display_name="OpenAI Codex",
+            wave=1,
+            config_format="toml",
+            wrapper_path=("mcp_servers", "eos"),
+            default_config_hint="~/.codex/config.toml",
+            rule_targets=("AGENTS.md",),
         ),
         McpClientSpec(
             client_id="cline",
@@ -7850,7 +7860,12 @@ class EosMcpServer:
             raise _JsonRpcError(-32602, "resources/read requires a string 'uri'")
         clean_uri = uri.strip()
         raw_ex = params.get("exclude_private")
-        exclude_private_req = False if raw_ex is False else True
+        if raw_ex is None:
+            exclude_private_req = self.profile != "owner_readonly"
+        elif isinstance(raw_ex, bool):
+            exclude_private_req = raw_ex
+        else:
+            exclude_private_req = bool(raw_ex)
         readers: dict[str, Callable[[], dict[str, Any]]] = {
             "eos://overview": lambda: _tool_overview(
                 self, {"exclude_private": exclude_private_req}, _for_resource=True
@@ -8305,8 +8320,17 @@ def build_mcp_client_config(
         args = serve_args
     else:
         tool_path = Path(__file__).resolve().parent / "epic.py"
-        command = "python3"
-        args = [str(tool_path), *serve_args]
+        if os.environ.get("EOS_PACKAGE_INSTALL") == "1" or not tool_path.is_file():
+            pkg_eos = shutil.which("eos")
+            if pkg_eos:
+                command = pkg_eos
+                args = serve_args
+            else:
+                command = sys.executable or "python3"
+                args = ["-m", "eos_pkg", *serve_args]
+        else:
+            command = "python3"
+            args = [str(tool_path), *serve_args]
 
     spec = MCP_CLIENT_SPECS[client]
     entry: dict[str, Any] = dict(spec.transport_fields)
@@ -8331,6 +8355,45 @@ def build_mcp_client_config(
     return root_obj
 
 
+def format_mcp_client_config(
+    repo_root: Path | str,
+    *,
+    profile: str = "cos",
+    client: str = "generic",
+    agent: str = "cos-agent",
+) -> str:
+    """Render ready-to-paste MCP client configuration in the client's native format (JSON, YAML, or TOML)."""
+    cfg = build_mcp_client_config(repo_root, profile=profile, client=client, agent=agent)
+    spec = MCP_CLIENT_SPECS[client]
+    if spec.config_format == "yaml":
+        try:
+            import yaml  # noqa: PLC0415
+
+            return yaml.safe_dump(cfg, sort_keys=False)
+        except Exception:  # pragma: no cover - stdlib fallback
+            ext = cfg.get("extensions", {}).get("eos", {})
+            args_lines = "\n".join(f"      - {json.dumps(a)}" for a in ext.get("args", []))
+            return (
+                "extensions:\n"
+                "  eos:\n"
+                f"    name: {json.dumps(ext.get('name', 'eos'))}\n"
+                f"    type: {json.dumps(ext.get('type', 'stdio'))}\n"
+                f"    enabled: {'true' if ext.get('enabled', True) else 'false'}\n"
+                f"    cmd: {json.dumps(ext.get('cmd', 'python3'))}\n"
+                "    args:\n"
+                f"{args_lines}\n"
+            )
+    if spec.config_format == "toml":
+        srv = cfg.get("mcp_servers", {}).get("eos", {})
+        args_toml = ", ".join(json.dumps(a) for a in srv.get("args", []))
+        return (
+            "[mcp_servers.eos]\n"
+            f"command = {json.dumps(srv.get('command', 'python3'))}\n"
+            f"args = [{args_toml}]\n"
+        )
+    return json.dumps(cfg, indent=2) + "\n"
+
+
 __all__ = [
     "DEFAULT_PROTOCOL_VERSION",
     "EosMcpServer",
@@ -8350,5 +8413,6 @@ __all__ = [
     "build_mcp_client_config",
     "evaluate_mcp_resource_gate",
     "evaluate_mcp_tool_gate",
+    "format_mcp_client_config",
     "serve_stdio",
 ]

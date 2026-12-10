@@ -24,6 +24,7 @@ import contextlib
 import json
 import os
 import re
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -53,6 +54,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "",
         "requires_key": False,
         "local_detect": False,
+        "supports_reasoning": False,
+        "supports_streaming": False,
         "notes": "Zero API keys, zero AI inference: explicit /commands and structured repo lookup only. Choose Ollama/LM Studio ($0 local LLM) or a cloud provider for natural-language reasoning and prose drafting.",
     },
     {
@@ -64,6 +67,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "",
         "requires_key": False,
         "local_detect": True,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Connects to local Ollama OpenAI-compatible server on 127.0.0.1:11434.",
     },
     {
@@ -75,6 +80,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "",
         "requires_key": False,
         "local_detect": True,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Connects to local LM Studio OpenAI-compatible server on 127.0.0.1:1234.",
     },
     {
@@ -86,6 +93,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "OPENROUTER_API_KEY",
         "requires_key": True,
         "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Route to any OpenRouter model slug (e.g. anthropic/claude-sonnet-4, google/gemini-2.5-flash, openai/gpt-4.1-mini).",
     },
     {
@@ -97,6 +106,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "OPENAI_API_KEY",
         "requires_key": True,
         "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Standard OpenAI Chat Completions API.",
     },
     {
@@ -108,6 +119,8 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "ANTHROPIC_API_KEY",
         "requires_key": True,
         "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Anthropic Messages API.",
     },
     {
@@ -119,7 +132,61 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "GEMINI_API_KEY",
         "requires_key": True,
         "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
         "notes": "Google Gemini REST API (Paid Tier recommended).",
+    },
+    {
+        "id": "deepseek",
+        "label": "DeepSeek",
+        "kind": "openai_compat",
+        "default_base_url": "https://api.deepseek.com/v1",
+        "default_model": "deepseek-chat",
+        "default_api_key_env": "DEEPSEEK_API_KEY",
+        "requires_key": True,
+        "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
+        "notes": "DeepSeek OpenAI-compatible API (deepseek-chat, deepseek-reasoner).",
+    },
+    {
+        "id": "xai",
+        "label": "xAI / Grok",
+        "kind": "openai_compat",
+        "default_base_url": "https://api.x.ai/v1",
+        "default_model": "grok-3-mini",
+        "default_api_key_env": "XAI_API_KEY",
+        "requires_key": True,
+        "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
+        "notes": "xAI Grok OpenAI-compatible API (grok-3-mini, grok-3).",
+    },
+    {
+        "id": "groq",
+        "label": "Groq",
+        "kind": "openai_compat",
+        "default_base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "default_api_key_env": "GROQ_API_KEY",
+        "requires_key": True,
+        "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
+        "notes": "Groq fast inference OpenAI-compatible API (llama-3.3-70b-versatile).",
+    },
+    {
+        "id": "mistral",
+        "label": "Mistral",
+        "kind": "openai_compat",
+        "default_base_url": "https://api.mistral.ai/v1",
+        "default_model": "mistral-small-latest",
+        "default_api_key_env": "MISTRAL_API_KEY",
+        "requires_key": True,
+        "local_detect": False,
+        "supports_reasoning": True,
+        "supports_streaming": True,
+        "notes": "Mistral AI OpenAI-compatible API (mistral-small-latest, mistral-large-latest).",
     },
     {
         "id": "openai_compat",
@@ -130,7 +197,9 @@ PROVIDER_CATALOG: list[dict[str, Any]] = [
         "default_api_key_env": "EOS_CUSTOM_API_KEY",
         "requires_key": False,
         "local_detect": True,
-        "notes": "Any vLLM, LiteLLM, Together, Groq, or self-hosted /v1/chat/completions server.",
+        "supports_reasoning": True,
+        "supports_streaming": True,
+        "notes": "Any vLLM, LiteLLM, Together, Fireworks, or self-hosted /v1/chat/completions server.",
     },
 ]
 
@@ -326,6 +395,7 @@ def load_settings(repo_root: Path | str) -> dict[str, Any]:
     env_provider = os.environ.get("EOS_CHAT_PROVIDER", "").strip().lower()
     env_model = os.environ.get("EOS_CHAT_MODEL", "").strip()
     env_base = os.environ.get("EOS_CHAT_BASE_URL", "").strip()
+    env_key_env = os.environ.get("EOS_CHAT_API_KEY_ENV", "").strip()
     if env_provider in PROVIDER_MAP:
         merged["provider"] = env_provider
         spec = PROVIDER_MAP[env_provider]
@@ -333,17 +403,23 @@ def load_settings(repo_root: Path | str) -> dict[str, Any]:
             merged["model"] = spec["default_model"]
         if not env_base and not repo_raw.get("base_url") and not global_raw.get("base_url"):
             merged["base_url"] = spec["default_base_url"]
-        if not repo_raw.get("api_key_env") and not global_raw.get("api_key_env"):
+        if not env_key_env and not repo_raw.get("api_key_env") and not global_raw.get("api_key_env"):
             merged["api_key_env"] = spec["default_api_key_env"]
         source = "env"
     if env_model:
         merged["model"] = env_model
+        source = "env"
     if env_base:
         merged["base_url"] = env_base
+        source = "env"
+    if env_key_env:
+        merged["api_key_env"] = env_key_env
+        source = "env"
 
     try:
         clean = _sanitize_settings(merged)
-    except ValueError:
+    except ValueError as exc:
+        sys.stderr.write(f"[eos-chat] Invalid chat settings ({exc}); falling back to defaults.\n")
         clean = dict(DEFAULT_SETTINGS)
 
     spec = PROVIDER_MAP[clean["provider"]]

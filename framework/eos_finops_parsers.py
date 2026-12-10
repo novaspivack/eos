@@ -16,6 +16,7 @@ runtime dependencies, zero ``shell=True``, and zero nested ``epic_lock`` +
 from __future__ import annotations
 
 import collections
+import gzip
 import hashlib
 import http.server
 import inspect
@@ -30,6 +31,7 @@ import stat
 import threading
 import time
 import urllib.parse
+import zlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -97,6 +99,7 @@ OTLP_RECEIVER_GATE_DECISIONS: tuple[str, ...] = (
 )
 
 ALLOWLISTED_OTLP_FIELDS: tuple[str, ...] = (
+    "schema_version",
     "input_tokens",
     "output_tokens",
     "cache_read_tokens",
@@ -1032,11 +1035,10 @@ def _extract_codex_usage_and_meta(
 
     if raw_type == "event_msg" and payload_type == "token_count":
         info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
+        # Never fall back to cumulative `total_token_usage` on streamed token_count events.
         usage = (
             info.get("last_token_usage")
             if isinstance(info.get("last_token_usage"), dict)
-            else info.get("total_token_usage")
-            if isinstance(info.get("total_token_usage"), dict)
             else payload.get("usage")
             if isinstance(payload.get("usage"), dict)
             else None
@@ -1054,8 +1056,6 @@ def _extract_codex_usage_and_meta(
             if isinstance(obj.get("usage"), dict)
             else payload.get("usage")
             if isinstance(payload.get("usage"), dict)
-            else info.get("total_token_usage")
-            if isinstance(info.get("total_token_usage"), dict)
             else None
         )
         return "token_count", usage, model, sid, raw_ts
@@ -1219,13 +1219,22 @@ def parse_codex_jsonl(
         eff_in = in_tok or 0
         eff_out = out_tok or 0
         eff_cached = cached_tok or 0
+        cached_from_input_details = (
+            "cached_input_tokens" not in usage
+            and "cache_read_input_tokens" not in usage
+            and "cached_tokens" in in_details
+        )
         if total_tok is not None and total_tok >= (eff_in + eff_out):
             eff_total = total_tok
+        elif cached_from_input_details:
+            # OpenAI Responses API `input_tokens` already includes `input_tokens_details.cached_tokens`.
+            eff_total = eff_in + eff_out
         else:
             eff_total = eff_in + eff_out + eff_cached
 
         ts_iso, ts_epoch = _parse_timestamp_fields(raw_ts)
         events.append({
+            "schema_version": 1,
             "tool": "codex",
             "model": model,
             "model_family": eos_finops._normalize_model_family(model or "codex"),
@@ -1434,6 +1443,7 @@ _OTLP_ALLOWED_ATTR_KEYS: frozenset[str] = frozenset({
     "gen_ai.request.model",
     "gen_ai.response.model",
     "gen_ai.system",
+    "gen_ai.provider.name",
     "gen_ai.tool.name",
     "gen_ai.conversation.id",
     "gen_ai.client.operation.duration",
@@ -1654,6 +1664,7 @@ def project_otlp_metric_record(
         or res_attrs.get("service.name")
         or merged.get("service.name")
         or merged.get("gen_ai.system")
+        or merged.get("gen_ai.provider.name")
         or default_tool_name
         or "antigravity"
     ).strip()[:64]
@@ -1686,6 +1697,7 @@ def project_otlp_metric_record(
     hashed_sid = _hash_session_id(raw_sid)
 
     return {
+        "schema_version": 1,
         "input_tokens": int(in_tok),
         "output_tokens": int(out_tok),
         "cache_read_tokens": int(cr_tok),
@@ -2623,13 +2635,16 @@ class OtlpLoopbackServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                 raw_ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
                 ctype_json = raw_ctype == "application/json"
 
+                raw_te = (self.headers.get("Transfer-Encoding") or "").strip().lower()
+                is_chunked = "chunked" in [t.strip() for t in raw_te.split(",") if t.strip()]
+                raw_ce = (self.headers.get("Content-Encoding") or "").strip().lower()
                 raw_cl_hdr = self.headers.get("Content-Length")
                 content_len = _parse_content_length_header(raw_cl_hdr)
-                if raw_cl_hdr is not None and content_len is None:
+                if not is_chunked and raw_cl_hdr is not None and content_len is None:
                     self._send_json(400, {"error": "invalid_content_length", "message": "Invalid Content-Length header."})
                     return
 
-                payload_within_limit = (content_len is None) or (content_len <= srv.max_payload_bytes)
+                payload_within_limit = is_chunked or (content_len is None) or (content_len <= srv.max_payload_bytes)
                 pre_gate = evaluate_otlp_receiver_gate(
                     bind_is_loopback=True,
                     bearer_token_valid=bearer_ok,
@@ -2658,7 +2673,43 @@ class OtlpLoopbackServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     )
                     return
 
-                if content_len is None:
+                if is_chunked:
+                    chunks: list[bytes] = []
+                    total_read = 0
+                    try:
+                        while True:
+                            size_line = self.rfile.readline(128)
+                            if not size_line or not size_line.endswith(b"\n"):
+                                raise ValueError("Truncated chunked header")
+                            size_tok = size_line.split(b";", 1)[0].strip()
+                            chunk_size = int(size_tok, 16)
+                            if chunk_size < 0:
+                                raise ValueError("Negative chunk size")
+                            if chunk_size == 0:
+                                while True:
+                                    trailer = self.rfile.readline(256)
+                                    if not trailer or trailer in (b"\r\n", b"\n"):
+                                        break
+                                break
+                            total_read += chunk_size
+                            if total_read > srv.max_payload_bytes:
+                                self._send_json(
+                                    413,
+                                    {"error": "payload_too_large", "message": f"Payload exceeds {srv.max_payload_bytes} bytes."},
+                                )
+                                return
+                            chunk_data = self.rfile.read(chunk_size)
+                            if len(chunk_data) != chunk_size:
+                                raise ValueError("Truncated chunk body")
+                            chunks.append(chunk_data)
+                            crlf = self.rfile.readline(8)
+                            if crlf not in (b"\r\n", b"\n"):
+                                raise ValueError("Missing chunk terminator")
+                    except ValueError:
+                        self._send_json(400, {"error": "invalid_chunked_body", "message": "Malformed Transfer-Encoding: chunked body."})
+                        return
+                    raw_body = b"".join(chunks)
+                elif content_len is None:
                     raw_body = self.rfile.read(srv.max_payload_bytes + 1)
                 else:
                     raw_body = self.rfile.read(min(content_len, srv.max_payload_bytes + 1))
@@ -2668,6 +2719,31 @@ class OtlpLoopbackServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                         413,
                         {"error": "payload_too_large", "message": f"Payload exceeds {srv.max_payload_bytes} bytes."},
                     )
+                    return
+
+                if raw_ce in ("gzip", "x-gzip", "deflate"):
+                    try:
+                        wbits = (16 + zlib.MAX_WBITS) if raw_ce in ("gzip", "x-gzip") else zlib.MAX_WBITS
+                        decomp = zlib.decompressobj(wbits)
+                        decompressed = decomp.decompress(raw_body, srv.max_payload_bytes + 1)
+                        if len(decompressed) > srv.max_payload_bytes or decomp.unconsumed_tail:
+                            self._send_json(
+                                413,
+                                {"error": "payload_too_large", "message": f"Decompressed payload exceeds {srv.max_payload_bytes} bytes."},
+                            )
+                            return
+                        raw_body = decompressed + decomp.flush()
+                        if len(raw_body) > srv.max_payload_bytes:
+                            self._send_json(
+                                413,
+                                {"error": "payload_too_large", "message": f"Decompressed payload exceeds {srv.max_payload_bytes} bytes."},
+                            )
+                            return
+                    except (zlib.error, EOFError, OSError):
+                        self._send_json(400, {"error": "invalid_compressed_body", "message": f"Invalid {raw_ce} Content-Encoding payload."})
+                        return
+                elif raw_ce and raw_ce != "identity":
+                    self._send_json(415, {"error": "unsupported_content_encoding", "message": f"Unsupported Content-Encoding: {raw_ce}"})
                     return
 
                 try:
@@ -2832,7 +2908,64 @@ _OPENCODE_COL_ALIASES: dict[str, tuple[str, ...]] = {
     "cost_usd": ("cost_usd", "cost"),
     "duration_ms": ("duration_ms", "wall_ms"),
     "timestamp": ("created_at", "time_created", "timestamp", "ts", "updated_at"),
+    "data": ("data", "payload"),
 }
+
+
+def _extract_opencode_data_fields(raw_data: Any) -> dict[str, Any]:
+    """Extract strictly allowlisted numeric/model/timestamp fields from OpenCode JSON ``data`` column."""
+    if not isinstance(raw_data, (str, bytes, bytearray)):
+        return {}
+    if isinstance(raw_data, (bytes, bytearray)):
+        raw_str = raw_data.decode("utf-8", errors="ignore").strip()
+    else:
+        raw_str = raw_data.strip()
+    if not raw_str or not raw_str.startswith("{") or len(raw_str) > MAX_JSONL_LINE_BYTES:
+        return {}
+    try:
+        obj = json.loads(raw_str)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(obj, dict):
+        return {}
+    tokens = obj.get("tokens") if isinstance(obj.get("tokens"), dict) else {}
+    cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+    time_obj = obj.get("time") if isinstance(obj.get("time"), dict) else {}
+    out: dict[str, Any] = {}
+    if tokens:
+        if "input" in tokens:
+            out["input_tokens"] = tokens.get("input")
+        if "output" in tokens:
+            out["output_tokens"] = tokens.get("output")
+        if "total" in tokens:
+            out["total_tokens"] = tokens.get("total")
+        if "read" in cache:
+            out["cache_read_tokens"] = cache.get("read")
+        if "write" in cache:
+            out["cache_write_tokens"] = cache.get("write")
+    for k_src, k_dst in (
+        ("modelID", "model"),
+        ("model_id", "model"),
+        ("model", "model"),
+        ("providerID", "provider"),
+        ("provider_id", "provider"),
+        ("provider", "provider"),
+        ("sessionID", "session_id"),
+        ("session_id", "session_id"),
+        ("cost", "cost_usd"),
+        ("cost_usd", "cost_usd"),
+    ):
+        if k_dst not in out and obj.get(k_src) is not None:
+            out[k_dst] = obj.get(k_src)
+    if time_obj:
+        if time_obj.get("created") is not None:
+            out["timestamp"] = time_obj.get("created")
+        if time_obj.get("completed") is not None and time_obj.get("created") is not None:
+            c_num = _otlp_nonneg_float(time_obj.get("created"))
+            e_num = _otlp_nonneg_float(time_obj.get("completed"))
+            if c_num is not None and e_num is not None and e_num >= c_num:
+                out["duration_ms"] = e_num - c_num
+    return out
 
 
 def _quote_sqlite_ident(name: str) -> str:
@@ -2927,6 +3060,9 @@ def ingest_opencode_sqlite(
     dry_run: bool = False,
     roll_into_ledger: bool = True,
     now_epoch: float | None = None,
+    since_rowid: int | dict[str, int] | None = None,
+    use_cursor: bool = False,
+    _state_files: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Isolated read-only SQLite helper for OpenCode usage rows (strict metric-only allowlist)."""
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
@@ -3000,6 +3136,23 @@ def ingest_opencode_sqlite(
     escaped_db = str(real_db).replace("%", "%25").replace("?", "%3F").replace("#", "%23")
     uri = f"file:{escaped_db}?mode=ro"
     events: list[dict[str, Any]] = []
+    state_key = f"opencode:{real_db}"
+    persisted_rowids: dict[str, int] = {}
+    if isinstance(since_rowid, dict):
+        for k, v in since_rowid.items():
+            if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                persisted_rowids[str(k)] = v
+    elif use_cursor:
+        st_files = _state_files
+        if st_files is None:
+            st_data = load_ingest_state(root)
+            st_files = st_data.get("files") if isinstance(st_data.get("files"), dict) else {}
+        prev_rec = st_files.get(state_key) if isinstance(st_files, dict) else None
+        if isinstance(prev_rec, dict) and isinstance(prev_rec.get("table_rowids"), dict):
+            for k, v in prev_rec["table_rowids"].items():
+                if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+                    persisted_rowids[str(k)] = v
+    max_rowid_by_table: dict[str, int] = dict(persisted_rowids)
 
     conn: sqlite3.Connection | None = None
     try:
@@ -3033,7 +3186,7 @@ def ingest_opencode_sqlite(
                         selected[logical] = actual_cols[cand]
                         break
 
-            if not any(k in selected for k in ("input_tokens", "output_tokens", "total_tokens")):
+            if not any(k in selected for k in ("input_tokens", "output_tokens", "total_tokens", "data")):
                 continue
 
             select_cols: list[str] = ["rowid AS _eos_rowid"]
@@ -3051,17 +3204,38 @@ def ingest_opencode_sqlite(
                 "cost_usd",
                 "duration_ms",
                 "timestamp",
+                "data",
             ):
                 if logical in selected:
                     select_cols.append(f"{_quote_sqlite_ident(selected[logical])} AS {_quote_sqlite_ident(logical)}")
                     col_order.append(logical)
 
-            sql = f"SELECT {', '.join(select_cols)} FROM {_quote_sqlite_ident(tbl)} ORDER BY rowid ASC LIMIT ?"
-            rows = conn.execute(sql, (remaining,)).fetchall()
+            tbl_since = (
+                int(since_rowid)
+                if isinstance(since_rowid, int) and not isinstance(since_rowid, bool)
+                else persisted_rowids.get(tbl, 0)
+            )
+            if tbl_since > 0:
+                sql = (
+                    f"SELECT {', '.join(select_cols)} FROM {_quote_sqlite_ident(tbl)} "
+                    "WHERE rowid > ? ORDER BY rowid ASC LIMIT ?"
+                )
+                rows = conn.execute(sql, (tbl_since, remaining)).fetchall()
+            else:
+                sql = f"SELECT {', '.join(select_cols)} FROM {_quote_sqlite_ident(tbl)} ORDER BY rowid ASC LIMIT ?"
+                rows = conn.execute(sql, (remaining,)).fetchall()
             remaining -= len(rows)
 
             for raw_row in rows:
                 row_map = dict(zip(col_order, raw_row))
+                raw_rowid_val = row_map.get("_eos_rowid")
+                if isinstance(raw_rowid_val, int) and not isinstance(raw_rowid_val, bool):
+                    max_rowid_by_table[tbl] = max(max_rowid_by_table.get(tbl, 0), raw_rowid_val)
+                data_fields = _extract_opencode_data_fields(row_map.get("data")) if "data" in row_map else {}
+                for k_df, v_df in data_fields.items():
+                    if row_map.get(k_df) is None:
+                        row_map[k_df] = v_df
+
                 in_tok = _otlp_nonneg_int(row_map.get("input_tokens")) or 0
                 out_tok = _otlp_nonneg_int(row_map.get("output_tokens")) or 0
                 cr_tok = _otlp_nonneg_int(row_map.get("cache_read_tokens")) or 0
@@ -3090,6 +3264,7 @@ def ingest_opencode_sqlite(
                 fp = f"sha256:{hashlib.sha256(fp_mat).hexdigest()}"
 
                 events.append({
+                    "schema_version": 1,
                     "tool": "opencode",
                     "tool_name": "opencode",
                     "model": eff_model,
@@ -3190,17 +3365,30 @@ def ingest_opencode_sqlite(
     else:
         ingested_events = len(events)
 
+    if not dry_run and use_cursor and max_rowid_by_table:
+        if _state_files is not None:
+            _state_files[state_key] = {"table_rowids": max_rowid_by_table}
+        else:
+            with ingest_state_lock(root):
+                st_cur = load_ingest_state(root)
+                st_files_map = dict(st_cur.get("files") or {})
+                st_files_map[state_key] = {"table_rowids": max_rowid_by_table}
+                _save_ingest_state(root, {"version": 1, "files": st_files_map})
+
     # Strip internal _raw_session_id before returning
     public_events = [
         {k: v for k, v in ev.items() if k != "_raw_session_id" and k != "explicit_cost_usd"}
         for ev in events
     ]
+    new_since_rowid = max(max_rowid_by_table.values()) if max_rowid_by_table else 0
     return {
         "tool": "opencode",
         "path": str(real_db),
         "events": public_events,
         "ingested_events": ingested_events,
         "skipped_duplicates": skipped_duplicates,
+        "max_rowid_by_table": max_rowid_by_table,
+        "new_since_rowid": new_since_rowid,
         "parse_warnings": warnings,
         "warnings": warnings,
     }
@@ -3391,7 +3579,11 @@ def ingest_local_sessions(
                         dry_run=dry_run,
                         roll_into_ledger=False,
                         now_epoch=ref_epoch,
+                        use_cursor=True,
+                        _state_files=state_files,
                     )
+                    if not dry_run and oc_res.get("max_rowid_by_table"):
+                        state_dirty = True
                     if oc_res["parse_warnings"]:
                         warnings.extend(oc_res["parse_warnings"])
                         tool_stats["warnings"] += len(oc_res["parse_warnings"])
@@ -3729,6 +3921,259 @@ def record_explicit_usage(
     }
 
 
+def parse_devin_sessions(
+    source: Path | str | dict[str, Any] | list[Any],
+    *,
+    allowed_root: Path | str | None = None,
+) -> dict[str, Any]:
+    """Parse Cognition Devin API/export JSON payloads (zero network calls, zero prompt capture)."""
+    warnings: list[dict[str, Any]] = []
+    source_label = "<memory>"
+    raw_obj: Any = source
+
+    if isinstance(source, (Path, str)):
+        if isinstance(source, str) and source.lstrip().startswith(("{", "[")):
+            try:
+                raw_obj = json.loads(source)
+            except json.JSONDecodeError as exc:
+                warnings.append(
+                    _make_warning(
+                        tool="devin",
+                        code="invalid_json",
+                        message=f"Failed to parse Devin JSON payload: {exc}",
+                    )
+                )
+                return {"tool": "devin", "events": [], "parse_warnings": warnings}
+        else:
+            p = Path(source)
+            source_label = str(p)
+            if p.is_symlink():
+                warnings.append(
+                    _make_warning(
+                        tool="devin",
+                        code="symlink_rejected",
+                        message=f"Rejected symlinked Devin export file: {p.name}",
+                        path=str(p),
+                    )
+                )
+                return {"tool": "devin", "events": [], "parse_warnings": warnings}
+            if allowed_root is not None:
+                ok, real_p, reason = _validate_contained_path(p, Path(allowed_root))
+                if not ok or real_p is None:
+                    warnings.append(
+                        _make_warning(
+                            tool="devin",
+                            code="symlink_rejected",
+                            message=f"Rejected Devin export file ({reason}): {p.name}",
+                            path=str(p),
+                        )
+                    )
+                    return {"tool": "devin", "events": [], "parse_warnings": warnings}
+                p = real_p
+            if not p.is_file():
+                warnings.append(
+                    _make_warning(
+                        tool="devin",
+                        code="missing_file",
+                        message=f"Devin export file not found: {p.name}",
+                        path=str(p),
+                    )
+                )
+                return {"tool": "devin", "events": [], "parse_warnings": warnings}
+            try:
+                raw_obj = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                warnings.append(
+                    _make_warning(
+                        tool="devin",
+                        code="invalid_json",
+                        message=f"Failed to read Devin JSON export {p.name}: {exc}",
+                        path=str(p),
+                    )
+                )
+                return {"tool": "devin", "events": [], "parse_warnings": warnings}
+
+    if isinstance(raw_obj, list):
+        items = raw_obj
+    elif isinstance(raw_obj, dict):
+        if isinstance(raw_obj.get("sessions"), list):
+            items = raw_obj["sessions"]
+        elif isinstance(raw_obj.get("items"), list):
+            items = raw_obj["items"]
+        elif isinstance(raw_obj.get("data"), list):
+            items = raw_obj["data"]
+        else:
+            items = [raw_obj]
+    else:
+        warnings.append(
+            _make_warning(
+                tool="devin",
+                code="invalid_payload",
+                message="Devin export payload must be a JSON object or array",
+                path=source_label,
+            )
+        )
+        return {"tool": "devin", "events": [], "parse_warnings": warnings}
+
+    events: list[dict[str, Any]] = []
+    for idx, entry in enumerate(items):
+        if not isinstance(entry, dict):
+            warnings.append(
+                _make_warning(
+                    tool="devin",
+                    code="invalid_session_item",
+                    message=f"Devin session item [{idx}] is not a JSON object",
+                    path=source_label,
+                )
+            )
+            continue
+
+        raw_sid = str(entry.get("session_id") or entry.get("id") or entry.get("sessionId") or "").strip()
+        raw_acus = None
+        for ak in ("acus_used", "acus", "num_acus", "consumed_acus", "acu_used"):
+            if entry.get(ak) is not None:
+                raw_acus = entry.get(ak)
+                break
+        acus_val = _otlp_nonneg_float(raw_acus) if raw_acus is not None else 0.0
+        if raw_acus is not None and acus_val is None:
+            warnings.append(
+                _make_warning(
+                    tool="devin",
+                    code="invalid_acus",
+                    message=f"Devin session [{idx}] had invalid non-numeric/negative acus value; skipped",
+                    path=source_label,
+                )
+            )
+            continue
+
+        usage = entry.get("usage") if isinstance(entry.get("usage"), dict) else (
+            entry.get("token_usage") if isinstance(entry.get("token_usage"), dict) else {}
+        )
+        in_tok = _otlp_nonneg_int(usage.get("input_tokens") if usage else entry.get("input_tokens")) or 0
+        out_tok = _otlp_nonneg_int(usage.get("output_tokens") if usage else entry.get("output_tokens")) or 0
+        cr_tok = _otlp_nonneg_int(usage.get("cache_read_tokens") if usage else entry.get("cache_read_tokens")) or 0
+
+        if (acus_val or 0.0) <= 0.0 and in_tok == 0 and out_tok == 0 and cr_tok == 0:
+            warnings.append(
+                _make_warning(
+                    tool="devin",
+                    code="missing_usage",
+                    message=f"Devin session [{idx}] lacked ACUs and token usage; skipped",
+                    path=source_label,
+                )
+            )
+            continue
+
+        model = str(entry.get("model") or "devin-acu").strip()[:128] or "devin-acu"
+        raw_ts = entry.get("updated_at") or entry.get("created_at") or entry.get("timestamp") or ""
+        ts_iso, ts_epoch = _parse_timestamp_fields(raw_ts)
+        dur_ms = _otlp_nonneg_float(entry.get("duration_ms"))
+        if dur_ms is None and entry.get("duration_seconds") is not None:
+            ds = _otlp_nonneg_float(entry.get("duration_seconds"))
+            dur_ms = (ds * 1000.0) if ds is not None else 0.0
+        wall_seconds = round((dur_ms or 0.0) / 1000.0, 6)
+        explicit_cost = _otlp_nonneg_float(entry.get("cost_usd"))
+        hashed_sid = _hash_session_id(raw_sid)
+        fp_key = raw_sid or f"{idx}:{ts_iso}:{acus_val}"
+        fp_mat = f"devin\n{fp_key}\n{acus_val}\n{in_tok}\n{out_tok}".encode("utf-8")
+        fp = f"sha256:{hashlib.sha256(fp_mat).hexdigest()}"
+
+        events.append({
+            "schema_version": 1,
+            "tool": "devin",
+            "tool_name": "devin",
+            "model": model,
+            "model_family": eos_finops._normalize_model_family(model),
+            "session_id": hashed_sid,
+            "acus": round(float(acus_val or 0.0), 6),
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "cache_read_tokens": cr_tok,
+            "tokens": in_tok + out_tok + cr_tok,
+            "wall_seconds": wall_seconds,
+            "explicit_cost_usd": explicit_cost,
+            "timestamp": ts_iso,
+            "ts_epoch": ts_epoch,
+            "source_fingerprint": fp,
+            "_raw_session_id": raw_sid,
+        })
+
+    return {
+        "tool": "devin",
+        "path": source_label,
+        "events": events,
+        "parse_warnings": warnings,
+    }
+
+
+def ingest_devin_sessions(
+    repo_root: Path | str,
+    source: Path | str | dict[str, Any] | list[Any],
+    *,
+    allowed_root: Path | str | None = None,
+    card_uid: str = "",
+    actor: str = "devin-cloud",
+    dry_run: bool = False,
+    now_epoch: float | None = None,
+) -> dict[str, Any]:
+    """Ingest parsed Cognition Devin session exports idempotently into the usage ledger."""
+    root = Path(repo_root).expanduser().resolve()
+    parsed = parse_devin_sessions(source, allowed_root=allowed_root)
+    warnings = list(parsed["parse_warnings"])
+    events = parsed["events"]
+
+    known_fps = _known_fingerprints(root)
+    ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+    ingested = 0
+    skipped = 0
+    total_acus = 0.0
+
+    for ev in events:
+        fp = str(ev["source_fingerprint"])
+        if fp in known_fps:
+            skipped += 1
+            continue
+        if not dry_run:
+            record_explicit_usage(
+                root,
+                kind="usage",
+                card_uid=card_uid,
+                tokens=ev["tokens"],
+                input_tokens=ev["input_tokens"],
+                output_tokens=ev["output_tokens"],
+                cache_read_tokens=ev["cache_read_tokens"],
+                cost_usd=ev.get("explicit_cost_usd"),
+                actor=actor,
+                tool="devin",
+                model=ev["model"],
+                model_family="devin",
+                runner="devin-export",
+                wall_seconds=ev["wall_seconds"],
+                session_id=ev["session_id"],
+                source_fingerprint=fp,
+                acus=ev["acus"],
+                now_epoch=ev["ts_epoch"] if ev["ts_epoch"] is not None else ref_epoch,
+            )
+            known_fps.add(fp)
+        ingested += 1
+        total_acus = round(total_acus + float(ev["acus"]), 6)
+
+    public_events = [
+        {k: v for k, v in ev.items() if k not in ("_raw_session_id", "explicit_cost_usd")}
+        for ev in events
+    ]
+    return {
+        "tool": "devin",
+        "events": public_events,
+        "ingested_events": ingested,
+        "skipped_duplicates": skipped,
+        "total_acus": total_acus,
+        "dry_run": bool(dry_run),
+        "warnings": warnings,
+        "parse_warnings": warnings,
+    }
+
+
 __all__ = [
     "ALLOWED_LOG_SUFFIXES",
     "ALLOWLISTED_OTLP_FIELDS",
@@ -3751,6 +4196,7 @@ __all__ = [
     "default_search_roots",
     "evaluate_otlp_receiver_gate",
     "format_otlp_env_snippet",
+    "ingest_devin_sessions",
     "ingest_local_sessions",
     "ingest_opencode_sqlite",
     "ingest_otlp_jsonl",
@@ -3762,6 +4208,7 @@ __all__ = [
     "otlp_token_path",
     "parse_claude_jsonl",
     "parse_codex_jsonl",
+    "parse_devin_sessions",
     "parse_otlp_jsonl",
     "project_otlp_metric_record",
     "record_explicit_usage",

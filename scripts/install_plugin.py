@@ -154,6 +154,25 @@ def _load_slash_commands(commands_dir: Path | None = None) -> list[tuple[str, by
     return commands
 
 
+def _load_bundle_skills(bundle_dir: Path) -> list[tuple[Path, bytes]]:
+    skills_dir = bundle_dir / "skills"
+    if not skills_dir.is_dir() or skills_dir.is_symlink():
+        raise FileNotFoundError(f"Bundled skills directory not found: {skills_dir}")
+    skills: list[tuple[Path, bytes]] = []
+    for src in sorted(skills_dir.rglob("*")):
+        if (
+            not src.is_file()
+            or src.is_symlink()
+            or "__pycache__" in src.parts
+            or src.suffix == ".pyc"
+            or src.name in _SKIP_FILENAMES
+            or src.name.startswith("._")
+        ):
+            continue
+        skills.append((src.relative_to(bundle_dir), src.read_bytes()))
+    return skills
+
+
 def _build_cursor_mdc(rules_bytes: bytes) -> bytes:
     body = rules_bytes.decode("utf-8").lstrip("\n")
     frontmatter = (
@@ -275,8 +294,9 @@ def _plan_target_files(
         raise FileNotFoundError(f"Bundled plugin directory not found: {bundle_dir}")
 
     mcp_bytes = _read_bundle_text(bundle_dir, "mcp_config.json")
-    skill_bytes = _read_bundle_text(bundle_dir, "skills/eos-workflow/SKILL.md")
-    govern_skill_bytes = _read_bundle_text(bundle_dir, "skills/eos-govern/SKILL.md")
+    _read_bundle_text(bundle_dir, "skills/eos-workflow/SKILL.md")
+    _read_bundle_text(bundle_dir, "skills/eos-govern/SKILL.md")
+    bundle_skills = _load_bundle_skills(bundle_dir)
     rules_bytes = _read_bundle_text(bundle_dir, "rules/AGENTS.md")
     version = _load_bundle_version(bundle_dir)
 
@@ -306,8 +326,7 @@ def _plan_target_files(
         slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / "eos-claude.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
@@ -325,8 +344,7 @@ def _plan_target_files(
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
             (install_dir / "rules" / "eos.mdc", _build_cursor_mdc(rules_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
@@ -339,11 +357,12 @@ def _plan_target_files(
 
     if target == "codex":
         install_dir = prefix
+        slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.toml", _build_codex_toml_snippet(mcp_bytes)),
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
+            *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / "eos-agents.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
@@ -358,8 +377,7 @@ def _plan_target_files(
         slash_commands = _load_slash_commands()
         planned = [
             (install_dir / "eos-mcp.snippet.json", _build_opencode_mcp_snippet(mcp_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             *((install_dir / "commands" / cmd_name, cmd_bytes) for cmd_name, cmd_bytes in slash_commands),
             (install_dir / "eos-opencode.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
@@ -375,8 +393,7 @@ def _plan_target_files(
         install_dir = prefix
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             (install_dir / "eos-cline.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
@@ -391,8 +408,7 @@ def _plan_target_files(
         planned = [
             (install_dir / "eos-mcp.snippet.json", mcp_bytes),
             (install_dir / "rules" / "eos.md", _build_marker_rule_bytes(rules_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
         next_steps = [
@@ -405,8 +421,7 @@ def _plan_target_files(
         install_dir = prefix
         planned = [
             (install_dir / "eos-mcp.snippet.json", _build_zed_mcp_snippet(mcp_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             (install_dir / "eos-zed.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
@@ -421,8 +436,7 @@ def _plan_target_files(
         planned = [
             (install_dir / "eos-mcp.snippet.yaml", _build_goose_mcp_yaml_snippet(mcp_bytes)),
             (install_dir / "eos-mcp.snippet.json", _build_goose_mcp_json_snippet(mcp_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             (install_dir / "eos-goose.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]
@@ -436,8 +450,7 @@ def _plan_target_files(
         install_dir = prefix
         planned = [
             (install_dir / "eos-mcp.snippet.json", _build_amp_mcp_snippet(mcp_bytes)),
-            (install_dir / "skills" / "eos-workflow" / "SKILL.md", skill_bytes),
-            (install_dir / "skills" / "eos-govern" / "SKILL.md", govern_skill_bytes),
+            *((install_dir / rel, data) for rel, data in bundle_skills),
             (install_dir / "eos-amp.snippet.md", rules_bytes),
             (install_dir / ".eos-plugin.json", _build_plugin_stamp_bytes(target, version)),
         ]

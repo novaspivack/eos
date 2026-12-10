@@ -68,11 +68,13 @@ MAX_SESSION_HISTORY: int = 128
 SUPPORTED_ACP_PROTOCOL_VERSIONS: tuple[str, ...] = ("2025-03-26", "2024-11-05")
 DEFAULT_ACP_PROTOCOL_VERSION: str = "2025-03-26"
 
-VALID_ACP_MODES: tuple[str, ...] = eos_mcp.VALID_MCP_PROFILES  # ("readonly", "cos", "full")
+VALID_ACP_MODES: tuple[str, ...] = eos_mcp.VALID_MCP_PROFILES
 ACP_MODE_RANKS: dict[str, int] = {
+    "inbox_only": 0,
     "readonly": 0,
-    "cos": 1,
-    "full": 2,
+    "owner_readonly": 1,
+    "cos": 2,
+    "full": 3,
 }
 
 VALID_ACP_STOP_REASONS: tuple[str, ...] = (
@@ -144,6 +146,10 @@ def _validate_mode(mode: Any, *, field_name: str = "mode") -> str:
 
 def _clamp_session_mode(server_mode: str, requested_mode: str) -> str:
     """Clamp requested mode monotonically so a session can never exceed server_mode."""
+    if server_mode == "inbox_only":
+        return "inbox_only"
+    if requested_mode == "inbox_only" and server_mode in ("readonly", "owner_readonly"):
+        return server_mode
     if ACP_MODE_RANKS[requested_mode] <= ACP_MODE_RANKS[server_mode]:
         return requested_mode
     return server_mode
@@ -164,7 +170,7 @@ def _compute_effective_exclude_private(
     """
     combined_req = bool(server_exclude_private) or bool(requested_exclude_private)
     verdict = eos_mcp.evaluate_mcp_resource_gate(
-        profile_allows_private_opt_in=(mode in ("cos", "full")),
+        profile_allows_private_opt_in=(mode in ("owner_readonly", "cos", "full")),
         is_multi_user=bool(is_multi_user),
         is_private_stream=bool(is_private_stream),
         exclude_private_requested=combined_req,
@@ -762,7 +768,12 @@ class AcpServer:
 
         raw_role = params.get("role")
         if raw_role is None:
-            role = "observer" if eff_mode == "readonly" else "assistant"
+            if eff_mode in ("readonly", "owner_readonly"):
+                role = "observer"
+            elif eff_mode == "inbox_only":
+                role = "intake"
+            else:
+                role = "assistant"
         else:
             if not isinstance(raw_role, str) or not raw_role.strip():
                 raise _AcpJsonRpcError(
@@ -845,6 +856,12 @@ class AcpServer:
         sess, eff_mode, base_exclude, _mcp_srv = self._resolve_context(params, session_required=False)
         if sess is not None and sess.is_cancelled():
             return self._cancelled_response(session_id=sess.session_id, is_resource=True)
+        if eff_mode == "inbox_only":
+            raise _AcpJsonRpcError(
+                ACP_ERROR_POLICY_REFUSAL,
+                "Policy refusal: eos/resources/list is not permitted under ACP mode 'inbox_only'",
+                data={"mode": eff_mode, "effect_class": "read", "outcome_state": "refused"},
+            )
 
         req_exclude = _parse_bool_param(params, "exclude_private", default=base_exclude)
         assert req_exclude is not None
@@ -878,6 +895,12 @@ class AcpServer:
         sess, eff_mode, base_exclude, mcp_srv = self._resolve_context(params, session_required=False)
         if sess is not None and sess.is_cancelled():
             return self._cancelled_response(session_id=sess.session_id, is_resource=True)
+        if eff_mode == "inbox_only":
+            raise _AcpJsonRpcError(
+                ACP_ERROR_POLICY_REFUSAL,
+                "Policy refusal: eos/resources/read is not permitted under ACP mode 'inbox_only'",
+                data={"mode": eff_mode, "effect_class": "read", "outcome_state": "refused"},
+            )
 
         uri = params.get("uri")
         if not isinstance(uri, str) or not uri.strip():
@@ -1289,7 +1312,7 @@ class AcpServer:
                     ctrl_route = _eos_control_loops.route_control_event(
                         self.repo_root,
                         event_kind="dispatch",
-                        actor="human" if sess.mode == "readonly" else "cos",
+                        actor="human" if sess.mode in ("readonly", "owner_readonly") else "cos",
                         target_epic=str(action_params.get("epic") or "").strip() or None,
                         watcher_active=True,
                     )

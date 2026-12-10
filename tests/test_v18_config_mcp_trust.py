@@ -406,9 +406,10 @@ def test_eos_check_pr_proof_forwards_merge_confidence_and_gemini_cli_preset(tmp_
     assert proof_res["merge_confidence"]["level"] in ("HIGH", "MEDIUM", "LOW")
     assert "Merge Confidence:" in proof_res["merge_confidence"]["summary_line"]
 
-    # Standalone --client gemini-cli preset (15 presets total)
+    # Standalone --client gemini-cli preset (16 presets total with codex)
     assert "gemini-cli" in eos_mcp.VALID_MCP_CLIENTS
-    assert len(eos_mcp.VALID_MCP_CLIENTS) == 15
+    assert "codex" in eos_mcp.VALID_MCP_CLIENTS
+    assert len(eos_mcp.VALID_MCP_CLIENTS) == 16
     spec = eos_mcp.MCP_CLIENT_SPECS["gemini-cli"]
     assert spec.default_config_hint == "~/.gemini/settings.json"
     assert spec.rule_targets == ("GEMINI.md",)

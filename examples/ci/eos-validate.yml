@@ -43,38 +43,55 @@ jobs:
           python-version: "3.12"
 
       - name: Install PyYAML (only runtime dependency)
-        run: python -m pip install --upgrade pyyaml
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
 
-      - name: Validate every EOS epic strictly
+      - name: Validate every EOS epic, evidence freshness, and rules strictly
         run: |
           python - <<'PY'
+          import shutil
           import subprocess
           import sys
           from pathlib import Path
 
-          epics = sorted(p.parent for p in Path(".").rglob("_eos/EPIC.md") if ".git" not in p.parts)
+          repo_root = Path(".").resolve()
+          epics = sorted(
+              p.parent.parent
+              for p in repo_root.rglob("_eos/EPIC.md")
+              if ".git" not in p.parts and "examples" not in p.parts
+          )
           if not epics:
               print("No EOS epics found (_eos/EPIC.md); skipping.")
               sys.exit(0)
 
+          eos_bin = shutil.which("eos")
+          if eos_bin:
+              base_cmd = [eos_bin]
+          elif (repo_root / "eos" / "epic.py").is_file():
+              base_cmd = [sys.executable, "eos/epic.py"]
+          elif (repo_root / "framework" / "epic.py").is_file():
+              base_cmd = [sys.executable, "framework/epic.py"]
+          else:
+              subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "epic-operating-system"], check=True)
+              base_cmd = [sys.executable, "-m", "eos_pkg"]
+
           failed = []
           for epic_dir in epics:
-              print(f"=== Validating {epic_dir} ===")
+              rel_epic = epic_dir.relative_to(repo_root)
+              print(f"=== Validating {rel_epic} ===")
               res = subprocess.run(
-                  [sys.executable, "eos/epic.py", "validate", "--strict", "--epic", str(epic_dir)],
+                  [*base_cmd, "validate", "--strict", "--epic", str(rel_epic)],
                   check=False,
               )
               if res.returncode != 0:
-                  failed.append(str(epic_dir))
+                  failed.append(str(rel_epic))
 
           if failed:
               print(f"FAILED strict validation: {', '.join(failed)}", file=sys.stderr)
               sys.exit(1)
           print(f"OK: {len(epics)} epic(s) passed strict validation.")
+
+          for sub_args in (["stale", "--strict"], ["check-rules", "--strict"]):
+              res = subprocess.run([*base_cmd, *sub_args], check=False)
+              if res.returncode != 0:
+                  sys.exit(res.returncode)
           PY
-
-      - name: Check cross-epic evidence freshness (strict)
-        run: python eos/epic.py stale --strict
-
-      - name: Audit agent rules and naming hygiene (strict)
-        run: python eos/epic.py check-rules --strict

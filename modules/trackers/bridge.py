@@ -64,6 +64,7 @@ SUPPORTED_PROVIDERS: tuple[str, ...] = (
     "trello",
     "notion",
     "salesforce",
+    "hubspot",
     "generic",
     *OBSERVABILITY_PROVIDERS,
 )
@@ -143,6 +144,7 @@ _TRACKER_URL_HINTS: tuple[str, ...] = (
     "notion.site",
     "salesforce.com",
     "force.com",
+    "hubspot.com",
     "sentry.io",
     "datadoghq.com",
 )
@@ -533,7 +535,19 @@ def _extract_adf_text(node: Any) -> str:
     if ntype in ("media", "mediaSingle", "mediaGroup"):
         return ""
     if ntype == "text":
-        return str(node.get("text") or "")
+        txt = str(node.get("text") or "")
+        marks = node.get("marks")
+        if isinstance(marks, list) and txt:
+            for mark in marks:
+                if not isinstance(mark, dict):
+                    continue
+                if str(mark.get("type") or "").strip().lower() == "link":
+                    m_attrs = mark.get("attrs") if isinstance(mark.get("attrs"), dict) else {}
+                    href = _normalize_url(str(m_attrs.get("href") or ""))
+                    if href and href not in txt:
+                        txt = f"[{txt}]({href})"
+                        break
+        return txt
     if ntype == "hardBreak":
         return "\n"
     if ntype == "rule":
@@ -544,8 +558,12 @@ def _extract_adf_text(node: Any) -> str:
         return str(attrs.get("text") or attrs.get("shortName") or "")
     if ntype in ("inlineCard", "blockCard"):
         return str(attrs.get("url") or "")
+    if ntype == "codeBlock":
+        lang = re.sub(r"[^A-Za-z0-9_+-]+", "", str(attrs.get("language") or "").strip())
+        code_inner = "".join(_extract_adf_text(c) for c in content).strip("\n")
+        return f"```{lang}\n{code_inner}\n```" if code_inner else ""
 
-    inline_types = {"paragraph", "heading", "blockquote", "codeBlock", "panel"}
+    inline_types = {"paragraph", "heading", "blockquote", "panel"}
     if ntype == "heading":
         level = attrs.get("level")
         lvl = int(level) if isinstance(level, int) and 1 <= level <= 6 else 2
@@ -677,7 +695,7 @@ def _normalize_jira_item(raw: dict[str, Any]) -> dict[str, Any]:
     labels = _extract_label_names(fields.get("labels"))
     itype = fields.get("issuetype")
     itype_name = str(itype.get("name") or "").strip().lower() if isinstance(itype, dict) else ""
-    if itype_name == "bug" and not any(lbl.lower() == "bug" for lbl in labels):
+    if itype_name in ("bug", "incident") and not any(lbl.lower() == "bug" for lbl in labels):
         labels.append("bug")
 
     url = _jira_browse_url(raw, key)
@@ -773,6 +791,7 @@ def _normalize_notion_item(raw: dict[str, Any]) -> dict[str, Any]:
     prio_str = ""
     labels: list[str] = []
     desc_parts: list[str] = []
+    extra_pii_parts: list[str] = []
 
     for prop_name, prop_obj in props.items():
         if not isinstance(prop_obj, dict):
@@ -802,6 +821,14 @@ def _normalize_notion_item(raw: dict[str, Any]) -> dict[str, Any]:
             rt_txt = _extract_notion_rich_text(prop_obj.get("rich_text"))
             if rt_txt:
                 desc_parts.append(f"{prop_name}: {rt_txt}")
+        elif ptype == "email" or "email" in prop_obj:
+            em_val = str(prop_obj.get("email") or "").strip()
+            if em_val:
+                extra_pii_parts.append(em_val)
+        elif ptype == "phone_number" or "phone_number" in prop_obj:
+            ph_val = str(prop_obj.get("phone_number") or "").strip()
+            if ph_val:
+                extra_pii_parts.append(ph_val)
 
     if not title_val:
         title_val = str(raw.get("title") or raw.get("name") or ext_id or "")
@@ -834,7 +861,7 @@ def _normalize_notion_item(raw: dict[str, Any]) -> dict[str, Any]:
         "labels": labels,
         "external_url": url,
         "crm_fields": {},
-        "extra_pii_text": "",
+        "extra_pii_text": "\n".join(extra_pii_parts),
     }
 
 
@@ -857,15 +884,40 @@ def _normalize_salesforce_item(raw: dict[str, Any]) -> dict[str, Any]:
         else str(raw.get("AccountName") or raw.get("Company") or "").strip()
     )
     contact_name = str(raw.get("ContactName") or raw.get("Contact") or "").strip()
-    email_val = str(raw.get("Email") or "").strip()
-    phone_val = str(raw.get("Phone") or raw.get("MobilePhone") or raw.get("HomePhone") or "").strip()
-    addr_val = str(raw.get("MailingStreet") or raw.get("Street") or raw.get("Address") or "").strip()
+    email_val = str(raw.get("Email") or raw.get("PersonEmail") or "").strip()
+    phone_val = str(
+        raw.get("Phone")
+        or raw.get("MobilePhone")
+        or raw.get("PersonMobilePhone")
+        or raw.get("HomePhone")
+        or ""
+    ).strip()
+    addr_val = " ".join(
+        str(raw.get(k) or "").strip()
+        for k in ("MailingStreet", "BillingStreet", "ShippingStreet", "OtherStreet", "Street", "Address")
+        if raw.get(k)
+    ).strip()
 
     contact_display = contact_name or email_val or phone_val
     if contact_name and email_val and email_val not in contact_name:
         contact_display = f"{contact_name} <{email_val}>"
 
-    extra_pii_parts = [p for p in (email_val, phone_val, addr_val, str(raw.get("SSN__c") or "").strip()) if p]
+    extra_pii_parts = [
+        p
+        for p in (
+            email_val,
+            str(raw.get("PersonEmail") or "").strip(),
+            phone_val,
+            str(raw.get("PersonMobilePhone") or "").strip(),
+            str(raw.get("MailingStreet") or "").strip(),
+            str(raw.get("BillingStreet") or "").strip(),
+            str(raw.get("ShippingStreet") or "").strip(),
+            str(raw.get("OtherStreet") or "").strip(),
+            addr_val,
+            str(raw.get("SSN__c") or "").strip(),
+        )
+        if p
+    ]
     labels = _extract_label_names(raw.get("Tags") or raw.get("tags") or raw.get("labels"))
 
     attrs = raw.get("attributes") if isinstance(raw.get("attributes"), dict) else {}
@@ -901,12 +953,119 @@ def _normalize_salesforce_item(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _normalize_generic_item(raw: dict[str, Any]) -> dict[str, Any]:
-    ext_id = str(raw.get("id") or raw.get("key") or raw.get("external_id") or "").strip()
-    raw_title = str(raw.get("title") or raw.get("name") or raw.get("summary") or ext_id or "")
+def _normalize_hubspot_item(raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a HubSpot CRM v3 ticket/deal/engagement object (or flat fallback dict)."""
+    props = raw.get("properties") if isinstance(raw.get("properties"), dict) else raw
+    ext_id = str(raw.get("id") or props.get("hs_object_id") or props.get("id") or "").strip()
+    raw_title = str(
+        props.get("subject")
+        or props.get("hs_ticket_subject")
+        or props.get("dealname")
+        or props.get("name")
+        or props.get("title")
+        or raw.get("title")
+        or raw.get("name")
+        or ""
+    )
     title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
     if not ext_id or not title:
-        raise epic_mod.EosError("Generic item payload requires 'id' (or 'key') and 'title' (or 'name')")
+        raise epic_mod.EosError(
+            "HubSpot payload requires 'id' and a subject/dealname/title property "
+            f"(keys present: {', '.join(sorted(str(k) for k in raw.keys())[:10])})"
+        )
+
+    desc = str(
+        props.get("content")
+        or props.get("hs_ticket_description")
+        or props.get("description")
+        or raw.get("description")
+        or ""
+    ).strip()
+    ext_status = str(
+        props.get("hs_pipeline_stage")
+        or props.get("dealstage")
+        or props.get("status")
+        or raw.get("status")
+        or "open"
+    ).strip() or "open"
+    is_closed = _is_external_status_closed(
+        ext_status,
+        explicit_closed=bool(raw.get("archived", False)),
+    ) or ext_status.lower() in ("closedwon", "closedlost", "closed_won", "closed_lost")
+    prio_str = str(
+        props.get("hs_ticket_priority")
+        or props.get("priority")
+        or raw.get("priority")
+        or ""
+    ).strip()
+    labels = _extract_label_names(
+        raw.get("tags")
+        if raw.get("tags") is not None
+        else (raw.get("labels") if raw.get("labels") is not None else props.get("hs_tag"))
+    )
+    url = _normalize_url(str(raw.get("url") or props.get("hs_url") or ""))
+
+    email_val = str(props.get("email") or props.get("hs_email") or props.get("hs_all_associated_contact_emails") or "").strip()
+    phone_val = str(props.get("phone") or props.get("mobilephone") or props.get("hs_phone") or "").strip()
+    addr_val = str(props.get("address") or "").strip()
+    contact_name = " ".join(
+        p for p in (str(props.get("firstname") or "").strip(), str(props.get("lastname") or "").strip()) if p
+    ).strip()
+    contact_display = contact_name or email_val or phone_val
+    if contact_name and email_val and email_val not in contact_name:
+        contact_display = f"{contact_name} <{email_val}>"
+
+    extra_pii_parts = [
+        p
+        for p in (
+            email_val,
+            phone_val,
+            addr_val,
+            str(props.get("hs_ticket_subject") or "").strip(),
+            str(props.get("content") or "").strip(),
+        )
+        if p
+    ]
+    crm_fields: dict[str, str] = {}
+    if contact_display:
+        crm_fields["contact"] = " ".join(sanitize_external_text(contact_display).splitlines()).strip()
+    if props.get("dealstage") or props.get("hs_pipeline_stage"):
+        crm_fields["pipeline_stage"] = " ".join(
+            sanitize_external_text(str(props.get("dealstage") or props.get("hs_pipeline_stage"))).splitlines()
+        ).strip()
+    if props.get("hs_pipeline"):
+        crm_fields["pipeline"] = " ".join(sanitize_external_text(str(props["hs_pipeline"])).splitlines()).strip()
+
+    return {
+        "provider": "hubspot",
+        "external_id": ext_id,
+        "title": title,
+        "description": desc,
+        "external_status": ext_status,
+        "is_closed": is_closed,
+        "priority": prio_str,
+        "severity": _map_priority_to_severity(prio_str, labels),
+        "labels": labels,
+        "external_url": url,
+        "crm_fields": crm_fields,
+        "extra_pii_text": "\n".join(extra_pii_parts),
+    }
+
+
+def _normalize_generic_item(raw: dict[str, Any]) -> dict[str, Any]:
+    ext_id = str(raw.get("id") or raw.get("key") or raw.get("external_id") or "").strip()
+    raw_title = str(raw.get("title") or raw.get("name") or raw.get("summary") or "")
+    title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()
+    if not ext_id or not title:
+        missing = []
+        if not ext_id:
+            missing.append("'id'/'key'/'external_id'")
+        if not title:
+            missing.append("'title'/'name'/'summary'")
+        present = ", ".join(sorted(str(k) for k in raw.keys())[:10]) or "<empty>"
+        raise epic_mod.EosError(
+            f"Generic item payload missing required field(s): {', '.join(missing)} (keys present: {present})"
+        )
 
     desc = str(raw.get("description") or raw.get("body") or "")
     if not desc and raw.get("summary") and str(raw.get("title") or raw.get("name") or ""):
@@ -938,10 +1097,115 @@ def _normalize_generic_item(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def extract_pagination_info(provider: str, payload: Any) -> dict[str, Any]:
+    """Extract cursor/offset pagination state from Jira, Linear, Notion, Salesforce, or HubSpot payloads."""
+    clean_provider = str(provider or "").strip().lower()
+    page_obj: dict[str, Any] | None = None
+    if isinstance(payload, dict):
+        if isinstance(payload.get("pages"), list) and payload["pages"] and isinstance(payload["pages"][-1], dict):
+            page_obj = payload["pages"][-1]
+        else:
+            page_obj = payload
+    elif isinstance(payload, list) and payload and isinstance(payload[-1], dict):
+        page_obj = payload[-1]
+
+    if not isinstance(page_obj, dict):
+        return {"has_more": False, "next_cursor": None, "next_url": None, "next_offset": None}
+
+    if clean_provider == "jira":
+        next_token = page_obj.get("nextPageToken")
+        is_last = page_obj.get("isLast")
+        start_at = page_obj.get("startAt")
+        max_res = page_obj.get("maxResults")
+        total = page_obj.get("total")
+        issues = page_obj.get("issues") if isinstance(page_obj.get("issues"), list) else []
+        if next_token:
+            return {
+                "has_more": is_last is not True,
+                "next_cursor": str(next_token),
+                "next_url": None,
+                "next_offset": None,
+            }
+        if isinstance(start_at, int) and isinstance(total, int):
+            step = max_res if isinstance(max_res, int) and max_res > 0 else len(issues)
+            nxt = start_at + step
+            has_more = (is_last is False) or (step > 0 and nxt < total)
+            return {
+                "has_more": has_more,
+                "next_cursor": None,
+                "next_url": None,
+                "next_offset": nxt if has_more else None,
+            }
+        return {"has_more": False, "next_cursor": None, "next_url": None, "next_offset": None}
+
+    if clean_provider == "linear":
+        data_blk = page_obj.get("data") if isinstance(page_obj.get("data"), dict) else {}
+        issues_blk = data_blk.get("issues") if isinstance(data_blk.get("issues"), dict) else (
+            page_obj.get("issues") if isinstance(page_obj.get("issues"), dict) else {}
+        )
+        pi = issues_blk.get("pageInfo") if isinstance(issues_blk.get("pageInfo"), dict) else (
+            page_obj.get("pageInfo") if isinstance(page_obj.get("pageInfo"), dict) else {}
+        )
+        has_next = bool(pi.get("hasNextPage", False))
+        end_cur = str(pi.get("endCursor") or "").strip() or None
+        return {"has_more": has_next, "next_cursor": end_cur if has_next else None, "next_url": None, "next_offset": None}
+
+    if clean_provider == "notion":
+        has_more = bool(page_obj.get("has_more", False))
+        nxt = str(page_obj.get("next_cursor") or "").strip() or None
+        return {"has_more": has_more, "next_cursor": nxt if has_more else None, "next_url": None, "next_offset": None}
+
+    if clean_provider == "salesforce":
+        nxt_url = str(page_obj.get("nextRecordsUrl") or "").strip() or None
+        done_val = page_obj.get("done")
+        has_more = (done_val is False) or (done_val is None and bool(nxt_url))
+        return {"has_more": has_more, "next_cursor": nxt_url if has_more else None, "next_url": nxt_url if has_more else None, "next_offset": None}
+
+    if clean_provider == "hubspot":
+        paging = page_obj.get("paging") if isinstance(page_obj.get("paging"), dict) else {}
+        nxt = paging.get("next") if isinstance(paging.get("next"), dict) else {}
+        after = str(nxt.get("after") or "").strip() or None
+        link = str(nxt.get("link") or "").strip() or None
+        has_more = bool(after or link)
+        return {"has_more": has_more, "next_cursor": after, "next_url": link, "next_offset": None}
+
+    return {"has_more": False, "next_cursor": None, "next_url": None, "next_offset": None}
+
+
 def _extract_raw_items(provider: str, payload: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     """Extract the list of raw item dicts (and optional context map) for ``provider``."""
     list_map: dict[str, str] = {}
+    if isinstance(payload, dict) and isinstance(payload.get("pages"), list):
+        items = []
+        for page in payload["pages"]:
+            sub_items, sub_map = _extract_raw_items(provider, page)
+            items.extend(sub_items)
+            list_map.update(sub_map)
+        return items, list_map
+
     if isinstance(payload, list):
+        if payload and all(isinstance(entry, dict) for entry in payload):
+            is_page_list = (
+                (provider == "jira" and all("issues" in e for e in payload))
+                or (provider == "notion" and all("results" in e for e in payload))
+                or (provider == "salesforce" and all("records" in e for e in payload))
+                or (provider == "hubspot" and all("results" in e or "tickets" in e or "deals" in e for e in payload))
+                or (
+                    provider == "linear"
+                    and all(
+                        (isinstance(e.get("data"), dict) and ("issues" in e["data"] or "type" in e))
+                        or "issues" in e
+                        for e in payload
+                    )
+                )
+            )
+            if is_page_list:
+                items = []
+                for page in payload:
+                    sub_items, sub_map = _extract_raw_items(provider, page)
+                    items.extend(sub_items)
+                    list_map.update(sub_map)
+                return items, list_map
         items = payload
     elif isinstance(payload, dict):
         if provider == "jira":
@@ -963,6 +1227,14 @@ def _extract_raw_items(provider: str, payload: Any) -> tuple[list[dict[str, Any]
                 items = payload["nodes"]
             elif isinstance(top_issues, list):
                 items = top_issues
+            elif data_blk and (
+                str(payload.get("type") or "").strip().lower() == "issue"
+                or any(k in data_blk for k in ("identifier", "id", "title"))
+            ):
+                # Standard Linear single-issue webhook envelope ({type: "Issue", data: {...}})
+                if not data_blk.get("url") and payload.get("url"):
+                    data_blk = {**data_blk, "url": payload["url"]}
+                items = [data_blk]
             else:
                 items = [payload]
         elif provider == "trello":
@@ -982,6 +1254,17 @@ def _extract_raw_items(provider: str, payload: Any) -> tuple[list[dict[str, Any]
         elif provider == "salesforce":
             if isinstance(payload.get("records"), list):
                 items = payload["records"]
+            else:
+                items = [payload]
+        elif provider == "hubspot":
+            if isinstance(payload.get("results"), list):
+                items = payload["results"]
+            elif isinstance(payload.get("tickets"), list):
+                items = payload["tickets"]
+            elif isinstance(payload.get("deals"), list):
+                items = payload["deals"]
+            elif isinstance(payload.get("items"), list):
+                items = payload["items"]
             else:
                 items = [payload]
         else:
@@ -1022,6 +1305,8 @@ def normalize_tracker_items(provider: str, payload: Any) -> list[dict[str, Any]]
                 items_to_finalize.append(_normalize_notion_item(raw))
             elif clean_provider == "salesforce":
                 items_to_finalize.append(_normalize_salesforce_item(raw))
+            elif clean_provider == "hubspot":
+                items_to_finalize.append(_normalize_hubspot_item(raw))
             else:
                 items_to_finalize.append(_normalize_generic_item(raw))
 
@@ -1072,6 +1357,8 @@ def _infer_stage_kind_severity(
     if requested_stage is not None and str(requested_stage).strip():
         stage = str(requested_stage).strip().upper()
     elif item["provider"] == "salesforce":
+        stage = "CRM"
+    elif item["provider"] == "hubspot" and not is_bug:
         stage = "CRM"
     elif is_bug:
         stage = "BUG"
@@ -1253,6 +1540,7 @@ def sync_plan(
         "over_limit": over_limit,
         "is_private_stream": is_private,
         "gate_verdict": overall_verdict,
+        "pagination": extract_pagination_info(clean_provider, payload),
         "summary": {
             "to_create": len(to_create),
             "already_linked": len(already_linked),
@@ -1626,12 +1914,19 @@ def export_status(
     provider: str,
     *,
     card_ids: list[str] | None = None,
+    output_format: str = "markdown",
+    dry_run: bool = False,
 ) -> dict[str, Any]:
-    """Emit compact JSON + Markdown summary citing ``external_refs``, ``status``, SHA-256 ``evidence_hashes``, and verify receipts."""
+    """Emit compact JSON, Markdown, Jira ADF, or Linear GraphQL summary citing ``external_refs``, ``status``, SHA-256 ``evidence_hashes``, and verify receipts."""
     clean_provider = str(provider or "").strip().lower()
     if clean_provider not in SUPPORTED_PROVIDERS:
         raise epic_mod.EosError(
             f"Unsupported provider {provider!r} (deny_invalid_provider; expected one of {', '.join(SUPPORTED_PROVIDERS)})"
+        )
+    clean_format = str(output_format or "markdown").strip().lower()
+    if clean_format not in ("markdown", "json", "jira-adf", "linear-graphql"):
+        raise epic_mod.EosError(
+            f"Unsupported export-status format {output_format!r} (expected markdown|json|jira-adf|linear-graphql)"
         )
 
     ep = epic_mod.load_epic(epic_path)
@@ -1736,15 +2031,81 @@ def export_status(
 
     lines.append("")
     markdown = "\n".join(lines)
-    return {
+    result: dict[str, Any] = {
         "marker": TRACKER_EXPORT_MARKER,
         "provider": clean_provider,
+        "format": clean_format,
+        "dry_run": bool(dry_run),
         "epic": ep.name,
         "card_count": len(rows),
         "done_count": done_count,
         "cards": rows,
         "markdown": markdown,
     }
+    if clean_format == "jira-adf":
+        adf_content: list[dict[str, Any]] = [
+            {
+                "type": "heading",
+                "attrs": {"level": 3},
+                "content": [
+                    {
+                        "type": "text",
+                        "text": f"EOS Tracker Sync Status ({ep.name}, provider={clean_provider})",
+                    }
+                ],
+            }
+        ]
+        for r in rows:
+            rec_txt = (
+                ", ".join(
+                    f"{rec['status']} (exit {rec['exit_code']})"
+                    for rec in r["verify_receipts"]
+                )
+                or "none"
+            )
+            adf_content.append(
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": f"{r['id']}: {r['title']} — status={r['status']}, verify={rec_txt}",
+                        }
+                    ],
+                }
+            )
+        result["jira_adf"] = {
+            "body": {
+                "type": "doc",
+                "version": 1,
+                "content": adf_content,
+            }
+        }
+    elif clean_format == "linear-graphql":
+        mutations: list[dict[str, Any]] = []
+        for r in rows:
+            issue_id = r["external_id"] or r["id"]
+            rec_txt = (
+                ", ".join(
+                    f"{rec['status']} (exit {rec['exit_code']})"
+                    for rec in r["verify_receipts"]
+                )
+                or "none"
+            )
+            mutations.append(
+                {
+                    "query": (
+                        "mutation($issueId: String!, $body: String!) { "
+                        "commentCreate(input: { issueId: $issueId, body: $body }) { success } }"
+                    ),
+                    "variables": {
+                        "issueId": issue_id,
+                        "body": f"[EOS] {r['id']} ({r['status']}): verify={rec_txt}",
+                    },
+                }
+            )
+        result["linear_mutations"] = mutations
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -2010,8 +2371,16 @@ def _handle_sync_export_status(args: argparse.Namespace, _epic_mod: Any) -> int:
     card_ids = None
     if args.cards is not None:
         card_ids = [part.strip() for part in str(args.cards).split(",") if part.strip()]
-    res = export_status(args.epic, args.provider, card_ids=card_ids)
-    if args.as_json:
+    fmt = str(getattr(args, "output_format", "markdown") or "markdown")
+    dry_run = bool(getattr(args, "dry_run", False))
+    res = export_status(
+        args.epic,
+        args.provider,
+        card_ids=card_ids,
+        output_format=fmt,
+        dry_run=dry_run,
+    )
+    if args.as_json or fmt in ("json", "jira-adf", "linear-graphql"):
         print(json.dumps(res, indent=2))
     else:
         print(res["markdown"], end="")
@@ -2064,5 +2433,13 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     )
     exp_p.add_argument("--provider", required=True, choices=SUPPORTED_PROVIDERS, help="target tracker/CRM provider")
     exp_p.add_argument("--cards", default=None, help="comma-separated EOS card IDs (defaults to all provider-linked cards)")
+    exp_p.add_argument(
+        "--format",
+        dest="output_format",
+        choices=("markdown", "json", "jira-adf", "linear-graphql"),
+        default="markdown",
+        help="output format (markdown|json|jira-adf|linear-graphql)",
+    )
+    exp_p.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview outbound status payload without side effects")
     exp_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     exp_p.set_defaults(_module_handler=_handle_sync_export_status)

@@ -24,9 +24,13 @@ python3 /path/to/eos/scripts/install_global.py
 ## Python Entrypoint
 
 ```python
-from plugins.hermes_eos import get_mcp_server_config, register
+import importlib.util
+from pathlib import Path
 
-cfg = get_mcp_server_config(profile="cos")
+spec = importlib.util.spec_from_file_location("eos_hermes", Path("plugins/hermes-eos/__init__.py"))
+eos_hermes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(eos_hermes)
+cfg = eos_hermes.get_mcp_server_config(profile="cos")
 ```
 
 See [hermes-plugin-catalog-eos.yaml](../../examples/integrations/hermes-plugin-catalog-eos.yaml) for the catalog submission template.

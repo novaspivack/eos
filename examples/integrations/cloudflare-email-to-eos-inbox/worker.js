@@ -22,7 +22,16 @@
 const DEFAULT_MAX_BODY_BYTES = 32768;
 const DEFAULT_REPLAY_WINDOW_SECONDS = 300;
 const PLUS_ALIAS_RE = /^([^+@\s]+)\+eos-inbox(?:-([A-Za-z0-9._-]+))?@([^@\s]+)$/i;
+const SAFE_OWNER_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const VALID_SUPPORT_PUBLIC_MODES = new Set(["support_public_quarantined", "private_only", "disabled"]);
+
+export function extractEmailAddress(rawAddress) {
+  const raw = String(rawAddress || "").trim();
+  if (!raw) return "";
+  const angleMatch = /<([^<>\s]+@[^<>\s]+)>/.exec(raw);
+  const addr = angleMatch ? angleMatch[1] : raw;
+  return addr.replace(/^["'\s]+|["'\s]+$/g, "").trim().toLowerCase();
+}
 
 export function resolveSupportPublicMode(env) {
   const raw = String((env && env.SUPPORT_PUBLIC_MODE) || "private_only").trim().toLowerCase();
@@ -151,36 +160,164 @@ export async function verifySignature({
   return timingSafeEqualHex(match[1], expected.slice(7));
 }
 
-function extractHeadersAndBody(rawBytes) {
-  const rawText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
+function splitHeaderAndBodyText(rawText) {
   const splitIdx = rawText.indexOf("\r\n\r\n");
   const altIdx = rawText.indexOf("\n\n");
-  let bodyStart = 0;
-  let headerBlock = "";
   if (splitIdx >= 0 && (altIdx < 0 || splitIdx < altIdx)) {
-    headerBlock = rawText.slice(0, splitIdx);
-    bodyStart = splitIdx + 4;
-  } else if (altIdx >= 0) {
-    headerBlock = rawText.slice(0, altIdx);
-    bodyStart = altIdx + 2;
+    return { headerBlock: rawText.slice(0, splitIdx), bodyRaw: rawText.slice(splitIdx + 4) };
   }
-  const unfolded = headerBlock.replace(/\r?\n[ \t]+/g, " ");
+  if (altIdx >= 0) {
+    return { headerBlock: rawText.slice(0, altIdx), bodyRaw: rawText.slice(altIdx + 2) };
+  }
+  return { headerBlock: "", bodyRaw: rawText };
+}
+
+function parseHeaderMap(headerBlock) {
+  const unfolded = String(headerBlock || "").replace(/\r?\n[ \t]+/g, " ");
+  const headers = {};
   const authResults = [];
   for (const line of unfolded.split(/\r?\n/)) {
-    if (/^authentication-results\s*:/i.test(line)) {
-      authResults.push(line.replace(/^authentication-results\s*:/i, "").trim());
+    const colon = line.indexOf(":");
+    if (colon <= 0) continue;
+    const key = line.slice(0, colon).trim().toLowerCase();
+    const val = line.slice(colon + 1).trim();
+    if (key === "authentication-results") {
+      authResults.push(val);
     }
+    if (!(key in headers)) {
+      headers[key] = val;
+    }
+  }
+  return { headers, authResults };
+}
+
+function parseContentType(rawValue) {
+  const raw = String(rawValue || "text/plain; charset=utf-8");
+  const parts = raw.split(";");
+  const mimeType = parts[0].trim().toLowerCase() || "text/plain";
+  const params = {};
+  for (const param of parts.slice(1)) {
+    const eq = param.indexOf("=");
+    if (eq <= 0) continue;
+    const k = param.slice(0, eq).trim().toLowerCase();
+    let v = param.slice(eq + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
+    params[k] = v;
+  }
+  return { mimeType, params };
+}
+
+function decodeBase64ToBytes(encoded) {
+  const compact = String(encoded || "").replace(/\s+/g, "");
+  if (!compact) return new Uint8Array(0);
+  try {
+    const bin = atob(compact);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return new TextEncoder().encode(encoded);
+  }
+}
+
+function decodeQuotedPrintableToBytes(encoded) {
+  const softJoined = String(encoded || "").replace(/=\r?\n/g, "");
+  const bytes = [];
+  for (let i = 0; i < softJoined.length; i += 1) {
+    if (softJoined[i] === "=" && i + 2 < softJoined.length) {
+      const hex = softJoined.slice(i + 1, i + 3);
+      if (/^[0-9A-Fa-f]{2}$/.test(hex)) {
+        bytes.push(Number.parseInt(hex, 16));
+        i += 2;
+        continue;
+      }
+    }
+    const code = softJoined.charCodeAt(i);
+    bytes.push(code & 0xff);
+  }
+  return new Uint8Array(bytes);
+}
+
+function decodeMimePartText(bodyRaw, transferEncoding, charset = "utf-8") {
+  const cte = String(transferEncoding || "7bit").trim().toLowerCase();
+  let bytes;
+  if (cte === "base64") {
+    bytes = decodeBase64ToBytes(bodyRaw);
+  } else if (cte === "quoted-printable") {
+    bytes = decodeQuotedPrintableToBytes(bodyRaw);
+  } else {
+    return String(bodyRaw || "");
+  }
+  const normCharset = String(charset || "utf-8").trim().toLowerCase() || "utf-8";
+  try {
+    return new TextDecoder(normCharset, { fatal: false }).decode(bytes);
+  } catch {
+    return new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  }
+}
+
+function extractBodyFromMimeText(rawEntityText, depth = 0) {
+  if (depth > 4) return rawEntityText;
+  const { headerBlock, bodyRaw } = splitHeaderAndBodyText(rawEntityText);
+  const { headers } = parseHeaderMap(headerBlock);
+  const { mimeType, params } = parseContentType(headers["content-type"]);
+  const cte = headers["content-transfer-encoding"] || "7bit";
+  const charset = params.charset || "utf-8";
+
+  if (mimeType.startsWith("multipart/") && params.boundary) {
+    const boundary = params.boundary;
+    const marker = `--${boundary}`;
+    const rawParts = bodyRaw.split(marker);
+    let htmlCandidate = "";
+    for (const part of rawParts.slice(1)) {
+      if (part.startsWith("--")) break;
+      const trimmed = part.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+      if (!trimmed) continue;
+      const extracted = extractBodyFromMimeText(trimmed, depth + 1);
+      if (extracted.mimeType === "text/plain" && extracted.text.trim()) {
+        return extracted;
+      }
+      if (extracted.mimeType === "text/html" && extracted.text.trim() && !htmlCandidate) {
+        htmlCandidate = extracted.text;
+      }
+    }
+    if (htmlCandidate) {
+      return { mimeType: "text/html", text: htmlCandidate };
+    }
+    return { mimeType, text: bodyRaw };
+  }
+
+  return {
+    mimeType,
+    text: decodeMimePartText(bodyRaw, cte, charset),
+  };
+}
+
+export function extractHeadersAndBody(rawBytes) {
+  const rawText = new TextDecoder("utf-8", { fatal: false }).decode(rawBytes);
+  const { headerBlock, bodyRaw } = splitHeaderAndBodyText(rawText);
+  const { headers, authResults } = parseHeaderMap(headerBlock);
+  const { mimeType, params } = parseContentType(headers["content-type"]);
+  let decodedBody = bodyRaw;
+  if (mimeType.startsWith("multipart/") && params.boundary) {
+    decodedBody = extractBodyFromMimeText(rawText, 0).text;
+  } else {
+    decodedBody = decodeMimePartText(bodyRaw, headers["content-transfer-encoding"], params.charset);
   }
   return {
     authResults,
-    bodyRaw: rawText.slice(bodyStart),
+    bodyRaw: decodedBody,
   };
 }
 
 export default {
   async email(message, env) {
-    const sender = String(message.from || "").trim().toLowerCase();
-    const recipient = String(message.to || "").trim().toLowerCase();
+    const sender = extractEmailAddress(message.from);
+    const recipient = extractEmailAddress(message.to);
     const alias = parseRecipientAlias(recipient);
     const supportMode = resolveSupportPublicMode(env);
     const isSupportTarget =
@@ -241,6 +378,10 @@ export default {
       message.setReject("Missing EOS_INTAKE_HMAC_SECRET, GITHUB_DISPATCH_TOKEN, or GITHUB_PRIVATE_REPO");
       return;
     }
+    if (!SAFE_OWNER_REPO_RE.test(ghRepo) || ghRepo.includes("..")) {
+      message.setReject("Invalid GITHUB_PRIVATE_REPO format (expected owner/repo)");
+      return;
+    }
 
     const rawBuf = await new Response(message.raw).arrayBuffer();
     const rawBytes = new Uint8Array(rawBuf);
@@ -255,7 +396,7 @@ export default {
 
     const rawDigest = await sha256Hex(rawBytes);
     const messageId = message.headers.get("Message-ID") || `cf-${rawDigest.slice(0, 24)}`;
-    const replyTo = String(message.headers.get("Reply-To") || sender).trim().toLowerCase();
+    const replyTo = extractEmailAddress(message.headers.get("Reply-To")) || sender;
     const subject = stripHtmlAndBeacons(message.headers.get("Subject") || "(no subject)").slice(0, 200);
     const topAuthHeader = authResults.length > 0 ? authResults[0] : "";
 

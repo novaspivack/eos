@@ -1585,6 +1585,7 @@ def test_wave2_mcp_client_specs_zed_goose_amp(
         "windsurf",
         "generic",
         "opencode",
+        "codex",
         "cline",
         "roo",
         "zed",
@@ -1592,7 +1593,7 @@ def test_wave2_mcp_client_specs_zed_goose_amp(
         "amp",
         "gemini-cli",
     )
-    assert len(eos_mcp.VALID_MCP_CLIENTS) == 15
+    assert len(eos_mcp.VALID_MCP_CLIENTS) == 16
 
     expected_serve_tail = ["--repo", resolved_repo, "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 

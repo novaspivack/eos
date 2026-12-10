@@ -12,7 +12,7 @@ from typing import Any
 PLUGIN_NAME = "eos"
 PLUGIN_VERSION = "1.9.0"
 DEFAULT_COMMAND = "~/.eos/bin/eos"
-VALID_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "cos", "full")
+VALID_PROFILES: tuple[str, ...] = ("readonly", "owner_readonly", "inbox_only", "cos", "full")
 
 
 def get_mcp_server_config(profile: str = "cos", repo: str | None = None) -> dict[str, Any]:

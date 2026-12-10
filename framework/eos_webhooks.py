@@ -27,6 +27,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import http.client
 import ipaddress
 import json
 import os
@@ -45,6 +46,14 @@ try:
     import eos_config
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_config
+
+try:
+    from eos_version import EOS_VERSION
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from .eos_version import EOS_VERSION
+    except ImportError:
+        EOS_VERSION = "1.9.0"
 
 SCHEMA_VERSION = 1
 DEFAULT_TIMEOUT_SECONDS = 10.0
@@ -466,20 +475,13 @@ def _parse_ip_with_optional_scope(raw_host: str) -> tuple[ipaddress.IPv4Address 
         return None
 
 
-def validate_webhook_url(
+def resolve_and_validate_webhook_url(
     url: str,
     *,
     allow_private: bool = False,
     resolve_dns: bool = True,
-) -> str:
-    """Validate an outbound webhook URL against strict HTTPS + SSRF rules.
-
-    Always requires ``https://`` and rejects embedded credentials, empty hosts,
-    control/whitespace characters, and literal or DNS-resolved non-public IPs
-    (loopback, RFC1918 private, link-local / cloud metadata, multicast,
-    unspecified, CGNAT, reserved, and IPv4-mapped IPv6) unless
-    ``allow_private=True``.
-    """
+) -> tuple[str, list[str]]:
+    """Validate an outbound webhook URL against strict HTTPS + SSRF rules and return ``(cleaned_url, validated_ips)``."""
     if not isinstance(url, str):
         raise WebhookValidationError("Webhook URL must be a string")
     cleaned = url.strip()
@@ -521,14 +523,14 @@ def validate_webhook_url(
             raise WebhookSSRFError(
                 f"Blocked {reason} in webhook URL ({redact_webhook_url(cleaned)})"
             )
-        return cleaned
+        return cleaned, [str(ip_obj)]
 
     if not allow_private:
         if hostname in _BLOCKED_HOSTNAMES or hostname.endswith(".localhost") or hostname.endswith(".local"):
             raise WebhookSSRFError(f"Blocked local/metadata webhook host: {hostname}")
 
     if not resolve_dns:
-        return cleaned
+        return cleaned, []
 
     target_port = port or 443
     try:
@@ -539,22 +541,25 @@ def validate_webhook_url(
     if not addr_infos:
         raise WebhookSSRFError(f"DNS resolution returned no addresses for webhook host {hostname!r}")
 
-    if not allow_private:
-        seen_ips: set[str] = set()
-        for info in addr_infos:
-            sockaddr = info[4]
-            if not sockaddr:
-                continue
-            raw_ip = str(sockaddr[0])
-            if raw_ip in seen_ips:
-                continue
-            seen_ips.add(raw_ip)
-            parsed_resolved = _parse_ip_with_optional_scope(raw_ip)
-            if parsed_resolved is None:
+    validated_ips: list[str] = []
+    seen_ips: set[str] = set()
+    for info in addr_infos:
+        sockaddr = info[4]
+        if not sockaddr:
+            continue
+        raw_ip = str(sockaddr[0])
+        if raw_ip in seen_ips:
+            continue
+        seen_ips.add(raw_ip)
+        parsed_resolved = _parse_ip_with_optional_scope(raw_ip)
+        if parsed_resolved is None:
+            if not allow_private:
                 raise WebhookSSRFError(f"Unparseable resolved address for {hostname!r}: {raw_ip!r}")
-            ip_obj, scope = parsed_resolved
-            if scope:
-                raise WebhookSSRFError(f"Blocked scoped IPv6 resolution for webhook host {hostname!r}")
+            continue
+        ip_obj, scope = parsed_resolved
+        if scope and not allow_private:
+            raise WebhookSSRFError(f"Blocked scoped IPv6 resolution for webhook host {hostname!r}")
+        if not allow_private:
             ip_cls = _classify_ip_class(ip_obj)
             decision = evaluate_webhook_url_policy(scheme_cls, has_creds, ip_cls, allow_private)
             if decision == "deny_private_ip":
@@ -562,7 +567,23 @@ def validate_webhook_url(
                 raise WebhookSSRFError(
                     f"Blocked DNS resolution to {reason} for webhook host {hostname!r}"
                 )
+        validated_ips.append(str(ip_obj))
 
+    return cleaned, validated_ips
+
+
+def validate_webhook_url(
+    url: str,
+    *,
+    allow_private: bool = False,
+    resolve_dns: bool = True,
+) -> str:
+    """Validate an outbound webhook URL against strict HTTPS and SSRF rules."""
+    cleaned, _ips = resolve_and_validate_webhook_url(
+        url,
+        allow_private=allow_private,
+        resolve_dns=resolve_dns,
+    )
     return cleaned
 
 
@@ -711,24 +732,32 @@ def format_payload(fmt: str, payload_dict: dict[str, Any]) -> dict[str, Any]:
         }
 
     if fmt_norm == "slack":
+        def _escape_slack_mrkdwn(txt: str) -> str:
+            return str(txt).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
         headline = f"[EOS] {event}: {summary}" if summary else f"[EOS] {event}"
         if scope_str:
             headline = f"{headline} ({scope_str})"
-        meta_bits = [f"Repo/Scope: `{scope_str}`"] if scope_str else []
+        safe_event = _escape_slack_mrkdwn(event)
+        safe_summary = _escape_slack_mrkdwn(summary)
+        section_text = f"*[EOS]* `{safe_event}`\n{safe_summary}" if safe_summary else f"*[EOS]* `{safe_event}`"
+        if len(section_text) > 3000:
+            section_text = section_text[:2997] + "..."
+        meta_bits = [f"Repo/Scope: `{_escape_slack_mrkdwn(scope_str)}`"] if scope_str else []
         if actor:
-            meta_bits.append(f"Actor: `{actor}`")
-        meta_bits.append(f"At: `{timestamp}`")
+            meta_bits.append(f"Actor: `{_escape_slack_mrkdwn(actor)}`")
+        meta_bits.append(f"At: `{_escape_slack_mrkdwn(timestamp)}`")
         blocks: list[dict[str, Any]] = [
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": f"*[EOS]* `{event}`\n{summary}" if summary else f"*[EOS]* `{event}`",
+                    "text": section_text,
                 },
             },
             {
                 "type": "context",
-                "elements": [{"type": "mrkdwn", "text": " | ".join(meta_bits)}],
+                "elements": [{"type": "mrkdwn", "text": " | ".join(meta_bits)[:3000]}],
             },
         ]
         return {"text": headline, "blocks": blocks}
@@ -751,8 +780,14 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_repeats = 2
     max_redirections = MAX_REDIRECTS
 
-    def __init__(self, *, allow_private: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        allow_private: bool = False,
+        pinned_ips: dict[str, str] | None = None,
+    ) -> None:
         self.allow_private = allow_private
+        self.pinned_ips = pinned_ips if pinned_ips is not None else {}
 
     def redirect_request(
         self,
@@ -764,7 +799,14 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         try:
-            validate_webhook_url(newurl, allow_private=self.allow_private, resolve_dns=True)
+            cleaned, ips = resolve_and_validate_webhook_url(
+                newurl,
+                allow_private=self.allow_private,
+                resolve_dns=True,
+            )
+            host = (urllib.parse.urlsplit(cleaned).hostname or "").strip().lower().rstrip(".")
+            if host and ips:
+                self.pinned_ips[host] = ips[0]
         except Exception:
             if fp is not None:
                 try:
@@ -775,14 +817,82 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _build_ssrf_safe_opener(*, allow_private: bool = False) -> urllib.request.OpenerDirector:
-    """Build an ``OpenerDirector`` supporting only HTTPS + SSRF-validated redirects."""
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that connects directly to a pre-validated IP to prevent DNS-rebinding TOCTOU."""
+
+    def __init__(
+        self,
+        host: str,
+        port: int | None = None,
+        *,
+        pinned_ip: str | None = None,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(host, port=port, **kwargs)
+        self._pinned_ip = pinned_ip
+
+    def connect(self) -> None:
+        connect_host = self._pinned_ip or self.host
+        sock = socket.create_connection((connect_host, self.port), self.timeout, self.source_address)
+        if self._tunnel_host:
+            self.sock = sock
+            self._tunnel()
+        sni_host = self._tunnel_host if self._tunnel_host else self.host
+        self.sock = self._context.wrap_socket(sock, server_hostname=sni_host)
+
+
+class _PinnedSSRFHTTPSHandler(urllib.request.HTTPSHandler):
+    """HTTPSHandler that pins DNS-resolved IPs per host across validate -> connect."""
+
+    def __init__(
+        self,
+        *,
+        context: ssl.SSLContext | None = None,
+        allow_private: bool = False,
+        pinned_ips: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(context=context)
+        self._allow_private = allow_private
+        self._pinned_ips = pinned_ips if pinned_ips is not None else {}
+
+    def https_open(self, req: urllib.request.Request) -> Any:
+        parsed = urllib.parse.urlsplit(req.full_url)
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        if host and host not in self._pinned_ips:
+            _, ips = resolve_and_validate_webhook_url(
+                req.full_url,
+                allow_private=self._allow_private,
+                resolve_dns=True,
+            )
+            if ips:
+                self._pinned_ips[host] = ips[0]
+        pinned_ip = self._pinned_ips.get(host)
+
+        def _make_conn(conn_host: str, timeout: float = socket._GLOBAL_DEFAULT_TIMEOUT, **kw: Any) -> _PinnedHTTPSConnection:  # type: ignore[assignment]
+            return _PinnedHTTPSConnection(
+                conn_host,
+                timeout=timeout,
+                context=self._context,
+                pinned_ip=pinned_ip,
+                **kw,
+            )
+
+        return self.do_open(_make_conn, req)
+
+
+def _build_ssrf_safe_opener(
+    *,
+    allow_private: bool = False,
+    pinned_ips: dict[str, str] | None = None,
+) -> urllib.request.OpenerDirector:
+    """Build an ``OpenerDirector`` supporting only HTTPS + IP-pinned DNS + SSRF-validated redirects."""
+    ip_map = dict(pinned_ips) if pinned_ips else {}
     opener = urllib.request.OpenerDirector()
     ssl_ctx = ssl.create_default_context()
     opener.add_handler(urllib.request.UnknownHandler())
-    opener.add_handler(urllib.request.HTTPSHandler(context=ssl_ctx))
+    opener.add_handler(_PinnedSSRFHTTPSHandler(context=ssl_ctx, allow_private=allow_private, pinned_ips=ip_map))
     opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
-    opener.add_handler(_SSRFGuardedRedirectHandler(allow_private=allow_private))
+    opener.add_handler(_SSRFGuardedRedirectHandler(allow_private=allow_private, pinned_ips=ip_map))
     opener.add_handler(urllib.request.HTTPErrorProcessor())
     return opener
 
@@ -963,7 +1073,7 @@ def dispatch_event(
         fmt = target["format"]
         allow_private = bool(target.get("allow_private", cfg["allow_private_urls"]))
         secret_env = target.get("secret_env")
-        secret_val = os.environ.get(secret_env, "") if secret_env else ""
+        secret_val = os.environ.get(secret_env, "").strip() if secret_env else ""
         signed = bool(secret_val)
 
         formatted_payload: dict[str, Any] | None = None
@@ -973,6 +1083,10 @@ def dispatch_event(
         ok = True
 
         try:
+            if secret_env and not secret_val:
+                raise WebhookConfigError(
+                    f"Webhook target {tid!r} configures secret_env={secret_env!r}, which is unset or empty (failing closed)."
+                )
             formatted_payload = format_payload(fmt, base_payload)
             body_bytes = json.dumps(
                 formatted_payload,
@@ -983,19 +1097,27 @@ def dispatch_event(
 
             headers: dict[str, str] = {
                 "Content-Type": "application/json; charset=utf-8",
-                "User-Agent": "EOS-Webhooks/1.2.0",
+                "User-Agent": f"EOS-Webhooks/{EOS_VERSION}",
                 "X-EOS-Event": clean_event,
             }
             if signed:
                 headers["X-EOS-Signature-256"] = sign_payload(body_bytes, secret_val)
 
-            validate_webhook_url(
+            cleaned_url, resolved_ips = resolve_and_validate_webhook_url(
                 raw_url,
                 allow_private=allow_private,
                 resolve_dns=not dry_run,
             )
             if not dry_run:
-                active_opener = opener if opener is not None else _build_ssrf_safe_opener(allow_private=allow_private)
+                pinned_map: dict[str, str] = {}
+                parsed_host = (urllib.parse.urlsplit(cleaned_url).hostname or "").strip().lower().rstrip(".")
+                if parsed_host and resolved_ips:
+                    pinned_map[parsed_host] = resolved_ips[0]
+                active_opener = (
+                    opener
+                    if opener is not None
+                    else _build_ssrf_safe_opener(allow_private=allow_private, pinned_ips=pinned_map)
+                )
                 req = urllib.request.Request(
                     raw_url,
                     data=body_bytes,
