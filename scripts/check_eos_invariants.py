@@ -41,6 +41,14 @@ import subprocess
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+_FRAMEWORK_DIR = REPO_ROOT / "framework"
+if str(_FRAMEWORK_DIR) not in sys.path:
+    sys.path.insert(0, str(_FRAMEWORK_DIR))
+
+from eos_secret_patterns import (  # noqa: E402
+    LOCAL_HOME_PATH_PATTERN,
+    SECRET_PATTERNS as _CANONICAL_SECRET_PATTERNS,
+)
 
 ALLOWED_LOCAL_MODULES = {
     "_atomic",
@@ -96,15 +104,27 @@ SKIP_DIRS = {
 THEORY_KEYWORDS = ("hypothes", "refut", "supersession", "derives_from", "contradicts")
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("OpenAI/Anthropic-style key", re.compile(r"\bsk-[A-Za-z0-9]{20,}\b")),
-    ("GitHub personal access token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
-    ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
-    ("AWS access key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
-    ("Slack token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("JWT token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
-    ("Private key PEM header", re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC |DSA )?PRIVATE KEY-----")),
-    ("Local macOS/Linux user home path", re.compile(r"(?:/Users/[A-Za-z0-9._-]+/|/home/[A-Za-z0-9._-]+/)")),
+    *_CANONICAL_SECRET_PATTERNS,
+    ("Local macOS/Linux user home path", LOCAL_HOME_PATH_PATTERN),
 )
+
+_BENIGN_DOC_DB_URL_RE = re.compile(
+    r"^[a-z0-9+.-]+://(?:user|username|example):(?:pass|password|example)@(?:host|localhost|example\.com)\b",
+    re.IGNORECASE,
+)
+_BENIGN_DOC_BEARER_RE = re.compile(
+    r"^bearer\s+(?:token|example|placeholder)[/:]",
+    re.IGNORECASE,
+)
+
+ALWAYS_ON_CONTEXT_BYTE_CEILINGS: tuple[tuple[str, int], ...] = (
+    ("AGENTS.md", 16_000),
+    ("instructions/EOS_AGENT_RULES.md", 75_000),
+    ("instructions/AGENTS.example.md", 28_000),
+    ("plugins/antigravity-eos/rules/AGENTS.md", 4_000),
+)
+MAX_SKILL_FRONTMATTER_CHARS: int = 450
+MAX_TOTAL_SKILL_FRONTMATTER_CHARS: int = 5_000
 
 READONLY_POST_ROUTES: frozenset[str] = frozenset({"/api/rules-check"})
 
@@ -938,20 +958,32 @@ def check_core_instruction_isolation(errors: list[str]) -> None:
                     errors.append(f"Unsafe file:// link in peer Markdown template {_rel(md_file)}:{lineno}")
 
 
-def check_public_secret_hygiene(errors: list[str]) -> None:
+def _is_benign_doc_secret_match(label: str, matched_text: str) -> bool:
+    if label == "Database credential URL" and _BENIGN_DOC_DB_URL_RE.match(matched_text):
+        return True
+    if label == "Bearer token" and _BENIGN_DOC_BEARER_RE.match(matched_text):
+        return True
+    return False
+
+
+def check_public_secret_hygiene(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
     scan_targets = [
-        REPO_ROOT / "specs",
-        REPO_ROOT / "docs",
-        REPO_ROOT / "framework",
-        REPO_ROOT / "modules",
-        REPO_ROOT / "plugins",
-        REPO_ROOT / "scripts",
-        REPO_ROOT / "README.md",
-        REPO_ROOT / "QUICKSTART.md",
-        REPO_ROOT / "AGENTS.md",
-        REPO_ROOT / "CLA.md",
-        REPO_ROOT / "CONTRIBUTING.md",
-        REPO_ROOT / "SECURITY.md",
+        repo_root / "specs",
+        repo_root / "docs",
+        repo_root / "framework",
+        repo_root / "modules",
+        repo_root / "plugins",
+        repo_root / "scripts",
+        repo_root / "README.md",
+        repo_root / "QUICKSTART.md",
+        repo_root / "AGENTS.md",
+        repo_root / "CLA.md",
+        repo_root / "CONTRIBUTING.md",
+        repo_root / "SECURITY.md",
     ]
     skip_exts = {".png", ".jpg", ".jpeg", ".gif", ".ico", ".pdf", ".svg"}
     files: list[pathlib.Path] = []
@@ -967,7 +999,7 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
                     if p.suffix.lower() not in skip_exts:
                         files.append(p)
     for path in files:
-        rel = _rel(path)
+        rel = _rel(path, repo_root)
         if rel == "scripts/check_eos_invariants.py":
             continue
         try:
@@ -978,8 +1010,52 @@ def check_public_secret_hygiene(errors: list[str]) -> None:
             continue
         for lineno, line in enumerate(text.splitlines(), 1):
             for label, pat in SECRET_PATTERNS:
-                if pat.search(line):
+                for match in pat.finditer(line):
+                    if _is_benign_doc_secret_match(label, match.group(0)):
+                        continue
                     errors.append(f"Public hygiene violation ({label}) in {rel}:{lineno}")
+                    break
+
+
+def check_always_on_context_budget(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """IDE-30 Part A: Enforce deterministic upper ceilings on always-on instruction & plugin pointer surfaces."""
+    for rel, limit_bytes in ALWAYS_ON_CONTEXT_BYTE_CEILINGS:
+        path = repo_root / rel
+        if not path.is_file():
+            continue
+        size_bytes = path.stat().st_size
+        if size_bytes > limit_bytes:
+            errors.append(
+                f"Always-on context budget violation: {rel} is {size_bytes:,} bytes (> {limit_bytes:,} byte ceiling)"
+            )
+
+    skills_dir = repo_root / "plugins" / "antigravity-eos" / "skills"
+    if skills_dir.is_dir():
+        total_fm_chars = 0
+        fm_re = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
+        for skill_md in sorted(skills_dir.glob("*/SKILL.md")):
+            rel_skill = _rel(skill_md, repo_root)
+            text = skill_md.read_text(encoding="utf-8")
+            match = fm_re.match(text)
+            if not match:
+                errors.append(
+                    f"Always-on context budget violation: {rel_skill} missing valid YAML frontmatter block"
+                )
+                continue
+            fm_chars = len(match.group(0))
+            total_fm_chars += fm_chars
+            if fm_chars > MAX_SKILL_FRONTMATTER_CHARS:
+                errors.append(
+                    f"Always-on context budget violation: {rel_skill} frontmatter is {fm_chars:,} chars (> {MAX_SKILL_FRONTMATTER_CHARS:,} char ceiling)"
+                )
+        if total_fm_chars > MAX_TOTAL_SKILL_FRONTMATTER_CHARS:
+            errors.append(
+                f"Always-on context budget violation: total plugin skill YAML frontmatter is {total_fm_chars:,} chars (> {MAX_TOTAL_SKILL_FRONTMATTER_CHARS:,} char ceiling)"
+            )
 
 
 def check_formal_sync(errors: list[str]) -> None:
@@ -4405,6 +4481,77 @@ def check_v191_s3_defect_class_ratchets(
                                 )
 
 
+_V193_REQUIRED_PRIVACY_POST_ROUTES: tuple[str, ...] = (
+    "/api/privacy/posture",
+    "/api/privacy/exception",
+    "/api/privacy/exception-revoke",
+)
+
+
+def check_v193_privacy_post_guards(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: v1.9.3 Dashboard privacy POST routes enforce _check_host, _check_csrf, and ctx.writable."""
+    site_path = repo_root / "framework" / "eos_site.py"
+    if not site_path.is_file():
+        return
+    rel = _rel(site_path, repo_root) if site_path.is_relative_to(repo_root) else str(site_path)
+    tree = _parsed_ast(site_path, ast_cache)
+
+    handle_post_fn: ast.FunctionDef | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "_handle_post":
+            handle_post_fn = node
+            break
+
+    if handle_post_fn is None:
+        errors.append(f"v1.9.3 privacy POST-guard violation: missing _handle_post() in {rel}")
+        return
+
+    body = handle_post_fn.body
+    host_idx = next((i for i, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+    if host_idx is None:
+        errors.append(f"v1.9.3 privacy POST-guard violation: _handle_post() missing top-level _check_host() in {rel}")
+        return
+
+    seen_routes: set[str] = set()
+
+    def _scan_routes(stmts: list[ast.stmt], *, top_level: bool) -> None:
+        for idx, stmt in enumerate(stmts):
+            if not isinstance(stmt, ast.If):
+                continue
+            routes = _extract_route_literals(stmt.test)
+            if routes is not None:
+                after_host = (not top_level) or (idx > host_idx)
+                has_csrf = any(_is_early_self_check_guard(s, "_check_csrf") for s in stmt.body)
+                has_writable = any(_is_early_writable_guard(s) for s in stmt.body)
+                for r in routes:
+                    seen_routes.add(r)
+                    if r.startswith("/api/privacy/"):
+                        if not after_host:
+                            errors.append(f"v1.9.3 privacy POST-guard violation: {r} precedes _check_host() in {rel}:{stmt.lineno}")
+                        if not has_csrf:
+                            errors.append(f"v1.9.3 privacy POST-guard violation: {r} missing _check_csrf() in {rel}:{stmt.lineno}")
+                        if not has_writable:
+                            errors.append(f"v1.9.3 privacy POST-guard violation: {r} missing ctx.writable guard in {rel}:{stmt.lineno}")
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+            else:
+                if stmt.body:
+                    _scan_routes([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+
+    _scan_routes(body, top_level=True)
+
+    for req_route in _V193_REQUIRED_PRIVACY_POST_ROUTES:
+        if req_route not in seen_routes:
+            errors.append(f"v1.9.3 privacy POST-guard violation: missing POST route {req_route!r} in {rel}")
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -4417,6 +4564,7 @@ def main() -> int:
     check_unicode_tags(errors)
     check_core_instruction_isolation(errors)
     check_public_secret_hygiene(errors)
+    check_always_on_context_budget(errors)
     check_v120_bridge_invariants(errors, ast_cache=ast_cache)
     check_v130_trackers_invariants(errors, ast_cache=ast_cache)
     check_v140_zero_network_modules(errors, ast_cache=ast_cache)
@@ -4448,6 +4596,7 @@ def main() -> int:
     check_v191_runtime_asset_and_trust_sync(errors, ast_cache=ast_cache)
     check_v191_guard_offline_isolation(errors, ast_cache=ast_cache)
     check_v191_s3_defect_class_ratchets(errors, ast_cache=ast_cache)
+    check_v193_privacy_post_guards(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
@@ -4456,7 +4605,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}", file=sys.stderr)
         return 1
-    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, dashboard-i18n, front-door i18n, and formal sync invariants passed.")
+    print("OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, context-budget, v1.9.3-privacy, dashboard-i18n, front-door i18n, and formal sync invariants passed.")
     return 0
 
 

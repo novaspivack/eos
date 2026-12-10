@@ -7,6 +7,7 @@ namespace EOSFormal.PublicExportFilterMatrix
 
 inductive StreamVisibility where
   | public_stream
+  | repo_private_stream
   | private_stream
   | ops_stream
   deriving DecidableEq, Repr, BEq
@@ -40,7 +41,7 @@ inductive ExportDecision where
   deriving DecidableEq, Repr, BEq
 
 /-- Public progress export filter exported directly from
-    `eos_site.evaluate_public_export_filter` (all 216 finite states). -/
+    `eos_site.evaluate_public_export_filter` (all 288 finite states). -/
 def evaluatePublicExportFilter :
     StreamVisibility → FieldClass → ModuleType → RepoVisibility → ExportDecision
   | StreamVisibility.public_stream, FieldClass.public_summary, ModuleType.core, RepoVisibility.public_repo => ExportDecision.include_field
@@ -115,6 +116,78 @@ def evaluatePublicExportFilter :
   | StreamVisibility.public_stream, FieldClass.module_artifact, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.include_field
   | StreamVisibility.public_stream, FieldClass.module_artifact, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.include_field
   | StreamVisibility.public_stream, FieldClass.module_artifact, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.include_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.public_summary, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.ops_pii, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.repo_root, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.board, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.owner_inbox, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.lean, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.experiments, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.experiments, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.ops, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.ops, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.releases, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.releases, RepoVisibility.private_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.theory, RepoVisibility.public_repo => ExportDecision.strip_field
+  | StreamVisibility.repo_private_stream, FieldClass.module_artifact, ModuleType.theory, RepoVisibility.private_repo => ExportDecision.strip_field
   | StreamVisibility.private_stream, FieldClass.public_summary, ModuleType.core, RepoVisibility.public_repo => ExportDecision.strip_field
   | StreamVisibility.private_stream, FieldClass.public_summary, ModuleType.core, RepoVisibility.private_repo => ExportDecision.strip_field
   | StreamVisibility.private_stream, FieldClass.public_summary, ModuleType.lean, RepoVisibility.public_repo => ExportDecision.strip_field
@@ -264,6 +337,12 @@ def evaluatePublicExportFilter :
 theorem private_streams_always_stripped
     (fc : FieldClass) (m : ModuleType) (rv : RepoVisibility) :
     evaluatePublicExportFilter StreamVisibility.private_stream fc m rv = ExportDecision.strip_field := by
+  cases fc <;> cases m <;> cases rv <;> decide
+
+/-- Repo-private streams are unconditionally stripped regardless of field, module, or repo visibility. -/
+theorem repo_private_streams_always_stripped
+    (fc : FieldClass) (m : ModuleType) (rv : RepoVisibility) :
+    evaluatePublicExportFilter StreamVisibility.repo_private_stream fc m rv = ExportDecision.strip_field := by
   cases fc <;> cases m <;> cases rv <;> decide
 
 /-- Ops streams are unconditionally stripped regardless of field, module, or repo visibility. -/

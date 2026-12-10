@@ -29,6 +29,7 @@ import eos_community  # noqa: E402
 import eos_config  # noqa: E402
 import eos_mcp  # noqa: E402
 import eos_orchestrator  # noqa: E402
+import eos_privacy  # noqa: E402
 import eos_site  # noqa: E402
 import eos_trust  # noqa: E402
 import eos_webhooks  # noqa: E402
@@ -93,6 +94,7 @@ def test_lean_project_files_and_toolchain_exist() -> None:
         "StaleLockRemediationGateMatrix",
         "ReleaseGateDriftMatrix",
         "FactoryApplyPolicyMatrix",
+        "VisibilityExceptionGateMatrix",
     )
     matrix_paths = [LEAN_DIR / "EOSFormal" / f"{name}.lean" for name in matrix_names]
 
@@ -471,6 +473,7 @@ def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
 
     required_theorems = (
         "private_streams_always_stripped",
+        "repo_private_streams_always_stripped",
         "ops_streams_always_stripped",
         "ops_pii_always_stripped",
         "repo_root_always_stripped",
@@ -493,9 +496,14 @@ def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
         * len(eos_site.VALID_PUBLIC_MODULE_TYPES)
         * len(eos_site.VALID_PUBLIC_REPO_VISIBILITIES)
     )
-    assert len(arms) == expected_count == 216
+    assert len(arms) == expected_count == 288
 
-    sv_map = {"public_stream": "public", "private_stream": "private", "ops_stream": "ops"}
+    sv_map = {
+        "public_stream": "public",
+        "repo_private_stream": "repo_private",
+        "private_stream": "private",
+        "ops_stream": "ops",
+    }
     rv_map = {"public_repo": "public", "private_repo": "private"}
     dec_map = {"include_field": "include", "strip_field": "strip"}
     parsed = {(sv_map[sv], fc, mt, rv_map[rv]): dec_map[dec] for sv, fc, mt, rv, dec in arms}
@@ -506,7 +514,7 @@ def test_public_export_filter_matrix_theorems_and_live_python_parity() -> None:
                 for rv in eos_site.VALID_PUBLIC_REPO_VISIBILITIES:
                     expected = eos_site.evaluate_public_export_filter(sv, fc, mt, rv)
                     assert parsed[(sv, fc, mt, rv)] == expected
-                    if sv in ("private", "ops") or mt == "ops" or fc in ("ops_pii", "repo_root", "board", "owner_inbox"):
+                    if sv in ("repo_private", "private", "ops") or mt == "ops" or fc in ("ops_pii", "repo_root", "board", "owner_inbox"):
                         assert expected == "strip"
 
     with pytest.raises(ValueError, match="field_class"):
@@ -774,3 +782,62 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
                     for ro in (False, True):
                         expected = eos_orchestrator.evaluate_skeptic_done_gate(a, ul, sk, hd, ro)
                         assert parsed[(a, ul, sk, hd, ro)] == expected
+
+
+def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
+    all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
+    assert len(all_mods) == 58
+    assert len(exporter.generate_lean_files()) == 58
+    assert re.search(r"^import\s+EOSFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "EOSFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
+    required_theorems = (
+        "table_matches_model",
+        "raw_credential_never_allowed",
+        "unpinned_tamper_blocks_confidential_git",
+        "confidential_never_passes_public_export",
+        "local_private_never_in_git_or_public_export",
+        "private_team_allows_pinned_repo_private",
+        "valid_human_exception_honored_when_pinned",
+        "gate_exhaustive_coverage",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    arms = re.findall(
+        r"^\s*\|\s*RepoPosture\.(\w+),\s*ContentClass\.(\w+),\s*TargetSurface\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*VisibilityGateDecision\.(\w+)\s*$",
+        txt,
+        flags=re.MULTILINE,
+    )
+    expected_count = (
+        len(eos_privacy.VISIBILITY_GATE_POSTURES)
+        * len(eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES)
+        * len(eos_privacy.VISIBILITY_GATE_SURFACES)
+        * 2
+        * 2
+        * 2
+    )
+    assert len(arms) == expected_count == 384
+
+    ctor_to_posture = {
+        "public_posture": "public",
+        "private_may_publish": "private_may_publish",
+        "private_team": "private_team",
+        "local_only": "local_only",
+    }
+    parsed = {
+        (ctor_to_posture[rp], cc, ts, pin == "true", fl == "true", exc == "true"): dec
+        for rp, cc, ts, pin, fl, exc, dec in arms
+    }
+    for rp in eos_privacy.VISIBILITY_GATE_POSTURES:
+        for cc in eos_privacy.VISIBILITY_GATE_CONTENT_CLASSES:
+            for ts in eos_privacy.VISIBILITY_GATE_SURFACES:
+                for pin in (False, True):
+                    for fl in (False, True):
+                        for exc in (False, True):
+                            expected = eos_privacy.evaluate_visibility_exception_gate(rp, cc, ts, pin, fl, exc)
+                            assert parsed[(rp, cc, ts, pin, fl, exc)] == expected
+
+    with pytest.raises(ValueError):
+        eos_privacy.evaluate_visibility_exception_gate("bogus", "public_safe", "git_tracked", True, False, False)

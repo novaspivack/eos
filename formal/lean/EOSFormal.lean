@@ -55,3 +55,4 @@ import EOSFormal.McpHttpAuthGateMatrix
 import EOSFormal.CardArchiveTrashGateMatrix
 import EOSFormal.OwnerEmailCosGateMatrix
 import EOSFormal.DestructiveGuardGateMatrix
+import EOSFormal.VisibilityExceptionGateMatrix

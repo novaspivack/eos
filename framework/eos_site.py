@@ -1508,7 +1508,7 @@ _FORBIDDEN_PUBLIC_KEYS: frozenset[str] = frozenset(
 )
 
 
-VALID_PUBLIC_STREAM_VISIBILITIES: tuple[str, ...] = ("public", "private", "ops")
+VALID_PUBLIC_STREAM_VISIBILITIES: tuple[str, ...] = ("public", "repo_private", "private", "ops")
 _EXTENDED_PUBLIC_STRIP_VISIBILITIES: frozenset[str] = frozenset({"repo_private", "tracked", "local_private"})
 VALID_PUBLIC_FIELD_CLASSES: tuple[str, ...] = (
     "public_summary",
