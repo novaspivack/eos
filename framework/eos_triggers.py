@@ -1,23 +1,43 @@
-"""Local mechanical ``wake_on:`` conditional trigger engine for EOS.
+"""Local mechanical ``wake_on:`` and coalescing UTC ``schedule:`` trigger engine for EOS.
 
-Pure Python 3.9+ stdlib + PyYAML + sibling EOS modules (``eos_config``,
-``eos_privacy``, ``eos_sentinel``). Zero network imports, zero ``shell=True``,
-zero nested locks, and 100% read-only evaluation: fired triggers surface to
-human operators and NEVER auto-claim or auto-transition cards without explicit
-human confirmation.
+Pure Python 3.9+ stdlib + PyYAML + sibling EOS modules (``_atomic``,
+``eos_config``, ``eos_privacy``, ``eos_sentinel``). Zero network imports, zero
+``shell=True``, zero nested locks, and deterministic read-only/coalescing
+evaluation: fired triggers surface to human operators or bounded reflex handlers
+and NEVER auto-claim or auto-transition cards without explicit confirmation.
 """
 
 from __future__ import annotations
 
+import calendar
+import contextlib
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+import json
 import os
-import re
-import subprocess
-from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+import re
+import stat
+import subprocess
+import tempfile
+import threading
+from typing import Any, Iterable, Iterator
 from zoneinfo import ZoneInfo
 
 import yaml
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    from _atomic import atomic_write_json
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from ._atomic import atomic_write_json
+    except ImportError:  # pragma: no cover
+        atomic_write_json = None  # type: ignore[assignment]
 
 try:
     import eos_config
@@ -893,17 +913,1045 @@ def scan_repo_wake_triggers(
     }
 
 
+# ---------------------------------------------------------------------------
+# Strict 5-Field UTC Cron Parser & Coalescing Schedule Evaluator (v1.9.0)
+# ---------------------------------------------------------------------------
+
+SCHEDULE_STATE_REL_PATH = ".eos-local/schedule_state.json"
+SCHEDULE_LOCK_REL_PATH = ".eos-local/schedule_state.lock"
+SCHEDULE_STATE_SCHEMA_VERSION = 1
+MIN_SCHEDULE_CADENCE_SECONDS = 60
+
+CRON_ALIASES: dict[str, str] = {
+    "@hourly": "0 * * * *",
+    "@daily": "0 0 * * *",
+    "@weekly": "0 0 * * 0",
+    "@monthly": "0 0 1 * *",
+}
+
+CRON_FIELD_SPECS: tuple[tuple[str, int, int, bool], ...] = (
+    ("minute", 0, 59, False),
+    ("hour", 0, 23, False),
+    ("day_of_month", 1, 31, False),
+    ("month", 1, 12, False),
+    ("day_of_week", 0, 6, True),
+)
+
+_MONTH_MAX_DAYS: dict[int, int] = {
+    1: 31,
+    2: 29,
+    3: 31,
+    4: 30,
+    5: 31,
+    6: 30,
+    7: 31,
+    8: 31,
+    9: 30,
+    10: 31,
+    11: 30,
+    12: 31,
+}
+
+_SCHEDULE_ID_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,159}\Z")
+_SUBMINUTE_UNIT_RE = re.compile(r"(?:^|[*/,-])\d+(?:ms|s)\Z", re.IGNORECASE)
+_INPROC_SCHEDULE_LOCKS_GUARD = threading.Lock()
+_INPROC_SCHEDULE_LOCKS: dict[str, threading.Lock] = {}
+
+
+class ScheduleStateError(RuntimeError):
+    """Raised when ``.eos-local/schedule_state.json`` is symlinked, unsafe, or corrupt."""
+
+
+@dataclass(frozen=True)
+class CronSchedule:
+    """Parsed strict 5-field UTC cron schedule (minimum cadence ``>= 60s``)."""
+
+    raw: str
+    normalized: str
+    alias: str | None
+    minutes: tuple[int, ...]
+    hours: tuple[int, ...]
+    days_of_month: tuple[int, ...]
+    months: tuple[int, ...]
+    days_of_week: tuple[int, ...]
+    dom_restricted: bool
+    dow_restricted: bool
+    min_interval_seconds: int = MIN_SCHEDULE_CADENCE_SECONDS
+    _minute_set: frozenset[int] = field(init=False, repr=False, compare=False)
+    _hour_set: frozenset[int] = field(init=False, repr=False, compare=False)
+    _dom_set: frozenset[int] = field(init=False, repr=False, compare=False)
+    _month_set: frozenset[int] = field(init=False, repr=False, compare=False)
+    _dow_set: frozenset[int] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "_minute_set", frozenset(self.minutes))
+        object.__setattr__(self, "_hour_set", frozenset(self.hours))
+        object.__setattr__(self, "_dom_set", frozenset(self.days_of_month))
+        object.__setattr__(self, "_month_set", frozenset(self.months))
+        object.__setattr__(self, "_dow_set", frozenset(self.days_of_week))
+
+    def matches(self, dt: datetime | str | int | float) -> bool:
+        """Return ``True`` if ``dt`` (converted to UTC, minute resolution) matches."""
+        utc_dt = _coerce_utc_datetime(dt)
+        if utc_dt.minute not in self._minute_set or utc_dt.hour not in self._hour_set:
+            return False
+        if utc_dt.month not in self._month_set:
+            return False
+        return _day_matches_sets(
+            utc_dt.year,
+            utc_dt.month,
+            utc_dt.day,
+            dom_set=self._dom_set,
+            dow_set=self._dow_set,
+            dom_restricted=self.dom_restricted,
+            dow_restricted=self.dow_restricted,
+        )
+
+
+def _day_matches_sets(
+    year: int,
+    month: int,
+    day: int,
+    *,
+    dom_set: frozenset[int],
+    dow_set: frozenset[int],
+    dom_restricted: bool,
+    dow_restricted: bool,
+) -> bool:
+    dow = (date(year, month, day).weekday() + 1) % 7
+    dom_ok = day in dom_set
+    dow_ok = dow in dow_set
+    if dom_restricted and dow_restricted:
+        return dom_ok or dow_ok
+    return dom_ok and dow_ok
+
+
+def _has_cron_control_chars(val: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in val)
+
+
+def _is_ascii_digits(token: str) -> bool:
+    return bool(token) and token.isascii() and token.isdigit()
+
+
+def _parse_cron_field(
+    raw_field: str,
+    *,
+    field_name: str,
+    min_val: int,
+    max_val: int,
+    allow_sunday_7: bool,
+) -> tuple[tuple[int, ...], list[str]]:
+    if not raw_field:
+        return (), [f"{field_name} field must not be empty"]
+
+    upper_bound = 7 if allow_sunday_7 else max_val
+    values: set[int] = set()
+    errors: list[str] = []
+
+    parts = raw_field.split(",")
+    for part in parts:
+        if not part:
+            errors.append(f"{field_name} has empty comma-separated token in {raw_field!r}")
+            continue
+        if _SUBMINUTE_UNIT_RE.search(part):
+            errors.append(
+                f"{field_name} token {part!r} uses sub-minute units (minimum cadence is {MIN_SCHEDULE_CADENCE_SECONDS}s)"
+            )
+            continue
+
+        step = 1
+        if "/" in part:
+            if part.count("/") > 1:
+                errors.append(f"{field_name} token {part!r} has multiple '/' step separators")
+                continue
+            base_str, step_str = part.split("/", 1)
+            if not _is_ascii_digits(step_str):
+                errors.append(f"{field_name} step in {part!r} must be a positive integer")
+                continue
+            step = int(step_str)
+            if step <= 0:
+                errors.append(f"{field_name} step in {part!r} must be >= 1 (got {step})")
+                continue
+            if base_str != "*" and "-" not in base_str:
+                errors.append(
+                    f"{field_name} step token {part!r} must use '*/n' or 'a-b/n' syntax"
+                )
+                continue
+        else:
+            base_str = part
+
+        if base_str == "*":
+            lo = min_val
+            hi = max_val
+            for v in range(lo, hi + 1, step):
+                values.add(0 if (allow_sunday_7 and v == 7) else v)
+            continue
+
+        if "-" in base_str:
+            if base_str.count("-") > 1:
+                errors.append(f"{field_name} range {part!r} is malformed")
+                continue
+            lo_str, hi_str = base_str.split("-", 1)
+            if not _is_ascii_digits(lo_str) or not _is_ascii_digits(hi_str):
+                errors.append(f"{field_name} range {part!r} must use non-negative integer bounds")
+                continue
+            lo = int(lo_str)
+            hi = int(hi_str)
+            if lo < min_val or hi > upper_bound:
+                errors.append(
+                    f"{field_name} range {lo}-{hi} out of bounds ({min_val}..{upper_bound})"
+                )
+                continue
+            if lo > hi:
+                errors.append(f"{field_name} range {lo}-{hi} has start > end")
+                continue
+            for v in range(lo, hi + 1, step):
+                values.add(0 if (allow_sunday_7 and v == 7) else v)
+            continue
+
+        if not _is_ascii_digits(base_str):
+            errors.append(f"{field_name} token {part!r} is not a valid cron value")
+            continue
+        val = int(base_str)
+        if val < min_val or val > upper_bound:
+            errors.append(
+                f"{field_name} value {val} out of bounds ({min_val}..{upper_bound})"
+            )
+            continue
+        values.add(0 if (allow_sunday_7 and val == 7) else val)
+
+    if errors:
+        return (), errors
+    return tuple(sorted(values)), []
+
+
+def _compute_min_interval_seconds(minutes: tuple[int, ...], hours: tuple[int, ...]) -> int:
+    min_gap_min: int | None = None
+    if len(minutes) >= 2:
+        min_gap_min = min(b - a for a, b in zip(minutes, minutes[1:]))
+    has_adjacent_hour = (
+        any((b - a) == 1 for a, b in zip(hours, hours[1:]))
+        or (len(hours) >= 1 and hours[0] == 0 and hours[-1] == 23)
+    )
+    if has_adjacent_hour:
+        wrap_gap_min = (60 - minutes[-1]) + minutes[0]
+        min_gap_min = wrap_gap_min if min_gap_min is None else min(min_gap_min, wrap_gap_min)
+    if min_gap_min is not None:
+        return max(MIN_SCHEDULE_CADENCE_SECONDS, min_gap_min * 60)
+    if len(hours) >= 2:
+        min_hr_gap = min(b - a for a, b in zip(hours, hours[1:]))
+        return max(MIN_SCHEDULE_CADENCE_SECONDS, min_hr_gap * 3600)
+    return 86400
+
+
+def _parse_cron_internal(expr: Any) -> tuple[CronSchedule | None, list[str]]:
+    if not isinstance(expr, str):
+        return None, [f"cron expression must be a string, got {type(expr).__name__}"]
+    if _has_cron_control_chars(expr):
+        return None, ["cron expression must not contain control characters, tabs, or newlines"]
+
+    stripped = expr.strip()
+    if not stripped:
+        return None, ["cron expression must not be empty"]
+
+    alias_used: str | None = None
+    expanded = stripped
+    if stripped.startswith("@"):
+        lowered = stripped.lower()
+        if lowered not in CRON_ALIASES:
+            return None, [
+                f"unknown or unsupported cron alias {stripped!r} "
+                f"(allowed: {', '.join(sorted(CRON_ALIASES))})"
+            ]
+        alias_used = lowered
+        expanded = CRON_ALIASES[lowered]
+
+    fields = expanded.split(" ")
+    if any(tok == "" for tok in fields):
+        fields = [tok for tok in fields if tok]
+
+    if len(fields) != 5:
+        if len(fields) == 6:
+            return None, [
+                f"6-field/sub-minute cron expression {expr!r} is rejected; "
+                f"strict 5-field UTC cron required (minimum cadence >= {MIN_SCHEDULE_CADENCE_SECONDS}s)"
+            ]
+        return None, [
+            f"cron expression must have exactly 5 fields "
+            f"(minute hour day_of_month month day_of_week), got {len(fields)}: {expr!r}"
+        ]
+
+    parsed_lists: list[tuple[int, ...]] = []
+    all_errors: list[str] = []
+    for raw_tok, (fname, lo, hi, allow_7) in zip(fields, CRON_FIELD_SPECS):
+        vals, field_errs = _parse_cron_field(
+            raw_tok,
+            field_name=fname,
+            min_val=lo,
+            max_val=hi,
+            allow_sunday_7=allow_7,
+        )
+        all_errors.extend(field_errs)
+        parsed_lists.append(vals)
+
+    if all_errors:
+        return None, all_errors
+
+    minutes, hours, doms, months, dows = parsed_lists
+    dom_restricted = fields[2] != "*"
+    dow_restricted = fields[4] != "*"
+
+    if not dow_restricted:
+        has_valid_cal_day = any(d <= _MONTH_MAX_DAYS[m] for m in months for d in doms)
+        if not has_valid_cal_day:
+            return None, [
+                f"cron expression {expr!r} matches no valid calendar date "
+                "(e.g., Feb 30/31 or Apr 31)"
+            ]
+
+    min_interval_sec = _compute_min_interval_seconds(minutes, hours)
+    if min_interval_sec < MIN_SCHEDULE_CADENCE_SECONDS:  # pragma: no cover - defensive invariant
+        return None, [
+            f"cron minimum interval {min_interval_sec}s is below {MIN_SCHEDULE_CADENCE_SECONDS}s"
+        ]
+
+    sched = CronSchedule(
+        raw=expr,
+        normalized=" ".join(fields),
+        alias=alias_used,
+        minutes=minutes,
+        hours=hours,
+        days_of_month=doms,
+        months=months,
+        days_of_week=dows,
+        dom_restricted=dom_restricted,
+        dow_restricted=dow_restricted,
+        min_interval_seconds=min_interval_sec,
+    )
+    return sched, []
+
+
+def validate_cron_expression(expr: str) -> list[str]:
+    """Validate a strict 5-field UTC cron expression and return a list of error strings."""
+    _sched, errors = _parse_cron_internal(expr)
+    return errors
+
+
+def parse_cron_expression(expr: str) -> CronSchedule:
+    """Parse a strict 5-field UTC cron expression or raise ``ValueError``."""
+    sched, errors = _parse_cron_internal(expr)
+    if errors or sched is None:
+        raise ValueError("; ".join(errors) if errors else f"Invalid cron expression: {expr!r}")
+    return sched
+
+
+def _coerce_cron_schedule(expr: str | CronSchedule) -> CronSchedule:
+    if isinstance(expr, CronSchedule):
+        return expr
+    return parse_cron_expression(expr)
+
+
+def _coerce_utc_datetime(
+    value: datetime | str | int | float | None,
+    *,
+    default_now: bool = False,
+) -> datetime:
+    if value is None:
+        if default_now:
+            return datetime.now(timezone.utc)
+        raise ValueError("UTC datetime value must not be None")
+    if isinstance(value, bool):
+        raise ValueError(f"Expected datetime/ISO/epoch, got bool ({value!r})")
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(float(value), tz=timezone.utc)
+    if isinstance(value, str):
+        txt = value.strip()
+        if not txt or _has_cron_control_chars(txt):
+            raise ValueError(f"Invalid UTC timestamp string: {value!r}")
+        if txt.endswith("Z") or txt.endswith("z"):
+            txt = txt[:-1] + "+00:00"
+        try:
+            parsed = datetime.fromisoformat(txt)
+        except ValueError as exc:
+            raise ValueError(f"Invalid ISO UTC timestamp {value!r}: {exc}") from exc
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    raise ValueError(f"Unsupported UTC timestamp type {type(value).__name__}: {value!r}")
+
+
+def _format_utc_iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def next_cron_time(
+    expr: str | CronSchedule,
+    after_utc: datetime | str | int | float | None = None,
+) -> datetime:
+    """Return the earliest UTC ``datetime`` strictly after ``after_utc`` matching ``expr``."""
+    sched = _coerce_cron_schedule(expr)
+    after_dt = _coerce_utc_datetime(after_utc, default_now=True)
+    cur = after_dt.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    max_year = min(9999, cur.year + 400)
+
+    while cur.year <= max_year:
+        if cur.month not in sched._month_set:
+            next_m = next((m for m in sched.months if m > cur.month), None)
+            if next_m is not None:
+                cur = datetime(cur.year, next_m, 1, 0, 0, tzinfo=timezone.utc)
+            else:
+                if cur.year >= max_year:
+                    break
+                cur = datetime(cur.year + 1, sched.months[0], 1, 0, 0, tzinfo=timezone.utc)
+            continue
+
+        if not _day_matches_sets(
+            cur.year,
+            cur.month,
+            cur.day,
+            dom_set=sched._dom_set,
+            dow_set=sched._dow_set,
+            dom_restricted=sched.dom_restricted,
+            dow_restricted=sched.dow_restricted,
+        ):
+            if cur.year == 9999 and cur.month == 12 and cur.day == 31:
+                break
+            cur = datetime(cur.year, cur.month, cur.day, 0, 0, tzinfo=timezone.utc) + timedelta(days=1)
+            continue
+
+        if cur.hour not in sched._hour_set:
+            next_h = next((h for h in sched.hours if h > cur.hour), None)
+            if next_h is not None:
+                cur = cur.replace(hour=next_h, minute=sched.minutes[0])
+            else:
+                if cur.year == 9999 and cur.month == 12 and cur.day == 31:
+                    break
+                cur = datetime(cur.year, cur.month, cur.day, 0, 0, tzinfo=timezone.utc) + timedelta(days=1)
+            continue
+
+        if cur.minute not in sched._minute_set:
+            next_min = next((mi for mi in sched.minutes if mi > cur.minute), None)
+            if next_min is not None:
+                cur = cur.replace(minute=next_min)
+            else:
+                next_h = next((h for h in sched.hours if h > cur.hour), None)
+                if next_h is not None:
+                    cur = cur.replace(hour=next_h, minute=sched.minutes[0])
+                else:
+                    if cur.year == 9999 and cur.month == 12 and cur.day == 31:
+                        break
+                    cur = datetime(cur.year, cur.month, cur.day, 0, 0, tzinfo=timezone.utc) + timedelta(days=1)
+            continue
+
+        return cur
+
+    raise ValueError(f"No matching UTC cron occurrence found within 400 years for {sched.raw!r}")
+
+
+def prev_cron_time(
+    expr: str | CronSchedule,
+    at_or_before_utc: datetime | str | int | float | None = None,
+) -> datetime:
+    """Return the most recent UTC ``datetime`` at or before ``at_or_before_utc`` matching ``expr``."""
+    sched = _coerce_cron_schedule(expr)
+    ref_dt = _coerce_utc_datetime(at_or_before_utc, default_now=True)
+    cur = ref_dt.replace(second=0, microsecond=0)
+    min_year = max(1, cur.year - 400)
+
+    while cur.year >= min_year:
+        if cur.month not in sched._month_set:
+            prev_m = next((m for m in reversed(sched.months) if m < cur.month), None)
+            if prev_m is not None:
+                last_dom = calendar.monthrange(cur.year, prev_m)[1]
+                cur = datetime(cur.year, prev_m, last_dom, 23, 59, tzinfo=timezone.utc)
+            else:
+                if cur.year <= min_year:
+                    break
+                prev_m = sched.months[-1]
+                last_dom = calendar.monthrange(cur.year - 1, prev_m)[1]
+                cur = datetime(cur.year - 1, prev_m, last_dom, 23, 59, tzinfo=timezone.utc)
+            continue
+
+        if not _day_matches_sets(
+            cur.year,
+            cur.month,
+            cur.day,
+            dom_set=sched._dom_set,
+            dow_set=sched._dow_set,
+            dom_restricted=sched.dom_restricted,
+            dow_restricted=sched.dow_restricted,
+        ):
+            if cur.year == 1 and cur.month == 1 and cur.day == 1:
+                break
+            cur = datetime(cur.year, cur.month, cur.day, 23, 59, tzinfo=timezone.utc) - timedelta(days=1)
+            continue
+
+        if cur.hour not in sched._hour_set:
+            prev_h = next((h for h in reversed(sched.hours) if h < cur.hour), None)
+            if prev_h is not None:
+                cur = cur.replace(hour=prev_h, minute=sched.minutes[-1])
+            else:
+                if cur.year == 1 and cur.month == 1 and cur.day == 1:
+                    break
+                cur = datetime(cur.year, cur.month, cur.day, 23, 59, tzinfo=timezone.utc) - timedelta(days=1)
+            continue
+
+        if cur.minute not in sched._minute_set:
+            prev_min = next((mi for mi in reversed(sched.minutes) if mi < cur.minute), None)
+            if prev_min is not None:
+                cur = cur.replace(minute=prev_min)
+            else:
+                prev_h = next((h for h in reversed(sched.hours) if h < cur.hour), None)
+                if prev_h is not None:
+                    cur = cur.replace(hour=prev_h, minute=sched.minutes[-1])
+                else:
+                    if cur.year == 1 and cur.month == 1 and cur.day == 1:
+                        break
+                    cur = datetime(cur.year, cur.month, cur.day, 23, 59, tzinfo=timezone.utc) - timedelta(days=1)
+            continue
+
+        return cur
+
+    raise ValueError(f"No prior UTC cron occurrence found within 400 years for {sched.raw!r}")
+
+
+def _validate_schedule_id(schedule_id: Any) -> str:
+    if not isinstance(schedule_id, str):
+        raise ValueError(f"schedule_id must be a string, got {type(schedule_id).__name__}")
+    clean = schedule_id.strip()
+    if not clean or _has_cron_control_chars(clean) or ".." in clean or not _SCHEDULE_ID_RE.fullmatch(clean):
+        raise ValueError(f"Invalid schedule_id {schedule_id!r}")
+    return clean
+
+
+def _resolve_safe_repo_root(repo_root: Path | str) -> Path:
+    raw = Path(repo_root).expanduser()
+    if os.path.islink(str(raw)) or raw.is_symlink():
+        raise ScheduleStateError(f"Refusing symlinked repo_root for schedule state: {raw}")
+    try:
+        return raw.resolve()
+    except OSError as exc:
+        raise ScheduleStateError(f"Failed to resolve repo_root {raw}: {exc}") from exc
+
+
+def _assert_safe_schedule_path(root: Path, rel_path: str, *, create_dir: bool) -> Path:
+    parts = Path(rel_path).parts
+    cur = root
+    for idx, part in enumerate(parts):
+        cur = cur / part
+        is_leaf = idx == len(parts) - 1
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise ScheduleStateError(f"Refusing symlinked schedule path: {cur}")
+        except OSError as exc:
+            raise ScheduleStateError(f"Failed to inspect schedule path {cur}: {exc}") from exc
+        if not is_leaf:
+            if cur.exists():
+                if not cur.is_dir():
+                    raise ScheduleStateError(f"Expected directory for schedule state ancestor: {cur}")
+                try:
+                    if not cur.resolve().is_relative_to(root):
+                        raise ScheduleStateError(f"Schedule state directory escapes repo_root: {cur}")
+                except OSError as exc:
+                    raise ScheduleStateError(f"Failed to resolve {cur}: {exc}") from exc
+            elif create_dir:
+                cur.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chmod(cur, 0o700)
+                except OSError:
+                    pass
+                if not cur.resolve().is_relative_to(root):
+                    raise ScheduleStateError(f"Schedule state directory escapes repo_root: {cur}")
+            else:
+                return root / rel_path
+    if cur.exists():
+        if not cur.is_file():
+            raise ScheduleStateError(f"Schedule state path is not a regular file: {cur}")
+        try:
+            if not cur.resolve().is_relative_to(root):
+                raise ScheduleStateError(f"Schedule state file escapes repo_root: {cur}")
+        except OSError as exc:
+            raise ScheduleStateError(f"Failed to resolve schedule state file {cur}: {exc}") from exc
+    return cur
+
+
+def _inproc_schedule_lock_for(path: Path) -> threading.Lock:
+    key = str(path)
+    with _INPROC_SCHEDULE_LOCKS_GUARD:
+        lock = _INPROC_SCHEDULE_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _INPROC_SCHEDULE_LOCKS[key] = lock
+        return lock
+
+
+@contextlib.contextmanager
+def _schedule_state_lock(root: Path) -> Iterator[Path]:
+    """Acquire dedicated ``.eos-local/schedule_state.lock`` (never nested with other locks)."""
+    lock_path = _assert_safe_schedule_path(root, SCHEDULE_LOCK_REL_PATH, create_dir=True)
+    inproc = _inproc_schedule_lock_for(lock_path)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(lock_path), flags, 0o600)
+        try:
+            if os.name != "nt":
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield lock_path
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            os.close(fd)
+
+
+def _default_schedule_state() -> dict[str, Any]:
+    return {
+        "schema_version": SCHEDULE_STATE_SCHEMA_VERSION,
+        "updated_at_utc": None,
+        "schedules": {},
+    }
+
+
+def _load_schedule_state(root: Path) -> dict[str, Any]:
+    state_path = _assert_safe_schedule_path(root, SCHEDULE_STATE_REL_PATH, create_dir=False)
+    if not state_path.exists():
+        return _default_schedule_state()
+
+    if os.name != "nt":
+        try:
+            st_mode = stat.S_IMODE(state_path.stat().st_mode)
+        except OSError as exc:
+            raise ScheduleStateError(f"Failed to stat {state_path}: {exc}") from exc
+        if st_mode & 0o077:
+            raise ScheduleStateError(
+                f"Unsafe permissions 0o{st_mode:03o} on {state_path}; expected 0o600"
+            )
+
+    try:
+        raw_text = state_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise ScheduleStateError(f"Failed to read {state_path}: {exc}") from exc
+    if not raw_text.strip():
+        raise ScheduleStateError(f"Corrupt empty schedule state file: {state_path}")
+    try:
+        loaded = json.loads(raw_text)
+    except ValueError as exc:
+        raise ScheduleStateError(f"Corrupt JSON in schedule state file {state_path}: {exc}") from exc
+    if not isinstance(loaded, dict):
+        raise ScheduleStateError(
+            f"Schedule state {state_path} must be a JSON object, got {type(loaded).__name__}"
+        )
+
+    raw_schedules = loaded.get("schedules")
+    if raw_schedules is None:
+        schedules: dict[str, dict[str, Any]] = {}
+    elif isinstance(raw_schedules, dict):
+        schedules = {
+            str(k): dict(v)
+            for k, v in raw_schedules.items()
+            if isinstance(k, str) and isinstance(v, dict)
+        }
+    else:
+        raise ScheduleStateError(
+            f"Schedule state 'schedules' in {state_path} must be a JSON object"
+        )
+
+    return {
+        "schema_version": SCHEDULE_STATE_SCHEMA_VERSION,
+        "updated_at_utc": loaded.get("updated_at_utc"),
+        "schedules": schedules,
+    }
+
+
+def _atomic_write_schedule_state(root: Path, state: dict[str, Any]) -> Path:
+    state_path = _assert_safe_schedule_path(root, SCHEDULE_STATE_REL_PATH, create_dir=True)
+    if atomic_write_json is not None:
+        return atomic_write_json(state_path, state, indent=2, ensure_ascii=False, mode=0o600)
+    fd, raw_temp = tempfile.mkstemp(prefix=".eos-sched.", suffix=".tmp", dir=str(state_path.parent))
+    temp_path = Path(raw_temp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(state, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except OSError:
+                pass
+        os.chmod(temp_path, 0o600)
+        os.replace(temp_path, state_path)
+        return state_path
+    except BaseException:
+        try:
+            temp_path.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _evaluate_schedule_with_state(
+    clean_id: str,
+    sched: CronSchedule,
+    *,
+    state_schedules: dict[str, dict[str, Any]],
+    eff_now: datetime,
+    explicit_last_fired: datetime | None,
+) -> tuple[dict[str, Any], bool]:
+    """Pure coalescing UTC evaluation against in-memory schedule state.
+
+    Returns ``(result_dict, state_mutated)``. Emits at most 1 coalesced tick
+    regardless of elapsed sleep duration, and 0 ticks within the same UTC
+    minute or before the next scheduled occurrence.
+    """
+    persisted_entry = state_schedules.get(clean_id)
+    eff_last_fired: datetime | None = explicit_last_fired
+    if eff_last_fired is None and isinstance(persisted_entry, dict):
+        raw_last = persisted_entry.get("last_fired_utc")
+        if raw_last is not None:
+            eff_last_fired = _coerce_utc_datetime(raw_last)
+
+    latest_due = prev_cron_time(sched, eff_now)
+    next_due = next_cron_time(sched, eff_now)
+
+    if eff_last_fired is None:
+        due = True
+        coalesced = False
+    else:
+        due = latest_due > eff_last_fired
+        if due:
+            first_after_last = next_cron_time(sched, eff_last_fired)
+            coalesced = first_after_last < latest_due
+        else:
+            coalesced = False
+
+    ticks = 1 if due else 0
+    new_last_fired = latest_due if due else eff_last_fired
+
+    state_mutated = False
+    if due:
+        prev_count = 0
+        if isinstance(persisted_entry, dict):
+            raw_cnt = persisted_entry.get("fire_count", 0)
+            if isinstance(raw_cnt, int) and not isinstance(raw_cnt, bool) and raw_cnt >= 0:
+                prev_count = raw_cnt
+        state_schedules[clean_id] = {
+            "expr": sched.raw,
+            "normalized_expr": sched.normalized,
+            "last_fired_utc": _format_utc_iso(latest_due),
+            "last_evaluated_utc": _format_utc_iso(eff_now),
+            "fire_count": prev_count + 1,
+        }
+        state_mutated = True
+
+    result = {
+        "schedule_id": clean_id,
+        "expr": sched.raw,
+        "normalized_expr": sched.normalized,
+        "due": due,
+        "ticks": ticks,
+        "emitted_ticks": ticks,
+        "coalesced": coalesced,
+        "now_utc": _format_utc_iso(eff_now),
+        "last_fired_utc": _format_utc_iso(new_last_fired) if new_last_fired is not None else None,
+        "previous_fired_utc": _format_utc_iso(eff_last_fired) if eff_last_fired is not None else None,
+        "scheduled_tick_utc": _format_utc_iso(latest_due),
+        "next_due_utc": _format_utc_iso(next_due),
+        "recorded": False,
+        "errors": [],
+    }
+    return result, state_mutated
+
+
+def evaluate_schedule_due(
+    schedule_id: str,
+    expr: str | CronSchedule,
+    *,
+    repo_root: Path | str | None = None,
+    now_utc: datetime | str | int | float | None = None,
+    last_fired_utc: datetime | str | int | float | None = None,
+    record: bool = True,
+) -> dict[str, Any]:
+    """Evaluate whether ``schedule_id`` (with 5-field UTC cron ``expr``) is due.
+
+    Enforces the coalescing zero-backfill invariant: even after multi-day or
+    multi-week machine sleep, returns at most 1 coalesced tick (``ticks in {0, 1}``),
+    and repeated calls within the same UTC minute emit 0 ticks. When ``record=True``
+    and ``repo_root`` is provided, atomically persists state with ``0o600``
+    permissions in ``.eos-local/schedule_state.json``.
+    """
+    clean_id = _validate_schedule_id(schedule_id)
+    sched = _coerce_cron_schedule(expr)
+    eff_now = _coerce_utc_datetime(now_utc, default_now=True)
+    explicit_last = _coerce_utc_datetime(last_fired_utc) if last_fired_utc is not None else None
+
+    if repo_root is None:
+        state_schedules: dict[str, dict[str, Any]] = {}
+        res, _mutated = _evaluate_schedule_with_state(
+            clean_id,
+            sched,
+            state_schedules=state_schedules,
+            eff_now=eff_now,
+            explicit_last_fired=explicit_last,
+        )
+        return res
+
+    root = _resolve_safe_repo_root(repo_root)
+    if not record:
+        state = _load_schedule_state(root)
+        res, _mutated = _evaluate_schedule_with_state(
+            clean_id,
+            sched,
+            state_schedules=dict(state.get("schedules") or {}),
+            eff_now=eff_now,
+            explicit_last_fired=explicit_last,
+        )
+        return res
+
+    with _schedule_state_lock(root):
+        state = _load_schedule_state(root)
+        schedules = state.setdefault("schedules", {})
+        res, mutated = _evaluate_schedule_with_state(
+            clean_id,
+            sched,
+            state_schedules=schedules,
+            eff_now=eff_now,
+            explicit_last_fired=explicit_last,
+        )
+        if mutated:
+            state["updated_at_utc"] = _format_utc_iso(eff_now)
+            _atomic_write_schedule_state(root, state)
+            res["recorded"] = True
+    return res
+
+
+def _extract_card_schedule_spec(card: dict[str, Any]) -> tuple[bool, str | None, bool, list[str]]:
+    """Extract ``(has_schedule, expr, enabled, errors)`` from a card or rule dict."""
+    if "schedule" not in card or card.get("schedule") is None:
+        return False, None, True, []
+
+    raw_sched = card.get("schedule")
+    raw_enabled = card.get("schedule_enabled", card.get("enabled", True))
+    enabled = True if raw_enabled is None else bool(raw_enabled)
+    if isinstance(raw_sched, str):
+        expr = raw_sched
+        return True, expr, enabled, validate_cron_expression(expr)
+
+    if isinstance(raw_sched, dict):
+        if "enabled" in raw_sched:
+            if not isinstance(raw_sched["enabled"], bool):
+                return True, None, False, [
+                    f"schedule.enabled must be a boolean, got {type(raw_sched['enabled']).__name__}"
+                ]
+            enabled = raw_sched["enabled"]
+        raw_expr = None
+        for key in ("cron", "expr", "expression", "schedule"):
+            if key in raw_sched and raw_sched[key] is not None:
+                raw_expr = raw_sched[key]
+                break
+        if raw_expr is None:
+            return True, None, enabled, ["schedule mapping must specify 'cron' or 'expr'"]
+        if not isinstance(raw_expr, str):
+            return True, None, enabled, [
+                f"schedule cron value must be a string, got {type(raw_expr).__name__}"
+            ]
+        return True, raw_expr, enabled, validate_cron_expression(raw_expr)
+
+    return True, None, enabled, [
+        f"schedule must be a cron string or mapping, got {type(raw_sched).__name__}"
+    ]
+
+
+def _derive_card_schedule_id(card: dict[str, Any], idx: int) -> str:
+    explicit = card.get("schedule_id")
+    if isinstance(explicit, str) and explicit.strip():
+        return _validate_schedule_id(explicit)
+    card_id = str(card.get("id") or card.get("card_id") or "").strip()
+    epic_id = str(card.get("epic_id") or card.get("epic") or "").strip()
+    if epic_id and card_id:
+        return _validate_schedule_id(f"card:{epic_id}/{card_id}")
+    if card_id:
+        return _validate_schedule_id(f"card:{card_id}")
+    raw_path = card.get("_card_path") or card.get("card_path")
+    if raw_path:
+        return _validate_schedule_id(f"card:{Path(str(raw_path)).stem}")
+    return f"schedule:{idx}"
+
+
+def evaluate_card_schedules(
+    repo_root: Path | str | None,
+    cards: Iterable[dict[str, Any]],
+    *,
+    now_utc: datetime | str | int | float | None = None,
+    record: bool = True,
+) -> dict[str, Any]:
+    """Evaluate ``schedule:`` definitions across cards/rules for ``eos_reflex`` and ``epic validate``.
+
+    Validates cron syntax on all items (recording syntax failures in
+    ``invalid_schedules`` without crashing), skips closed/disabled cards, and
+    applies coalescing zero-backfill UTC evaluation to active schedules.
+    """
+    eff_now = _coerce_utc_datetime(now_utc, default_now=True)
+    cards_list = list(cards)
+
+    due_schedules: list[dict[str, Any]] = []
+    waiting_schedules: list[dict[str, Any]] = []
+    invalid_schedules: list[dict[str, Any]] = []
+    skipped_schedules: list[dict[str, Any]] = []
+    scheduled_count = 0
+
+    candidates: list[tuple[dict[str, Any], str, CronSchedule, str, str, str, str]] = []
+
+    for idx, raw_card in enumerate(cards_list):
+        if not isinstance(raw_card, dict):
+            continue
+        has_sched, raw_expr, enabled, errs = _extract_card_schedule_spec(raw_card)
+        if not has_sched:
+            continue
+        scheduled_count += 1
+
+        card_id = str(raw_card.get("id") or raw_card.get("card_id") or "").strip()
+        epic_id = str(raw_card.get("epic_id") or raw_card.get("epic") or "").strip()
+        status = str(raw_card.get("status") or "").strip().lower()
+        card_path = str(raw_card.get("_card_path") or raw_card.get("card_path") or "")
+
+        try:
+            sched_id = _derive_card_schedule_id(raw_card, idx)
+        except ValueError as exc:
+            errs = [*errs, str(exc)]
+            sched_id = f"invalid:{idx}"
+
+        if errs or raw_expr is None:
+            invalid_schedules.append({
+                "schedule_id": sched_id,
+                "card_id": card_id,
+                "epic_id": epic_id,
+                "status": status,
+                "card_path": card_path,
+                "expr": raw_expr,
+                "due": False,
+                "ticks": 0,
+                "errors": errs or ["invalid schedule"],
+            })
+            continue
+
+        if status in CLOSED_CARD_STATUSES or not enabled:
+            skipped_schedules.append({
+                "schedule_id": sched_id,
+                "card_id": card_id,
+                "epic_id": epic_id,
+                "status": status,
+                "card_path": card_path,
+                "expr": raw_expr,
+                "enabled": enabled,
+                "due": False,
+                "ticks": 0,
+                "reason": "closed_status" if status in CLOSED_CARD_STATUSES else "disabled",
+            })
+            continue
+
+        sched = parse_cron_expression(raw_expr)
+        candidates.append((raw_card, sched_id, sched, card_id, epic_id, status, card_path))
+
+    def _run_candidates(state_schedules: dict[str, dict[str, Any]]) -> bool:
+        any_mutated = False
+        for raw_card, sched_id, sched, card_id, epic_id, status, card_path in candidates:
+            explicit_last = (
+                _coerce_utc_datetime(raw_card["last_fired_utc"])
+                if raw_card.get("last_fired_utc") is not None
+                else None
+            )
+            res, mutated = _evaluate_schedule_with_state(
+                sched_id,
+                sched,
+                state_schedules=state_schedules,
+                eff_now=eff_now,
+                explicit_last_fired=explicit_last,
+            )
+            if mutated:
+                any_mutated = True
+            res["card_id"] = card_id
+            res["epic_id"] = epic_id
+            res["status"] = status
+            res["card_path"] = card_path
+            res["title"] = str(raw_card.get("title") or "")
+            if res["due"]:
+                due_schedules.append(res)
+            else:
+                waiting_schedules.append(res)
+        return any_mutated
+
+    if repo_root is None:
+        _run_candidates({})
+    else:
+        root = _resolve_safe_repo_root(repo_root)
+        if not record or not candidates:
+            state = _load_schedule_state(root)
+            _run_candidates(dict(state.get("schedules") or {}))
+        else:
+            with _schedule_state_lock(root):
+                state = _load_schedule_state(root)
+                schedules = state.setdefault("schedules", {})
+                if _run_candidates(schedules):
+                    state["updated_at_utc"] = _format_utc_iso(eff_now)
+                    _atomic_write_schedule_state(root, state)
+                    for item in due_schedules:
+                        item["recorded"] = True
+
+    return {
+        "now_utc": _format_utc_iso(eff_now),
+        "due_schedules": due_schedules,
+        "waiting_schedules": waiting_schedules,
+        "invalid_schedules": invalid_schedules,
+        "skipped_schedules": skipped_schedules,
+        "summary": {
+            "scanned_count": len(cards_list),
+            "scheduled_count": scheduled_count,
+            "due_count": len(due_schedules),
+            "waiting_count": len(waiting_schedules),
+            "invalid_count": len(invalid_schedules),
+            "skipped_count": len(skipped_schedules),
+            "record": bool(record),
+        },
+    }
+
+
 __all__ = [
     "ACTIVE_UNHELD_WARN_STATUSES",
     "CLOSED_CARD_STATUSES",
+    "CRON_ALIASES",
+    "CRON_FIELD_SPECS",
+    "CronSchedule",
+    "MIN_SCHEDULE_CADENCE_SECONDS",
+    "SCHEDULE_LOCK_REL_PATH",
+    "SCHEDULE_STATE_REL_PATH",
+    "SCHEDULE_STATE_SCHEMA_VERSION",
+    "ScheduleStateError",
     "WAKE_ON_ALLOWED_KEYS",
     "WAKE_ON_CONDITION_KEYS",
     "WAKE_ON_GATE_DECISIONS",
     "WAKE_ON_MODES",
     "compute_snooze_until",
+    "evaluate_card_schedules",
+    "evaluate_schedule_due",
     "evaluate_wake_on",
     "evaluate_wake_on_gate",
+    "next_cron_time",
     "normalize_wake_on_for_hash",
+    "parse_cron_expression",
+    "prev_cron_time",
     "scan_repo_wake_triggers",
+    "validate_cron_expression",
     "validate_wake_on_schema",
 ]
