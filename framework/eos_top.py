@@ -71,6 +71,7 @@ except ImportError:  # pragma: no cover
 try:
     import eos_board
     import eos_config
+    import eos_cross_repo
     import eos_device
     import eos_diff
     import eos_finops
@@ -84,6 +85,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import (
         eos_board,
         eos_config,
+        eos_cross_repo,
         eos_device,
         eos_diff,
         eos_finops,
@@ -244,6 +246,7 @@ class TopSnapshotCache:
     repo_root: str = ""
     epic_filter: str | None = None
     exclude_private: bool = False
+    global_home: str | None = None
     signature: tuple[Any, ...] | None = None
     snapshot: dict[str, Any] | None = None
     last_built_monotonic: float = 0.0
@@ -535,6 +538,7 @@ def _build_snapshot_uncached(
     epic_filter: str | None,
     now_epoch: float,
     exclude_private: bool = False,
+    global_home: Path | None = None,
 ) -> dict[str, Any]:
     epic_mod = _load_epic_mod()
     bdir = eos_board.board_dir(root)
@@ -1015,6 +1019,13 @@ def _build_snapshot_uncached(
         key=lambda s: (stage_order.get(s["stage"], 999), s["stage"]),
     )
 
+    cross_repo_summary = _collect_sanitized_cross_repo_summary(
+        root,
+        now_dt=now_dt,
+        exclude_private=bool(exclude_private),
+        global_home=global_home,
+    )
+
     return {
         "version": 1,
         "generated_at": _utc_iso(now_epoch),
@@ -1040,6 +1051,88 @@ def _build_snapshot_uncached(
             "owner_inbox": owner_inbox_items[:8],
         },
         "leaderboard": leaderboard,
+        "cross_repo": cross_repo_summary,
+    }
+
+
+def _empty_cross_repo_summary() -> dict[str, Any]:
+    return {
+        "has_links": False,
+        "ok": True,
+        "cross_repo_blocked_count": 0,
+        "cross_repo_cycles": [],
+        "cross_repo_opaque_stalls": [],
+        "blocked_cards": [],
+    }
+
+
+def _collect_sanitized_cross_repo_summary(
+    root: Path,
+    *,
+    now_dt: datetime,
+    exclude_private: bool,
+    global_home: Path | None = None,
+) -> dict[str, Any]:
+    try:
+        xr_eval = eos_cross_repo.evaluate_repo_cross_links(
+            root,
+            now_utc=now_dt,
+            exclude_private=bool(exclude_private),
+            global_home=global_home,
+        )
+    except Exception:  # noqa: BLE001
+        return _empty_cross_repo_summary()
+
+    if not xr_eval.get("has_links"):
+        return _empty_cross_repo_summary()
+
+    cycles_out = [
+        {
+            "cycle": [sanitize_terminal_text(str(node), max_len=120) for node in (cyc.get("cycle") or [])],
+            "hops": int(cyc.get("hops") or 0),
+            "repos": [sanitize_terminal_text(str(r), max_len=64) for r in (cyc.get("repos") or [])],
+        }
+        for cyc in (xr_eval.get("cycles") or [])
+        if isinstance(cyc, dict)
+    ]
+    stalls_out = [
+        {
+            "kind": sanitize_terminal_text(str(st.get("kind") or "cross_repo_opaque_stall"), max_len=48),
+            "epic_id": sanitize_terminal_text(str(st.get("epic_id") or ""), max_len=64),
+            "card_id": sanitize_terminal_text(str(st.get("card_id") or ""), max_len=32),
+            "card_uid": sanitize_terminal_text(str(st.get("card_uid") or ""), max_len=96),
+            "ref": sanitize_terminal_text(str(st.get("ref") or ""), max_len=120),
+            "target_slug": sanitize_terminal_text(str(st.get("target_slug") or ""), max_len=64),
+            "opaque": bool(st.get("opaque")),
+            "reachable": bool(st.get("reachable")),
+            "blocked_hours": st.get("blocked_hours"),
+            "stall_hours": st.get("stall_hours"),
+            "summary": sanitize_terminal_text(str(st.get("summary") or ""), max_len=180),
+        }
+        for st in (xr_eval.get("opaque_stalls") or [])
+        if isinstance(st, dict)
+    ]
+    blocked_out = [
+        {
+            "epic_id": sanitize_terminal_text(str(b.get("epic_id") or ""), max_len=64),
+            "card_id": sanitize_terminal_text(str(b.get("card_id") or ""), max_len=32),
+            "card_uid": sanitize_terminal_text(str(b.get("card_uid") or ""), max_len=96),
+            "unmet_refs": [sanitize_terminal_text(str(u), max_len=120) for u in (b.get("unmet_refs") or [])],
+            "opaque_count": int(b.get("opaque_count") or 0),
+            "unreachable_count": int(b.get("unreachable_count") or 0),
+            "escalate_attention": bool(b.get("escalate_attention")),
+            "blocked_hours": b.get("blocked_hours"),
+        }
+        for b in (xr_eval.get("blocked_cards") or [])
+        if isinstance(b, dict)
+    ]
+    return {
+        "has_links": True,
+        "ok": bool(xr_eval.get("ok", True)),
+        "cross_repo_blocked_count": len(blocked_out),
+        "cross_repo_cycles": cycles_out,
+        "cross_repo_opaque_stalls": stalls_out,
+        "blocked_cards": blocked_out,
     }
 
 
@@ -1200,6 +1293,7 @@ def collect_portfolio_snapshot(
                 force=True,
                 now_epoch=cur_epoch,
                 exclude_private=True,
+                global_home=global_home,
             )
         except Exception:  # noqa: BLE001
             snap = {
@@ -1218,6 +1312,7 @@ def collect_portfolio_snapshot(
                     "total": 0,
                 },
                 "active_fleet": [],
+                "cross_repo": _empty_cross_repo_summary(),
             }
 
         epic_titles: list[str] = []
@@ -1294,6 +1389,7 @@ def collect_portfolio_snapshot(
 
         qc = snap.get("queue_counts") if isinstance(snap.get("queue_counts"), dict) else {}
         u24 = snap.get("usage_24h") if isinstance(snap.get("usage_24h"), dict) else {}
+        xr_snap = snap.get("cross_repo") if isinstance(snap.get("cross_repo"), dict) else _empty_cross_repo_summary()
         active_agents = len(sanitized_fleet)
         active_swarm = active_agents > 0 or int(qc.get("in_progress") or 0) > 0
         clean_repo_name = sanitize_terminal_text(str(snap.get("repo_name") or root.name), max_len=48)
@@ -1330,6 +1426,7 @@ def collect_portfolio_snapshot(
                     "cost_usd_24h": float(u24.get("cost_usd_24h") or 0.0),
                 },
                 "active_fleet": sanitized_fleet,
+                "cross_repo": xr_snap,
             }
         )
 
@@ -1346,12 +1443,38 @@ def collect_portfolio_snapshot(
     for idx, entry in enumerate(entries, start=1):
         entry["index"] = idx
 
+    pf_xr_blocked = 0
+    pf_xr_cycles: list[dict[str, Any]] = []
+    pf_xr_stalls: list[dict[str, Any]] = []
+    pf_xr_has_links = False
+    pf_xr_ok = True
+    for entry in entries:
+        exr = entry.get("cross_repo") if isinstance(entry.get("cross_repo"), dict) else {}
+        if exr.get("has_links"):
+            pf_xr_has_links = True
+        if not exr.get("ok", True):
+            pf_xr_ok = False
+        pf_xr_blocked += int(exr.get("cross_repo_blocked_count") or 0)
+        for cyc in exr.get("cross_repo_cycles") or []:
+            if isinstance(cyc, dict):
+                pf_xr_cycles.append({"repo_name": entry["repo_name"], **cyc})
+        for st in exr.get("cross_repo_opaque_stalls") or []:
+            if isinstance(st, dict):
+                pf_xr_stalls.append({"repo_name": entry["repo_name"], **st})
+
     return {
         "version": 1,
         "mode": "portfolio",
         "generated_at": _utc_iso(cur_epoch),
         "eos_version": eos_version.EOS_VERSION,
         "repos": entries,
+        "cross_repo": {
+            "has_links": pf_xr_has_links,
+            "ok": pf_xr_ok,
+            "cross_repo_blocked_count": pf_xr_blocked,
+            "cross_repo_cycles": pf_xr_cycles,
+            "cross_repo_opaque_stalls": pf_xr_stalls,
+        },
         "summary": {
             "total_repos": len(entries),
             "active_swarm_repos": sum(1 for r in entries if r["active_swarm"]),
@@ -1360,6 +1483,9 @@ def collect_portfolio_snapshot(
             "total_woken_candidates": sum(int(r["woken_candidates"]) for r in entries),
             "total_tokens_24h": sum(int(r["usage_24h"]["tokens_24h"]) for r in entries),
             "total_cost_usd_24h": round(sum(float(r["usage_24h"]["cost_usd_24h"]) for r in entries), 6),
+            "cross_repo_blocked_count": pf_xr_blocked,
+            "cross_repo_cycles_count": len(pf_xr_cycles),
+            "cross_repo_opaque_stalls_count": len(pf_xr_stalls),
         },
     }
 
@@ -1504,6 +1630,18 @@ def render_portfolio_snapshot(
                 warn_txt = warns[0] if warns else "Repository failed verify_repo_security()"
                 lines.append(f"  ! [UNTRUSTED] {rname}: {warn_txt}")
 
+        pf_xr = portfolio_snapshot.get("cross_repo") if isinstance(portfolio_snapshot.get("cross_repo"), dict) else {}
+        pf_xr_blk = int(pf_xr.get("cross_repo_blocked_count") or 0)
+        pf_xr_cyc = [c for c in (pf_xr.get("cross_repo_cycles") or []) if isinstance(c, dict)]
+        pf_xr_stl = [s for s in (pf_xr.get("cross_repo_opaque_stalls") or []) if isinstance(s, dict)]
+        if pf_xr_blk > 0 or pf_xr_cyc or pf_xr_stl:
+            lines.append("")
+            lines.append(
+                f"Cross-Repo Links: blocked={pf_xr_blk} cycles={len(pf_xr_cyc)} opaque_stalls={len(pf_xr_stl)}"
+            )
+            for st in pf_xr_stl[:3]:
+                lines.append(f"  ! [STALL] {sanitize_terminal_text(str(st.get('summary') or ''), max_len=max(20, cols - 12))}")
+
     if status_notice:
         lines.append("")
         lines.append(_colorize("NOTICE: " + sanitize_terminal_text(status_notice, max_len=cols - 8), "36", no_color=no_color))
@@ -1532,6 +1670,7 @@ def collect_top_snapshot(
     now_monotonic: float | None = None,
     now_epoch: float | None = None,
     exclude_private: bool = False,
+    global_home: Path | None = None,
 ) -> dict[str, Any]:
     """Collect a ``stat()``-gated ``eos top`` snapshot with zero subprocess calls on cache hits."""
     root = eos_board.resolve_primary_repo_root(repo_root)
@@ -1541,6 +1680,7 @@ def collect_top_snapshot(
     cur_mono = float(now_monotonic) if now_monotonic is not None else time.monotonic()
     cur_epoch = float(now_epoch) if now_epoch is not None else time.time()
 
+    cur_gh = str(global_home) if global_home is not None else None
     if cache is not None and not force and cache.snapshot is not None:
         eff_live = (
             float(cache.liveness_refresh_interval)
@@ -1552,6 +1692,7 @@ def collect_top_snapshot(
             cache.repo_root == str(root)
             and cache.epic_filter == epic_filter
             and cache.exclude_private == bool(exclude_private)
+            and cache.global_home == cur_gh
             and cache.signature == sig
             and liveness_fresh
         ):
@@ -1564,11 +1705,13 @@ def collect_top_snapshot(
         epic_filter=epic_filter,
         now_epoch=cur_epoch,
         exclude_private=bool(exclude_private),
+        global_home=global_home,
     )
     if cache is not None:
         cache.repo_root = str(root)
         cache.epic_filter = epic_filter
         cache.exclude_private = bool(exclude_private)
+        cache.global_home = cur_gh
         cache.signature = sig
         cache.snapshot = snapshot
         cache.last_built_monotonic = cur_mono
@@ -1988,6 +2131,16 @@ def render_plain_snapshot(
                     f"{sanitize_terminal_text(m.get('message') or '', max_len=max(16, cols - 32))}"
                 )
                 lines.append(m_line[:cols])
+
+        xr = snapshot.get("cross_repo") if isinstance(snapshot.get("cross_repo"), dict) else {}
+        xr_blk = int(xr.get("cross_repo_blocked_count") or 0)
+        xr_cyc = [c for c in (xr.get("cross_repo_cycles") or []) if isinstance(c, dict)]
+        xr_stl = [s for s in (xr.get("cross_repo_opaque_stalls") or []) if isinstance(s, dict)]
+        if xr_blk > 0 or xr_cyc or xr_stl:
+            lines.append("")
+            lines.append(
+                f"Cross-Repo: blocked={xr_blk} cycles={len(xr_cyc)} opaque_stalls={len(xr_stl)}"[:cols]
+            )
 
     if status_notice:
         lines.append("")
