@@ -455,6 +455,18 @@ def check_lock_ordering(
         "results_ledger_lock": "results_ledger_lock",
         "_reflex_state_lock": "reflex_state_lock",
         "skills_lock": "skills_lock",
+        "mandate_lock": "mandate_lock",
+        "decision_ledger_lock": "decision_ledger_lock",
+        "cross_repo_lock": "cross_repo_lock",
+        "autopilot_dispatch_lock": "autopilot_dispatch_lock",
+        "worktree_lineage_lock": "worktree_lineage_lock",
+        "_schedule_state_lock": "schedule_state_lock",
+        "schedule_state_lock": "schedule_state_lock",
+        "autopilot_journal_lock": "autopilot_journal_lock",
+        "wave_history_lock": "wave_history_lock",
+        "autopilot_prs_lock": "autopilot_prs_lock",
+        "_flight_recorder_lock": "flight_recorder_lock",
+        "_remote_transport_lock": "remote_transport_lock",
     }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
@@ -1937,6 +1949,10 @@ def check_v140_core_proof_trust_ratchets(
             "eos_skills.py",
             "eos_intake.py",
             "eos_factory.py",
+            "eos_remote_transport.py",
+            "eos_v19_gates.py",
+            "eos_cross_repo.py",
+            "eos_mandates.py",
             "_atomic.py",
         }
         if core_req_set is None:
@@ -2024,6 +2040,12 @@ _V150_NEVER_TRACKED_FINOPS_FILES: frozenset[str] = frozenset({
     "reflex_state.json",
     "skill_observations.json",
     "admitted_skills.json",
+    "flight_recorder.jsonl",
+    "decision_ledger.json",
+    "budget_reservations.json",
+    "remote_fuse.json",
+    "external_effects_ledger.json",
+    "schedule_state.json",
 })
 _V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
     "usage_ledger.json",
@@ -2039,8 +2061,20 @@ _V150_STATIC_EXPORT_FORBIDDEN_STRINGS: tuple[str, ...] = (
     "reflex_state.json",
     "skill_observations.json",
     "admitted_skills.json",
+    "flight_recorder.jsonl",
+    "decision_ledger.json",
+    "budget_reservations.json",
+    "remote_fuse.json",
+    "external_effects_ledger.json",
+    "schedule_state.json",
+    ".eos-local/private/policies/",
+    "policy_snapshots/",
+    "rollback_sagas/",
     "/api/finops/",
     "/api/autopilot/",
+    "/api/governance/",
+    "/api/decisions/",
+    "/api/streams/stall-remediate",
     "/api/worktrees",
     "/api/card/attempts",
     "/api/card/rewind",
@@ -3379,6 +3413,652 @@ def check_v180_verifier_r1_core_ratchets(
             )
 
 
+# ---------------------------------------------------------------------------
+# v1.9.0 Governance, Network Isolation & Zero-Tax AST Ratchets (S3-03)
+# ---------------------------------------------------------------------------
+
+_V190_SANCTIONED_NETWORK_FILES: frozenset[str] = frozenset({
+    "framework/eos_remote_transport.py",
+    "framework/eos_webhooks.py",
+    "framework/eos_site.py",
+    "framework/eos_recall.py",
+    "framework/eos_control.py",
+    "framework/eos_finops.py",
+    "framework/eos_finops_parsers.py",
+    "framework/eos_chat_store.py",
+    "framework/epic.py",
+})
+_V190_HOSTNAME_ONLY_SOCKET_FILES: frozenset[str] = frozenset({
+    "framework/eos_device.py",
+    "framework/eos_doctor.py",
+    "framework/eos_board.py",
+})
+_V190_DIRECT_NET_ROOTS: frozenset[str] = frozenset({
+    "socket",
+    "smtplib",
+    "ssl",
+    "ftplib",
+    "xmlrpc",
+    "requests",
+    "httpx",
+    "aiohttp",
+})
+_V190_REQUIRED_CONSTITUTION_IMMUTABLE: tuple[str, ...] = (
+    "EOS_AI_CONSTITUTION.md",
+    "eos_ai_constitution.yaml",
+    "eos/constitution.yaml",
+    "eos/constitution.md",
+    "eos/mandates.yaml",
+    "framework/eos_remote_transport.py",
+    "framework/eos_v19_gates.py",
+    "framework/eos_cross_repo.py",
+    "framework/eos_mandates.py",
+)
+_V190_REQUIRED_LAYER1_IMMUTABLE: tuple[str, ...] = (
+    "EOS_AI_CONSTITUTION.md",
+    "eos_ai_constitution.yaml",
+    "constitution.yaml",
+    "constitution.md",
+    "mandates.yaml",
+    "framework/eos_remote_transport.py",
+    "framework/eos_v19_gates.py",
+    "framework/eos_cross_repo.py",
+    "framework/eos_mandates.py",
+)
+_V190_REQUIRED_PRESERVED_UNHASHED: tuple[str, ...] = (
+    "mandates.yaml",
+    "constitution.yaml",
+    "constitution.md",
+)
+_V190_REQUIRED_CORE_MODULES: tuple[str, ...] = (
+    "eos_remote_transport.py",
+    "eos_v19_gates.py",
+    "eos_cross_repo.py",
+    "eos_mandates.py",
+)
+_V190_MCP_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
+    "eos_policy_activate",
+    "eos_mandate_steer",
+    "eos_decision_resolve_human",
+    "eos_decision_rollback",
+    "eos_intake_reply_send",
+    "eos_github_reply_send",
+    "eos_email_send",
+)
+_V190_REQUIRED_MCP_PROFILES: tuple[str, ...] = (
+    "readonly",
+    "inbox_only",
+    "cos",
+    "full",
+)
+_V190_PRIVATE_PUBLIC_EXPORT_KEYS: tuple[str, ...] = (
+    "source_visibility",
+    "sender_email",
+    "reply_to",
+    "support_ticket_ref",
+    "email_message_id",
+    "private_policies",
+    "policy_proposals",
+    "mandate_audit",
+    "shadow_audit",
+    "flight_recorder",
+    "decision_lineage",
+    "crm_rules",
+    "vip_list",
+    "outreach_playbook",
+    "crisis_playbook",
+)
+_V190_REQUIRED_POST_ROUTES: tuple[str, ...] = (
+    "/api/governance/setup",
+    "/api/governance/freeze",
+    "/api/governance/canary-unlock",
+    "/api/governance/policy-studio",
+    "/api/governance/proposals/decide",
+    "/api/decisions/rollback-preview",
+    "/api/decisions/rollback",
+    "/api/streams/stall-remediate",
+)
+_V190_NEVER_TRACKED_DIR_PARTS: tuple[tuple[str, ...], ...] = (
+    (".eos-local", "private", "policies"),
+    ("policy_snapshots",),
+    ("rollback_sagas",),
+)
+_V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
+    "flight_recorder.jsonl",
+    "decision_ledger.json",
+    "budget_reservations.json",
+    "remote_fuse.json",
+    "external_effects_ledger.json",
+    "schedule_state.json",
+})
+
+
+def _extract_top_level_str_set(tree: ast.Module, var_name: str) -> set[str] | None:
+    """Extract string constants from a top-level tuple/list/set/frozenset assignment."""
+    for node in tree.body:
+        value_node: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            if any(isinstance(t, ast.Name) and t.id == var_name for t in node.targets):
+                value_node = node.value
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == var_name:
+                value_node = node.value
+        if value_node is None:
+            continue
+        inner = value_node
+        if (
+            isinstance(inner, ast.Call)
+            and isinstance(inner.func, ast.Name)
+            and inner.func.id in ("frozenset", "set", "tuple", "list")
+            and len(inner.args) == 1
+        ):
+            inner = inner.args[0]
+        if isinstance(inner, (ast.Tuple, ast.List, ast.Set)):
+            out: set[str] = set()
+            for elt in inner.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    out.add(elt.value)
+            return out
+    return None
+
+
+def _is_v190_banned_network_import(
+    mod_name: str,
+    imported_names: list[str] | None,
+    *,
+    allow_socket: bool = False,
+) -> bool:
+    clean = (mod_name or "").strip()
+    if not clean:
+        return False
+    top = clean.split(".", 1)[0]
+    if clean == "urllib.parse" or clean.startswith("urllib.parse."):
+        return False
+    if clean == "urllib":
+        if imported_names is not None:
+            return any(n != "parse" for n in imported_names)
+        return True
+    if top == "urllib":
+        return True
+    if clean == "http.server" or clean.startswith("http.server."):
+        return False
+    if clean == "http":
+        if imported_names is not None:
+            return any(n != "server" for n in imported_names)
+        return True
+    if top == "http":
+        return True
+    if top == "socket":
+        return not allow_socket
+    return top in _V190_DIRECT_NET_ROOTS
+
+
+def check_v190_network_isolation(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #1: Zero direct network imports outside sanctioned transport/server/loopback files."""
+    for subdir in ("framework", "modules"):
+        base = repo_root / subdir
+        if not base.is_dir():
+            continue
+        for py_file in sorted(base.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = _rel(py_file, repo_root)
+            if rel in _V190_SANCTIONED_NETWORK_FILES:
+                continue
+            hostname_only_socket = rel in _V190_HOSTNAME_ONLY_SOCKET_FILES
+            tree = _parsed_ast(py_file, ast_cache)
+            socket_aliases: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if hostname_only_socket and alias.name == "socket":
+                            socket_aliases.add(alias.asname or "socket")
+                            continue
+                        if _is_v190_banned_network_import(alias.name, None, allow_socket=False):
+                            errors.append(
+                                f"v1.9.0 network-isolation violation: {rel}:{node.lineno} imports {alias.name!r} "
+                                "outside sanctioned transport/server/loopback modules"
+                            )
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    imp_names = [a.name for a in node.names]
+                    if hostname_only_socket and node.module == "socket":
+                        if any(n != "gethostname" for n in imp_names):
+                            errors.append(
+                                f"v1.9.0 network-isolation violation: {rel}:{node.lineno} imports non-gethostname "
+                                f"symbols {imp_names!r} from socket"
+                            )
+                        continue
+                    if _is_v190_banned_network_import(node.module, imp_names, allow_socket=False):
+                        errors.append(
+                            f"v1.9.0 network-isolation violation: {rel}:{node.lineno} imports {node.module!r} "
+                            "outside sanctioned transport/server/loopback modules"
+                        )
+            if hostname_only_socket and socket_aliases:
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                        if node.value.id in socket_aliases and node.attr != "gethostname":
+                            errors.append(
+                                f"v1.9.0 network-isolation violation: {rel}:{node.lineno} accesses "
+                                f"{node.value.id}.{node.attr} (only socket.gethostname allowed)"
+                            )
+
+
+def check_v190_no_autopilot_git_push(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #2: Zero direct `git push` invocations inside modules/autopilot/*."""
+    ap_dir = repo_root / "modules" / "autopilot"
+    if not ap_dir.is_dir():
+        return
+    git_push_str_re = re.compile(r"\bgit\b[^\n;|&]*\bpush\b")
+    for py_file in sorted(ap_dir.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = _rel(py_file, repo_root)
+        tree = _parsed_ast(py_file, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.List, ast.Tuple)):
+                elts = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+                if elts and elts[0] == "git" and "push" in elts:
+                    errors.append(
+                        f"v1.9.0 autopilot git-push violation: {rel}:{node.lineno} constructs direct `git push` argv {elts!r}"
+                    )
+            elif isinstance(node, ast.Call):
+                cname = _ast_call_target_name(node.func)
+                if cname in ("run", "Popen", "call", "check_call", "check_output", "system", "popen", "launch_runner"):
+                    for arg_node in [*node.args, *(kw.value for kw in node.keywords)]:
+                        for sub in ast.walk(arg_node):
+                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                                if git_push_str_re.search(sub.value):
+                                    errors.append(
+                                        f"v1.9.0 autopilot git-push violation: {rel}:{node.lineno} invokes `git push` via {cname}()"
+                                    )
+
+
+def check_v190_framework_no_module_imports(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #3: Zero framework/* top-level or runtime imports of modules.* (only dynamic eos_config.module_hooks*)."""
+    framework_dir = repo_root / "framework"
+    modules_dir = repo_root / "modules"
+    if not framework_dir.is_dir():
+        return
+    framework_stems = {p.stem for p in framework_dir.rglob("*.py") if "__pycache__" not in p.parts}
+    stdlib = _stdlib_module_names()
+    mod_dirs: set[str] = set()
+    exclusive_mod_stems: set[str] = set()
+    if modules_dir.is_dir():
+        for sub in modules_dir.iterdir():
+            if sub.is_dir() and not sub.name.startswith("."):
+                mod_dirs.add(sub.name)
+                for p in sub.rglob("*.py"):
+                    if "__pycache__" not in p.parts:
+                        exclusive_mod_stems.add(p.stem)
+    exclusive_mod_stems -= framework_stems | stdlib | ALLOWED_LOCAL_MODULES
+
+    for py_file in sorted(framework_dir.rglob("*.py")):
+        if "__pycache__" in py_file.parts:
+            continue
+        rel = _rel(py_file, repo_root)
+        tree = _parsed_ast(py_file, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top == "modules" or top in mod_dirs or top in exclusive_mod_stems:
+                        errors.append(
+                            f"v1.9.0 framework-boundary violation: {rel}:{node.lineno} imports {alias.name!r}"
+                        )
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                parts = mod.split(".") if mod else []
+                imp_names = [a.name for a in node.names]
+                if (
+                    "modules" in parts
+                    or (parts and (parts[0] in mod_dirs or parts[0] in exclusive_mod_stems))
+                    or (mod == "" and any(n in mod_dirs or n == "modules" for n in imp_names))
+                ):
+                    errors.append(
+                        f"v1.9.0 framework-boundary violation: {rel}:{node.lineno} from-imports {mod or imp_names!r}"
+                    )
+            elif isinstance(node, ast.Call):
+                cname = _ast_call_target_name(node.func)
+                if cname in ("import_module", "__import__", "spec_from_file_location") and node.args:
+                    first = node.args[0]
+                    if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                        top = first.value.split(".", 1)[0]
+                        if top == "modules" or top in mod_dirs or top in exclusive_mod_stems:
+                            errors.append(
+                                f"v1.9.0 framework-boundary violation: {rel}:{node.lineno} dynamically imports {first.value!r}"
+                            )
+
+
+def check_v190_constitution_and_layer1_immutability(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #4: Default EOS AI Constitution + mandates.yaml + 4 v1.9.0 core modules are immutability-registered."""
+    templates_dir = repo_root / "framework" / "eos_templates"
+    if templates_dir.is_dir():
+        for fname in ("EOS_AI_CONSTITUTION.md", "eos_ai_constitution.yaml"):
+            if not (templates_dir / "constitution" / fname).is_file():
+                errors.append(
+                    f"v1.9.0 constitution ratchet violation: missing framework/eos_templates/constitution/{fname}"
+                )
+
+    mandates_path = repo_root / "framework" / "eos_mandates.py"
+    if mandates_path.is_file():
+        tree = _parsed_ast(mandates_path, ast_cache)
+        const_paths = _extract_top_level_str_set(tree, "CONSTITUTIONAL_IMMUTABLE_PATHS")
+        if const_paths is None:
+            errors.append("v1.9.0 immutability ratchet violation: missing CONSTITUTIONAL_IMMUTABLE_PATHS in framework/eos_mandates.py")
+        else:
+            missing = [p for p in _V190_REQUIRED_CONSTITUTION_IMMUTABLE if p not in const_paths]
+            if missing:
+                errors.append(
+                    f"v1.9.0 immutability ratchet violation: CONSTITUTIONAL_IMMUTABLE_PATHS omits {missing}"
+                )
+
+    skills_path = repo_root / "framework" / "eos_skills.py"
+    if skills_path.is_file():
+        tree = _parsed_ast(skills_path, ast_cache)
+        l1_paths = _extract_top_level_str_set(tree, "LAYER1_IMMUTABLE_PATH_PATTERNS")
+        if l1_paths is None:
+            errors.append("v1.9.0 immutability ratchet violation: missing LAYER1_IMMUTABLE_PATH_PATTERNS in framework/eos_skills.py")
+        else:
+            missing = [p for p in _V190_REQUIRED_LAYER1_IMMUTABLE if p not in l1_paths]
+            if missing:
+                errors.append(
+                    f"v1.9.0 immutability ratchet violation: LAYER1_IMMUTABLE_PATH_PATTERNS omits {missing}"
+                )
+
+    trust_path = repo_root / "framework" / "eos_trust.py"
+    if trust_path.is_file():
+        tree = _parsed_ast(trust_path, ast_cache)
+        preserved = _extract_top_level_str_set(tree, "PRESERVED_UNHASHED_EOS_FILES")
+        if preserved is None:
+            errors.append("v1.9.0 immutability ratchet violation: missing PRESERVED_UNHASHED_EOS_FILES in framework/eos_trust.py")
+        else:
+            missing_pres = [p for p in _V190_REQUIRED_PRESERVED_UNHASHED if p not in preserved]
+            if missing_pres:
+                errors.append(
+                    f"v1.9.0 immutability ratchet violation: PRESERVED_UNHASHED_EOS_FILES omits {missing_pres}"
+                )
+        core_req = _extract_top_level_str_set(tree, "CORE_REQUIRED_EOS_FILES")
+        if core_req is None:
+            errors.append("v1.9.0 immutability ratchet violation: missing CORE_REQUIRED_EOS_FILES in framework/eos_trust.py")
+        else:
+            missing_core = [m for m in _V190_REQUIRED_CORE_MODULES if m not in core_req]
+            if missing_core:
+                errors.append(
+                    f"v1.9.0 immutability ratchet violation: CORE_REQUIRED_EOS_FILES omits {missing_core}"
+                )
+
+
+def check_v190_mcp_human_only_escape_walls(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #5: Constitutional human-only escape tools are denied across all 4 MCP profiles."""
+    mcp_path = repo_root / "framework" / "eos_mcp.py"
+    if not mcp_path.is_file():
+        return
+    tree = _parsed_ast(mcp_path, ast_cache)
+    rel = _rel(mcp_path, repo_root) if mcp_path.is_relative_to(repo_root) else str(mcp_path)
+
+    profiles = _extract_top_level_str_set(tree, "VALID_MCP_PROFILES")
+    if not profiles or not set(_V190_REQUIRED_MCP_PROFILES).issubset(profiles):
+        errors.append(
+            f"v1.9.0 MCP escape-wall violation: {rel} VALID_MCP_PROFILES must include {list(_V190_REQUIRED_MCP_PROFILES)}"
+        )
+
+    escape_tools = _extract_top_level_str_set(tree, "HUMAN_ONLY_ESCAPE_TOOLS")
+    if escape_tools is None:
+        errors.append(f"v1.9.0 MCP escape-wall violation: missing HUMAN_ONLY_ESCAPE_TOOLS in {rel}")
+    else:
+        missing_tools = [t for t in _V190_MCP_HUMAN_ONLY_TOOLS if t not in escape_tools]
+        if missing_tools:
+            errors.append(
+                f"v1.9.0 MCP escape-wall violation: HUMAN_ONLY_ESCAPE_TOOLS in {rel} omits {missing_tools}"
+            )
+
+    fn_map = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    gate_fn = fn_map.get("evaluate_mcp_tool_gate")
+    if gate_fn is None:
+        errors.append(f"v1.9.0 MCP escape-wall violation: missing evaluate_mcp_tool_gate() in {rel}")
+    else:
+        if not (_has_str_const(gate_fn, "human_only_escape") and _has_str_const(gate_fn, "deny_human_only")):
+            errors.append(
+                f"v1.9.0 MCP escape-wall violation: evaluate_mcp_tool_gate() in {rel} must return 'deny_human_only' for 'human_only_escape'"
+            )
+        # Verify the human_only_escape branch never returns allow
+        for stmt in gate_fn.body:
+            if isinstance(stmt, ast.If) and _has_str_const(stmt.test, "human_only_escape"):
+                if _has_str_const(stmt, "allow") or not _has_str_const(stmt, "deny_human_only"):
+                    errors.append(
+                        f"v1.9.0 MCP escape-wall violation: human_only_escape branch in {rel}:{stmt.lineno} does not unconditionally deny"
+                    )
+
+    call_fn = fn_map.get("_handle_tools_call")
+    if call_fn is None or not (
+        any(isinstance(s, ast.Name) and s.id == "HUMAN_ONLY_ESCAPE_TOOLS" for s in ast.walk(call_fn))
+        and _has_call_name(call_fn, "evaluate_mcp_tool_gate")
+        and _has_str_const(call_fn, "human_only_escape")
+    ):
+        errors.append(
+            f"v1.9.0 MCP escape-wall violation: _handle_tools_call() in {rel} must reject HUMAN_ONLY_ESCAPE_TOOLS via evaluate_mcp_tool_gate()"
+        )
+
+    # Ensure no McpToolSpec exposes any human-only escape tool under a callable tier
+    forbidden_set = set(_V190_MCP_HUMAN_ONLY_TOOLS)
+    for sub in ast.walk(tree):
+        if isinstance(sub, ast.Call) and _ast_call_target_name(sub.func) == "McpToolSpec":
+            kw_map = {kw.arg: kw.value for kw in sub.keywords if kw.arg}
+            name_node = kw_map.get("name")
+            tier_node = kw_map.get("tier")
+            if isinstance(name_node, ast.Constant) and name_node.value in forbidden_set:
+                tier_val = tier_node.value if isinstance(tier_node, ast.Constant) else None
+                if tier_val != "human_only_escape":
+                    errors.append(
+                        f"v1.9.0 MCP escape-wall violation: {rel}:{sub.lineno} registers {name_node.value!r} with tier={tier_val!r}"
+                    )
+
+
+def check_v190_public_export_private_scrub(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #6: All 15 v1.9.0 private governance/intake/CRM keys are listed in _FORBIDDEN_PUBLIC_KEYS."""
+    site_path = repo_root / "framework" / "eos_site.py"
+    if not site_path.is_file():
+        return
+    tree = _parsed_ast(site_path, ast_cache)
+    forbidden_keys = _extract_top_level_str_set(tree, "_FORBIDDEN_PUBLIC_KEYS")
+    if forbidden_keys is None:
+        errors.append("v1.9.0 public-scrub violation: missing _FORBIDDEN_PUBLIC_KEYS in framework/eos_site.py")
+        return
+    missing = [k for k in _V190_PRIVATE_PUBLIC_EXPORT_KEYS if k not in forbidden_keys]
+    if missing:
+        errors.append(
+            f"v1.9.0 public-scrub violation: framework/eos_site.py::_FORBIDDEN_PUBLIC_KEYS omits {missing}"
+        )
+
+
+def check_v190_predicate_ast_no_eval_regex(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #7: eos_mandates.py has zero eval/exec/subprocess and zero regex compilation on predicate rules."""
+    mandates_path = repo_root / "framework" / "eos_mandates.py"
+    if not mandates_path.is_file():
+        return
+    rel = _rel(mandates_path, repo_root) if mandates_path.is_relative_to(repo_root) else str(mandates_path)
+    tree = _parsed_ast(mandates_path, ast_cache)
+
+    ops = _extract_top_level_str_set(tree, "ALLOWED_PREDICATE_OPERATORS")
+    if not ops:
+        errors.append(f"v1.9.0 predicate-AST violation: missing ALLOWED_PREDICATE_OPERATORS in {rel}")
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".", 1)[0] == "subprocess":
+                    errors.append(f"v1.9.0 predicate-AST violation: {rel}:{node.lineno} imports subprocess")
+        elif isinstance(node, ast.ImportFrom) and node.module and node.module.split(".", 1)[0] == "subprocess":
+            errors.append(f"v1.9.0 predicate-AST violation: {rel}:{node.lineno} imports from subprocess")
+        elif isinstance(node, ast.Call):
+            cname = _ast_call_target_name(node.func)
+            if cname in ("eval", "exec", "__import__", "compile"):
+                errors.append(f"v1.9.0 predicate-AST violation: {rel}:{node.lineno} calls {cname}()")
+            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+                if node.func.value.id == "re" and node.func.attr == "compile":
+                    errors.append(f"v1.9.0 predicate-AST violation: {rel}:{node.lineno} calls re.compile()")
+                elif node.func.value.id == "os" and node.func.attr in ("system", "popen"):
+                    errors.append(f"v1.9.0 predicate-AST violation: {rel}:{node.lineno} calls os.{node.func.attr}()")
+
+    fn_map = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for req_fn in ("_validate_predicate_ast", "evaluate_predicate"):
+        fn_node = fn_map.get(req_fn)
+        if fn_node is None:
+            errors.append(f"v1.9.0 predicate-AST violation: missing {req_fn}() in {rel}")
+            continue
+        names_used = {n.id for n in ast.walk(fn_node) if isinstance(n, ast.Name)}
+        if "ALLOWED_PREDICATE_OPERATORS" not in names_used or "MAX_PREDICATE_DEPTH" not in names_used:
+            errors.append(
+                f"v1.9.0 predicate-AST violation: {req_fn}() in {rel} must enforce ALLOWED_PREDICATE_OPERATORS and MAX_PREDICATE_DEPTH"
+            )
+        for sub in ast.walk(fn_node):
+            if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                if isinstance(sub.func.value, ast.Name) and sub.func.value.id == "re":
+                    errors.append(
+                        f"v1.9.0 predicate-AST violation: {req_fn}() in {rel}:{sub.lineno} calls re.{sub.func.attr}()"
+                    )
+
+
+def check_v190_dashboard_zero_tax_and_post_guards(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet #8: New v1.9.0 governance/decision/stall POST routes enforce Host/CSRF/writable & RUNTIME exposes zero-tax flags."""
+    site_path = repo_root / "framework" / "eos_site.py"
+    if not site_path.is_file():
+        return
+    rel = _rel(site_path, repo_root) if site_path.is_relative_to(repo_root) else str(site_path)
+    tree = _parsed_ast(site_path, ast_cache)
+
+    render_fn: ast.FunctionDef | None = None
+    handle_post_fn: ast.FunctionDef | None = None
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef):
+            if node.name == "render_site_html":
+                render_fn = node
+            elif node.name == "_handle_post":
+                handle_post_fn = node
+
+    if render_fn is None:
+        errors.append(f"v1.9.0 dashboard zero-tax violation: missing render_site_html() in {rel}")
+    else:
+        has_ap = _has_str_const(render_fn, "autopilot_enabled")
+        has_gov = _has_str_const(render_fn, "governance_configured")
+        if not (has_ap and has_gov):
+            errors.append(
+                f"v1.9.0 dashboard zero-tax violation: render_site_html() RUNTIME config in {rel} "
+                "must expose 'autopilot_enabled' and 'governance_configured'"
+            )
+
+    if handle_post_fn is None:
+        errors.append(f"v1.9.0 dashboard POST-guard violation: missing _handle_post() in {rel}")
+        return
+
+    body = handle_post_fn.body
+    host_idx = next((i for i, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+    if host_idx is None:
+        errors.append(f"v1.9.0 dashboard POST-guard violation: _handle_post() missing top-level _check_host() in {rel}")
+        return
+
+    seen_routes: dict[str, tuple[int, bool, bool]] = {}
+
+    def _scan_routes(stmts: list[ast.stmt], *, top_level: bool) -> None:
+        for idx, stmt in enumerate(stmts):
+            if not isinstance(stmt, ast.If):
+                continue
+            routes = _extract_route_literals(stmt.test)
+            if routes is not None:
+                after_host = (not top_level) or (idx > host_idx)
+                has_csrf = any(_is_early_self_check_guard(s, "_check_csrf") for s in stmt.body)
+                has_writable = any(_is_early_writable_guard(s) for s in stmt.body)
+                for r in routes:
+                    seen_routes[r] = (stmt.lineno, after_host and has_csrf, has_writable)
+                    if r.startswith(("/api/governance/", "/api/decisions/", "/api/streams/stall-remediate")):
+                        if not after_host:
+                            errors.append(f"v1.9.0 dashboard POST-guard violation: {r} precedes _check_host() in {rel}:{stmt.lineno}")
+                        if not has_csrf:
+                            errors.append(f"v1.9.0 dashboard POST-guard violation: {r} missing _check_csrf() in {rel}:{stmt.lineno}")
+                        if not has_writable:
+                            errors.append(f"v1.9.0 dashboard POST-guard violation: {r} missing ctx.writable guard in {rel}:{stmt.lineno}")
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+            else:
+                if stmt.body:
+                    _scan_routes([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                if stmt.orelse:
+                    _scan_routes(stmt.orelse, top_level=False)
+
+    _scan_routes(body, top_level=True)
+
+    for req_route in _V190_REQUIRED_POST_ROUTES:
+        if req_route not in seen_routes:
+            errors.append(f"v1.9.0 dashboard POST-guard violation: missing POST route {req_route!r} in {rel}")
+
+
+def check_v190_never_tracked_and_gitignore(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    tracked_files: list[str] | None = None,
+) -> None:
+    """Verify v1.9.0 governance/ledger state files are never Git-tracked and are covered by .gitignore."""
+    files = tracked_files if tracked_files is not None else _git_tracked_files(repo_root)
+    for rel_tracked in files:
+        norm = rel_tracked.replace("\\", "/")
+        parts = pathlib.PurePosixPath(norm).parts
+        if parts and parts[-1] in _V190_NEVER_TRACKED_FILES:
+            errors.append(f"v1.9.0 never-tracked ratchet violation: Git-tracked sensitive state file {norm!r}")
+            continue
+        for dir_seq in _V190_NEVER_TRACKED_DIR_PARTS:
+            n = len(dir_seq)
+            if any(parts[i : i + n] == dir_seq for i in range(max(0, len(parts) - n + 1))):
+                errors.append(f"v1.9.0 never-tracked ratchet violation: Git-tracked sensitive dir {norm!r}")
+                break
+
+    gi_path = repo_root / ".gitignore"
+    if gi_path.is_file():
+        gi_lines = {ln.strip() for ln in gi_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip() and not ln.strip().startswith("#")}
+        if ".eos-local/" not in gi_lines and ".eos-local" not in gi_lines:
+            errors.append("v1.9.0 .gitignore ratchet violation: .gitignore must ignore .eos-local/")
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -3409,6 +4089,15 @@ def main() -> int:
     check_v180_doc18_lock_ratchet(errors, ast_cache=ast_cache)
     check_v180_release_and_factory_ratchet(errors, ast_cache=ast_cache)
     check_v180_verifier_r1_core_ratchets(errors, ast_cache=ast_cache)
+    check_v190_network_isolation(errors, ast_cache=ast_cache)
+    check_v190_no_autopilot_git_push(errors, ast_cache=ast_cache)
+    check_v190_framework_no_module_imports(errors, ast_cache=ast_cache)
+    check_v190_constitution_and_layer1_immutability(errors, ast_cache=ast_cache)
+    check_v190_mcp_human_only_escape_walls(errors, ast_cache=ast_cache)
+    check_v190_public_export_private_scrub(errors, ast_cache=ast_cache)
+    check_v190_predicate_ast_no_eval_regex(errors, ast_cache=ast_cache)
+    check_v190_dashboard_zero_tax_and_post_guards(errors, ast_cache=ast_cache)
+    check_v190_never_tracked_and_gitignore(errors)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
