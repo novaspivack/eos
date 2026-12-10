@@ -77,6 +77,88 @@ try:
 except Exception:  # pragma: no cover - optional sibling module
     _eos_community = None
 
+try:
+    import eos_mandates as _eos_mandates
+except Exception:  # pragma: no cover - optional sibling module
+    _eos_mandates = None
+
+_STANDING_STREAM_KINDS: frozenset[str] = frozenset({
+    "triage_inbox",
+    "markdown_table",
+    "markdown_dir",
+    "knowledge_index",
+})
+_STANDING_STREAM_CATEGORIES: frozenset[str] = frozenset({
+    "inbox",
+    "ideas",
+    "crm",
+    "watchlist",
+    "notes",
+    "advisory",
+    "marketing",
+    "knowledge",
+    "support",
+    "community",
+})
+
+
+def classify_stream_kind(raw_stream: dict[str, Any]) -> str:
+    """Classify a stream entry as ``delivery_epic`` vs ``standing_stream`` for Dashboard filtering."""
+    explicit = str(raw_stream.get("stream_kind") or "").strip().lower()
+    if explicit in ("delivery_epic", "standing_stream"):
+        return explicit
+    kind = str(raw_stream.get("kind") or "epics_dir").strip().lower()
+    sid = str(raw_stream.get("id") or "").strip().lower()
+    cat = str(raw_stream.get("category") or "").strip().lower()
+    if kind in _STANDING_STREAM_KINDS:
+        return "standing_stream"
+    if cat in _STANDING_STREAM_CATEGORIES or sid in _STANDING_STREAM_CATEGORIES or sid == "bugs":
+        return "standing_stream"
+    return "delivery_epic"
+
+
+def is_card_stall_exempt(
+    card_or_record: Any,
+    *,
+    blocking_decisions: list[Any] | tuple[Any, ...] = (),
+) -> tuple[bool, list[str]]:
+    """Return ``(exempt, reasons)`` for cards on hold, awaiting:* human input, or DEC-* blocked."""
+    reasons: list[str] = []
+    if isinstance(card_or_record, dict):
+        is_held = bool(card_or_record.get("hold"))
+        awaiting_val = str(card_or_record.get("awaiting") or "").strip()
+        aw_dec = str(card_or_record.get("awaiting_decision") or "").strip()
+        dep_decs = card_or_record.get("depends_on_decision") or []
+        dec_blocked = bool(blocking_decisions) or bool(card_or_record.get("decision_blocked")) or bool(aw_dec) or bool(dep_decs)
+    else:
+        meta = getattr(card_or_record, "meta", {}) or {}
+        is_held = bool(meta.get("hold"))
+        opt_fn = getattr(card_or_record, "opt", None)
+        awaiting_val = str((opt_fn("awaiting") if callable(opt_fn) else meta.get("awaiting")) or "").strip()
+        aw_dec = str((opt_fn("awaiting_decision") if callable(opt_fn) else meta.get("awaiting_decision")) or "").strip()
+        dec_blocked = bool(blocking_decisions) or bool(aw_dec)
+
+    if is_held:
+        reasons.append("hold")
+    if awaiting_val:
+        reasons.append(f"awaiting:{awaiting_val}")
+    if dec_blocked:
+        reasons.append("decision_blocked")
+    return (bool(reasons), reasons)
+
+
+def classify_card_stalled(
+    card_or_record: Any,
+    *,
+    raw_stalled: bool = False,
+    blocking_decisions: list[Any] | tuple[Any, ...] = (),
+) -> tuple[bool, list[str]]:
+    """Classify card stalled state while exempting hold, awaiting:*, and DEC-*-blocked cards."""
+    exempt, reasons = is_card_stall_exempt(card_or_record, blocking_decisions=blocking_decisions)
+    if exempt:
+        return (False, reasons)
+    return (bool(raw_stalled), [])
+
 SKIP_DIRS = frozenset({
     ".git",
     ".hg",
@@ -423,6 +505,8 @@ def _epic_fingerprint(ep_dir: Path, root: Path, today_str: str) -> tuple[Any, ..
         _stat_sig(eos_dir / "OWNER_INBOX.md"),
         _stat_sig(eos_dir / "INVENTORY.json"),
         _stat_sig(root / ".eos-local" / "owner_inbox.md"),
+        _stat_sig(root / ".eos-local" / "decision_ledger.json"),
+        _stat_sig(root / ".eos-local" / "rollback_fence.json"),
     )
 
 
@@ -2061,6 +2145,7 @@ def collect_repo_snapshot(
         stream_title: str,
         category: str,
         is_private: bool,
+        stream_kind: str = "delivery_epic",
     ) -> int:
         resolved = ep_dir if ep_dir.is_absolute() else ep_dir.resolve()
         if resolved in seen_epic_dirs:
@@ -2084,6 +2169,7 @@ def collect_repo_snapshot(
             stream_id,
             stream_title,
             category,
+            stream_kind,
             is_private,
             bool(exclude_private),
             lite,
@@ -2367,12 +2453,34 @@ def collect_repo_snapshot(
             prio = epic_mod.card_priority(card)
             is_held = bool(epic_mod.is_card_held(card))
             hold_reason = card.opt("hold_reason") or ""
+            awaiting_who = card.opt("awaiting")
+            blocking_decs: list[dict[str, Any]] = []
+            if _eos_mandates is not None:
+                try:
+                    blocking_decs = _eos_mandates.resolve_blocking_decisions(
+                        root,
+                        ep.root,
+                        card,
+                        all_cards=valid_cards,
+                    )
+                except Exception:  # noqa: BLE001
+                    blocking_decs = []
+            blocking_dec_ids = [
+                str(b.get("decision_id") or "").strip()
+                for b in blocking_decs
+                if isinstance(b, dict) and str(b.get("decision_id") or "").strip()
+            ]
+            is_dec_blocked = bool(blocking_dec_ids)
+            stall_exempt, stall_exempt_reasons = is_card_stall_exempt(
+                card,
+                blocking_decisions=blocking_decs,
+            )
             if is_claimed:
                 effective_status = "claimed"
             elif card.status == "todo" and is_held:
                 effective_status = "held"
             elif card.status == "todo":
-                effective_status = "ready" if cid in ready_ids else "waiting_deps"
+                effective_status = "ready" if (cid in ready_ids and not is_dec_blocked) else "waiting_deps"
             else:
                 effective_status = card.status
 
@@ -2596,6 +2704,7 @@ def collect_repo_snapshot(
                 "epic_title": epic_title,
                 "stream_id": stream_id,
                 "stream_title": stream_title,
+                "stream_kind": stream_kind,
                 "category": category,
                 "visibility": card_visibility,
                 "private": item_private,
@@ -2607,6 +2716,13 @@ def collect_repo_snapshot(
                 "priority": prio,
                 "hold": is_held,
                 "hold_reason": hold_reason,
+                "stalled": False,
+                "stall_exempt": stall_exempt,
+                "stall_exempt_reasons": stall_exempt_reasons,
+                "decision_blocked": is_dec_blocked,
+                "blocking_decisions": blocking_dec_ids,
+                "depends_on_decision": card.lst("depends_on_decision"),
+                "awaiting_decision": card.opt("awaiting_decision") or "",
                 "stage": card.stage,
                 "lane": card.opt("lane") or "",
                 "substream": card.opt("stream") or "",
@@ -2678,9 +2794,20 @@ def collect_repo_snapshot(
                 "priority": prio,
                 "hold": is_held,
                 "hold_reason": hold_reason,
+                "stalled": False,
+                "stall_exempt": stall_exempt,
+                "stall_exempt_reasons": stall_exempt_reasons,
+                "decision_blocked": is_dec_blocked,
+                "blocking_decisions": blocking_dec_ids,
+                "depends_on_decision": card.lst("depends_on_decision"),
+                "awaiting_decision": card.opt("awaiting_decision") or "",
                 "stage": card.stage,
                 "owner": card.opt("owner") or "",
                 "awaiting": awaiting_who or "",
+                "stall_exempt": stall_exempt,
+                "stall_exempt_reasons": stall_exempt_reasons,
+                "decision_blocked": is_dec_blocked,
+                "blocking_decisions": blocking_dec_ids,
                 "stale_evidence": is_stale,
                 "visibility": card_visibility,
                 "private": item_private,
@@ -2854,6 +2981,7 @@ def collect_repo_snapshot(
             "scope": epic_scope,
             "stream_id": stream_id,
             "stream_title": stream_title,
+            "stream_kind": stream_kind,
             "category": category,
             "private": eff_is_private,
             "path": str(resolved),
@@ -2930,6 +3058,7 @@ def collect_repo_snapshot(
         title = str(raw_stream.get("title") or raw_stream.get("name") or raw_stream.get("id") or "Stream")
         sid = str(raw_stream.get("id") or _slugify(title))
         kind = str(raw_stream.get("kind") or "epics_dir")
+        stream_kind_val = classify_stream_kind(raw_stream)
         category = str(raw_stream.get("category") or (sid if sid in STREAM_PALETTE else "other"))
         color = str(raw_stream.get("color") or STREAM_PALETTE.get(category, STREAM_PALETTE["other"]))
         desc = str(raw_stream.get("description") or "")
@@ -2941,7 +3070,7 @@ def collect_repo_snapshot(
             target = (root / rel_path_str).resolve() if rel_path_str else (root / ".eos-local" / "streams" / "inbox").resolve()
             if (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
-                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
                 )
             source_missing = False
         elif kind == "epics_list":
@@ -2949,7 +3078,7 @@ def collect_repo_snapshot(
                 ep_dir = (root / str(ep_rel)).resolve()
                 if ep_dir.is_dir():
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
                     )
         elif kind == "epics_dir":
             base_paths = raw_stream.get("paths") or ([rel_path_str] if rel_path_str else [])
@@ -2972,14 +3101,14 @@ def collect_repo_snapshot(
                     if not is_custom_stream and not target_in_custom_storage and _is_custom_stream_storage_path(resolved_ep, root):
                         continue
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
                     )
             source_missing = not any_exists
         elif kind in ("epic_stream", "eos_epics"):
             target = (root / rel_path_str).resolve() if rel_path_str else root
             if (target / "_eos" / "EPIC.md").is_file():
                 item_count += _ingest_epic(
-                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                    target, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
                 )
             elif kind == "eos_epics" and target.is_dir():
                 for ep_dir in _discover_epic_dirs(
@@ -2988,7 +3117,7 @@ def collect_repo_snapshot(
                     prune_nested_projects=False,
                 ):
                     item_count += _ingest_epic(
-                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private
+                        ep_dir, stream_id=sid, stream_title=title, category=category, is_private=is_private, stream_kind=stream_kind_val
                     )
             else:
                 source_missing = True
@@ -3213,6 +3342,7 @@ def collect_repo_snapshot(
             "name": title,
             "title": title,
             "kind": kind,
+            "stream_kind": stream_kind_val,
             "category": category,
             "color": color,
             "private": is_private,
@@ -3556,6 +3686,41 @@ def collect_repo_snapshot(
             "archive_index_path": ".eos-board/archive/index.json",
             "board_hash": "",
         }
+
+    # Compute stalled flag on claimed cards while strictly exempting hold:true, awaiting:*, and DEC-*-blocked cards.
+    _pres_list = [p for p in (board_snap.get("presence") or []) if isinstance(p, dict)]
+    _reclaim_cfg = board_snap.get("reclaim_config") if isinstance(board_snap.get("reclaim_config"), dict) else {}
+    _idle_min = float(_reclaim_cfg.get("idle_timeout_minutes") or 60)
+    _local_stall_min = float(_reclaim_cfg.get("local_stall_minutes") or 20)
+    _now_epoch = datetime.now(timezone.utc).timestamp()
+    for _cit in card_items:
+        if not _cit.get("claimed"):
+            _cit["stalled"] = False
+            continue
+        _exempt, _ = is_card_stall_exempt(_cit)
+        if _exempt:
+            _cit["stalled"] = False
+            continue
+        _cid = str(_cit.get("id") or "")
+        _eid = str(_cit.get("epic_id") or "")
+        _agent = str(_cit.get("claimed_by") or _cit.get("agent") or "")
+        _pres = next(
+            (
+                p for p in _pres_list
+                if (p.get("card") == _cid and (not p.get("epic") or p.get("epic") == _eid))
+                or (p.get("agent") and _agent and p.get("agent") == _agent and (not p.get("card") or p.get("card") == _cid))
+            ),
+            None,
+        )
+        _raw_stalled = False
+        if _pres is not None and isinstance(_pres.get("age_seconds"), (int, float)):
+            _raw_stalled = (float(_pres["age_seconds"]) / 60.0) >= _local_stall_min
+        elif _pres is None:
+            _claimed_ep = _parse_utc_epoch(str(_cit.get("claimed_at") or ""))
+            if _claimed_ep is not None:
+                _raw_stalled = ((_now_epoch - _claimed_ep) / 60.0) >= _idle_min
+        _stalled_val, _ = classify_card_stalled(_cit, raw_stalled=_raw_stalled)
+        _cit["stalled"] = _stalled_val
 
     owner_inbox_out.sort(key=lambda e: (e.get("status") != "pending", e.get("id", "")), reverse=False)
     digest_payload = json.dumps(

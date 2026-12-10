@@ -179,7 +179,101 @@ def _targets_coordinator_or_epic(msg: dict[str, Any]) -> bool:
     return False
 
 
-def _collect_unread_directives(bdir: Path) -> list[dict[str, Any]]:
+_GOV_MARKER_RE = re.compile(r"\[(?:mandate_epoch=|decision_resolved=|rollback_active=)")
+
+
+def _safe_load_json_dict(path: Path) -> dict[str, Any]:
+    try:
+        if not path.is_file() or path.is_symlink():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _is_governance_or_decision_active(repo_root: Path) -> tuple[bool, list[dict[str, Any]], dict[str, Any]]:
+    """Pure-stdlib Zero-Tax check: return ``(active, pending_decisions, rollback_fence)``."""
+    try:
+        has_mandates = (repo_root / "eos" / "mandates.yaml").is_file() and not (repo_root / "eos" / "mandates.yaml").is_symlink()
+    except OSError:
+        has_mandates = False
+
+    eos_local = repo_root / ".eos-local"
+    overrides_doc = _safe_load_json_dict(eos_local / "mandate_overrides.json")
+    has_overrides = bool(overrides_doc.get("overrides"))
+
+    fence_doc = _safe_load_json_dict(eos_local / "rollback_fence.json")
+    fence_active = bool(fence_doc.get("active"))
+
+    ledger_doc = _safe_load_json_dict(eos_local / "decision_ledger.json")
+    raw_decs = ledger_doc.get("decisions") if isinstance(ledger_doc.get("decisions"), dict) else {}
+    pending_decs: list[dict[str, Any]] = []
+    for dec_id in sorted(raw_decs):
+        item = raw_decs[dec_id]
+        if not isinstance(item, dict):
+            continue
+        st = str(item.get("status") or "").strip().lower()
+        if st in ("pending", "open"):
+            pending_decs.append({"id": str(item.get("id") or dec_id), **item})
+
+    active = bool(has_mandates or has_overrides or fence_active or pending_decs)
+    return active, pending_decs, fence_doc if fence_active else {}
+
+
+def _discover_repo_roots(payload: dict[str, Any]) -> list[Path]:
+    """Discover unique candidate repository roots from payload cwd/workspacePaths."""
+    raw_paths: list[str] = []
+    cwd = payload.get("cwd")
+    if isinstance(cwd, str) and cwd.strip():
+        raw_paths.append(cwd.strip())
+    ws_paths = payload.get("workspacePaths")
+    if ws_paths is None:
+        ws_paths = payload.get("workspace_paths")
+    if isinstance(ws_paths, list):
+        for item in ws_paths:
+            if isinstance(item, str) and item.strip():
+                raw_paths.append(item.strip())
+
+    roots: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path) -> None:
+        try:
+            rp = p.resolve()
+            if rp not in seen:
+                seen.add(rp)
+                roots.append(rp)
+        except OSError:
+            pass
+
+    for raw in raw_paths:
+        try:
+            p = Path(raw).expanduser()
+            if not p.exists():
+                continue
+            p = p.resolve()
+            if p.is_file():
+                p = p.parent
+        except OSError:
+            continue
+        common_root = _resolve_git_common_root(p)
+        if common_root is not None:
+            _add(common_root)
+        else:
+            _add(p)
+        for cand in (p, *p.parents):
+            if (cand / ".eos-local").is_dir() or (cand / "eos" / "mandates.yaml").is_file():
+                _add(cand)
+                break
+    return roots
+
+
+def _has_governance_marker(msg: dict[str, Any]) -> bool:
+    return bool(_GOV_MARKER_RE.search(str(msg.get("message") or "")))
+
+
+def _collect_unread_directives(bdir: Path, *, allow_governance_markers: bool = False) -> list[dict[str, Any]]:
     messages = _read_messages(bdir / "messages.jsonl")
     if not messages:
         return []
@@ -192,7 +286,10 @@ def _collect_unread_directives(bdir: Path) -> list[dict[str, Any]]:
     for idx, msg in enumerate(messages):
         if _is_before_cursor(msg, idx, cursor_id=cursor_id, cursor_ts=cursor_ts, cursor_idx=cursor_idx):
             continue
-        if str(msg.get("from_agent") or "").strip().lower() == "coordinator":
+        is_gov = _has_governance_marker(msg)
+        if is_gov and not allow_governance_markers:
+            continue
+        if str(msg.get("from_agent") or "").strip().lower() == "coordinator" and not is_gov:
             continue
         if str(msg.get("approval_state") or "").strip().lower() == "rejected":
             continue
@@ -287,12 +384,51 @@ def run_hook(stdin_text: str) -> dict[str, Any]:
         return {}
 
     board_dirs = _discover_board_dirs(payload)
-    if not board_dirs:
-        return {}
+    repo_roots = _discover_repo_roots(payload)
+    gov_by_root: dict[Path, tuple[bool, list[dict[str, Any]], dict[str, Any]]] = {}
+    for rr in repo_roots:
+        gov_by_root[rr] = _is_governance_or_decision_active(rr)
 
     unread_directives: list[dict[str, Any]] = []
     for bdir in board_dirs:
-        unread_directives.extend(_collect_unread_directives(bdir))
+        b_root = bdir.parent.resolve()
+        if b_root not in gov_by_root:
+            gov_by_root[b_root] = _is_governance_or_decision_active(b_root)
+        gov_active_here = gov_by_root[b_root][0]
+        unread_directives.extend(
+            _collect_unread_directives(bdir, allow_governance_markers=gov_active_here)
+        )
+
+    for rr, (gov_active, pending_decs, fence_doc) in gov_by_root.items():
+        if not gov_active:
+            continue
+        if fence_doc.get("active"):
+            f_dec = str(fence_doc.get("decision_id") or "DEC-ROLLBACK")
+            unread_directives.append(
+                {
+                    "id": f"rollback_fence:{f_dec}",
+                    "priority": "high",
+                    "from_agent": "governance",
+                    "to": "@all",
+                    "epic": "",
+                    "message": f"[rollback_active={f_dec}] Rollback fence active: {fence_doc.get('reason') or f_dec}",
+                }
+            )
+        for pd in pending_decs[:5]:
+            did = str(pd.get("id") or "")
+            if not did:
+                continue
+            unread_directives.append(
+                {
+                    "id": f"pending_dec:{did}",
+                    "priority": "high",
+                    "from_agent": "governance",
+                    "to": "@coordinator",
+                    "epic": str(pd.get("epic") or ""),
+                    "message": f"[{did}] Pending decision awaits resolution: {pd.get('title') or did}",
+                }
+            )
+
     if not unread_directives:
         return {}
 

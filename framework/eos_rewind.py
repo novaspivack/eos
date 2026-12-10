@@ -1052,6 +1052,7 @@ def archive_failed_attempt(
     failure_category: str = "manual_rewind",
     verify_log_path: Path | str | None = None,
     retry_loop_info: dict[str, Any] | None = None,
+    decision_rejection_reason: str = "",
 ) -> dict[str, Any]:
     """Collect and atomically archive dirty diff, patch, verify log tail, and Negative Memory at ``0o600``."""
     safe_epic = _sanitize_ref_component(epic_id, "epic_id")
@@ -1119,10 +1120,21 @@ def archive_failed_attempt(
     raw_cat = str(failure_category or "manual_rewind").strip().lower()
     clean_category = raw_cat if raw_cat in VALID_FAILURE_CATEGORIES else "manual_rewind"
 
-    sanitized_reason = eos_security.sanitize_untrusted_text(str(reason or ""))
+    combined_reason = str(reason or "").strip()
+    clean_rej = str(decision_rejection_reason or "").strip()
+    if clean_rej:
+        rej_tag = f"Decision rejected: {clean_rej}"
+        combined_reason = f"{combined_reason}; {rej_tag}" if combined_reason else rej_tag
+
+    sanitized_reason = eos_security.sanitize_untrusted_text(combined_reason)
     sanitized_reason, reason_redactions = redact_secret_text(sanitized_reason)
     sanitized_reason = strip_host_paths(sanitized_reason)
     sanitized_reason = " ".join(sanitized_reason.split())[:MAX_NEGATIVE_MEMORY_REASON_CHARS]
+
+    sanitized_rej = eos_security.sanitize_untrusted_text(clean_rej)
+    sanitized_rej, rej_redactions = redact_secret_text(sanitized_rej)
+    sanitized_rej = strip_host_paths(sanitized_rej)
+    sanitized_rej = " ".join(sanitized_rej.split())[:MAX_NEGATIVE_MEMORY_REASON_CHARS]
 
     total_redactions = (
         int(dirty_diff.get("redaction_count") or 0)
@@ -1130,6 +1142,7 @@ def archive_failed_attempt(
         + verify_redactions
         + retry_redactions
         + reason_redactions
+        + rej_redactions
     )
 
     neg_entry_md = format_negative_memory_entry(
@@ -1166,6 +1179,7 @@ def archive_failed_attempt(
             "base_ref": base_ref_sha,
             "failure_category": clean_category,
             "reason": sanitized_reason,
+            "decision_rejection_reason": sanitized_rej,
             "files_touched": non_sensitive_files[:25],
             "sensitive_files_count": sensitive_count,
             "diffstat": diffstat,
@@ -1613,6 +1627,75 @@ def record_rewind_usage_event(
     return eos_device.record_usage_event(resolved_primary, **kwargs)
 
 
+def detect_unrecorded_human_commits(
+    repo_root: Path | str,
+    pre_claim_ref: str,
+    branch_or_head: str = "HEAD",
+    *,
+    recorded_agent_commits: tuple[str, ...] | list[str] | set[str] = (),
+    agent_emails: tuple[str, ...] | list[str] | set[str] = (),
+) -> list[dict[str, str]]:
+    """Inspect ``git log <pre_claim_ref>..<branch_or_head>`` for unrecorded human commits.
+
+    Any commit in the range whose SHA is not in ``recorded_agent_commits`` (and whose
+    author email is not in ``agent_emails``) is returned so the Human-Commit Guard
+    can fail closed before any destructive branch rewind.
+    """
+    clean_base = str(pre_claim_ref or "").strip()
+    clean_head = str(branch_or_head or "HEAD").strip()
+    if (
+        not clean_base
+        or not clean_head
+        or _has_control_chars(clean_base)
+        or _has_control_chars(clean_head)
+        or clean_base.startswith("-")
+        or clean_head.startswith("-")
+    ):
+        return []
+    target_dir = _realpath_path(repo_root)
+    if not target_dir.is_dir():
+        return []
+    chk_base = _git_run(target_dir, ["rev-parse", "--verify", "--quiet", f"{clean_base}^{{commit}}"])
+    chk_head = _git_run(target_dir, ["rev-parse", "--verify", "--quiet", f"{clean_head}^{{commit}}"])
+    if chk_base is None or chk_base.returncode != 0 or chk_head is None or chk_head.returncode != 0:
+        return []
+
+    proc = _git_run(
+        target_dir,
+        ["log", "--format=%H%x00%an%x00%ae%x00%s", f"{clean_base}..{clean_head}"],
+    )
+    if proc is None or proc.returncode != 0:
+        return []
+
+    recorded_norm = {str(s).strip().lower() for s in (recorded_agent_commits or ()) if str(s).strip()}
+    agent_email_norm = {str(e).strip().lower() for e in (agent_emails or ()) if str(e).strip()}
+    out: list[dict[str, str]] = []
+    for raw_ln in (proc.stdout or "").splitlines():
+        if not raw_ln:
+            continue
+        parts = raw_ln.split("\x00", 3)
+        sha = parts[0].strip() if len(parts) > 0 else ""
+        author = parts[1].strip() if len(parts) > 1 else ""
+        email = parts[2].strip() if len(parts) > 2 else ""
+        subject = parts[3].strip() if len(parts) > 3 else ""
+        if not sha:
+            continue
+        sha_low = sha.lower()
+        if any(sha_low == rec or sha_low.startswith(rec) or rec.startswith(sha_low) for rec in recorded_norm):
+            continue
+        if email and email.lower() in agent_email_norm:
+            continue
+        out.append(
+            {
+                "sha": sha,
+                "author": author,
+                "email": email,
+                "subject": subject,
+            }
+        )
+    return out
+
+
 def rewind_worktree(
     primary_root: Path | str,
     worktree_path: Path | str,
@@ -1627,6 +1710,9 @@ def rewind_worktree(
     retry_loop_info: dict[str, Any] | None = None,
     allow_primary_reset: bool = False,
     keep_worktree: bool = False,
+    decision_rejection_reason: str = "",
+    enforce_human_commit_guard: bool = False,
+    recorded_agent_commits: tuple[str, ...] | list[str] | set[str] = (),
 ) -> dict[str, Any]:
     """Execute fail-closed Phase A (archive) + Phase B (gate & worktree reset)."""
     safe_epic = _sanitize_ref_component(epic_id, "epic_id")
@@ -1645,6 +1731,25 @@ def rewind_worktree(
     wt_resolved = _realpath_path(wt_cand) if in_boundary else wt_cand
     has_dirty = _has_dirty_work(wt_resolved) if (in_boundary and wt_resolved.is_dir()) else False
 
+    if enforce_human_commit_guard and card_claimed and in_boundary and ref_exists and wt_resolved.is_dir():
+        human_commits = detect_unrecorded_human_commits(
+            wt_resolved,
+            ref_name,
+            "HEAD",
+            recorded_agent_commits=recorded_agent_commits,
+        )
+        if human_commits:
+            return {
+                "ok": False,
+                "decision": "conflict_human_work",
+                "archived": False,
+                "reset": False,
+                "human_commits": human_commits,
+                "archive": None,
+                "reset_result": None,
+                "decision_rejection_reason": str(decision_rejection_reason or "").strip(),
+            }
+
     archive_res: dict[str, Any] | None = None
     dirty_archived_ok = False
     if card_claimed and in_boundary and ref_exists:
@@ -1658,6 +1763,7 @@ def rewind_worktree(
             failure_category=failure_category,
             verify_log_path=verify_log_path,
             retry_loop_info=retry_loop_info,
+            decision_rejection_reason=decision_rejection_reason,
         )
         dirty_archived_ok = bool(archive_res.get("ok"))
 
@@ -1677,6 +1783,7 @@ def rewind_worktree(
             "reset": False,
             "archive": archive_res,
             "reset_result": None,
+            "decision_rejection_reason": str(decision_rejection_reason or "").strip(),
         }
 
     if keep_worktree:
@@ -1688,6 +1795,7 @@ def rewind_worktree(
             "keep_worktree": True,
             "archive": archive_res,
             "reset_result": None,
+            "decision_rejection_reason": str(decision_rejection_reason or "").strip(),
         }
 
     reset_res = reset_worktree_to_pre_claim(
@@ -1707,6 +1815,7 @@ def rewind_worktree(
         "reset": bool(reset_res.get("reset")),
         "archive": archive_res,
         "reset_result": reset_res,
+        "decision_rejection_reason": str(decision_rejection_reason or "").strip(),
     }
 
 
@@ -1725,6 +1834,7 @@ __all__ = [
     "archive_failed_attempt",
     "cleanup_pre_claim_refs",
     "compute_secret_safe_diffstat",
+    "detect_unrecorded_human_commits",
     "evaluate_rewind_gate",
     "format_negative_memory_entry",
     "invalidate_card_receipt_fields",

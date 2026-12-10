@@ -4081,6 +4081,58 @@ def trigger_kill_switch(
                 "pgid": int(pgid),
             })
 
+        # Cross-check .eos-local/autopilot_journal.json active PIDs/PGIDs
+        # independent of the 30m presence TTL (lock-free O_NOFOLLOW read outside board_lock).
+        seen_pgid_pid: set[tuple[int, int]] = {
+            (int(pg), int(it["pid"]))
+            for pg, items in targets_by_pgid.items()
+            for it in items
+            if it.get("pid") is not None
+        }
+        for j_item in _collect_autopilot_journal_active_targets(root):
+            j_agent = str(j_item.get("agent") or "autopilot-worker")
+            j_key = str(j_item.get("key") or f"journal:{j_agent}")
+            j_pid = j_item.get("pid")
+            j_pgid = j_item.get("pgid")
+            j_host = str(j_item.get("host") or "").strip()
+            valid_j_pid = isinstance(j_pid, int) and not isinstance(j_pid, bool)
+            valid_j_pgid = isinstance(j_pgid, int) and not isinstance(j_pgid, bool)
+            j_skip: str | None = None
+            if j_host and j_host != local_host:
+                j_skip = "remote_host_journal"
+            elif not valid_j_pid or not valid_j_pgid:
+                j_skip = "missing_pid_or_pgid"
+            elif j_pid <= 1 or j_pgid <= 1:
+                j_skip = "protected_system_pid_or_pgid"
+            elif j_pid == self_pid or j_pid == parent_pid:
+                j_skip = "protected_self_or_parent_pid"
+            elif (self_pgid is not None and j_pgid == self_pgid) or (
+                parent_pgid is not None and j_pgid == parent_pgid
+            ):
+                j_skip = "protected_self_or_parent_pgid"
+            if j_skip is not None:
+                skipped_unmanaged.append({
+                    "key": j_key,
+                    "agent": j_agent,
+                    "pid": j_pid if valid_j_pid else None,
+                    "pgid": j_pgid if valid_j_pgid else None,
+                    "managed_by_autopilot": True,
+                    "source": "autopilot_journal",
+                    "reason": j_skip,
+                })
+                continue
+            pair = (int(j_pgid), int(j_pid))
+            if pair in seen_pgid_pid:
+                continue
+            seen_pgid_pid.add(pair)
+            targets_by_pgid.setdefault(int(j_pgid), []).append({
+                "key": j_key,
+                "agent": j_agent,
+                "pid": int(j_pid),
+                "pgid": int(j_pgid),
+                "source": "autopilot_journal",
+            })
+
         pending_pgids: dict[int, list[dict[str, Any]]] = {}
         if hasattr(os, "killpg"):
             for pgid, items in targets_by_pgid.items():
@@ -4157,6 +4209,229 @@ def trigger_kill_switch(
         "control": pause_res["control"],
         "broadcast": pause_res.get("broadcast"),
     }
+
+
+_JOURNAL_ACTIVE_PHASES: frozenset[str] = frozenset(
+    {"CLAIMED", "RUNNING", "VERIFYING_LOCAL", "CROSS_MODEL_AUDITING"}
+)
+
+
+def _collect_autopilot_journal_active_targets(root: Path) -> list[dict[str, Any]]:
+    """Read active Autopilot journal entries lock-free via O_NOFOLLOW (independent of 30m presence TTL)."""
+    eos_local = root / ".eos-local"
+    if eos_local.is_symlink() or not eos_local.is_dir():
+        return []
+    jpath = eos_local / "autopilot_journal.json"
+    if jpath.is_symlink() or not jpath.is_file():
+        return []
+    try:
+        resolved_root = Path(os.path.realpath(str(root)))
+        resolved_jp = Path(os.path.realpath(str(jpath)))
+        if not resolved_jp.is_relative_to(resolved_root):
+            return []
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(jpath), flags)
+        try:
+            raw = os.read(fd, 4 * 1024 * 1024).decode("utf-8", errors="replace")
+        finally:
+            os.close(fd)
+        doc = json.loads(raw) if raw.strip() else {}
+    except (OSError, ValueError):
+        return []
+    entries = doc.get("entries") if isinstance(doc, dict) else None
+    if isinstance(entries, dict):
+        iter_items = list(sorted(entries.items()))
+    elif isinstance(entries, list):
+        iter_items = [
+            (str(rec.get("run_id") or rec.get("journal_id") or f"entry-{i}"), rec)
+            for i, rec in enumerate(entries)
+            if isinstance(rec, dict)
+        ]
+    else:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for run_id, rec in iter_items:
+        if not isinstance(rec, dict):
+            continue
+        phase = str(rec.get("phase") or "").strip().upper()
+        if phase not in _JOURNAL_ACTIVE_PHASES:
+            continue
+        agent = str(rec.get("agent") or "autopilot-worker").strip()
+        card_uid = str(rec.get("card_uid") or "").strip()
+        host = str(rec.get("host") or "").strip()
+        child_pid = rec.get("child_pid") if rec.get("child_pid") is not None else rec.get("pid")
+        child_pgid = rec.get("child_pgid") if rec.get("child_pgid") is not None else rec.get("pgid")
+        owner_pid = rec.get("owner_pid")
+        cand_pid = child_pid if (isinstance(child_pid, int) and not isinstance(child_pid, bool) and child_pid > 1) else None
+        if cand_pid is None and isinstance(owner_pid, int) and not isinstance(owner_pid, bool) and owner_pid > 1:
+            cand_pid = owner_pid
+        cand_pgid = child_pgid if (isinstance(child_pgid, int) and not isinstance(child_pgid, bool) and child_pgid > 1) else None
+        if cand_pgid is None and cand_pid is not None and hasattr(os, "getpgid"):
+            try:
+                cand_pgid = os.getpgid(cand_pid)
+            except OSError:
+                cand_pgid = None
+        if cand_pid is None and cand_pgid is None:
+            continue
+        out.append({
+            "key": f"journal:{run_id}",
+            "run_id": str(run_id),
+            "agent": agent,
+            "card_uid": card_uid,
+            "host": host,
+            "pid": cand_pid,
+            "pgid": cand_pgid,
+        })
+    return out
+
+
+def terminate_targeted_pgids(
+    repo_root: Path | str,
+    *,
+    agents: tuple[str, ...] | list[str] = (),
+    card_uids: tuple[str, ...] | list[str] = (),
+    pids: tuple[int, ...] | list[int] = (),
+    grace_seconds: float = 1.5,
+) -> dict[str, Any]:
+    """Send SIGTERM -> SIGKILL strictly to targeted worker PGIDs (without pausing whole board).
+
+    Acquires ``board_lock`` briefly to read presence, releases it BEFORE signaling.
+    """
+    root = resolve_primary_repo_root(repo_root)
+    target_agents = {str(a).strip() for a in (agents or ()) if str(a).strip()}
+    target_uids = {str(u).strip() for u in (card_uids or ()) if str(u).strip()}
+    target_card_ids = {u.split("/", 1)[-1] for u in target_uids}
+    target_pids = {int(p) for p in (pids or ()) if isinstance(p, int) and not isinstance(p, bool) and p > 1}
+
+    bdir = board_dir(root)
+    with board_lock(root):
+        sessions = _load_presence_unlocked(bdir) if _presence_path(bdir).is_file() else {}
+
+    self_pid = os.getpid()
+    parent_pid = os.getppid()
+    self_pgid = os.getpgrp() if hasattr(os, "getpgrp") else None
+    try:
+        parent_pgid = os.getpgid(parent_pid) if (hasattr(os, "getpgid") and parent_pid > 1) else None
+    except OSError:
+        parent_pgid = None
+    local_host = _current_host()
+
+    targets_by_pgid: dict[int, list[dict[str, Any]]] = {}
+    skipped: list[dict[str, Any]] = []
+
+    def _consider(key: str, agent: str, pid: Any, pgid: Any, host: str, card_uid: str) -> None:
+        matched = (
+            (agent and agent in target_agents)
+            or (card_uid and (card_uid in target_uids or card_uid.split("/", 1)[-1] in target_card_ids))
+            or (isinstance(pid, int) and not isinstance(pid, bool) and pid in target_pids)
+        )
+        if not matched:
+            return
+        if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(pgid, int) or isinstance(pgid, bool):
+            return
+        if host and host != local_host:
+            skipped.append({"key": key, "agent": agent, "pid": pid, "pgid": pgid, "reason": "remote_host"})
+            return
+        if pid <= 1 or pgid <= 1 or pid in (self_pid, parent_pid) or pgid in (self_pgid, parent_pgid):
+            skipped.append({"key": key, "agent": agent, "pid": pid, "pgid": pgid, "reason": "protected_pid_or_pgid"})
+            return
+        existing_pids = {it["pid"] for it in targets_by_pgid.get(pgid, [])}
+        if pid not in existing_pids:
+            targets_by_pgid.setdefault(pgid, []).append({"key": key, "agent": agent, "pid": pid, "pgid": pgid})
+
+    for key, rec in sessions.items():
+        if not isinstance(rec, dict):
+            continue
+        ep = str(rec.get("epic") or "").strip()
+        cd = str(rec.get("card") or "").strip()
+        cuid = f"{ep}/{cd}" if ep and cd else cd
+        _consider(str(key), str(rec.get("agent") or key), rec.get("pid"), rec.get("pgid"), str(rec.get("host") or ""), cuid)
+
+    for j in _collect_autopilot_journal_active_targets(root):
+        _consider(str(j["key"]), str(j["agent"]), j.get("pid"), j.get("pgid"), str(j.get("host") or ""), str(j.get("card_uid") or ""))
+
+    terminated: list[dict[str, Any]] = []
+    escalated: list[dict[str, Any]] = []
+    eff_grace = max(0.05, min(10.0, float(grace_seconds)))
+    pending: dict[int, list[dict[str, Any]]] = {}
+    if hasattr(os, "killpg"):
+        for pgid, items in targets_by_pgid.items():
+            try:
+                os.killpg(pgid, signal.SIGTERM)
+                pending[pgid] = items
+            except (ProcessLookupError, PermissionError) as exc:
+                for it in items:
+                    skipped.append({**it, "reason": type(exc).__name__})
+    if pending:
+        deadline = time.monotonic() + eff_grace
+        while pending:
+            for pgid in list(pending.keys()):
+                items = pending[pgid]
+                if not _is_pgid_alive(pgid, [int(it["pid"]) for it in items]):
+                    terminated.extend({**it, "signal": "SIGTERM"} for it in items)
+                    del pending[pgid]
+            if not pending or time.monotonic() >= deadline:
+                break
+            time.sleep(min(0.02, max(0.001, deadline - time.monotonic())))
+        if pending and hasattr(os, "killpg"):
+            sigkill = getattr(signal, "SIGKILL", signal.SIGTERM)
+            for pgid, items in list(pending.items()):
+                try:
+                    os.killpg(pgid, sigkill)
+                except (ProcessLookupError, PermissionError):
+                    pass
+                escalated.extend({**it, "signal": "SIGKILL"} for it in items)
+
+    return {
+        "ok": True,
+        "terminated": terminated,
+        "escalated_sigkill": escalated,
+        "skipped": skipped,
+    }
+
+
+def broadcast_governance_directive(
+    repo_root: Path | str,
+    *,
+    marker: str,
+    summary: str,
+    sender: str = "coordinator",
+    epic_id: str | None = None,
+    target: str = "@all",
+    extra_markers: tuple[str, ...] | list[str] = (),
+    transport: BoardTransport | None = None,
+) -> dict[str, Any]:
+    """Post a governance/decision/rollback broadcast using valid ``kind='directive', priority='high'``.
+
+    Caller MUST NOT hold any other EOS lock (acquires ``board_lock`` internally).
+    """
+    clean_marker = str(marker or "").strip()
+    if clean_marker and not (clean_marker.startswith("[") and clean_marker.endswith("]")):
+        clean_marker = f"[{clean_marker}]"
+    extras = []
+    for em in extra_markers or ():
+        s = str(em or "").strip()
+        if s:
+            if not (s.startswith("[") and s.endswith("]")):
+                s = f"[{s}]"
+            extras.append(s)
+    marker_prefix = " ".join(m for m in (clean_marker, *extras) if m)
+    clean_summary = str(summary or "").strip()
+    body = f"{marker_prefix} {clean_summary}".strip() if marker_prefix else clean_summary
+    if not body:
+        raise ValueError("Governance directive summary must be non-empty")
+    return post_message(
+        repo_root,
+        from_agent=str(sender or "coordinator").strip() or "coordinator",
+        to=str(target or "@all").strip() or "@all",
+        kind="directive",
+        priority="high",
+        epic=epic_id,
+        message=body,
+        transport=transport,
+        update_presence=False,
+    )
 
 
 def clear_kill_switch(

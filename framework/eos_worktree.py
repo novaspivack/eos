@@ -25,6 +25,7 @@ Capabilities:
 
 from __future__ import annotations
 
+import contextlib
 from datetime import datetime, timezone
 import json
 import os
@@ -32,9 +33,16 @@ import re
 import shutil
 import stat
 import subprocess
+import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - Windows fallback
+    _fcntl = None  # type: ignore[assignment]
 
 try:
     from _atomic import atomic_write_json
@@ -74,6 +82,11 @@ CLOSED_CARD_STATUSES: frozenset[str] = frozenset({"done", "dropped", "moved"})
 DEFAULT_BRANCH_PREFIX: str = "eos"
 DEFAULT_MAX_WORKTREES: int = 40
 WORKTREE_LINEAGE_FILENAME: str = "worktree_lineage.json"
+WORKTREE_LINEAGE_LOCK_FILENAME: str = "worktree_lineage.lock"
+PRE_DECISION_REF_PREFIX: str = "refs/eos/pre-decision"
+_LINEAGE_INPROC_LOCK_GUARD = threading.Lock()
+_LINEAGE_INPROC_LOCKS: dict[str, threading.Lock] = {}
+_LINEAGE_HELD_TLS = threading.local()
 _GIT_TIMEOUT_SECONDS: float = 15.0
 _MAX_PATCH_ID_LOG_COMMITS: int = 200
 
@@ -669,6 +682,73 @@ def worktree_lineage_path(repo_root: Path | str) -> Path:
     return lineage_file
 
 
+def worktree_lineage_lock_path(repo_root: Path | str) -> Path:
+    """Return the symlink-checked path to ``.eos-local/worktree_lineage.lock``."""
+    primary = resolve_primary_repo_root(repo_root)
+    eos_local = primary / ".eos-local"
+    if eos_local.is_symlink():
+        raise WorktreeError(f"Refusing symlinked .eos-local directory: {eos_local}")
+    if eos_local.exists() and not _realpath_path(eos_local).is_relative_to(primary):
+        raise WorktreeError(f".eos-local escapes repository root: {eos_local}")
+    lock_file = eos_local / WORKTREE_LINEAGE_LOCK_FILENAME
+    if lock_file.is_symlink():
+        raise WorktreeError(f"Refusing symlinked worktree_lineage.lock: {lock_file}")
+    if lock_file.exists() and not _realpath_path(lock_file).is_relative_to(primary):
+        raise WorktreeError(f"worktree_lineage.lock escapes repository root: {lock_file}")
+    return lock_file
+
+
+def _lineage_inproc_lock_for(path: Path) -> threading.Lock:
+    key = str(path)
+    with _LINEAGE_INPROC_LOCK_GUARD:
+        lk = _LINEAGE_INPROC_LOCKS.get(key)
+        if lk is None:
+            lk = threading.Lock()
+            _LINEAGE_INPROC_LOCKS[key] = lk
+        return lk
+
+
+@contextlib.contextmanager
+def worktree_lineage_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.eos-local/worktree_lineage.lock`` (never nest with other EOS locks)."""
+    primary = resolve_primary_repo_root(repo_root)
+    lock_path = worktree_lineage_lock_path(primary)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    held: list[str] = getattr(_LINEAGE_HELD_TLS, "locks", None)
+    if held is None:
+        held = []
+        _LINEAGE_HELD_TLS.locks = held
+    if "worktree_lineage_lock" in held:
+        yield lock_path
+        return
+
+    inproc = _lineage_inproc_lock_for(lock_path)
+    with inproc:
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(lock_path), flags, 0o600)
+        try:
+            if os.name != "nt":
+                try:
+                    os.fchmod(fd, 0o600)
+                except OSError:
+                    pass
+            if _fcntl is not None:
+                _fcntl.flock(fd, _fcntl.LOCK_EX)
+            held.append("worktree_lineage_lock")
+            try:
+                yield lock_path
+            finally:
+                if "worktree_lineage_lock" in held:
+                    held.remove("worktree_lineage_lock")
+                if _fcntl is not None:
+                    try:
+                        _fcntl.flock(fd, _fcntl.LOCK_UN)
+                    except OSError:
+                        pass
+        finally:
+            os.close(fd)
+
+
 def load_worktree_lineage(repo_root: Path | str) -> dict[str, Any]:
     """Load ``.eos-local/worktree_lineage.json`` safely with ``O_NOFOLLOW``."""
     path = worktree_lineage_path(repo_root)
@@ -767,20 +847,100 @@ def record_worktree_lineage(
         if _has_control_chars(clean_uid):
             raise WorktreeError(f"Invalid card_uid {card_uid!r}")
 
-    data = load_worktree_lineage(primary)
-    wt_key = str(wt_resolved)
-    data["worktrees"][wt_key] = {
-        "worktree": wt_key,
-        "base_commit": eff_base,
-        "parent_branch": eff_parent,
-        "card_uid": clean_uid,
-        "recorded_at": _utc_iso(),
-    }
-    atomic_write_json(worktree_lineage_path(primary), data, mode=0o600)
+    with worktree_lineage_lock(primary):
+        data = load_worktree_lineage(primary)
+        wt_key = str(wt_resolved)
+        data["worktrees"][wt_key] = {
+            "worktree": wt_key,
+            "base_commit": eff_base,
+            "parent_branch": eff_parent,
+            "card_uid": clean_uid,
+            "recorded_at": _utc_iso(),
+        }
+        atomic_write_json(worktree_lineage_path(primary), data, mode=0o600)
     return {
         "base_commit": eff_base,
         "parent_branch": eff_parent,
         "card_uid": clean_uid,
+    }
+
+
+def _validate_decision_ref_id(decision_id: str) -> str:
+    clean = str(decision_id or "").strip()
+    if (
+        not clean
+        or _has_control_chars(clean)
+        or "/" in clean
+        or "\\" in clean
+        or ".." in clean
+        or clean.startswith("-")
+        or clean.startswith(".")
+        or clean.endswith(".")
+        or not _SAFE_TOKEN_RE.fullmatch(clean)
+    ):
+        raise WorktreeError(f"Invalid decision_id {decision_id!r} for pre-decision ref")
+    return clean
+
+
+def pre_decision_ref_name(decision_id: str) -> str:
+    """Return canonical Git ref ``refs/eos/pre-decision/<DEC-ID>``."""
+    return f"{PRE_DECISION_REF_PREFIX}/{_validate_decision_ref_id(decision_id)}"
+
+
+def resolve_pre_decision_ref(repo_root: Path | str, decision_id: str) -> str | None:
+    """Return the commit SHA pointed to by ``refs/eos/pre-decision/<DEC-ID>``, or None."""
+    primary = resolve_primary_repo_root(repo_root)
+    ref_name = pre_decision_ref_name(decision_id)
+    proc = _run_git(primary, ["rev-parse", "--verify", "--quiet", f"{ref_name}^{{commit}}"])
+    if proc.returncode != 0:
+        return None
+    sha = proc.stdout.strip()
+    return sha or None
+
+
+def stamp_pre_decision_ref(
+    repo_root: Path | str,
+    decision_id: str,
+    *,
+    target_sha: str = "HEAD",
+) -> dict[str, Any]:
+    """Atomically stamp ``refs/eos/pre-decision/<DEC-ID>`` under ``worktree_lineage_lock``."""
+    primary = resolve_primary_repo_root(repo_root)
+    clean_dec = _validate_decision_ref_id(decision_id)
+    ref_name = pre_decision_ref_name(clean_dec)
+    clean_target = str(target_sha or "HEAD").strip()
+    if not clean_target or _has_control_chars(clean_target) or clean_target.startswith("-"):
+        raise WorktreeError(f"Invalid target_sha {target_sha!r}")
+
+    if resolve_git_common_dir(primary) is None:
+        return {"ok": False, "decision_id": clean_dec, "ref": ref_name, "sha": None, "reason": "not_a_git_repo"}
+
+    with worktree_lineage_lock(primary):
+        rev = _run_git(primary, ["rev-parse", "--verify", "--quiet", f"{clean_target}^{{commit}}"])
+        if rev.returncode != 0 or not rev.stdout.strip():
+            return {
+                "ok": False,
+                "decision_id": clean_dec,
+                "ref": ref_name,
+                "sha": None,
+                "reason": "unresolvable_target_commit",
+            }
+        sha = rev.stdout.strip()
+        upd = _run_git(primary, ["update-ref", ref_name, sha])
+        if upd.returncode != 0:
+            err = (upd.stderr or upd.stdout or "git update-ref failed").strip()
+            return {
+                "ok": False,
+                "decision_id": clean_dec,
+                "ref": ref_name,
+                "sha": None,
+                "reason": err,
+            }
+    return {
+        "ok": True,
+        "decision_id": clean_dec,
+        "ref": ref_name,
+        "sha": sha,
     }
 
 

@@ -669,8 +669,19 @@ def _collect_safe_yaml_files(root: Path, *rel_parts: str) -> list[Path]:
     return found
 
 
+def _has_local_git_root(root: Path) -> bool:
+    """Return True iff ``root / '.git'`` exists directly (prevents walking up to parent/host repo)."""
+    try:
+        os.lstat(root / ".git")
+        return True
+    except OSError:
+        return False
+
+
 def _derive_github_owner_repo(root: Path) -> str | None:
     """Derive ``owner/repo`` purely offline from ``git remote get-url origin``."""
+    if not _has_local_git_root(root):
+        return None
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), "remote", "get-url", "origin"],
@@ -694,6 +705,8 @@ def _derive_github_owner_repo(root: Path) -> str | None:
 
 def _git_ref_exists_offline(root: Path, ref: str) -> bool:
     """Return True if ``ref`` exists offline as a local git tag or local/origin branch."""
+    if not _has_local_git_root(root):
+        return False
     clean = str(ref or "").strip()
     if not clean or clean.startswith("-") or any(ch.isspace() or ord(ch) < 32 for ch in clean):
         return False
@@ -1149,7 +1162,7 @@ FINOPS_LOCAL_FILES: tuple[str, ...] = (
 
 def _scan_card_worktree_metadata_light(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     """Lightweight card status + bound worktree scanner (used when epic_mod is unavailable)."""
-    primary = eos_worktree.resolve_primary_repo_root(root)
+    primary = eos_worktree.resolve_primary_repo_root(root) if _has_local_git_root(root) else root
     epic_dirs: list[Path] = []
     for cur_raw, dirnames, filenames in os.walk(root):
         cur = Path(cur_raw)
@@ -1223,7 +1236,7 @@ def _collect_card_worktree_metadata(
 ) -> tuple[dict[str, str], dict[str, str]]:
     if epic_mod is None:
         return _scan_card_worktree_metadata_light(root)
-    primary = eos_worktree.resolve_primary_repo_root(root)
+    primary = eos_worktree.resolve_primary_repo_root(root) if _has_local_git_root(root) else root
     statuses_by_uid: dict[str, str] = {}
     bare_counts: dict[str, int] = {}
     bare_statuses: dict[str, str] = {}
@@ -1269,6 +1282,8 @@ def _scan_worktree_hygiene_doc08(
 ) -> list[dict[str, Any]]:
     """Run squash-merge-safe DOC-08 linked worktree, split-brain _eos/, and closed-card GC checks."""
     findings: list[dict[str, Any]] = []
+    if not _has_local_git_root(root):
+        return findings
     discovered = eos_worktree.discover_worktrees(root)
     if not discovered:
         return findings
@@ -1934,8 +1949,14 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
         )
 
     # 6. Orphaned dead Autopilot PIDs in .eos-board/presence.json
+    if (root / ".eos-board").is_dir() and not (root / ".eos-board").is_symlink():
+        try:
+            agents = eos_board.list_agent_registry(root, include_inactive=True, exclude_private=False)
+        except Exception:  # noqa: BLE001
+            agents = []
+    else:
+        agents = []
     try:
-        agents = eos_board.list_agent_registry(root, include_inactive=True, exclude_private=False)
         orphans: list[dict[str, Any]] = []
         local_host = eos_board._current_host()
         for rec in agents:
@@ -2648,12 +2669,13 @@ def _scan_dead_in_progress_claim_pids_doc18(
     local_host_short = socket.gethostname().split(".")[0].lower()
 
     pres_by_agent: dict[str, dict[str, Any]] = {}
-    try:
-        for p in eos_board.list_presence(root, include_inactive=True):
-            if isinstance(p, dict) and p.get("agent"):
-                pres_by_agent[str(p["agent"])] = p
-    except Exception:  # noqa: BLE001
-        pres_by_agent = {}
+    if (root / ".eos-board").is_dir() and not (root / ".eos-board").is_symlink():
+        try:
+            for p in eos_board.list_presence(root, include_inactive=True):
+                if isinstance(p, dict) and p.get("agent"):
+                    pres_by_agent[str(p["agent"])] = p
+        except Exception:  # noqa: BLE001
+            pres_by_agent = {}
 
     def _check_card_entry(
         epic_name: str,
@@ -3146,6 +3168,321 @@ def _scan_workspace_friction_doc18(
     return findings, applied, summary
 
 
+_DOC19_SENSITIVE_LEDGER_RELPATHS: tuple[str, ...] = (
+    ".eos-local/schedule_state.json",
+    ".eos-local/mandate_state.json",
+    ".eos-local/mandate_overrides.json",
+    ".eos-local/decision_ledger.json",
+    ".eos-local/decision_rate.json",
+    ".eos-local/decision_lineage.json",
+    ".eos-local/policy_proposals.json",
+    ".eos-local/shadow_audit.jsonl",
+    ".eos-local/flight_recorder.jsonl",
+    ".eos-local/trust_cooloff.json",
+    ".eos-local/canary_state.json",
+    ".eos-local/autopilot_freeze.json",
+    ".eos-local/rollback_fence.json",
+    ".eos-local/budget_reservations.json",
+    ".eos-local/remote_cursors.json",
+    ".eos-local/remote_fuse.json",
+    ".eos-local/remote_transport.yaml",
+    ".eos-local/external_effects_ledger.json",
+    ".eos-local/autopilot_journal.json",
+    ".eos-local/autopilot_prs.json",
+    ".eos-local/wave_history.json",
+    ".eos-local/intake_reply_drafts.json",
+    ".eos-local/worktree_lineage.json",
+)
+_DOC19_SENSITIVE_DIR_RELPATHS: tuple[str, ...] = (
+    ".eos-local/private/policies",
+    ".eos-local/policy_snapshots",
+    ".eos-local/rollback_sagas",
+)
+
+
+def _scan_governance_and_ledger_hygiene_doc19(
+    root: Path,
+    *,
+    fix: bool = False,
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Run DOC-19 Governance, Private-Department Hygiene & Ledger Permissions scan.
+
+    Emits ZERO findings/noise on unconfigured Non-Autopilot repos.
+    """
+    findings: list[dict[str, Any]] = []
+    applied: list[str] = []
+    summary: dict[str, Any] = {
+        "mandates_configured": False,
+        "policy_errors": 0,
+        "policy_warnings": 0,
+        "priv05_leaks": 0,
+        "ledger_permission_warnings": 0,
+        "ledger_symlink_warnings": 0,
+        "orphaned_crash_journals": 0,
+    }
+
+    # 1. Policy lint when eos/mandates.yaml exists (or constitution.yaml symlink/parse)
+    mandates_path = root / "eos" / "mandates.yaml"
+    if mandates_path.is_symlink():
+        summary["mandates_configured"] = True
+        summary["policy_errors"] += 1
+        findings.append(
+            {
+                "code": "DOC-19",
+                "category": "governance_symlink",
+                "severity": "error",
+                "path": "eos/mandates.yaml",
+                "summary": "Governance policy `eos/mandates.yaml` is a symlink (fail-closed).",
+                "recommendation": "Replace symlinked `eos/mandates.yaml` with a regular YAML file.",
+                "auto_fixable": False,
+            }
+        )
+    elif mandates_path.is_file():
+        summary["mandates_configured"] = True
+        try:
+            import eos_config as _eos_config
+            import eos_mandates as _eos_mandates
+
+            raw_pol = mandates_path.read_text(encoding="utf-8")
+            parsed_pol = _eos_config.yaml_safe_load(raw_pol)
+            if not isinstance(parsed_pol, dict):
+                summary["policy_errors"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "governance_policy_error",
+                        "severity": "error",
+                        "path": "eos/mandates.yaml",
+                        "summary": "Governance policy `eos/mandates.yaml` must parse as a YAML mapping.",
+                        "recommendation": "Run `python3 eos/epic.py mandate lint` and fix schema errors.",
+                        "auto_fixable": False,
+                    }
+                )
+            else:
+                lint_res = _eos_mandates.lint_policy(parsed_pol, repo_root=root)
+                for err in lint_res.get("errors") or []:
+                    summary["policy_errors"] += 1
+                    findings.append(
+                        {
+                            "code": "DOC-19",
+                            "category": "governance_policy_error",
+                            "severity": "error",
+                            "path": "eos/mandates.yaml",
+                            "summary": f"Mandate policy error: {err}",
+                            "recommendation": "Run `python3 eos/epic.py mandate lint` to inspect and resolve.",
+                            "auto_fixable": False,
+                        }
+                    )
+                for warn in lint_res.get("warnings") or []:
+                    summary["policy_warnings"] += 1
+                    findings.append(
+                        {
+                            "code": "DOC-19",
+                            "category": "governance_policy_warning",
+                            "severity": "warning",
+                            "path": "eos/mandates.yaml",
+                            "summary": f"Mandate policy warning: {warn}",
+                            "recommendation": "Review `eos/mandates.yaml` via `python3 eos/epic.py mandate lint`.",
+                            "auto_fixable": False,
+                        }
+                    )
+        except Exception as exc:  # noqa: BLE001
+            summary["policy_errors"] += 1
+            findings.append(
+                {
+                    "code": "DOC-19",
+                    "category": "governance_policy_error",
+                    "severity": "error",
+                    "path": "eos/mandates.yaml",
+                    "summary": f"Failed to lint `eos/mandates.yaml`: {exc}",
+                    "recommendation": "Fix YAML syntax or schema in `eos/mandates.yaml`.",
+                    "auto_fixable": False,
+                }
+            )
+
+    const_path = root / "eos" / "constitution.yaml"
+    if const_path.is_symlink():
+        summary["policy_errors"] += 1
+        findings.append(
+            {
+                "code": "DOC-19",
+                "category": "governance_symlink",
+                "severity": "error",
+                "path": "eos/constitution.yaml",
+                "summary": "Constitution file `eos/constitution.yaml` is a symlink (fail-closed).",
+                "recommendation": "Replace symlinked `eos/constitution.yaml` with a regular YAML file.",
+                "auto_fixable": False,
+            }
+        )
+
+    # 2. PRIV-05 private-department / PII tracked leak check (strictly target-repo scoped)
+    if _has_local_git_root(root):
+        try:
+            import eos_privacy as _eos_privacy
+
+            priv_rep = _eos_privacy.check_privacy(root, strict=False)
+            for pf in priv_rep.get("findings") or []:
+                if str(pf.get("code") or "") != "PRIV-05":
+                    continue
+                summary["priv05_leaks"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "private_department_leak",
+                        "severity": "error",
+                        "path": str(pf.get("path") or ".eos-local/private/policies"),
+                        "summary": str(pf.get("reason") or "PRIV-05 private-department or PII leak detected in tracked/staged Git files."),
+                        "recommendation": str(pf.get("remediation") or "Untrack/unstage and move into gitignored `.eos-local/private/policies/`."),
+                        "auto_fixable": False,
+                        "details": dict(pf.get("details") or {}),
+                    }
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 3. .eos-local/ ledger 0o600 permissions & symlink hygiene
+    local_dir = root / ".eos-local"
+    if local_dir.exists() and not local_dir.is_symlink() and local_dir.is_dir():
+        candidates: list[tuple[str, Path]] = []
+        for rel_p in _DOC19_SENSITIVE_LEDGER_RELPATHS:
+            candidates.append((rel_p, root / rel_p))
+        for dir_rel in _DOC19_SENSITIVE_DIR_RELPATHS:
+            dp = root / dir_rel
+            if dp.is_symlink():
+                summary["ledger_symlink_warnings"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "governance_ledger_symlink",
+                        "severity": "warning",
+                        "path": dir_rel,
+                        "summary": f"Sensitive governance directory `{dir_rel}` is a symlink.",
+                        "recommendation": f"Remove symlink `{dir_rel}` and use a real private directory.",
+                        "auto_fixable": False,
+                    }
+                )
+                continue
+            if dp.is_dir():
+                try:
+                    for child in sorted(dp.iterdir()):
+                        candidates.append((f"{dir_rel}/{child.name}", child))
+                except OSError:
+                    pass
+
+        for rel_p, cand in candidates:
+            if cand.is_symlink():
+                summary["ledger_symlink_warnings"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "governance_ledger_symlink",
+                        "severity": "warning",
+                        "path": rel_p,
+                        "summary": f"Sensitive EOS ledger `{rel_p}` is a symlink (refused by fail-closed guards).",
+                        "recommendation": f"Remove symlink `{rel_p}` and let EOS recreate a regular 0o600 file.",
+                        "auto_fixable": False,
+                    }
+                )
+                continue
+            if not cand.is_file() or os.name == "nt":
+                continue
+            try:
+                mode_bits = os.lstat(cand).st_mode & 0o777
+            except OSError:
+                continue
+            if mode_bits & 0o077:
+                if fix:
+                    try:
+                        os.chmod(cand, 0o600)
+                        applied.append(f"Tightened {rel_p} permissions to 0o600")
+                        continue
+                    except OSError:
+                        pass
+                summary["ledger_permission_warnings"] += 1
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "governance_ledger_permissions",
+                        "severity": "warning",
+                        "path": rel_p,
+                        "summary": f"Sensitive EOS ledger `{rel_p}` has broad permissions (0o{mode_bits:03o}; expected 0o600).",
+                        "recommendation": f"Tighten permissions with `chmod 600 {rel_p}` (or `epic.py doctor --fix`).",
+                        "auto_fixable": True,
+                        "details": {"mode_octal": f"0o{mode_bits:03o}"},
+                    }
+                )
+
+        # 4. Orphaned Autopilot crash journal detection
+        jpath = local_dir / "autopilot_journal.json"
+        if jpath.is_file() and not jpath.is_symlink():
+            try:
+                flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(str(jpath), flags)
+                try:
+                    raw_j = os.read(fd, 4 * 1024 * 1024).decode("utf-8", errors="replace")
+                finally:
+                    os.close(fd)
+                jdoc = json.loads(raw_j) if raw_j.strip() else {}
+            except (OSError, ValueError) as exc:
+                findings.append(
+                    {
+                        "code": "DOC-19",
+                        "category": "corrupt_autopilot_journal",
+                        "severity": "warning",
+                        "path": ".eos-local/autopilot_journal.json",
+                        "summary": f"Autopilot journal `.eos-local/autopilot_journal.json` is unreadable or corrupt ({exc}).",
+                        "recommendation": "Inspect `.eos-local/autopilot_journal.json` and reconcile active runs.",
+                        "auto_fixable": False,
+                    }
+                )
+                jdoc = {}
+            entries = jdoc.get("entries") if isinstance(jdoc, dict) else None
+            iter_j: list[tuple[str, dict[str, Any]]] = []
+            if isinstance(entries, dict):
+                iter_j = [(str(k), v) for k, v in sorted(entries.items()) if isinstance(v, dict)]
+            elif isinstance(entries, list):
+                iter_j = [
+                    (str(v.get("run_id") or v.get("journal_id") or f"entry-{i}"), v)
+                    for i, v in enumerate(entries)
+                    if isinstance(v, dict)
+                ]
+            if iter_j:
+                active_phases = {"CLAIMED", "RUNNING", "VERIFYING_LOCAL", "CROSS_MODEL_AUDITING"}
+                for run_id, rec in iter_j:
+                    phase = str(rec.get("phase") or "").strip().upper()
+                    if phase not in active_phases:
+                        continue
+                    o_pid = rec.get("owner_pid")
+                    c_pid = rec.get("child_pid") if rec.get("child_pid") is not None else rec.get("pid")
+                    o_alive = isinstance(o_pid, int) and not isinstance(o_pid, bool) and o_pid > 1 and _is_pid_alive_doc17(o_pid)
+                    c_alive = isinstance(c_pid, int) and not isinstance(c_pid, bool) and c_pid > 1 and _is_pid_alive_doc17(c_pid)
+                    if not o_alive and not c_alive:
+                        summary["orphaned_crash_journals"] += 1
+                        findings.append(
+                            {
+                                "code": "DOC-19",
+                                "category": "orphaned_autopilot_journal",
+                                "severity": "warning",
+                                "path": ".eos-local/autopilot_journal.json",
+                                "summary": (
+                                    f"Orphaned Autopilot crash journal entry `{run_id}` for `{rec.get('card_uid') or '?'}` "
+                                    f"in phase `{phase}` (owner_pid={o_pid}, child_pid={c_pid} not running)."
+                                ),
+                                "recommendation": "Run Autopilot crash reconciliation (`epic.py autopilot status` / `dispatch`) to reclaim worktree and release budget reservation.",
+                                "auto_fixable": False,
+                                "details": {
+                                    "run_id": str(run_id),
+                                    "card_uid": str(rec.get("card_uid") or ""),
+                                    "phase": phase,
+                                    "owner_pid": o_pid,
+                                    "child_pid": c_pid,
+                                },
+                            }
+                        )
+
+    return findings, applied, summary
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -3543,14 +3880,18 @@ def run_doctor(
 
     # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)
     try:
-        ls_wh = subprocess.run(
-            ["git", "-C", str(root), "ls-files"],
-            capture_output=True,
-            text=True,
-            timeout=5,
-            check=False,
+        ls_wh = (
+            subprocess.run(
+                ["git", "-C", str(root), "ls-files"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if _has_local_git_root(root)
+            else None
         )
-        if ls_wh.returncode == 0:
+        if ls_wh is not None and ls_wh.returncode == 0:
             tracked_wh = [
                 rel.strip()
                 for rel in ls_wh.stdout.splitlines()
@@ -3792,9 +4133,27 @@ def run_doctor(
             details=wf18.get("details") if isinstance(wf18.get("details"), dict) else None,
         )
 
+    # 18. Governance, Private-Department Hygiene & Ledger Permissions (DOC-19)
+    doc19_findings, doc19_fixes, governance_hygiene_summary = _scan_governance_and_ledger_hygiene_doc19(
+        root,
+        fix=bool(fix),
+    )
+    applied_fixes.extend(doc19_fixes)
+    for gh19 in doc19_findings:
+        _add(
+            code=str(gh19.get("code") or "DOC-19"),
+            category=str(gh19.get("category") or "governance_hygiene"),
+            severity=str(gh19.get("severity") or "warning"),
+            path=str(gh19.get("path") or ".eos-local"),
+            summary=str(gh19.get("summary") or ""),
+            recommendation=str(gh19.get("recommendation") or ""),
+            auto_fixable=bool(gh19.get("auto_fixable", False)),
+            details=gh19.get("details") if isinstance(gh19.get("details"), dict) else None,
+        )
+
     checks_executed = [
         f"DOC-{idx:02d}"
-        for idx in range(1, 19)
+        for idx in range(1, 20)
         if check_epics or idx not in (5, 6, 7, 12)
     ]
 
@@ -3826,6 +4185,7 @@ def run_doctor(
         "wake_on_summary": wake_on_summary,
         "autopilot_summary": autopilot_summary,
         "workspace_friction_summary": workspace_friction_summary,
+        "governance_hygiene_summary": governance_hygiene_summary,
         "findings": findings,
         "automation_tip": OPTIONAL_AUTOMATION_TIP,
     }

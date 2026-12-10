@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import os
 import subprocess
 import sys
@@ -124,7 +125,7 @@ def test_evaluate_stale_lock_gate_all_64_states() -> None:
 def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> None:
     repo = _init_clean_repo(tmp_path, "clean_primary")
     rep = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
-    assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 19)]
+    assert rep["checks_executed"] == [f"DOC-{i:02d}" for i in range(1, 20)]
     assert rep["ok"] is True, rep["findings"]
     assert rep["clean"] is True, rep["findings"]
     assert [f for f in rep["findings"] if f["code"] == "DOC-18"] == []
@@ -564,3 +565,78 @@ def test_worktree_index_lock_preflight_o1_primary_and_linked(
                 cand.unlink()
         monkeypatch.undo()
         _git(repo, "worktree", "remove", "--force", str(wt))
+
+
+def test_doc18_never_leaks_parent_git_repo_into_non_git_target(tmp_path: Path) -> None:
+    parent_repo = _init_clean_repo(tmp_path, "parent_git_host")
+    # Put a broken/stale index.lock in parent_repo/.git AND create a child dir WITHOUT .git
+    host_lock = parent_repo / ".git" / "index.lock"
+    host_lock.write_text("host-lock\n", encoding="utf-8")
+    _age_file(host_lock, 300.0)
+    try:
+        non_git_target = parent_repo / "nested_non_git_target"
+        non_git_target.mkdir(parents=True, exist_ok=True)
+        install_mod.install(non_git_target, with_starter=True)
+        (non_git_target / ".gitignore").write_text(
+            "\n".join(eos_doctor.REQUIRED_GITIGNORE_ENTRIES) + "\n",
+            encoding="utf-8",
+        )
+        (non_git_target / "AGENTS.md").write_text(
+            f"# Project Rules\nRead eos/EOS_AGENT_RULES.md (EOS v{EOS_VERSION}).\n",
+            encoding="utf-8",
+        )
+        rep = eos_doctor.run_doctor(non_git_target, include_global=False, check_epics=False)
+        doc18 = [f for f in rep["findings"] if f["code"] == "DOC-18"]
+        assert doc18 == [], f"Parent git host leaked into DOC-18: {doc18}"
+    finally:
+        if host_lock.exists():
+            host_lock.unlink()
+
+
+def test_doc19_zero_noise_and_governance_ledger_checks(tmp_path: Path) -> None:
+    repo = _init_clean_repo(tmp_path, "doc19_repo")
+    # 1. Unconfigured Non-Autopilot repo stays 100% silent under DOC-19
+    rep_clean = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    assert "DOC-19" in rep_clean["checks_executed"]
+    assert [f for f in rep_clean["findings"] if f["code"] == "DOC-19"] == []
+
+    # 2. Permissive .eos-local ledger permissions (0o644) -> DOC-19 error
+    eos_local = repo / ".eos-local"
+    eos_local.mkdir(parents=True, exist_ok=True)
+    os.chmod(eos_local, 0o700)
+    dec_ledger = eos_local / "decision_ledger.json"
+    dec_ledger.write_text('{"schema_version": 1, "decisions": {}}\n', encoding="utf-8")
+    os.chmod(dec_ledger, 0o644)
+
+    # 3. Orphaned autopilot_journal.json crash entry with dead PID -> DOC-19 warning
+    journal = eos_local / "autopilot_journal.json"
+    journal.write_text(
+        json.dumps(
+            {
+                "entries": {
+                    "JRN-CRASH-1": {
+                        "run_id": "JRN-CRASH-1",
+                        "card_uid": "EPIC_001_TST/S1-01",
+                        "phase": "RUNNING",
+                        "owner_pid": 99999991,
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(journal, 0o600)
+
+    # 4. Invalid eos/mandates.yaml -> DOC-19 lint error
+    (repo / "eos" / "mandates.yaml").write_text(
+        "version: 1\nrules:\n  - id: bad-rule\n    verdict: allow\n    when:\n      field: arbitrary_code\n      op: eq\n      value: x\n",
+        encoding="utf-8",
+    )
+
+    rep_bad = eos_doctor.run_doctor(repo, include_global=False, check_epics=False)
+    doc19 = [f for f in rep_bad["findings"] if f["code"] == "DOC-19"]
+    msgs = " | ".join(str(f.get("summary") or "") for f in doc19)
+    assert any("decision_ledger.json" in str(f.get("summary") or "") and f["severity"] in ("warning", "error") for f in doc19), msgs
+    assert any("orphaned" in str(f.get("summary") or "").lower() for f in doc19), msgs
+    assert any("mandates.yaml" in str(f.get("summary") or "") or "arbitrary_code" in str(f.get("summary") or "") for f in doc19), msgs

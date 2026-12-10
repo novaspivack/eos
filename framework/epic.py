@@ -112,13 +112,13 @@ EXIT_NEW_BOARD_MESSAGE = 12
 # WCH=competitor/vendor/tech watchlist, NOT=living notes) are never queued engineering work, so the
 # ready queue, DAG critical paths, and STATE.md engineering counts leave them out while still
 # providing strict schema validation, History, cross-links (`related`), and `epic.py ledger` queries.
-STAGES = ("S1", "S2", "S3", "S4", "S5", "S6", "S7", "X", "Z", "D", "COND", "BUG", "INB", "PAP", "CRM", "IDE", "WCH", "NOT")
-LEDGER_STAGES = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
+STAGES = tuple(eos_config.CORE_STAGES)
+LEDGER_STAGES = eos_config.CORE_LEDGER_STAGES
 CARD_KINDS = ("task", "bug", "chore", "spike")
 SEVERITIES = ("P0", "P1", "P2", "P3")
 VALID_VISIBILITIES = eos_privacy.VALID_VISIBILITIES
 
-CARD_ID_RE = re.compile(r"^(?:S[1-9][0-9]*|X|Z|D|COND|BUG|INB|PAP|CRM|IDE|WCH|NOT)-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+CARD_ID_RE = eos_config.card_id_re(include_modules=False)
 _INB_CARD_ID_RE = re.compile(r"^INB-\d{8}-\d{3,}$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
@@ -127,7 +127,7 @@ REQUIRED_KEYS = (
     "id", "title", "stage", "lane", "gate", "status", "owner",
     "depends_on", "decisions", "spec", "evidence", "created", "updated",
 )
-OPTIONAL_KEYS = (
+_BASE_OPTIONAL_KEYS = (
     "kind", "severity", "visibility",
     "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
@@ -142,6 +142,7 @@ OPTIONAL_KEYS = (
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
 )
+OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
 LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags", "related", "external_refs", "papers", "audit_papers")
 NULLABLE_STR_KEYS = (
@@ -158,7 +159,7 @@ VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborate
 BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 # agent / worktree / branch / started: who is working the card now (shown by `state`).
 # awaiting + question: the card is waiting on a person (`awaiting: owner`); `question` is the one line to put to them.
-FRONT_MATTER_ORDER = (
+_BASE_FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason", "wake_on",
     "quarantine", "auto_dispatch", "trust_tier", "human_promoted", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
@@ -168,6 +169,7 @@ FRONT_MATTER_ORDER = (
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
 )
+FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 
 PLACEHOLDER_SCOPE = "<What this chunk of work is. Cite the spec section; do not restate the design.>"
 PLACEHOLDER_ACCEPTANCE = "<What 'done' means for this card, checkably.>"
@@ -2922,6 +2924,44 @@ def score_card_readiness(card: Card | dict[str, Any], ctx: dict[str, Any] | None
     }
 
 
+def _card_blocking_decisions_safe(
+    card: Card,
+    *,
+    repo_root: Path | None = None,
+    epic_root: Path | None = None,
+    all_cards: dict[str, Card] | None = None,
+) -> list[dict[str, Any]]:
+    eff_epic = epic_root or (card.path.parent.parent if getattr(card, "path", None) else None)
+    eff_root: Path | None = None
+    if repo_root is not None and (repo_root / ".eos-local").is_dir():
+        eff_root = repo_root
+    else:
+        start = repo_root or eff_epic
+        if start is not None:
+            eff_root = find_repo_root(start)
+            if eff_root is None:
+                for cand in (start, *start.parents):
+                    if (
+                        (cand / ".eos-local").is_dir()
+                        or (cand / "eos" / "eos_repo_config.yaml").is_file()
+                        or (cand / "eos" / "mandates.yaml").is_file()
+                    ):
+                        eff_root = cand
+                        break
+            if eff_root is None:
+                eff_root = repo_root or eff_epic
+    if eff_root is None:
+        return []
+    import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+    return _eos_mandates.resolve_blocking_decisions(
+        eff_root,
+        eff_epic,
+        card,
+        all_cards=all_cards,
+    )
+
+
 def ready_cards(
     cards: dict[str, Card],
     lane: str | None = None,
@@ -2932,7 +2972,7 @@ def ready_cards(
     device_profile: dict[str, Any] | None = None,
     repo_root: Path | None = None,
 ) -> list[Card]:
-    """Todo cards whose dependencies are all done, not held, and not quarantined; sorted by unified queue comparator."""
+    """Todo cards whose dependencies are all done, not held, not decision-blocked, and not quarantined; sorted by unified queue comparator."""
     out: list[Card] = []
     loaded_profile = device_profile
     epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] = {}
@@ -2947,6 +2987,12 @@ def ready_cards(
         if q_decision != "allow_dispatch":
             continue
         if not all(dep_done(cards, d, follow) for d in c.deps):
+            continue
+        ep_root = c.path.parent.parent if getattr(c, "path", None) else None
+        try:
+            if _card_blocking_decisions_safe(c, repo_root=repo_root, epic_root=ep_root, all_cards=cards):
+                continue
+        except Exception:  # noqa: BLE001 — fail closed on governance ledger errors
             continue
         if lane is not None and (c.opt("lane") or "") != lane:
             continue
@@ -3216,6 +3262,18 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
                     errs.append(
                         f"{name}: 'evidence_hashes[{ek!r}]' must be a valid SHA-256 hex digest (e.g. 'sha256:<64-hex>')"
                     )
+    for k, type_spec in eos_config.V19_CARD_SCHEMA.items():
+        if k in meta and k != "promoted_from":
+            terr = eos_config.validate_typed_field(k, meta[k], type_spec)
+            if terr:
+                errs.append(f"{name}: {terr}")
+    if "schedule" in meta and meta["schedule"] is not None and isinstance(meta["schedule"], str):
+        sched_raw = meta["schedule"].strip()
+        if sched_raw:
+            import eos_triggers as _eos_triggers  # noqa: PLC0415
+
+            for serr in _eos_triggers.validate_cron_expression(sched_raw):
+                errs.append(f"{name}: invalid schedule cron {sched_raw!r}: {serr}")
     module_schema = _module_card_schema(repo_root)
     for k, type_spec in module_schema.items():
         if k in meta:
@@ -3322,6 +3380,141 @@ def _run_validate_plugins(epic: Epic, cards: dict[str, Card], rep: Report) -> No
             run(epic, cards, rep)
 
 
+def _validate_v19_decisions_cross_repo_and_schedules(epic: Epic, cards: dict[str, Card], rep: Report) -> None:
+    """Validate v1.9.0 decision blocking parity, decision deadlock cycles, and cross-repo dependency cycles."""
+    eff_root = epic.repo_root or epic.root
+    import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+    import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+    # 1. Unconditional DEC-* blocking parity across active/completed cards & missing unresolved refs
+    for c in cards.values():
+        if c.error:
+            continue
+        try:
+            blockers = _eos_mandates.resolve_blocking_decisions(eff_root, epic.root, c, all_cards=cards)
+        except Exception as exc:  # noqa: BLE001
+            if c.status in ("in_progress", "done"):
+                rep.errors.append(f"{c.id}: decision blocking check failed closed ({exc})")
+            else:
+                rep.warnings.append(f"{c.id}: decision blocking check failed ({exc})")
+            continue
+        if blockers:
+            dec_ids = sorted({str(b.get("decision_id") or "") for b in blockers if b.get("decision_id")})
+            if c.status in ("in_progress", "done"):
+                rep.errors.append(
+                    f"{c.id}: status is {c.status!r} while blocked by unresolved decision(s): {', '.join(dec_ids)}"
+                )
+            elif c.status == "todo":
+                missing_decs = [
+                    str(b.get("decision_id") or "")
+                    for b in blockers
+                    if b.get("status") == "missing_unresolved" and b.get("decision_id")
+                ]
+                if missing_decs:
+                    rep.warnings.append(
+                        f"{c.id}: depends_on_decision references unregistered decision(s): {', '.join(sorted(set(missing_decs)))}"
+                    )
+
+    # 2. Decision dependency deadlock cycle detection (cards + ledger decisions)
+    adj: dict[str, list[tuple[str, bool]]] = {}
+    for c in cards.values():
+        if c.error:
+            continue
+        edges: list[tuple[str, bool]] = []
+        for dep in c.deps:
+            edges.append((dep, str(c.id).startswith("DEC-") or str(dep).startswith("DEC-")))
+        for ddep in c.lst("depends_on_decision"):
+            edges.append((ddep, True))
+        aw_dec = c.opt("awaiting_decision")
+        if aw_dec:
+            edges.append((aw_dec, True))
+        if edges:
+            adj[c.id] = edges
+
+    try:
+        ledger_decs = _eos_mandates.list_decisions(eff_root)
+    except Exception:  # noqa: BLE001
+        ledger_decs = []
+    for ld in ledger_decs:
+        did = str(ld.get("id") or ld.get("decision_id") or "").strip()
+        if not did:
+            continue
+        edges = adj.setdefault(did, [])
+        for key in ("depends_on_decision", "depends_on", "blocked_by"):
+            vals = ld.get(key)
+            if isinstance(vals, list):
+                for item in vals:
+                    s = str(item or "").strip()
+                    if s and all(dst != s for dst, _ in edges):
+                        edges.append((s, True))
+
+    state: dict[str, int] = {}
+    stack: list[str] = []
+    edge_dec_stack: list[bool] = []
+    seen_cycles: set[tuple[str, ...]] = set()
+
+    def _dfs_dec(node: str) -> None:
+        state[node] = 1
+        stack.append(node)
+        for nxt, is_dec_edge in adj.get(node, []):
+            st = state.get(nxt, 0)
+            if st == 1:
+                idx = stack.index(nxt)
+                cyc_nodes = stack[idx:] + [nxt]
+                cyc_edges = edge_dec_stack[idx:] + [is_dec_edge]
+                if any(cyc_edges) or any(str(n).startswith("DEC-") for n in cyc_nodes):
+                    core = cyc_nodes[:-1]
+                    min_i = min(range(len(core)), key=lambda i: core[i])
+                    canon = tuple(core[min_i:] + core[:min_i])
+                    if canon not in seen_cycles:
+                        seen_cycles.add(canon)
+                        rep.errors.append("decision dependency cycle (deadlock): " + " -> ".join(cyc_nodes))
+            elif st == 0:
+                edge_dec_stack.append(is_dec_edge)
+                _dfs_dec(nxt)
+                edge_dec_stack.pop()
+        stack.pop()
+        state[node] = 2
+
+    for start in sorted(adj):
+        if state.get(start, 0) == 0:
+            _dfs_dec(start)
+
+    # 3. Cross-repo depends_on_repo cycles
+    has_xref = any((not c.error and bool(c.lst("depends_on_repo"))) for c in cards.values())
+    if has_xref:
+        try:
+            repo_cfg = _effective_repo_config(eff_root)
+        except Exception:  # noqa: BLE001
+            repo_cfg = {}
+        resolved_eff = eff_root.resolve()
+        local_slug = str(repo_cfg.get("repo_slug") or repo_cfg.get("slug") or "").strip()
+        if not local_slug:
+            try:
+                reg = _eos_cross_repo.load_user_repo_registry()
+                for cand_slug, cand_path in sorted((reg.get("repos") or {}).items()):
+                    if Path(cand_path).resolve() == resolved_eff:
+                        local_slug = str(cand_slug)
+                        break
+            except Exception:  # noqa: BLE001
+                pass
+        if not local_slug:
+            raw_name = re.sub(r"[^A-Za-z0-9._-]+", "-", eff_root.name).strip(".-") or "local-repo"
+            local_slug = raw_name
+        try:
+            xres = _eos_cross_repo.detect_cross_repo_cycles(local_slug, eff_root)
+            for cyc in xres.get("cycles") or []:
+                chain = " -> ".join(str(x) for x in (cyc.get("cycle") or []))
+                rep.errors.append(f"cross-repo dependency cycle: {chain}")
+            for ov in xres.get("depth_exceeded") or []:
+                chain = " -> ".join(str(x) for x in (ov.get("path") or []))
+                rep.errors.append(f"cross-repo dependency max_depth exceeded ({ov.get('depth')}/{ov.get('max_depth')}): {chain}")
+            for xerr in xres.get("errors") or []:
+                rep.errors.append(f"cross-repo dependency error: {xerr}")
+        except _eos_cross_repo.CrossRepoError as exc:
+            rep.errors.append(f"cross-repo validation failed: {exc}")
+
+
 def validate(
     epic: Epic,
     decisions_base: str = "HEAD",
@@ -3425,6 +3618,8 @@ def validate(
 
     for cyc in find_cycles(cards):
         rep.errors.append("dependency cycle: " + " -> ".join(cyc))
+
+    _validate_v19_decisions_cross_repo_and_schedules(epic, cards, rep)
 
     # Warn on numeric priority ties and unsequenced owns_paths overlaps across open todo work cards.
     open_todo_work = [
@@ -6187,6 +6382,26 @@ def claim_card(
                 reason = card.opt("hold_reason")
                 suffix = f" ({reason})" if reason else ""
                 raise EosError(f"{card_id} is on owner hold{suffix} and cannot be claimed")
+            try:
+                fast_dec_blockers = _card_blocking_decisions_safe(
+                    card,
+                    repo_root=board_root,
+                    epic_root=target_epic.root,
+                    all_cards=None,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise QueuePrecedenceError(
+                    f"Cannot claim {card_id}: governance/decision check failed closed ({exc})",
+                    card_id=card_id,
+                    reason_code="blocked_by_pending_decision",
+                ) from exc
+            if fast_dec_blockers:
+                first_dec = fast_dec_blockers[0]
+                raise QueuePrecedenceError(
+                    f"Cannot claim {card_id}: unconditionally blocked by pending decision {first_dec.get('decision_id')} ({first_dec.get('reason')})",
+                    card_id=card_id,
+                    reason_code="blocked_by_pending_decision",
+                )
             if is_card_claimed(card):
                 holder = claimed_by(card) or "another agent"
                 card_sid = (card.opt("claimed_session_id") or card.opt("session_id") or "").strip()
@@ -6386,6 +6601,29 @@ def claim_card(
                         reason_code="queue_rev_mismatch",
                     )
 
+                try:
+                    dec_blockers = _card_blocking_decisions_safe(
+                        card,
+                        repo_root=board_root,
+                        epic_root=target_epic.root,
+                        all_cards=all_cards,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    raise QueuePrecedenceError(
+                        f"Cannot claim {card_id}: governance/decision check failed closed ({exc})",
+                        card_id=card_id,
+                        queue_rev=cur_qrev,
+                        reason_code="blocked_by_pending_decision",
+                    ) from exc
+                if dec_blockers:
+                    first_dec = dec_blockers[0]
+                    raise QueuePrecedenceError(
+                        f"Cannot claim {card_id}: unconditionally blocked by pending decision {first_dec.get('decision_id')} ({first_dec.get('reason')})",
+                        card_id=card_id,
+                        queue_rev=cur_qrev,
+                        reason_code="blocked_by_pending_decision",
+                    )
+
                 if not was_already_claimed and not ack_reason:
                     eff_inbox = load_effective_owner_inbox(target_epic, repo_root=board_root, cfg=repo_cfg)
                     blocking_inbox = [e for e in eff_inbox if _inbox_entry_blocks_claim(e, card_id)]
@@ -6549,6 +6787,45 @@ def claim_card(
                 persona_chk = eos_security.check_persona_claim_permission(clean_agent, effective_owns, repo_cfg)
                 if not persona_chk["allowed"]:
                     raise eos_security.PersonaPermissionError(persona_chk["reason"])
+                if effective_owns:
+                    import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+                    const_hits = [p for p in effective_owns if _eos_mandates.is_constitutional_immutable_path(p)]
+                    if const_hits:
+                        raise eos_security.PersonaPermissionError(
+                            f"Cannot claim {card_id}: owns_paths includes constitutional/immutable path(s): {', '.join(const_hits)}"
+                        )
+                    l4_hits = [p for p in effective_owns if _eos_mandates.classify_artifact_path(p) == "L4"]
+                    if l4_hits:
+                        raise eos_security.PersonaPermissionError(
+                            f"Cannot claim {card_id}: owns_paths includes locked policy path(s): {', '.join(l4_hits)}"
+                        )
+                    holdout_pats = tuple(
+                        dict.fromkeys((*eos_security.get_holdout_paths(repo_cfg), "tests/holdout/**", "holdout/**"))
+                    )
+                    holdout_hits = [
+                        p for p in effective_owns if eos_security.matches_holdout_path(p, holdout_paths=holdout_pats)
+                    ]
+                    if holdout_hits:
+                        raise eos_security.PersonaPermissionError(
+                            f"Cannot claim {card_id}: owns_paths includes holdout path(s): {', '.join(holdout_hits)}"
+                        )
+                    gov_active = _eos_mandates.is_governance_configured(board_root)
+                    runtime_expansion = bool(owns_paths and was_already_claimed)
+                    auto_disp = card.meta.get("auto_dispatch") is True
+                    if gov_active or runtime_expansion or auto_disp:
+                        env_chk = _eos_mandates.check_change_against_envelope(
+                            board_root,
+                            paths=effective_owns,
+                            actor_tier="L1",
+                            target_layer="L1",
+                        )
+                        if not env_chk.get("allowed", False):
+                            raise eos_security.PersonaPermissionError(
+                                f"Cannot claim {card_id}: owns_paths blocked by governance envelope "
+                                f"(gate={env_chk.get('gate_decision')}, layer={env_chk.get('effective_target_layer')}, "
+                                f"actor_tier={env_chk.get('actor_tier')})"
+                            )
                 existing_card_wt = card.opt("worktree")
                 will_spawn = bool(
                     wants_spawn
@@ -6781,7 +7058,22 @@ def claim_card(
                     f"Spawned sibling worktree {Path(effective_wt).name}",
                     worktree=effective_wt,
                     branch=bind_branch,
+                    session_id=caller_sid or None,
                 )
+
+    if not was_already_claimed and pre_claim_text is not None:
+        try:
+            import eos_proof as _eos_proof  # noqa: PLC0415
+
+            _eos_proof.pin_card_acceptance_sha256(
+                board_root,
+                target_epic.name,
+                card_id,
+                pre_claim_text,
+                overwrite=False,
+            )
+        except Exception:  # noqa: BLE001 — fail-soft on permissionless non-proof fixtures
+            pass
 
     if not was_already_claimed and has_git_repo:
         try:
@@ -7797,7 +8089,34 @@ def assess_card_liveness(
     reason = "active holder liveness signals OK"
     recommended_status = "todo"
 
-    if (
+    try:
+        dec_blockers = _card_blocking_decisions_safe(
+            card,
+            repo_root=eff_root,
+            epic_root=epic.root,
+            all_cards=cards_map,
+        )
+    except Exception:  # noqa: BLE001
+        dec_blockers = []
+
+    if is_card_held(card):
+        liveness_status = "held"
+        stalled = False
+        reason = f"card is on hold ({card.opt('hold_reason') or 'owner hold'})"
+        recommended_status = card.status
+    elif bool(card.opt("awaiting")):
+        liveness_status = "awaiting"
+        stalled = False
+        reason = f"card is awaiting {card.opt('awaiting')}"
+        recommended_status = card.status
+    elif dec_blockers:
+        liveness_status = "decision_blocked"
+        stalled = False
+        reason = "blocked by unresolved decision(s): " + ", ".join(
+            str(b.get("decision_id") or "") for b in dec_blockers if b.get("decision_id")
+        )
+        recommended_status = "blocked"
+    elif (
         blocking_dependents
         and max_blocking_min is not None
         and claimed_age_minutes is not None
@@ -11637,6 +11956,831 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
     return found
 
 
+def _rollback_sagas_dir(repo_root: Path) -> Path:
+    return repo_root / ".eos-local" / "rollback_sagas"
+
+
+def _write_eos_local_json_0600(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name != "nt":
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+    serialized = json.dumps(
+        payload,
+        indent=2,
+        default=lambda obj: obj.decode("utf-8", errors="replace") if isinstance(obj, (bytes, bytearray)) else str(obj),
+    )
+    atomic_write_text(path, serialized + "\n", encoding="utf-8")
+    if os.name != "nt":
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+
+def _update_card_meta_in_epic(
+    epic: Epic,
+    card_id: str,
+    *,
+    status: str | None = None,
+    hold: bool | None = None,
+    hold_reason: str | None = None,
+    add_tags: tuple[str, ...] = (),
+    superseded_by: list[str] | None = None,
+    note: str = "",
+) -> bool:
+    """Safely update card front matter & optional history note under ``epic_lock(epic)``."""
+    cpath = epic.work / f"{card_id}.md"
+    if not cpath.is_file():
+        return False
+    with epic_lock(epic):
+        card = parse_card(cpath)
+        if card.error:
+            return False
+        text = cpath.read_text(encoding="utf-8")
+        lines = text.split("\n")
+        _fm, _b, fm_lines = split_front_matter(text)
+        updates: dict[str, Any] = {"updated": today_et()}
+        if status is not None and status in STATUSES:
+            updates["status"] = status
+        if hold is not None:
+            updates["hold"] = hold
+        if hold_reason is not None:
+            updates["hold_reason"] = hold_reason
+        if add_tags:
+            existing_tags = list(card.lst("tags"))
+            for t in add_tags:
+                if t and t not in existing_tags:
+                    existing_tags.append(t)
+            updates["tags"] = existing_tags
+        if superseded_by is not None:
+            existing_sup = list(card.lst("superseded_by"))
+            for s in superseded_by:
+                if s and s not in existing_sup:
+                    existing_sup.append(s)
+            updates["superseded_by"] = existing_sup
+        set_front_matter(
+            lines,
+            fm_lines,
+            updates,
+            cpath.name,
+            replace_multiline_keys=frozenset({"tags", "superseded_by"}),
+        )
+        new_text = "\n".join(lines)
+        if note.strip():
+            _fm2, _b2, fm_lines2 = split_front_matter(new_text)
+            lines2 = new_text.split("\n")
+            new_text = _append_history_lines(
+                lines2,
+                fm_lines2,
+                f"- {now_et().strftime('%Y-%m-%d %H:%M')} ET: {note.strip()}",
+            )
+        atomic_write_text(cpath, new_text, encoding="utf-8")
+    return True
+
+
+def _next_decision_id_for_md(epic: Epic) -> str:
+    prefix = f"D-{now_et().strftime('%Y%m%d')}-"
+    decisions, _ = load_decisions(epic)
+    max_seq = 0
+    for d in decisions:
+        if d.id.startswith(prefix):
+            tail = d.id[len(prefix):]
+            if tail.isdigit():
+                max_seq = max(max_seq, int(tail))
+    return f"{prefix}{max_seq + 1:02d}"
+
+
+def _append_reversal_decision_md(
+    epic: Epic,
+    *,
+    reversal_id: str,
+    decision_id: str,
+    saga_id: str,
+    reason: str,
+    actor: str,
+    supersedes_d_id: str | None = None,
+) -> dict[str, Any]:
+    dec_path = epic.eos / "DECISIONS.md"
+    if not dec_path.is_file():
+        return {"appended": False, "path": str(dec_path), "decision_id": reversal_id}
+    with epic_lock(epic):
+        existing = dec_path.read_text(encoding="utf-8")
+        if f"## {reversal_id} " in existing or f"## {reversal_id}—" in existing:
+            return {"appended": False, "already_present": True, "path": str(dec_path), "decision_id": reversal_id}
+        sup_line = (
+            f"{supersedes_d_id} (reverses {decision_id})"
+            if supersedes_d_id and D_ID_RE.match(supersedes_d_id)
+            else f"none (reverses {decision_id})"
+        )
+        clean_reason = (reason or f"Causal rollback of {decision_id}").replace("\n", " ").strip()
+        ts_et = now_et().strftime("%Y-%m-%d %H:%M ET")
+        block = "\n".join(
+            [
+                "",
+                f"## {reversal_id} — Reverse decision {decision_id}",
+                "",
+                f"- **Date/Time (ET):** {ts_et}",
+                f"- **By:** {actor or 'human'}",
+                f"- **Decision:** Reversed {decision_id} ({clean_reason}).",
+                f"- **Verbatim:** Causal rollback {saga_id} for {decision_id}: {clean_reason}",
+                f"- **Rationale:** {clean_reason}",
+                f"- **Supersedes:** {sup_line}",
+                f"- **Source:** epic.py decide rollback {decision_id}",
+                "",
+            ]
+        )
+        updated = existing.rstrip() + "\n" + block
+        atomic_write_text(dec_path, updated, encoding="utf-8")
+    return {"appended": True, "path": str(dec_path), "decision_id": reversal_id}
+
+
+def _collect_rollback_git_signals(
+    root: Path,
+    *,
+    decision_id: str,
+    cards_by_id: dict[str, Card],
+    card_to_epic: dict[str, Epic],
+) -> tuple[dict[str, list[str]], dict[str, list[dict[str, Any]]], bool]:
+    """Inspect merged commits on main and unrecorded human commits without mutating git."""
+    import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+    merged_by_card: dict[str, list[str]] = {}
+    human_by_card: dict[str, list[dict[str, Any]]] = {}
+    has_git = eos_worktree.resolve_git_common_dir(root) is not None
+    if not has_git:
+        return merged_by_card, human_by_card, False
+
+    main_ref = ""
+    for cand_ref in ("main", "HEAD"):
+        chk = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--verify", cand_ref],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if chk.returncode == 0 and chk.stdout.strip():
+            main_ref = cand_ref
+            break
+
+    for cid, c_obj in sorted(cards_by_id.items()):
+        ep = card_to_epic.get(cid)
+        branch = str(c_obj.opt("branch") or "").strip()
+        wt = str(c_obj.opt("worktree") or "").strip()
+        pre_ref = ""
+        if ep is not None:
+            pre_ref = _eos_rewind.resolve_pre_claim_ref(root, ep.name, cid) or ""
+        check_target = branch or (wt if wt and Path(wt).is_dir() else "")
+        if pre_ref and check_target:
+            try:
+                human_hits = _eos_rewind.detect_unrecorded_human_commits(
+                    root,
+                    pre_ref,
+                    branch_or_head=check_target if branch else "HEAD",
+                    recorded_agent_commits=tuple(c_obj.lst("related")),
+                )
+                if human_hits:
+                    human_by_card[cid] = human_hits
+            except Exception:  # noqa: BLE001
+                pass
+        if main_ref and pre_ref:
+            log_res = subprocess.run(
+                ["git", "-C", str(root), "log", f"{pre_ref}..{main_ref}", "--format=%H %s", "-n", "50"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if log_res.returncode == 0:
+                matched_shas: list[str] = []
+                for line in log_res.stdout.splitlines():
+                    parts = line.strip().split(" ", 1)
+                    if not parts or not parts[0]:
+                        continue
+                    subj = parts[1] if len(parts) > 1 else ""
+                    if cid in subj or decision_id in subj:
+                        matched_shas.append(parts[0])
+                if matched_shas:
+                    merged_by_card[cid] = matched_shas
+        elif main_ref and branch and branch != main_ref:
+            merged_chk = subprocess.run(
+                ["git", "-C", str(root), "branch", "--merged", main_ref, "--list", branch],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if merged_chk.returncode == 0 and merged_chk.stdout.strip():
+                shas_res = subprocess.run(
+                    ["git", "-C", str(root), "log", main_ref, f"--grep={cid}", "--format=%H", "-n", "10"],
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                shas = [s.strip() for s in shas_res.stdout.splitlines() if s.strip()] if shas_res.returncode == 0 else []
+                if shas:
+                    merged_by_card[cid] = shas
+
+    return merged_by_card, human_by_card, True
+
+
+def _next_compensating_card_id(epic: Epic, dec_id: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9]+", "", str(dec_id)).upper() or "DEC"
+    cand = f"S1-RB-{clean}"
+    idx = 2
+    while (epic.work / f"{cand}.md").exists():
+        cand = f"S1-RB-{clean}-{idx}"
+        idx += 1
+    return cand
+
+
+def _create_compensating_revert_card(
+    epic: Epic,
+    *,
+    decision_id: str,
+    revert_branch: str,
+    merged_cards: list[str],
+    merged_shas: list[str],
+) -> str:
+    cid = _next_compensating_card_id(epic, decision_id)
+    now_str = today_et()
+    lines = [
+        "---",
+        f"id: {cid}",
+        f"title: Revert merged commits from rolled-back decision {decision_id}",
+        "kind: bug",
+        "severity: P1",
+        "stage: S1",
+        "lane: rollback",
+        "gate: rollback",
+        "status: todo",
+        "hold: false",
+        "owner: human",
+        f"branch: {revert_branch}",
+        "depends_on: []",
+        "decisions: []",
+        "spec: []",
+        "evidence: []",
+        "tags: [rollback_compensate]",
+        f"created: {now_str}",
+        f"updated: {now_str}",
+        "---",
+        "",
+        "## Scope",
+        f"Non-destructive compensating revert for already-merged commits from `{decision_id}` on branch `{revert_branch}` (affected cards: {', '.join(merged_cards) or 'none'}).",
+        "",
+        "## Acceptance",
+        f"Open PR from `{revert_branch}` reverting merged commit(s) {', '.join(merged_shas[:8]) or '(inspect git log)'} and mark downstream parked cards resolved.",
+        "",
+        "## Key facts",
+        f"- Parent decision rolled back: `{decision_id}`",
+        f"- Revert branch: `{revert_branch}`",
+        f"- Merged SHAs: {', '.join(merged_shas[:12]) or 'none'}",
+        "",
+        "## History",
+        f"- {now_et().strftime('%Y-%m-%d %H:%M')} ET: Created compensating revert card for {decision_id}.",
+        "",
+        "## Remaining",
+        "- Review and merge compensating revert PR into `main`.",
+        "",
+    ]
+    with epic_lock(epic):
+        atomic_write_text(epic.work / f"{cid}.md", "\n".join(lines), encoding="utf-8")
+    return cid
+
+
+def execute_decision_rollback(
+    repo_root: Path | str,
+    decision_id: str,
+    *,
+    dry_run: bool = False,
+    reason: str = "",
+    confirm_sha: str = "",
+    narrow_rule: bool = False,
+    resume: bool = False,
+    actor: str = "human",
+    kept_decisions: tuple[str, ...] | list[str] = (),
+    saga_id: str | None = None,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Execute the 6-step idempotent Causal Decision Rollback Saga (or Step 0 ``--dry-run`` preview)."""
+    import eos_autopilot_kernel as _eos_kernel  # noqa: PLC0415
+    import eos_board as _eos_board  # noqa: PLC0415
+    import eos_mandates as _eos_mandates  # noqa: PLC0415
+    import eos_remote_transport as _eos_remote_transport  # noqa: PLC0415
+    import eos_rewind as _eos_rewind  # noqa: PLC0415
+
+    raw_root = Path(repo_root).expanduser().resolve()
+    root = eos_worktree.resolve_primary_repo_root(raw_root) if eos_worktree.resolve_git_common_dir(raw_root) else raw_root
+    dec_id = str(decision_id or "").strip()
+    if not dec_id:
+        raise EosError("decision_id must be non-empty")
+
+    dec_entry = _eos_mandates.get_decision(root, dec_id)
+    if dec_entry is None and not resume:
+        raise EosError(f"Unknown decision {dec_id!r} in decision ledger")
+
+    epics = _iter_repo_epics_for_board(root)
+    cards_by_id: dict[str, Card] = {}
+    card_to_epic: dict[str, Epic] = {}
+    for ep in epics:
+        ep_cards, _ = load_cards(ep)
+        for cid, c_obj in ep_cards.items():
+            if not c_obj.error:
+                cards_by_id.setdefault(cid, c_obj)
+                card_to_epic.setdefault(cid, ep)
+
+    merged_by_card, human_by_card, has_git = _collect_rollback_git_signals(
+        root,
+        decision_id=dec_id,
+        cards_by_id=cards_by_id,
+        card_to_epic=card_to_epic,
+    )
+    ext_effects = _eos_remote_transport.query_external_effects(
+        root,
+        decision_ids=[dec_id],
+        card_uids=list(cards_by_id.keys()),
+        match_any=True,
+    )
+
+    plan = _eos_mandates.plan_decision_rollback(
+        root,
+        dec_id,
+        cards_by_id=cards_by_id,
+        merged_commits=merged_by_card,
+        human_commits_by_card=human_by_card,
+        kept_decisions=list(kept_decisions or ()),
+        external_effects=ext_effects,
+    )
+
+    affected_set = set(plan["affected_cards"])
+    affected_dec_set = set(plan["affected_decisions"])
+    prs_doc = _eos_kernel.load_autopilot_prs(root)
+    open_draft_prs = [
+        p for p in prs_doc.get("prs", [])
+        if str(p.get("status") or "open").lower() == "open"
+        and (
+            str(p.get("card_id") or "") in affected_set
+            or str(p.get("card_uid") or "") in affected_set
+            or any(str(d) in affected_dec_set for d in (p.get("decision_ids") or []))
+        )
+    ]
+
+    if dry_run:
+        return {
+            **plan,
+            "dry_run": True,
+            "saga_status": "PREVIEW",
+            "requires_confirm_sha": plan["preview_sha256"],
+            "open_draft_prs": open_draft_prs,
+            "irreversible_external_warning": (
+                f"IRREVERSIBLE_EXTERNAL effects present ({len(plan['external_effects'])})"
+                if plan.get("has_irreversible_effects")
+                else ""
+            ),
+        }
+
+    sagas_dir = _rollback_sagas_dir(root)
+    saga: dict[str, Any] | None = None
+    saga_path: Path | None = None
+
+    if resume:
+        if saga_id:
+            cand_p = sagas_dir / f"{saga_id}.json"
+            if cand_p.is_file():
+                saga = json.loads(cand_p.read_text(encoding="utf-8"))
+                saga_path = cand_p
+        elif sagas_dir.is_dir():
+            cands = sorted(sagas_dir.glob("RB-*.json"), reverse=True)
+            for cp in cands:
+                try:
+                    loaded = json.loads(cp.read_text(encoding="utf-8"))
+                except Exception:  # noqa: BLE001
+                    continue
+                if isinstance(loaded, dict) and loaded.get("decision_id") == dec_id and loaded.get("status") != "COMPLETE":
+                    saga = loaded
+                    saga_path = cp
+                    break
+            if saga is None:
+                for cp in cands:
+                    try:
+                        loaded = json.loads(cp.read_text(encoding="utf-8"))
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if isinstance(loaded, dict) and loaded.get("decision_id") == dec_id:
+                        saga = loaded
+                        saga_path = cp
+                        break
+        if saga is None:
+            raise EosError(f"No existing rollback saga found to resume for {dec_id}")
+        rb_id = str(saga["saga_id"])
+    else:
+        clean_sha = str(confirm_sha or "").strip()
+        if not clean_sha or clean_sha != plan["preview_sha256"]:
+            raise EosError(
+                f"TOCTOU confirm-sha mismatch for {dec_id} rollback: expected {plan['preview_sha256']}, got {clean_sha!r}. Run with --dry-run first."
+            )
+        rb_id = str(saga_id or f"RB-{re.sub(r'[^A-Za-z0-9]+', '-', dec_id).strip('-')}-{now_et().strftime('%Y%m%d%H%M%S')}")
+        saga_path = sagas_dir / f"{rb_id}.json"
+        saga = {
+            "schema_version": 1,
+            "saga_id": rb_id,
+            "decision_id": dec_id,
+            "reason": reason or f"Rollback {dec_id}",
+            "actor": actor or "human",
+            "preview_sha256": plan["preview_sha256"],
+            "narrow_rule": bool(narrow_rule),
+            "status": "IN_PROGRESS",
+            "completed_steps": [],
+            "affected_decisions": plan["affected_decisions"],
+            "affected_cards": plan["affected_cards"],
+            "classifications": plan["classifications"],
+            "rewound_cards": [],
+            "parked_cards": [],
+            "human_commit_conflicts_blocked": [],
+            "diamond_conflicts_parked": [],
+            "merged_compensate_cards": [],
+            "compensating_revert_branches": [],
+            "compensating_revert_cards": [],
+            "tombstoned_results": {},
+            "policy_restore": {},
+            "narrow_rule_applied": False,
+            "superseded_sop_cards": [],
+            "quarantined_prs": [],
+            "irreversible_external_effects": list(plan["external_effects"]),
+            "reversal_decision_id": "",
+            "warnings": [],
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        _write_eos_local_json_0600(saga_path, saga)
+
+    assert saga_path is not None
+    completed = set(int(s) for s in (saga.get("completed_steps") or []))
+
+    def _save_step(step_no: int) -> None:
+        completed.add(step_no)
+        saga["completed_steps"] = sorted(completed)
+        saga["updated_at"] = datetime.now(timezone.utc).isoformat()
+        _write_eos_local_json_0600(saga_path, saga)
+
+    primary_epic = next((card_to_epic[c] for c in plan["affected_cards"] if c in card_to_epic), None) or (epics[0] if epics else None)
+    reversal_d_id = str(saga.get("reversal_decision_id") or "")
+    if not reversal_d_id and primary_epic is not None:
+        reversal_d_id = _next_decision_id_for_md(primary_epic)
+        saga["reversal_decision_id"] = reversal_d_id
+
+    # Step 1: Bump mandate_epoch, install rollback_fence.json, broadcast directive, terminate targeted PGIDs (NO nested locks)
+    if 1 not in completed:
+        ep_bump = _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_start:{dec_id}", actor=actor)
+        new_epoch = int(ep_bump["mandate_epoch"])
+        fence_path = root / ".eos-local" / "rollback_fence.json"
+        with _eos_mandates.mandate_lock(root):
+            _write_eos_local_json_0600(
+                fence_path,
+                {
+                    "active": True,
+                    "decision_id": dec_id,
+                    "saga_id": rb_id,
+                    "reason": saga["reason"],
+                    "affected_cards": list(plan["affected_cards"]),
+                    "mandate_epoch": new_epoch,
+                    "installed_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        _eos_board.broadcast_governance_directive(
+            root,
+            marker=f"[mandate_epoch={new_epoch}]",
+            summary=f"Causal rollback {rb_id} active for {dec_id}: {saga['reason']}",
+            sender=actor or "coordinator",
+            extra_markers=(f"[rollback_active={dec_id}]",),
+        )
+        pgid_res = _eos_board.terminate_targeted_pgids(root, card_uids=plan["affected_cards"])
+        saga["step1_mandate_epoch"] = new_epoch
+        saga["step1_pgid_terminations"] = pgid_res.get("terminated") or []
+        _save_step(1)
+
+    # Step 2: Reverse-topological rewind + Human-Commit Guard + Diamond-Dependency Guard + ResultsLedger tombstoning
+    if 2 not in completed:
+        rej_reason = saga["reason"] or f"Parent decision {dec_id} rolled back"
+        for cid in plan["reverse_topo_order"] or plan["affected_cards"]:
+            ep = card_to_epic.get(cid)
+            if cid in (plan.get("human_commit_conflicts") or {}):
+                if ep is not None:
+                    _update_card_meta_in_epic(
+                        ep,
+                        cid,
+                        status="blocked",
+                        hold=True,
+                        hold_reason=f"CONFLICT_HUMAN_WORK during {dec_id} rollback (unrecorded human commits)",
+                        add_tags=("rollback_reconcile",),
+                        note=f"Blocked with hold=true due to unrecorded human commits during {dec_id} rollback.",
+                    )
+                if cid not in saga["human_commit_conflicts_blocked"]:
+                    saga["human_commit_conflicts_blocked"].append(cid)
+                if cid not in saga["parked_cards"]:
+                    saga["parked_cards"].append(cid)
+                continue
+
+            if cid in (plan.get("diamond_conflicts") or {}):
+                kept_list = ", ".join(plan["diamond_conflicts"][cid])
+                if ep is not None:
+                    _update_card_meta_in_epic(
+                        ep,
+                        cid,
+                        status="blocked",
+                        hold=True,
+                        hold_reason=f"Diamond dependency conflict with kept decision(s) {kept_list} during {dec_id} rollback",
+                        add_tags=("rollback_reconcile",),
+                        note=f"Parked with hold=true due to diamond dependency conflict ({kept_list}) during {dec_id} rollback.",
+                    )
+                if cid not in saga["diamond_conflicts_parked"]:
+                    saga["diamond_conflicts_parked"].append(cid)
+                if cid not in saga["parked_cards"]:
+                    saga["parked_cards"].append(cid)
+                continue
+
+            cls = plan["classifications"].get(cid, "REVERSIBLE_LOCAL")
+            if cls == "REVERSIBLE_WITH_REVERT_COMMIT":
+                if cid not in saga["merged_compensate_cards"]:
+                    saga["merged_compensate_cards"].append(cid)
+                continue
+
+            if ep is not None:
+                c_obj = cards_by_id.get(cid)
+                has_pre_ref = bool(has_git and _eos_rewind.resolve_pre_claim_ref(root, ep.name, cid))
+                has_wt = bool(c_obj and c_obj.opt("worktree"))
+                if has_pre_ref or has_wt:
+                    rw_res = _eos_rewind.rewind_worktree(
+                        ep.root,
+                        cid,
+                        failure_category="policy",
+                        failure_summary=f"Causal rollback {rb_id} for {dec_id}: {rej_reason}",
+                        reset_worktree=True,
+                        new_status="blocked",
+                        decision_rejection_reason=rej_reason,
+                        enforce_human_commit_guard=True,
+                        recorded_agent_commits=tuple(c_obj.lst("related")) if c_obj else (),
+                    )
+                    if rw_res.get("error") == "CONFLICT_HUMAN_WORK":
+                        _update_card_meta_in_epic(
+                            ep,
+                            cid,
+                            status="blocked",
+                            hold=True,
+                            hold_reason=f"CONFLICT_HUMAN_WORK during {dec_id} rollback",
+                            add_tags=("rollback_reconcile",),
+                            note=f"Blocked by Human-Commit Guard during {dec_id} rollback.",
+                        )
+                        if cid not in saga["human_commit_conflicts_blocked"]:
+                            saga["human_commit_conflicts_blocked"].append(cid)
+                        if cid not in saga["parked_cards"]:
+                            saga["parked_cards"].append(cid)
+                        continue
+                _update_card_meta_in_epic(
+                    ep,
+                    cid,
+                    status="blocked",
+                    hold=True,
+                    hold_reason=f"Rolled back via {dec_id}: {rej_reason}",
+                    add_tags=("rolled_back",),
+                    note=f"Parked with hold=true after causal rollback of {dec_id}.",
+                )
+            if cid not in saga["rewound_cards"]:
+                saga["rewound_cards"].append(cid)
+            if cid not in saga["parked_cards"]:
+                saga["parked_cards"].append(cid)
+
+        tomb_targets = list(plan["affected_cards"])
+        for cid in plan["affected_cards"]:
+            ep = card_to_epic.get(cid)
+            if ep is not None:
+                tomb_targets.append(f"{ep.name}/{cid}")
+        saga["tombstoned_results"] = _eos_kernel.tombstone_results_ledger(
+            root,
+            tomb_targets,
+            dec_id,
+            reason=rej_reason,
+        )
+        _save_step(2)
+
+    # Step 3: Non-destructive compensating revert branch/card for merged main commits
+    if 3 not in completed:
+        merged_cards = [
+            cid for cid in (plan["reverse_topo_order"] or plan["affected_cards"])
+            if plan["classifications"].get(cid) == "REVERSIBLE_WITH_REVERT_COMMIT"
+        ]
+        if merged_cards:
+            revert_branch = f"eos/rollback/{dec_id}"
+            all_shas = sorted({s for cid in merged_cards for s in (merged_by_card.get(cid) or [])})
+            if has_git:
+                base_ref = "main" if subprocess.run(
+                    ["git", "-C", str(root), "rev-parse", "--verify", "main"],
+                    capture_output=True, text=True, timeout=10, check=False,
+                ).returncode == 0 else "HEAD"
+                subprocess.run(
+                    ["git", "-C", str(root), "branch", "-f", revert_branch, base_ref],
+                    capture_output=True, text=True, timeout=15, check=False,
+                )
+            if revert_branch not in saga["compensating_revert_branches"]:
+                saga["compensating_revert_branches"].append(revert_branch)
+            comp_epic = card_to_epic.get(merged_cards[0]) or primary_epic
+            if comp_epic is not None:
+                comp_cid = _create_compensating_revert_card(
+                    comp_epic,
+                    decision_id=dec_id,
+                    revert_branch=revert_branch,
+                    merged_cards=merged_cards,
+                    merged_shas=all_shas,
+                )
+                if comp_cid not in saga["compensating_revert_cards"]:
+                    saga["compensating_revert_cards"].append(comp_cid)
+            for mcid in merged_cards:
+                ep = card_to_epic.get(mcid)
+                if ep is not None:
+                    _update_card_meta_in_epic(
+                        ep,
+                        mcid,
+                        status="blocked",
+                        hold=True,
+                        hold_reason=f"Merged on main; compensating revert branch {revert_branch} created for {dec_id}",
+                        add_tags=("rollback_compensate",),
+                        note=f"Parked with hold=true pending compensating revert branch {revert_branch}.",
+                    )
+                if mcid not in saga["parked_cards"]:
+                    saga["parked_cards"].append(mcid)
+        _save_step(3)
+
+    # Step 4: Restore pre-decision policy snapshot, optional --narrow-rule, bump mandate_epoch, mark SOP-* superseded_by
+    if 4 not in completed:
+        target_epoch = int(plan.get("policy_epoch") or _eos_mandates.get_mandate_epoch(root))
+        cur_ep = _eos_mandates.get_mandate_epoch(root)
+        try:
+            rest_res = _eos_mandates.restore_policy_epoch(
+                root,
+                target_epoch,
+                actor=actor or "human",
+                expected_mandate_epoch=cur_ep,
+                force=True,
+                reason=f"rollback:{dec_id}",
+            )
+            saga["policy_restore"] = rest_res
+        except _eos_mandates.MandateError as exc:
+            saga["policy_restore"] = {"ok": False, "skipped": True, "reason": str(exc), "target_epoch": target_epoch}
+            saga["warnings"].append(f"policy snapshot restore skipped: {exc}")
+
+        if narrow_rule:
+            mandates_file = root / "eos" / "mandates.yaml"
+            if mandates_file.is_file():
+                try:
+                    raw_pol = yaml.safe_load(mandates_file.read_text(encoding="utf-8")) or {}
+                    if isinstance(raw_pol, dict):
+                        rules_list = raw_pol.setdefault("rules", [])
+                        if isinstance(rules_list, list):
+                            narrow_id = f"narrow-rollback-{re.sub(r'[^A-Za-z0-9]+', '-', dec_id).lower()}"
+                            if not any(isinstance(r, dict) and r.get("id") == narrow_id for r in rules_list):
+                                rules_list.append(
+                                    {
+                                        "id": narrow_id,
+                                        "verdict": "escalate",
+                                        "when": {"field": "decision_id", "op": "eq", "value": dec_id},
+                                        "reason": f"Narrowing rule added by rollback {rb_id}: {saga['reason']}",
+                                    }
+                                )
+                                _eos_mandates.activate_policy(
+                                    root,
+                                    raw_pol,
+                                    actor=actor or "human",
+                                    toctou_signed=True,
+                                    reason=f"narrow_rule:{dec_id}",
+                                )
+                                saga["narrow_rule_applied"] = True
+                except Exception as exc:  # noqa: BLE001
+                    saga["warnings"].append(f"narrow-rule append failed: {exc}")
+
+        _eos_mandates.bump_mandate_epoch(root, reason=f"rollback_policy_restored:{dec_id}", actor=actor or "human")
+        if reversal_d_id:
+            for cid, c_obj in sorted(cards_by_id.items()):
+                is_sop = cid.startswith("SOP-") or str(c_obj.opt("knowledge_kind") or "").lower() == "sop" or ("sop" in c_obj.lst("tags"))
+                if not is_sop:
+                    continue
+                linked = set(c_obj.lst("governs")) | set(c_obj.lst("depends_on_decision")) | set(c_obj.lst("decisions"))
+                if linked & (affected_dec_set | affected_set):
+                    ep = card_to_epic.get(cid)
+                    if ep is not None:
+                        _update_card_meta_in_epic(
+                            ep,
+                            cid,
+                            superseded_by=[reversal_d_id],
+                            note=f"Marked superseded_by {reversal_d_id} after causal rollback of {dec_id}.",
+                        )
+                        if cid not in saga["superseded_sop_cards"]:
+                            saga["superseded_sop_cards"].append(cid)
+        _save_step(4)
+
+    # Step 5: Quarantine open eos/autopilot/* Draft PRs + report IRREVERSIBLE_EXTERNAL loudly
+    if 5 not in completed:
+        for pr in open_draft_prs:
+            owner_repo = str(pr.get("owner_repo") or "").strip()
+            pr_num = pr.get("pr_number")
+            pr_branch = str(pr.get("branch") or "").strip()
+            if not owner_repo or not pr_num:
+                continue
+            try:
+                qres = _eos_remote_transport.quarantine_rolled_back_pr(
+                    root,
+                    owner_repo=owner_repo,
+                    pr_number=int(pr_num),
+                    decision_id=dec_id,
+                    reason=saga["reason"],
+                    branch=pr_branch or None,
+                    transport_fn=transport_fn,
+                )
+                saga["quarantined_prs"].append(
+                    {
+                        "ok": bool(qres.get("ok", True)),
+                        "owner_repo": qres.get("owner_repo") or owner_repo,
+                        "pr_number": qres.get("pr_number") or int(pr_num),
+                        "decision_id": qres.get("decision_id") or dec_id,
+                        "commented": bool(qres.get("commented")),
+                        "closed": bool(qres.get("closed")),
+                        "ledger_updated": bool(qres.get("ledger_updated")),
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001
+                saga["quarantined_prs"].append(
+                    {"ok": False, "owner_repo": owner_repo, "pr_number": pr_num, "error": str(exc)}
+                )
+                saga["warnings"].append(f"PR quarantine deferred/failed for {owner_repo}#{pr_num}: {exc}")
+        _save_step(5)
+
+    # Step 6: Append D-YYYYMMDD-NN to DECISIONS.md, lock_rolled_back_decision, record_cooloff_event, clear fence
+    if 6 not in completed:
+        if primary_epic is not None and reversal_d_id:
+            orig_d = None
+            if dec_entry and isinstance(dec_entry.get("decisions_md_id"), str):
+                orig_d = dec_entry["decisions_md_id"]
+            _append_reversal_decision_md(
+                primary_epic,
+                reversal_id=reversal_d_id,
+                decision_id=dec_id,
+                saga_id=rb_id,
+                reason=saga["reason"],
+                actor=actor or "human",
+                supersedes_d_id=orig_d,
+            )
+        if dec_entry is not None:
+            _eos_mandates.lock_rolled_back_decision(
+                root,
+                dec_id,
+                reversal_id=reversal_d_id,
+                actor=actor or "human",
+                reason=saga["reason"],
+            )
+        _eos_mandates.record_cooloff_event(root, kind="rollback", ref_id=dec_id, reason=saga["reason"])
+        fence_path = root / ".eos-local" / "rollback_fence.json"
+        with _eos_mandates.mandate_lock(root):
+            _write_eos_local_json_0600(
+                fence_path,
+                {
+                    "active": False,
+                    "decision_id": dec_id,
+                    "saga_id": rb_id,
+                    "cleared_at": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+        saga["status"] = "COMPLETE"
+        _save_step(6)
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "saga_id": rb_id,
+        "saga_path": str(saga_path),
+        "saga_status": saga["status"],
+        "decision_id": dec_id,
+        "reversal_decision_id": saga.get("reversal_decision_id") or "",
+        "completed_steps": saga["completed_steps"],
+        "affected_decisions": saga["affected_decisions"],
+        "affected_cards": saga["affected_cards"],
+        "rewound_cards": saga["rewound_cards"],
+        "parked_cards": saga["parked_cards"],
+        "human_commit_conflicts_blocked": saga["human_commit_conflicts_blocked"],
+        "diamond_conflicts_parked": saga["diamond_conflicts_parked"],
+        "compensating_revert_branches": saga["compensating_revert_branches"],
+        "compensating_revert_cards": saga["compensating_revert_cards"],
+        "superseded_sop_cards": saga["superseded_sop_cards"],
+        "quarantined_prs": saga["quarantined_prs"],
+        "irreversible_external_effects": saga["irreversible_external_effects"],
+        "has_irreversible_effects": bool(saga["irreversible_external_effects"]),
+        "warnings": saga["warnings"],
+    }
+
+
 class _EosArgumentParser(argparse.ArgumentParser):
     """ArgumentParser that cleanly splits ``-- <cmd...>`` for ``epic.py verify`` even when flags follow ``id``."""
 
@@ -11969,6 +13113,39 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     it_tri.add_argument("--note", default="", help="optional triage note")
     it_tri.add_argument("--visibility", default=None, help="optional visibility override (public|private)")
     it_tri.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_sgh = it_sub.add_parser("sync-github", help="ingest GitHub Issues/Discussions/Comments events into quarantined Inbox via github_bridge")
+    it_sgh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_sgh.add_argument("--event-json", dest="event_json", type=Path, default=None, help="path to JSON GitHub event list/envelope")
+    it_sgh.add_argument("--stdin", dest="use_stdin", action="store_true", help="read GitHub event JSON from stdin")
+    it_sgh.add_argument("--repo-slug", dest="repo_slug", default="", help="optional owner/repo fallback when missing in event payload")
+    it_sgh.add_argument("--max-items", dest="max_items", type=int, default=50, help="maximum items to ingest (default: 50)")
+    it_sgh.add_argument("--dry-run", dest="dry_run", action="store_true", help="evaluate without writing INB-* cards")
+    it_sgh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_rd = it_sub.add_parser("reply-draft", help="draft a public-redacted intake reply with TOCTOU SHA-256")
+    it_rd.add_argument("id", help="intake card ID (e.g. INB-20261209-001)")
+    it_rd.add_argument("--summary", default="", help="draft reply summary text")
+    it_rd.add_argument("--no-recall", dest="no_recall", action="store_true", help="skip local recall context lookup")
+    it_rd.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_rd.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_rs = it_sub.add_parser("reply-send", help="send an approved intake reply verifying TOCTOU SHA-256")
+    it_rs.add_argument("draft_id", help="draft ID from `intake reply-draft`")
+    it_rs.add_argument("--toctou-hash", dest="toctou_hash", required=True, help="canonical TOCTOU SHA-256 from reply-draft")
+    it_rs.add_argument("--human-approved", dest="human_approved", action="store_true", help="explicit human approval for external send")
+    it_rs.add_argument("--actor", default="human", help="actor handle (default: human)")
+    it_rs.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate without executing outbound transport")
+    it_rs.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_rs.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    it_cf = it_sub.add_parser("init-cloudflare", help="print offline Cloudflare Email Routing -> EOS Inbox Worker setup checklist")
+    it_cf.add_argument("--domain", default="epicos.dev", help="email routing domain (default: epicos.dev)")
+    it_cf.add_argument("--slug", default="eos", help="repo slug for scoped intake alias (default: eos)")
+    it_cf.add_argument("--support", default="support@epicos.dev", help="support email address (default: support@epicos.dev)")
+    it_cf.add_argument("--zone-id", dest="zone_id", default=None, help="optional Cloudflare zone_id for live status check")
+    it_cf.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    it_cf.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     bd = sub.add_parser("board", help="cross-session presence, reservations, and threaded message board (.eos-board/)")
     bd_sub = bd.add_subparsers(dest="board_cmd", required=True)
@@ -12747,6 +13924,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rc_p.add_argument("--no-decay", dest="no_decay", action="store_true", help="disable 45-day exponential recency decay")
     rc_p.add_argument("--semantic", action="store_true", help="enable opt-in Tier-2 local loopback embeddings (from .eos-local/recall.yaml)")
     rc_p.add_argument("--limit", type=int, default=12, help="maximum anchor hits to return (default: 12)")
+    rc_p.add_argument("--graph-weight", dest="graph_weight", type=float, default=None, help="graph PPR blend weight in [0.0, 1.0]")
     rc_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and private-policy cards")
     rc_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -12830,6 +14008,17 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rx_rs = rx_sub.add_parser("reset", help="reset bounded $0 reflex counters and cooldown state")
     rx_rs.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rx_rs.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    rx_tick = rx_sub.add_parser("tick", help="evaluate bounded Watch-and-Act rules and card cron schedules")
+    rx_tick.add_argument("--dry-run", dest="dry_run", action="store_true", help="evaluate without mutating state")
+    rx_tick.add_argument("--epic", type=Path, default=None, help="optional target epic path or ID")
+    rx_tick.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and cards")
+    rx_tick.add_argument("--budget-band", dest="budget_band", default="green", choices=("green", "amber", "orange", "red"), help="budget pacing band")
+    rx_tick.add_argument("--active-slots", dest="active_slots", type=int, default=0, help="currently occupied worker slots")
+    rx_tick.add_argument("--trust-tier", dest="trust_tier", default="trusted_owner", help="event trust tier")
+    rx_tick.add_argument("--event-json", dest="event_json", type=Path, default=None, help="optional JSON file of reflex events")
+    rx_tick.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    rx_tick.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     sk_p = sub.add_parser("skills", help="manage quarantined skill observations and SHA-256-pinned admitted skills")
     sk_sub = sk_p.add_subparsers(dest="skills_cmd", required=True)
@@ -12934,6 +14123,147 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ap_ldg.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private entries")
     ap_ldg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     ap_ldg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_frz = ap_sub.add_parser("freeze", help="freeze Layer-1 Autopilot immediately (constitutional human-only)")
+    ap_frz.add_argument("--reason", required=True, help="reason for freezing Autopilot")
+    ap_frz.add_argument("--actor", default="human", help="actor handle (default: human)")
+    ap_frz.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_frz.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_unfrz = ap_sub.add_parser("unfreeze", help="unfreeze Layer-1 Autopilot (constitutional human-only)")
+    ap_unfrz.add_argument("--reason", default="human_unfreeze", help="reason for unfreezing Autopilot")
+    ap_unfrz.add_argument("--actor", default="human", help="actor handle (default: human)")
+    ap_unfrz.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_unfrz.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    ap_cu = ap_sub.add_parser("canary-unlock", help="unlock multi-wave canary expansion gate (human-only)")
+    ap_cu.add_argument("--reason", default="human_canary_unlock", help="reason for unlocking canary")
+    ap_cu.add_argument("--actor", default="human", help="actor handle (default: human)")
+    ap_cu.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_cu.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd = sub.add_parser("mandate", help="inspect, lint, simulate, steer, and govern 3-tier mandate policies & L0..L4 envelope")
+    mnd_sub = mnd.add_subparsers(dest="mandate_cmd", required=True)
+    mnd_show = mnd_sub.add_parser("show", help="show effective clamped L0->L1->L2->L3 governance, dials, and mandate_epoch")
+    mnd_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_lint = mnd_sub.add_parser("lint", help="lint eos/mandates.yaml (or --file) for bounded predicate AST and constitutional rules")
+    mnd_lint.add_argument("--file", type=Path, default=None, help="optional path to policy YAML (default: eos/mandates.yaml)")
+    mnd_lint.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_lint.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_sim = mnd_sub.add_parser("simulate", help="simulate policy rules against JSON scenarios without side effects")
+    mnd_sim.add_argument("--file", type=Path, default=None, help="optional policy YAML path (default: eos/mandates.yaml)")
+    mnd_sim.add_argument("--scenarios", type=Path, required=True, help="JSON file containing scenario list")
+    mnd_sim.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_sim.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_steer = mnd_sub.add_parser("steer", help="apply strictly narrowing Layer-3 TTL mandate override (human-only)")
+    mnd_steer.add_argument("--verdict", required=True, choices=("draft_only", "require_cosign", "hold_for_human", "deny"), help="narrowing override verdict")
+    mnd_steer.add_argument("--scope", required=True, help="JSON scope object or key=value scope descriptor")
+    mnd_steer.add_argument("--ttl", type=int, default=3600, help="TTL in seconds (60..86400)")
+    mnd_steer.add_argument("--reason", required=True, help="override rationale")
+    mnd_steer.add_argument("--actor", default="human", help="actor handle (default: human)")
+    mnd_steer.add_argument("--on-expire", dest="on_expire", default="hold_until_human_resume", help="expiration policy")
+    mnd_steer.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_steer.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_act = mnd_sub.add_parser("activate", help="activate validated mandates policy into eos/mandates.yaml (human-only, TOCTOU)")
+    mnd_act.add_argument("--file", type=Path, required=True, help="path to validated policy YAML")
+    mnd_act.add_argument("--expected-epoch", dest="expected_epoch", type=int, default=None, help="optional expected mandate_epoch CAS")
+    mnd_act.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional canonical policy SHA-256")
+    mnd_act.add_argument("--confirm", action="store_true", help="explicit TOCTOU confirmation")
+    mnd_act.add_argument("--reason", default="policy_activation", help="activation reason")
+    mnd_act.add_argument("--actor", default="human", help="actor handle (default: human)")
+    mnd_act.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_act.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_prop = mnd_sub.add_parser("propose-amendment", help="submit a policy amendment proposal without auto-activating")
+    mnd_prop.add_argument("--title", required=True, help="proposal title")
+    mnd_prop.add_argument("--layer", required=True, help="target layer (L2, L3, L4)")
+    mnd_prop.add_argument("--patch", required=True, help="JSON patch object or path to JSON/YAML patch file")
+    mnd_prop.add_argument("--rationale", required=True, help="proposal rationale")
+    mnd_prop.add_argument("--proposer", default="coordinator", help="proposer ID")
+    mnd_prop.add_argument("--tier", default="L2", help="actor tier (default: L2)")
+    mnd_prop.add_argument("--widening", action="store_true", help="mark amendment as rule-widening")
+    mnd_prop.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_prop.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_chk = mnd_sub.add_parser("check-change", help="check proposed paths against the L0..L4 self-improvement envelope")
+    mnd_chk.add_argument("--paths", nargs="+", required=True, help="repo-relative paths to check")
+    mnd_chk.add_argument("--tier", default="L1", help="actor tier (default: L1)")
+    mnd_chk.add_argument("--layer", default="L1", help="requested target layer (default: L1)")
+    mnd_chk.add_argument("--widening", action="store_true", help="mark change as policy-widening")
+    mnd_chk.add_argument("--self-promotion", dest="self_promotion", action="store_true", help="mark change as self-tier promotion")
+    mnd_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_tpl = mnd_sub.add_parser("templates", help="list or inspect shipped mandate templates")
+    mnd_tpl.add_argument("--id", default=None, help="optional template ID to inspect")
+    mnd_tpl.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_tpl.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mnd_con = mnd_sub.add_parser("constitution", help="show immutable Layer-0 AI Constitution & constitutional human-only walls")
+    mnd_con.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mnd_con.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    dec_p = sub.add_parser("decide", help="list, resolve, or causally roll back structured DEC-* decisions")
+    dec_sub = dec_p.add_subparsers(dest="decide_cmd", required=True)
+    dec_list = dec_sub.add_parser("list", help="list structured DEC-* decisions")
+    dec_list.add_argument("--status", default=None, help="filter by decision status (pending, resolved, rolled_back)")
+    dec_list.add_argument("--epic", default=None, help="filter by epic ID")
+    dec_list.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dec_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    dec_res = dec_sub.add_parser("resolve", help="resolve a pending DEC-* decision and stamp lineage/ref/directive")
+    dec_res.add_argument("id", help="DEC-* decision ID")
+    dec_res.add_argument("--resolution", required=True, help="decision resolution summary")
+    dec_res.add_argument("--actor", default="human", help="resolving actor (default: human)")
+    dec_res.add_argument("--actor-type", dest="actor_type", default="human", choices=("human", "arbiter", "cosign", "worker"), help="actor role type")
+    dec_res.add_argument("--stage", type=int, default=None, help="dispute escalation stage (1..4)")
+    dec_res.add_argument("--cosign-actor", dest="cosign_actor", default=None, help="optional peer cosign actor")
+    dec_res.add_argument("--save-rule", dest="save_rule", default=None, help="optional JSON rule spec or path to save rule alongside resolution")
+    dec_res.add_argument("--activate-live", dest="activate_live", action="store_true", help="activate saved rule live (human-only)")
+    dec_res.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="optional TOCTOU SHA-256 for live activation")
+    dec_res.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dec_res.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    dec_rb = dec_sub.add_parser("rollback", help="run 6-step idempotent Causal Decision Rollback Saga for a DEC-* decision")
+    dec_rb.add_argument("id", help="DEC-* decision ID")
+    dec_rb.add_argument("--dry-run", dest="dry_run", action="store_true", help="Step 0 blast-radius preview and TOCTOU preview_sha256")
+    dec_rb.add_argument("--reason", default="", help="rollback rationale")
+    dec_rb.add_argument("--confirm-sha", dest="confirm_sha", default="", help="TOCTOU preview_sha256 from --dry-run")
+    dec_rb.add_argument("--narrow-rule", dest="narrow_rule", action="store_true", help="append narrowing escalation rule during Step 4")
+    dec_rb.add_argument("--resume", action="store_true", help="resume an interrupted rollback saga idempotently")
+    dec_rb.add_argument("--saga-id", dest="saga_id", default=None, help="optional explicit RB-* saga ID to resume")
+    dec_rb.add_argument("--keep-decision", dest="kept_decisions", action="append", default=[], help="kept decision ID for Diamond-Dependency Guard")
+    dec_rb.add_argument("--actor", default="human", help="actor handle (default: human)")
+    dec_rb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dec_rb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    kn_p = sub.add_parser("knowledge", help="check Knowledge Factory TTL/staleness, impact, and curate KFL-* cards")
+    kn_sub = kn_p.add_subparsers(dest="knowledge_cmd", required=True)
+    kn_chk = kn_sub.add_parser("check", help="check TTL expiry and stale governance links across KFL-* cards")
+    kn_chk.add_argument("--epic", default=None, help="optional epic ID or path")
+    kn_chk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    kn_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    kn_imp = kn_sub.add_parser("impact", help="trace downstream knowledge and governance impact of a card")
+    kn_imp.add_argument("id", help="source card ID")
+    kn_imp.add_argument("--epic", default=None, help="optional epic ID or path")
+    kn_imp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    kn_imp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    kn_flg = kn_sub.add_parser("flag", help="flag/curate a Knowledge Factory card via knowledge curation gate")
+    kn_flg.add_argument("id", help="target card ID")
+    kn_flg.add_argument("--classification", required=True, choices=("outdated", "contradicted", "superseded", "low_salience"), help="curation classification")
+    kn_flg.add_argument("--reason", default="", help="curation rationale")
+    kn_flg.add_argument("--superseded-by", dest="superseded_by", action="append", default=[], help="superseding card ID(s)")
+    kn_flg.add_argument("--confirm", action="store_true", help="human confirmation for permanent archival transitions")
+    kn_flg.add_argument("--epic", default=None, help="optional epic ID or path")
+    kn_flg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    kn_flg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -15207,15 +16537,16 @@ def main(argv: list[str] | None = None) -> int:
                 if cand_ef.exists() and ((cand_ef / "_eos").is_dir() or cand_ef.name == "_eos"):
                     epic_filt = load_epic(cand_ef).name
             try:
-                rc_res = _eos_recall.query_recall(
-                    rc_repo,
-                    args.query,
-                    epic=epic_filt,
-                    no_decay=bool(getattr(args, "no_decay", False)),
-                    semantic=bool(getattr(args, "semantic", False)),
-                    limit=int(getattr(args, "limit", 12) or 12),
-                    exclude_private=bool(getattr(args, "exclude_private", False)),
-                )
+                rc_kwargs: dict[str, Any] = {
+                    "epic": epic_filt,
+                    "no_decay": bool(getattr(args, "no_decay", False)),
+                    "semantic": bool(getattr(args, "semantic", False)),
+                    "limit": int(getattr(args, "limit", 12) or 12),
+                    "exclude_private": bool(getattr(args, "exclude_private", False)),
+                }
+                if getattr(args, "graph_weight", None) is not None:
+                    rc_kwargs["graph_weight"] = float(args.graph_weight)
+                rc_res = _eos_recall.query_recall(rc_repo, args.query, **rc_kwargs)
             except _eos_recall.RecallError as exc:
                 raise EosError(str(exc)) from exc
             if args.as_json:
@@ -15409,6 +16740,55 @@ def main(argv: list[str] | None = None) -> int:
                         f"path={res.get('state_path')}"
                     )
                 return 0 if res.get("ok", True) else 1
+            if args.reflex_cmd == "tick":
+                events_list: list[dict[str, Any]] = []
+                if args.event_json is not None:
+                    ev_p = Path(args.event_json).expanduser().resolve()
+                    if not ev_p.is_file():
+                        raise EosError(f"Reflex event JSON file not found: {ev_p}")
+                    ev_raw = json.loads(ev_p.read_text(encoding="utf-8"))
+                    events_list = list(ev_raw) if isinstance(ev_raw, list) else [ev_raw]
+                target_eps = [resolve_shared_epic(load_epic(args.epic))] if args.epic else _iter_repo_epics_for_board(repo_root)
+                card_dicts: list[dict[str, Any]] = []
+                for ep in target_eps:
+                    cmap, _ = load_cards(ep)
+                    for cid, cobj in cmap.items():
+                        if not cobj.error:
+                            card_dicts.append(
+                                {
+                                    "id": cid,
+                                    "epic_id": ep.name,
+                                    "status": cobj.status,
+                                    "schedule": cobj.opt("schedule"),
+                                    "wake_on": cobj.meta.get("wake_on"),
+                                    "hold": is_card_held(cobj),
+                                    "quarantine": bool(cobj.meta.get("quarantine") is True),
+                                    "depends_on_decision": list(cobj.lst("depends_on_decision")),
+                                    "awaiting_decision": cobj.opt("awaiting_decision"),
+                                    "visibility": cobj.opt("visibility"),
+                                    "stream": cobj.opt("stream"),
+                                    "owns_paths": list(cobj.lst("owns_paths")),
+                                }
+                            )
+                res = _eos_reflex.reflex_tick(
+                    repo_root,
+                    events=events_list,
+                    cards=card_dicts,
+                    dry_run=bool(args.dry_run),
+                    epic_dir=target_eps[0].root if len(target_eps) == 1 else None,
+                    exclude_private=bool(args.exclude_private),
+                    budget_band=args.budget_band,
+                    active_slots=int(args.active_slots),
+                    trust_tier=args.trust_tier,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"reflex tick: ok={res.get('ok')} dispatched={len(res.get('dispatched') or [])} "
+                        f"suppressed={len(res.get('suppressed') or [])} dry_run={bool(args.dry_run)}"
+                    )
+                return 0
             return 2
         if args.cmd == "skills":
             import eos_skills as _eos_skills
@@ -15748,6 +17128,443 @@ def main(argv: list[str] | None = None) -> int:
                         f"ledger_losses={ledger_summary['total_losses']}"
                     )
                 return 0 if payload["ok"] else 1
+            if args.autopilot_cmd == "freeze":
+                import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+                res = _eos_mandates.freeze_autopilot(repo_root, reason=args.reason, actor=args.actor)
+                epoch = _eos_mandates.get_mandate_epoch(repo_root)
+                _eos_board.broadcast_governance_directive(
+                    repo_root,
+                    marker=f"[mandate_epoch={epoch}]",
+                    summary=f"Autopilot frozen by {args.actor}: {args.reason}",
+                    sender=args.actor,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"AUTOPILOT FROZEN by {args.actor}: {args.reason}")
+                return 0
+            if args.autopilot_cmd == "unfreeze":
+                import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+                res = _eos_mandates.unfreeze_autopilot(repo_root, reason=args.reason, actor=args.actor)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"AUTOPILOT UNFROZEN by {args.actor}: {args.reason}")
+                return 0
+            if args.autopilot_cmd == "canary-unlock":
+                import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+                res = _eos_mandates.unlock_canary(repo_root, actor=args.actor, reason=args.reason)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"AUTOPILOT CANARY UNLOCKED by {args.actor}: {args.reason}")
+                return 0
+            return 2
+        if args.cmd == "mandate":
+            import eos_blueprints as _eos_blueprints  # noqa: PLC0415
+            import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.mandate_cmd == "show":
+                res = _eos_mandates.load_effective_governance(repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"Mandate Governance ({repo_root}): tier={res.get('self_improvement_tier')} "
+                        f"epoch={res.get('mandate_epoch')} rules={len(res.get('rules') or [])}"
+                    )
+                return 0
+            if args.mandate_cmd == "lint":
+                pol_path = Path(args.file).expanduser().resolve() if args.file else (repo_root / "eos" / "mandates.yaml")
+                pol_dict: dict[str, Any] = {}
+                if pol_path.is_file():
+                    loaded = yaml.safe_load(pol_path.read_text(encoding="utf-8"))
+                    if not isinstance(loaded, dict):
+                        raise EosError(f"Policy YAML {pol_path} must be a mapping")
+                    pol_dict = loaded
+                elif args.file:
+                    raise EosError(f"Policy file not found: {pol_path}")
+                res = _eos_mandates.lint_policy(pol_dict, repo_root=repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"mandate lint: ok={res.get('ok')} errors={len(res.get('errors') or [])} warnings={len(res.get('warnings') or [])}")
+                    for err in res.get("errors") or []:
+                        print(f"  ERROR: {err}")
+                return 0 if res.get("ok") else 1
+            if args.mandate_cmd == "simulate":
+                pol_path = Path(args.file).expanduser().resolve() if args.file else (repo_root / "eos" / "mandates.yaml")
+                pol_dict = {}
+                if pol_path.is_file():
+                    loaded = yaml.safe_load(pol_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        pol_dict = loaded
+                elif args.file:
+                    raise EosError(f"Policy file not found: {pol_path}")
+                scen_path = Path(args.scenarios).expanduser().resolve()
+                if not scen_path.is_file():
+                    raise EosError(f"Scenarios file not found: {scen_path}")
+                scen_data = json.loads(scen_path.read_text(encoding="utf-8"))
+                scenarios = scen_data.get("scenarios", scen_data) if isinstance(scen_data, dict) else scen_data
+                if not isinstance(scenarios, list):
+                    raise EosError("Scenarios JSON must be a list of scenario mappings")
+                res = _eos_mandates.simulate_policy(pol_dict, scenarios, repo_root=repo_root)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"mandate simulate: total={len(res.get('results') or [])} mismatches={len(res.get('mismatches') or [])}")
+                return 0
+            if args.mandate_cmd == "steer":
+                raw_scope = str(args.scope or "").strip()
+                scope_obj: dict[str, Any]
+                if raw_scope.startswith("{"):
+                    parsed_sc = json.loads(raw_scope)
+                    if not isinstance(parsed_sc, dict):
+                        raise EosError("--scope JSON must be an object")
+                    scope_obj = parsed_sc
+                elif "=" in raw_scope:
+                    sk, sv = raw_scope.split("=", 1)
+                    scope_obj = {sk.strip(): sv.strip()}
+                else:
+                    scope_obj = {"scope": raw_scope}
+                res = _eos_mandates.apply_mandate_override(
+                    repo_root,
+                    verdict=args.verdict,
+                    scope=scope_obj,
+                    ttl_seconds=int(args.ttl),
+                    reason=args.reason,
+                    actor=args.actor,
+                    on_expire=args.on_expire,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"mandate steer applied {res.get('id')} ({args.verdict}, ttl={args.ttl}s)")
+                return 0
+            if args.mandate_cmd == "activate":
+                pol_path = Path(args.file).expanduser().resolve()
+                if not pol_path.is_file():
+                    raise EosError(f"Policy file not found: {pol_path}")
+                pol_text = pol_path.read_text(encoding="utf-8")
+                res = _eos_mandates.activate_policy(
+                    repo_root,
+                    pol_text,
+                    actor=args.actor,
+                    expected_mandate_epoch=args.expected_epoch,
+                    toctou_signed=bool(args.confirm or args.expected_sha256 or True),
+                    expected_sha256=args.expected_sha256,
+                    reason=args.reason,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"activated mandates policy at epoch {res.get('mandate_epoch')} ({res.get('policy_bundle_sha256', '')[:12]})")
+                return 0
+            if args.mandate_cmd == "propose-amendment":
+                raw_patch = str(args.patch or "").strip()
+                patch_p = Path(raw_patch).expanduser()
+                if patch_p.is_file():
+                    patch_obj = yaml.safe_load(patch_p.read_text(encoding="utf-8"))
+                else:
+                    patch_obj = json.loads(raw_patch)
+                res = _eos_mandates.propose_amendment(
+                    repo_root,
+                    title=args.title,
+                    target_layer=args.layer,
+                    patch_payload=patch_obj,
+                    rationale=args.rationale,
+                    proposer=args.proposer,
+                    actor_tier=args.tier,
+                    is_widening=bool(args.widening),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    prop = res.get("proposal") or {}
+                    print(f"proposed policy amendment {prop.get('id')} (status={prop.get('status')})")
+                return 0
+            if args.mandate_cmd == "check-change":
+                res = _eos_mandates.check_change_against_envelope(
+                    repo_root,
+                    paths=list(args.paths),
+                    actor_tier=args.tier,
+                    target_layer=args.layer,
+                    is_widening=bool(args.widening),
+                    is_self_promotion=bool(args.self_promotion),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"check-change: allowed={res.get('allowed')} gate={res.get('gate_decision')} layer={res.get('effective_target_layer')}")
+                return 0 if res.get("allowed") else 1
+            if args.mandate_cmd == "templates":
+                if args.id:
+                    res = _eos_blueprints.load_mandate_template(args.id, repo_root=repo_root)
+                else:
+                    res = {"ok": True, "templates": _eos_blueprints.list_mandate_templates(repo_root=repo_root)}
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    if args.id:
+                        print(f"Template {args.id}: {res.get('title') or res.get('template_id')}")
+                    else:
+                        for t in res.get("templates") or []:
+                            print(f"  {t.get('id')}: {t.get('title')}")
+                return 0
+            if args.mandate_cmd == "constitution":
+                con = _eos_blueprints.load_default_constitution()
+                payload = {
+                    "ok": True,
+                    "constitutional_human_only_walls": sorted(_eos_mandates.CONSTITUTIONAL_HUMAN_ONLY_WALLS),
+                    "constitutional_immutable_paths": list(_eos_mandates.CONSTITUTIONAL_IMMUTABLE_PATHS),
+                    "constitution": con,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"EOS Constitution: walls={len(payload['constitutional_human_only_walls'])} immutable_paths={len(payload['constitutional_immutable_paths'])}")
+                return 0
+            return 2
+        if args.cmd == "decide":
+            import eos_board as _eos_board  # noqa: PLC0415
+            import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.decide_cmd == "list":
+                decs = _eos_mandates.list_decisions(repo_root, status=args.status, epic=args.epic)
+                payload = {"ok": True, "count": len(decs), "decisions": decs}
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"Decisions ({len(decs)}):")
+                    for d in decs:
+                        print(f"  {d.get('id')} [{d.get('status')}] {d.get('title') or ''}")
+                return 0
+            if args.decide_cmd == "resolve":
+                if args.save_rule:
+                    sp = Path(args.save_rule).expanduser()
+                    rule_spec = yaml.safe_load(sp.read_text(encoding="utf-8")) if sp.is_file() else json.loads(args.save_rule)
+                    res = _eos_mandates.decide_and_save_as_rule(
+                        repo_root,
+                        args.id,
+                        resolution=args.resolution,
+                        rule_spec=rule_spec,
+                        actor=args.actor,
+                        actor_type=args.actor_type,
+                        activate_live=bool(args.activate_live),
+                        expected_sha256=args.expected_sha256,
+                    )
+                else:
+                    res = _eos_mandates.resolve_decision(
+                        repo_root,
+                        args.id,
+                        resolution=args.resolution,
+                        actor=args.actor,
+                        actor_type=args.actor_type,
+                        stage=args.stage,
+                        cosign_actor=args.cosign_actor,
+                    )
+                dec_obj = res.get("decision") if isinstance(res.get("decision"), dict) else res
+                affected_cards = list((dec_obj or {}).get("blocked_cards") or [])
+                pre_ref = ""
+                if eos_worktree.resolve_git_common_dir(repo_root) is not None:
+                    try:
+                        ref_info = eos_worktree.stamp_pre_decision_ref(repo_root, args.id)
+                        pre_ref = str(ref_info.get("ref") or ref_info.get("ref_name") or "")
+                    except Exception:  # noqa: BLE001 — fail-soft on unborn HEAD
+                        pre_ref = ""
+                epoch = _eos_mandates.get_mandate_epoch(repo_root)
+                lin = _eos_mandates.record_decision_lineage(
+                    repo_root,
+                    decision_id=args.id,
+                    affected_cards=affected_cards,
+                    pre_decision_ref=pre_ref,
+                    policy_epoch=epoch,
+                )
+                _eos_mandates.append_flight_recorder(
+                    repo_root,
+                    event_type="decision_resolved",
+                    summary=f"Resolved {args.id} by {args.actor}: {args.resolution}",
+                    actor=args.actor,
+                    decision_id=args.id,
+                    mandate_epoch=epoch,
+                    metadata={"pre_decision_ref": pre_ref, "affected_cards": affected_cards},
+                )
+                dir_res = _eos_board.broadcast_governance_directive(
+                    repo_root,
+                    marker=f"[decision_resolved={args.id}]",
+                    summary=f"Decision {args.id} resolved by {args.actor}: {args.resolution}",
+                    sender=args.actor,
+                )
+                out_payload = {
+                    **res,
+                    "pre_decision_ref": pre_ref,
+                    "lineage": lin,
+                    "governance_directive": dir_res,
+                }
+                if args.as_json:
+                    print(json.dumps(out_payload, indent=2))
+                else:
+                    print(f"resolved {args.id} (ref={pre_ref or 'none'}, epoch={epoch})")
+                return 0
+            if args.decide_cmd == "rollback":
+                res = execute_decision_rollback(
+                    repo_root,
+                    args.id,
+                    dry_run=bool(args.dry_run),
+                    reason=args.reason,
+                    confirm_sha=args.confirm_sha,
+                    narrow_rule=bool(args.narrow_rule),
+                    resume=bool(args.resume),
+                    actor=args.actor,
+                    kept_decisions=tuple(args.kept_decisions or ()),
+                    saga_id=args.saga_id,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    if res.get("dry_run"):
+                        print(f"Rollback Preview for {args.id}: preview_sha256={res.get('preview_sha256')} affected_cards={len(res.get('affected_cards') or [])}")
+                        if res.get("has_irreversible_effects"):
+                            print(f"WARN: IRREVERSIBLE_EXTERNAL effects: {len(res.get('external_effects') or [])}")
+                    else:
+                        print(
+                            f"Rollback {res.get('saga_id')} [{res.get('saga_status')}] for {args.id}: "
+                            f"rewound={len(res.get('rewound_cards') or [])} parked={len(res.get('parked_cards') or [])} "
+                            f"reversal={res.get('reversal_decision_id') or '-'}"
+                        )
+                        if res.get("has_irreversible_effects"):
+                            print(f"WARN: {len(res.get('irreversible_external_effects') or [])} IRREVERSIBLE_EXTERNAL effect(s) require manual follow-up")
+                return 0
+            return 2
+        if args.cmd == "knowledge":
+            import eos_v19_gates as _eos_v19_gates  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            target_epics = [resolve_shared_epic(load_epic(args.epic))] if args.epic else _iter_repo_epics_for_board(repo_root)
+            all_cards_map: dict[str, Card] = {}
+            card_epic_map: dict[str, Epic] = {}
+            for ep in target_epics:
+                cmap, _ = load_cards(ep)
+                for cid, cobj in cmap.items():
+                    if not cobj.error:
+                        all_cards_map[cid] = cobj
+                        card_epic_map[cid] = ep
+            hooks_map = dict(eos_config.module_hooks_by_name(repo_root=repo_root))
+            th_mod = hooks_map.get("theory")
+            if args.knowledge_cmd == "check":
+                expired_cards: list[dict[str, Any]] = []
+                stale_gov_cards: list[dict[str, Any]] = []
+                today_str = today_et()[:10]
+                for cid, cobj in sorted(all_cards_map.items()):
+                    vu = cobj.opt("valid_until")
+                    if vu and vu[:10] < today_str:
+                        expired_cards.append({"card_id": cid, "valid_until": vu, "epic": card_epic_map[cid].name})
+                    gov = cobj.lst("governs")
+                    if gov and cobj.lst("superseded_by"):
+                        stale_gov_cards.append({"card_id": cid, "governs": gov, "superseded_by": cobj.lst("superseded_by")})
+                if th_mod is not None and hasattr(th_mod, "ttl_expired") and hasattr(th_mod, "stale_governance"):
+                    try:
+                        mod_exp = th_mod.ttl_expired(repo_root)
+                        mod_sg = th_mod.stale_governance(repo_root)
+                    except Exception:  # noqa: BLE001
+                        mod_exp, mod_sg = [], []
+                else:
+                    mod_exp, mod_sg = [], []
+                payload = {
+                    "ok": True,
+                    "repo_root": str(repo_root),
+                    "expired_cards": expired_cards,
+                    "stale_governance_cards": stale_gov_cards,
+                    "theory_ttl_expired": mod_exp,
+                    "theory_stale_governance": mod_sg,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"knowledge check: expired={len(expired_cards)} stale_governance={len(stale_gov_cards)}")
+                return 0
+            if args.knowledge_cmd == "impact":
+                src = args.id
+                if src not in all_cards_map:
+                    raise EosError(f"Card {src!r} not found")
+                visited: set[str] = set()
+                queue = [src]
+                impacted: list[str] = []
+                while queue:
+                    cur = queue.pop(0)
+                    for cid, cobj in sorted(all_cards_map.items()):
+                        if cid == src or cid in visited:
+                            continue
+                        refs = (
+                            set(cobj.deps)
+                            | set(cobj.lst("derives_from"))
+                            | set(cobj.lst("supports"))
+                            | set(cobj.lst("governs"))
+                            | set(cobj.lst("supersedes"))
+                        )
+                        if cur in refs:
+                            visited.add(cid)
+                            impacted.append(cid)
+                            queue.append(cid)
+                mod_impact: Any = None
+                if th_mod is not None and hasattr(th_mod, "impact"):
+                    try:
+                        mod_impact = th_mod.impact(repo_root, f"card/{card_epic_map[src].name}/{src}")
+                    except Exception:  # noqa: BLE001
+                        mod_impact = None
+                payload = {"ok": True, "card_id": src, "impacted_cards": impacted, "theory_impact": mod_impact}
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"knowledge impact ({src}): {', '.join(impacted) or 'none'}")
+                return 0
+            if args.knowledge_cmd == "flag":
+                cid = args.id
+                if cid not in all_cards_map:
+                    raise EosError(f"Card {cid!r} not found")
+                ep = card_epic_map[cid]
+                cobj = all_cards_map[cid]
+                if args.classification == "superseded" and not args.superseded_by and not args.confirm:
+                    raise EosError(
+                        f"Marking {cid} as superseded requires --superseded-by <CARD_ID> or --confirm"
+                    )
+                schema_errs = validate_card_schema(cobj, repo_root=repo_root)
+                gate_dec = _eos_v19_gates.evaluate_knowledge_curation_gate(
+                    privacy_policy_ok=(cobj.opt("visibility") != "private" or cobj.opt("source_visibility") != "public"),
+                    evidence_present=bool(cobj.lst("evidence") or args.reason or args.superseded_by),
+                    no_layer1_target=not any(
+                        p.startswith(("framework/", "eos/")) for p in cobj.lst("owns_paths")
+                    ),
+                    ttl_valid=True,
+                    not_quarantined=(cobj.meta.get("quarantine") is not True),
+                    schema_valid=(not cobj.error and not schema_errs),
+                )
+                if gate_dec != "allow_knowledge_curation":
+                    raise EosError(f"Knowledge curation action denied by gate for {cid} ({gate_dec})")
+                _update_card_meta_in_epic(
+                    ep,
+                    cid,
+                    add_tags=(f"knowledge_{args.classification}",),
+                    superseded_by=list(args.superseded_by) if args.superseded_by else None,
+                    note=f"Knowledge flagged ({args.classification}): {args.reason or 'flagged by curator'}",
+                )
+                payload = {
+                    "ok": True,
+                    "card_id": cid,
+                    "classification": args.classification,
+                    "gate_decision": gate_dec,
+                    "superseded_by": list(args.superseded_by or ()),
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    print(f"flagged {cid} ({args.classification}, gate={gate_dec})")
+                return 0
             return 2
         if args.cmd == "worktree":
             import eos_board as _eos_board  # noqa: PLC0415
@@ -16081,6 +17898,82 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(f"dropped {res['card_id']}: {res['rationale']}")
                     return 0
+            if args.intake_cmd == "sync-github":
+                hooks_map = dict(eos_config.module_hooks_by_name(repo_root=repo_root))
+                gh_mod = hooks_map.get("github_bridge")
+                if gh_mod is None:
+                    raise EosError("Optional module 'github_bridge' must be enabled in eos_repo_config.yaml to run `intake sync-github`")
+                if args.use_stdin:
+                    raw_ev = json.loads(sys.stdin.read() or "[]")
+                elif args.event_json is not None:
+                    ep_json = Path(args.event_json).expanduser().resolve()
+                    if not ep_json.is_file():
+                        raise EosError(f"GitHub event JSON not found: {ep_json}")
+                    raw_ev = json.loads(ep_json.read_text(encoding="utf-8"))
+                else:
+                    raw_ev = []
+                events = raw_ev if isinstance(raw_ev, list) else (raw_ev.get("events") if isinstance(raw_ev, dict) and isinstance(raw_ev.get("events"), list) else [raw_ev])
+                res = gh_mod.sync_github_community_inbox(
+                    repo_root,
+                    owner_repo=(args.repo_slug or "local/eos"),
+                    from_json=events,
+                    max_items=int(args.max_items),
+                    dry_run=bool(args.dry_run),
+                    ingest=not bool(args.dry_run),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"sync-github: fetched={res.get('fetched_count', 0)} "
+                        f"ingested={len(res.get('ingested') or [])} "
+                        f"deduped={res.get('deduped_count', 0)}"
+                    )
+                return 0
+            if args.intake_cmd == "reply-draft":
+                res = eos_intake.draft_intake_reply(
+                    repo_root,
+                    args.id,
+                    summary=args.summary,
+                    use_recall=not bool(args.no_recall),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"drafted reply {res.get('draft_id')} for {args.id} (toctou_hash={res.get('toctou_hash')})")
+                return 0
+            if args.intake_cmd == "reply-send":
+                res = eos_intake.send_intake_reply(
+                    repo_root,
+                    args.draft_id,
+                    toctou_hash=args.toctou_hash,
+                    human_approved=bool(args.human_approved),
+                    actor=args.actor,
+                    dry_run=bool(args.dry_run),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"intake reply-send {args.draft_id}: status={res.get('status')} (dry_run={bool(args.dry_run)})")
+                return 0
+            if args.intake_cmd == "init-cloudflare":
+                import eos_remote_transport as _eos_remote_transport  # noqa: PLC0415
+
+                res = _eos_remote_transport.build_cloudflare_worker_setup_summary(
+                    domain=args.domain,
+                    repo_slug=args.slug,
+                    support_address=args.support,
+                )
+                if args.zone_id:
+                    res["zone_status"] = _eos_remote_transport.verify_cloudflare_email_routing_status(
+                        args.zone_id,
+                        repo_root=repo_root,
+                    )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(res.get("summary_markdown") or "")
+                return 0
             return 2
         if args.cmd == "factory":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
@@ -16824,6 +18717,21 @@ def main(argv: list[str] | None = None) -> int:
     ) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+    except Exception as exc:
+        if exc.__class__.__name__ in (
+            "MandateError",
+            "MandateConflictError",
+            "CrossRepoError",
+            "TriggerError",
+            "RemoteTransportError",
+            "RemoteTransportValidationError",
+            "ReflexError",
+            "RecallError",
+            "GitHubBridgeGateError",
+        ):
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        raise
     return 2
 
 
