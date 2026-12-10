@@ -310,6 +310,28 @@
     <div class="inspector-body" id="portfolioDialogBody"></div>
   </dialog>
 
+  <dialog id="trashPurgeDialog" class="inspector-dialog trash-purge-dialog" closedby="any" aria-labelledby="trashPurgeTitle">
+    <div class="inspector-header">
+      <div>
+        <h1 class="inspector-title" id="trashPurgeTitle" data-i18n="lifecycle.purge_modal_title">Permanently Delete Trashed Cards?</h1>
+      </div>
+      <form method="dialog">
+        <button type="submit" class="btn btn-sm" data-i18n="common.close" data-i18n-aria-label="common.close" aria-label="Close">Close</button>
+      </form>
+    </div>
+    <div class="inspector-body">
+      <p id="trashPurgeSummary" class="trash-purge-summary"></p>
+      <label class="checkbox-label trash-purge-confirm-label">
+        <input type="checkbox" id="trashPurgeConfirmChk">
+        <span data-i18n="lifecycle.purge_confirm_label">I understand this permanently removes the selected cards from disk and cannot be undone.</span>
+      </label>
+      <div class="trash-purge-actions">
+        <button type="button" class="btn btn-sm" id="trashPurgeCancelBtn" data-i18n="common.cancel">Cancel</button>
+        <button type="button" class="btn btn-sm btn-danger" id="trashPurgeConfirmBtn" data-i18n="lifecycle.purge_confirm_btn" disabled>Delete Permanently</button>
+      </div>
+    </div>
+  </dialog>
+
   <div id="chatFabWrap" class="chat-fab-wrap">
     <button id="chatFabBtn" type="button" class="chat-fab" data-i18n-aria-label="chat.fab_aria" aria-label="Open EOS Chat Assistant" data-i18n-title="chat.fab_title" title="Open EOS Chat Assistant" aria-controls="chatDrawer" aria-expanded="false">
       <svg class="chat-fab-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

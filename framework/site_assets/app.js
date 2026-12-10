@@ -408,6 +408,11 @@
     boardAgentOnly: false,
     humanAttentionCollapsed: null,
     humanAttentionFilter: "unread", // "unread" | "read" | "all"
+    lifecycleOpen: false,
+    lifecycleLoading: false,
+    lifecycleData: { archived: [], trashed: [], archived_count: 0, trashed_count: 0 },
+    trashSelected: new Set(),
+    purgePending: null,
     editingModItemId: null,
     editingModText: "",
     boardArchiveSelected: "", // "" = active board | "board-NNN" = viewing archive
@@ -3388,11 +3393,13 @@
             <button type="button" class="btn btn-sm" data-insp-form="follow_on">${esc(t("inspector.btn_add_follow_on"))}</button>
             <button type="button" class="btn btn-sm" data-insp-form="inbox">${esc(t("inspector.btn_queue_note"))}</button>
             ${it.awaiting ? `<button type="button" class="btn btn-sm" data-insp-form="answer">${esc(t("inspector.btn_answer_inbox"))}</button>` : ""}
+            ${(it.human_wait_paused || it.awaiting_kind) && RUNTIME.cards_resume_human_api ? `<button type="button" class="btn btn-primary btn-sm" data-resume-human-card="${esc(it.id)}" data-resume-human-epic="${esc(it.epic_id)}">✅ ${esc(t("human_wait.grant_resume_btn"))}</button>` : ""}
             ${RUNTIME.card_reclaim_api && (it.status === "in_progress" || liveness.stalled) ? `<button type="button" class="btn btn-danger btn-sm" data-reclaim-card="${esc(it.uid)}">${esc(liveness.stalled ? t("inspector.btn_reclaim_stalled") : t("inspector.btn_force_release"))}</button>` : ""}
           `;
         } else {
           controlButtons = `
             ${RUNTIME.card_edit_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="edit">✏️ ${esc(t("inspector.btn_edit_card"))}</button>` : ""}
+            ${(it.human_wait_paused || it.awaiting_kind) && RUNTIME.cards_resume_human_api ? `<button type="button" class="btn btn-primary btn-sm" data-resume-human-card="${esc(it.id)}" data-resume-human-epic="${esc(it.epic_id)}">✅ ${esc(t("human_wait.grant_resume_btn"))}</button>` : ""}
             ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 ${esc(t("inspector.btn_discuss"))}</button>` : ""}
             ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 ${esc(t("inspector.btn_comment"))}</button>` : ""}
             ${it.status === "todo" ? `<button type="button" class="btn btn-sm" data-quick-prio="${esc(it.uid)}">${esc(t("inspector.btn_prioritize_top"))}</button>` : ""}
@@ -3404,6 +3411,8 @@
             <button type="button" class="btn btn-sm" data-insp-form="follow_on">${esc(t("inspector.btn_add_follow_on"))}</button>
             <button type="button" class="btn btn-sm" data-insp-form="inbox">${esc(t("inspector.btn_queue_note"))}</button>
             ${RUNTIME.card_move_private_api && !it.private ? `<button type="button" class="btn btn-sm" data-insp-form="move_to_private">🔒 ${esc(t("privacy.btn_move_to_private"))}</button>` : ""}
+            ${RUNTIME.cards_archive_api ? `<button type="button" class="btn btn-sm" data-lifecycle-action="archive" data-card-epic="${esc(it.epic_id)}" data-card-id="${esc(it.id)}">📦 ${esc(t("lifecycle.btn_archive"))}</button>` : ""}
+            ${RUNTIME.cards_trash_api ? `<button type="button" class="btn btn-sm" data-lifecycle-action="trash" data-card-epic="${esc(it.epic_id)}" data-card-id="${esc(it.id)}">🗑 ${esc(t("lifecycle.btn_trash"))}</button>` : ""}
           `;
         }
       } else {
@@ -11540,9 +11549,64 @@
       : `<div class="empty-state">${esc(activeRoomChannel === "all" ? t("board.no_matching_messages") : t("board.room_channel_empty", { channel: activeRoomChannel }))}</div>`;
 
     // Right Rail 1: Direct to You / Human Attention Panel
-    const hasEscalation = humanAttItems.some((it) => it._effectiveUnread && ((it.attention_reasons || []).includes("escalation") || (it.attention_reasons || []).includes("needs_human") || it.kind === "escalation"));
-    const zeroActiveAttention = unreadHumanCount === 0 && humanAttItems.length === 0;
-    const isAttCollapsed = zeroActiveAttention || (state.humanAttentionCollapsed === null ? unreadHumanCount === 0 : state.humanAttentionCollapsed);
+    const humanWaitsMap = new Map();
+    const rawWaitsList = Array.isArray(b.human_waits) && b.human_waits.length
+      ? b.human_waits
+      : (Array.isArray(SNAP.human_waits) ? SNAP.human_waits : []);
+    rawWaitsList.forEach((w) => {
+      if (!w || !w.card_id) return;
+      const key = `${String(w.epic_id || "").trim()}/${String(w.card_id || "").trim()}`;
+      humanWaitsMap.set(key, w);
+    });
+    (SNAP.items || []).forEach((it) => {
+      if (!it || it.item_kind !== "card") return;
+      if (!(it.human_wait_paused || it.awaiting_kind)) return;
+      const key = `${String(it.epic_id || "").trim()}/${String(it.id || "").trim()}`;
+      if (!humanWaitsMap.has(key)) {
+        humanWaitsMap.set(key, {
+          epic_id: it.epic_id || "",
+          card_id: it.id || "",
+          awaiting_kind: it.awaiting_kind || "permission",
+          reason: it.human_wait_reason || "",
+        });
+      }
+    });
+    const humanWaits = Array.from(humanWaitsMap.values());
+    const humanWaitsHtml = humanWaits.length
+      ? `<div class="human-wait-section" data-human-waits-section="1">
+          <div class="human-wait-heading">
+            <span>🔐 ${esc(t("human_wait.section_title", { count: humanWaits.length }))}</span>
+          </div>
+          <div class="list-stack">
+            ${humanWaits
+              .map((w) => {
+                const wEpic = String(w.epic_id || "").trim();
+                const wCard = String(w.card_id || "").trim();
+                const wKind = String(w.awaiting_kind || "permission").trim();
+                const wReason = String(w.reason || w.human_wait_reason || t("human_wait.no_reason")).trim();
+                const matchUid = findItemUidByCardRef(wEpic, wCard);
+                return `<div class="human-wait-item" data-human-wait-card="${esc(wCard)}" data-human-wait-epic="${esc(wEpic)}">
+                  <div class="human-wait-item-head">
+                    <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <span class="pill pill-waiting">🔐 ${esc(t("human_wait.badge_needed"))}</span>
+                      <span class="pill pill-mono">${esc(wEpic ? `${wEpic}/${wCard}` : wCard)}</span>
+                      <span class="pill">${esc(t("human_wait.kind_label", { kind: wKind }))}</span>
+                    </span>
+                    <span class="attention-item-actions">
+                      ${RUNTIME.writable && RUNTIME.cards_resume_human_api ? `<button type="button" class="btn btn-primary btn-sm" data-resume-human-card="${esc(wCard)}" data-resume-human-epic="${esc(wEpic)}">✅ ${esc(t("human_wait.grant_resume_btn"))}</button>` : ""}
+                      ${matchUid ? `<button type="button" class="btn btn-sm" data-open-item="${esc(matchUid)}">${esc(wCard)}</button>` : ""}
+                    </span>
+                  </div>
+                  <div style="font-size:13px;line-height:1.45">${esc(wReason)}</div>
+                </div>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+      : "";
+    const hasEscalation = humanWaits.length > 0 || humanAttItems.some((it) => it._effectiveUnread && ((it.attention_reasons || []).includes("escalation") || (it.attention_reasons || []).includes("needs_human") || it.kind === "escalation"));
+    const zeroActiveAttention = unreadHumanCount === 0 && humanAttItems.length === 0 && humanWaits.length === 0;
+    const isAttCollapsed = zeroActiveAttention || (humanWaits.length === 0 && (state.humanAttentionCollapsed === null ? unreadHumanCount === 0 : state.humanAttentionCollapsed));
 
     let humanAttentionHtml = "";
     if (zeroActiveAttention) {
@@ -11628,17 +11692,18 @@
                 ? `<button type="button" class="btn btn-sm" id="ackAllHumanAttBtn" title="${esc(RUNTIME.writable ? t("board.ack_all_writable_title") : t("board.ack_all_ro_title"))}">${esc(t("board.mark_all_read"))}</button>`
                 : ""
             }
-            ${unreadHumanCount === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.collapse_btn"))}</button>` : ""}
+            ${unreadHumanCount === 0 && humanWaits.length === 0 ? `<button type="button" class="btn btn-sm" id="toggleHumanAttBtn">${esc(t("board.collapse_btn"))}</button>` : ""}
           </span>
         </h2>
-        <div class="attention-filter-bar" role="tablist" aria-label="${esc(t("board.direct_inbox"))}">
+        ${humanWaitsHtml}
+        ${humanAttItems.length > 0 ? `<div class="attention-filter-bar" role="tablist" aria-label="${esc(t("board.direct_inbox"))}">
           <button type="button" class="btn btn-sm ${activeAttFilter === "unread" ? "is-active" : ""}" data-human-att-filter="unread" aria-pressed="${String(activeAttFilter === "unread")}">${esc(t("board.filter_unread_count", { count: unreadHumanCount }))}</button>
           <button type="button" class="btn btn-sm ${activeAttFilter === "read" ? "is-active" : ""}" data-human-att-filter="read" aria-pressed="${String(activeAttFilter === "read")}">${esc(t("board.filter_read_count", { count: readHumanCount }))}</button>
           <button type="button" class="btn btn-sm ${activeAttFilter === "all" ? "is-active" : ""}" data-human-att-filter="all" aria-pressed="${String(activeAttFilter === "all")}">${esc(t("board.filter_all_count", { count: sortedAtt.length }))}</button>
         </div>
         <div class="list-stack" style="max-height:320px;overflow-y:auto">
           ${attListHtml}
-        </div>
+        </div>` : ""}
       </div>`;
     }
 
@@ -13466,6 +13531,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             }
             ${RUNTIME.board_post_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="discuss_board" data-card-uid="${esc(cardUid)}">💬 ${esc(t("kanban.discuss_btn"))}</button>` : ""}
             ${RUNTIME.card_comment_api ? `<button type="button" class="k-card-qbtn" data-card-quick-action="comment" data-card-uid="${esc(cardUid)}">📝 ${esc(t("kanban.comment_btn"))}</button>` : ""}
+            ${!it.claimed && RUNTIME.cards_archive_api ? `<button type="button" class="k-card-qbtn" data-lifecycle-action="archive" data-card-epic="${esc(it.epic_id)}" data-card-id="${esc(it.id)}" title="${esc(t("lifecycle.btn_archive"))}" aria-label="${esc(t("lifecycle.btn_archive"))}">📦</button>` : ""}
+            ${!it.claimed && RUNTIME.cards_trash_api ? `<button type="button" class="k-card-qbtn" data-lifecycle-action="trash" data-card-epic="${esc(it.epic_id)}" data-card-id="${esc(it.id)}" title="${esc(t("lifecycle.btn_trash"))}" aria-label="${esc(t("lifecycle.btn_trash"))}">🗑</button>` : ""}
             ${it.claimed && liveness.stalled && RUNTIME.card_reclaim_api ? `<button type="button" class="k-card-qbtn" style="color:var(--danger);border-color:var(--danger)" data-reclaim-card="${esc(cardUid)}">${esc(t("kanban.reclaim_btn"))}</button>` : ""}
           </div>`
       : "";
@@ -14034,9 +14101,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             </div>
           </div>
           ${canCreateStream ? `<button type="button" class="btn btn-sm btn-primary" id="kNewStreamBtn" title="${esc(t("kanban.new_stream_full_title"))}">${esc(t("kanban.new_stream"))}</button>` : ""}
+          ${RUNTIME.cards_lifecycle_api ? `<button type="button" class="btn btn-sm ${state.lifecycleOpen ? "is-active" : ""}" id="kLifecycleBtn" aria-expanded="${String(Boolean(state.lifecycleOpen))}">🗄 ${esc(t("lifecycle.bin_btn", { count: (state.lifecycleData.archived_count || 0) + (state.lifecycleData.trashed_count || 0) }))}</button>` : ""}
           <span class="pill">${esc(t("kanban.shown_count", { count: filtered.length }))}</span>
         </div>
       </div>
+      ${
+        state.lifecycleOpen && RUNTIME.cards_lifecycle_api
+          ? renderKanbanLifecycleDrawerHtml()
+          : ""
+      }
       <div class="chip-bar" role="group" aria-label="${esc(t("kanban.quick_filters_aria"))}">
         <button type="button" class="filter-chip" data-kqf="all" aria-pressed="${state.kanbanQuickFilter === "all"}">${esc(t("common.all"))} (${qfCounts.all})</button>
         <button type="button" class="filter-chip" data-kqf="open" aria-pressed="${state.kanbanQuickFilter === "open"}">${esc(t("kanban.qf_open"))} (${qfCounts.open})</button>
@@ -14346,6 +14419,73 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         if (sid) openDeleteStreamModal(sid);
       });
     });
+    const kLifecycleBtn = document.getElementById("kLifecycleBtn");
+    if (kLifecycleBtn) {
+      kLifecycleBtn.addEventListener("click", async () => {
+        state.lifecycleOpen = !state.lifecycleOpen;
+        renderKanban();
+        if (state.lifecycleOpen) {
+          await loadCardsLifecycle();
+          renderKanban();
+        }
+      });
+    }
+    const kTrashSelectAll = document.getElementById("kTrashSelectAll");
+    if (kTrashSelectAll) {
+      kTrashSelectAll.addEventListener("change", () => {
+        const trashedRows = Array.isArray((state.lifecycleData || {}).trashed) ? state.lifecycleData.trashed : [];
+        if (kTrashSelectAll.checked) {
+          trashedRows.forEach((r) => state.trashSelected.add(r.uid || `${r.epic_id}/${r.id}`));
+        } else {
+          state.trashSelected.clear();
+        }
+        renderKanban();
+      });
+    }
+    el.querySelectorAll("[data-trash-chk]").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        const tUid = chk.dataset.trashChk;
+        if (!tUid) return;
+        if (chk.checked) state.trashSelected.add(tUid);
+        else state.trashSelected.delete(tUid);
+        renderKanban();
+      });
+    });
+    const kTrashRestoreSelBtn = document.getElementById("kTrashRestoreSelBtn");
+    if (kTrashRestoreSelBtn) {
+      kTrashRestoreSelBtn.addEventListener("click", async () => {
+        const trashedRows = Array.isArray((state.lifecycleData || {}).trashed) ? state.lifecycleData.trashed : [];
+        const picked = trashedRows.filter((r) => state.trashSelected.has(r.uid || `${r.epic_id}/${r.id}`));
+        if (!picked.length) return;
+        let restoredCount = 0;
+        for (const r of picked) {
+          const res = await cardLifecycleActionRequest("restore", r.epic_id, r.id, { silentToast: true });
+          if (res) {
+            restoredCount += 1;
+            state.trashSelected.delete(r.uid || `${r.epic_id}/${r.id}`);
+          }
+        }
+        if (restoredCount > 0) {
+          showToast(t("lifecycle.restored_many_toast", { count: restoredCount }), "ok");
+        }
+        renderKanban();
+      });
+    }
+    const kTrashPurgeSelBtn = document.getElementById("kTrashPurgeSelBtn");
+    if (kTrashPurgeSelBtn) {
+      kTrashPurgeSelBtn.addEventListener("click", () => {
+        const trashedRows = Array.isArray((state.lifecycleData || {}).trashed) ? state.lifecycleData.trashed : [];
+        const picked = trashedRows.filter((r) => state.trashSelected.has(r.uid || `${r.epic_id}/${r.id}`));
+        if (picked.length) openTrashPurgeModal("selected", picked);
+      });
+    }
+    const kTrashEmptyBtn = document.getElementById("kTrashEmptyBtn");
+    if (kTrashEmptyBtn) {
+      kTrashEmptyBtn.addEventListener("click", () => {
+        const trashedRows = Array.isArray((state.lifecycleData || {}).trashed) ? state.lifecycleData.trashed : [];
+        if (trashedRows.length) openTrashPurgeModal("all", trashedRows);
+      });
+    }
 
     bindKanbanColumnReorder(el, state.kanbanMode, orderedKeys, hiddenSet);
     bindKanbanDrag(el);
@@ -18765,6 +18905,37 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
       return;
     }
+    const resumeHumanBtn = e.target.closest("[data-resume-human-card]");
+    if (resumeHumanBtn) {
+      e.stopPropagation();
+      const cardId = resumeHumanBtn.dataset.resumeHumanCard || "";
+      const epicId = resumeHumanBtn.dataset.resumeHumanEpic || "";
+      if (cardId && epicId) {
+        await resumeHumanCardRequest(epicId, cardId);
+      }
+      return;
+    }
+    const lcBtn = e.target.closest("[data-lifecycle-action]");
+    if (lcBtn) {
+      e.stopPropagation();
+      const act = lcBtn.dataset.lifecycleAction || "";
+      const epicId = lcBtn.dataset.cardEpic || "";
+      const cardId = lcBtn.dataset.cardId || "";
+      if (act && epicId && cardId) {
+        await cardLifecycleActionRequest(act, epicId, cardId);
+      }
+      return;
+    }
+    const purgeBtn = e.target.closest("[data-open-trash-purge]");
+    if (purgeBtn) {
+      e.stopPropagation();
+      const epicId = purgeBtn.dataset.cardEpic || "";
+      const cardId = purgeBtn.dataset.cardId || "";
+      if (epicId && cardId) {
+        openTrashPurgeModal("single", [{ epic_id: epicId, card_id: cardId }]);
+      }
+      return;
+    }
     const openItemBtn = e.target.closest("[data-open-item]");
     if (openItemBtn) {
       state.activeInspectorForm = null;
@@ -20740,6 +20911,279 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       showToast(t("wake.action_failed"), "error");
       return null;
     }
+  }
+
+  async function resumeHumanCardRequest(epicId, cardId) {
+    if (!RUNTIME.writable || !RUNTIME.cards_resume_human_api) {
+      showToast(t("inspector.readonly_mode"), "warn");
+      return null;
+    }
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.cards_resume_human_api, {
+        epic_id: epicId,
+        card_id: cardId,
+        actor: "human",
+      });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("human_wait.resume_failed"), "error");
+        return null;
+      }
+      await _applyControlResponse(data, epicId);
+      showToast(t("human_wait.resumed_toast", { card: `${epicId}/${cardId}` }), "ok");
+      if (inspectorDialog && inspectorDialog.open && state.activeInspectorUid) {
+        openItemInspector(state.activeInspectorUid);
+      }
+      return data;
+    } catch (_err) {
+      showToast(t("human_wait.resume_failed"), "error");
+      return null;
+    }
+  }
+
+  async function loadCardsLifecycle() {
+    if (!RUNTIME.cards_lifecycle_api) return state.lifecycleData;
+    state.lifecycleLoading = true;
+    try {
+      const res = await fetch(RUNTIME.cards_lifecycle_api, { cache: "no-store" });
+      const data = await res.json();
+      if (res.ok && data) {
+        const trashed = Array.isArray(data.trashed) ? data.trashed : [];
+        const validUids = new Set(trashed.map((r) => r.uid || `${r.epic_id}/${r.id}`));
+        Array.from(state.trashSelected).forEach((u) => {
+          if (!validUids.has(u)) state.trashSelected.delete(u);
+        });
+        state.lifecycleData = {
+          archived: Array.isArray(data.archived) ? data.archived : [],
+          trashed,
+          archived_count: Number(data.archived_count || 0),
+          trashed_count: Number(data.trashed_count || trashed.length),
+        };
+      }
+    } catch (_err) {
+      showToast(t("lifecycle.load_failed"), "error");
+    } finally {
+      state.lifecycleLoading = false;
+    }
+    return state.lifecycleData;
+  }
+
+  async function cardLifecycleActionRequest(action, epicId, cardId, opts) {
+    const endpointMap = {
+      archive: RUNTIME.cards_archive_api,
+      unarchive: RUNTIME.cards_unarchive_api,
+      trash: RUNTIME.cards_trash_api,
+      restore: RUNTIME.cards_restore_api,
+    };
+    const endpoint = endpointMap[action];
+    if (!RUNTIME.writable || !endpoint) {
+      showToast(t("inspector.readonly_mode"), "warn");
+      return null;
+    }
+    const silentToast = Boolean(opts && opts.silentToast);
+    try {
+      const { res, data } = await apiPostJson(endpoint, {
+        epic_id: epicId,
+        card_id: cardId,
+        actor: "human",
+      });
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("lifecycle.action_failed"), "error");
+        return null;
+      }
+      if (data.lifecycle) {
+        state.lifecycleData = data.lifecycle;
+      }
+      await _applyControlResponse(data, epicId);
+      if (!silentToast) {
+        const cardRef = { card: `${epicId}/${cardId}` };
+        const toastMsg =
+          action === "archive"
+            ? t("lifecycle.archived_toast", cardRef)
+            : action === "unarchive"
+              ? t("lifecycle.unarchived_toast", cardRef)
+              : action === "trash"
+                ? t("lifecycle.trashed_toast", cardRef)
+                : action === "restore"
+                  ? t("lifecycle.restored_toast", cardRef)
+                  : t("lifecycle.action_failed");
+        showToast(toastMsg, "ok");
+      }
+      if ((action === "archive" || action === "trash") && inspectorDialog && inspectorDialog.open && state.activeInspectorUid === `${epicId}/${cardId}`) {
+        inspectorDialog.close();
+      }
+      return data;
+    } catch (_err) {
+      showToast(t("lifecycle.action_failed"), "error");
+      return null;
+    }
+  }
+
+  let _trashPurgeDialogBound = false;
+  function _ensureTrashPurgeDialogBound() {
+    if (_trashPurgeDialogBound || !_HAS_DOCUMENT) return;
+    const dlg = document.getElementById("trashPurgeDialog");
+    const chk = document.getElementById("trashPurgeConfirmChk");
+    const cancelBtn = document.getElementById("trashPurgeCancelBtn");
+    const confirmBtn = document.getElementById("trashPurgeConfirmBtn");
+    if (!dlg || !chk || !cancelBtn || !confirmBtn) return;
+    _trashPurgeDialogBound = true;
+    chk.addEventListener("change", () => {
+      confirmBtn.disabled = !chk.checked;
+    });
+    cancelBtn.addEventListener("click", () => {
+      state.purgePending = null;
+      dlg.close();
+    });
+    confirmBtn.addEventListener("click", async () => {
+      if (!chk.checked || !state.purgePending || !RUNTIME.cards_purge_api) return;
+      const pending = state.purgePending;
+      confirmBtn.disabled = true;
+      try {
+        const payload = pending.mode === "all"
+          ? { select_all: true, confirm_purge: true, actor: "human" }
+          : {
+              items: (pending.items || []).map((r) => ({ epic_id: r.epic_id, card_id: r.card_id || r.id })),
+              confirm_purge: true,
+              actor: "human",
+            };
+        const { res, data } = await apiPostJson(RUNTIME.cards_purge_api, payload);
+        if (!res.ok || !data || data.ok === false) {
+          showToast((data && (data.message || data.error)) || t("lifecycle.purge_failed"), "error");
+          confirmBtn.disabled = !chk.checked;
+          return;
+        }
+        if (data.lifecycle) {
+          state.lifecycleData = data.lifecycle;
+        }
+        state.trashSelected.clear();
+        state.purgePending = null;
+        await _applyControlResponse(data, "");
+        dlg.close();
+        showToast(t("lifecycle.purged_toast", { count: Number(data.count || 0) }), "ok");
+      } catch (_err) {
+        showToast(t("lifecycle.purge_failed"), "error");
+        confirmBtn.disabled = !chk.checked;
+      }
+    });
+  }
+
+  function openTrashPurgeModal(mode, items) {
+    if (!_HAS_DOCUMENT) return;
+    _ensureTrashPurgeDialogBound();
+    const dlg = document.getElementById("trashPurgeDialog");
+    const summaryEl = document.getElementById("trashPurgeSummary");
+    const chk = document.getElementById("trashPurgeConfirmChk");
+    const confirmBtn = document.getElementById("trashPurgeConfirmBtn");
+    if (!dlg || !summaryEl || !chk || !confirmBtn) return;
+    const rows = Array.isArray(items) ? items : [];
+    state.purgePending = { mode, items: rows };
+    if (mode === "single" && rows.length === 1) {
+      summaryEl.textContent = t("lifecycle.purge_summary_one", {
+        card: rows[0].card_id || rows[0].id || "",
+        epic: rows[0].epic_id || "",
+      });
+    } else if (mode === "all") {
+      summaryEl.textContent = t("lifecycle.purge_summary_all", { count: rows.length });
+    } else {
+      summaryEl.textContent = t("lifecycle.purge_summary_many", { count: rows.length });
+    }
+    chk.checked = false;
+    confirmBtn.disabled = true;
+    dlg.showModal();
+  }
+
+  function renderKanbanLifecycleDrawerHtml() {
+    const ld = state.lifecycleData || { archived: [], trashed: [] };
+    const archived = Array.isArray(ld.archived) ? ld.archived : [];
+    const trashed = Array.isArray(ld.trashed) ? ld.trashed : [];
+    const allSelected = trashed.length > 0 && trashed.every((r) => state.trashSelected.has(r.uid || `${r.epic_id}/${r.id}`));
+    const selectedCount = trashed.filter((r) => state.trashSelected.has(r.uid || `${r.epic_id}/${r.id}`)).length;
+    return `<section class="k-lifecycle-drawer" id="kLifecycleDrawer" aria-label="${esc(t("lifecycle.drawer_title"))}">
+      <div class="k-lifecycle-head">
+        <strong style="font-size:14px">🗄 ${esc(t("lifecycle.drawer_title"))}</strong>
+        ${state.lifecycleLoading ? `<span class="pill">${esc(t("lifecycle.loading"))}</span>` : ""}
+      </div>
+      <div class="k-lifecycle-cols">
+        <div class="k-lifecycle-pane">
+          <div class="k-lifecycle-pane-head">
+            <strong>📦 ${esc(t("lifecycle.archived_heading", { count: archived.length }))}</strong>
+          </div>
+          ${
+            archived.length
+              ? `<div class="list-stack">
+                  ${archived
+                    .map((r) => `<div class="k-lifecycle-row" data-archived-uid="${esc(r.uid || `${r.epic_id}/${r.id}`)}">
+                      <div class="k-lifecycle-row-meta">
+                        <span class="pill pill-mono">${esc(r.epic_id)}/${esc(r.id)}</span>
+                        <div style="min-width:0">
+                          <div style="font-weight:600;font-size:12.5px">${esc(r.title || r.id)}</div>
+                          ${r.archived_reason ? `<div style="font-size:11.5px;color:var(--text-muted)">${esc(r.archived_reason)}</div>` : ""}
+                        </div>
+                      </div>
+                      ${
+                        RUNTIME.writable
+                          ? `<div class="k-lifecycle-row-actions">
+                              <button type="button" class="btn btn-sm" data-lifecycle-action="unarchive" data-card-epic="${esc(r.epic_id)}" data-card-id="${esc(r.id)}">${esc(t("lifecycle.btn_unarchive"))}</button>
+                              <button type="button" class="btn btn-sm" data-lifecycle-action="trash" data-card-epic="${esc(r.epic_id)}" data-card-id="${esc(r.id)}">${esc(t("lifecycle.btn_trash"))}</button>
+                            </div>`
+                          : ""
+                      }
+                    </div>`)
+                    .join("")}
+                </div>`
+              : `<div class="empty-state">${esc(t("lifecycle.empty_archived"))}</div>`
+          }
+        </div>
+        <div class="k-lifecycle-pane">
+          <div class="k-lifecycle-pane-head">
+            <strong>🗑 ${esc(t("lifecycle.trashed_heading", { count: trashed.length }))}</strong>
+            ${
+              RUNTIME.writable && trashed.length
+                ? `<div class="k-lifecycle-row-actions">
+                    <label class="checkbox-label" style="font-size:12px">
+                      <input type="checkbox" id="kTrashSelectAll" ${allSelected ? "checked" : ""}>
+                      <span>${esc(t("lifecycle.select_all"))}</span>
+                    </label>
+                    <button type="button" class="btn btn-sm" id="kTrashRestoreSelBtn" ${selectedCount === 0 ? "disabled" : ""}>${esc(t("lifecycle.restore_selected", { count: selectedCount }))}</button>
+                    <button type="button" class="btn btn-sm btn-danger" id="kTrashPurgeSelBtn" ${selectedCount === 0 ? "disabled" : ""}>${esc(t("lifecycle.delete_selected_btn", { count: selectedCount }))}</button>
+                    <button type="button" class="btn btn-sm btn-danger" id="kTrashEmptyBtn">${esc(t("lifecycle.empty_trash_btn"))}</button>
+                  </div>`
+                : ""
+            }
+          </div>
+          ${
+            trashed.length
+              ? `<div class="list-stack">
+                  ${trashed
+                    .map((r) => {
+                      const tUid = r.uid || `${r.epic_id}/${r.id}`;
+                      const checked = state.trashSelected.has(tUid);
+                      return `<div class="k-lifecycle-row" data-trashed-uid="${esc(tUid)}">
+                        <div class="k-lifecycle-row-meta">
+                          ${RUNTIME.writable ? `<input type="checkbox" data-trash-chk="${esc(tUid)}" ${checked ? "checked" : ""} aria-label="${esc(r.id)}">` : ""}
+                          <span class="pill pill-mono">${esc(r.epic_id)}/${esc(r.id)}</span>
+                          <div style="min-width:0">
+                            <div style="font-weight:600;font-size:12.5px">${esc(r.title || r.id)}</div>
+                            ${r.trashed_reason ? `<div style="font-size:11.5px;color:var(--text-muted)">${esc(r.trashed_reason)}</div>` : ""}
+                          </div>
+                        </div>
+                        ${
+                          RUNTIME.writable
+                            ? `<div class="k-lifecycle-row-actions">
+                                <button type="button" class="btn btn-sm" data-lifecycle-action="restore" data-card-epic="${esc(r.epic_id)}" data-card-id="${esc(r.id)}">${esc(t("lifecycle.btn_restore"))}</button>
+                                <button type="button" class="btn btn-sm btn-danger" data-open-trash-purge="single" data-card-epic="${esc(r.epic_id)}" data-card-id="${esc(r.id)}">${esc(t("lifecycle.btn_delete_forever"))}</button>
+                              </div>`
+                            : ""
+                        }
+                      </div>`;
+                    })
+                    .join("")}
+                </div>`
+              : `<div class="empty-state">${esc(t("lifecycle.empty_trash"))}</div>`
+          }
+        </div>
+      </div>
+    </section>`;
   }
 
   function renderWakeTriggersDom(hostEl, data, opts) {

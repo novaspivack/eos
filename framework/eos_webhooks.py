@@ -55,6 +55,7 @@ MAX_LOG_READ_LINES = 500
 
 SUPPORTED_EVENTS: tuple[str, ...] = (
     "needs_human_decision",
+    "human_permission_required",
     "budget_exceeded",
     "circuit_breaker_tripped",
     "paused",

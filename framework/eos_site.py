@@ -87,6 +87,14 @@ try:
     import eos_intake
 except ImportError:  # pragma: no cover
     eos_intake = None  # type: ignore[assignment]
+try:
+    import eos_human_wait
+except ImportError:  # pragma: no cover
+    eos_human_wait = None  # type: ignore[assignment]
+try:
+    import eos_card_lifecycle
+except ImportError:  # pragma: no cover
+    eos_card_lifecycle = None  # type: ignore[assignment]
 import streams
 
 
@@ -1351,6 +1359,13 @@ def render_site_html(
         "decision_rollback_preview_api": f"{prefix}/decisions/rollback-preview" if is_write else None,
         "decision_rollback_api": f"{prefix}/decisions/rollback" if is_write else None,
         "stall_remediate_api": f"{prefix}/streams/stall-remediate" if is_write else None,
+        "cards_resume_human_api": f"{prefix}/cards/resume-human" if is_write else None,
+        "cards_lifecycle_api": f"{prefix}/cards/lifecycle" if is_live else None,
+        "cards_archive_api": f"{prefix}/cards/archive" if is_write else None,
+        "cards_unarchive_api": f"{prefix}/cards/unarchive" if is_write else None,
+        "cards_trash_api": f"{prefix}/cards/trash" if is_write else None,
+        "cards_restore_api": f"{prefix}/cards/restore" if is_write else None,
+        "cards_purge_api": f"{prefix}/cards/purge" if is_write else None,
         "i18n_api": f"{prefix}/i18n" if is_live else None,
     }
 
@@ -4169,6 +4184,41 @@ class _RepoContext:
                 }
             except Exception:  # noqa: BLE001
                 pass
+        if "human_waits" not in enriched and eos_human_wait is not None:
+            waits_list: list[dict[str, Any]] = []
+            try:
+                raw_waits = eos_human_wait.list_active_human_waits(self.repo_root)
+                if self.exclude_private:
+                    try:
+                        priv_scope = streams.collect_private_board_scope(self.repo_root)
+                        priv_epics_cf = {str(e).strip().casefold() for e in (priv_scope.get("priv_epic_names") or ()) if str(e).strip()}
+                        priv_uids_cf = {str(u).strip().casefold() for u in (priv_scope.get("priv_card_uids") or ()) if str(u).strip()}
+                        priv_cids_cf = {str(c).strip().casefold() for c in (priv_scope.get("priv_card_ids") or ()) if str(c).strip()}
+                    except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+                        raw_waits = []
+                        priv_epics_cf = set()
+                        priv_uids_cf = set()
+                        priv_cids_cf = set()
+                else:
+                    priv_epics_cf = set()
+                    priv_uids_cf = set()
+                    priv_cids_cf = set()
+                for row in raw_waits:
+                    if not isinstance(row, dict):
+                        continue
+                    w_epic = str(row.get("epic_id") or "").strip()
+                    w_card = str(row.get("card_id") or "").strip()
+                    if self.exclude_private:
+                        if (
+                            w_epic.casefold() in priv_epics_cf
+                            or f"{w_epic}/{w_card}".casefold() in priv_uids_cf
+                            or w_card.casefold() in priv_cids_cf
+                        ):
+                            continue
+                    waits_list.append(row)
+            except Exception:  # noqa: BLE001
+                waits_list = []
+            enriched["human_waits"] = waits_list
         return enriched
 
     def collect_enriched_board(self) -> dict[str, Any]:
@@ -4214,6 +4264,7 @@ class _RepoContext:
             snap_meta["trust_status"] = self.trust_status
             if isinstance(snap.get("board"), dict):
                 snap["board"] = self.enrich_board_payload(snap["board"])
+                snap["human_waits"] = list(snap["board"].get("human_waits") or [])
             raw_bytes = json.dumps(snap, ensure_ascii=False).encode("utf-8")
             sem_snap_hash = str(snap_meta.get("snapshot_hash") or "")
             sem_board = snap.get("board") or {}
@@ -4222,6 +4273,16 @@ class _RepoContext:
                 (str(a.get("id") or ""), bool(a.get("unread")))
                 for a in (sem_board.get("human_attention_items") or [])
                 if isinstance(a, dict)
+            ]
+            sem_waits = [
+                (
+                    str(w.get("epic_id") or ""),
+                    str(w.get("card_id") or ""),
+                    str(w.get("awaiting_kind") or ""),
+                    float(w.get("started_at_ts") or 0.0),
+                )
+                for w in (sem_board.get("human_waits") or [])
+                if isinstance(w, dict)
             ]
             sem_ident = sem_board.get("local_identity") or {}
             sem_key = json.dumps(
@@ -4232,6 +4293,7 @@ class _RepoContext:
                     "board_hash": sem_board_hash,
                     "untrusted_forced_readonly": self.forced_readonly,
                     "human_attention_items": sem_attn,
+                    "human_waits": sem_waits,
                     "local_identity": {
                         "uid": sem_ident.get("uid"),
                         "handle": sem_ident.get("handle"),
@@ -4785,6 +4847,57 @@ def create_live_server(
             if card_file.is_relative_to(ep_obj.work.resolve()) and _is_path_in_private_scope(target_ctx, card_file):
                 return "Access to private card refused."
         return None
+
+    def _collect_cards_lifecycle_payload(target_ctx: _RepoContext) -> dict[str, Any]:
+        if eos_card_lifecycle is None:
+            return {"ok": False, "archived": [], "trashed": [], "archived_count": 0, "trashed_count": 0}
+        archived_all: list[dict[str, Any]] = []
+        trashed_all: list[dict[str, Any]] = []
+        em = target_ctx.epic_mod
+        iter_fn = getattr(em, "_iter_repo_epics_for_board", None)
+        epics = iter_fn(target_ctx.repo_root) if callable(iter_fn) else []
+        for ep in epics:
+            if target_ctx.exclude_private:
+                try:
+                    if eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep.root) or _is_path_in_private_scope(target_ctx, ep.root.resolve()):
+                        continue
+                except Exception:  # noqa: BLE001 — fail closed on privacy checks
+                    continue
+            try:
+                arch_rows = eos_card_lifecycle.list_archived_cards(target_ctx.repo_root, ep.root)
+            except Exception:  # noqa: BLE001
+                arch_rows = []
+            for row in arch_rows:
+                if not isinstance(row, dict):
+                    continue
+                cid = str(row.get("id") or "").strip()
+                if target_ctx.exclude_private and (bool(row.get("is_private")) or _card_access_forbidden_reason(target_ctx, ep.name, cid)):
+                    continue
+                item = dict(row)
+                item["epic_id"] = ep.name
+                item["uid"] = f"{ep.name}/{cid}"
+                archived_all.append(item)
+            try:
+                trash_rows = eos_card_lifecycle.list_trashed_cards(target_ctx.repo_root, ep.root)
+            except Exception:  # noqa: BLE001
+                trash_rows = []
+            for row in trash_rows:
+                if not isinstance(row, dict):
+                    continue
+                cid = str(row.get("id") or "").strip()
+                if target_ctx.exclude_private and (bool(row.get("is_private")) or _card_access_forbidden_reason(target_ctx, ep.name, cid)):
+                    continue
+                item = dict(row)
+                item["epic_id"] = ep.name
+                item["uid"] = f"{ep.name}/{cid}"
+                trashed_all.append(item)
+        return {
+            "ok": True,
+            "archived": archived_all,
+            "trashed": trashed_all,
+            "archived_count": len(archived_all),
+            "trashed_count": len(trashed_all),
+        }
 
     def _collect_worktree_bindings(
         target_ctx: _RepoContext,
@@ -6410,6 +6523,12 @@ def create_live_server(
                     },
                     head_only=head_only,
                 )
+                return
+            if route_path == "/api/cards/lifecycle":
+                if eos_card_lifecycle is None:
+                    self._send_json(503, {"error": "card_lifecycle_unavailable"}, head_only=head_only)
+                    return
+                self._send_json(200, _collect_cards_lifecycle_payload(ctx), head_only=head_only)
                 return
             self._send_json(404, {"error": "not_found"}, head_only=head_only)
 
@@ -8874,6 +8993,283 @@ def create_live_server(
                     )
                     return
                 self._send_json(400, {"error": "invalid_action", "message": "action must be inspect, clear_hold, or link_decision."})
+                return
+
+            if route_path == "/api/cards/resume-human":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "resume human-wait card")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_human_wait is None:
+                    self._send_json(503, {"error": "human_wait_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, _actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                rh_epic = str(body.get("epic_id") or "").strip()
+                rh_card = str(body.get("card_id") or "").strip()
+                rh_note = str(body.get("note") or body.get("reason") or "").strip()
+                eff_actor = str(body.get("actor") or "").strip() or "human"
+                if not rh_epic or not rh_card:
+                    self._send_json(400, {"error": "missing_card_ref", "message": "epic_id and card_id are required."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, rh_epic, rh_card)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                em = ctx.epic_mod
+                snap = ctx.get_snapshot(force=False, lite=True)
+                try:
+                    ep = eos_control._resolve_epic(ctx.repo_root, rh_epic, em, snapshot=snap)
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                try:
+                    resume_fn = getattr(em, "resume_human_card", None)
+                    if callable(resume_fn):
+                        res = resume_fn(ep, rh_card, actor=eff_actor, note=rh_note)
+                    else:
+                        res = eos_human_wait.resume_human_wait(
+                            ctx.repo_root,
+                            ep.name,
+                            rh_card,
+                            actor=eff_actor,
+                            note=rh_note,
+                        )
+                except eos_human_wait.HumanWaitPermissionError as exc:
+                    self._send_json(403, {"error": getattr(exc, "decision", "deny_human_only"), "message": str(exc)})
+                    return
+                except eos_human_wait.HumanWaitStateError as exc:
+                    self._send_json(409, {"error": getattr(exc, "decision", "invalid_wait_state"), "message": str(exc)})
+                    return
+                except eos_human_wait.HumanWaitError as exc:
+                    self._send_json(400, {"error": getattr(exc, "decision", "human_wait_error"), "message": str(exc)})
+                    return
+                except em.EosError as exc:
+                    self._send_json(400, {"error": "resume_human_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": res,
+                        "snapshot": fresh_snap,
+                        "board": fresh_snap.get("board") or ctx.collect_enriched_board(),
+                    },
+                )
+                return
+
+            if route_path in ("/api/cards/archive", "/api/cards/unarchive", "/api/cards/trash", "/api/cards/restore"):
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, f"card lifecycle ({route_path})")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_card_lifecycle is None:
+                    self._send_json(503, {"error": "card_lifecycle_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, _actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                lc_epic = str(body.get("epic_id") or "").strip()
+                lc_card = str(body.get("card_id") or "").strip()
+                lc_reason = str(body.get("reason") or body.get("note") or "").strip()
+                eff_actor = str(body.get("actor") or "").strip() or "human"
+                if not lc_epic or not lc_card:
+                    self._send_json(400, {"error": "missing_card_ref", "message": "epic_id and card_id are required."})
+                    return
+                priv_reason = _card_access_forbidden_reason(ctx, lc_epic, lc_card)
+                if priv_reason:
+                    self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                    return
+                em = ctx.epic_mod
+                snap = ctx.get_snapshot(force=False, lite=True)
+                try:
+                    ep = eos_control._resolve_epic(ctx.repo_root, lc_epic, em, snapshot=snap)
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                fn_map = {
+                    "/api/cards/archive": eos_card_lifecycle.archive_card,
+                    "/api/cards/unarchive": eos_card_lifecycle.unarchive_card,
+                    "/api/cards/trash": eos_card_lifecycle.trash_card,
+                    "/api/cards/restore": eos_card_lifecycle.restore_card,
+                }
+                lc_fn = fn_map[route_path]
+                try:
+                    res = lc_fn(
+                        ctx.repo_root,
+                        ep.root,
+                        lc_card,
+                        actor=eff_actor,
+                        reason=lc_reason,
+                    )
+                except eos_card_lifecycle.CardLifecycleNotFoundError as exc:
+                    self._send_json(404, {"error": getattr(exc, "decision", "card_not_found"), "message": str(exc)})
+                    return
+                except eos_card_lifecycle.CardLifecycleError as exc:
+                    dec = str(getattr(exc, "decision", "card_lifecycle_error") or "card_lifecycle_error")
+                    status = 409 if dec == "deny_card_claimed" else (403 if dec.startswith("deny_private") or dec == "deny_purge_human_only" else 400)
+                    self._send_json(status, {"error": dec, "message": str(exc), **dict(getattr(exc, "details", {}) or {})})
+                    return
+                ctx.invalidate_cache()
+                fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "result": res,
+                        "lifecycle": _collect_cards_lifecycle_payload(ctx),
+                        "snapshot": fresh_snap,
+                    },
+                )
+                return
+
+            if route_path == "/api/cards/purge":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "purge trashed cards")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_card_lifecycle is None:
+                    self._send_json(503, {"error": "card_lifecycle_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                _, _actor_handle = ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                eff_actor = str(body.get("actor") or "").strip() or "human"
+                confirm_purge = body.get("confirm_purge") is True
+                select_all = bool(body.get("select_all", False))
+                pg_epic = str(body.get("epic_id") or "").strip()
+                raw_ids = body.get("card_ids")
+                single_cid = str(body.get("card_id") or "").strip()
+                card_ids: list[str] = [str(c).strip() for c in raw_ids if str(c).strip()] if isinstance(raw_ids, list) else []
+                if single_cid and single_cid not in card_ids:
+                    card_ids.append(single_cid)
+                raw_items = body.get("items")
+                em = ctx.epic_mod
+                snap = ctx.get_snapshot(force=False, lite=True)
+                purged_all: list[str] = []
+                results_all: list[dict[str, Any]] = []
+                try:
+                    if isinstance(raw_items, list) and raw_items:
+                        grouped: dict[str, list[str]] = {}
+                        for row in raw_items:
+                            if not isinstance(row, dict):
+                                continue
+                            r_ep = str(row.get("epic_id") or "").strip()
+                            r_cid = str(row.get("card_id") or "").strip()
+                            if not r_ep or not r_cid:
+                                continue
+                            priv_reason = _card_access_forbidden_reason(ctx, r_ep, r_cid)
+                            if priv_reason:
+                                self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                                return
+                            grouped.setdefault(r_ep, []).append(r_cid)
+                        if not grouped:
+                            self._send_json(400, {"error": "missing_card_ref", "message": "items must include epic_id and card_id."})
+                            return
+                        for r_ep, r_cids in grouped.items():
+                            ep = eos_control._resolve_epic(ctx.repo_root, r_ep, em, snapshot=snap)
+                            res = eos_card_lifecycle.purge_trashed_cards(
+                                ctx.repo_root,
+                                ep.root,
+                                r_cids,
+                                actor=eff_actor,
+                                confirm_purge=confirm_purge,
+                                select_all=False,
+                            )
+                            results_all.append(res)
+                            purged_all.extend([f"{ep.name}/{cid}" for cid in (res.get("purged_ids") or [])])
+                    elif pg_epic:
+                        priv_reason = _card_access_forbidden_reason(ctx, pg_epic, card_ids[0] if len(card_ids) == 1 else "")
+                        if priv_reason:
+                            self._send_json(403, {"error": "forbidden_path", "message": priv_reason})
+                            return
+                        for cid in card_ids:
+                            cid_priv = _card_access_forbidden_reason(ctx, pg_epic, cid)
+                            if cid_priv:
+                                self._send_json(403, {"error": "forbidden_path", "message": cid_priv})
+                                return
+                        ep = eos_control._resolve_epic(ctx.repo_root, pg_epic, em, snapshot=snap)
+                        res = eos_card_lifecycle.purge_trashed_cards(
+                            ctx.repo_root,
+                            ep.root,
+                            card_ids or None,
+                            actor=eff_actor,
+                            confirm_purge=confirm_purge,
+                            select_all=select_all,
+                        )
+                        results_all.append(res)
+                        purged_all.extend(list(res.get("purged_ids") or []))
+                    elif select_all:
+                        iter_fn = getattr(em, "_iter_repo_epics_for_board", None)
+                        epics = iter_fn(ctx.repo_root) if callable(iter_fn) else []
+                        allowed_epics = []
+                        for ep in epics:
+                            if ctx.exclude_private:
+                                try:
+                                    if eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root) or _is_path_in_private_scope(ctx, ep.root.resolve()):
+                                        continue
+                                except Exception:  # noqa: BLE001
+                                    continue
+                            allowed_epics.append(ep)
+                        if not allowed_epics:
+                            # Enforce human-only + confirm_purge gates even if no epics are present
+                            eos_card_lifecycle.evaluate_card_archive_trash_gate(
+                                action="purge",
+                                actor_is_human=eos_card_lifecycle._is_human_actor(eff_actor),
+                                card_is_claimed=False,
+                                card_in_trash=True,
+                                confirm_purge=confirm_purge,
+                                preserves_private_boundary=True,
+                            )
+                        for ep in allowed_epics:
+                            trashed_here = eos_card_lifecycle.list_trashed_cards(ctx.repo_root, ep.root)
+                            if not trashed_here and len(allowed_epics) > 1 and confirm_purge and eos_card_lifecycle._is_human_actor(eff_actor):
+                                continue
+                            res = eos_card_lifecycle.purge_trashed_cards(
+                                ctx.repo_root,
+                                ep.root,
+                                actor=eff_actor,
+                                confirm_purge=confirm_purge,
+                                select_all=True,
+                            )
+                            results_all.append(res)
+                            purged_all.extend([f"{ep.name}/{cid}" for cid in (res.get("purged_ids") or [])])
+                    else:
+                        self._send_json(400, {"error": "missing_card_ref", "message": "epic_id, items, or select_all=true is required."})
+                        return
+                except eos_control.ControlError as exc:
+                    self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra})
+                    return
+                except eos_card_lifecycle.CardLifecycleNotFoundError as exc:
+                    self._send_json(404, {"error": getattr(exc, "decision", "card_not_found"), "message": str(exc)})
+                    return
+                except eos_card_lifecycle.CardLifecycleError as exc:
+                    dec = str(getattr(exc, "decision", "purge_blocked") or "purge_blocked")
+                    status = 403 if dec in ("deny_purge_human_only", "deny_private_boundary_violation") else (409 if dec == "deny_card_claimed" else 400)
+                    self._send_json(status, {"error": dec, "message": str(exc), **dict(getattr(exc, "details", {}) or {})})
+                    return
+                ctx.invalidate_cache()
+                fresh_snap = ctx.get_snapshot(force=True, lite=True)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "purged_ids": purged_all,
+                        "count": len(purged_all),
+                        "results": results_all,
+                        "lifecycle": _collect_cards_lifecycle_payload(ctx),
+                        "snapshot": fresh_snap,
+                    },
+                )
                 return
 
             self._send_json(405, {"error": "read_only_server" if not ctx.writable else "method_not_allowed"})

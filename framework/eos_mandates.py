@@ -123,6 +123,7 @@ CONSTITUTIONAL_HUMAN_ONLY_WALLS: frozenset[str] = frozenset(
         "canary_unlock",
         "autopilot_freeze",
         "autopilot_unfreeze",
+        "permanent_purge_trash",
     }
 )
 
@@ -147,6 +148,12 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_security.py",
     "framework/eos_privacy.py",
     "framework/eos_skills.py",
+    "framework/eos_control_loops.py",
+    "framework/eos_methodologies.py",
+    "framework/eos_human_wait.py",
+    "framework/eos_mcp_http.py",
+    "framework/eos_card_lifecycle.py",
+    "framework/eos_email_cos.py",
     "formal/lean/**",
     "formal/tla/**",
     "scripts/check_eos_invariants.py",
@@ -175,6 +182,12 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
         "framework/eos_security.py",
         "framework/eos_privacy.py",
         "framework/eos_skills.py",
+        "framework/eos_control_loops.py",
+        "framework/eos_methodologies.py",
+        "framework/eos_human_wait.py",
+        "framework/eos_mcp_http.py",
+        "framework/eos_card_lifecycle.py",
+        "framework/eos_email_cos.py",
         "formal/lean/**",
         "formal/tla/**",
         "scripts/check_eos_invariants.py",

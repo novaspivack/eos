@@ -2776,6 +2776,92 @@ def _redact_card_hops_for_private(
     return out
 
 
+def _collect_human_wait_reminders(
+    root: Path,
+    *,
+    exclude_private: bool,
+    private_epic_ids: set[str] | None,
+    eff_now: float,
+    dry_run: bool,
+) -> list[dict[str, Any]]:
+    """Collect single deduplicated $0 human-wait reminder nudges without nested locks."""
+    try:
+        try:
+            import eos_human_wait as _eos_human_wait  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_human_wait as _eos_human_wait  # type: ignore[no-redef]
+        waits = _eos_human_wait.list_active_human_waits(root)
+    except Exception:  # noqa: BLE001
+        return []
+
+    reminders: list[dict[str, Any]] = []
+    priv_ids = private_epic_ids or set()
+    for rec in waits:
+        eid = str(rec.get("epic_id") or "").strip()
+        cid = str(rec.get("card_id") or "").strip()
+        if not eid or not cid:
+            continue
+        if exclude_private and eid in priv_ids:
+            continue
+        try:
+            rem = _eos_human_wait.evaluate_human_wait_reminder(
+                root,
+                eid,
+                cid,
+                now_ts=eff_now,
+                record_sent=not dry_run,
+            )
+            if rem.get("should_remind"):
+                reminders.append(rem)
+        except Exception:  # noqa: BLE001
+            continue
+    return reminders
+
+
+def _apply_cyclic_deadlock_guard(
+    wake_recs: list[dict[str, Any]],
+    suppressed: list[dict[str, Any]],
+    *,
+    history_events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Consult ``eos_control_loops.detect_cyclic_dispatch_deadlock`` to halt cyclic wake loops."""
+    if not wake_recs or not history_events:
+        return []
+    try:
+        try:
+            import eos_control_loops as _eos_control_loops  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_control_loops as _eos_control_loops  # type: ignore[no-redef]
+    except Exception:  # noqa: BLE001
+        return []
+
+    tripped: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
+    for rec in wake_recs:
+        cid = str(rec.get("card_id") or "").strip()
+        if not cid:
+            kept.append(rec)
+            continue
+        try:
+            res = _eos_control_loops.detect_cyclic_dispatch_deadlock(history_events, card_id=cid)
+        except Exception:  # noqa: BLE001
+            res = {"cyclic_loop_detected": False}
+        if res.get("cyclic_loop_detected"):
+            tripped.append(res)
+            suppressed.append(
+                {
+                    **rec,
+                    "suppressed": True,
+                    "gate_reason": "halt_cyclic_deadlock",
+                    "reason": str(res.get("reason") or "Cyclic dispatch deadlock halted"),
+                }
+            )
+        else:
+            kept.append(rec)
+    wake_recs[:] = kept
+    return tripped
+
+
 def _build_reflex_result(
     *,
     root: Path,
@@ -2805,6 +2891,8 @@ def _build_reflex_result(
     config_warnings: list[str],
     private_epic_ids: set[str] | None = None,
     schedule_result: dict[str, Any] | None = None,
+    human_wait_reminders: list[dict[str, Any]] | None = None,
+    cyclic_deadlocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     active_wakes = [
         float(ts)
@@ -2843,6 +2931,8 @@ def _build_reflex_result(
             if str(r.get("gate_reason") or "") in ("deny_governance_freeze", "deny_governance_fail_closed", "deny_policy_rule", "block_hold_for_human", "block_require_cosign")
         ),
         "shadow_observed_count": len(shadow_observations),
+        "human_wait_reminder_count": len(human_wait_reminders or ()),
+        "cyclic_deadlock_count": len(cyclic_deadlocks or ()),
         "llm_tokens_used": 0,
     }
 
@@ -2879,6 +2969,8 @@ def _build_reflex_result(
         "local_noops": noops,
         "inbox_suggestions": inbox_suggestions,
         "shadow_observations": shadow_observations,
+        "human_wait_reminders": list(human_wait_reminders or ()),
+        "cyclic_deadlocks_detected": list(cyclic_deadlocks or ()),
         "summary": summary,
         "config_warnings": config_warnings,
     }
@@ -3054,6 +3146,18 @@ def evaluate_reflexes(
         exclude_private=exclude_private,
         dry_run=dry_run,
     )
+    cyclic_deadlocks = _apply_cyclic_deadlock_guard(
+        wake_recs,
+        suppressed,
+        history_events=list(state.get("dedup_history") or []) + raw_events,
+    )
+    human_wait_reminders = _collect_human_wait_reminders(
+        root,
+        exclude_private=exclude_private,
+        private_epic_ids=private_epic_ids,
+        eff_now=eff_now,
+        dry_run=dry_run,
+    )
 
     return _build_reflex_result(
         root=root,
@@ -3082,6 +3186,8 @@ def evaluate_reflexes(
         shadow_observations=shadow_observations,
         config_warnings=config_warnings,
         private_epic_ids=private_epic_ids,
+        human_wait_reminders=human_wait_reminders,
+        cyclic_deadlocks=cyclic_deadlocks,
     )
 
 
@@ -3358,6 +3464,18 @@ def reflex_tick(
         exclude_private=exclude_private,
         dry_run=dry_run,
     )
+    cyclic_deadlocks = _apply_cyclic_deadlock_guard(
+        wake_recs,
+        suppressed,
+        history_events=list(state.get("dedup_history") or []) + raw_events,
+    )
+    human_wait_reminders = _collect_human_wait_reminders(
+        root,
+        exclude_private=exclude_private,
+        private_epic_ids=private_epic_ids,
+        eff_now=eff_now,
+        dry_run=dry_run,
+    )
 
     return _build_reflex_result(
         root=root,
@@ -3387,6 +3505,8 @@ def reflex_tick(
         config_warnings=config_warnings,
         private_epic_ids=private_epic_ids,
         schedule_result=schedule_result,
+        human_wait_reminders=human_wait_reminders,
+        cyclic_deadlocks=cyclic_deadlocks,
     )
 
 
