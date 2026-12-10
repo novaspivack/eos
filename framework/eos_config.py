@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import threading
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -1705,23 +1706,43 @@ VALID_ORCHESTRATOR_ESCALATION_TARGETS = ("human", "parent_orchestrator")
 VALID_AUTHORITY_LEVELS = ("escalate_and_wait", "decide_and_notify", "auto_decide")
 
 
-def master_policy_path() -> Path:
+def _master_policy_env_override_allowed(allow_env_override: bool | None = None) -> bool:
+    if allow_env_override is not None:
+        return bool(allow_env_override)
+    return bool(os.environ.get("PYTEST_CURRENT_TEST", "").strip())
+
+
+def master_policy_path(*, allow_env_override: bool | None = None) -> Path:
     """Return path to optional user-level Master Policy YAML (``~/.eos/master_policy.yaml``)."""
     override = os.environ.get(MASTER_POLICY_ENV_VAR, "").strip()
     if override:
-        return Path(override).expanduser().resolve()
+        if _master_policy_env_override_allowed(allow_env_override):
+            return Path(override).expanduser().resolve()
+        warnings.warn(
+            f"Ignoring {MASTER_POLICY_ENV_VAR} outside test mode; using default global master_policy.yaml",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
     if global_home:
         return (Path(global_home).expanduser().resolve() / "master_policy.yaml").resolve()
     return (Path.home() / ".eos" / "master_policy.yaml").resolve()
 
 
-def load_master_policy(path: Path | str | None = None) -> dict[str, Any]:
+def load_master_policy(
+    path: Path | str | None = None,
+    *,
+    allow_env_override: bool | None = None,
+) -> dict[str, Any]:
     """Load optional user-level Master Policy YAML (``~/.eos/master_policy.yaml``).
 
     Returns ``{}`` when the file is absent; raises ``EosConfigError`` when malformed.
     """
-    target = Path(path).expanduser().resolve() if path is not None else master_policy_path()
+    target = (
+        Path(path).expanduser().resolve()
+        if path is not None
+        else master_policy_path(allow_env_override=allow_env_override)
+    )
     if not target.is_file():
         return {}
     try:
@@ -2148,9 +2169,9 @@ def _fraction_float(raw: Any, *, default: float) -> float:
     return val
 
 
-def _raw_master_policy_path() -> Path:
+def _raw_master_policy_path(*, allow_env_override: bool | None = None) -> Path:
     override = os.environ.get(MASTER_POLICY_ENV_VAR, "").strip()
-    if override:
+    if override and _master_policy_env_override_allowed(allow_env_override):
         return Path(override).expanduser()
     global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
     if global_home:
@@ -2158,10 +2179,14 @@ def _raw_master_policy_path() -> Path:
     return Path.home() / ".eos" / "master_policy.yaml"
 
 
-def _resolve_master_policy_for_clamp(master_policy: dict[str, Any] | None) -> dict[str, Any]:
+def _resolve_master_policy_for_clamp(
+    master_policy: dict[str, Any] | None,
+    *,
+    allow_env_override: bool | None = None,
+) -> dict[str, Any]:
     if master_policy is not None:
         return dict(master_policy) if isinstance(master_policy, dict) else {}
-    raw_mp = _raw_master_policy_path()
+    raw_mp = _raw_master_policy_path(allow_env_override=allow_env_override)
     # Reject symlinked leaf OR symlinked EOS_GLOBAL_HOME / ~/.eos parent directory.
     check_dirs: list[Path] = [raw_mp.parent]
     global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
@@ -2174,7 +2199,75 @@ def _resolve_master_policy_for_clamp(master_policy: dict[str, Any] | None) -> di
             raise EosConfigError(f"Refusing symlinked Master Policy directory at {cand}")
     if os.path.islink(str(raw_mp)) or raw_mp.is_symlink():
         raise EosConfigError(f"Refusing symlinked Master Policy at {raw_mp}")
-    return load_master_policy()
+    return load_master_policy(allow_env_override=allow_env_override)
+
+
+VALID_PRIVACY_POSTURES: tuple[str, ...] = (
+    "public",
+    "private_may_publish",
+    "private_team",
+    "local_only",
+)
+
+
+def load_master_privacy_config(
+    posture: str | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+    allow_env_override: bool | None = None,
+) -> dict[str, Any]:
+    """Resolve posture-scoped ``defaults_by_posture`` and monotonic ``hard_floor`` from Master Policy."""
+    mp = _resolve_master_policy_for_clamp(master_policy, allow_env_override=allow_env_override)
+    raw_priv = mp.get("privacy")
+    priv = dict(raw_priv) if isinstance(raw_priv, dict) else {}
+    defaults_map = priv.get("defaults_by_posture")
+    posture_defaults: dict[str, Any] = {}
+    if isinstance(defaults_map, dict) and posture:
+        clean_p = str(posture).strip().lower()
+        if isinstance(defaults_map.get(clean_p), dict):
+            posture_defaults = dict(defaults_map[clean_p])
+    hard_floor = dict(priv.get("hard_floor")) if isinstance(priv.get("hard_floor"), dict) else {}
+    legacy_priv = {k: v for k, v in priv.items() if k not in ("defaults_by_posture", "hard_floor")}
+    return {
+        "defaults_by_posture": posture_defaults,
+        "hard_floor": hard_floor,
+        "privacy": legacy_priv,
+    }
+
+
+def validate_privacy_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``privacy:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("privacy")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["privacy must be a mapping"]
+    errors: list[str] = []
+    if "repo_posture" in raw and raw["repo_posture"] is not None:
+        rp = raw["repo_posture"]
+        if not isinstance(rp, str) or rp.strip().lower() not in VALID_PRIVACY_POSTURES:
+            errors.append(
+                f"privacy.repo_posture must be one of {', '.join(VALID_PRIVACY_POSTURES)}"
+            )
+    for bk in ("auto_redirect_enabled", "strict_pinning"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"privacy.{bk} must be a boolean")
+    for lk in (
+        "force_private_categories",
+        "force_private_streams",
+        "force_private_tags",
+        "private_departments",
+        "allowed_public_emails",
+    ):
+        if lk in raw and raw[lk] is not None:
+            lv = raw[lk]
+            if not isinstance(lv, list) or not all(isinstance(x, str) and x.strip() for x in lv):
+                errors.append(f"privacy.{lk} must be a list of non-empty strings")
+    return errors
 
 
 def load_autopilot_config(

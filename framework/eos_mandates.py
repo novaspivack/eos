@@ -26,6 +26,7 @@ import re
 import stat
 import threading
 import time
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
@@ -124,6 +125,10 @@ CONSTITUTIONAL_HUMAN_ONLY_WALLS: frozenset[str] = frozenset(
         "autopilot_freeze",
         "autopilot_unfreeze",
         "permanent_purge_trash",
+        "privacy_posture_relax",
+        "privacy_exception_grant",
+        "privacy_pin_override",
+        "publish_audit_history_rewrite",
     }
 )
 
@@ -147,6 +152,12 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_cross_repo.py",
     "framework/eos_security.py",
     "framework/eos_privacy.py",
+    "framework/eos_secret_patterns.py",
+    "framework/eos_publish_audit.py",
+    "eos/eos_repo_config.yaml",
+    "eos_repo_config.yaml",
+    "framework/eos_repo_config.yaml",
+    ".eos-local/privacy_policy.yaml",
     "framework/eos_skills.py",
     "framework/eos_control_loops.py",
     "framework/eos_methodologies.py",
@@ -185,6 +196,12 @@ UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_cross_repo.py",
     "framework/eos_security.py",
     "framework/eos_privacy.py",
+    "framework/eos_secret_patterns.py",
+    "framework/eos_publish_audit.py",
+    "eos/eos_repo_config.yaml",
+    "eos_repo_config.yaml",
+    "framework/eos_repo_config.yaml",
+    ".eos-local/privacy_policy.yaml",
     "framework/eos_skills.py",
     "framework/eos_control_loops.py",
     "framework/eos_methodologies.py",
@@ -226,6 +243,8 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
         "framework/eos_cross_repo.py",
         "framework/eos_security.py",
         "framework/eos_privacy.py",
+        "framework/eos_secret_patterns.py",
+        "framework/eos_publish_audit.py",
         "framework/eos_skills.py",
         "framework/eos_control_loops.py",
         "framework/eos_methodologies.py",
@@ -1036,12 +1055,27 @@ def clear_governance_cache() -> None:
         _GOV_CACHE.clear()
 
 
-def _resolve_raw_master_policy_path(master_policy_path: Path | str | None) -> Path:
+def _resolve_raw_master_policy_path(
+    master_policy_path: Path | str | None,
+    *,
+    allow_env_override: bool | None = None,
+) -> Path:
     if master_policy_path is not None:
         return Path(master_policy_path).expanduser()
     env_override = os.environ.get("EOS_MASTER_POLICY_PATH", "").strip()
     if env_override:
-        return Path(env_override).expanduser()
+        allowed = (
+            bool(allow_env_override)
+            if allow_env_override is not None
+            else bool(os.environ.get("PYTEST_CURRENT_TEST", "").strip())
+        )
+        if allowed:
+            return Path(env_override).expanduser()
+        warnings.warn(
+            "Ignoring EOS_MASTER_POLICY_PATH outside test mode; using default global master_policy.yaml",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     global_home = os.environ.get("EOS_GLOBAL_HOME", "").strip()
     if global_home:
         return Path(global_home).expanduser() / "master_policy.yaml"

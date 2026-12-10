@@ -89,6 +89,7 @@ REQUIRED_GITIGNORE_ENTRIES: tuple[str, ...] = (
     ".eos-chat/",
     ".eos-board/",
     ".eos-local/",
+    "internal/private/",
     "**/.eos.lock",
     "eos/eos_local_streams.yaml",
 )
@@ -762,6 +763,19 @@ def xray_repo(
             if child.is_dir() and not child.is_symlink() and (child / "_eos" / "EPIC.md").is_file():
                 existing_epics.append(child.relative_to(resolved_root).as_posix())
 
+    try:
+        posture_info = eos_privacy.resolve_repo_posture(resolved_root)
+    except eos_privacy.PrivacyPolicyError:
+        has_rem = eos_privacy._detect_git_remote_offline(resolved_root)
+        inferred = "private_may_publish" if has_rem else "local_only"
+        posture_info = {
+            "posture": inferred,
+            "source": "inferred_remote" if has_rem else "inferred_local",
+            "has_remote": has_rem,
+            "oss_signals": eos_privacy._detect_oss_signals(resolved_root),
+            "inferred_default": inferred,
+        }
+
     return {
         "repo_root": str(resolved_root),
         "project_name": docs_info["project_name"],
@@ -783,6 +797,7 @@ def xray_repo(
         "todos": todos,
         "existing_epics": existing_epics,
         "has_eos_dir": (resolved_root / "eos" / "epic.py").is_file(),
+        "posture_info": posture_info,
         "rule_lint": {
             "ok": bool(lint_report.get("ok")),
             "strict_ok": bool(lint_report.get("strict_ok")),
@@ -826,6 +841,7 @@ def _build_repo_config_yaml(
     tool_path: str,
     cross_model: bool,
     push_policy: str = "no_push",
+    repo_posture: str = "private_may_publish",
 ) -> str:
     safe_tool_path = validate_tool_path(tool_path)
     raw_name = repo_root.name or "project"
@@ -852,6 +868,9 @@ def _build_repo_config_yaml(
             "logical_id_map": {},
         },
         "push_policy": push_policy,
+        "privacy": {
+            "repo_posture": repo_posture,
+        },
         "worktree": {"enabled": False},
         "validate": {"worktree_check": False, "plugins": ["optional_audit", "paper_changes"]},
         "render": {"plugins": ["optional_audit", "paper_changes"]},
@@ -906,6 +925,7 @@ def _copy_framework_into_repo(
     tool_path: str,
     cross_model: bool,
     push_policy: str = "no_push",
+    repo_posture: str = "private_may_publish",
 ) -> list[str]:
     """Atomically copy EOS framework files into ``target_root/eos/`` and write ``EOS_MANIFEST.json``."""
     fw_dir = resolve_framework_dir()
@@ -974,6 +994,7 @@ def _copy_framework_into_repo(
             tool_path=tool_path,
             cross_model=cross_model,
             push_policy=push_policy,
+            repo_posture=repo_posture,
         )
         atomic_write_text(cfg_dest, cfg_text, encoding="utf-8")
         written.append("eos/eos_repo_config.yaml")
@@ -1296,6 +1317,7 @@ def run_repo_init(
     uninstall: bool = False,
     scan_todos: bool = False,
     cross_model: bool | None = None,
+    posture: str | None = None,
     no_open: bool = False,
     allow_non_git: bool = False,
     tool_path: str = "eos/epic.py",
@@ -1311,6 +1333,21 @@ def run_repo_init(
 ) -> dict[str, Any]:
     """Run 10-second Repo X-Ray and reversible onboarding (or dry-run / trial / uninstall)."""
     validate_tool_path(tool_path)
+    explicit_posture: str | None = None
+    if posture is not None:
+        clean_posture = str(posture).strip().lower()
+        if clean_posture not in eos_privacy.VALID_REPO_POSTURES:
+            return {
+                "ok": False,
+                "status": "refused",
+                "exit_code": 2,
+                "gate": "refuse_invalid_posture",
+                "error": (
+                    f"Invalid --posture {posture!r}; expected one of "
+                    f"{', '.join(eos_privacy.VALID_REPO_POSTURES)}."
+                ),
+            }
+        explicit_posture = clean_posture
     raw_root = Path(repo_root).expanduser()
     if not raw_root.exists() and not raw_root.is_symlink():
         return {
@@ -1438,6 +1475,14 @@ def run_repo_init(
             )
             for svc_item in svc_preview.get("services") or []:
                 planned.append(f"service:{svc_item['service']} -> {svc_item['dest_path']}")
+        preview_posture = explicit_posture or str((xray.get("posture_info") or {}).get("posture") or "private_may_publish")
+        preview_banner = eos_privacy.format_posture_banner(
+            resolved_root,
+            policy={
+                "repo_posture": preview_posture,
+                "repo_posture_source": "cli" if explicit_posture else (xray.get("posture_info") or {}).get("source", "inferred"),
+            },
+        )
         return {
             "ok": True,
             "status": "dry_run",
@@ -1448,6 +1493,9 @@ def run_repo_init(
             "trial_dir": str(trial_dir) if trial_dir else None,
             "planned_files": planned,
             "cross_model": bool(cross_model) if cross_model is not None else False,
+            "repo_posture": preview_posture,
+            "posture_info": xray.get("posture_info"),
+            "posture_banner": preview_banner,
             "install_services": bool(install_services),
             "service_preview": svc_preview,
             "message": f"Dry run preview complete for {resolved_root.name}: zero files modified.",
@@ -1510,6 +1558,50 @@ def run_repo_init(
             eff_install_services = False
     else:
         eff_install_services = bool(install_services)
+
+    posture_info = dict(xray.get("posture_info") or {})
+    default_posture = str(posture_info.get("posture") or posture_info.get("inferred_default") or "private_may_publish")
+    if explicit_posture is not None:
+        eff_posture = explicit_posture
+        posture_source = "cli"
+    elif eff_tty and init_mode == "interactive" and not trial:
+        oss_note = (
+            f" OSS signals: {', '.join(posture_info.get('oss_signals') or [])}."
+            if posture_info.get("oss_signals")
+            else ""
+        )
+        remote_note = "Git remote detected" if posture_info.get("has_remote") else "No Git remote detected"
+        posture_prompt = (
+            f"Privacy posture ({remote_note}.{oss_note} Default={default_posture}):\n"
+            "  1=public  2=private_may_publish  3=private_team  4=local_only\n"
+            f"Select posture [1-4/name, Enter={default_posture}]: "
+        )
+        _num_map = {
+            "1": "public",
+            "2": "private_may_publish",
+            "3": "private_team",
+            "4": "local_only",
+        }
+        try:
+            p_ans = prompt_reader(posture_prompt).strip().lower()
+            if not p_ans:
+                eff_posture = default_posture
+                posture_source = str(posture_info.get("source") or "inferred")
+            elif p_ans in _num_map:
+                eff_posture = _num_map[p_ans]
+                posture_source = "interactive"
+            elif p_ans in eos_privacy.VALID_REPO_POSTURES:
+                eff_posture = p_ans
+                posture_source = "interactive"
+            else:
+                eff_posture = default_posture
+                posture_source = str(posture_info.get("source") or "inferred")
+        except (EOFError, StopIteration):
+            eff_posture = default_posture
+            posture_source = str(posture_info.get("source") or "inferred")
+    else:
+        eff_posture = default_posture
+        posture_source = str(posture_info.get("source") or "inferred")
 
     target_root = resolved_root
     trial_dir_str: str | None = None
@@ -1576,9 +1668,28 @@ def run_repo_init(
         tool_path=tool_path,
         cross_model=eff_cross_model,
         push_policy="no_push",
+        repo_posture=eff_posture,
     )
     if _ensure_gitignore_entries(target_root):
         written_files.append(".gitignore")
+
+    ledger_override: Path | None = None
+    if home_dir is not None and not os.environ.get("EOS_HOME", "").strip() and not os.environ.get("EOS_GLOBAL_HOME", "").strip():
+        ledger_override = Path(home_dir).expanduser().resolve() / ".eos" / "repo_privacy_ledger.json"
+    pin_result = eos_privacy.pin_repo_privacy_posture(
+        target_root,
+        eff_posture,
+        by="eos_init",
+        ledger_path=ledger_override,
+        update_config=(explicit_posture is not None),
+    )
+    posture_banner = eos_privacy.format_posture_banner(
+        target_root,
+        policy={
+            "repo_posture": eff_posture,
+            "repo_posture_source": posture_source,
+        },
+    )
 
     for dest, rel, updated_txt in prepared_rules:
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1639,6 +1750,10 @@ def run_repo_init(
         "trial": bool(trial),
         "trial_dir": trial_dir_str,
         "cross_model": eff_cross_model,
+        "repo_posture": eff_posture,
+        "posture_info": posture_info,
+        "posture_pin": pin_result,
+        "posture_banner": posture_banner,
         "install_services": eff_install_services,
         "services_prompt_defaulted": services_prompt_defaulted,
         "services_result": services_result,
@@ -1753,6 +1868,9 @@ def format_init_summary(result: dict[str, Any]) -> str:
         lines.append(
             f"  Service preview:{sp.get('count', 0)} ({sp.get('os_name')}) -> {sp.get('target_dir')}"
         )
+    if result.get("posture_banner"):
+        for b_line in str(result["posture_banner"]).splitlines():
+            lines.append(f"  {b_line}")
     if result.get("trial_dir"):
         lines.append(f"  Trial copy:     {result['trial_dir']}")
         lines.append(f"  Launch UI:      python3 {result['trial_dir']}/eos/epic.py site serve --writable --port 8766")
