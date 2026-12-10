@@ -4,45 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane config-trust-manifests
+### Lane knowledge-factory
 
 #### Stream (no stream)
 
-- [S1-05](../work/S1-05.md) — Single-Source CORE_STAGES (KFL+DEC), V19 Card Keys, Core Manifests, Preserved Policy/Constitution Registry & Execution-Hash Hardening · gate G1
-
-### Lane cross-repo
-
-#### Stream (no stream)
-
-- [S1-03](../work/S1-03.md) — Lock-Free Multi-Repo Cross-Link Validator, Cycle Detector & Opaque Stall Escalation · gate G1
-
-### Lane formal-verification
-
-#### Stream (no stream)
-
-- [S1-02](../work/S1-02.md) — 8 Formal Lean 4 Gate Matrices (41->49, 0 sorry) & 2 Orthogonal TLA+ Models (7->9, 18 Configs) · gate G1
-
-### Lane remote-transport
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — SSRF-Guarded Pure-Stdlib Remote Transport, Physical Outbound Rate Fuse, External Effects Ledger & Guarded Auto-PR Push · gate G1
-
-### Lane schedule-triggers
-
-#### Stream (no stream)
-
-- [S1-04](../work/S1-04.md) — Pure-Stdlib Coalescing UTC 5-Field schedule: Cron Evaluator (min >= 60s, Zero Backfill) · gate G1
-
-### Lane templates-constitution
-
-#### Stream (no stream)
-
-- [S1-06](../work/S1-06.md) — 9 Composable Department/Team Governance Templates, Default EOS AI Constitution (Layer 0.5) & Blueprint Loader · gate G1
+- [S2-05](../work/S2-05.md) — Git-Native Knowledge Factory & Semantic Graph Reasoning (governs, ttl_expired, impact, eos_skills Layer-1 immutability & Templates) · gate G2A
 
 ## In progress
 
-_None._
+- [S2-01a](../work/S2-01a.md) — Unified Governance Engine (eos_mandates.py + eos_orchestrator.py), Default Constitution Layer 0.5, Decision Ledger & Causal Rollback Planner · gate G2A
+- [S2-01c](../work/S2-01c.md) — O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_recall.py, SCHEMA_VERSION=2) · gate G2A
+- [S2-02](../work/S2-02.md) — Offline-Deterministic GitHub Community Watcher, Quarantined Ingestion, Reply & Auto-PR Payload Bridge · gate G2A
 
 ## Blocked
 
@@ -52,37 +24,35 @@ _None._
 
 ### G1
 
-Open cards on this gate: 6 of 6; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-01 (todo)
+All 6 cards on this gate are done or dropped.
 
 ### G2A
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 5.
+Open cards on this gate: 4 of 4; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-02 (todo) → S2-01a (todo)
+Longest open chain (1 cards): S2-01a (in_progress)
 
 ### G2B
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 8.
+Open cards on this gate: 3 of 3; open cards upstream of them: 3.
 
-Longest open chain (3 cards): S1-02 (todo) → S2-01a (todo) → S2-01b (todo)
+Longest open chain (2 cards): S2-01a (in_progress) → S2-01b (todo)
 
 ### G2C
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 13.
+Open cards on this gate: 1 of 1; open cards upstream of them: 7.
 
-Longest open chain (4 cards): S1-02 (todo) → S2-01a (todo) → S2-01b (todo) → S2-04 (todo)
+Longest open chain (3 cards): S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo)
 
 ### G3
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 14.
+Open cards on this gate: 5 of 5; open cards upstream of them: 8.
 
-Longest open chain (8 cards): S1-02 (todo) → S2-01a (todo) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+Longest open chain (7 cards): S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ### Longest open chain overall
 
-8 cards: S1-02 (todo) → S2-01a (todo) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+7 cards: S2-01a (in_progress) → S2-01b (todo) → S2-04 (todo) → S3-01 (todo) → S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -92,19 +62,11 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · SSRF-Guarded Pure-Stdlib Remote Transport, Physical Outboun…"]:::todo
-    S1_02["S1-02 · 8 Formal Lean 4 Gate Matrices (41->49, 0 sorry) & 2 Orthogo…"]:::todo
-    S1_03["S1-03 · Lock-Free Multi-Repo Cross-Link Validator, Cycle Detector &…"]:::todo
-    S1_04["S1-04 · Pure-Stdlib Coalescing UTC 5-Field schedule: Cron Evaluator…"]:::todo
-    S1_05["S1-05 · Single-Source CORE_STAGES (KFL+DEC), V19 Card Keys, Core Ma…"]:::todo
-    S1_06["S1-06 · 9 Composable Department/Team Governance Templates, Default…"]:::todo
-  end
   subgraph stage_S2 [S2]
-    S2_01a["S2-01a · Unified Governance Engine (eos_mandates.py + eos_orchestrat…"]:::todo
+    S2_01a["S2-01a · Unified Governance Engine (eos_mandates.py + eos_orchestrat…"]:::in_progress
     S2_01b["S2-01b · Two-Tier Firewall (PRIV-05), Zero-False-Positive Privacy De…"]:::todo
-    S2_01c["S2-01c · O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_…"]:::todo
-    S2_02["S2-02 · Offline-Deterministic GitHub Community Watcher, Quarantined…"]:::todo
+    S2_01c["S2-01c · O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_…"]:::in_progress
+    S2_02["S2-02 · Offline-Deterministic GitHub Community Watcher, Quarantined…"]:::in_progress
     S2_03["S2-03 · Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines,…"]:::todo
     S2_04["S2-04 · Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga,…"]:::todo
     S2_05["S2-05 · Git-Native Knowledge Factory & Semantic Graph Reasoning (go…"]:::todo
@@ -117,24 +79,10 @@ graph TD
     S3_04["S3-04 · v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml…"]:::todo
     S3_05["S3-05 · Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD),…"]:::todo
   end
-  S1_02 --> S2_01a
-  S1_05 --> S2_01a
-  S1_06 --> S2_01a
-  S1_01 --> S2_01b
-  S1_02 --> S2_01b
-  S1_05 --> S2_01b
   S2_01a --> S2_01b
   S2_01c --> S2_01b
-  S1_05 --> S2_01c
-  S1_01 --> S2_02
-  S1_02 --> S2_02
-  S1_01 --> S2_03
-  S1_02 --> S2_03
-  S1_04 --> S2_03
-  S1_05 --> S2_03
   S2_01a --> S2_03
   S2_02 --> S2_03
-  S1_03 --> S2_04
   S2_01a --> S2_04
   S2_01b --> S2_04
   S2_01c --> S2_04
@@ -142,13 +90,6 @@ graph TD
   S2_03 --> S2_04
   S2_05 --> S2_04
   S2_06 --> S2_04
-  S1_02 --> S2_05
-  S1_04 --> S2_05
-  S1_05 --> S2_05
-  S1_06 --> S2_05
-  S1_02 --> S2_06
-  S1_04 --> S2_06
-  S1_05 --> S2_06
   S2_01a --> S2_06
   S2_04 --> S3_01
   S2_04 --> S3_02

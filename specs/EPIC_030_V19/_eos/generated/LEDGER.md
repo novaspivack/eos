@@ -8,16 +8,16 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 6 | 0 | 0 | 0 | 0 | 0 | 0 | 6 |
-| S2 | 8 | 0 | 0 | 0 | 0 | 0 | 0 | 8 |
+| S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
+| S2 | 5 | 3 | 0 | 0 | 0 | 0 | 0 | 8 |
 | S3 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **Total** | **19** | **0** | **0** | **0** | **0** | **0** | **0** | **19** |
+| **Total** | **10** | **3** | **0** | **6** | **0** | **0** | **0** | **19** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 0 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
+| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 6 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
 
 ## Cards
 
@@ -25,21 +25,21 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | SSRF-Guarded Pure-Stdlib Remote Transport, Physical Outbound Rate Fuse, External Effects Ledger & Guarded Auto-PR Push | todo | — | remote-transport | — | G1 | — |
-| [S1-02](../work/S1-02.md) | 8 Formal Lean 4 Gate Matrices (41->49, 0 sorry) & 2 Orthogonal TLA+ Models (7->9, 18 Configs) | todo | — | formal-verification | — | G1 | — |
-| [S1-03](../work/S1-03.md) | Lock-Free Multi-Repo Cross-Link Validator, Cycle Detector & Opaque Stall Escalation | todo | — | cross-repo | — | G1 | — |
-| [S1-04](../work/S1-04.md) | Pure-Stdlib Coalescing UTC 5-Field schedule: Cron Evaluator (min >= 60s, Zero Backfill) | todo | — | schedule-triggers | — | G1 | — |
-| [S1-05](../work/S1-05.md) | Single-Source CORE_STAGES (KFL+DEC), V19 Card Keys, Core Manifests, Preserved Policy/Constitution Registry & Execution-Hash Hardening | todo | — | config-trust-manifests | — | G1 | — |
-| [S1-06](../work/S1-06.md) | 9 Composable Department/Team Governance Templates, Default EOS AI Constitution (Layer 0.5) & Blueprint Loader | todo | — | templates-constitution | — | G1 | — |
+| [S1-01](../work/S1-01.md) | SSRF-Guarded Pure-Stdlib Remote Transport, Physical Outbound Rate Fuse, External Effects Ledger & Guarded Auto-PR Push | done | — | remote-transport | — | G1 | — |
+| [S1-02](../work/S1-02.md) | 8 Formal Lean 4 Gate Matrices (41->49, 0 sorry) & 2 Orthogonal TLA+ Models (7->9, 18 Configs) | done | — | formal-verification | — | G1 | — |
+| [S1-03](../work/S1-03.md) | Lock-Free Multi-Repo Cross-Link Validator, Cycle Detector & Opaque Stall Escalation | done | — | cross-repo | — | G1 | — |
+| [S1-04](../work/S1-04.md) | Pure-Stdlib Coalescing UTC 5-Field schedule: Cron Evaluator (min >= 60s, Zero Backfill) | done | — | schedule-triggers | — | G1 | — |
+| [S1-05](../work/S1-05.md) | Single-Source CORE_STAGES (KFL+DEC), V19 Card Keys, Core Manifests, Preserved Policy/Constitution Registry & Execution-Hash Hardening | done | — | config-trust-manifests | — | G1 | — |
+| [S1-06](../work/S1-06.md) | 9 Composable Department/Team Governance Templates, Default EOS AI Constitution (Layer 0.5) & Blueprint Loader | done | — | templates-constitution | — | G1 | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01a](../work/S2-01a.md) | Unified Governance Engine (eos_mandates.py + eos_orchestrator.py), Default Constitution Layer 0.5, Decision Ledger & Causal Rollback Planner | todo | — | governance-engine | — | G2A | S1-02, S1-05, S1-06 |
+| [S2-01a](../work/S2-01a.md) | Unified Governance Engine (eos_mandates.py + eos_orchestrator.py), Default Constitution Layer 0.5, Decision Ledger & Causal Rollback Planner | in_progress | — | governance-engine | — | G2A | S1-02, S1-05, S1-06 |
 | [S2-01b](../work/S2-01b.md) | Two-Tier Firewall (PRIV-05), Zero-False-Positive Privacy Defaults, Cloudflare Worker HMAC Update, Zero-PII Ship-to-Notify & Git-Base acceptance_sha256 Proof Guard | todo | — | intake-privacy-proof | — | G2B | S1-01, S1-02, S1-05, S2-01a, S2-01c |
-| [S2-01c](../work/S2-01c.md) | O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_recall.py, SCHEMA_VERSION=2) | todo | — | graphrag-recall | — | G2A | S1-05 |
-| [S2-02](../work/S2-02.md) | Offline-Deterministic GitHub Community Watcher, Quarantined Ingestion, Reply & Auto-PR Payload Bridge | todo | — | github-bridge | — | G2A | S1-01, S1-02 |
+| [S2-01c](../work/S2-01c.md) | O(N) Large-Graph Weighted Semantic GraphRAG (framework/eos_recall.py, SCHEMA_VERSION=2) | in_progress | — | graphrag-recall | — | G2A | S1-05 |
+| [S2-02](../work/S2-02.md) | Offline-Deterministic GitHub Community Watcher, Quarantined Ingestion, Reply & Auto-PR Payload Bridge | in_progress | — | github-bridge | — | G2A | S1-01, S1-02 |
 | [S2-03](../work/S2-03.md) | Hardened Autopilot v2 (3A-3D): Fix 6 Live v1.8.0 Landmines, 4-Phase Journal, Oscillation/Diff-Size Breakers, Multi-Wave + Cross-Model Verifier & Guarded Auto-PR | todo | — | autopilot-v2 | — | G2B | S1-01, S1-02, S1-04, S1-05, S2-01a, S2-02 |
 | [S2-04](../work/S2-04.md) | Core epic.py (DEC-* Blocking, 6-Step Causal Rollback Saga, v1.9.0 CLI), Worktree/Rewind/Board/Hook, Streams Stall Fix & Doctor DOC-18/DOC-19 | todo | — | core-cli-doctor | — | G2C | S1-03, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-05, S2-06 |
 | [S2-05](../work/S2-05.md) | Git-Native Knowledge Factory & Semantic Graph Reasoning (governs, ttl_expired, impact, eos_skills Layer-1 immutability & Templates) | todo | — | knowledge-factory | — | G2A | S1-02, S1-04, S1-05, S1-06 |
