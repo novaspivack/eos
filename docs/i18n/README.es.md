@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e0e7d3a0f53da9a396cff5a526eaae42d89a618a036e210359fdfe2026338634 -->
+<!-- eos-i18n-source-sha256: 5b71554de3a6576e6bfb4c8b90de8cdf6248028cb3dfdc7cd800ec41ecded5a2 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: OS multiagente 100 % gratuito, open source y nativo en Git
 
@@ -934,6 +934,6 @@ EOS tiene **doble licencia** (`Copyright (c) 2026 Nova Spivack`): código abiert
 - **Gratuito para proyectos personales y comerciales:** Individuos, investigadores, startups y empresas pueden instalar y usar libremente EOS como herramienta de desarrollo y flujo de trabajo dentro de repositorios personales o comerciales — ejecutar `eos/epic.py` para gestionar tu repositorio **no** convierte el código de tu propia aplicación en AGPL.
 - **Protección copyleft contra forks cerrados y SaaS alojados:** Cualquier persona que distribuya una versión modificada de EOS u opere una versión modificada en red/SaaS de EOS bajo la licencia de código abierto debe publicar el código fuente completo de sus modificaciones bajo AGPL-3.0.
 - **Licencias Comerciales:** Existen licencias comerciales independientes (para términos empresariales no AGPL, integración OEM, derivados propietarios u ofertas comerciales alojadas) disponibles a través de Nova Spivack.
-- **Contribuciones externas (`CLA.md`):** Los pull requests externos requieren aceptar el **[Acuerdo de Licencia de Colaborador (`CLA.md`)](../../CLA.md)** en lenguaje claro (conservas los derechos de autor de tu contribución mientras concedes derechos de autor y de patente tanto bajo AGPL-3.0 como bajo los términos comerciales de doble licencia). Consulta **[CONTRIBUTING.md](../../CONTRIBUTING.md)** para más detalles.
+- **Contribuciones externas (`CLA.md`):** Los pull requests externos requieren aceptar el **[Acuerdo de Licencia de Colaborador (`CLA.md`)](../../CLA.md)** en lenguaje claro (conservas los derechos de autor de tu contribución mientras concedes derechos de autor y de patente bajo `AGPL-3.0`, cualquier otra licencia de código abierto, código disponible o Fair Source, y términos comerciales o propietarios). Consulta **[CONTRIBUTING.md](../../CONTRIBUTING.md)** para más detalles.
 
 [↑ Volver arriba](#tabla-de-contenidos)

@@ -410,6 +410,8 @@
     humanAttentionFilter: "unread", // "unread" | "read" | "all"
     lifecycleOpen: false,
     lifecycleLoading: false,
+    lifecycleLoaded: false,
+    lifecycleError: false,
     lifecycleData: { archived: [], trashed: [], archived_count: 0, trashed_count: 0 },
     trashSelected: new Set(),
     purgePending: null,
@@ -749,6 +751,7 @@
     if (RUNTIME.writable && typeof b.unread_human_count === "number" && b.unread_human_count > effectiveUnread) {
       effectiveUnread = Number(b.unread_human_count || 0);
     }
+    const unreadMessageCount = effectiveUnread;
     const govSum = getGovernanceRuntimeSummary();
     if (govSum.pendingDecCount > 0) {
       effectiveUnread += govSum.pendingDecCount;
@@ -759,14 +762,21 @@
     if (pendProps > 0) {
       effectiveUnread += pendProps;
     }
-    const rawWaits = Array.isArray(b.human_waits) && b.human_waits.length
+    const rawWaits = Array.isArray(b.human_waits)
       ? b.human_waits
       : (Array.isArray(SNAP && SNAP.human_waits) ? SNAP.human_waits : []);
     const activeHumanWaits = rawWaits.length;
     if (activeHumanWaits > 0) {
       effectiveUnread += activeHumanWaits;
     }
-    return { items, unreadCount: effectiveUnread, pendingDecisions: govSum.pendingDecCount, pendingProposals: pendProps, activeHumanWaits };
+    return {
+      items,
+      unreadCount: effectiveUnread,
+      unreadMessageCount,
+      pendingDecisions: govSum.pendingDecCount,
+      pendingProposals: pendProps,
+      activeHumanWaits,
+    };
   }
 
   function getGovernanceRuntimeSummary() {
@@ -11290,7 +11300,7 @@
     const archives = Array.isArray(b.archives) ? b.archives : [];
     const effAtt = getEffectiveHumanAttentionState();
     const humanAttItems = effAtt.items;
-    const unreadHumanCount = effAtt.unreadCount;
+    const unreadHumanCount = effAtt.unreadMessageCount;
     const modQueueAll = Array.isArray(b.moderation_queue) ? b.moderation_queue : [];
     const pendingModItems = modQueueAll.filter((m) => String(m.approval_state || "").toLowerCase() === "pending_moderation");
 
@@ -11557,7 +11567,7 @@
 
     // Right Rail 1: Direct to You / Human Attention Panel
     const humanWaitsMap = new Map();
-    const rawWaitsList = Array.isArray(b.human_waits) && b.human_waits.length
+    const rawWaitsList = Array.isArray(b.human_waits)
       ? b.human_waits
       : (Array.isArray(SNAP.human_waits) ? SNAP.human_waits : []);
     rawWaitsList.forEach((w) => {
@@ -13913,9 +13923,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   function renderKanban() {
     const el = document.getElementById("panel-kanban");
-    if (RUNTIME.cards_lifecycle_api && !state.lifecycleLoaded && !state.lifecycleLoading) {
+    if (RUNTIME.cards_lifecycle_api && !state.lifecycleLoaded && !state.lifecycleLoading && !state.lifecycleError) {
       void loadCardsLifecycle().then(() => {
-        if (state.tab === "kanban") renderKanban();
+        if (state.lifecycleLoaded && state.tab === "kanban") renderKanban();
       });
     }
     const streams = SNAP.streams || [];
@@ -14437,6 +14447,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         state.lifecycleOpen = !state.lifecycleOpen;
         renderKanban();
         if (state.lifecycleOpen) {
+          state.lifecycleError = false;
           await loadCardsLifecycle();
           renderKanban();
         }
@@ -16121,6 +16132,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const proposals = Array.isArray(gov.proposals) ? gov.proposals : [];
     const decisions = Array.isArray(gov.decisions) ? gov.decisions : [];
     const openDecs = decisions.filter((d) => ["pending", "open", "resolved", "active"].includes(String((d && d.status) || "").toLowerCase()));
+    const rolledBackDecIds = new Set(
+      decisions
+        .filter((d) => String((d && d.status) || "").toLowerCase() === "rolled_back")
+        .map((d) => String((d && d.id) || "").trim())
+        .filter(Boolean)
+    );
     const _formatArticleNum = (rawId) => {
       const s = String(rawId || "").trim();
       const map = { article_1: "I", article_2: "II", article_3: "III", article_4: "IV", article_5: "V", "1": "I", "2": "II", "3": "III", "4": "IV", "5": "V" };
@@ -16323,7 +16340,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                       <span class="pill" dir="ltr">${esc(ev.policy_version_label || t("gov.policy_sync_badge", { epoch: Number(ev.mandate_epoch || epochNum) }))}</span>
-                      ${ev.decision_id && canWrite && RUNTIME.decision_rollback_preview_api ? `<button type="button" class="btn btn-sm pill-danger" data-rollback-decision="${esc(ev.decision_id)}">${esc(t("gov.disagree_rollback_btn"))}</button>` : ""}
+                      ${ev.decision_id && String(ev.event_type || "").toLowerCase() !== "decision_rolled_back" && !rolledBackDecIds.has(String(ev.decision_id || "").trim()) && canWrite && RUNTIME.decision_rollback_preview_api ? `<button type="button" class="btn btn-sm pill-danger" data-rollback-decision="${esc(ev.decision_id)}">${esc(t("gov.disagree_rollback_btn"))}</button>` : ""}
                     </div>
                   </div>
                   <div style="font-size:13px;margin-top:4px">${esc(ev.summary || "")}</div>
@@ -20981,9 +20998,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           archived_count: Number(data.archived_count || 0),
           trashed_count: Number(data.trashed_count || trashed.length),
         };
+        state.lifecycleError = false;
         state.lifecycleLoaded = true;
+      } else {
+        state.lifecycleError = true;
       }
     } catch (_err) {
+      state.lifecycleError = true;
       showToast(t("lifecycle.load_failed"), "error");
     } finally {
       state.lifecycleLoading = false;

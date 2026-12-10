@@ -4,11 +4,11 @@ Thank you for contributing to **EOS**! Whether you are fixing a bug, hardening M
 
 ---
 
-## 1. Contributor License Agreement (CLA) / Dual-License Contribution Grant
+## 1. Contributor License Agreement (CLA) / Contribution Grant
 
-EOS is open source under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** (`Copyright (c) 2026 Nova Spivack`), with **commercial dual-licensing rights** retained by Nova Spivack (see [PROVENANCE.md](PROVENANCE.md) and [README.md](README.md#license)).
+EOS is currently open source under the **[GNU Affero General Public License v3.0 (AGPL-3.0)](LICENSE)** (`Copyright (c) 2026 Nova Spivack`), with **commercial dual-licensing and future relicensing rights** retained by Nova Spivack (see [CLA.md](CLA.md), [PROVENANCE.md](PROVENANCE.md), and [README.md](README.md#license)).
 
-To keep both AGPL-3.0 open-source freedoms and commercial dual-licensing viable for the project without heavyweight paperwork, all external contributions are governed by the plain-English **[Contributor License Agreement (`CLA.md`)](CLA.md)**:
+To keep open-source freedoms, future licensing flexibility, and commercial dual-licensing legally clean for the project without heavyweight paperwork, all external contributions are governed by the plain-English **[Contributor License Agreement (`CLA.md`)](CLA.md)**:
 
 - By submitting a pull request to `novaspivack/eos` and checking the CLA / Contribution Grant box in [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md), you confirm that you have read and agree to **[CLA.md](CLA.md)**:
   1. Your contribution is your original work (or you have the necessary individual or corporate authority to submit it).

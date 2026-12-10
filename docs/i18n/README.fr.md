@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e0e7d3a0f53da9a396cff5a526eaae42d89a618a036e210359fdfe2026338634 -->
+<!-- eos-i18n-source-sha256: 5b71554de3a6576e6bfb4c8b90de8cdf6248028cb3dfdc7cd800ec41ecded5a2 -->
 
 # EOS : OS multi-agents 100 % gratuit, open source et natif Git
 
@@ -939,6 +939,6 @@ EOS est distribué sous **double licence** (`Copyright (c) 2026 Nova Spivack`) :
 - **Gratuit pour les projets personnels et commerciaux :** Particuliers, chercheurs, startups et entreprises peuvent librement installer et utiliser EOS comme outil de développement/workflow au sein de dépôts personnels ou commerciaux — exécuter `eos/epic.py` pour gérer votre dépôt ne rend **pas** votre propre code applicatif soumis à l'AGPL.
 - **Protection copyleft contre les forks fermés et le SaaS hébergé :** Quiconque distribue une version modifiée d'EOS ou exploite une version réseau/SaaS modifiée d'EOS sous la licence open source doit publier le code source complet de ses modifications sous AGPL-3.0.
 - **Licences commerciales :** Des licences commerciales distinctes (pour des clauses entreprise non-AGPL, l'intégration OEM, des dérivés propriétaires ou des offres commerciales hébergées) sont disponibles auprès de Nova Spivack.
-- **Contributions externes (`CLA.md`) :** Les pull requests externes requièrent l'acceptation du **[Contributor License Agreement (`CLA.md`)](../../CLA.md)** rédigé en langage clair (vous conservez le droit d'auteur sur votre contribution tout en accordant les droits d'auteur et de brevet sous les termes de la double licence AGPL-3.0 et commerciale). Voir **[CONTRIBUTING.md](../../CONTRIBUTING.md)** pour plus de détails.
+- **Contributions externes (`CLA.md`) :** Les pull requests externes requièrent l'acceptation du **[Contributor License Agreement (`CLA.md`)](../../CLA.md)** rédigé en langage clair (vous conservez le droit d'auteur sur votre contribution tout en accordant les droits d'auteur et de brevet sous `AGPL-3.0`, toute autre licence open source, source-available ou Fair Source, ainsi que sous des conditions commerciales ou propriétaires). Voir **[CONTRIBUTING.md](../../CONTRIBUTING.md)** pour plus de détails.
 
 [↑ Haut de page](#table-des-matières)

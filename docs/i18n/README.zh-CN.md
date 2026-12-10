@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e0e7d3a0f53da9a396cff5a526eaae42d89a618a036e210359fdfe2026338634 -->
+<!-- eos-i18n-source-sha256: 5b71554de3a6576e6bfb4c8b90de8cdf6248028cb3dfdc7cd800ec41ecded5a2 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 免费、开源、Git 原生的多智能体操作系统
 
@@ -934,6 +934,6 @@ EOS 采用**双重许可（Dual-Licensed）**（`Copyright (c) 2026 Nova Spivack
 - **个人与商业项目免费使用：** 个人、研究人员、初创公司及企业均可免费在个人或商业仓库中安装并使用 EOS 作为开发/工作流工具——运行 `eos/epic.py` 管理你的仓库并**不会**使你自己的应用代码受 AGPL 传染。
 - **防止闭源分叉与托管 SaaS 滥用的 Copyleft 保护：** 任何在开源许可下分发修改版 EOS 或运营修改版网络/SaaS EOS 服务的主体，均须在 AGPL-3.0 下公开其修改部分的完整源代码。
 - **商业许可：** 如需非 AGPL 企业条款、OEM 嵌入式集成、闭源衍生品或商业托管服务，可向 Nova Spivack 获取独立商业许可。
-- **外部贡献（`CLA.md`）：** 提交外部 Pull Request 需同意简明英语书写的 **[贡献者许可协议（`CLA.md`）](../../CLA.md)**（你保留对自己贡献的著作权，同时在 AGPL-3.0 与商业双重许可条款下授予版权与专利许可）。详情请参阅 **[CONTRIBUTING.md](../../CONTRIBUTING.md)**。
+- **外部贡献（`CLA.md`）：** 提交外部 Pull Request 需同意简明英语书写的 **[贡献者许可协议（`CLA.md`）](../../CLA.md)**（你保留对自己贡献的著作权，同时在 `AGPL-3.0`、任何其他开源/源码可用/Fair Source 许可及商业或专有许可条款下授予版权与专利许可）。详情请参阅 **[CONTRIBUTING.md](../../CONTRIBUTING.md)**。
 
 [↑ 返回顶部](#目录)

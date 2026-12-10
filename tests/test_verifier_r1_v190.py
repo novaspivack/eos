@@ -984,3 +984,99 @@ def test_p1_plan_decision_rollback_fails_closed_on_corrupt_or_insecure_external_
     plan = eos_mandates.plan_decision_rollback(repo, "DEC-EXT-01")
     assert isinstance(plan, dict)
     assert plan["decision_id"] == "DEC-EXT-01"
+
+
+# ---------------------------------------------------------------------------
+# 13. [P1-Delta] enrich_board_payload card_lifecycle_counts & app.js non-looping guard
+# ---------------------------------------------------------------------------
+
+
+def test_p1_delta_enrich_board_payload_card_lifecycle_counts_respects_exclude_private(tmp_path: Path) -> None:
+    import eos_card_lifecycle
+    import eos_site
+
+    repo = _init_git_repo(tmp_path / "lc_counts_repo")
+    pub_ep = repo / "specs" / "EPIC_001_PUB"
+    epic_mod.init_epic(pub_ep, "EPIC_001_PUB", "Public Epic", light=True)
+    ep = epic_mod.load_epic(pub_ep)
+    epic_mod.new_card(ep, "S1-01", "Public archived", "S1", status="done", owns_paths=["src/a.py"])
+    epic_mod.new_card(ep, "S1-02", "Public trashed", "S1", status="todo", owns_paths=["src/b.py"])
+
+    priv_ep = repo / "internal" / "specs" / "EPIC_099_PRV"
+    (repo / ".gitignore").write_text((repo / ".gitignore").read_text(encoding="utf-8") + "\ninternal/\n", encoding="utf-8")
+    epic_mod.init_epic(priv_ep, "EPIC_099_PRV", "Private Epic", light=True)
+    local_streams = repo / "eos" / "eos_local_streams.yaml"
+    local_streams.parent.mkdir(parents=True, exist_ok=True)
+    local_streams.write_text(
+        yaml.safe_dump(
+            {
+                "streams": [
+                    {
+                        "id": "priv_test",
+                        "label": "Private Test",
+                        "kind": "ledger",
+                        "private": True,
+                        "epic_dir": "internal/specs/EPIC_099_PRV",
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    pep = epic_mod.load_epic(priv_ep)
+    epic_mod.new_card(pep, "S1-03", "Private trashed", "S1", status="todo", owns_paths=["src/c.py"])
+
+    eos_card_lifecycle.archive_card(repo, pub_ep, "S1-01", actor="human", reason="done")
+    eos_card_lifecycle.trash_card(repo, pub_ep, "S1-02", actor="human", reason="dup")
+    eos_card_lifecycle.trash_card(repo, priv_ep, "S1-03", actor="human", reason="priv")
+
+    ctx_all = eos_site._RepoContext(
+        repo_id="lc_counts",
+        raw_repo_id="lc_counts",
+        repo_name="lc_counts",
+        repo_root=repo,
+        config_path=None,
+        extra_streams_path=None,
+        exclude_private=False,
+        requested_writable=True,
+        forced_readonly=False,
+        trust_status="verified",
+        trust_warnings=[],
+        csrf_token="tok",
+        cache_ttl_seconds=0.0,
+        epic_mod=epic_mod,
+        is_multi_repo=False,
+    )
+    enr_all = ctx_all.enrich_board_payload({})
+    assert enr_all["card_lifecycle_counts"] == {"archived": 1, "trashed": 2, "total": 3}
+
+    ctx_pub = eos_site._RepoContext(
+        repo_id="lc_counts",
+        raw_repo_id="lc_counts",
+        repo_name="lc_counts",
+        repo_root=repo,
+        config_path=None,
+        extra_streams_path=None,
+        exclude_private=True,
+        requested_writable=False,
+        forced_readonly=False,
+        trust_status="verified",
+        trust_warnings=[],
+        csrf_token="tok",
+        cache_ttl_seconds=0.0,
+        epic_mod=epic_mod,
+        is_multi_repo=False,
+    )
+    enr_pub = ctx_pub.enrich_board_payload({})
+    assert enr_pub["card_lifecycle_counts"] == {"archived": 1, "trashed": 1, "total": 2}
+
+
+def test_p1_delta_app_js_lifecycle_error_non_looping_and_rollback_suppression() -> None:
+    app_js = (REPO_ROOT / "framework" / "site_assets" / "app.js").read_text(encoding="utf-8")
+    assert "lifecycleError: false" in app_js
+    assert "!state.lifecycleError" in app_js
+    assert "if (state.lifecycleLoaded && state.tab === \"kanban\") renderKanban();" in app_js
+    assert "unreadMessageCount" in app_js
+    assert "rolledBackDecIds" in app_js
+    assert "decision_rolled_back" in app_js

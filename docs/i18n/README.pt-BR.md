@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e0e7d3a0f53da9a396cff5a526eaae42d89a618a036e210359fdfe2026338634 -->
+<!-- eos-i18n-source-sha256: 5b71554de3a6576e6bfb4c8b90de8cdf6248028cb3dfdc7cd800ec41ecded5a2 -->
 
 # EOS: OS multiagente 100% gratuito, open source e nativo em Git
 
@@ -941,6 +941,6 @@ O EOS possui **licenciamento duplo** (`Copyright (c) 2026 Nova Spivack`): códig
 - **Gratuito para projetos pessoais e comerciais:** Indivíduos, pesquisadores, startups e empresas podem instalar e usar livremente o EOS como ferramenta de desenvolvimento/fluxo de trabalho dentro de repositórios pessoais ou comerciais — executar `eos/epic.py` para gerenciar seu repositório **não** torna o código da sua própria aplicação AGPL.
 - **Proteção copyleft contra forks fechados e SaaS hospedados:** Qualquer pessoa que distribua uma versão modificada do EOS ou opere uma versão modificada em rede/SaaS do EOS sob a licença de código aberto deve disponibilizar o código-fonte completo de suas modificações sob a AGPL-3.0.
 - **Licenças Comerciais:** Licenças comerciais separadas (para termos corporativos não AGPL, incorporação OEM, derivados proprietários ou ofertas comerciais hospedadas) estão disponíveis junto a Nova Spivack.
-- **Contribuições externas (`CLA.md`):** Pull requests externos exigem concordar com o **[Acordo de Licença de Colaborador (`CLA.md`)](../../CLA.md)** em linguagem clara (você mantém os direitos autorais da sua contribuição enquanto concede direitos autorais e de patente tanto sob a AGPL-3.0 quanto sob os termos comerciais de licenciamento duplo). Consulte **[CONTRIBUTING.md](../../CONTRIBUTING.md)** para detalhes.
+- **Contribuições externas (`CLA.md`):** Pull requests externos exigem concordar com o **[Acordo de Licença de Colaborador (`CLA.md`)](../../CLA.md)** em linguagem clara (você mantém os direitos autorais da sua contribuição enquanto concede direitos autorais e de patente sob `AGPL-3.0`, qualquer outra licença de código aberto, código disponível ou Fair Source, e termos comerciais ou proprietários). Consulte **[CONTRIBUTING.md](../../CONTRIBUTING.md)** para detalhes.
 
 [↑ Voltar ao topo](#índice)

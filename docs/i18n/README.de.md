@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e0e7d3a0f53da9a396cff5a526eaae42d89a618a036e210359fdfe2026338634 -->
+<!-- eos-i18n-source-sha256: 5b71554de3a6576e6bfb4c8b90de8cdf6248028cb3dfdc7cd800ec41ecded5a2 -->
 
 # EOS: 100 % kostenloses, Git-natives Open-Source-Multi-Agenten-OS
 
@@ -941,6 +941,6 @@ EOS ist **dual-lizenziert** (`Copyright (c) 2026 Nova Spivack`): Open Source unt
 - **Kostenlos für persönliche und kommerzielle Projekte:** Einzelpersonen, Forschende, Startups und Unternehmen können EOS frei als Entwicklungs-/Workflow-Werkzeug in persönlichen oder kommerziellen Repositories installieren und nutzen — das Ausführen von `eos/epic.py` zur Verwaltung deines Repos macht deinen eigenen Anwendungscode **nicht** zu AGPL.
 - **Copyleft-Schutz gegen geschlossene Forks & gehostetes SaaS:** Jeder, der eine modifizierte Version von EOS verbreitet oder eine modifizierte Netzwerk-/SaaS-Version von EOS unter der Open-Source-Lizenz betreibt, muss den vollständigen Quellcode seiner Änderungen unter AGPL-3.0 veröffentlichen.
 - **Kommerzielle Lizenzen:** Separate kommerzielle Lizenzen (für nicht-AGPL-Enterprise-Bedingungen, OEM-Einbettung, proprietäre Derivate oder gehostete kommerzielle Angebote) sind über Nova Spivack erhältlich.
-- **Externe Beiträge (`CLA.md`):** Externe Pull Requests erfordern die Zustimmung zum verständlich formulierten **[Contributor License Agreement (`CLA.md`)](../../CLA.md)** (du behältst das Urheberrecht an deinem Beitrag und gewährst Urheber- und Patentrechte sowohl unter AGPL-3.0 als auch unter kommerziellen Dual-Licensing-Bedingungen). Siehe **[CONTRIBUTING.md](../../CONTRIBUTING.md)** für Details.
+- **Externe Beiträge (`CLA.md`):** Externe Pull Requests erfordern die Zustimmung zum verständlich formulierten **[Contributor License Agreement (`CLA.md`)](../../CLA.md)** (du behältst das Urheberrecht an deinem Beitrag und gewährst Urheber- und Patentrechte unter `AGPL-3.0`, jeder anderen Open-Source-, Source-Available- oder Fair-Source-Lizenz sowie unter kommerziellen oder proprietären Lizenzbedingungen). Siehe **[CONTRIBUTING.md](../../CONTRIBUTING.md)** für Details.
 
 [↑ Nach oben](#inhaltsverzeichnis)

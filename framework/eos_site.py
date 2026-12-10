@@ -4220,13 +4220,55 @@ class _RepoContext:
                 waits_list = []
             enriched["human_waits"] = waits_list
         if "card_lifecycle_counts" not in enriched and eos_card_lifecycle is not None:
+            arc_n = 0
+            tr_n = 0
             try:
-                lc_payload = _collect_cards_lifecycle_payload(self)
-                arc_n = int(lc_payload.get("archived_count") or 0)
-                tr_n = int(lc_payload.get("trashed_count") or 0)
-                enriched["card_lifecycle_counts"] = {"archived": arc_n, "trashed": tr_n, "total": arc_n + tr_n}
+                iter_fn = getattr(self.epic_mod, "_iter_repo_epics_for_board", None)
+                epics_iter = iter_fn(self.repo_root) if callable(iter_fn) else []
+                priv_epics_lc: set[str] = set()
+                priv_uids_lc: set[str] = set()
+                priv_cids_lc: set[str] = set()
+                if self.exclude_private:
+                    try:
+                        priv_scope_lc = streams.collect_private_board_scope(self.repo_root)
+                        priv_epics_lc = {str(e).strip().casefold() for e in (priv_scope_lc.get("priv_epic_names") or ()) if str(e).strip()}
+                        priv_uids_lc = {str(u).strip().casefold() for u in (priv_scope_lc.get("priv_card_uids") or ()) if str(u).strip()}
+                        priv_cids_lc = {str(c).strip().casefold() for c in (priv_scope_lc.get("priv_card_ids") or ()) if str(c).strip()}
+                    except Exception:  # noqa: BLE001 — fail closed on privacy scope errors
+                        epics_iter = []
+                for ep in epics_iter:
+                    if self.exclude_private:
+                        try:
+                            if eos_privacy.is_epic_in_private_stream(self.repo_root, ep.root) or ep.name.strip().casefold() in priv_epics_lc:
+                                continue
+                        except Exception:  # noqa: BLE001 — fail closed
+                            continue
+                    for row in eos_card_lifecycle.list_archived_cards(self.repo_root, ep.root):
+                        if not isinstance(row, dict):
+                            continue
+                        cid = str(row.get("id") or "").strip()
+                        if self.exclude_private and (
+                            bool(row.get("is_private"))
+                            or f"{ep.name}/{cid}".casefold() in priv_uids_lc
+                            or cid.casefold() in priv_cids_lc
+                        ):
+                            continue
+                        arc_n += 1
+                    for row in eos_card_lifecycle.list_trashed_cards(self.repo_root, ep.root):
+                        if not isinstance(row, dict):
+                            continue
+                        cid = str(row.get("id") or "").strip()
+                        if self.exclude_private and (
+                            bool(row.get("is_private"))
+                            or f"{ep.name}/{cid}".casefold() in priv_uids_lc
+                            or cid.casefold() in priv_cids_lc
+                        ):
+                            continue
+                        tr_n += 1
             except Exception:  # noqa: BLE001
-                enriched["card_lifecycle_counts"] = {"archived": 0, "trashed": 0, "total": 0}
+                arc_n = 0
+                tr_n = 0
+            enriched["card_lifecycle_counts"] = {"archived": arc_n, "trashed": tr_n, "total": arc_n + tr_n}
         return enriched
 
     def collect_enriched_board(self) -> dict[str, Any]:
@@ -4302,6 +4344,7 @@ class _RepoContext:
                     "untrusted_forced_readonly": self.forced_readonly,
                     "human_attention_items": sem_attn,
                     "human_waits": sem_waits,
+                    "card_lifecycle_counts": sem_board.get("card_lifecycle_counts") or {},
                     "local_identity": {
                         "uid": sem_ident.get("uid"),
                         "handle": sem_ident.get("handle"),
