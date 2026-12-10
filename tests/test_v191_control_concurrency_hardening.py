@@ -698,6 +698,25 @@ def test_ctl08_doctor_surfaces_errors_instead_of_swallowing_in_doc08_09_17_19(
     assert any("presence_probe_error" in f["category"] for f in by_code.get("DOC-17", []))
     assert any("privacy_probe_error" in f["category"] for f in by_code.get("DOC-19", []))
 
+    # Also verify DOC-07 stale-evidence and DOC-18 claim-PID probe error handlers report their own distinct codes
+    import streams as _streams_mod  # noqa: PLC0415
+
+    monkeypatch.setattr(_streams_mod, "scan_repo_stale_evidence", lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("stale probe boom")))
+
+    class _BoomEpicMod:
+        @staticmethod
+        def _iter_repo_epics_for_board(_root: Path) -> list[Any]:
+            raise RuntimeError("claim pid probe boom")
+
+    doc18_err = eos_doctor._scan_dead_in_progress_claim_pids_doc18(repo, epic_mod=_BoomEpicMod())
+    assert any(f["code"] == "DOC-18" and f["category"] == "claim_pid_probe_error" for f in doc18_err), doc18_err
+
+    rep_doc07 = eos_doctor.run_doctor(repo, include_global=False, check_epics=True, epic_mod=epic_mod)
+    assert any(
+        f["code"] == "DOC-07" and f["category"] == "stale_evidence_probe_error"
+        for f in rep_doc07["findings"]
+    ), rep_doc07["findings"]
+
 
 # ---------------------------------------------------------------------------
 # 8. CTL-09: eos_reflex runs cyclic deadlock guard BEFORE persisting counters

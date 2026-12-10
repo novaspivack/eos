@@ -161,7 +161,6 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "scripts/run_tlc.py",
     ".eos-local/**",
     ".git/**",
-    "eos/templates/mandates/**",
     "tests/holdout/**",
     "holdout/**",
 )
@@ -195,7 +194,6 @@ UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_email_cos.py",
     ".eos-local/**",
     ".git/**",
-    "eos/templates/mandates/**",
     "tests/holdout/**",
     "holdout/**",
 )

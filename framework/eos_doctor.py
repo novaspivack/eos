@@ -3538,12 +3538,12 @@ def _scan_governance_and_ledger_hygiene_doc19(
         except Exception as exc:  # noqa: BLE001
             findings.append(
                 {
-                    "code": "DOC-18",
-                    "category": "claim_pid_probe_error",
+                    "code": "DOC-19",
+                    "category": "privacy_probe_error",
                     "severity": "warning",
-                    "path": "_eos/work",
-                    "summary": f"Failed to scan in-progress claim PIDs: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
+                    "path": ".eos-local/private/policies",
+                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
                     "auto_fixable": False,
                 }
             )
@@ -4226,16 +4226,13 @@ def run_doctor(
                     details={"cards": [w["uid"] for w in _unhashed[:15]], "total_paths": _total_paths},
                 )
         except Exception as exc:  # noqa: BLE001
-            findings.append(
-                {
-                    "code": "DOC-18",
-                    "category": "claim_pid_probe_error",
-                    "severity": "warning",
-                    "path": "_eos/work",
-                    "summary": f"Failed to scan in-progress claim PIDs: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
-                    "auto_fixable": False,
-                }
+            _add(
+                code="DOC-07",
+                category="stale_evidence_probe_error",
+                severity="warning",
+                path="specs/",
+                summary=f"Failed to scan legacy done-card evidence hashes: {exc}",
+                recommendation="Run `python3 eos/epic.py stale` to inspect legacy done-card evidence hash state.",
             )
 
     # 8. Outbound webhook secret hygiene (DOC-09: never Git-tracked, 0600 permissions)

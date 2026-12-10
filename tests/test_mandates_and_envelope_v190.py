@@ -853,12 +853,13 @@ def test_v191_consuming_repo_lean_tla_scoping_and_human_directed_claim_envelope(
         "nested/master_policy.yaml",
         ".eos-local/mandate_state.json",
         ".git/config",
-        "eos/templates/mandates/strict.yaml",
         "tests/holdout/secret_eval.py",
         "holdout/hidden.py",
     )
     for p in universal_blocked:
         assert eos_mandates.is_constitutional_immutable_path(p, repo_root=consuming_repo) is True, p
+    # Mandate templates remain strictly L4 tier-locked (fail_tier_locked in PR proof & blocked at claim_card)
+    assert eos_mandates.classify_artifact_path("eos/templates/mandates/strict.yaml", repo_root=consuming_repo) == "L4"
 
     # 3. EOS source repo AND 1-arg default (repo_root=None) STILL block EOS-internal paths
     for eos_internal in (
