@@ -1,0 +1,993 @@
+"""End-to-End Control Loops, Single-Owner Actor Authority & Multi-Swarm Routing (EOS v1.9.0).
+
+Pure Python 3.9+ stdlib + PyYAML (via ``eos_config`` / ``epic``) + sibling core EOS
+modules only. 100% offline: zero network imports, zero ``eval``/``exec``, zero
+``subprocess``, zero ``framework/ -> modules/`` imports, zero nested locks.
+
+Provides:
+  1. Pure finite deterministic authority gate ``evaluate_control_loop_authority_gate``
+     (400 states: 5 topologies x 5 actors x 4 booleans, exported to Lean 4
+     ``ControlLoopAuthorityGateMatrix.lean``):
+       - Prevents CoS-vs-Autopilot-vs-Swarm-vs-Reflex double-dispatch wars via
+         strict single-owner authority per topology.
+       - Holds notices when ``watcher_active=False`` (``hold_for_human_triage``).
+       - Keeps quarantined ``INB-*`` drops non-dispatchable by automated actors
+         (``hold_quarantine_for_triage``).
+       - Halts ``reflex -> autopilot -> fail -> rewind -> reflex`` deadlocks
+         (``halt_cyclic_deadlock``).
+       - Blocks unsafe late injection into post-verification swarms
+         (``queue_next_wave_hold`` for non-human actors; explicit human override).
+  2. Topology detection (``detect_active_topology``), single-owner event
+     authority resolution (``resolve_single_owner_authority``), cyclic dispatch
+     deadlock detection (``detect_cyclic_dispatch_deadlock``), and multi-swarm
+     intake/control event routing (``route_control_event``).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import re
+from typing import Any, Iterable, Mapping, Sequence
+
+try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
+    import eos_config
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_config
+
+try:
+    import eos_orchestrator
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_orchestrator
+
+try:
+    import epic as epic_mod
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import epic as epic_mod
+
+
+# ---------------------------------------------------------------------------
+# Finite Gate Domains & Single-Owner Authority Constants
+# ---------------------------------------------------------------------------
+
+TOPOLOGIES: tuple[str, ...] = (
+    "solo",
+    "cos",
+    "autopilot_reflex",
+    "multi_swarm",
+    "hybrid_cos_swarm",
+)
+
+CONTROL_ACTORS: tuple[str, ...] = (
+    "human",
+    "cos",
+    "autopilot",
+    "reflex",
+    "swarm_coordinator",
+)
+
+AUTHORITY_DECISIONS: tuple[str, ...] = (
+    "allow_dispatch",
+    "allow_human_override",
+    "deny_non_authoritative_actor",
+    "hold_for_human_triage",
+    "hold_quarantine_for_triage",
+    "halt_cyclic_deadlock",
+    "queue_next_wave_hold",
+)
+
+# Strict single automated dispatcher per topology (None for ``solo``).
+# ``reflex`` is strictly $0 signal/classification only and never dispatches directly.
+TOPOLOGY_PRIMARY_DISPATCHER: dict[str, str | None] = {
+    "solo": None,
+    "cos": "cos",
+    "autopilot_reflex": "autopilot",
+    "multi_swarm": "swarm_coordinator",
+    "hybrid_cos_swarm": "cos",
+}
+
+_HUMAN_ONLY_EVENT_KINDS: frozenset[str] = frozenset(
+    {
+        "owner_inbox_item",
+        "owner_decision_required",
+        "decision_pending",
+        "human_only_capability",
+        "wake_on_ready",
+        "inbox_new_drop",
+        "email_intake_drop",
+        "intake_drop",
+        "github_issue_opened",
+        "github_discussion_opened",
+    }
+)
+
+_QUARANTINE_EVENT_KINDS: frozenset[str] = frozenset(
+    {
+        "inbox_new_drop",
+        "email_intake_drop",
+        "intake_drop",
+    }
+)
+
+_DISPATCHABLE_EVENT_KINDS: frozenset[str] = frozenset(
+    {
+        "card_ready_unclaimed",
+        "board_addressed_message",
+        "verify_failed",
+        "ci_failed",
+        "rewind_requested",
+        "cron_tick",
+        "schedule_due",
+        "decision_resolved",
+        "promoted_intake_card",
+        "route_to_swarm",
+        "dispatch",
+        "autopilot_dispatch",
+        "reflex_wake",
+    }
+)
+
+_POST_VERIFY_PHASES: frozenset[str] = frozenset(
+    {
+        "post_verify",
+        "post_verify_freeze",
+        "verify_freeze",
+        "verifying",
+        "verification",
+        "release_freeze",
+        "releasing",
+        "verified",
+    }
+)
+
+_CYCLE_REFLEX_TOKENS: frozenset[str] = frozenset(
+    {
+        "reflex",
+        "reflex_wake",
+        "wake_worker",
+        "wake_addressed_agent",
+        "wake_fixer_rewind",
+        "wake_scheduled_card",
+        "wake_unblocked_card",
+        "cron_tick",
+        "wake",
+    }
+)
+
+_CYCLE_AUTOPILOT_TOKENS: frozenset[str] = frozenset(
+    {
+        "autopilot",
+        "autopilot_dispatch",
+        "dispatch",
+        "dispatch_from_reflex",
+        "launch",
+        "launch_runner",
+        "claim",
+        "retry",
+        "self_heal_retry",
+    }
+)
+
+_CYCLE_FAIL_TOKENS: frozenset[str] = frozenset(
+    {
+        "fail",
+        "failed",
+        "verify_failed",
+        "ci_failed",
+        "test_failed",
+        "gate_failed",
+        "error",
+    }
+)
+
+_CYCLE_REWIND_TOKENS: frozenset[str] = frozenset(
+    {
+        "rewind",
+        "card_rewind",
+        "reopen",
+        "rollback",
+        "rewind_requested",
+    }
+)
+
+
+# ---------------------------------------------------------------------------
+# 1. Pure Finite Deterministic Gate (400 states -> ControlLoopAuthorityGateMatrix.lean)
+# ---------------------------------------------------------------------------
+
+
+def evaluate_control_loop_authority_gate(
+    topology: str,
+    actor: str,
+    item_quarantined: bool,
+    target_swarm_post_verify: bool,
+    cyclic_loop_detected: bool,
+    watcher_active: bool,
+) -> str:
+    """Evaluate the 400-state Control-Loop Authority & Routing gate.
+
+    Finite domain: 5 topologies x 5 actors x 4 booleans = 400 states.
+    100% pure, offline, side-effect-free, and fail-closed on unknown inputs.
+
+    Invariants enforced (in strict precedence order):
+      1. Unknown ``topology`` or ``actor`` -> ``deny_non_authoritative_actor``.
+      2. ``cyclic_loop_detected=True`` -> ``halt_cyclic_deadlock`` unconditionally
+         (circuit-breaks ``reflex -> autopilot -> fail -> rewind -> reflex``).
+      3. ``item_quarantined=True`` -> non-human actors NEVER dispatch
+         (``hold_quarantine_for_triage``); only ``human`` may triage/override
+         (``allow_human_override``).
+      4. ``actor="human"`` -> ``allow_human_override`` when
+         ``target_swarm_post_verify=True``, else ``allow_dispatch``.
+      5. Single-owner topology authority: only ``TOPOLOGY_PRIMARY_DISPATCHER[topology]``
+         may dispatch among automated actors; all other non-human actors receive
+         ``deny_non_authoritative_actor`` (zero double-dispatch wars).
+      6. ``watcher_active=False`` -> ``hold_for_human_triage`` (prevents silent
+         dropped notices when no watcher is active).
+      7. ``target_swarm_post_verify=True`` -> ``queue_next_wave_hold`` for
+         non-human actors (blocks unsafe late injection after verification).
+      8. Otherwise -> ``allow_dispatch``.
+    """
+    if topology not in TOPOLOGIES or actor not in CONTROL_ACTORS:
+        return "deny_non_authoritative_actor"
+
+    if bool(cyclic_loop_detected):
+        return "halt_cyclic_deadlock"
+
+    if bool(item_quarantined):
+        if actor == "human":
+            return "allow_human_override"
+        return "hold_quarantine_for_triage"
+
+    if actor == "human":
+        if bool(target_swarm_post_verify):
+            return "allow_human_override"
+        return "allow_dispatch"
+
+    primary_auto = TOPOLOGY_PRIMARY_DISPATCHER.get(topology)
+    if actor != primary_auto:
+        return "deny_non_authoritative_actor"
+
+    if not bool(watcher_active):
+        return "hold_for_human_triage"
+
+    if bool(target_swarm_post_verify):
+        return "queue_next_wave_hold"
+
+    return "allow_dispatch"
+
+
+# ---------------------------------------------------------------------------
+# Normalization & Offline Repo Inspection Helpers
+# ---------------------------------------------------------------------------
+
+
+def _normalize_token(raw: Any) -> str:
+    clean = re.sub(r"[\s\-/]+", "_", str(raw or "").strip().lower())
+    return re.sub(r"_+", "_", clean).strip("_")
+
+
+def _normalize_epic_token(epic: str | Path | None) -> str:
+    raw = str(epic or "").strip().replace("\\", "/")
+    if not raw:
+        return ""
+    raw = raw.rstrip("/")
+    parts = [p for p in raw.split("/") if p and p != "."]
+    if not parts:
+        return ""
+    if parts[-1] == "_eos" and len(parts) >= 2:
+        return parts[-2]
+    return parts[-1]
+
+
+def _normalize_actor(actor: str | None) -> str:
+    norm = _normalize_token(actor)
+    aliases = {
+        "owner": "human",
+        "leader": "human",
+        "human_owner": "human",
+        "chief_of_staff": "cos",
+        "orchestrator": "cos",
+        "coordinator": "swarm_coordinator",
+        "swarm": "swarm_coordinator",
+    }
+    return aliases.get(norm, norm)
+
+
+def _is_entry_post_verify(entry: Mapping[str, Any]) -> bool:
+    if bool(entry.get("post_verify")) or bool(entry.get("post_verify_freeze")) or bool(entry.get("verify_freeze")):
+        return True
+    for key in ("phase", "status", "stage_gate_state", "verification_state", "gate_state"):
+        val = _normalize_token(entry.get(key))
+        if val in _POST_VERIFY_PHASES:
+            return True
+    return False
+
+
+def _normalize_active_swarms(
+    active_swarms: Iterable[str | Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    by_epic: dict[str, dict[str, Any]] = {}
+    for item in active_swarms:
+        if isinstance(item, Mapping):
+            if item.get("active") is False or _normalize_token(item.get("status")) in ("released", "stopped", "inactive", "killed"):
+                continue
+            epic_id = _normalize_epic_token(item.get("epic") or item.get("epic_id") or item.get("id"))
+            if not epic_id:
+                continue
+            post_verify = _is_entry_post_verify(item)
+            agents_raw = item.get("agents")
+            agents = [str(a).strip() for a in agents_raw] if isinstance(agents_raw, (list, tuple, set)) else []
+            agent_single = str(item.get("agent") or "").strip()
+            if agent_single and agent_single not in agents:
+                agents.append(agent_single)
+            key = epic_id.casefold()
+            existing = by_epic.get(key)
+            if existing is None:
+                by_epic[key] = {
+                    "epic": epic_id,
+                    "post_verify": post_verify,
+                    "agents": agents,
+                }
+            else:
+                existing["post_verify"] = bool(existing["post_verify"] or post_verify)
+                for ag in agents:
+                    if ag not in existing["agents"]:
+                        existing["agents"].append(ag)
+        else:
+            epic_id = _normalize_epic_token(str(item or ""))
+            if not epic_id:
+                continue
+            key = epic_id.casefold()
+            if key not in by_epic:
+                by_epic[key] = {
+                    "epic": epic_id,
+                    "post_verify": False,
+                    "agents": [],
+                }
+    return list(by_epic.values())
+
+
+def _probe_presence_swarms_and_roles(
+    root: Path,
+    warnings: list[str],
+) -> tuple[list[dict[str, Any]], bool, bool, bool]:
+    """Read active sessions from ``.eos-board/presence.json`` offline without locks."""
+    try:
+        rows = eos_board.list_presence(root)
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"presence probe skipped: {exc}")
+        return [], False, False, False
+
+    swarm_items: list[dict[str, Any]] = []
+    cos_seen = False
+    autopilot_seen = False
+    watcher_seen = False
+
+    for rec in rows:
+        role = _normalize_token(rec.get("role"))
+        agent = _normalize_token(rec.get("agent"))
+        if role in ("cos", "chief_of_staff", "orchestrator", "program_lead") or agent in (
+            "cos",
+            "chief_of_staff",
+            "program_lead",
+        ):
+            cos_seen = True
+        if bool(rec.get("managed_by_autopilot")) or role == "autopilot" or agent == "autopilot":
+            autopilot_seen = True
+        if role in ("watcher", "watch", "reflex_watcher") or "watch" in agent:
+            watcher_seen = True
+
+        epic_id = _normalize_epic_token(rec.get("epic"))
+        if epic_id and role not in ("cos", "chief_of_staff", "orchestrator", "program_lead"):
+            swarm_items.append(
+                {
+                    "epic": epic_id,
+                    "post_verify": _is_entry_post_verify(rec),
+                    "agent": str(rec.get("agent") or "").strip(),
+                    "status": str(rec.get("status") or "active"),
+                }
+            )
+    return _normalize_active_swarms(swarm_items), cos_seen, autopilot_seen, watcher_seen
+
+
+def _probe_repo_control_flags(root: Path, warnings: list[str]) -> tuple[bool, bool, bool]:
+    """Inspect repo-local orchestrator/autopilot/reflex markers offline (no network, no locks)."""
+    cos_enabled = False
+    ap_enabled = False
+    rx_enabled = False
+
+    try:
+        pol = eos_orchestrator.effective_policy(root)
+        if bool(pol.get("enabled")) and str(pol.get("leader_type") or "").strip().lower() == "agent":
+            cos_enabled = True
+    except Exception as exc:  # noqa: BLE001
+        warnings.append(f"orchestrator policy probe skipped: {exc}")
+
+    local_dir = root / ".eos-local"
+    if local_dir.is_symlink() or (local_dir.exists() and not local_dir.resolve().is_relative_to(root)):
+        warnings.append("Refused symlinked or escaping .eos-local directory")
+        return cos_enabled, ap_enabled, rx_enabled
+
+    ap_state_file = local_dir / "autopilot_state.json"
+    if ap_state_file.is_file() and not ap_state_file.is_symlink() and ap_state_file.resolve().is_relative_to(root):
+        try:
+            data = json.loads(ap_state_file.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("enabled") is True:
+                ap_enabled = True
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"autopilot_state probe skipped: {exc}")
+
+    rx_yaml = local_dir / "reflex.yaml"
+    rx_state = local_dir / "reflex_state.json"
+    if rx_yaml.is_file() and not rx_yaml.is_symlink() and rx_yaml.resolve().is_relative_to(root):
+        rx_enabled = True
+    elif rx_state.is_file() and not rx_state.is_symlink() and rx_state.resolve().is_relative_to(root):
+        try:
+            data = json.loads(rx_state.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and not bool(data.get("disabled", False)):
+                rx_enabled = True
+        except Exception as exc:  # noqa: BLE001
+            warnings.append(f"reflex_state probe skipped: {exc}")
+
+    return cos_enabled, ap_enabled, rx_enabled
+
+
+def _discover_epics_offline(root: Path) -> list[Any]:
+    epics: list[Any] = []
+    seen: set[Path] = set()
+    if (root / "_eos" / "work").is_dir():
+        try:
+            root_ep = epic_mod.load_epic(root)
+            seen.add(root_ep.root.resolve())
+            epics.append(root_ep)
+        except Exception:
+            pass
+    try:
+        iter_epics = epic_mod._iter_repo_epics_for_board(root)
+    except Exception:
+        iter_epics = []
+    for ep in iter_epics:
+        resolved = ep.root.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            epics.append(ep)
+    return epics
+
+
+def _read_epic_frontmatter(ep: Any, root: Path) -> dict[str, Any]:
+    if ep.root.is_symlink() or ep.eos.is_symlink():
+        return {}
+    epic_md = ep.eos / "EPIC.md"
+    if not epic_md.is_file() or epic_md.is_symlink():
+        return {}
+    try:
+        if not epic_md.resolve().is_relative_to(root):
+            return {}
+        raw = epic_md.read_text(encoding="utf-8", errors="replace")
+        if not raw.startswith("---"):
+            return {}
+        parts = raw.split("---", 2)
+        if len(parts) < 3:
+            return {}
+        fm = eos_config.yaml_safe_load(parts[1])
+        return dict(fm) if isinstance(fm, Mapping) else {}
+    except Exception:
+        return {}
+
+
+def _check_epic_post_verify_on_disk(root: Path, epic_token: str) -> bool:
+    if not epic_token:
+        return False
+    target_cf = epic_token.casefold()
+    for ep in _discover_epics_offline(root):
+        fm = _read_epic_frontmatter(ep, root)
+        ep_id = _normalize_epic_token(fm.get("id") or ep.name)
+        if ep.name.casefold() != target_cf and ep_id.casefold() != target_cf:
+            continue
+        return _is_entry_post_verify(fm)
+    return False
+
+
+def _check_card_quarantined_on_disk(root: Path, card_id: str | None) -> bool:
+    cid = str(card_id or "").strip()
+    if not cid or "/" in cid or "\\" in cid or ".." in cid:
+        return False
+    for ep in _discover_epics_offline(root):
+        if ep.root.is_symlink() or ep.eos.is_symlink() or ep.work.is_symlink():
+            continue
+        card_path = ep.work / f"{cid}.md"
+        if not card_path.is_file() or card_path.is_symlink():
+            continue
+        try:
+            if not card_path.resolve().is_relative_to(root):
+                continue
+            card = epic_mod.parse_card(card_path)
+            if bool(card.meta.get("quarantine", False)):
+                return True
+            fm = _read_epic_frontmatter(ep, root)
+            ep_kind = _normalize_token(fm.get("kind"))
+            if ep_kind == "triage_inbox" and not bool(card.meta.get("human_promoted", False)):
+                return True
+        except Exception:
+            return False
+    return False
+
+
+def _parse_event_timestamp(raw: Any) -> float | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, (int, float)):
+        return float(raw)
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        pass
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _classify_cycle_phase(ev: Mapping[str, Any]) -> str | None:
+    for key in ("phase", "event_kind", "kind", "event_type", "action", "outcome", "status"):
+        tok = _normalize_token(ev.get(key))
+        if not tok:
+            continue
+        if tok in _CYCLE_REWIND_TOKENS:
+            return "rewind"
+        if tok in _CYCLE_FAIL_TOKENS:
+            return "fail"
+        if tok in _CYCLE_AUTOPILOT_TOKENS:
+            return "autopilot"
+        if tok in _CYCLE_REFLEX_TOKENS:
+            return "reflex"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 2. Control-Loop Authority & Multi-Swarm Router
+# ---------------------------------------------------------------------------
+
+
+def detect_active_topology(
+    repo_root: Path | str,
+    *,
+    active_swarms: Iterable[str | Mapping[str, Any]] | None = None,
+    has_cos: bool = False,
+    autopilot_enabled: bool = False,
+    reflex_enabled: bool = False,
+) -> dict[str, Any]:
+    """Detect the active EOS control topology for ``repo_root``.
+
+    Precedence across the 5 canonical topologies:
+      1. ``hybrid_cos_swarm``: ``has_cos=True`` and at least 1 active swarm.
+      2. ``cos``: ``has_cos=True`` and 0 active swarms.
+      3. ``multi_swarm``: 2+ concurrent active swarms (without CoS).
+      4. ``autopilot_reflex``: Autopilot and/or $0 Reflex active (without CoS and <2 swarms).
+      5. ``solo``: Human-only default.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    warnings: list[str] = []
+
+    if active_swarms is not None:
+        swarms = _normalize_active_swarms(active_swarms)
+        eff_cos = bool(has_cos)
+        eff_autopilot = bool(autopilot_enabled)
+        eff_reflex = bool(reflex_enabled)
+        watcher_seen = False
+    else:
+        swarms, pres_cos, pres_ap, watcher_seen = _probe_presence_swarms_and_roles(root, warnings)
+        repo_cos, repo_ap, repo_rx = _probe_repo_control_flags(root, warnings)
+        eff_cos = bool(has_cos or pres_cos or repo_cos)
+        eff_autopilot = bool(autopilot_enabled or pres_ap or repo_ap)
+        eff_reflex = bool(reflex_enabled or repo_rx)
+
+    active_epic_ids = [s["epic"] for s in swarms]
+    swarm_count = len(active_epic_ids)
+
+    if eff_cos and swarm_count >= 1:
+        topology = "hybrid_cos_swarm"
+    elif eff_cos:
+        topology = "cos"
+    elif swarm_count >= 2:
+        topology = "multi_swarm"
+    elif eff_autopilot or eff_reflex:
+        topology = "autopilot_reflex"
+    else:
+        topology = "solo"
+
+    primary_owner = TOPOLOGY_PRIMARY_DISPATCHER.get(topology) or "human"
+
+    return {
+        "repo_root": str(root),
+        "topology": topology,
+        "has_cos": eff_cos,
+        "autopilot_enabled": eff_autopilot,
+        "reflex_enabled": eff_reflex,
+        "active_swarms": swarms,
+        "active_epic_ids": active_epic_ids,
+        "swarm_count": swarm_count,
+        "primary_owner": primary_owner,
+        "watcher_active_detected": watcher_seen,
+        "warnings": warnings,
+    }
+
+
+def resolve_single_owner_authority(
+    topology: str,
+    event_kind: str,
+) -> dict[str, Any]:
+    """Return the exact single primary owner and escalation path for ``(topology, event_kind)``.
+
+    Ensures zero CoS-vs-Autopilot-vs-Swarm-vs-Reflex double-dispatch wars:
+    every ``(topology, event_kind)`` pair resolves to exactly ONE ``primary_owner``
+    plus an explicit list of ``forbidden_competing_actors`` and a bounded
+    ``escalation_path`` terminating at ``human``.
+    """
+    norm_event = _normalize_token(event_kind) or "unknown"
+    if topology not in TOPOLOGIES:
+        return {
+            "topology": topology,
+            "event_kind": norm_event,
+            "primary_owner": "human",
+            "secondary_signal_actor": None,
+            "can_auto_dispatch": False,
+            "escalation_path": ["human"],
+            "forbidden_competing_actors": ["cos", "autopilot", "reflex", "swarm_coordinator"],
+            "reason": f"Unknown topology {topology!r}; failed closed to human ownership.",
+        }
+
+    is_human_only_event = norm_event in _HUMAN_ONLY_EVENT_KINDS
+    is_dispatchable = norm_event in _DISPATCHABLE_EVENT_KINDS
+    primary_auto = TOPOLOGY_PRIMARY_DISPATCHER.get(topology)
+
+    if is_human_only_event or primary_auto is None or not is_dispatchable:
+        primary_owner = "human"
+        can_auto_dispatch = False
+        escalation_path = ["human"]
+        secondary = "reflex" if (topology == "autopilot_reflex" and norm_event in _QUARANTINE_EVENT_KINDS) else None
+        forbidden = [a for a in CONTROL_ACTORS if a != "human"]
+        if primary_auto is None:
+            reason = f"Solo topology reserves execution authority strictly for 'human' on {norm_event!r}."
+        elif is_human_only_event:
+            reason = f"Event {norm_event!r} requires human triage/adjudication and never auto-dispatches."
+        else:
+            reason = f"Event {norm_event!r} is non-dispatchable under automated authority; owned by 'human'."
+    else:
+        primary_owner = primary_auto
+        can_auto_dispatch = True
+        secondary = "reflex" if topology == "autopilot_reflex" else None
+        forbidden = [a for a in CONTROL_ACTORS if a not in ("human", primary_owner)]
+        if topology == "hybrid_cos_swarm":
+            escalation_path = ["cos", "human"]
+            reason = (
+                f"Hybrid CoS+Swarm topology assigns single dispatch & routing authority to 'cos' "
+                f"for {norm_event!r}; swarm_coordinator/autopilot/reflex cannot double-dispatch."
+            )
+        elif topology == "multi_swarm":
+            escalation_path = ["swarm_coordinator", "human"]
+            reason = (
+                f"Multi-Swarm topology assigns single epic-scoped dispatch authority to "
+                f"'swarm_coordinator' for {norm_event!r}."
+            )
+        elif topology == "autopilot_reflex":
+            escalation_path = ["autopilot", "human"]
+            reason = (
+                f"Autopilot+Reflex topology assigns single dispatch authority to 'autopilot' "
+                f"for {norm_event!r} ($0 'reflex' only classifies/signals)."
+            )
+        else:  # "cos"
+            escalation_path = ["cos", "human"]
+            reason = f"CoS topology assigns single dispatch authority to 'cos' for {norm_event!r}."
+
+    return {
+        "topology": topology,
+        "event_kind": norm_event,
+        "primary_owner": primary_owner,
+        "secondary_signal_actor": secondary,
+        "can_auto_dispatch": can_auto_dispatch,
+        "escalation_path": escalation_path,
+        "forbidden_competing_actors": forbidden,
+        "reason": reason,
+    }
+
+
+def detect_cyclic_dispatch_deadlock(
+    history_events: Iterable[Mapping[str, Any]],
+    *,
+    card_id: str | None,
+    max_cycles: int = 2,
+    window_seconds: int = 3600,
+) -> dict[str, Any]:
+    """Detect cyclic ``reflex -> autopilot -> fail -> rewind -> reflex`` deadlocks.
+
+    Filters ``history_events`` to ``card_id`` (if given) within the rolling
+    ``window_seconds`` window anchored at the newest timestamp in the filtered
+    stream (deterministic without wall-clock dependence). Counts closed failure/rewind
+    dispatch cycles and trips when ``cycle_count >= max(1, max_cycles)``.
+    """
+    clean_card = str(card_id or "").strip()
+    eff_max_cycles = max(1, int(max_cycles)) if not isinstance(max_cycles, bool) else 2
+    eff_window = max(1, int(window_seconds)) if not isinstance(window_seconds, bool) else 3600
+
+    matched: list[tuple[int, float | None, Mapping[str, Any]]] = []
+    for idx, ev in enumerate(history_events or ()):
+        if not isinstance(ev, Mapping):
+            continue
+        ev_card = str(ev.get("card_id") or ev.get("card") or "").strip()
+        if clean_card and ev_card and ev_card != clean_card:
+            continue
+        if clean_card and not ev_card:
+            continue
+        ts = None
+        for tkey in ("timestamp", "ts", "at", "created_at"):
+            if tkey in ev:
+                ts = _parse_event_timestamp(ev.get(tkey))
+                if ts is not None:
+                    break
+        matched.append((idx, ts, ev))
+
+    parsed_ts = [ts for _, ts, _ in matched if ts is not None]
+    if parsed_ts:
+        latest_ts = max(parsed_ts)
+        cutoff = latest_ts - float(eff_window)
+        windowed = [item for item in matched if item[1] is None or item[1] >= cutoff]
+        windowed.sort(key=lambda item: (item[1] if item[1] is not None else latest_ts, item[0]))
+    else:
+        windowed = matched
+
+    cycle_count = 0
+    saw_entry = False
+    saw_fail = False
+    observed_phases: list[str] = []
+
+    for _, _, ev in windowed:
+        phase = _classify_cycle_phase(ev)
+        if phase is None:
+            continue
+        observed_phases.append(phase)
+        if phase in ("reflex", "autopilot"):
+            if saw_entry and saw_fail:
+                # Previous dispatch iteration failed without an explicit rewind before re-entry.
+                cycle_count += 1
+                saw_fail = False
+            saw_entry = True
+        elif phase == "fail":
+            if saw_entry:
+                saw_fail = True
+        elif phase == "rewind":
+            if saw_entry:
+                cycle_count += 1
+                saw_entry = False
+                saw_fail = False
+
+    if saw_entry and saw_fail:
+        # Count consecutive trailing fail only if an earlier cycle already tripped or it's already >=2 phases
+        # Wait: if `[reflex, autopilot, fail, rewind, reflex, autopilot, fail]` -> 1 rewind + 1 trailing fail = 2 cycles.
+        if cycle_count >= 1:
+            cycle_count += 1
+
+    detected = cycle_count >= eff_max_cycles
+    if detected:
+        reason = (
+            f"Detected {cycle_count} cyclic dispatch/fail/rewind iteration(s) for "
+            f"{clean_card or '<card>'} within {eff_window}s (threshold={eff_max_cycles}); halting loop."
+        )
+    else:
+        reason = (
+            f"No cyclic deadlock ({cycle_count}/{eff_max_cycles} cycle(s) observed for "
+            f"{clean_card or '<card>'} within {eff_window}s)."
+        )
+
+    return {
+        "cyclic_loop_detected": detected,
+        "card_id": clean_card or None,
+        "cycle_count": cycle_count,
+        "max_cycles": eff_max_cycles,
+        "window_seconds": eff_window,
+        "events_in_window": len(windowed),
+        "phases_observed": observed_phases,
+        "reason": reason,
+    }
+
+
+def route_control_event(
+    repo_root: Path | str,
+    *,
+    event_kind: str,
+    actor: str,
+    target_epic: str | None = None,
+    card_id: str | None = None,
+    item_quarantined: bool = False,
+    target_swarm_post_verify: bool = False,
+    active_swarms: Iterable[str | Mapping[str, Any]] | None = None,
+    history_events: Iterable[Mapping[str, Any]] = (),
+    has_cos: bool = False,
+    autopilot_enabled: bool = False,
+    reflex_enabled: bool = False,
+    watcher_active: bool = True,
+    explicit_human_override: bool | None = None,
+) -> dict[str, Any]:
+    """Plan and adjudicate a control-loop routing decision across topologies and swarms.
+
+    Combines ``detect_active_topology``, ``resolve_single_owner_authority``,
+    ``detect_cyclic_dispatch_deadlock``, and ``evaluate_control_loop_authority_gate``
+    to return a single structured routing verdict with ``decision``, ``owner``,
+    ``route_target`` (e.g. ``--to-epic <EPIC>`` or ``owner_inbox_hold``),
+    ``reason``, and ``topology``.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    norm_event = _normalize_token(event_kind) or "unknown"
+    norm_actor = _normalize_actor(actor)
+    clean_target_epic = _normalize_epic_token(target_epic)
+
+    topo_info = detect_active_topology(
+        root,
+        active_swarms=active_swarms,
+        has_cos=has_cos,
+        autopilot_enabled=autopilot_enabled,
+        reflex_enabled=reflex_enabled,
+    )
+    topology = str(topo_info["topology"])
+    swarm_entries: list[dict[str, Any]] = list(topo_info["active_swarms"])
+    active_epic_ids: list[str] = list(topo_info["active_epic_ids"])
+
+    # Determine target swarm liveness and post-verify freeze status.
+    target_swarm_active = False
+    swarm_entry_post_verify = False
+    if clean_target_epic:
+        target_cf = clean_target_epic.casefold()
+        for sw in swarm_entries:
+            if str(sw.get("epic") or "").casefold() == target_cf:
+                target_swarm_active = True
+                if bool(sw.get("post_verify")):
+                    swarm_entry_post_verify = True
+                break
+
+    disk_post_verify = _check_epic_post_verify_on_disk(root, clean_target_epic) if clean_target_epic else False
+    eff_post_verify = bool(target_swarm_post_verify or swarm_entry_post_verify or disk_post_verify)
+
+    disk_quarantined = _check_card_quarantined_on_disk(root, card_id)
+    eff_quarantined = bool(item_quarantined or (norm_event in _QUARANTINE_EVENT_KINDS) or disk_quarantined)
+
+    cycle_info = detect_cyclic_dispatch_deadlock(history_events, card_id=card_id)
+    cyclic_detected = bool(cycle_info["cyclic_loop_detected"])
+
+    authority = resolve_single_owner_authority(topology, norm_event)
+
+    gate_decision = evaluate_control_loop_authority_gate(
+        topology=topology,
+        actor=norm_actor,
+        item_quarantined=eff_quarantined,
+        target_swarm_post_verify=eff_post_verify,
+        cyclic_loop_detected=cyclic_detected,
+        watcher_active=bool(watcher_active),
+    )
+
+    decision = gate_decision
+    if norm_actor == "human" and explicit_human_override is False and (eff_quarantined or eff_post_verify):
+        decision = "hold_quarantine_for_triage" if eff_quarantined else "queue_next_wave_hold"
+    elif norm_actor != "human" and decision == "allow_dispatch" and not authority["can_auto_dispatch"]:
+        decision = "hold_for_human_triage"
+
+    # Resolve authoritative next-step owner and route_target.
+    if decision == "halt_cyclic_deadlock":
+        owner = "human"
+        route_target = "owner_inbox_hold"
+        reason = cycle_info["reason"]
+    elif decision == "hold_quarantine_for_triage":
+        owner = "human"
+        route_target = "owner_inbox_hold"
+        reason = (
+            f"Quarantined item ({card_id or norm_event}) cannot be dispatched by {norm_actor!r}; "
+            "held in #1 Inbox for human triage."
+        )
+    elif decision == "hold_for_human_triage":
+        owner = "human"
+        route_target = "owner_inbox_hold"
+        if not bool(watcher_active):
+            reason = (
+                f"No active watcher running; holding {norm_event!r} in Owner Inbox "
+                "so notices are not dropped silently."
+            )
+        else:
+            reason = authority["reason"]
+    elif decision == "queue_next_wave_hold":
+        owner = str(authority["primary_owner"])
+        route_target = f"queue_next_wave:{clean_target_epic}" if clean_target_epic else "queue_next_wave"
+        reason = (
+            f"Target swarm {clean_target_epic or '<swarm>'} is in post-verification freeze; "
+            f"queued for next wave instead of unsafe late injection (non-human actor {norm_actor!r})."
+        )
+    elif decision == "deny_non_authoritative_actor":
+        owner = str(authority["primary_owner"])
+        route_target = "owner_inbox_hold" if owner == "human" else f"delegate_to:{owner}"
+        reason = (
+            f"Actor {norm_actor!r} lacks dispatch authority in topology {topology!r}; "
+            f"single authoritative owner is {owner!r} (prevents double-dispatch war)."
+        )
+    else:
+        # allow_dispatch or allow_human_override
+        owner = norm_actor
+        if clean_target_epic:
+            if target_swarm_active:
+                route_target = f"--to-epic {clean_target_epic}"
+                reason = (
+                    f"Authorized {norm_actor!r} routing {norm_event!r} into active pre-verify "
+                    f"swarm via --to-epic {clean_target_epic}."
+                )
+            elif active_epic_ids and topology in ("multi_swarm", "hybrid_cos_swarm"):
+                route_target = f"offline_epic_queue:{clean_target_epic}"
+                reason = (
+                    f"Target epic {clean_target_epic} has no active swarm session; "
+                    "queued to epic intake instead of live --to-epic."
+                )
+            else:
+                route_target = f"--to-epic {clean_target_epic}"
+                reason = f"Authorized {norm_actor!r} targeting {clean_target_epic} via --to-epic {clean_target_epic}."
+        elif topology == "hybrid_cos_swarm" and len(active_epic_ids) == 1:
+            inferred_epic = active_epic_ids[0]
+            route_target = f"--to-epic {inferred_epic}"
+            clean_target_epic = inferred_epic
+            target_swarm_active = True
+            reason = f"Authorized {norm_actor!r} routing {norm_event!r} to sole active swarm --to-epic {inferred_epic}."
+        elif topology == "autopilot_reflex":
+            route_target = "local_autopilot_dispatch"
+            reason = f"Authorized {norm_actor!r} executing local autopilot dispatch for {norm_event!r}."
+        elif norm_actor == "human":
+            route_target = "human_direct_dispatch"
+            reason = f"Human sovereign dispatch authorized for {norm_event!r}."
+        else:
+            route_target = f"{norm_actor}_dispatch"
+            reason = f"Authorized {norm_actor!r} dispatch for {norm_event!r} in topology {topology!r}."
+
+        if decision == "allow_human_override":
+            reason = f"Explicit human override authorized: {reason}"
+
+    return {
+        "decision": decision,
+        "allowed": decision in ("allow_dispatch", "allow_human_override"),
+        "owner": owner,
+        "primary_authority": str(authority["primary_owner"]),
+        "route_target": route_target,
+        "target_epic": clean_target_epic or None,
+        "target_swarm_active": target_swarm_active,
+        "target_swarm_post_verify": eff_post_verify,
+        "item_quarantined": eff_quarantined,
+        "cyclic_loop_detected": cyclic_detected,
+        "cycle_count": int(cycle_info["cycle_count"]),
+        "watcher_active": bool(watcher_active),
+        "topology": topology,
+        "actor": norm_actor,
+        "event_kind": norm_event,
+        "escalation_path": list(authority["escalation_path"]),
+        "requires_explicit_override": decision == "allow_human_override",
+        "reason": reason,
+    }
+
+
+__all__ = [
+    "AUTHORITY_DECISIONS",
+    "CONTROL_ACTORS",
+    "TOPOLOGIES",
+    "TOPOLOGY_PRIMARY_DISPATCHER",
+    "detect_active_topology",
+    "detect_cyclic_dispatch_deadlock",
+    "evaluate_control_loop_authority_gate",
+    "resolve_single_owner_authority",
+    "route_control_event",
+]
