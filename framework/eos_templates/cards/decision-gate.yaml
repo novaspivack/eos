@@ -1,0 +1,24 @@
+name: decision-gate
+title: "Decision Gate ({{decision_id}}): {{decision_subject}}"
+description: "Blocking DEC-* adjudication gate pinning awaiting_decision and decision_domains for human or governed sign-off."
+stage: DEC
+kind: task
+tags: [decision-gate, governance]
+awaiting: owner
+question: "Adjudicate pending decision {{decision_id}} for {{decision_subject}}?"
+vars:
+  decision_id: "DEC-PENDING"
+  decision_subject: "Policy / Architecture Tradeoff"
+  decision_domain: "governance"
+extra_meta:
+  awaiting_decision: "{{decision_id}}"
+  decision_domains:
+    - "{{decision_domain}}"
+scope: |
+  Present blocking decision {{decision_id}} ({{decision_subject}}) across domains [{{decision_domain}}]:
+  1. Summarize concrete options, downstream blast radius (`impact()`), and constitutional/mandate constraints.
+  2. Block downstream execution unconditionally until explicit adjudication is recorded in `DECISIONS.md` and `decision_ledger.json`.
+  3. Clear `awaiting` / `awaiting_decision` only after authorized resolution (never self-resolve or bypass).
+acceptance: |
+  Decision {{decision_id}} adjudicated with rationale recorded in `DECISIONS.md` and downstream cards unblocked cleanly.
+key_facts: "Template: decision-gate (stage=DEC, awaiting_decision={{decision_id}})"

@@ -1,0 +1,43 @@
+name: knowledge-curator-loop
+title: "Scheduled Knowledge Factory Curation & Stale-Governance Loop"
+description: "Scheduled TTL & Stale-Governance Scan -> Knowledge Flag Triage -> Privacy/Layer-1/Citation Gate -> Curate Knowledge Card -> Decision Gate."
+schedule: "0 9 * * 1"
+vars:
+  scope_label: "Knowledge Factory"
+  schedule: "0 9 * * 1"
+  decision_id: "DEC-KNOWLEDGE-CURATION"
+cards:
+  - key: ttl_and_governance_scan
+    stage: KFL
+    title: "Scheduled TTL & Stale-Governance Scan: {{scope_label}}"
+    tags: [knowledge-factory, schedule, stale-governance]
+    extra_meta:
+      schedule: "{{schedule}}"
+      knowledge_kind: "domain_knowledge"
+    scope: "Run `ttl_expired()`, `stale_governance()`, and `impact()` on schedule (`{{schedule}}`) across all knowledge, SOP, and KFL cards in {{scope_label}}."
+    acceptance: "All expired, superseded, or refuted governance edges identified and queued into `KFL-*` review flags."
+  - key: flag_triage
+    template: knowledge-flag
+    stage: KFL
+    title: "Triage Flagged Knowledge & Evidence: {{scope_label}}"
+    depends_on: [ttl_and_governance_scan]
+  - key: curate_knowledge
+    template: knowledge-card
+    stage: KFL
+    title: "Curate Verified Knowledge & Supersede Stale Guidance: {{scope_label}}"
+    depends_on: [flag_triage]
+    scope: |
+      Curate verified knowledge updates for {{scope_label}}:
+      1. Enforce 3-pillar privacy (`data_access` defaults strictly to `visibility: private`).
+      2. Enforce Layer-1 immutability via `eos_skills.index_knowledge_skills()` and `evaluate_knowledge_curation_gate()`.
+      3. Publish updated knowledge card with `governs:`, `valid_until` / `ttl_days`, and `supersedes:` lineage.
+  - key: decision_signoff
+    template: decision-gate
+    stage: DEC
+    title: "Approve Knowledge Curation & Downstream Impact: {{scope_label}}"
+    depends_on: [curate_knowledge]
+    question: "Approve curated knowledge updates and downstream governance impact for {{scope_label}}?"
+    extra_meta:
+      awaiting_decision: "{{decision_id}}"
+      decision_domains:
+        - "knowledge-factory"

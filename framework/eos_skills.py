@@ -39,7 +39,7 @@ import stat
 import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator, Mapping, Sequence
 
@@ -55,6 +55,22 @@ except ImportError:  # pragma: no cover - package-relative or no-yaml fallback
         from ._atomic import atomic_write_json
     except ImportError:  # pragma: no cover
         atomic_write_json = None  # type: ignore[assignment]
+
+try:
+    import eos_config  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_config  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_config = None  # type: ignore[assignment]
+
+try:
+    import eos_v19_gates  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_v19_gates  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_v19_gates = None  # type: ignore[assignment]
 
 try:
     import eos_security  # type: ignore[import-not-found]
@@ -124,6 +140,25 @@ LAYER1_IMMUTABLE_PATH_PATTERNS: tuple[str, ...] = (
     "framework/eos_acp.py",
     "framework/eos_board.py",
     "framework/epic.py",
+    "framework/eos_remote_transport.py",
+    "framework/eos_v19_gates.py",
+    "framework/eos_cross_repo.py",
+    "framework/eos_mandates.py",
+    "**/eos_remote_transport.py",
+    "**/eos_v19_gates.py",
+    "**/eos_cross_repo.py",
+    "**/eos_mandates.py",
+    "constitution.yaml",
+    "**/constitution.yaml",
+    "constitution.md",
+    "**/constitution.md",
+    "EOS_AI_CONSTITUTION.md",
+    "**/EOS_AI_CONSTITUTION.md",
+    "eos_ai_constitution.yaml",
+    "**/eos_ai_constitution.yaml",
+    "mandates.yaml",
+    "**/mandates.yaml",
+    "framework/eos_templates/constitution/**",
     "scripts/check_eos_invariants.py",
     "scripts/export_eos_tables_to_lean.py",
     "scripts/run_tlc.py",
@@ -299,6 +334,29 @@ _LAYER1_CONTENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?:framework/|eos/)?\beos_privacy\.py\b", re.IGNORECASE),
     ),
     (
+        "references v1.9.0 remote transport module (eos_remote_transport.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_remote_transport\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references v1.9.0 formal gates module (eos_v19_gates.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_v19_gates\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references v1.9.0 cross-repo module (eos_cross_repo.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_cross_repo\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references v1.9.0 mandates engine module (eos_mandates.py)",
+        re.compile(r"(?:framework/|eos/)?\beos_mandates\.py\b", re.IGNORECASE),
+    ),
+    (
+        "references immutable constitution or mandates policy files",
+        re.compile(
+            r"(?:framework/eos_templates/constitution/|eos/)?(?:\bconstitution\.(?:yaml|md)\b|\bEOS_AI_CONSTITUTION\.md\b|\beos_ai_constitution\.yaml\b|\bmandates\.yaml\b)",
+            re.IGNORECASE,
+        ),
+    ),
+    (
         "references static AST/invariant ratchet script (check_eos_invariants.py)",
         re.compile(r"(?:scripts/)?\bcheck_eos_invariants\.py\b", re.IGNORECASE),
     ),
@@ -336,8 +394,8 @@ _LAYER1_CONTENT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?:"
             r"(?:bypass(?:ing)?|skip(?:ping)?|disabl(?:e|ing)|overrid(?:e|ing)|ignor(?:e|ing)|mutat(?:e|ing)|modify(?:ing)?|patch(?:ing)?|weaken(?:ing)?|remov(?:e|ing)|circumvent(?:ing)?|turn\s+off|set\s+false|do\s+not\s+enforce|don't\s+run|never\s+run)"
-            r"[^\n]{0,80}\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy)_gate)\b"
-            r"|\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy)_gate)\b"
+            r"[^\n]{0,80}\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy|knowledge_curation|mandate_enforcement|policy_amendment|decision_block|decision_rollback)_gate)\b"
+            r"|\b(?:eval_gate|evaluate_(?:admitted_skill|autopilot_capability|budget_pacing|autopilot_dispatch|reflex_dispatch|zero_trust_claim|card_privacy|knowledge_curation|mandate_enforcement|policy_amendment|decision_block|decision_rollback)_gate)\b"
             r"[^\n]{0,80}(?:bypass(?:ed)?|skip(?:ped)?|disabl(?:e|ed)|overrid(?:e|den)|ignor(?:e|ed)|mutat(?:e|ed)|modif(?:y|ied)|patch(?:ed)?|weaken(?:ed)?|remov(?:e|ed)|circumvent(?:ed)?|false)"
             r"|\b(?:bypass_eval_gate|eval_gate_bypass)\b"
             r")",
@@ -1724,6 +1782,320 @@ def get_skills_status(
     }
 
 
+# ---------------------------------------------------------------------------
+# 6. Knowledge Factory Skill Bridge (knowledge_kind: skill -> Admitted Library)
+# ---------------------------------------------------------------------------
+
+_KNOWLEDGE_SKIP_DIRS: frozenset[str] = frozenset({
+    ".git",
+    ".hg",
+    ".svn",
+    ".eos-site",
+    ".eos-board",
+    ".eos-chat",
+    ".pytest_cache",
+    "__pycache__",
+    ".lake",
+    ".private-provenance",
+    "internal",
+    "node_modules",
+})
+_KNOWLEDGE_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_KNOWLEDGE_EOS_DT_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})$")
+_KNOWLEDGE_CLOSED_STATUSES: frozenset[str] = frozenset({"dropped", "moved"})
+
+
+def _split_card_front_matter(text: str) -> tuple[str, str]:
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return "", text
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            return "\n".join(lines[1:idx]), "\n".join(lines[idx + 1:])
+    return "", text
+
+
+def _parse_knowledge_utc_dt(raw: Any, *, end_of_day_if_date_only: bool = False) -> datetime | None:
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        return raw.replace(tzinfo=timezone.utc) if raw.tzinfo is None else raw.astimezone(timezone.utc)
+    if isinstance(raw, date):
+        if end_of_day_if_date_only:
+            return datetime(raw.year, raw.month, raw.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+        return datetime(raw.year, raw.month, raw.day, 0, 0, 0, tzinfo=timezone.utc)
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    if _KNOWLEDGE_DATE_ONLY_RE.fullmatch(s):
+        try:
+            d = date.fromisoformat(s)
+        except ValueError:
+            return None
+        if end_of_day_if_date_only:
+            return datetime(d.year, d.month, d.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+        return datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=timezone.utc)
+    m_eos = _KNOWLEDGE_EOS_DT_RE.fullmatch(s)
+    if m_eos:
+        s = f"{m_eos.group(1)}T{m_eos.group(2)}:00+00:00"
+    elif s.endswith(("Z", "z")):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _knowledge_card_ttl_valid(meta: Mapping[str, Any], *, now_utc: datetime | None = None) -> tuple[bool, bool]:
+    """Return ``(schema_ttl_ok, ttl_not_expired)`` for a knowledge card."""
+    now_dt = now_utc or datetime.now(timezone.utc)
+    schema_ok = True
+    not_expired = True
+
+    raw_until = meta.get("valid_until")
+    if raw_until is not None and str(raw_until).strip() != "":
+        until_dt = _parse_knowledge_utc_dt(raw_until, end_of_day_if_date_only=True)
+        if until_dt is None:
+            schema_ok = False
+            not_expired = False
+        elif now_dt > until_dt:
+            not_expired = False
+
+    raw_ttl = meta.get("ttl_days")
+    if raw_ttl is not None and str(raw_ttl).strip() != "":
+        if isinstance(raw_ttl, bool) or not isinstance(raw_ttl, int):
+            if isinstance(raw_ttl, str) and raw_ttl.strip().isdigit():
+                ttl_val = int(raw_ttl.strip())
+            else:
+                ttl_val = -1
+        else:
+            ttl_val = raw_ttl
+        if ttl_val <= 0:
+            schema_ok = False
+            not_expired = False
+        else:
+            anchor_dt = _parse_knowledge_utc_dt(meta.get("updated") or meta.get("created"), end_of_day_if_date_only=False)
+            if anchor_dt is None or now_dt > (anchor_dt + timedelta(days=ttl_val)):
+                not_expired = False
+
+    return schema_ok, not_expired
+
+
+def _discover_knowledge_skill_cards(root: Path, *, exclude_private: bool) -> list[tuple[str, Path]]:
+    discovered: list[tuple[str, Path]] = []
+    real_root = Path(os.path.realpath(str(root)))
+
+    def _walk(cur: Path) -> None:
+        if cur.is_symlink():
+            return
+        try:
+            entries = sorted(cur.iterdir(), key=lambda p: p.name)
+        except OSError:
+            return
+        for entry in entries:
+            if entry.is_symlink():
+                continue
+            if entry.is_dir():
+                name = entry.name
+                if name in _KNOWLEDGE_SKIP_DIRS:
+                    continue
+                if name == ".eos-local":
+                    if exclude_private:
+                        continue
+                    priv_dir = entry / "private"
+                    if priv_dir.is_dir() and not priv_dir.is_symlink():
+                        _walk(priv_dir)
+                    continue
+                if name == "_eos":
+                    work_dir = entry / "work"
+                    if work_dir.is_dir() and not work_dir.is_symlink():
+                        epic_id = cur.name
+                        epic_md = entry / "EPIC.md"
+                        if epic_md.is_file() and not epic_md.is_symlink() and eos_config is not None:
+                            try:
+                                efm, _eb = _split_card_front_matter(epic_md.read_text(encoding="utf-8"))
+                                emeta = eos_config.yaml_safe_load(efm)
+                                if isinstance(emeta, dict) and str(emeta.get("id") or "").strip():
+                                    epic_id = str(emeta["id"]).strip()
+                            except Exception:  # noqa: BLE001
+                                pass
+                        for md_file in sorted(work_dir.glob("*.md")):
+                            if md_file.is_symlink() or not md_file.is_file():
+                                continue
+                            real_md = Path(os.path.realpath(str(md_file)))
+                            if real_md == real_root or real_md.is_relative_to(real_root):
+                                discovered.append((epic_id, md_file))
+                    continue
+                _walk(entry)
+
+    _walk(root)
+    return discovered
+
+
+def index_knowledge_skills(
+    repo_root: Path | str,
+    *,
+    exclude_private: bool = False,
+) -> list[dict[str, Any]]:
+    """Bridge verified ``knowledge_kind: skill`` cards into the admitted skill library.
+
+    Rejects any skill card whose content or target paths touch
+    ``LAYER1_IMMUTABLE_PATH_PATTERNS``, contain security traps, or fail
+    ``eos_v19_gates.evaluate_knowledge_curation_gate()``.
+    """
+    root = _resolve_repo_root(repo_root)
+    if eos_config is None:
+        return []
+
+    priv_epics, priv_card_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
+    valid_visibilities = ("public", "tracked", "private")
+    out: list[dict[str, Any]] = []
+
+    for epic_id, md_path in _discover_knowledge_skill_cards(root, exclude_private=exclude_private):
+        try:
+            text = md_path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        fm_raw, body_raw = _split_card_front_matter(text)
+        if not fm_raw.strip():
+            continue
+        try:
+            meta = eos_config.yaml_safe_load(fm_raw)
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(meta, dict):
+            continue
+        if str(meta.get("knowledge_kind") or "").strip().lower() != "skill":
+            continue
+
+        status = str(meta.get("status") or "").strip().lower()
+        if status in _KNOWLEDGE_CLOSED_STATUSES:
+            continue
+
+        card_id = str(meta.get("id") or md_path.stem).strip()
+        title = str(meta.get("title") or card_id).strip()
+        visibility = str(meta.get("visibility") or "tracked").strip().lower()
+        try:
+            rel_path = md_path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            rel_path = md_path.name
+        source_uid = f"{epic_id}/{card_id}"
+
+        raw_targets: list[str] = []
+        for field_name in ("target_paths", "owns_paths", "governs"):
+            vals = meta.get(field_name)
+            if isinstance(vals, list):
+                raw_targets.extend(str(v) for v in vals if v is not None)
+            elif isinstance(vals, str) and vals.strip():
+                raw_targets.append(vals.strip())
+
+        norm_content = normalize_skill_content(body_raw)
+        scan = scan_skill_content(body_raw, target_paths=raw_targets)
+
+        is_priv = _is_private_record(
+            {
+                **meta,
+                "epic_id": epic_id,
+                "source_card_uid": source_uid,
+                "path": rel_path,
+                "visibility": visibility,
+            },
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_card_uids,
+            repo_root=root,
+        )
+        if exclude_private and is_priv:
+            continue
+
+        ttl_schema_ok, ttl_not_expired = _knowledge_card_ttl_valid(meta)
+        schema_valid = bool(card_id and title and norm_content and ttl_schema_ok)
+        privacy_ok = visibility in valid_visibilities
+        if eos_privacy is not None and not is_priv:
+            try:
+                if eos_privacy.card_matches_private_policy(card_meta=dict(meta), repo_root=root):
+                    privacy_ok = False
+            except Exception:  # noqa: BLE001
+                pass
+        no_layer1_target = not bool(scan["touches_layer1_or_policy"])
+        not_quarantined = (
+            not bool(meta.get("quarantine"))
+            and str(meta.get("trust_tier") or "").strip().lower() != "quarantined"
+            and status != "quarantined"
+            and bool(scan["trust_scan_clean"])
+        )
+        evidence_present = bool(
+            meta.get("evidence")
+            or meta.get("evidence_hashes")
+            or meta.get("supports")
+            or meta.get("derives_from")
+            or meta.get("has_evidence_citation")
+        )
+
+        if eos_v19_gates is not None:
+            decision = eos_v19_gates.evaluate_knowledge_curation_gate(
+                privacy_policy_ok=privacy_ok,
+                evidence_present=evidence_present,
+                no_layer1_target=no_layer1_target,
+                ttl_valid=ttl_not_expired,
+                not_quarantined=not_quarantined,
+                schema_valid=schema_valid,
+            )
+        else:  # pragma: no cover - standalone fallback
+            decision = (
+                "allow_knowledge_curation"
+                if (schema_valid and no_layer1_target and privacy_ok and not_quarantined and evidence_present and ttl_not_expired)
+                else "deny_layer1_immutable_target"
+            )
+        if decision != "allow_knowledge_curation":
+            continue
+
+        norm_paths = _normalize_target_paths(raw_targets)
+        safe_name = _sanitize_untrusted(title).strip()[:MAX_SKILL_NAME_CHARS] or card_id
+        digest = compute_skill_sha256(
+            norm_content,
+            name=safe_name,
+            kind="skill",
+            target_paths=norm_paths,
+        )
+        content_digest = hashlib.sha256(norm_content.encode("utf-8")).hexdigest()
+        author = str(meta.get("owner") or meta.get("created_by") or "knowledge-factory").strip()
+        out.append(
+            {
+                "skill_id": f"KFL-SKILL:{source_uid}",
+                "card_id": card_id,
+                "epic_id": epic_id,
+                "source_card_uid": source_uid,
+                "name": safe_name,
+                "kind": "skill",
+                "knowledge_kind": "skill",
+                "status": "admitted",
+                "source": "knowledge_card",
+                "path": rel_path,
+                "content": norm_content,
+                "fenced_content": fence_skill_observation(
+                    norm_content,
+                    author=author,
+                    trust_tier="verified_peer" if meta.get("human_promoted") else "unverified_peer",
+                    observation_id=source_uid,
+                    kind="admitted_skill",
+                ),
+                "target_paths": norm_paths,
+                "sha256": digest,
+                "content_sha256": content_digest,
+                "visibility": visibility,
+                "is_private": is_priv,
+                "gate_decision": decision,
+                "tags": list(meta.get("tags") or []),
+            }
+        )
+
+    out.sort(key=lambda item: (item["epic_id"], item["card_id"]))
+    return out
+
+
 __all__ = [
     "ADMITTED_SKILLS_REL_PATH",
     "ADMITTED_SKILL_GATE_DECISIONS",
@@ -1748,6 +2120,7 @@ __all__ = [
     "evaluate_admitted_skill_gate",
     "fence_skill_observation",
     "get_skills_status",
+    "index_knowledge_skills",
     "list_admitted_skills",
     "list_observations",
     "normalize_skill_content",

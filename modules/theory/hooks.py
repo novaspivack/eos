@@ -20,6 +20,22 @@ except ImportError:
 #: Card front-matter keys this module allows (lists of references).
 CARD_KEYS = relations.RELATIONS
 
+#: Typed card front-matter schema extensions for theory & Knowledge Factory cards.
+CARD_SCHEMA: dict[str, str] = {
+    **{rel: "list[str]" for rel in relations.RELATIONS},
+    "knowledge_kind": "str",
+    "valid_until": "date",
+    "ttl_days": "int",
+    "superseded_by": "list[str]",
+}
+
+KNOWLEDGE_KINDS = relations.KNOWLEDGE_KINDS
+ttl_expired = relations.ttl_expired
+stale_governance = relations.stale_governance
+impact = relations.impact
+normalize_knowledge_card_privacy = relations.normalize_knowledge_card_privacy
+evaluate_knowledge_card_curation = relations.evaluate_knowledge_card_curation
+
 
 def validate(epic: Any, cards: dict, rep: Any) -> None:
     """Add relation errors and warnings that involve this epic to the core validation report."""
@@ -36,7 +52,7 @@ def card_kg_edges(epic_name: str, card_id: str, meta: dict) -> list[dict[str, st
     for rel in relations.RELATIONS:
         vals = meta.get(rel)
         for raw in vals if isinstance(vals, list) else []:
-            dst = relations.ref_key(str(raw), "card", epic_name)
+            dst = relations.ref_key(str(raw), "card", epic_name, rel=rel)
             if dst:
                 out.append({"from": src, "to": dst, "rel": rel})
     return out
@@ -48,7 +64,7 @@ def claim_kg_edges(epic_name: str, claim: dict) -> list[dict[str, str]]:
     for rel in relations.RELATIONS:
         vals = claim.get(rel)
         for raw in vals if isinstance(vals, list) else []:
-            dst = relations.ref_key(str(raw), "claim", epic_name)
+            dst = relations.ref_key(str(raw), "claim", epic_name, rel=rel)
             if dst:
                 out.append({"from": src, "to": dst, "rel": rel})
     return out

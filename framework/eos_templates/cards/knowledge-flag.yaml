@@ -1,0 +1,23 @@
+name: knowledge-flag
+title: "Knowledge Flag: {{flag_subject}}"
+description: "Flag stale governance, expired knowledge TTL, superseded guidance, or candidate Knowledge Factory curation."
+stage: KFL
+kind: task
+tags: [knowledge-factory, knowledge-flag]
+vars:
+  flag_subject: "Stale or Candidate Knowledge"
+  knowledge_kind: "domain_knowledge"
+  ttl_days: "30"
+extra_meta:
+  knowledge_kind: "{{knowledge_kind}}"
+  governs: []
+  ttl_days: "{{ttl_days}}"
+  supersedes: []
+scope: |
+  Review and curate flagged knowledge item for {{flag_subject}}:
+  1. Inspect `ttl_expired()`, `stale_governance()`, and `impact()` across `governs`, `supports`, `derives_from`, and `supersedes`.
+  2. Enforce 3-pillar privacy (`data_access` strictly `visibility: private`) and verify citations/evidence before curation.
+  3. Either refresh/supersede the governing knowledge card or close the flag with verified evidence.
+acceptance: |
+  Flagged knowledge item verified, stale governance resolved, and `evaluate_knowledge_curation_gate()` passes cleanly.
+key_facts: "Template: knowledge-flag (stage=KFL, kind={{knowledge_kind}})"
