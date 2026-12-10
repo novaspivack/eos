@@ -254,7 +254,7 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alert Bridges
 
-Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, or custom MCP agents (**Factory**, **Jules**, **LangGraph**, **CrewAI**, **PydanticAI**) over local `stdio` JSON-RPC 2.0 (`15` `--client` presets). Monitor multiple repositories in Portfolio mode and steer swarms with monotonic policy ceilings and real-time alerts ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
+Connect **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **Codex**, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, or custom MCP agents (**Factory**, **Jules**, **LangGraph**, **CrewAI**, **PydanticAI**) over local `stdio` JSON-RPC 2.0 (`16` `--client` presets). Monitor multiple repositories in Portfolio mode and steer swarms with monotonic policy ceilings and real-time alerts ([Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Master Orchestrator Handbook](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. Generate user-level MCP config (never commit a repo-local .mcp.json)

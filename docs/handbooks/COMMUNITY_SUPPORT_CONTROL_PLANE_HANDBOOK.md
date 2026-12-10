@@ -167,7 +167,7 @@ python3 eos/epic.py mcp serve --transport http --host 127.0.0.1 --port 8768 --pr
 ## 8. Related Documentation
 
 - **[Inbox Triage & Dual Email Bridge Handbook](INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)** — Stream #1 `Inbox` (`INB-*`), Gmail plus-addressing, and `$0` `--watch-inbox` polling.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — All `53` MCP tools, `5` profiles, `8` `eos://` resources, and `15` client presets.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — All `60` MCP tools, `5` profiles, `8` `eos://` resources, and `16` client presets.
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Layer `0.5` AI Constitution, Policy Studio, Autopilot v2, and Causal Decision Rollback.
 - **[Security Model](../../SECURITY.md)** — `support@epicos.dev` vulnerability contact, `PRIV-05`, and HTTP MCP defenses.
 

@@ -19,15 +19,17 @@ MODULES_GH = ROOT / "modules" / "github_bridge"
 for _p in (FRAMEWORK, MODULES_GH):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
-import bridge as gh_bridge  # noqa: E402
+from modules.github_bridge import bridge as gh_bridge  # noqa: E402
+from modules.github_bridge import hooks as gh_hooks  # noqa: E402
 import eos_device  # noqa: E402
 import eos_proof  # noqa: E402
 import eos_security  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import hooks as gh_hooks  # noqa: E402
 import install as installer  # noqa: E402
 
 

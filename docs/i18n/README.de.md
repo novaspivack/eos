@@ -271,7 +271,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### Wähle deinen Workflow (7 Schnellstart-Runbooks)
 
-Vollständige Copy-and-Paste-Befehle findest du in **[QUICKSTART.de.md](QUICKSTART.de.md)** und den **[37 Betriebshandbüchern](../../docs/handbooks/README.md)**:
+Vollständige Copy-and-Paste-Befehle findest du in **[QUICKSTART.de.md](QUICKSTART.de.md)** und den **[41 Betriebshandbüchern](../../docs/handbooks/README.md)**:
 
 1. **Solo-Coding:** Betreibe einen einzelnen Coding-Agenten mit persistenten Specs, atomaren Karten, hashgebundenen Nachweisen und einem lokalen Live-Dashboard ([Benutzerhandbuch](../../docs/USER_GUIDE.md)).
 2. **Lokaler Multi-IDE-Swarm:** Lasse Antigravity `/swarm`, Claude Code, Codex und Cursor gemeinsam ohne Dateikollisionen auf demselben Repo arbeiten ([Handbuch für lokale Metaswarms](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).

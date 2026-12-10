@@ -264,7 +264,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### 选择你的工作流（7 篇快速上手指南）
 
-完整的可直接复制粘贴命令位于 **[QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md)** 以及 **[40 本操作手册](../../docs/handbooks/README.md)**：
+完整的可直接复制粘贴命令位于 **[QUICKSTART.zh-CN.md](QUICKSTART.zh-CN.md)** 以及 **[41 本操作手册](../../docs/handbooks/README.md)**：
 
 1. **单人编程（Solo Coding）：** 运行单个编程智能体，拥有持久化 Spec、原子卡片、哈希绑定证据与实时本地仪表盘（[用户指南](../../docs/USER_GUIDE.md)）。
 2. **本地多 IDE 集群（Local Multi-IDE Swarm）：** 在同一仓库上同时运行 Antigravity `/swarm`、Claude Code、Codex 与 Cursor，互不覆盖文件（[本地 Metaswarm 手册](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。

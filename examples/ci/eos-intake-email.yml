@@ -88,8 +88,13 @@ jobs:
               print("ERROR: Missing hmac_envelope in email dispatch payload (failing closed).", file=sys.stderr)
               sys.exit(1)
 
+          raw_payload = envelope.get("payload")
+          if not isinstance(raw_payload, str) or not raw_payload.strip():
+              print("ERROR: Missing signed payload string in hmac_envelope (failing closed).", file=sys.stderr)
+              sys.exit(1)
+
           ok, reason = eos_intake.verify_cloudflare_hmac_envelope(
-              str(envelope.get("payload") or "").encode("utf-8"),
+              raw_payload.encode("utf-8"),
               secret=secret,
               signature_header=str(envelope.get("signature") or ""),
               timestamp_header=str(envelope.get("timestamp") or ""),
@@ -99,8 +104,13 @@ jobs:
               print(f"ERROR: HMAC verification failed: {reason}", file=sys.stderr)
               sys.exit(1)
 
+          signed_obj = json.loads(raw_payload)
+          if not isinstance(signed_obj, dict):
+              print("ERROR: Verified hmac_envelope payload must decode to a JSON object.", file=sys.stderr)
+              sys.exit(1)
+
           with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
-              json.dump([payload], tf, indent=2)
+              json.dump([signed_obj], tf, indent=2)
               tmp_path = tf.name
           try:
               cmd = [

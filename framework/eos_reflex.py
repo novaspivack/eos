@@ -2707,7 +2707,7 @@ def _process_inbox_suggestions(
                             event_kind="route_to_swarm",
                             actor="autopilot",
                             target_epic=target_sid_tok,
-                            card_id=sug["card_id"],
+                            card_id="",
                             item_quarantined=False,
                             reflex_enabled=True,
                             watcher_active=True,

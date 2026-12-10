@@ -271,7 +271,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### Choisissez votre workflow (7 guides de démarrage rapide)
 
-Les commandes complètes prêtes à copier-coller se trouvent dans **[QUICKSTART.fr.md](QUICKSTART.fr.md)** et dans les **[37 manuels opérationnels](../../docs/handbooks/README.md)** :
+Les commandes complètes prêtes à copier-coller se trouvent dans **[QUICKSTART.fr.md](QUICKSTART.fr.md)** et dans les **[41 manuels opérationnels](../../docs/handbooks/README.md)** :
 
 1. **Développement solo :** Pilotez un agent de code avec specs persistantes, cartes atomiques, preuves liées par empreinte et tableau de bord local en direct ([Guide utilisateur](../../docs/USER_GUIDE.md)).
 2. **Essaim multi-IDE local :** Faites travailler Antigravity `/swarm`, Claude Code, Codex et Cursor ensemble sur le même dépôt sans collision de fichiers ([Manuel Metaswarm local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).

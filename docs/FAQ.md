@@ -290,7 +290,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (462 public zero-sorry, zero-axiom theorems across 56 modules)
+# 3. Lean 4 formal proof sync & build (471 public zero-sorry, zero-axiom theorems across 57 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 

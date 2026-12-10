@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: a9b14e9a2cef8fc9f31757043cdf6724afe2cdd5173e11c7077f6eca63bc5cc4 -->
+<!-- eos-i18n-source-sha256: d7bae9365c3a9edc7094e6ba741169d8360ee0716247b2799d5b31d923839139 -->
 # EOS 빠른 시작 (2분 — `v1.9.1`)
 
 > [!TIP]

@@ -5397,8 +5397,6 @@ def _normalize_alternating_turns(turns: list[dict[str, str]]) -> list[dict[str, 
         if role not in ("user", "assistant") or not content:
             continue
         if not normalized:
-            if role == "assistant":
-                continue
             normalized.append({"role": role, "content": content})
             continue
         if normalized[-1]["role"] == role:

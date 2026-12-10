@@ -18531,7 +18531,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       function looksLikeRawSecret(val) {
         const clean = String(val || "").trim();
         if (!clean) return false;
-        if (/^(?:sk-|AIza|ghp_|gho_|github_pat_|xox[baprs]-|gsk_|xai-)/i.test(clean)) return true;
+        if (/^(?:sk-|AIza|gh[po]_|github_pat_|xox[baprs]-|gsk_|xai-)/i.test(clean)) return true;
         return clean.length > 48 && /[a-z]/.test(clean) && !/^[A-Z][A-Z0-9_]{0,63}$/.test(clean);
       }
 

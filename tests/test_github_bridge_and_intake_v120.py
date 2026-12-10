@@ -38,19 +38,19 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"
 MODULES_GH = ROOT / "modules" / "github_bridge"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 if str(FRAMEWORK) not in sys.path:
     sys.path.insert(0, str(FRAMEWORK))
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-if str(MODULES_GH) not in sys.path:
-    sys.path.insert(0, str(MODULES_GH))
 
 import check_eos_invariants as invariants_mod  # noqa: E402
 import eos_security  # noqa: E402
 import eos_trust  # noqa: E402
 import epic as epic_mod  # noqa: E402
-import hooks as gh_hooks  # noqa: E402
-import bridge as gh_bridge  # noqa: E402
+from modules.github_bridge import bridge as gh_bridge  # noqa: E402
+from modules.github_bridge import hooks as gh_hooks  # noqa: E402
 import install as installer  # noqa: E402
 
 

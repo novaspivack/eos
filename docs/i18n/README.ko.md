@@ -264,7 +264,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### 워크플로 선택하기 (7가지 빠른 시작 런북)
 
-바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[40개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
+바로 복사해 붙여넣을 수 있는 전체 명령은 **[QUICKSTART.ko.md](QUICKSTART.ko.md)** 및 **[41개 운영 핸드북](../../docs/handbooks/README.md)**에서 확인할 수 있습니다:
 
 1. **단독 코딩 (Solo Coding):** 영속적인 스펙, 원자적 카드, 해시 결합 근거, 실시간 로컬 대시보드와 함께 단일 코딩 에이전트를 실행합니다([사용자 가이드](../../docs/USER_GUIDE.md)).
 2. **로컬 멀티 IDE 스웜 (Local Multi-IDE Swarm):** Antigravity `/swarm`, Claude Code, Codex, Cursor를 파일 충돌 없이 동일한 저장소에서 동시에 실행합니다([로컬 메타스웜 핸드북](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).

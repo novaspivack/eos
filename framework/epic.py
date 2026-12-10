@@ -7471,17 +7471,23 @@ def claim_card(
                     else:
                         raise exc
                 if (presence_override_ack or ack_reason) and not was_already_claimed and ack_reason:
-                    _eos_board.post_message(
-                        board_root,
-                        from_agent=clean_agent,
-                        to="@owner",
-                        kind="note",
-                        epic=target_epic.name,
-                        card=card_id,
-                        message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
-                        transport=transport,
-                        update_presence=False,
-                    )
+                    try:
+                        _eos_board.post_message(
+                            board_root,
+                            from_agent=clean_agent,
+                            to="@owner",
+                            kind="note",
+                            epic=target_epic.name,
+                            card=card_id,
+                            message=f"Precedence override on {card_id} by {clean_agent}: {ack_reason}",
+                            transport=transport,
+                            update_presence=False,
+                        )
+                    except Exception as post_exc:  # noqa: BLE001 — advisory note must not abort an authorized claim
+                        print(
+                            f"WARN: advisory precedence override notice skipped ({post_exc}).",
+                            file=sys.stderr,
+                        )
             except _eos_board.BoardPausedError as exc:
                 _rollback_claimed_card(target_epic, card_id, clean_agent, pre_claim_text)
                 raise EosError(str(exc)) from exc
@@ -17697,7 +17703,8 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(f"emitted Sim-Lab template to {sim_res.get('dest_dir') or args.emit_template}")
                     return 0
-                sim_res = _eos_sim.run_sim_lab(suite=getattr(args, "suite", "core"))
+                eff_suite = str(getattr(args, "suite", "core") or "core")
+                sim_res = _eos_sim.run_sim_lab() if eff_suite == "core" else _eos_sim.run_sim_lab(suite=eff_suite)
             except (ValueError, OSError) as exc:
                 raise EosError(str(exc)) from exc
             if args.as_json:

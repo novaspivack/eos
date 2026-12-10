@@ -661,7 +661,27 @@ def _check_bounded_mandate_for_email(
         if dec is None or str(dec.get("status") or "").lower() in ("pending", "rolled_back"):
             return False, f"decision_invalid_or_pending:{dec_id}", None
 
-    ctx: dict[str, Any] = {
+    _RESERVED_MANDATE_CTX_KEYS = frozenset({
+        "action",
+        "actor",
+        "channel",
+        "kind",
+        "card_id",
+        "target_ref",
+        "to",
+        "tags",
+        "autonomous",
+        "human_approved",
+        "mutating",
+        "cosign_present",
+    })
+    ctx: dict[str, Any] = {}
+    if isinstance(mandate_context, Mapping):
+        for k, v in mandate_context.items():
+            if str(k) in _RESERVED_MANDATE_CTX_KEYS:
+                continue
+            ctx[str(k)] = v
+    ctx.update({
         "action": "owner_email_briefing" if is_owner_recipient else "bounded_mandate_email_send",
         "actor": actor,
         "channel": "email",
@@ -673,12 +693,7 @@ def _check_bounded_mandate_for_email(
         "autonomous": actor not in ("human", "owner"),
         "human_approved": bool(human_approved),
         "mutating": True,
-    }
-    if isinstance(mandate_context, Mapping):
-        for k, v in mandate_context.items():
-            if k == "action" and eos_mandates.is_constitutional_human_only_wall(str(v)):
-                continue
-            ctx[k] = v
+    })
 
     res = eos_mandates.evaluate_policy(root, ctx)
     if res.get("constitutional_wall") or res.get("blocked"):

@@ -197,9 +197,9 @@ def test_eos_control_gemini_quoting_thinking_budget_and_http_errors(monkeypatch:
         gen_cfg = req_rec["body"]["generationConfig"]
         assert gen_cfg["maxOutputTokens"] >= 16384
         assert gen_cfg.get("thinkingConfig", {}).get("thinkingBudget") == 2048
-        # Role alternation merged trailing user turn with current user message -> strict user/model/user
+        # Role alternation merges consecutive user turns while preserving fenced prior assistant turn
         roles = [c["role"] for c in req_rec["body"]["contents"]]
-        assert roles == ["user"]
+        assert roles == ["model", "user"]
 
     # HTTPError 429 & 5xx & MAX_TOKENS truncation surface details clearly (never masked)
     http_429 = urllib.error.HTTPError(
@@ -238,12 +238,12 @@ def test_eos_control_assistant_counts_refreshed(tmp_path: Path) -> None:
     res_new = eos_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
     assert "23 templates" in res_new["reply"]
     assert "14 blueprints" in res_new["reply"]
-    assert "40+ handbooks" in res_new["reply"]
+    assert "41 operational handbooks" in res_new["reply"]
 
     res_des = eos_control.handle_chat_message(repo, snap, "Tell me about /eos-design", writable=False)
     assert "23 templates" in res_des["reply"]
     assert "14 blueprints" in res_des["reply"]
-    assert "40+ handbooks" in res_des["reply"]
+    assert "41 operational handbooks" in res_des["reply"]
 
 
 # ---------------------------------------------------------------------------

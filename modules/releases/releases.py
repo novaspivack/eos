@@ -1130,8 +1130,11 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
         for c in cards.values():
             if c.error:
                 continue
-            if exclude_private and eos_proof._is_card_or_epic_private(root, ep, c):
-                continue
+            if exclude_private:
+                import eos_privacy  # noqa: PLC0415
+
+                if eos_privacy.is_epic_in_private_stream(root, ep) or eos_privacy.is_card_private(c.meta):
+                    continue
             if _is_rel_card(c):
                 releases.append(evaluate_release_gates(ep, cards, c))
             elif _is_inc_card(c):

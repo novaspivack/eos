@@ -2071,6 +2071,8 @@ def record_presence(
     check_paths = bool((verify_claim or verify_path_reservations) and not allow_overlap)
 
     with board_lock(root) as bdir:
+        if bdir is None:
+            bdir = board_dir(root)
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
@@ -5331,6 +5333,8 @@ def reserve_epic(
     expires = now + timedelta(seconds=ttl)
 
     with board_lock(root) as bdir:
+        if bdir is None:
+            bdir = board_dir(root)
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
@@ -5425,6 +5429,8 @@ def reserve_card(
     card_num_re = re.compile(rf"^{re.escape(clean_stage)}-(\d+)$", re.IGNORECASE)
 
     with board_lock(root) as bdir:
+        if bdir is None:
+            bdir = board_dir(root)
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )
@@ -5534,6 +5540,8 @@ def reserve_paths(
     expires = now + timedelta(seconds=ttl)
 
     with board_lock(root) as bdir:
+        if bdir is None:
+            bdir = board_dir(root)
         eff_user, eff_uid, _, _ = _resolve_actor_identity_for_write(
             root, bdir, user=user, uid=None, fallback_agent=clean_agent
         )

@@ -271,7 +271,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### Escolha seu fluxo de trabalho (7 guias rápidos)
 
-Comandos completos prontos para copiar e colar estão em **[QUICKSTART.pt-BR.md](QUICKSTART.pt-BR.md)** e nos **[37 Manuais Operacionais](../../docs/handbooks/README.md)**:
+Comandos completos prontos para copiar e colar estão em **[QUICKSTART.pt-BR.md](QUICKSTART.pt-BR.md)** e nos **[41 Manuais Operacionais](../../docs/handbooks/README.md)**:
 
 1. **Solo Coding:** Execute um único agente de programação com especificações persistentes, cartões atômicos, evidências vinculadas por hash e um Painel local ao vivo ([Guia do Usuário](../../docs/USER_GUIDE.md)).
 2. **Enxame Local Multi-IDE:** Execute `/swarm` do Antigravity, Claude Code, Codex e Cursor juntos no mesmo repositório sem colisões de arquivos ([Manual de Metaswarm Local](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).

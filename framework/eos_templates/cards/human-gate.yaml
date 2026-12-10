@@ -15,5 +15,5 @@ scope: |
   3. Register any open policy or architectural judgment call via `epic.py decide` (`DEC-*`) or update `_eos/DECISIONS.md` and wait on `awaiting: owner` without guessing.
   4. After Owner sign-off, record the resolution and clear `awaiting` before advancing downstream cards.
 acceptance: |
-  Project Owner has reviewed the evidence packet and tradeoff options, recorded approval in `_eos/DECISIONS.md` (or resolved `DEC-*`), and cleared `awaiting: owner`.
+  Project Owner has reviewed evidence and tradeoff options, recorded approval in `_eos/DECISIONS.md` (or resolved `DEC-*`), and cleared `awaiting: owner`.
 key_facts: "Template: human-gate (awaiting: owner)"

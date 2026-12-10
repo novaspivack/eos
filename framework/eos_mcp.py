@@ -7040,13 +7040,36 @@ def _tool_email_send_outbound(server: "EosMcpServer", args: dict[str, Any]) -> d
                 raise
             except Exception:  # noqa: BLE001
                 pass
+    raw_mctx = args.get("mandate_context") if isinstance(args.get("mandate_context"), dict) else None
+    safe_mctx = (
+        {
+            k: v
+            for k, v in raw_mctx.items()
+            if str(k) not in {
+                "action",
+                "actor",
+                "channel",
+                "kind",
+                "card_id",
+                "target_ref",
+                "to",
+                "tags",
+                "autonomous",
+                "human_approved",
+                "mutating",
+                "cosign_present",
+            }
+        }
+        if raw_mctx is not None
+        else None
+    )
     res = eos_email_cos.send_outbound_email(
         server.repo_root,
         draft_id,
         actor=eff_actor,
         human_approved=False,
         toctou_hash=str(args["toctou_hash"]).strip() if args.get("toctou_hash") else None,
-        mandate_context=args.get("mandate_context") if isinstance(args.get("mandate_context"), dict) else None,
+        mandate_context=safe_mctx,
         dry_run=bool(args.get("dry_run", False)),
     )
     return _scrub_host_paths_obj({**res, "outcome_state": "applied"}, server.repo_root)

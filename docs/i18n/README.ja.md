@@ -264,7 +264,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### ワークフローを選ぶ（7 つのクイックスタート・ランブック）
 
-そのままコピー＆ペーストできるコマンド一式は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** と **[40 の運用ハンドブック](../../docs/handbooks/README.md)** に掲載されています。
+そのままコピー＆ペーストできるコマンド一式は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** と **[41 の運用ハンドブック](../../docs/handbooks/README.md)** に掲載されています。
 
 1. **ソロコーディング：** 永続スペック、アトミックカード、ハッシュ結合証跡、ライブローカルダッシュボードを備えた環境で 1 体のコーディングエージェントを動かします（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
 2. **ローカル・マルチ IDE スウォーム：** Antigravity `/swarm`、Claude Code、Codex、Cursor を同じリポジトリ上でファイル衝突なく同時実行します（[ローカル・メタスウォームハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
