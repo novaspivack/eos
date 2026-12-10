@@ -10,14 +10,14 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 0 | 0 | 0 | 8 | 0 | 0 | 0 | 8 |
-| S3 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **Total** | **5** | **0** | **0** | **14** | **0** | **0** | **0** | **19** |
+| S3 | 3 | 0 | 0 | 2 | 0 | 0 | 0 | 5 |
+| **Total** | **3** | **0** | **0** | **16** | **0** | **0** | **0** | **19** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 14 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
+| 030_000_V19_MASTER_ORCHESTRATION | 030_000_V19_MASTER_ORCHESTRATION: 16 of 19 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01a, S2-01b, S2-01c, S2-02, S2-03, S2-04, S2-05, S2-06, S3-01, S3-02, S3-03, S3-04, S3-05 |
 
 ## Cards
 
@@ -49,8 +49,8 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50, full:52) & Hard human_only_escape Locks | todo | — | mcp-v190 | — | G3 | S2-04 |
-| [S3-02](../work/S3-02.md) | Zero-Tax 14-Language RTL Dashboard UX: Fix 2 Zero-Tax Leaks, 3-Choice Policy Studio, Flight Recorder, [Disagree & Roll Back] Modal, Default Constitution Viewer & Full 14-Locale i18n | todo | — | dashboard-ux-i18n | — | G3 | S2-04 |
+| [S3-01](../work/S3-01.md) | MCP v1.9.0 Tools (43->52; readonly:25, inbox_only:1, cos:50, full:52) & Hard human_only_escape Locks | done | — | mcp-v190 | — | G3 | S2-04 |
+| [S3-02](../work/S3-02.md) | Zero-Tax 14-Language RTL Dashboard UX: Fix 2 Zero-Tax Leaks, 3-Choice Policy Studio, Flight Recorder, [Disagree & Roll Back] Modal, Default Constitution Viewer & Full 14-Locale i18n | done | — | dashboard-ux-i18n | — | G3 | S2-04 |
 | [S3-03](../work/S3-03.md) | 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Seeded Chaos Fuzz Suite & Zero-Tax + Full Stranger Subprocess E2E | todo | — | ast-chaos-e2e | — | G3 | S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml Fix, Standing Sync Rule, Handbooks #38-#40, Knowledge/Docs/14 i18n & All Count-Lock Tests | todo | — | docs-plugins-countlocks | — | G3 | S3-03 |
 | [S3-05](../work/S3-05.md) | Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD), Gate 3 Live Chrome @2x Visual QA Deck, Gate 5 Full Suite & Gate 6 v1.9.0 Release | todo | — | verify-qa-release | — | G3 | S3-04 |
