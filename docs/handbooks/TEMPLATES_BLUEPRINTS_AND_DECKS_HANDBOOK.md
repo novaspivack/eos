@@ -1,39 +1,82 @@
 # Templates, Nested-Loop Blueprints & Optional UI Highlight Decks Handbook
 
-This handbook explains how to scaffold proven single-card checklists, atomic multi-card workflow graphs, and optional zero-CDN visual highlight decks in EOS. It is written for both teams adopting repeatable engineering or research loops and power users authoring custom YAML blueprints.
+Instantiate proven single-card engineering or research checklists, atomic multi-card dependency graphs, governance mandate presets, and optional offline UI Highlight Decks in EOS using pure YAML with zero code-execution risk.
 
 ## Table of Contents
 
-1. [Overview & Design Philosophy](#1-overview--design-philosophy)
-2. [Built-In Card Templates (`epic.py new --template`)](#2-built-in-card-templates-epicpy-new---template)
-3. [Built-In Loop Blueprints (`epic.py blueprint apply`)](#3-built-in-loop-blueprints-epicpy-blueprint-apply)
-4. [Built-In Governance Mandate Templates (`epic.py mandate templates`)](#4-built-in-governance-mandate-templates-epicpy-mandate-templates)
-5. [Authoring Repo-Local & Module Templates](#5-authoring-repo-local--module-templates)
-6. [Optional Zero-CDN UI Highlight Decks (`epic.py showcase build`)](#6-optional-zero-cdn-ui-highlight-decks-epicpy-showcase-build)
-7. [Security & Operational Guarantees](#7-security--operational-guarantees)
-8. [Related Documentation](#8-related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. Overview & Design Philosophy
+## 1. Executive Summary
 
-EOS separates **durable execution state** (cards stored in `_eos/work/`) from **reusable engineering and research methodologies**. Instead of re-prompting AI agents with long checklists in every new epic, EOS ships pure-YAML card templates and multi-card loop blueprints that materialize validated dependency graphs in a single atomic command.
+### What It Is
 
-This separation keeps workflows consistent across solo developers, multi-IDE Metaswarms, and automated CI checks. Pure backend, math, or formal verification repositories get repeatable rigor with zero extra overhead, while UI-facing projects can generate self-contained offline visual evolution decks on demand.
+EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. Rather than re-prompting AI agents with long ad-hoc checklists in every epic, EOS ships four declarative building blocks:
 
-- **Pure YAML, zero code execution:** Templates contain only declarative YAML fields and `{{variable}}` substitutions — never Python code or shell execution hooks.
-- **All-or-nothing atomicity:** Applying a blueprint validates required modules, required variables, card ID collisions, and dependency-graph acyclicity under a single `epic_lock` before writing any file.
-- **Opt-in UI Highlight Decks:** Visual showcase decks are built only when you run `epic.py showcase build`, so non-UI repositories carry zero screenshot or HTML overhead.
+- **23 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, and `decision-gate` / Knowledge Factory cards.
+- **14 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic` and `rigorous-design-loop` to `knowledge-curator-loop`—under a single lock.
+- **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
+- **Optional Zero-CDN UI Highlight Decks:** Single-file offline HTML visual evolution decks (`epic.py showcase build`) compiled strictly on demand for UI-facing epics.
+
+### What Problem It Solves
+
+Re-typing multi-step checklists in chat wastes prompt tokens, causes inconsistent quality bars across agents, and leaves dependency edges half-wired. Meanwhile, repositories that are purely backend, math, or formal verification should never pay screenshot or frontend overhead just because another team ships UI decks.
+
+### Who It Is For
+
+- **Solo builders and Metaswarm coordinators** who want repeatable rigor in one command or Dashboard click.
+- **Engineering and security leads** enforcing Policy Studio guardrails (`9 built-in mandate templates`) and fail-closed eval or release gates.
+- **Team maintainers** authoring custom repo-local or module YAML workflows without modifying core EOS Python code.
+
+### Key Mental Model & Core Terms
+
+- **Pure YAML, Zero Code Execution:** Templates and blueprints load strictly via safe YAML parsing with `{{variable}}` regex substitution—never Python code or shell hooks.
+- **All-or-Nothing Atomicity:** Applying a blueprint validates required modules, required variables, ID collisions, and dependency acyclicity under a single `epic_lock` before writing any file.
+- **Conditional Graph Pruning:** Blueprint cards with `when: "var=value"` (such as `has_ui=true`) are included or skipped cleanly while automatically pruning downstream `depends_on` edges so the graph stays valid.
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 2. Built-In Card Templates (`epic.py new --template`)
+## 2. Real-World Use Cases
 
-A **card template** pre-populates a single work card's stage, tags, metadata, scope checklist, and acceptance criteria for a recurring engineering or research practice. Using templates saves prompt tokens and ensures every team member and coding agent follows the same quality bar.
+| Role / Scenario | Trigger | Practical Outcome |
+| :--- | :--- | :--- |
+| **Hardened Feature Delivery** | Starting a multi-wave user-facing feature in a production repo | `hardened-epic` wires `crucible` → build → `cross-seam-hunt` + `formal-verify` → `cold-eye-align` → `ui-showcase-deck` → `human-gate` atomically |
+| **Knowledge Factory Curation** | Auditing stale docs, TTL expiration, or governance drift on a schedule | `knowledge-curator-loop` scans freshness, triages `knowledge-flag`, updates `knowledge-card`, and locks `decision-gate` |
+| **Formal Proof & Research Campaigns** | Running multi-agent Lean 4 proofs or falsifiable theory cycles | `lean-proof-campaign` (`lean` module) or `research-discovery` (`theory` module) fans out disjoint leaf cards with zero vacuous proofs |
+| **Policy Studio Onboarding** | Setting safe spend, concurrency, and Auto-PR guardrails for a repo | `epic.py mandate templates` applies one of the `9 built-in mandate templates` (`solo-builder`, `oss-maintainer-community`, `full-team-engineering`, etc.) |
+| **Team-Specific Repeatable Flows** | Every new REST endpoint needs schema lock, handler build, and RBAC QA | Custom YAML under `eos/templates/blueprints/api-endpoint.yaml` integrates automatically into CLI and Dashboard **`+ Quick Add`** |
+| **Offline Visual Stakeholder Review** | Reviewers need to inspect milestone UI states without running a dev server | `epic.py showcase build` embeds screenshots as Base64 data URIs into a zero-CDN HTML deck with keyboard lightbox navigation |
 
-You can list templates from the terminal, pass `--template` to `epic.py new`, or select **`+ Quick Add`** → **`+ From Template`** inside the local EOS Dashboard.
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Concrete High-Level Worked Example
+
+Suppose an engineering team wants to ship a new Checkout Flow with strict verification and an offline visual review deck (`specs/EPIC_001_APP`):
+
+1. **Choose a Governance Mandate Preset:** The maintainer previews `epic.py mandate templates --id oss-maintainer-community --json` to verify its `$30` daily cap, `3`-worker cap, `L2` ceiling, and draft-only Auto-PR setting before activating `eos/mandates.yaml`.
+2. **Preview & Apply `hardened-epic` Atomically:** The coordinator runs `epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run` to inspect the generated DAG. Confirming `ui-showcase-deck` is included because `has_ui=true`, they re-run without `--dry-run`. Under one `epic_lock`, EOS writes the linked cards (`crucible` → parallel build → `cross-seam-hunt` + `formal-verify` → `cold-eye-align` → `ui-showcase-deck` → `human-gate`).
+3. **Execute & Capture Visual Evidence:** After the `crucible`, build, and `cross-seam-hunt` cards earn `epic.py verify` receipts, the UI agent saves `1440×900` and `390×844` screenshots alongside `captions.json` in `specs/EPIC_001_APP/screenshots/`.
+4. **Compile Offline Deck & Close Human Gate:** Running `epic.py showcase build --epic specs/EPIC_001_APP --out .eos-site/showcase-EPIC_001_APP.html` produces a self-contained Base64 slide deck. Reviewers inspect it in any browser (`ArrowLeft`/`ArrowRight` + `T` theme toggle) and approve the `human-gate` card in the Dashboard.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: List and Instantiate Single-Card Templates
+
+Browse built-in, module, and repo-local card templates from the terminal (or Dashboard **`+ Quick Add`** → **`+ From Template`**) and create single cards with `--var`:
 
 ```sh
 # 1. List all built-in, enabled-module, and repo-local card templates
@@ -45,6 +88,82 @@ python3 eos/epic.py new S1-01 --epic specs/EPIC_001_APP --template crucible --va
 # 3. Create an explicit human approval gate card
 python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP --template human-gate --var gate_name="Production Launch"
 ```
+
+### Step 2: Preview and Apply Multi-Card Loop Blueprints
+
+Inspect a blueprint definition, dry-run its dependency graph and `when:` conditional pruning, then materialize all cards atomically:
+
+```sh
+# 1. List available blueprints and inspect the hardened-epic definition
+python3 eos/epic.py blueprint list
+python3 eos/epic.py blueprint show hardened-epic
+
+# 2. Preview generated cards and dependency links without writing files
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run
+
+# 3. Materialize the full blueprint atomically under epic_lock
+python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true
+```
+
+### Step 3: Inspect Built-In Governance Mandate Templates
+
+Review the available Policy Studio presets before configuring `eos/mandates.yaml`:
+
+```sh
+# 1. List all 9 mandate templates with enforcement mode, tier, and dials
+python3 eos/epic.py mandate templates --json
+
+# 2. Inspect a specific mandate template before activating
+python3 eos/epic.py mandate templates --id oss-maintainer-community --json
+```
+
+### Step 4: Author Repo-Local or Module Templates *(Optional)*
+
+Place custom pure-YAML templates inside `eos/templates/cards/<slug>.yaml` or `eos/templates/blueprints/<slug>.yaml` (or inside a custom module's `templates/` folder) so `template list`, `blueprint list`, and the Dashboard pick them up automatically:
+
+```yaml
+# eos/templates/blueprints/api-endpoint.yaml
+name: api-endpoint
+title: "API Endpoint Delivery Loop"
+description: "Schema design -> Implementation -> Security & contract tests."
+vars:
+  endpoint: "/v1/items"
+cards:
+  - key: schema
+    stage: S1
+    title: "Freeze OpenAPI & validation schema for {{endpoint}}"
+    scope: "Define request/response schemas and error codes for {{endpoint}}."
+    acceptance: "Schema reviewed and locked."
+  - key: impl
+    stage: S1
+    title: "Implement handler for {{endpoint}}"
+    depends_on: [schema]
+    scope: "Build endpoint handler with strict input validation."
+    acceptance: "Unit and integration tests pass."
+  - key: seam_qa
+    template: cross-seam-hunt
+    stage: S2
+    title: "Auth & RBAC cross-seam audit for {{endpoint}}"
+    depends_on: [impl]
+```
+
+### Step 5: Build Optional Zero-CDN UI Highlight Decks
+
+Save `.png`, `.jpg`, `.jpeg`, `.webp`, or `.gif` screenshots into `<epic>/screenshots/` (optionally accompanied by `captions.json` mapping filenames to `{caption, card_id}`), then compile either a single-epic deck or a full cross-epic visual history deck:
+
+```sh
+# 1. Build a UI Highlight Deck for a single epic
+python3 eos/epic.py showcase build --epic specs/EPIC_001_UI --out .eos-site/showcase-EPIC_001_UI.html
+
+# 2. Build a chronological visual evolution deck across every UI epic in the repository
+python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-history.html
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
 
 ### All 23 Built-In Card Templates
 
@@ -74,28 +193,6 @@ python3 eos/epic.py new S3-01 --epic specs/EPIC_001_APP --template human-gate --
 | `knowledge-card` | `KFL` | *(none)* | `topic="Knowledge Topic"`, `knowledge_kind="domain_knowledge"`, `valid_until="2027-12-31"`, `ttl_days="90"` | Git-native Knowledge Factory card (`skill`, `domain_knowledge`, or private `data_access`) with `governs` & `supersedes` |
 | `knowledge-flag` | `KFL` | *(none)* | `flag_subject="Stale or Candidate Knowledge"`, `knowledge_kind="domain_knowledge"`, `ttl_days="30"` | Review flag for `ttl_expired()`, `stale_governance()`, or candidate Knowledge Factory curation |
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. Built-In Loop Blueprints (`epic.py blueprint apply`)
-
-A **loop blueprint** instantiates an entire multi-stage graph of connected cards in one step, complete with wired `depends_on` edges and stage progression. Blueprints let you spin up proven methodologies — such as a hardened feature delivery loop or a Lean 4 proof campaign — without manually wiring dependencies card by card.
-
-Preview any blueprint's cards and dependency topology with `--dry-run` before writing files to disk, or apply them interactively from the Dashboard's **`+ Quick Add`** → **Blueprint Quick-Apply** modal.
-
-```sh
-# 1. List available blueprints and inspect the hardened-epic definition
-python3 eos/epic.py blueprint list
-python3 eos/epic.py blueprint show hardened-epic
-
-# 2. Preview generated cards and dependency links without writing files
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true --dry-run
-
-# 3. Materialize the full blueprint atomically under epic_lock
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Checkout Flow" --var has_ui=true
-```
-
 ### All 14 Built-In Loop Blueprints
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
@@ -117,21 +214,9 @@ python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --va
 
 **Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 
-[↑ Back to Top](#table-of-contents)
+### Governance Mandate Templates (9 Built-In Presets)
 
----
-
-## 4. Built-In Governance Mandate Templates (`epic.py mandate templates`)
-
-For opt-in Policy Studio governance (`eos/mandates.yaml`), EOS ships **9 built-in mandate templates** under `framework/eos_templates/mandates/`. Each template pairs **8 operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), an enforcement mode (`shadow` vs `enforced`), a `L1..L3` self-improvement ceiling, and **4–6 deterministic AST rules**.
-
-```sh
-# 1. List all 9 mandate templates with enforcement mode, tier, and dials
-python3 eos/epic.py mandate templates --json
-
-# 2. Inspect a specific mandate template before activating
-python3 eos/epic.py mandate templates --id oss-maintainer-community --json
-```
+For opt-in Policy Studio governance (`eos/mandates.yaml`), EOS ships **9 built-in mandate templates** under `framework/eos_templates/mandates/`. Each template pairs **8 operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), an enforcement mode (`shadow` vs `enforced`), a `L1..L3` self-improvement ceiling, and **4–6 deterministic AST rules**:
 
 | Template | Preset Group | Mode / Tier | Daily Cap / Workers / Auto-PR | Target Use Case |
 | :--- | :--- | :--- | :--- | :--- |
@@ -145,71 +230,13 @@ python3 eos/epic.py mandate templates --id oss-maintainer-community --json
 | `security-appsec` | *(browse all)* | `enforced` / `L1` | `$25` / `2` / `off` | High-assurance AppSec reviews: human holds on trust boundaries, zero Auto-PRs |
 | `sre-operations` | *(browse all)* | `enforced` / `L2` | `$30` / `2` / `draft` | CI/CD & incident response: bounded watch-and-act triage, human gates on deploys/DNS |
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 5. Authoring Repo-Local & Module Templates
-
-You can define project-specific templates and blueprints in plain YAML without modifying core EOS code. Custom templates are automatically discovered by `epic.py template list`, `epic.py blueprint list`, and the Dashboard **`+ Quick Add`** dialog.
-
-Place repo-local YAML definitions under your repository's `eos/templates/` directory (or inside a custom module's `templates/` folder):
-
-- **Card templates:** `eos/templates/cards/<slug>.yaml`
-- **Loop blueprints:** `eos/templates/blueprints/<slug>.yaml`
-
-### Example Repo-Local Blueprint (`eos/templates/blueprints/api-endpoint.yaml`)
-
-```yaml
-name: api-endpoint
-title: "API Endpoint Delivery Loop"
-description: "Schema design -> Implementation -> Security & contract tests."
-vars:
-  endpoint: "/v1/items"
-cards:
-  - key: schema
-    stage: S1
-    title: "Freeze OpenAPI & validation schema for {{endpoint}}"
-    scope: "Define request/response schemas and error codes for {{endpoint}}."
-    acceptance: "Schema reviewed and locked."
-  - key: impl
-    stage: S1
-    title: "Implement handler for {{endpoint}}"
-    depends_on: [schema]
-    scope: "Build endpoint handler with strict input validation."
-    acceptance: "Unit and integration tests pass."
-  - key: seam_qa
-    template: cross-seam-hunt
-    stage: S2
-    title: "Auth & RBAC cross-seam audit for {{endpoint}}"
-    depends_on: [impl]
-```
-
-### Conditional Cards & Schema Rules
+### Custom Template Schema, Conditional Cards & Dependency Pruning
 
 - **Conditional inclusion:** Add `when: "var=value"` or `when: "var!=value"` to any blueprint card entry to include it only for matching variable overrides (for example, `when: "has_ui=true"`).
 - **Automatic dependency pruning:** When a conditional card is skipped, any downstream `depends_on` entries pointing to its `key` are cleanly omitted so the resulting graph stays valid.
 - **Template composition:** Any card inside a blueprint can inherit from a card template via `template: <slug>` and override fields such as `stage`, `title`, or `depends_on`.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Optional Zero-CDN UI Highlight Decks (`epic.py showcase build`)
-
-For UI-facing epics, EOS can compile verified screenshots into a single-file offline **UI Highlight Deck** that works in any browser with zero internet access. Reviewers and teammates can step through every milestone visually without running a local dev server.
-
-Save PNG/WebP/JPEG/GIF screenshots into `<epic>/screenshots/` (and optionally include a `captions.json` mapping filenames to `{caption, card_id}`), then run `epic.py showcase build`:
-
-```sh
-# 1. Build a UI Highlight Deck for a single epic
-python3 eos/epic.py showcase build --epic specs/EPIC_001_UI --out .eos-site/showcase-EPIC_001_UI.html
-
-# 2. Build a chronological visual evolution deck across every UI epic in the repository
-python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-history.html
-```
-
-### Built-In Highlight Deck Capabilities
+### UI Highlight Deck Capabilities (`framework/eos_showcase.py`)
 
 | Feature | Behavior |
 | :--- | :--- |
@@ -218,13 +245,9 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | **Lightbox & filmstrip** | Click any slide to open a fullscreen zoom lightbox, or jump directly via the bottom filmstrip thumbnails |
 | **History filter & metadata** | `--history` mode adds an epic filter bar and displays per-slide badges (`epic_id`, `card_id`, Git `commit_sha`, UTC timestamp) |
 
-[↑ Back to Top](#table-of-contents)
+### Security & Operational Guarantees
 
----
-
-## 7. Security & Operational Guarantees
-
-Because templates, blueprints, and screenshot captions can be shared across repositories and contributors, EOS enforces strict parsing, containment, and output-escaping boundaries by default.
+Because templates, blueprints, and screenshot captions can be shared across repositories and contributors, EOS enforces strict parsing, containment, and output-escaping boundaries by default:
 
 - **Zero code execution in YAML:** Templates load strictly via `eos_config.yaml_safe_load` (`CSafeLoader`/`SafeLoader`) and substitute `{{var}}` placeholders via regex without `eval` or Python format-string attribute traversal.
 - **No symlink or path escapes:** Both `eos_blueprints.py` and `eos_showcase.py` refuse symlinks and verify path containment inside approved repository roots.
@@ -234,10 +257,11 @@ Because templates, blueprints, and screenshot captions can be shared across repo
 
 ---
 
-## 8. Related Documentation
+## Related Documentation
 
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Policy Studio, `mandate templates`, Layer `0.5` AI Constitution, and Causal Decision Rollback.
 - **[Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `DEC` gates, `knowledge-curator-loop`, and `O(N)` GraphRAG `eos recall`.
+- **[CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Partner/investor pipelines, outreach cadences, and private streams.
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — How Crucibles, Cold-Eye/Align checks, and Cross-Seam Bug Hunts work in practice.
 - **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — How to bundle custom card templates and blueprints inside an optional EOS module.
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Deep dive on the `formal-verify` template's 4-layer verification pyramid.
