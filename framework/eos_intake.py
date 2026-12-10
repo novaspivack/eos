@@ -65,9 +65,18 @@ try:
     import eos_autopilot_kernel
     import eos_config
     import eos_privacy
+    import eos_remote_transport
     import eos_security
+    import eos_v19_gates
 except ImportError:  # pragma: no cover - package-relative fallback
-    from . import eos_autopilot_kernel, eos_config, eos_privacy, eos_security
+    from . import (
+        eos_autopilot_kernel,
+        eos_config,
+        eos_privacy,
+        eos_remote_transport,
+        eos_security,
+        eos_v19_gates,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -106,7 +115,19 @@ VALID_INTAKE_CHANNELS: tuple[str, ...] = (
     "mcp",
     "email_gmail",
     "email_cloudflare",
+    "github_community",
 )
+
+VALID_SUPPORT_MODES: tuple[str, ...] = (
+    "support_public_quarantined",
+    "private_only",
+    "disabled",
+)
+_SUPPORT_MODE_RANK: dict[str, int] = {
+    "disabled": 0,
+    "private_only": 1,
+    "support_public_quarantined": 2,
+}
 
 DEFAULT_MAX_BODY_BYTES = 32_768  # 32 KiB
 DEFAULT_RATE_LIMIT_PER_HOUR = 30
@@ -131,6 +152,9 @@ _AUTH_TOKEN_RE = re.compile(r"\b(dkim|spf|dmarc)\s*=\s*([A-Za-z0-9_-]+)", re.IGN
 _HMAC_HEADER_RE = re.compile(r"^sha256=([0-9a-fA-F]{64})$")
 _SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 _INB_CARD_FILENAME_RE = re.compile(r"^INB-(\d{8})-(\d{3,})\.md$")
+_EMAIL_PII_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_INB_ID_INLINE_RE = re.compile(r"\b(INB-\d{8}-\d{3,})\b")
+_DRAFT_ID_RE = re.compile(r"^DRF-\d{8}-\d{3,}$")
 
 
 class IntakeError(RuntimeError):
@@ -147,6 +171,10 @@ class IntakeConfigError(ValueError, IntakeError):
 
 class IntakeQuarantineError(PermissionError, IntakeError):
     """Raised when a quarantined intake operation lacks explicit human confirmation or authority."""
+
+    def __init__(self, message: str, *, decision: str | None = None) -> None:
+        super().__init__(message)
+        self.decision = decision
 
 
 class IntakeRateLimitError(IntakeError):
@@ -172,6 +200,13 @@ def _import_sibling(name: str) -> Any:
             return _mod
         except ImportError:  # pragma: no cover
             from . import epic as _mod  # type: ignore[no-redef]
+            return _mod
+    if name == "eos_recall":
+        try:
+            import eos_recall as _mod  # type: ignore[import-not-found]
+            return _mod
+        except ImportError:  # pragma: no cover
+            from . import eos_recall as _mod  # type: ignore[no-redef]
             return _mod
     raise ImportError(f"Unsupported sibling module: {name!r}")
 
@@ -724,6 +759,10 @@ def _render_intake_card_markdown(
     source_channel: str,
     fenced_body: str,
     sender: str = "",
+    sender_email: str = "",
+    reply_to: str = "",
+    source_visibility: str | None = None,
+    department: str | None = None,
     source_ref: str = "",
     suggested_stream: str | None = None,
     attachments: list[dict[str, Any]] | None = None,
@@ -767,8 +806,16 @@ def _render_intake_card_markdown(
         "created": created_date,
         "updated": updated_hm,
     }
+    if source_visibility:
+        frontmatter["source_visibility"] = source_visibility
+    if department:
+        frontmatter["department"] = department
     if sender:
         frontmatter["sender"] = sender
+    if sender_email:
+        frontmatter["sender_email"] = sender_email
+    if reply_to:
+        frontmatter["reply_to"] = reply_to
     if source_ref:
         frontmatter["source_ref"] = source_ref
     if suggested_stream:
@@ -839,6 +886,10 @@ def create_intake_drop(
     html_body: str | None = None,
     source_channel: str = "cli",
     sender: str = "",
+    sender_email: str = "",
+    reply_to: str = "",
+    source_visibility: str | None = None,
+    department: str | None = None,
     source_ref: str = "",
     suggested_stream: str | None = None,
     attachments: Sequence[Mapping[str, Any]] | None = None,
@@ -879,7 +930,21 @@ def create_intake_drop(
         raise IntakeValidationError("Intake drop title must not be empty")
 
     clean_sender = " ".join(eos_security.sanitize_untrusted_text(sender).splitlines()).strip()[:200]
+    clean_sender_email = " ".join(eos_security.sanitize_untrusted_text(sender_email).splitlines()).strip().lower()[:200]
+    clean_reply_to = " ".join(eos_security.sanitize_untrusted_text(reply_to).splitlines()).strip()[:200]
     clean_ref = " ".join(eos_security.sanitize_untrusted_text(source_ref).splitlines()).strip()[:256]
+
+    eff_src_vis: str | None = None
+    if source_visibility is not None and str(source_visibility).strip():
+        eff_src_vis = " ".join(eos_security.sanitize_untrusted_text(str(source_visibility)).splitlines()).strip().lower()[:64]
+    elif clean_channel in ("email_gmail", "email_cloudflare"):
+        eff_src_vis = "private_email"
+    elif clean_channel == "github_community":
+        eff_src_vis = "public_github"
+
+    clean_dept: str | None = None
+    if department is not None and str(department).strip():
+        clean_dept = " ".join(eos_security.sanitize_untrusted_text(str(department)).splitlines()).strip().lower()[:64]
 
     clean_suggested: str | None = None
     if suggested_stream is not None and str(suggested_stream).strip():
@@ -914,6 +979,8 @@ def create_intake_drop(
         card_id=probe_card_id,
         visibility="private",
         stream_id="inbox",
+        department=clean_dept,
+        source_visibility=eff_src_vis,
         tags=["intake", clean_channel, *(tags or ())],
     )
     if privacy_res.get("decision") != "allow_private_gitignored":
@@ -952,6 +1019,8 @@ def create_intake_drop(
                 card_id=cand_id,
                 visibility="private",
                 stream_id="inbox",
+                department=clean_dept,
+                source_visibility=eff_src_vis,
                 tags=["intake", clean_channel, *(tags or ())],
             )
             card_md = _render_intake_card_markdown(
@@ -960,6 +1029,10 @@ def create_intake_drop(
                 source_channel=clean_channel,
                 fenced_body=fenced_body,
                 sender=clean_sender,
+                sender_email=clean_sender_email,
+                reply_to=clean_reply_to,
+                source_visibility=eff_src_vis,
+                department=clean_dept,
                 source_ref=clean_ref,
                 suggested_stream=clean_suggested,
                 attachments=norm_attachments,
@@ -1024,6 +1097,7 @@ def create_intake_drop(
         "epic_dir": str(inbox_epic_dir),
         "title": clean_title,
         "source_channel": clean_channel,
+        "source_visibility": eff_src_vis,
         "trust_tier": "untrusted_external",
         "quarantine": True,
         "hold": True,
@@ -1139,12 +1213,20 @@ def load_inbox_bridge_config(
         global_cand = Path.home() / ".eos" / "inbox_bridge.yaml"
         selected = local_cand if (local_cand.exists() or local_cand.is_symlink()) else global_cand
 
+    community_cfg = eos_config.load_community_config(eos_config.load_repo_config(repo_root=root))
+    base_support_mode = str(community_cfg.get("support_mode") or "support_public_quarantined").strip().lower()
+    if base_support_mode not in _SUPPORT_MODE_RANK:
+        base_support_mode = "support_public_quarantined"
+
     defaults: dict[str, Any] = {
         "config_path": None,
         "account_profile": "",
         "expected_recipient_alias": "",
         "expected_repo_slug": "",
         "sender_allowlist": [],
+        "blocked_senders": [],
+        "support_mode": base_support_mode,
+        "support_addresses": [],
         "require_dkim_and_spf_or_dmarc": True,
         "max_body_bytes": DEFAULT_MAX_BODY_BYTES,
         "hmac_secret_env": "",
@@ -1183,6 +1265,47 @@ def load_inbox_bridge_config(
         if clean_s and clean_s not in allowlist:
             allowlist.append(clean_s)
 
+    raw_blocked = loaded.get("blocked_senders") or []
+    if not isinstance(raw_blocked, list):
+        raise IntakeConfigError("blocked_senders must be a YAML list of emails or @domain entries")
+    blocked_senders: list[str] = []
+    for item in raw_blocked:
+        if not isinstance(item, str):
+            raise IntakeConfigError("blocked_senders entries must be strings")
+        clean_b = item.strip().lower()
+        if clean_b and clean_b not in blocked_senders:
+            blocked_senders.append(clean_b)
+
+    support_addresses: list[str] = []
+    raw_supp_addrs = loaded.get("support_addresses")
+    if raw_supp_addrs is not None:
+        if not isinstance(raw_supp_addrs, list):
+            raise IntakeConfigError("support_addresses must be a YAML list of email addresses")
+        for item in raw_supp_addrs:
+            if not isinstance(item, str):
+                raise IntakeConfigError("support_addresses entries must be strings")
+            _d, addr = email.utils.parseaddr(item.strip())
+            clean_sa = (addr or item).strip().lower()
+            if clean_sa and "@" in clean_sa and clean_sa not in support_addresses:
+                support_addresses.append(clean_sa)
+    if loaded.get("support_address"):
+        _d, addr = email.utils.parseaddr(str(loaded.get("support_address") or "").strip())
+        clean_sa = (addr or str(loaded.get("support_address") or "")).strip().lower()
+        if clean_sa and "@" in clean_sa and clean_sa not in support_addresses:
+            support_addresses.append(clean_sa)
+
+    raw_support_mode = str(loaded.get("support_mode") or base_support_mode).strip().lower()
+    if raw_support_mode not in _SUPPORT_MODE_RANK:
+        raise IntakeConfigError(
+            f"Invalid support_mode {raw_support_mode!r}; expected one of {', '.join(VALID_SUPPORT_MODES)}"
+        )
+    # Monotonic clamp: inbox_bridge.yaml can never widen community/master_policy support_mode
+    eff_support_mode = (
+        raw_support_mode
+        if _SUPPORT_MODE_RANK[raw_support_mode] <= _SUPPORT_MODE_RANK[base_support_mode]
+        else base_support_mode
+    )
+
     raw_argv = loaded.get("pull_command_argv") or []
     pull_argv: tuple[str, ...] = ()
     if raw_argv:
@@ -1211,6 +1334,9 @@ def load_inbox_bridge_config(
         "expected_recipient_alias": str(loaded.get("expected_recipient_alias") or "").strip().lower(),
         "expected_repo_slug": str(loaded.get("expected_repo_slug") or "").strip().lower(),
         "sender_allowlist": allowlist,
+        "blocked_senders": blocked_senders,
+        "support_mode": eff_support_mode,
+        "support_addresses": support_addresses,
         "require_dkim_and_spf_or_dmarc": True,  # Fail-closed invariant: never allow unauthenticated ingest
         "max_body_bytes": max_body_bytes,
         "hmac_secret_env": str(loaded.get("hmac_secret_env") or "").strip(),
@@ -1273,7 +1399,7 @@ def parse_authentication_results(header_values: Sequence[str] | str | None) -> d
 
 
 def verify_email_auth(auth_info: Mapping[str, Any] | Sequence[str] | str | None) -> tuple[bool, dict[str, str]]:
-    """Enforce ``dkim=pass`` AND (``spf=pass`` OR ``dmarc=pass``)."""
+    """Enforce ``dkim=pass`` AND (``spf=pass`` OR ``dmarc=pass``) with no explicit DMARC failure."""
     if isinstance(auth_info, Mapping):
         dkim = str(auth_info.get("dkim") or "none").strip().lower()
         spf = str(auth_info.get("spf") or "none").strip().lower()
@@ -1281,7 +1407,12 @@ def verify_email_auth(auth_info: Mapping[str, Any] | Sequence[str] | str | None)
         parsed = {"dkim": dkim, "spf": spf, "dmarc": dmarc}
     else:
         parsed = parse_authentication_results(auth_info)
-    passed = parsed["dkim"] == "pass" and (parsed["spf"] == "pass" or parsed["dmarc"] == "pass")
+    dmarc_explicit_fail = parsed["dmarc"] in ("fail", "softfail", "permerror", "temperror")
+    passed = (
+        parsed["dkim"] == "pass"
+        and (parsed["spf"] == "pass" or parsed["dmarc"] == "pass")
+        and not dmarc_explicit_fail
+    )
     return passed, parsed
 
 
@@ -1398,6 +1529,10 @@ def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:
     _disp, sender_addr = email.utils.parseaddr(sender_raw)
     sender_clean = (sender_addr or sender_raw).strip().lower()
 
+    reply_raw = str(msg.get("Reply-To") or "").strip()
+    _rdisp, reply_addr = email.utils.parseaddr(reply_raw) if reply_raw else ("", "")
+    reply_clean = (reply_addr or reply_raw or sender_clean).strip().lower()
+
     recip_headers: list[str] = []
     for hdr_name in ("Delivered-To", "X-Original-To", "Envelope-To", "To", "Cc"):
         for raw_val in msg.get_all(hdr_name, []):
@@ -1451,6 +1586,8 @@ def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:
 
     return {
         "sender": sender_clean,
+        "sender_email": sender_clean,
+        "reply_to": reply_clean,
         "recipients": recip_headers,
         "subject": subject,
         "message_id": message_id,
@@ -1460,13 +1597,18 @@ def _extract_email_message_record(msg: email.message.Message) -> dict[str, Any]:
         "html_body": "\n".join(html_parts),
         "attachments": attachments,
         "source_channel": "email_gmail",
+        "source_visibility": "private_email",
     }
 
 
 def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
-    sender_raw = str(item.get("sender") or item.get("from") or "").strip()
+    sender_raw = str(item.get("sender") or item.get("sender_email") or item.get("from") or "").strip()
     _d, parsed_sender = email.utils.parseaddr(sender_raw)
     sender_clean = (parsed_sender or sender_raw).strip().lower()
+
+    reply_raw = str(item.get("reply_to") or "").strip()
+    _rd, parsed_reply = email.utils.parseaddr(reply_raw) if reply_raw else ("", "")
+    reply_clean = (parsed_reply or reply_raw or sender_clean).strip().lower()
 
     recips: list[str] = []
     for key in ("recipient", "recipients", "to", "delivered_to"):
@@ -1481,8 +1623,27 @@ def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
                     if addr:
                         recips.append(addr.strip().lower())
 
-    if "authentication_results" in item:
-        auth_passed, auth_verdict = verify_email_auth(item.get("authentication_results"))
+    headers_map = item.get("headers") if isinstance(item.get("headers"), Mapping) else {}
+    auth_hdr_val = (
+        item.get("authentication_results")
+        if "authentication_results" in item
+        else (
+            item.get("x_eos_auth_results")
+            if "x_eos_auth_results" in item
+            else (
+                item.get("X-EOS-Auth-Results")
+                if "X-EOS-Auth-Results" in item
+                else (
+                    headers_map.get("X-EOS-Auth-Results")
+                    or headers_map.get("x-eos-auth-results")
+                    or headers_map.get("Authentication-Results")
+                    or headers_map.get("authentication-results")
+                )
+            )
+        )
+    )
+    if auth_hdr_val is not None:
+        auth_passed, auth_verdict = verify_email_auth(auth_hdr_val)
     elif isinstance(item.get("auth"), Mapping):
         auth_passed, auth_verdict = verify_email_auth(item.get("auth"))
     else:
@@ -1492,8 +1653,28 @@ def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
     if raw_chan not in ("email_gmail", "email_cloudflare"):
         raw_chan = "email_cloudflare"
 
+    src_vis = str(item.get("source_visibility") or "private_email").strip().lower()
+    if src_vis not in ("private_email", "public_github"):
+        src_vis = "private_email"
+
+    hmac_env = item.get("hmac_envelope")
+    if hmac_env is None and headers_map:
+        sig_h = headers_map.get("X-EOS-Signature-256") or headers_map.get("x-eos-signature-256")
+        ts_h = headers_map.get("X-EOS-Timestamp") or headers_map.get("x-eos-timestamp")
+        nonce_h = headers_map.get("X-EOS-Nonce") or headers_map.get("x-eos-nonce")
+        raw_payload_h = item.get("raw_payload")
+        if sig_h and ts_h and nonce_h and isinstance(raw_payload_h, str):
+            hmac_env = {
+                "payload": raw_payload_h,
+                "signature": sig_h,
+                "timestamp": ts_h,
+                "nonce": nonce_h,
+            }
+
     return {
         "sender": sender_clean,
+        "sender_email": sender_clean,
+        "reply_to": reply_clean,
         "recipients": recips,
         "subject": str(item.get("subject") or item.get("title") or "").strip(),
         "message_id": str(item.get("message_id") or item.get("nonce") or "").strip(),
@@ -1505,7 +1686,9 @@ def _normalize_json_email_record(item: Mapping[str, Any]) -> dict[str, Any]:
         "suggested_stream": item.get("suggested_stream"),
         "account_profile": str(item.get("account_profile") or "").strip(),
         "source_channel": raw_chan,
-        "hmac_envelope": item.get("hmac_envelope"),
+        "source_visibility": src_vis,
+        "support_mode": str(item.get("support_mode") or "").strip().lower(),
+        "hmac_envelope": hmac_env,
     }
 
 
@@ -1583,6 +1766,22 @@ def resolve_verified_email_record(
         return eff_rec, False, None, "missing_hmac_envelope"
 
     return eff_rec, bool(eff_rec.get("auth_passed", False)), None, None
+
+
+def _matches_support_public_address(
+    recipients: Sequence[str],
+    support_addresses: Sequence[str],
+) -> str | None:
+    """Return matching normalized support address if ``recipients`` targets a configured support mailbox."""
+    if not support_addresses:
+        return None
+    norm_sup = {str(s).strip().lower() for s in support_addresses if str(s).strip()}
+    for r in recipients:
+        _disp, addr = email.utils.parseaddr(str(r or ""))
+        clean_r = (addr or str(r or "")).strip().lower()
+        if clean_r in norm_sup:
+            return clean_r
+    return None
 
 
 def _check_triage_dest_gitignored_private(root: Path) -> bool:
@@ -1720,6 +1919,27 @@ def sync_email_inbox(
             account_profile=cfg["account_profile"],
             msg_account_profile=str(rec.get("account_profile") or ""),
         )
+        support_addr_match = _matches_support_public_address(
+            rec.get("recipients") or [],
+            cfg.get("support_addresses") or [],
+        )
+        eff_support_mode = str(cfg.get("support_mode") or "support_public_quarantined").strip().lower()
+        is_support_public = False
+        if not acct_ok and support_addr_match is not None:
+            prof_ok = (
+                not cfg["account_profile"]
+                or not str(rec.get("account_profile") or "").strip()
+                or str(cfg["account_profile"]).lower() == str(rec.get("account_profile") or "").strip().lower()
+            )
+            if eff_support_mode == "support_public_quarantined" and prof_ok:
+                is_support_public = True
+                acct_ok = True
+                blocked_list = cfg.get("blocked_senders") or []
+                sender_ok = bool(
+                    sender
+                    and "@" in sender
+                    and not (blocked_list and _sender_is_allowlisted(sender, blocked_list))
+                )
         not_replayed = dedup_key not in dedup_set
         size_ok = primary_body_bytes <= max_body
 
@@ -1748,9 +1968,13 @@ def sync_email_inbox(
             html_body=raw_html,
             source_channel=str(rec.get("source_channel") or "email_gmail"),
             sender=sender,
+            sender_email=str(rec.get("sender_email") or sender),
+            reply_to=str(rec.get("reply_to") or sender),
+            source_visibility="private_email",
             source_ref=raw_mid or dedup_key,
             suggested_stream=rec.get("suggested_stream"),
             attachments=rec.get("attachments"),
+            tags=["support-public"] if is_support_public else None,
             max_body_bytes=max_body,
             rate_limit_per_hour=int(cfg["rate_limit_per_hour"]),
             now_ts=now_ts,
@@ -1764,7 +1988,8 @@ def sync_email_inbox(
             "index": idx,
             "card_id": drop["card_id"],
             "path": drop["path"],
-            "alias": (matched_alias or {}).get("address", ""),
+            "alias": (matched_alias or {}).get("address", "") or (support_addr_match or ""),
+            "support_public_quarantined": is_support_public,
             "decision": gate_decision,
         })
 
@@ -1979,6 +2204,36 @@ def _epic_uid_for_moved_to(dest_ep: Any, target_id: str, epic_mod: Any) -> str |
     return None
 
 
+def _scrub_pii_for_tracked_card(
+    text: str,
+    *,
+    pii_literals: Sequence[str] = (),
+    strip_sender_lines: bool = False,
+) -> str:
+    """Scrub sender email/reply-to PII before promoting an intake drop onto a tracked card."""
+    out = str(text or "")
+    if strip_sender_lines:
+        kept_lines: list[str] = []
+        for ln in out.splitlines():
+            low = ln.strip().lower()
+            if (
+                low.startswith("- sender:")
+                or low.startswith("- sender_email:")
+                or low.startswith("- reply_to:")
+                or low.startswith("- source_ref:")
+            ):
+                continue
+            kept_lines.append(ln)
+        out = "\n".join(kept_lines)
+    for lit in pii_literals:
+        clean_lit = str(lit or "").strip()
+        if clean_lit:
+            out = out.replace(clean_lit, "[redacted]")
+    out = re.sub(r'(\bauthor=")[^"]*(")', r'\1[redacted]\2', out)
+    out = _EMAIL_PII_RE.sub("[redacted]", out)
+    return out.strip()
+
+
 def promote_intake_card(
     repo_root: Path | str,
     *,
@@ -2001,7 +2256,8 @@ def promote_intake_card(
         ``quarantine: true``.
       - Rejects claimed cards (``CardClaimedError``) and closed cards.
       - Calls ``eos_privacy.enforce_card_write_privacy`` before writing to target epic.
-      - Clears ``quarantine``/``hold`` and records ``promoted_from: <INB-...>``.
+      - Clears ``quarantine``/``hold`` and records ONLY ``promoted_from: <INB-...>``
+        (zero sender/reply_to PII on tracked engineering cards).
     """
     raw_root = Path(repo_root).expanduser()
     if raw_root.is_symlink():
@@ -2043,10 +2299,28 @@ def promote_intake_card(
             clean_new_id = stripped_new_id
 
     eff_vis = str(visibility).strip().lower() if visibility is not None else (src_card.opt("visibility") or "private")
-    eff_tags = [t for t in src_card.lst("tags") if t]
+    dest_is_private = (eff_vis == "private") or eos_privacy.is_epic_in_private_stream(root, dest_ep.root)
+
+    raw_tags = [t for t in src_card.lst("tags") if t]
+    if dest_is_private:
+        eff_tags = raw_tags
+    else:
+        eff_tags = [t for t in raw_tags if t.strip().lower() not in ("private-email", "email_gmail", "email_cloudflare")]
+
+    pii_literals = [
+        str(src_card.meta.get(k) or "").strip()
+        for k in ("sender", "sender_email", "reply_to")
+        if str(src_card.meta.get(k) or "").strip()
+    ]
+    raw_title = src_card.title
     scope_txt = _extract_section_text(src_card.body, "Scope")
     acc_txt = _extract_section_text(src_card.body, "Acceptance")
     kf_txt = _extract_section_text(src_card.body, "Key facts")
+    if not dest_is_private:
+        raw_title = _scrub_pii_for_tracked_card(raw_title, pii_literals=pii_literals)
+        scope_txt = _scrub_pii_for_tracked_card(scope_txt, pii_literals=pii_literals)
+        acc_txt = _scrub_pii_for_tracked_card(acc_txt, pii_literals=pii_literals)
+        kf_txt = _scrub_pii_for_tracked_card(kf_txt, pii_literals=pii_literals, strip_sender_lines=True)
 
     lock_epics = sorted([src_ep, dest_ep], key=lambda e: str(e.root.resolve()))
     with contextlib.ExitStack() as stack:
@@ -2104,14 +2378,14 @@ def promote_intake_card(
             "auto_dispatch": True,
             "trust_tier": trust_tier,
         }
-        if src_card.opt("source_channel"):
+        if src_card.opt("source_channel") and dest_is_private:
             extra_meta["source_channel"] = src_card.opt("source_channel")
 
         dest_uid = f"{dest_ep.name}/{target_id}"
         created_path = _write_transition_card(
             dest_ep,
             target_id=target_id,
-            title=src_card.title,
+            title=raw_title,
             stage=clean_stage,
             status="todo",
             lane=lane if lane is not None else src_card.opt("lane"),
@@ -2434,6 +2708,583 @@ def drop_intake_card(
     }
 
 
+# ---------------------------------------------------------------------------
+# 9. Zero-PII Ship-to-Notify, $0 Recall Draft Reply & TOCTOU Gated Send
+# ---------------------------------------------------------------------------
+
+
+def _drafts_store_path(root: Path) -> Path:
+    local_dir = _assert_safe_repo_subpath(root, Path(".eos-local"), label=".eos-local")
+    return _assert_safe_repo_subpath(root, local_dir / "intake_reply_drafts.json", label="intake_reply_drafts.json")
+
+
+def _drafts_lock_path(root: Path) -> Path:
+    local_dir = _assert_safe_repo_subpath(root, Path(".eos-local"), label=".eos-local")
+    return _assert_safe_repo_subpath(root, local_dir / ".intake_reply_drafts.lock", label=".intake_reply_drafts.lock")
+
+
+def _read_drafts_doc_unlocked(root: Path) -> dict[str, Any]:
+    path = _drafts_store_path(root)
+    if path.is_symlink():
+        raise IntakeValidationError(f"Refusing symlinked intake reply drafts store: {path}")
+    if not path.exists():
+        return {"version": 1, "next_seq": 1, "drafts": {}}
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(path), flags)
+    except OSError as exc:
+        raise IntakeValidationError(f"Failed opening intake reply drafts store {path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise IntakeValidationError(f"Intake reply drafts store is not a regular file: {path}")
+        if os.name != "nt" and (stat.S_IMODE(st.st_mode) & 0o077):
+            raise IntakeConfigError(
+                f"Unsafe permissions {oct(stat.S_IMODE(st.st_mode))} on {path}; expected 0o600"
+            )
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw = fh.read()
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if not raw.strip():
+        return {"version": 1, "next_seq": 1, "drafts": {}}
+    loaded = json.loads(raw)
+    if not isinstance(loaded, dict):
+        raise IntakeValidationError("intake_reply_drafts.json must be a JSON object")
+    drafts = loaded.get("drafts") if isinstance(loaded.get("drafts"), dict) else {}
+    next_seq = int(loaded.get("next_seq") or (len(drafts) + 1))
+    return {"version": 1, "next_seq": max(1, next_seq), "drafts": dict(drafts)}
+
+
+def _extract_inb_id(raw_ref: Any) -> str | None:
+    s = str(raw_ref or "").strip()
+    if not s:
+        return None
+    if "/" in s:
+        s = s.rsplit("/", 1)[-1].strip()
+    m = _INB_ID_INLINE_RE.fullmatch(s)
+    return m.group(1) if m else None
+
+
+def _resolve_card_meta_and_body(root: Path, card_or_ref: Any) -> tuple[dict[str, Any], str, str]:
+    """Resolve a Card, mapping, path, or card ID into ``(meta_dict, body_text, card_id)``."""
+    if isinstance(card_or_ref, Mapping):
+        meta = dict(card_or_ref)
+        cid = str(meta.get("id") or meta.get("card_id") or "").strip()
+        return meta, str(meta.get("body") or ""), cid
+    if hasattr(card_or_ref, "meta") and hasattr(card_or_ref, "id"):
+        return dict(getattr(card_or_ref, "meta") or {}), str(getattr(card_or_ref, "body") or ""), str(card_or_ref.id)
+
+    epic_mod = _import_sibling("epic")
+    if isinstance(card_or_ref, Path):
+        safe_p = _assert_safe_repo_subpath(root, card_or_ref, label="card path")
+        card = epic_mod.parse_card(safe_p)
+        if card.error:
+            raise IntakeValidationError(f"{safe_p.name}: {card.error}")
+        return dict(card.meta), str(card.body or ""), card.id
+
+    raw_id = str(card_or_ref or "").strip()
+    if not raw_id:
+        raise IntakeValidationError("card_id must not be empty")
+    if "/" in raw_id:
+        ep_hint, sub_id = raw_id.split("/", 1)
+    else:
+        ep_hint, sub_id = None, raw_id
+
+    if sub_id.startswith("INB-"):
+        inbox_dir = resolve_triage_inbox_epic_dir(root)
+        cand_inb = _assert_safe_repo_subpath(root, inbox_dir / "_eos" / "work" / f"{sub_id}.md", label=f"intake card {sub_id}")
+        if cand_inb.is_file():
+            c = epic_mod.parse_card(cand_inb)
+            if c.error:
+                raise IntakeValidationError(f"{cand_inb.name}: {c.error}")
+            return dict(c.meta), str(c.body or ""), c.id
+
+    streams = eos_privacy._load_all_configured_streams(root)
+    policy = eos_privacy.load_privacy_policy(root)
+    for ep_dir in eos_privacy._discover_epic_dirs_for_privacy(root, streams, policy):
+        if ep_hint and ep_dir.name != ep_hint:
+            continue
+        cand = _assert_safe_repo_subpath(root, ep_dir / "_eos" / "work" / f"{sub_id}.md", label=f"card {sub_id}")
+        if cand.is_file():
+            c = epic_mod.parse_card(cand)
+            if c.error:
+                raise IntakeValidationError(f"{cand.name}: {c.error}")
+            return dict(c.meta), str(c.body or ""), c.id
+
+    raise IntakeValidationError(f"Card {raw_id!r} not found in repository")
+
+
+def _outbound_channel_and_visibility(src_channel: str, src_vis: str | None) -> tuple[str, str]:
+    ch = str(src_channel or "").strip().lower()
+    vis = str(src_vis or "").strip().lower()
+    if ch == "github_community" or vis == "public_github":
+        return "github_comment", "public"
+    return "email", "private"
+
+
+def resolve_ship_notify_targets(
+    repo_root: Path | str,
+    promoted_card: Any,
+) -> dict[str, Any]:
+    """Resolve ``promoted_from: INB-...`` locally against gitignored private ``#1 Inbox``.
+
+    Returns target metadata strictly in memory — NEVER writes to tracked files.
+    """
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    meta, _body, cid = _resolve_card_meta_and_body(root, promoted_card)
+    promoted_from_raw = meta.get("promoted_from")
+    inb_id = _extract_inb_id(promoted_from_raw)
+    if not inb_id and cid.startswith("INB-"):
+        inb_id = cid
+
+    if not inb_id:
+        return {
+            "ok": True,
+            "has_targets": False,
+            "card_id": cid,
+            "promoted_from": str(promoted_from_raw or "").strip() or None,
+            "inb_card_id": None,
+            "source_channel": None,
+            "source_visibility": None,
+            "targets": [],
+        }
+
+    inbox_dir = resolve_triage_inbox_epic_dir(root)
+    inb_path = _assert_safe_repo_subpath(
+        root,
+        inbox_dir / "_eos" / "work" / f"{inb_id}.md",
+        label=f"private intake card {inb_id}",
+    )
+    if not inb_path.is_file():
+        return {
+            "ok": True,
+            "has_targets": False,
+            "card_id": cid,
+            "promoted_from": str(promoted_from_raw or inb_id),
+            "inb_card_id": inb_id,
+            "source_channel": None,
+            "source_visibility": None,
+            "targets": [],
+            "reason": "private_intake_card_not_found",
+        }
+
+    epic_mod = _import_sibling("epic")
+    inb_card = epic_mod.parse_card(inb_path)
+    if inb_card.error:
+        raise IntakeValidationError(f"{inb_path.name}: {inb_card.error}")
+    inb_meta = dict(inb_card.meta)
+
+    src_channel = str(inb_meta.get("source_channel") or "").strip().lower()
+    src_vis = str(inb_meta.get("source_visibility") or "").strip().lower()
+    if not src_vis:
+        src_vis = "private_email" if src_channel.startswith("email_") else ("public_github" if src_channel == "github_community" else "private_email")
+
+    reply_to = str(inb_meta.get("reply_to") or "").strip()
+    sender_email = str(inb_meta.get("sender_email") or "").strip()
+    sender = str(inb_meta.get("sender") or "").strip()
+    source_ref = str(inb_meta.get("source_ref") or "").strip()
+
+    out_channel, out_vis = _outbound_channel_and_visibility(src_channel, src_vis)
+    if out_channel == "github_comment":
+        target_ref = source_ref
+    else:
+        target_ref = reply_to or sender_email or (sender if "@" in sender else "")
+
+    targets: list[dict[str, Any]] = []
+    if target_ref:
+        targets.append({
+            "channel": out_channel,
+            "visibility": out_vis,
+            "target_ref": target_ref,
+            "reply_to": reply_to or sender_email or sender,
+            "sender": sender,
+            "sender_email": sender_email,
+            "source_ref": source_ref,
+            "source_channel": src_channel,
+            "source_visibility": src_vis,
+            "subject": str(inb_meta.get("title") or "").strip(),
+            "inb_card_id": inb_id,
+            "thread_id": source_ref or inb_id,
+        })
+
+    return {
+        "ok": True,
+        "has_targets": bool(targets),
+        "card_id": cid or inb_id,
+        "promoted_from": str(promoted_from_raw or inb_id),
+        "inb_card_id": inb_id,
+        "source_channel": src_channel,
+        "source_visibility": src_vis,
+        "targets": targets,
+    }
+
+
+def _scrub_draft_reply_body(text: str) -> str:
+    cleaned = eos_security.sanitize_untrusted_text(str(text or ""))
+    cleaned = eos_remote_transport.scrub_tokens(cleaned)
+    cleaned = re.sub(r"(?:^|(?<=[\s`\"'=(]))(?:\./)?\.eos-local(?:/[^\s`\"'<>)]*)?", "[local-only]", cleaned)
+    return cleaned.strip()
+
+
+def draft_intake_reply(
+    repo_root: Path | str,
+    card_id: str,
+    *,
+    summary: str = "",
+    use_recall: bool = True,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Build a ``$0`` draft reply using ``eos_recall`` context and save to ``0o600`` ``.eos-local/intake_reply_drafts.json``.
+
+    NEVER sends externally. Computes ``canonical_outbound_reply_hash`` for TOCTOU human approval.
+    """
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    meta, body_text, resolved_cid = _resolve_card_meta_and_body(root, card_id)
+    target_info = resolve_ship_notify_targets(root, meta if resolved_cid else card_id)
+    if not target_info.get("targets"):
+        raise IntakeValidationError(
+            f"No outbound reply target could be resolved for card {resolved_cid or card_id!r}"
+        )
+    tgt = dict(target_info["targets"][0])
+    out_channel = str(tgt["channel"])
+    out_vis = str(tgt["visibility"])
+    target_ref = str(tgt["target_ref"])
+    inb_card_id = str(target_info.get("inb_card_id") or "")
+    card_title = str(meta.get("title") or tgt.get("subject") or resolved_cid).strip()
+    decision_ids = [str(d).strip() for d in (meta.get("decisions") or []) if str(d).strip()]
+
+    recall_citations: list[dict[str, Any]] = []
+    if use_recall:
+        query_terms = " ".join(part for part in (card_title, summary) if part).strip() or resolved_cid
+        try:
+            recall_mod = _import_sibling("eos_recall")
+            recall_res = recall_mod.query_recall(
+                root,
+                query_terms,
+                limit=5,
+                exclude_private=True,
+                refresh=True,
+            )
+            for anchor in (recall_res.get("anchors") or [])[:3]:
+                if isinstance(anchor, Mapping) and not anchor.get("is_private"):
+                    recall_citations.append({
+                        "card_id": str(anchor.get("card_id") or anchor.get("doc_id") or ""),
+                        "title": str(anchor.get("title") or ""),
+                        "rel_path": str(anchor.get("rel_path") or ""),
+                    })
+        except Exception:  # noqa: BLE001
+            recall_citations = []
+
+    clean_summary = _scrub_draft_reply_body(summary) if summary and summary.strip() else ""
+    if not clean_summary:
+        scope_snip = _extract_section_text(body_text, "Scope")
+        clean_summary = _scrub_draft_reply_body(
+            f"Thank you for reaching out regarding \"{card_title}\". Your report ({resolved_cid}) has been reviewed."
+            + (f" Summary: {scope_snip[:240]}" if scope_snip and "<untrusted_" not in scope_snip else "")
+        )
+
+    body_lines = [clean_summary]
+    if recall_citations:
+        body_lines.append("")
+        body_lines.append("Related public references:")
+        for cit in recall_citations:
+            lbl = cit["card_id"] or cit["rel_path"]
+            t_txt = _scrub_draft_reply_body(cit["title"])
+            body_lines.append(f"- {lbl}: {t_txt}" if lbl else f"- {t_txt}")
+    draft_body = _scrub_draft_reply_body("\n".join(body_lines))
+
+    draft_gate = eos_v19_gates.evaluate_outbound_reply_gate(
+        actor="agent",
+        human_approved=False,
+        toctou_hash_matched=True,
+        rate_fuse_ok=True,
+        privacy_redacted=True,
+        channel="local_draft",
+        visibility=out_vis,
+    )
+    if draft_gate != "allow_draft_only":
+        raise IntakeQuarantineError(
+            f"Outbound draft gate denied local draft ({draft_gate})",
+            decision=draft_gate,
+        )
+
+    toctou_hash = eos_v19_gates.canonical_outbound_reply_hash(
+        out_channel,
+        target_ref,
+        draft_body,
+        visibility=out_vis,
+        card_id=resolved_cid,
+        decision_ids=decision_ids,
+    )
+
+    ts_val = float(now_ts if now_ts is not None else time.time())
+    date_compact = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y%m%d")
+    now_iso = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    drafts_path = _drafts_store_path(root)
+    lock_path = _drafts_lock_path(root)
+    with _local_state_lock(lock_path):
+        doc = _read_drafts_doc_unlocked(root)
+        seq = int(doc["next_seq"])
+        draft_id = f"DRF-{date_compact}-{seq:03d}"
+        while draft_id in doc["drafts"]:
+            seq += 1
+            draft_id = f"DRF-{date_compact}-{seq:03d}"
+
+        draft_record: dict[str, Any] = {
+            "draft_id": draft_id,
+            "card_id": resolved_cid,
+            "promoted_from": target_info.get("promoted_from"),
+            "inb_card_id": inb_card_id,
+            "channel": out_channel,
+            "visibility": out_vis,
+            "target_ref": target_ref,
+            "thread_id": str(tgt.get("thread_id") or target_ref),
+            "subject": f"Re: {card_title}" if out_channel == "email" else card_title,
+            "body": draft_body,
+            "decision_ids": decision_ids,
+            "toctou_hash": toctou_hash,
+            "recall_citations": recall_citations,
+            "privacy_redacted": True,
+            "status": "draft",
+            "created_at": now_iso,
+            "sent_at": None,
+            "effect_id": None,
+        }
+        doc["drafts"][draft_id] = draft_record
+        doc["next_seq"] = seq + 1
+        atomic_write_json(drafts_path, doc, mode=0o600)
+
+    return {
+        "ok": True,
+        **draft_record,
+        "draft_path": str(drafts_path),
+        "gate_decision": draft_gate,
+    }
+
+
+def _check_draft_privacy_redacted(draft: Mapping[str, Any]) -> bool:
+    body = str(draft.get("body") or "")
+    if not body.strip():
+        return False
+    if ".eos-local/" in body or ".eos-local\\" in body:
+        return False
+    if eos_remote_transport.scrub_tokens(body) != body:
+        return False
+    return bool(draft.get("privacy_redacted", True))
+
+
+def send_intake_reply(
+    repo_root: Path | str,
+    draft_id: str,
+    *,
+    toctou_hash: str,
+    human_approved: bool = False,
+    actor: str = "human",
+    transport_fn: Any = None,
+    dry_run: bool = False,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Gate and send a drafted reply through ``eos_v19_gates`` + ``eos_remote_transport``.
+
+    Enforces:
+      - ``evaluate_outbound_reply_gate()`` (``actor="human"``, ``human_approved=True``,
+        TOCTOU hash match, privacy redaction, public/private channel isolation, rate fuse).
+      - ``eos_remote_transport.check_and_record_outbound_fuse()``.
+      - Transport dispatch strictly via ``transport_fn`` or ``eos_remote_transport``.
+      - Records ``IRREVERSIBLE_EXTERNAL`` in ``.eos-local/external_effects_ledger.json``.
+    """
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise IntakeValidationError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    clean_draft_id = str(draft_id or "").strip()
+    if not clean_draft_id or not _DRAFT_ID_RE.fullmatch(clean_draft_id):
+        raise IntakeValidationError(f"Invalid draft_id {draft_id!r}")
+
+    drafts_path = _drafts_store_path(root)
+    lock_path = _drafts_lock_path(root)
+    with _local_state_lock(lock_path):
+        doc = _read_drafts_doc_unlocked(root)
+        raw_draft = doc["drafts"].get(clean_draft_id)
+        if not isinstance(raw_draft, Mapping):
+            raise IntakeValidationError(f"Draft reply {clean_draft_id!r} not found")
+        draft = dict(raw_draft)
+
+    channel = str(draft.get("channel") or "").strip()
+    visibility = str(draft.get("visibility") or "private").strip()
+    target_ref = str(draft.get("target_ref") or "").strip()
+    body = str(draft.get("body") or "")
+    card_id = str(draft.get("card_id") or "").strip()
+    thread_id = str(draft.get("thread_id") or target_ref or card_id).strip()
+    decision_ids = [str(d).strip() for d in (draft.get("decision_ids") or []) if str(d).strip()]
+
+    expected_hash = eos_v19_gates.canonical_outbound_reply_hash(
+        channel,
+        target_ref,
+        body,
+        visibility=visibility,
+        card_id=card_id,
+        decision_ids=decision_ids,
+    )
+    toctou_matched = bool(toctou_hash) and hmac.compare_digest(str(toctou_hash).strip(), expected_hash)
+    privacy_redacted = _check_draft_privacy_redacted(draft)
+    fuse_kind = "email" if channel == "email" else "github_reply"
+
+    fuse_preview = eos_remote_transport.check_and_record_outbound_fuse(
+        root,
+        kind=fuse_kind,
+        target_ref=target_ref,
+        body=body,
+        thread_id=thread_id,
+        now_ts=now_ts,
+        dry_run=True,
+        raise_on_deny=False,
+    )
+    rate_fuse_ok = bool(fuse_preview.get("allowed", False))
+
+    gate_decision = eos_v19_gates.evaluate_outbound_reply_gate(
+        actor=str(actor or "").strip(),
+        human_approved=bool(human_approved),
+        toctou_hash_matched=toctou_matched,
+        rate_fuse_ok=rate_fuse_ok,
+        privacy_redacted=privacy_redacted,
+        channel=channel,
+        visibility=visibility,
+    )
+    if gate_decision != "allow_live_send":
+        raise IntakeQuarantineError(
+            f"Outbound reply send blocked by gate ({gate_decision}) for draft {clean_draft_id}",
+            decision=gate_decision,
+        )
+
+    if draft.get("status") == "sent":
+        raise IntakeQuarantineError(
+            f"Draft reply {clean_draft_id!r} was already sent",
+            decision="duplicate_idempotency_key",
+        )
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "sent": False,
+            "draft_id": clean_draft_id,
+            "card_id": card_id,
+            "channel": channel,
+            "visibility": visibility,
+            "target_ref": target_ref,
+            "toctou_hash": expected_hash,
+            "gate_decision": gate_decision,
+        }
+
+    # Record physical outbound rate fuse before transport dispatch (fail closed on limit/dedup)
+    fuse_rec = eos_remote_transport.check_and_record_outbound_fuse(
+        root,
+        kind=fuse_kind,
+        target_ref=target_ref,
+        body=body,
+        thread_id=thread_id,
+        now_ts=now_ts,
+        dry_run=False,
+        raise_on_deny=True,
+    )
+
+    msg_id = f"msg-{expected_hash[:16]}"
+    if callable(transport_fn):
+        t_res = transport_fn(dict(draft))
+        if isinstance(t_res, Mapping) and (t_res.get("id") or t_res.get("url") or t_res.get("message_id")):
+            msg_id = str(t_res.get("url") or t_res.get("id") or t_res.get("message_id"))
+        elif isinstance(t_res, str) and t_res.strip():
+            msg_id = t_res.strip()
+    elif channel == "email" and os.environ.get("RESEND_API_KEY", "").strip():
+        resp = eos_remote_transport.http_request(
+            "https://api.resend.com/emails",
+            method="POST",
+            token_env="RESEND_API_KEY",
+            json_body={
+                "to": [target_ref],
+                "subject": str(draft.get("subject") or f"Re: {card_id}"),
+                "text": body,
+            },
+            repo_root=root,
+        )
+        j = resp.get("json")
+        if isinstance(j, Mapping) and j.get("id"):
+            msg_id = str(j["id"])
+    elif channel == "github_comment" and target_ref.startswith("https://api.github.com/") and os.environ.get("GITHUB_TOKEN", "").strip():
+        resp = eos_remote_transport.http_request(
+            target_ref,
+            method="POST",
+            token_env="GITHUB_TOKEN",
+            json_body={"body": body},
+            repo_root=root,
+        )
+        j = resp.get("json")
+        if isinstance(j, Mapping) and (j.get("html_url") or j.get("id")):
+            msg_id = str(j.get("html_url") or j["id"])
+    else:
+        raise IntakeConfigError(
+            f"No transport_fn or outbound API credentials configured for channel {channel!r}"
+        )
+
+    effect_rec = eos_remote_transport.record_external_effect(
+        root,
+        card_uid=card_id or clean_draft_id,
+        decision_ids=decision_ids,
+        kind=f"intake_reply_{fuse_kind}",
+        target_ref=target_ref,
+        url_or_msg_id=msg_id,
+        reversibility_class=eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+        metadata={
+            "draft_id": clean_draft_id,
+            "inb_card_id": draft.get("inb_card_id"),
+            "toctou_hash": expected_hash,
+            "idempotency_key": fuse_rec.get("idempotency_key"),
+        },
+    )
+
+    sent_iso = _utc_iso()
+    with _local_state_lock(lock_path):
+        doc2 = _read_drafts_doc_unlocked(root)
+        if clean_draft_id in doc2["drafts"] and isinstance(doc2["drafts"][clean_draft_id], dict):
+            doc2["drafts"][clean_draft_id]["status"] = "sent"
+            doc2["drafts"][clean_draft_id]["sent_at"] = sent_iso
+            doc2["drafts"][clean_draft_id]["effect_id"] = effect_rec.get("effect_id")
+            atomic_write_json(drafts_path, doc2, mode=0o600)
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "sent": True,
+        "draft_id": clean_draft_id,
+        "card_id": card_id,
+        "channel": channel,
+        "visibility": visibility,
+        "target_ref": target_ref,
+        "toctou_hash": expected_hash,
+        "gate_decision": gate_decision,
+        "message_id": msg_id,
+        "effect_id": effect_rec.get("effect_id"),
+        "reversibility_class": eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+    }
+
+
 __all__ = [
     "DEFAULT_DEDUP_CAPACITY",
     "DEFAULT_MAX_BODY_BYTES",
@@ -2450,7 +3301,9 @@ __all__ = [
     "VALID_INTAKE_ACTORS",
     "VALID_INTAKE_CHANNELS",
     "VALID_INTAKE_TRUST_TIERS",
+    "VALID_SUPPORT_MODES",
     "create_intake_drop",
+    "draft_intake_reply",
     "drop_intake_card",
     "evaluate_email_intake_gate",
     "evaluate_inbox_quarantine_gate",
@@ -2460,11 +3313,13 @@ __all__ = [
     "parse_authentication_results",
     "parse_recipient_alias",
     "promote_intake_card",
+    "resolve_ship_notify_targets",
     "resolve_triage_inbox_epic_dir",
     "resolve_verified_email_record",
     "route_intake_card",
     "sanitize_intake_body",
     "sanitize_intake_title",
+    "send_intake_reply",
     "sync_email_inbox",
     "verify_cloudflare_hmac_envelope",
     "verify_email_auth",

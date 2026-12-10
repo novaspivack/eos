@@ -3,6 +3,9 @@ title: "Defensive Security Audit & Bug-Class Sweep: {{target}}"
 description: "Static boundary audit across trust tiers, auth/CSRF, path containment, injection fencing, and supply-chain pinning."
 stage: S2
 kind: task
+department: security-appsec
+visibility: public
+private_department: false
 tags: [security, audit, hardening]
 vars:
   target: "Target Subsystem"

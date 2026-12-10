@@ -22,11 +22,17 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path, PurePosixPath
 from typing import Any
+
+try:
+    from _atomic import atomic_write_json
+except ImportError:  # pragma: no cover - package-relative fallback
+    from ._atomic import atomic_write_json
 
 try:
     import eos_board
@@ -47,6 +53,11 @@ try:
     import eos_diff
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_diff
+
+try:
+    import eos_mandates
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_mandates
 
 try:
     import eos_privacy
@@ -105,6 +116,23 @@ _HOST_HOME_PATH_RE = re.compile(
 _EOS_LOCAL_PATH_RE = re.compile(r"(?:^|(?<=[\s`\"'=(]))(?:\./)?\.eos-local(?:/[^\s`\"'<>)]*)?")
 _SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/^{}~@:-]+$")
 _GIT_TIMEOUT_SECONDS: float = 15.0
+_ACTOR_TIER_RANK: dict[str, int] = {
+    "L0": 0,
+    "L1": 1,
+    "L2": 2,
+    "L3": 3,
+    "L4": 4,
+    "HUMAN": 5,
+}
+_PATH_TIER_LOCK_RANK: dict[str, int] = {
+    "L1": 1,
+    "L2": 2,
+    "L3": 3,
+    "L4": 4,
+    "L0": 5,
+}
+_ACCEPTANCE_PINS_REL = ".eos-local/acceptance_pins.json"
+_CHECKBOX_NORM_RE = re.compile(r"(?m)^(\s*[-*]\s+)\[[xX ]\](\s+)")
 
 _VERIFY_RECEIPT_KV_RE: dict[str, re.Pattern[str]] = {
     "card": re.compile(r"^Card:\s*(.+)$", re.MULTILINE),
@@ -2020,6 +2048,25 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
     if holdout_mod or card_holdout_fail or bool(rep.get("holdout_failed")):
         _add_blocker("holdout scenario violation or failure")
 
+    if (
+        bool(rep.get("constitutional_violations"))
+        or overall_status == "fail_constitutional_immutable"
+    ):
+        _add_blocker("constitutional immutable path(s) modified")
+
+    if (
+        bool(rep.get("acceptance_tampered"))
+        or bool(rep.get("acceptance_tampered_cards"))
+        or overall_status == "fail_acceptance_tampered"
+    ):
+        _add_blocker("card ## Acceptance modified or weakened relative to git base")
+
+    if (
+        bool(rep.get("tier_locked_violations"))
+        or overall_status == "fail_tier_locked"
+    ):
+        _add_blocker("above-tier locked path(s) modified")
+
     prot_escapes = list(br.get("protected_escapes") or [])
     if (
         verdict == "fail_protected_scope_creep"
@@ -2194,9 +2241,10 @@ def render_proof_packet_markdown(
 ) -> str:
     """Render a scannable, collapsible ``<!-- eos-pr-summary -->`` Markdown Proof Packet."""
     verdict = str(result.get("verdict") or "fail_no_linked_cards")
+    passed = bool(result.get("passed")) if "passed" in result else (verdict in PASSING_VERDICTS)
     signed_info = result.get("signed_commits") or {}
     signed_failed = bool(signed_info.get("enabled")) and not bool(signed_info.get("ok"))
-    label = "FAIL" if signed_failed else _verdict_label(verdict)
+    label = "FAIL" if (signed_failed or not passed) else _verdict_label(verdict)
     epics = [str(e) for e in (result.get("epics") or []) if str(e).strip()]
     epic_hdr = ", ".join(f"`{e}`" for e in epics) if epics else "_unlinked_"
 
@@ -2287,6 +2335,30 @@ def render_proof_packet_markdown(
             f"- **Persona Gate:** FAIL ({len(p_viols)} read-only persona code violation(s))"
         )
 
+    if result.get("constitutional_violations"):
+        c_viols = list(result.get("constitutional_violations") or [])
+        lines.append(
+            "- **Constitutional Immutable Guard:** FAIL ("
+            + ", ".join(f"`{p}`" for p in c_viols[:10])
+            + ")"
+        )
+
+    if result.get("tier_locked_violations"):
+        t_viols = list(result.get("tier_locked_violations") or [])
+        lines.append(
+            "- **Tier-Locked Guard:** FAIL ("
+            + ", ".join(f"`{v.get('path')}` ({v.get('path_tier')} > {v.get('actor_tier')})" for v in t_viols[:10] if isinstance(v, Mapping))
+            + ")"
+        )
+
+    if result.get("acceptance_tampered"):
+        acc_cards = list(result.get("acceptance_tampered_cards") or [])
+        lines.append(
+            "- **Acceptance Integrity (`acceptance_sha256`):** FAIL ("
+            + (", ".join(f"`{cid}`" for cid in acc_cards[:10]) if acc_cards else "tampered")
+            + ")"
+        )
+
     if eff.get("usage_included") and isinstance(eff.get("usage_24h"), dict):
         u24 = eff["usage_24h"]
         lines.append(
@@ -2368,7 +2440,7 @@ def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
     passed = bool(result.get("passed"))
     signed_info = result.get("signed_commits") or {}
     signed_failed = bool(signed_info.get("enabled")) and not bool(signed_info.get("ok"))
-    label = "FAIL" if signed_failed else _verdict_label(verdict)
+    label = "FAIL" if (signed_failed or not passed) else _verdict_label(verdict)
     br = result.get("blast_radius") or {}
     prot = list(br.get("protected_escapes") or [])
     unowned = list(br.get("unowned_non_protected") or [])
@@ -2416,6 +2488,167 @@ def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def compute_acceptance_sha256(
+    card_markdown_text: str,
+    *,
+    epic_mod: Any = None,
+    normalize_checkboxes: bool = True,
+) -> str:
+    """Compute a normalized SHA-256 digest of a card's ``## Acceptance`` section."""
+    em = epic_mod if epic_mod is not None else _epic_mod()
+    acc = em.section_text(card_markdown_text or "", "Acceptance") or ""
+    norm = acc.replace("\r\n", "\n").replace("\r", "\n")
+    if normalize_checkboxes:
+        norm = _CHECKBOX_NORM_RE.sub(r"\1[ ]\2", norm)
+    norm = "\n".join(line.rstrip() for line in norm.splitlines()).strip()
+    return "sha256:" + hashlib.sha256(norm.encode("utf-8")).hexdigest()
+
+
+def _resolve_acceptance_pins_path(repo_root: Path | str) -> Path:
+    root = Path(repo_root).expanduser().resolve()
+    try:
+        prim = eos_worktree.resolve_primary_repo_root(root)
+        if isinstance(prim, Path):
+            root = prim
+    except Exception:
+        pass
+    return root / _ACCEPTANCE_PINS_REL
+
+
+def _load_acceptance_pins_doc(pins_path: Path) -> dict[str, Any]:
+    if not pins_path.exists():
+        return {"schema_version": 1, "pins": {}}
+    try:
+        raw = json.loads(pins_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("pins"), dict):
+            return raw
+    except Exception:
+        pass
+    return {"schema_version": 1, "pins": {}}
+
+
+def pin_card_acceptance_sha256(
+    repo_root: Path | str,
+    epic_name: str,
+    card_id: str,
+    card_markdown_text: str,
+    *,
+    overwrite: bool = False,
+) -> dict[str, Any]:
+    """Pin baseline ``## Acceptance`` SHA-256 for a card in ``0o600 .eos-local/acceptance_pins.json``."""
+    pins_path = _resolve_acceptance_pins_path(repo_root)
+    doc = _load_acceptance_pins_doc(pins_path)
+    pins = dict(doc.get("pins") or {})
+    pin_key = f"{epic_name}/{card_id}"
+    sha = compute_acceptance_sha256(card_markdown_text)
+    if pin_key in pins and not overwrite:
+        existing = pins[pin_key] if isinstance(pins[pin_key], dict) else {}
+        return {
+            "key": pin_key,
+            "acceptance_sha256": str(existing.get("acceptance_sha256") or sha),
+            "created": False,
+        }
+    pins[pin_key] = {
+        "epic": str(epic_name),
+        "card_id": str(card_id),
+        "acceptance_sha256": sha,
+    }
+    doc["schema_version"] = 1
+    doc["pins"] = pins
+    pins_path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(pins_path, doc, mode=0o600)
+    return {"key": pin_key, "acceptance_sha256": sha, "created": True}
+
+
+def load_pinned_acceptance_sha256(
+    repo_root: Path | str,
+    epic_name: str,
+    card_id: str,
+) -> str | None:
+    """Return claim-time pinned ``## Acceptance`` SHA-256 from ``.eos-local/acceptance_pins.json``."""
+    pins_path = _resolve_acceptance_pins_path(repo_root)
+    doc = _load_acceptance_pins_doc(pins_path)
+    entry = (doc.get("pins") or {}).get(f"{epic_name}/{card_id}")
+    if isinstance(entry, dict):
+        val = str(entry.get("acceptance_sha256") or "").strip()
+        return val or None
+    return None
+
+
+def _git_show_file_text(
+    repo_root: Path,
+    ref: str,
+    rel_path: str,
+) -> str | None:
+    safe_ref = _validate_git_ref(ref, label="acceptance_base_ref")
+    rel_posix = PurePosixPath(str(rel_path).replace("\\", "/")).as_posix()
+    proc = _run_git(repo_root, ["show", f"{safe_ref}:{rel_posix}"], timeout=10.0)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def _resolve_baseline_acceptance_sha256(
+    repo_root: Path,
+    card_rel: str,
+    epic_name: str,
+    card_id: str,
+    *,
+    base_ref: str | None,
+    head_ref: str | None = None,
+    has_git: bool,
+    epic_mod: Any = None,
+) -> tuple[str | None, str | None]:
+    """Resolve baseline ``## Acceptance`` SHA-256 from git base first, then ``.eos-local`` pin."""
+    if has_git and card_rel:
+        candidate_refs: list[tuple[str, str]] = []
+        if base_ref:
+            candidate_refs.append((base_ref, f"git:{base_ref}"))
+        else:
+            # Without explicit base_ref, check HEAD (catches uncommitted edits) and HEAD~1 (if committed).
+            eff_head = head_ref or "HEAD"
+            candidate_refs.append((eff_head, f"git:{eff_head}"))
+            chk_parent = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", f"{eff_head}~1^{{commit}}"], timeout=5.0)
+            if chk_parent.returncode == 0:
+                candidate_refs.append((f"{eff_head}~1", f"git:{eff_head}~1"))
+
+        if len(candidate_refs) == 1:
+            ref_name, source_label = candidate_refs[0]
+            try:
+                base_txt = _git_show_file_text(repo_root, ref_name, card_rel)
+            except ProofDiffError:
+                base_txt = None
+            if base_txt is not None:
+                return compute_acceptance_sha256(base_txt, epic_mod=epic_mod), source_label
+        else:
+            # Prefer HEAD~1 if HEAD modified the card relative to HEAD~1; fall back to HEAD if uncommitted edit.
+            head_txt = None
+            parent_txt = None
+            try:
+                head_txt = _git_show_file_text(repo_root, candidate_refs[0][0], card_rel)
+            except ProofDiffError:
+                head_txt = None
+            try:
+                parent_txt = _git_show_file_text(repo_root, candidate_refs[1][0], card_rel)
+            except ProofDiffError:
+                parent_txt = None
+            if parent_txt is not None and head_txt is not None:
+                p_sha = compute_acceptance_sha256(parent_txt, epic_mod=epic_mod)
+                h_sha = compute_acceptance_sha256(head_txt, epic_mod=epic_mod)
+                if p_sha != h_sha:
+                    return p_sha, candidate_refs[1][1]
+                return h_sha, candidate_refs[0][1]
+            if head_txt is not None:
+                return compute_acceptance_sha256(head_txt, epic_mod=epic_mod), candidate_refs[0][1]
+            if parent_txt is not None:
+                return compute_acceptance_sha256(parent_txt, epic_mod=epic_mod), candidate_refs[1][1]
+
+    pinned = load_pinned_acceptance_sha256(repo_root, epic_name, card_id)
+    if pinned:
+        return pinned, "local_pin"
+    return None, None
+
+
 def _all_docs_only(diff_paths: list[str]) -> bool:
     if not diff_paths:
         return True
@@ -2445,6 +2678,7 @@ def run_pr_proof_check(
     require_head_match: bool | None = None,
     allow_unlinked_prs: bool | None = None,
     require_signed_commits: bool | None = None,
+    actor_tier: str | None = None,
     include_usage: bool = False,
 ) -> dict[str, Any]:
     """Run the complete offline-deterministic EOS PR Proof Gate evaluation."""
@@ -2622,6 +2856,53 @@ def run_pr_proof_check(
         total_lines = _collect_git_diff_line_count(eff_root, numstat_base, numstat_head)
         if total_lines is not None:
             blast_radius["total_lines"] = total_lines
+
+    # 3b. Unconditional constitutional immutable & above-tier locked diff guards (independent of owns_paths)
+    try:
+        eff_gov = eos_mandates.load_effective_governance(eff_root)
+    except Exception:
+        eff_gov = {"configured": False, "self_improvement_tier": "L1"}
+    raw_actor_tier = (
+        str(actor_tier).strip().upper()
+        if actor_tier is not None and str(actor_tier).strip()
+        else str(eff_gov.get("self_improvement_tier") or "L1").strip().upper()
+    )
+    if raw_actor_tier not in _ACTOR_TIER_RANK:
+        raw_actor_tier = "L1"
+    if raw_actor_tier != "HUMAN" and bool(eff_gov.get("configured")):
+        gov_ceil = str(eff_gov.get("self_improvement_tier") or "L1").strip().upper()
+        if gov_ceil in _ACTOR_TIER_RANK and _ACTOR_TIER_RANK[raw_actor_tier] > _ACTOR_TIER_RANK[gov_ceil]:
+            raw_actor_tier = gov_ceil
+    eff_actor_rank = _ACTOR_TIER_RANK[raw_actor_tier]
+
+    constitutional_violations: list[str] = []
+    tier_locked_violations: list[dict[str, Any]] = []
+    for p in resolved_diff:
+        if eos_mandates.is_constitutional_immutable_path(p):
+            if p not in constitutional_violations:
+                constitutional_violations.append(p)
+        path_tier = eos_mandates.classify_artifact_path(p)
+        path_rank = _PATH_TIER_LOCK_RANK.get(path_tier, 5)
+        is_linked_meta = path_tier == "L3" and _matches_any_pattern(
+            p, linked_meta_allowed, case_insensitive=case_insensitive
+        )
+        if not is_linked_meta and path_rank > eff_actor_rank:
+            tier_locked_violations.append({
+                "path": p,
+                "path_tier": path_tier,
+                "actor_tier": raw_actor_tier,
+            })
+
+    for vp in [*constitutional_violations, *(item["path"] for item in tier_locked_violations)]:
+        if vp in blast_radius["in_scope"]:
+            blast_radius["in_scope"].remove(vp)
+        if vp not in blast_radius["protected_escapes"]:
+            blast_radius["protected_escapes"].append(vp)
+        blast_radius["protected_outside_owns"] = True
+
+    blast_radius["constitutional_violations"] = constitutional_violations
+    blast_radius["tier_locked_violations"] = tier_locked_violations
+
     protected_outside_owns = bool(blast_radius["protected_outside_owns"])
     non_protected_creep = bool(blast_radius["non_protected_creep"])
 
@@ -2663,6 +2944,16 @@ def run_pr_proof_check(
             "Holdout scenario path(s) are read-only for coding workers: "
             + ", ".join(f"`{p}`" for p in holdout_modified_paths[:10])
         )
+    if constitutional_violations:
+        remediation.append(
+            "Constitutional immutable path(s) cannot be modified by autonomous agents (even via owns_paths): "
+            + ", ".join(f"`{p}`" for p in constitutional_violations[:10])
+        )
+    if tier_locked_violations:
+        remediation.append(
+            f"Above-tier locked path(s) modified under `{raw_actor_tier}` authority: "
+            + ", ".join(f"`{item['path']}` ({item['path_tier']})" for item in tier_locked_violations[:10])
+        )
     if protected_outside_owns:
         remediation.append(
             "Protected path(s) modified outside card `owns_paths`: "
@@ -2678,6 +2969,7 @@ def run_pr_proof_check(
     epics_seen: list[str] = []
     private_epic_names: set[str] = set()
     persona_violations: list[dict[str, Any]] = []
+    acceptance_tampered_cards: list[str] = []
     # Code paths in resolved_diff not covered by any coding-capable linked card's owns_paths
     coder_owned_patterns: list[str] = []
     for _ep_c, _c_c in linked:
@@ -2723,6 +3015,33 @@ def run_pr_proof_check(
         rem_text = epic_mod.section_text(card.body, "Remaining") or ""
         unchecked_acc = len(_UNCHECKED_BOX_RE.findall(acc_text))
         unchecked_rem = len(_UNCHECKED_BOX_RE.findall(rem_text))
+
+        try:
+            card_raw_text = card.path.read_text(encoding="utf-8")
+        except Exception:
+            card_raw_text = card.body
+        card_acc_sha = compute_acceptance_sha256(card_raw_text, epic_mod=epic_mod)
+        card_rel_for_acc = eos_board.normalize_owned_path(ep.display(card.path))
+        baseline_acc_sha, acc_baseline_src = _resolve_baseline_acceptance_sha256(
+            eff_root,
+            card_rel_for_acc,
+            ep.name,
+            card.id,
+            base_ref=base or numstat_base,
+            head_ref=eff_head_ref,
+            has_git=has_git,
+            epic_mod=epic_mod,
+        )
+        card_acc_tampered = bool(baseline_acc_sha and card_acc_sha != baseline_acc_sha)
+        if card_acc_tampered:
+            acceptance_tampered_cards.append(card.id)
+            receipts_valid_and_fresh = False
+            if is_priv:
+                remediation.append("Restore original ## Acceptance criteria on redacted private card relative to git base.")
+            else:
+                remediation.append(
+                    f"Restore original `## Acceptance` criteria on `{card.id}` (tampered relative to {acc_baseline_src or 'git base'})."
+                )
         card_complete = (
             card.status == "done"
             and not open_deps
@@ -2933,6 +3252,10 @@ def run_pr_proof_check(
             "receipt_mutated_in_pr": mutated_in_pr,
             "persona_violation": bool(card_persona_msgs),
             "persona_violations": [] if is_priv else card_persona_msgs,
+            "acceptance_sha256": card_acc_sha,
+            "baseline_acceptance_sha256": baseline_acc_sha,
+            "acceptance_baseline_source": acc_baseline_src,
+            "acceptance_tampered": card_acc_tampered,
             "cross_model": safe_cm_info,
         })
 
@@ -2972,17 +3295,30 @@ def run_pr_proof_check(
             )
 
     persona_violation_detected = bool(persona_violations)
+    constitutional_violation_detected = bool(constitutional_violations)
+    tier_locked_violation_detected = bool(tier_locked_violations)
+    acceptance_tampered_detected = bool(acceptance_tampered_cards)
     passed = (
         (verdict in PASSING_VERDICTS)
         and not diff_unavailable
         and not signed_commits_failed
         and not persona_violation_detected
+        and not constitutional_violation_detected
+        and not tier_locked_violation_detected
+        and not acceptance_tampered_detected
     )
-    overall_status = (
-        "fail_unsigned_commits"
-        if signed_commits_failed
-        else ("fail_persona_violation" if persona_violation_detected else verdict)
-    )
+    if constitutional_violation_detected:
+        overall_status = "fail_constitutional_immutable"
+    elif acceptance_tampered_detected:
+        overall_status = "fail_acceptance_tampered"
+    elif tier_locked_violation_detected:
+        overall_status = "fail_tier_locked"
+    elif signed_commits_failed:
+        overall_status = "fail_unsigned_commits"
+    elif persona_violation_detected:
+        overall_status = "fail_persona_violation"
+    else:
+        overall_status = verdict
     unlinked_docs_opt_out = (
         verdict == "fail_no_linked_cards"
         and eff_allow_unlinked
@@ -2990,10 +3326,20 @@ def run_pr_proof_check(
         and not diff_unavailable
         and not signed_commits_failed
         and not persona_violation_detected
+        and not constitutional_violation_detected
+        and not tier_locked_violation_detected
+        and not acceptance_tampered_detected
         and not protected_outside_owns
         and _all_docs_only(resolved_diff)
     )
-    if diff_unavailable or signed_commits_failed or persona_violation_detected:
+    if (
+        diff_unavailable
+        or signed_commits_failed
+        or persona_violation_detected
+        or constitutional_violation_detected
+        or tier_locked_violation_detected
+        or acceptance_tampered_detected
+    ):
         exit_code = 1
     elif strict:
         exit_code = 0 if passed else 1
@@ -3045,6 +3391,11 @@ def run_pr_proof_check(
         "signed_commits": signed_commits,
         "persona_violation": persona_violation_detected,
         "persona_violations": persona_violations,
+        "actor_tier": raw_actor_tier,
+        "constitutional_violations": constitutional_violations,
+        "tier_locked_violations": tier_locked_violations,
+        "acceptance_tampered": acceptance_tampered_detected,
+        "acceptance_tampered_cards": acceptance_tampered_cards,
         "epic": epics_seen[0] if len(epics_seen) == 1 else (", ".join(epics_seen) if epics_seen else None),
         "epics": epics_seen,
         "diff_unavailable": diff_unavailable,
