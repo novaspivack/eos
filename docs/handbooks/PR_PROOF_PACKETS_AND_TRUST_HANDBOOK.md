@@ -1,98 +1,88 @@
 # PR Proof Packets & Trust Handbook
 
-Automatically attach tamper-evident verification receipts, blast-radius audits, and optional cryptographic commit signatures to every pull request, direct push to `main`, and GitHub Release—so reviewers and users can verify AI-assisted changes in seconds instead of reading thousands of lines blind. This beginner-friendly guide explains what **Verified by EOS** Proof Packets are, how the underlying trust stack works without requiring any exotic tools, and how to set up the 5-line GitHub Proof Gate and live `README.md` badge in five minutes.
+Automatically attach tamper-evident SHA-256 verification receipts, blast-radius audits, and optional GPG/SSH/X.509 cryptographic commit signatures to every pull request, direct push to `main`, and GitHub Release. This guide explains what **Verified by EOS** Proof Packets are, how the four-layer trust stack works in pure Python, and how to enable the 5-line GitHub Proof Gate and live `README.md` badge in five minutes.
 
 ## Table of Contents
 
-1. [What Is an EOS PR Proof Packet? (Plain-English Explainer)](#what-is-an-eos-pr-proof-packet-plain-english-explainer)
-2. [Who Benefits and How](#who-benefits-and-how)
-3. [The Trust Stack Demystified](#the-trust-stack-demystified)
-4. [Step-by-Step 5-Minute Walkthrough](#step-by-step-5-minute-walkthrough)
-5. [Direct Pushes, GitHub Releases & Live README Badges (`v1.5.1`)](#direct-pushes-github-releases--live-readme-badges-v151)
-6. [Configuration Reference](#configuration-reference)
-7. [Troubleshooting Cheat Sheet](#troubleshooting-cheat-sheet)
-8. [Related Handbooks](#related-handbooks)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## What Is an EOS PR Proof Packet? (Plain-English Explainer)
+## 1. Executive Summary
 
-When an AI coding agent opens a pull request with 400 lines of changes across six files, reviewers face four recurring problems:
+### What It Is
 
-- **AI PR review fatigue:** It is hard to tell at a glance whether the tests actually ran on the final code or whether the agent only ran a partial check hours earlier.
-- **Scope creep outside declared files:** An agent asked to fix a billing bug sometimes silently edits authentication middleware, CI workflows, or configuration files you never asked it to touch.
-- **Post-verify code drift:** Tests passed at commit `A`, then someone tweaked one more file at commit `B` and merged without re-running verification.
-- **Same-model self-audit:** The same AI model that wrote a subtle bug reviews its own diff and cheerfully signs off on it.
+An **EOS PR Proof Packet**—displayed on GitHub as a **`Verified by EOS`** check run and collapsible PR summary comment—is an automated merge-readiness audit attached to every pull request, direct push to `main`, and GitHub Release.
 
-An **EOS PR Proof Packet** (displayed on GitHub as a **`Verified by EOS`** check run and collapsible PR summary comment) solves all four problems mechanically. Before a PR merges, EOS checks that the PR links to completed task cards, that every modified file stayed inside those cards' declared `owns_paths` (with strict protection around sensitive paths), that real test receipts (`verify-*.log`) match their SHA-256 hashes and final committed code, and optionally that commits are signed and reviewed by an independent model family.
+Instead of asking human reviewers to read hundreds of AI-generated lines blind, EOS verifies mechanically that every change traces back to completed task cards, stayed inside its declared file scope, ran real tests matching the exact committed code, and optionally passed signed-commit and independent cross-model audits.
+
+### What Problem It Solves
+
+When AI coding agents open pull requests, reviewers consistently hit four failure modes:
+
+- **AI PR review fatigue:** Reviewers cannot tell at a glance whether tests actually ran on the final commit or hours earlier on stale code.
+- **Scope creep outside declared files:** An agent asked to fix a billing bug may silently modify authentication middleware, CI workflows, or configuration files without mentioning it.
+- **Post-verify code drift:** Tests pass on commit `A`, someone tweaks a file in commit `B`, and the PR merges with stale green status.
+- **Same-model self-audit:** The same AI model that wrote a subtle bug reviews its own diff and signs off on it.
+
+### Who It Is For
+
+- **Solo developers** who want a fast local sanity check before pushing so last-second edits never slip past tests.
+- **PR reviewers and maintainers** who want a scannable proof summary of blast radius, test exit codes, and auditor attribution.
+- **Security, compliance, and open-source teams** who need protected-path enforcement, tamper-evident SHA-256 verification receipts, optional cryptographic commit signatures, and safe fork-PR CI workflows.
+
+### Key Mental Model & Core Terms
+
+Think of a PR Proof Packet as a **cryptographically pinned lab report** attached to every code change:
+
+- **Card & `owns_paths`:** Each task **card** declares the exact files or directories (`owns_paths`) an agent is authorized to touch.
+- **Protected Paths (`security.protected_paths`):** Sensitive areas such as auth logic, `.github/workflows/`, `eos/`, and secrets that cannot be edited outside declared ownership.
+- **Tamper-Evident SHA-256 Verification Receipt:** A plain-text log (`verify-*.log`) written when tests run through `epic.py verify`, recording the real exit code, `Git HEAD`, and an **`Owned Files SHA-256`** digest over owned files—whose SHA-256 hash is pinned when the card closes.
+- **Optional Cryptographic Commit Signatures:** Opt-in `git verify-commit --raw` enforcement verifying GPG, SSH, or X.509 signatures across every commit in a PR range.
+- **Zero-Tooling Runtime:** Everything runs locally and in CI with standard **Python 3.10+ and PyYAML**—end users never install Lean 4 or cloud services.
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## Who Benefits and How
+## 2. Real-World Use Cases
 
 | Stakeholder | What Problem It Solves | What They Get Out of the Box |
 | :--- | :--- | :--- |
 | **Solo Developers** | Forgetting to re-run tests after a quick last-second tweak | Zero-ceremony local `check-pr --strict` sanity check and 1-commit PR flow without false drift errors |
 | **PR Reviewers & Maintainers** | Reviewing massive AI-generated diffs without proof of scope or test runs | A single scannable `Verified by EOS` summary showing exact files touched, protected-path escapes, and real test exit codes |
 | **Engineering Managers / CTOs** | Unverified AI code reaching `main` across mixed tools (Antigravity, Claude Code, Codex, Cursor) | Uniform, tool-agnostic merge evidence, retry-loop counts, and optional `Writer != Auditor` sign-off |
-| **Security & Compliance Teams** | Silent edits to auth, secrets, or CI workflows and unauthenticated commits | Non-bypassable `security.protected_paths` enforcement, SHA-256 tamper-evident logs, and optional GPG/SSH/X.509 commit verification |
+| **Security & Compliance Teams** | Silent edits to auth, secrets, or CI workflows and unauthenticated commits | Non-bypassable `security.protected_paths` enforcement, tamper-evident SHA-256 verification receipts, and optional GPG/SSH/X.509 commit verification |
 | **Open-Source Communities** | Untrusted fork PRs triggering unsafe CI workflows or flooding maintainers | Safe two-stage `workflow_run` fork PR commenting with zero `pull_request_target` head-checkout exposure |
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## The Trust Stack Demystified
+## 3. Concrete High-Level Worked Example
 
-EOS builds trust in four layered checks. Every check runs locally with **standard Python 3.10+ and PyYAML**—zero cloud lock-in and zero network calls.
+Follow how a typical fix moves from branch creation to a green **`Verified by EOS`** badge in one commit:
 
-### Layer 1: Tamper-Evident Receipts & `Owned Files SHA-256`
-
-When you verify a card with `epic.py verify`, EOS runs your real test command (`shell=False`) and writes a plain-text receipt to `specs/<EPIC>/evidence/verify-<CARD>.log`. That receipt records:
-
-- The card ID, epic name, agent handle, command, UTC timestamp, duration, status (`PASS`, `FAIL`, or `TIMEOUT`), and real exit code.
-- The current `Git HEAD` commit hash at the moment tests ran.
-- An **`Owned Files SHA-256`** digest computed deterministically over all existing regular files matching the card's `owns_paths`.
-
-When the card is marked `done`, EOS pins the SHA-256 hash of `verify-<CARD>.log` inside the card's `evidence_hashes:` metadata. If anyone edits or deletes the receipt later, or changes owned code after tests pass, the PR Proof Gate catches it immediately.
-
-### Layer 2: Optional Cryptographic Author Identity (Signed Commits)
-
-For teams that want cryptographic proof of *who* authored every commit in a PR, EOS includes opt-in commit signature verification (`require_signed_commits`).
-
-- **Default zero friction:** Off by default (`false`) so solo developers and quick trials are never blocked.
-- **When enabled:** Uses pure-stdlib `git verify-commit --raw` to check every commit in the PR range for a valid GPG, SSH, or X.509 signature—failing closed if any commit is unsigned or untrusted.
-
-### Layer 3: Supply-Chain File Integrity (`EOS_MANIFEST.json`)
-
-Each EOS-installed repository tracks SHA-256 hashes of its EOS runtime scripts in `eos/EOS_MANIFEST.json`. When you run `verify-repo --strict` (or use the out-of-repo `~/.eos/bin/eos` Global Trusted CLI), EOS cross-checks those hashes against `~/.eos/trusted/OFFICIAL_MANIFEST.json` and scans Git hooks, VS Code tasks, devcontainers, and MCP configs for host-execution traps.
-
-### Layer 4: Build-Time Lean 4 Proofs (Users Never Install Lean 4!)
-
-How do you know the PR Proof Gate itself has no logic bugs or accidental bypasses across edge cases?
-
-During EOS development and release builds, EOS exports the live 256-state Python decision table from `evaluate_pr_proof_gate()` directly into `formal/lean/EOSFormal/PrProofGateMatrix.lean` and proves 9 machine-checked `decide` theorems with **zero `sorry` and zero axioms**.
-
-> **Important reassurance:** **End users NEVER install Lean 4!** Lean 4 runs only at EOS build and CI verification time inside the `novaspivack/eos` repository. Your repository and your GitHub Actions runner execute pure Python and PyYAML in milliseconds.
-
-| Trust Layer | What It Guarantees | Required on User Machines |
-| :--- | :--- | :--- |
-| **Verification Receipts + `Owned Files SHA-256`** | Real test command passed on the exact committed owned files | Python 3.10+ & PyYAML |
-| **Signed Commits *(opt-in)*** | Every PR commit carries a valid GPG, SSH, or X.509 signature | Git + configured signing key |
-| **`EOS_MANIFEST.json` + `verify-repo`** | Installed EOS scripts match official hashes with no hidden hooks | Python 3.10+ & PyYAML |
-| **Build-Time Lean 4 Gate Proofs** | All 256 gate combinations obey strict fail-closed precedence | **None** *(verified at EOS release time)* |
+1. **Claim with explicit scope:** On branch `feat/S1-01-billing-fix`, an agent claims card `S1-01` in `specs/EPIC_001_APP` and declares `owns_paths` covering `src/billing/` and `tests/test_billing.py`.
+2. **Edit and capture a tamper-evident receipt:** After fixing the rounding bug, the agent runs `pytest` *through* `epic.py verify S1-01`. EOS executes the real test command (`shell=False`), records `Git HEAD` plus the deterministic **`Owned Files SHA-256`** digest across `src/billing/` and `tests/test_billing.py`, and writes `specs/EPIC_001_APP/evidence/verify-S1-01.log`.
+3. **Release and commit together (1-Commit Workflow):** The agent releases `S1-01` as `done`—which pins the SHA-256 hash of `verify-S1-01.log` inside the card's `evidence_hashes:` metadata—and commits code, card, and receipt in a single commit. Because `receipt_git_head` equals `receipt_commit^1`, no later commit modified `owns_paths`, and `Owned Files SHA-256` matches the committed Git blobs, EOS passes with **zero false `HEAD` drift**.
+4. **Local pre-push check & GitHub Proof Gate:** Running `epic.py check-pr --base main --head HEAD --strict` locally previews the exact verdict. When pushed, the 5-line `.github/workflows/eos-pr-proof.yml` workflow posts the **Verified by EOS** check run and collapsible `<!-- eos-pr-summary -->` comment showing `PASS`, linked card status, blast radius (`0` protected escapes), `Same-Model Self-Audit` notice (or independent cross-model auditor sign-off), and runtime/retry metrics.
+5. **What happens on drift or direct push:** If someone edits `src/billing/` after `verify` without re-running it, the gate fails closed (`fail_stale_or_invalid_evidence`). If a team pushes verified commits directly to `main`, the same gate records a commit status check, full Job Summary (`GITHUB_STEP_SUMMARY`), and `eos-proof-packet` artifact without needing an open PR.
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## Step-by-Step 5-Minute Walkthrough
+## 4. Step-by-Step Setup & Implementation Guide
 
 ### Step 1: Initialize EOS in 10 Seconds
 
-Run `eos init` inside any existing Git repository. It performs a safe, read-only X-Ray of your docs and IDE rules, adds reversible `<!-- eos:start --> ... <!-- eos:end -->` pointer blocks, and sets up your starter epic.
+Run `eos init` inside any existing Git repository. It performs a safe, read-only X-Ray of your docs and IDE rules, adds reversible `<!-- eos:start --> ... <!-- eos:end -->` pointer blocks, and sets up your starter epic:
 
 ```sh
 # Preview what eos init will configure without modifying files
@@ -113,15 +103,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-
 
 A common question from newcomers is: *"If I run tests before I commit, won't committing change `Git HEAD` and trigger a drift error?"*
 
-EOS handles the normal **1-commit PR flow** automatically:
-
-1. Claim a card with explicit `owns_paths` covering the files you plan to change.
-2. Edit your files inside `owns_paths`.
-3. Run your test suite through `epic.py verify` so EOS records `Git HEAD` and `Owned Files SHA-256`.
-4. Mark the card `done` via `epic.py release` (which pins the receipt hash).
-5. Commit your code, card, and `verify-*.log` together in **one commit**, then run `check-pr --strict`.
-
-Because `receipt_git_head` equals `receipt_commit^1`, no later commit modified `owns_paths`, and `Owned Files SHA-256` matches the committed Git blobs at `receipt_commit`, EOS passes the check with zero false drift errors.
+EOS handles the normal **1-commit PR flow** automatically because `receipt_git_head` equals `receipt_commit^1`, no subsequent commit touches `owns_paths`, and `Owned Files SHA-256` matches the committed Git blobs at `receipt_commit`:
 
 ```sh
 # 1. Create a feature branch and claim a card with declared owns_paths
@@ -144,7 +126,7 @@ python3 eos/epic.py check-pr --base main --head HEAD --strict
 
 ### Step 3: Add the 5-Line `@v1` GitHub Action
 
-Copy EOS's reusable workflow template into `.github/workflows/eos-pr-proof.yml`. The reusable workflow checks out full Git history (`fetch-depth: 0` so merge-base and drift checks work accurately) and calls `novaspivack/eos/actions/eos-proof-check@v1`.
+Copy EOS's reusable workflow template into `.github/workflows/eos-pr-proof.yml`. The reusable workflow checks out full Git history (`fetch-depth: 0` so merge-base and drift checks work accurately) and calls `novaspivack/eos/actions/eos-proof-check@v1`:
 
 ```sh
 # Create .github/workflows/eos-pr-proof.yml from the bundled 5-line template
@@ -152,7 +134,7 @@ mkdir -p .github/workflows
 cp /path/to/eos/examples/ci/eos-pr-proof.yml .github/workflows/eos-pr-proof.yml
 ```
 
-Here is the complete workflow file:
+Complete workflow file:
 
 ```yaml
 # Verified by EOS — 5-Line Proof Gate Workflow (.github/workflows/eos-pr-proof.yml)
@@ -185,11 +167,11 @@ Once the workflow completes on a pull request, EOS posts a collapsible summary c
   - **Efficiency:** Total verification runtime and retry loops recorded in card history.
 - **Expandable Proof Packet Details:** Contains a per-card receipt table (`Status`, truncated `SHA-256`, `HEAD Drift`, `Auditor`), full blast-radius file lists, and exact **Remediation** commands if anything needs fixing.
 
-> **Privacy protection built in:** Private streams, `visibility: private` cards, `.eos-local/` paths, and local developer home directories are automatically scrubbed before rendering any PR Proof Packet.
+*(Privacy protection is built in: private streams, `visibility: private` cards, `.eos-local/` paths, and local developer home directories are automatically scrubbed before rendering any PR Proof Packet.)*
 
 ### Step 5: Opt Into Cross-Model Verification & Signed Commits *(Optional)*
 
-When you are ready for stricter governance, enable `Writer != Auditor` cross-model verification and cryptographic commit signing in `eos/eos_repo_config.yaml` (or pass the flags directly to `check-pr` or the reusable workflow):
+When you are ready for stricter governance, enable `Writer != Auditor` cross-model verification and optional GPG/SSH/X.509 cryptographic commit signing in `eos/eos_repo_config.yaml`:
 
 ```yaml
 # eos/eos_repo_config.yaml
@@ -199,45 +181,60 @@ pr_proof:
   require_signed_commits: true # fail unless every PR commit has a valid GPG/SSH/X.509 signature
 ```
 
-You can also toggle these directly on the command line or in `.github/workflows/eos-pr-proof.yml`:
+You can also enforce these flags directly from the CLI (see the [Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) for pairings and enterprise policy locks):
 
 ```sh
 # Enforce strict scope, cross-model sign-off, and signed commits locally
 python3 eos/epic.py check-pr --base main --head HEAD --strict --strict-scope --require-cross-model --require-signed-commits
 ```
 
-See the [Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) for full details on configuring `Writer != Auditor` pairings and enterprise locks.
+### Step 6: Set Up Safe Fork-PR Commenting & Run `DOC-13` Workflow Hygiene
 
-### Step 6: Safe Fork-PR Commenting & `DOC-13` Workflow Hygiene
+Public open-source repositories accept pull requests from forks. GitHub restricts `GITHUB_TOKEN` to read-only on `pull_request` events from forks, so `eos-pr-proof-reusable.yml@v1` skips PR comment writes on forks and uploads a sanitized `eos-proof-packet` artifact instead.
 
-Public open-source repositories accept pull requests from forks. GitHub restricts `GITHUB_TOKEN` to read-only on `pull_request` events from forks, so `eos-pr-proof-reusable.yml@v1` automatically skips PR comment writes on forks and uploads a sanitized `eos-proof-packet` artifact instead.
-
-Never use `pull_request_target` combined with checking out the PR head commit—that pattern exposes repository secrets to untrusted fork code (a **PwnRequest** vulnerability). Instead, copy EOS's two-stage `workflow_run` commenter:
+Never use `pull_request_target` combined with checking out the PR head commit—that pattern exposes repository secrets to untrusted fork code (a **PwnRequest** vulnerability). Instead, copy EOS's two-stage `workflow_run` commenter and audit workflows regularly with `DOC-13`:
 
 ```sh
-# Add the safe two-stage workflow_run fork PR commenter
+# 1. Add the safe two-stage workflow_run fork PR commenter
 cp /path/to/eos/examples/ci/eos-pr-proof-fork-comment.yml .github/workflows/eos-pr-proof-fork-comment.yml
+
+# 2. Audit workflow security and full-history checkout hygiene (DOC-13)
+python3 eos/epic.py doctor --no-global --strict
 ```
 
-How the two-stage commenter stays safe:
+### Step 7: Add the Live `README.md` Badge
 
-- Stage 1 runs unprivileged on `pull_request`, evaluates the PR Proof Gate, and uploads only the `eos-proof-packet` JSON/Markdown artifact.
-- Stage 2 runs via `workflow_run` on the trusted default branch with **zero code checkout**, verifies `workflow_run.head_sha` against the live open PR via the GitHub API, strips active HTML/ANSI/BiDi characters, and upserts `<!-- eos-pr-summary -->`.
+When you run `eos init` (or `uvx epic-operating-system init --yes`), EOS detects your `origin` GitHub remote offline and prints a copy-ready live badge snippet (`build_verified_badge_snippet`). You can also paste this into any repository's `README.md` (replacing `<owner>/<repo>` with your GitHub slug):
 
-Run EOS Doctor (`DOC-13`) anytime to audit all workflows in `.github/workflows/` for PwnRequest traps, inline `${{ github.event.* }}` shell injection, missing `fetch-depth: 0`, and unresolved `@v1` action tags:
-
-```sh
-# Audit workflow security and full-history checkout hygiene (DOC-13)
-python3 eos/epic.py doctor --no-global --strict
+```markdown
+[![Verified by EOS](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml)
 ```
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## Direct Pushes, GitHub Releases & Live README Badges (`v1.5.1`)
+## 5. Full Technical Specification & Reference Details
 
-Many solo developers and high-velocity teams push verified commits directly to `main` rather than opening a pull request for every change. Starting in **`v1.5.1`**, the same fail-closed **Verified by EOS** Proof Gate covers all three surfaces:
+### The Four-Layer Trust Stack
+
+EOS builds trust in four layered checks. Every runtime check runs locally with **standard Python 3.10+ and PyYAML**—zero cloud lock-in and zero network calls.
+
+| Trust Layer | What It Guarantees | Required on User Machines |
+| :--- | :--- | :--- |
+| **Tamper-Evident SHA-256 Verification Receipts + `Owned Files SHA-256`** | Real test command passed on the exact committed owned files | Python 3.10+ & PyYAML |
+| **Cryptographic Commit Signatures *(opt-in)*** | Every PR commit carries a valid GPG, SSH, or X.509 signature | Git + configured signing key |
+| **`EOS_MANIFEST.json` + `verify-repo`** | Installed EOS scripts match official hashes with no hidden hooks | Python 3.10+ & PyYAML |
+| **Build-Time Lean 4 Gate Proofs** | All 256 gate combinations obey strict fail-closed precedence | **None** *(verified at EOS release time)* |
+
+- **Layer 1 — Tamper-Evident SHA-256 Verification Receipts & `Owned Files SHA-256`:** `epic.py verify` executes your real test command (`shell=False`) and writes `specs/<EPIC>/evidence/verify-<CARD>.log` recording card ID, epic name, agent handle, command, UTC timestamp, duration, status (`PASS`, `FAIL`, or `TIMEOUT`), real exit code, `Git HEAD`, and **`Owned Files SHA-256`** over all existing regular files matching `owns_paths`. On `done`, `epic.py release` pins the SHA-256 hash of `verify-<CARD>.log` inside the card's `evidence_hashes:` metadata so post-test edits or tampered logs fail closed.
+- **Layer 2 — Optional Cryptographic Author Identity (`require_signed_commits`):** Defaults to `false` for zero solo friction. When `true`, EOS runs pure-stdlib `git verify-commit --raw` across every commit in the PR range to validate GPG, SSH, or X.509 signatures, failing closed on any unsigned or untrusted commit.
+- **Layer 3 — Supply-Chain File Integrity (`EOS_MANIFEST.json`):** Each EOS-installed repository tracks SHA-256 hashes of its EOS runtime scripts in `eos/EOS_MANIFEST.json`. Running `verify-repo --strict` (or using `~/.eos/bin/eos`) cross-checks those hashes against `~/.eos/trusted/OFFICIAL_MANIFEST.json` and scans Git hooks, VS Code tasks, devcontainers, and MCP configs for host-execution traps (`TamperedRepoError`, exit `3`).
+- **Layer 4 — Build-Time Lean 4 Proofs:** During EOS release builds, EOS exports the live 256-state Python decision table from `evaluate_pr_proof_gate()` into `formal/lean/EOSFormal/PrProofGateMatrix.lean` and proves 9 machine-checked `decide` theorems with **zero `sorry` and zero axioms**. **End users never install Lean 4.**
+
+### Direct Pushes, GitHub Releases & `DOC-13` Workflow Hygiene
+
+Starting in `v1.5.1`, the same fail-closed **Verified by EOS** Proof Gate covers all three delivery surfaces:
 
 | Surface | Trigger / Source | What Reviewers & Users See |
 | :--- | :--- | :--- |
@@ -246,21 +243,10 @@ Many solo developers and high-velocity teams push verified commits directly to `
 | **GitHub Releases** | `.github/workflows/release.yml` | **Verified by EOS** badge and verification footer stamped automatically on every published GitHub Release |
 | **Live `README.md` Badge** | `eos init` (`build_verified_badge_snippet`) | Copy-ready Markdown badge wired to your repo's live `eos-pr-proof.yml` workflow status—turns red automatically if any PR or direct push breaks verification |
 
-### Copy-Ready Live `README.md` Badge
+- **Two-Stage Fork-PR `workflow_run` Model:** Stage 1 runs unprivileged on `pull_request`, evaluates the PR Proof Gate, and uploads only the sanitized `eos-proof-packet` JSON/Markdown artifact. Stage 2 (`eos-pr-proof-fork-comment.yml`) runs via `workflow_run` on the trusted default branch with **zero code checkout**, verifies `workflow_run.head_sha` against the live open PR via the GitHub API, strips active HTML/ANSI/BiDi characters, and upserts `<!-- eos-pr-summary -->`.
+- **`DOC-13` Workflow Audit:** `epic.py doctor --no-global --strict` inspects `.github/workflows/` for PwnRequest (`pull_request_target` head-checkout) traps, inline `${{ github.event.* }}` shell injection, missing `fetch-depth: 0`, and unresolved `@v1` action tags. On `push` events, `actions/eos-proof-check/action.yml` binds `github.event_name`, `github.event.before`, and `github.sha` strictly via `env:` variables and verifies the exact `before..sha` range with `fetch-depth: 0`.
 
-When you run `eos init` (or `uvx epic-operating-system init --yes`), EOS detects your `origin` GitHub remote offline and prints a copy-ready live badge snippet at the end of the summary. You can also paste this into any repository's `README.md` (replacing `<owner>/<repo>` with your GitHub slug):
-
-```markdown
-[![Verified by EOS](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/<owner>/<repo>/actions/workflows/eos-pr-proof.yml)
-```
-
-> **Security note (`DOC-13`):** On `push` events, `actions/eos-proof-check/action.yml` binds `github.event_name`, `github.event.before`, and `github.sha` strictly via `env:` variables (zero inline `${{ github.event.* }}` shell interpolation) and verifies the exact `before..sha` commit range with `fetch-depth: 0`.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## Configuration Reference
+### Configuration Reference (`eos/eos_repo_config.yaml`)
 
 All `pr_proof:` settings live under `eos/eos_repo_config.yaml` and default to low-friction safe values:
 
@@ -288,13 +274,9 @@ python3 eos/epic.py check-pr --base main --head HEAD --format check-run
 python3 eos/epic.py site serve --writable --port 8765
 ```
 
-Read-only MCP clients can also call **`eos_check_pr_proof`** or read **`eos://proof-packets`** (available in all profiles: `readonly`, `cos`, and `full`).
+Read-only MCP clients can also call **`eos_check_pr_proof`** or read **`eos://proof-packets`** (available in all profiles: `readonly`, `owner_readonly`, `cos`, and `full`).
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## Troubleshooting Cheat Sheet
+### Troubleshooting Cheat Sheet & Fix Commands
 
 | Verdict / Status | Plain-English Meaning | Exact Fix Commands |
 | :--- | :--- | :--- |
@@ -311,8 +293,6 @@ Read-only MCP clients can also call **`eos_check_pr_proof`** or read **`eos://pr
 | **`FAIL`** (`fail_unsigned_commits`) | `require_signed_commits` is enabled and one or more commits in `base..head` lack a trusted GPG/SSH/X.509 signature | Configure Git commit signing, re-sign commits (`git rebase --exec 'git commit --amend --no-edit -S'`), and push. |
 | **`FAIL`** (`error_shallow_clone` / `diff_unavailable`) | CI checked out a shallow clone without full history (`merge-base` cannot be computed) | Set `fetch-depth: 0` on `actions/checkout@v4` in your workflow file. |
 | **Notice: `Same-Model Self-Audit`** | Informational only (non-blocking): cross-model enforcement is off and no distinct auditor was recorded | Optional: opt into `require_cross_model: true` or run a second-opinion audit before merging. |
-
-### Copy-Ready Fix Commands
 
 ```sh
 # 1. Refresh a missing, failed, tampered, or drifted verification receipt
@@ -333,7 +313,7 @@ python3 eos/epic.py doctor --no-global --strict
 
 ---
 
-## Related Handbooks
+## Related Documentation
 
 - **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Configure `Writer != Auditor` enforcement, model allowlists, enterprise policy locks, and Skeptic QA
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Install IDE plugin bundles, sync GitHub Issues & PRs, and wire `epic.py gh` workflows
