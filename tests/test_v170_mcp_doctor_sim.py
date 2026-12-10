@@ -224,7 +224,7 @@ def test_zero_framework_to_modules_imports_and_no_nested_locks() -> None:
 
 def test_mcp_tool_counts_effect_classes_and_outcome_states(tmp_path: Path) -> None:
     repo, _, _ = _create_repo(tmp_path, name="mcp_counts")
-    assert len(eos_mcp.TOOL_REGISTRY) == 53
+    assert len(eos_mcp.TOOL_REGISTRY) == 60
 
     ro = eos_mcp.EosMcpServer(repo, profile="readonly")
     oro = eos_mcp.EosMcpServer(repo, profile="owner_readonly")
@@ -241,8 +241,8 @@ def test_mcp_tool_counts_effect_classes_and_outcome_states(tmp_path: Path) -> No
     assert len(ro_tools) == 25
     assert len(oro_tools) == 25
     assert len(inbox_tools) == 1
-    assert len(cos_tools) == 51
-    assert len(full_tools) == 53
+    assert len(cos_tools) == 58
+    assert len(full_tools) == 60
 
     for item in full_tools:
         spec = eos_mcp.TOOL_REGISTRY[item["name"]]

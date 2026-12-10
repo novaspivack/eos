@@ -30,7 +30,7 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: readonly (25 tools), owner_readonly (25 tools), inbox_only (1 blind intake tool), cos (51 tools), or full (53 tools).",
+          "description": "Least-privilege MCP profile: readonly (25 tools), owner_readonly (25 tools), inbox_only (1 blind intake tool), cos (58 tools), or full (60 tools).",
           "default": "cos",
           "choices": [
             "readonly",
@@ -63,11 +63,11 @@
             "description": "Blind write-only intake drop profile (eos_intake_add only; zero read or execution access)."
           },
           "cos": {
-            "tools": 51,
+            "tools": 58,
             "description": "Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification."
           },
           "full": {
-            "tools": 53,
+            "tools": 60,
             "description": "Full local operator surface; human-only constitutional security escapes remain excluded."
           }
         }

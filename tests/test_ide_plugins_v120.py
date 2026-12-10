@@ -670,8 +670,8 @@ def test_marketplace_manifests_across_ecosystems():
     assert pkg["metadata"]["profiles"]["readonly"]["tools"] == 25
     assert pkg["metadata"]["profiles"]["owner_readonly"]["tools"] == 25
     assert pkg["metadata"]["profiles"]["inbox_only"]["tools"] == 1
-    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 51
-    assert pkg["metadata"]["profiles"]["full"]["tools"] == 53
+    assert pkg["metadata"]["profiles"]["cos"]["tools"] == 58
+    assert pkg["metadata"]["profiles"]["full"]["tools"] == 60
 
     readme_text = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "<!-- mcp-name: io.github.novaspivack/eos -->" in readme_text

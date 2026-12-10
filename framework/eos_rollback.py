@@ -92,14 +92,57 @@ def execute_decision_rollback(
     )
 
 
+def _read_saga_json_nofollow(path: Path, sagas_root: Path) -> dict[str, Any] | None:
+    import json
+    import os
+    import stat
+
+    if path.is_symlink() or not path.exists():
+        return None
+    try:
+        resolved = path.resolve()
+        if not resolved.is_relative_to(sagas_root):
+            return None
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(path), flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        raw = os.read(fd, 2 * 1024 * 1024)
+    finally:
+        os.close(fd)
+    data = json.loads(raw.decode("utf-8"))
+    return data if isinstance(data, dict) else None
+
+
 def load_rollback_saga(repo_root: Path | str, saga_id: str) -> dict[str, Any] | None:
     """Load an existing rollback saga record from ``.eos-local/rollback_sagas/``."""
-    return eos_mandates.load_rollback_saga(repo_root, saga_id)
+    clean_id = str(saga_id or "").strip()
+    if not clean_id or "/" in clean_id or "\\" in clean_id or ".." in clean_id:
+        return None
+    root = Path(repo_root).expanduser().resolve()
+    sagas_dir = root / ".eos-local" / "rollback_sagas"
+    if sagas_dir.is_symlink() or not sagas_dir.is_dir():
+        return None
+    return _read_saga_json_nofollow(sagas_dir / f"{clean_id}.json", sagas_dir.resolve())
 
 
 def list_rollback_sagas(repo_root: Path | str) -> list[dict[str, Any]]:
     """List rollback saga records in ``.eos-local/rollback_sagas/``."""
-    return eos_mandates.list_rollback_sagas(repo_root)
+    root = Path(repo_root).expanduser().resolve()
+    sagas_dir = root / ".eos-local" / "rollback_sagas"
+    if sagas_dir.is_symlink() or not sagas_dir.is_dir():
+        return []
+    resolved_dir = sagas_dir.resolve()
+    out: list[dict[str, Any]] = []
+    for entry in sorted(sagas_dir.glob("*.json")):
+        rec = _read_saga_json_nofollow(entry, resolved_dir)
+        if rec is not None:
+            out.append(rec)
+    return out
 
 
 __all__ = [

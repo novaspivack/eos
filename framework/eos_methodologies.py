@@ -1456,7 +1456,6 @@ def request_skill_waiver(
                 target_paths=[skill_path] if skill_path else [],
                 domain="skill_waiver",
                 summary=f"Skill {skill_name} ({skill_path}, sha256={sha256[:16]}) clauses: {'; '.join(clauses[:4])}",
-                reversible=True,
             )
             decision_id = str(reg.get("id") or dec_id)
         except Exception:

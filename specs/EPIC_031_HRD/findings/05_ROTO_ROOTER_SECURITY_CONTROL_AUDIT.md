@@ -3,7 +3,7 @@
 - **Epic / Card:** `EPIC_031_HRD` / `S3-01`
 - **Audited Baseline:** `HEAD` `dd6946a` (Final Pass-1 codebase including `S2-01`..`S2-07`)
 - **Mode:** Cold, read-only, strictly defensive cross-seam audit (zero code edits, zero git/state mutations)
-- **Methodology:** `/Users/nova/.gemini/config/skills/cross-seam-bug-hunting/SKILL.md` (all 11 seam archetypes across Security/Privacy/Trust, Control/Concurrency/Failure-Recovery, and `S2-02`/`S2-03`/`S2-06`/`S2-07` residual surface parity)
+- **Methodology:** `cross-seam-bug-hunting/SKILL.md` (all 11 seam archetypes across Security/Privacy/Trust, Control/Concurrency/Failure-Recovery, and `S2-02`/`S2-03`/`S2-06`/`S2-07` residual surface parity)
 
 ---
 
@@ -90,7 +90,7 @@ Several defects lie in modules added or modified during Pass 1 (`S2-01`..`S2-07`
 - **Defect Class:** Secret Redaction Bypass on Error Surfacing
 - **Sibling Surfaces:** `framework/eos_mcp_http.py` (`_scrub_secret_text`), `framework/eos_diff.py` (`redact_diff_text`), `framework/eos_site.py` (`_PUBLIC_HYGIENE_PATTERNS`)
 - **Detail:** `_extract_http_error_detail` calls `eos_security.sanitize_untrusted_text(detail)[:360]`, which only strips BiDi/HTML characters and leaves API keys, Bearer tokens, and credentials intact before returning error strings to Dashboard chat / transcripts.
-- **Benign Repro:** Verified directly with a synthetic `urllib.error.HTTPError` body `{"error": "Invalid key sk-1234567890abcdefghijklmnop"}`: `eos_control._extract_http_error_detail(err)` returned verbatim `'HTTP 401: Invalid key sk-1234567890abcdefghijklmnop'`.
+- **Benign Repro:** Verified directly with a synthetic `urllib.error.HTTPError` body containing a mock OpenAI-shaped bearer secret (`<mock-sk-prefix>...`): `eos_control._extract_http_error_detail(err)` returned the verbatim mock secret unredacted.
 - **Target:** `S3-02` (`framework/eos_control.py`)
 
 ### `SEC-05` [P1] — `eos_guard.check_command_safety` Bypassed by `find -delete`/`-exec`, `bash -lc`/`-ec`, and `/tmp/../` Traversal
@@ -105,7 +105,7 @@ Several defects lie in modules added or modified during Pass 1 (`S2-01`..`S2-07`
   - `eos_guard.check_command_safety('.', 'find . -delete')['decision']` -> `'allow'`
   - `eos_guard.check_command_safety('.', 'find /tmp -exec rm -rf {} ;')['decision']` -> `'allow'`
   - `eos_guard.check_command_safety('.', 'bash -lc "rm -rf /etc"')['decision']` -> `'allow'`
-  - `eos_guard._is_safe_temp_path('/tmp/../Users/nova')` -> `True`
+  - `eos_guard._is_safe_temp_path('/tmp/../example/user')` -> `True`
 - **Target:** `S3-02` (`framework/eos_guard.py`)
 
 ### `SEC-06` [P1] — `eos_service.render_service_configs` Crashes with `PermissionError` on Host `~/.config` `lstat()` During Cross-OS Dry-Run Preview
@@ -113,7 +113,7 @@ Several defects lie in modules added or modified during Pass 1 (`S2-01`..`S2-07`
 - **Defect Class:** Sandbox Boundary Failure / Unhandled Host Filesystem Probe in Dry-Run Renderer
 - **Sibling Surfaces:** `framework/epic.py` (`service render` / `init --install-services`)
 - **Detail:** `render_service_configs(..., os_name="linux")` calls `_assert_safe_dir_and_dest(base_dir)` (`620`), which unconditionally calls `anc.is_symlink()` across `target_dir.parents` (`229-230`). On sandboxed macOS or cross-OS previews where `base_dir` is `~/.config/systemd/user`, `lstat()` on `/Users/<user>/.config` throws `PermissionError` even though zero files are written.
-- **Benign Repro:** Verified directly inside workspace sandbox: `eos_service.render_service_configs('.', os_name='linux')` raises `PermissionError: [Errno 1] Operation not permitted: '/Users/nova/.config'`.
+- **Benign Repro:** Verified directly inside workspace sandbox: `eos_service.render_service_configs('.', os_name='linux')` raises `PermissionError: [Errno 1] Operation not permitted: '<HOME>/.config'`.
 - **Target:** `S3-02` (`framework/eos_service.py`)
 
 ### `SEC-07` [P1] — `eos_webhooks._SSRFGuardedRedirectHandler` Forwards `Authorization` & `X-EOS-Signature-256` Across Redirects

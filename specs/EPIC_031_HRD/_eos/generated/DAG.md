@@ -4,17 +4,17 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane fix-control-concurrency-tests
+### Lane formal-eval-chaos
 
 #### Stream (no stream)
 
-- [S3-03](../work/S3-03.md) — Pass 2 Remediation — Fix All Control-Plane, Concurrency, Rollback Saga, Autopilot v2, Doctor & Missing-Test Backfill Gaps · gate G3
+- [S4-01](../work/S4-01.md) — Pass 2 Spanking Machine — Expanded Lean 4 & TLA+ Invariants, Permanent AST Ratchets, eval-regression-gate & Hostile Seeded Chaos Fuzzing · gate G4
 
-### Lane fix-security-privacy
+### Lane simulation-and-stranger-e2e
 
 #### Stream (no stream)
 
-- [S3-02](../work/S3-02.md) — Pass 2 Remediation — Fix All Security, Privacy, Trust-Boundary & Constitution Defects + Sibling Sweeps & Regression Tests · gate G3
+- [S4-02](../work/S4-02.md) — Pass 2 Spanking Machine — Multi-Agent Concurrent Stress Simulation (eos sim-lab + Worktree Lab) & Zero-Mock Wheel Stranger E2E · gate G4
 
 ## In progress
 
@@ -36,25 +36,23 @@ All 7 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S3-02 (todo)
+All 3 cards on this gate are done or dropped.
 
 ### G4
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
+Open cards on this gate: 2 of 2; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S3-02 (todo) → S4-01 (todo)
+Longest open chain (1 cards): S4-01 (todo)
 
 ### G5
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (4 cards): S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+Longest open chain (3 cards): S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ### Longest open chain overall
 
-4 cards: S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+3 cards: S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -64,10 +62,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S3 [S3]
-    S3_02["S3-02 · Pass 2 Remediation — Fix All Security, Privacy, Trust-Bound…"]:::todo
-    S3_03["S3-03 · Pass 2 Remediation — Fix All Control-Plane, Concurrency, Ro…"]:::todo
-  end
   subgraph stage_S4 [S4]
     S4_01["S4-01 · Pass 2 Spanking Machine — Expanded Lean 4 & TLA+ Invariants…"]:::todo
     S4_02["S4-02 · Pass 2 Spanking Machine — Multi-Agent Concurrent Stress Sim…"]:::todo
@@ -76,10 +70,6 @@ graph TD
     S5_01["S5-01 · Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs…"]:::todo
     S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::todo
   end
-  S3_02 --> S4_01
-  S3_03 --> S4_01
-  S3_02 --> S4_02
-  S3_03 --> S4_02
   S4_01 --> S5_01
   S4_02 --> S5_01
   S5_01 --> S5_02
