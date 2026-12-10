@@ -10,7 +10,7 @@
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
 > **EOS is the agentic nervous system.**
-> **The first cross-platform nervous system for agent and swarm orchestration.**
+> **A breakthrough cross-platform coordination layer for AI agents and swarms.**
 
 EOS is the 100% free, Git-native control plane that connects the coding agents you already pay for across chats, IDEs, and machines in plain Git files — turning isolated tools into a memory-persistent, collision-proof, formally verified engineering swarm with zero cloud server, zero database, and zero API keys.
 

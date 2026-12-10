@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
+<!-- eos-i18n-source-sha256: ae3d5547f7b227278b1cb8eb51dce9b129d34403770ab4c620d171a877ab1192 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 免费、开源、Git 原生的多智能体操作系统
 
@@ -12,7 +12,7 @@
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
 > **EOS 是智能体神经系统。**
-> **首个面向智能体与集群编排的跨平台神经系统。**
+> **突破性的跨平台 AI 智能体与集群协同层。**
 
 EOS 是一个 100% 免费、Git 原生的控制平面，在纯 Git 文件中连接你已在付费使用的跨对话、跨 IDE、跨机器编程智能体——将孤立的工具转化为具备持久记忆、防碰撞、并经形式化验证的工程集群，零云服务器、零数据库、零 API 密钥。
 

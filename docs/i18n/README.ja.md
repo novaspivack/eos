@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
+<!-- eos-i18n-source-sha256: ae3d5547f7b227278b1cb8eb51dce9b129d34403770ab4c620d171a877ab1192 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 無料・オープンソース・Git ネイティブなマルチエージェント OS
 
@@ -12,7 +12,7 @@
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
 > **EOS はエージェント型神経系（Agentic Nervous System）です。**
-> **エージェントおよびスウォーム協調のための世界初のクロスプラットフォーム神経系。**
+> **AI エージェントとスウォームのための画期的なクロスプラットフォーム協調レイヤー。**
 
 EOS は、すでにお使いのコーディングエージェント（チャット、IDE、マシンをまたいで）をプレーンな Git ファイルで接続する 100% 無料・Git ネイティブなコントロールプレーンです — クラウドサーバー不要、データベース不要、API キー不要で、孤立したツールを永続メモリ付き・衝突ゼロ・形式検証済みのエンジニアリングスウォームへと変えます。
 

@@ -2,7 +2,7 @@
 
 ## 1.9.2 — 2026-12-10
 
-**EOS is the agentic nervous system — the first cross-platform nervous system for agent and swarm orchestration.**
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
 
 Ships **EOS v1.9.2** (100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, zero mandatory API keys) — **Editorial, Positioning & 41-Handbook Overhaul** built on the `v1.9.1` runtime (`60` MCP tools across `5` profiles, `57` Lean 4 modules / `471` public theorems, `9` TLA+ models / `18` configs, `41` operational handbooks, `84` FAQs, and `14`-language RTL Dashboard):
 

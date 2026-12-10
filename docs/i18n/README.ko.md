@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
+<!-- eos-i18n-source-sha256: ae3d5547f7b227278b1cb8eb51dce9b129d34403770ab4c620d171a877ab1192 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: 100% 무료 오픈소스 Git 네이티브 멀티 에이전트 OS
 
@@ -12,7 +12,7 @@
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
 > **EOS는 에이전틱 신경계(Agentic Nervous System)입니다.**
-> **에이전트와 스웜 오케스트레이션을 위한 최초의 크로스 플랫폼 신경계입니다.**
+> **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**
 
 EOS는 채팅, IDE, 머신을 넘나들며 이미 비용을 지불하고 있는 코딩 에이전트들을 순수 Git 파일로 연결하는 100% 무료 Git 네이티브 제어 평면입니다 — 클라우드 서버, 데이터베이스, API 키 없이 고립된 도구들을 영속 메모리와 충돌 방지, 정형 검증을 갖춘 엔지니어링 스웜으로 전환합니다.
 
