@@ -18,12 +18,16 @@ Provides ``epic.py gh ...`` subcommands:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import hmac
 import json
 import os
 import re
+import stat
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Mapping, Sequence
 from urllib.parse import urlparse
 
 _HERE = Path(__file__).resolve().parent
@@ -33,8 +37,11 @@ for _cand in (_HERE.parent.parent, _HERE.parent.parent / "framework"):
             sys.path.insert(0, str(_cand))
         break
 
+import _atomic  # noqa: E402
 import eos_proof  # noqa: E402
+import eos_remote_transport  # noqa: E402
 import eos_security  # noqa: E402
+import eos_v19_gates  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 MODULE_NAME = "github_bridge"
@@ -42,6 +49,68 @@ CARD_SCHEMA: dict[str, str] = {}
 
 PR_COMMENT_MARKER = "<!-- eos-pr-summary -->"
 EXTERNAL_ISSUE_AUTHOR = "external-github-issue"
+COMMUNITY_SOURCE_CHANNEL = "github_community"
+COMMUNITY_SOURCE_VISIBILITY = "public_github"
+COMMUNITY_TRUST_TIER = "untrusted_external"
+COMMUNITY_REPLY_MARKER = "<!-- eos-community-reply -->"
+DEFAULT_COMMUNITY_DEDUP_CAPACITY = 4096
+DEFAULT_BOT_LOGINS: frozenset[str] = frozenset(
+    {
+        "eos-bot",
+        "eos-bot[bot]",
+        "github-actions",
+        "github-actions[bot]",
+        "dependabot",
+        "dependabot[bot]",
+        "renovate",
+        "renovate[bot]",
+    }
+)
+_SELF_LOOP_MARKERS: tuple[str, ...] = (
+    PR_COMMENT_MARKER,
+    COMMUNITY_REPLY_MARKER,
+    "[EOS Causal Rollback Quarantine]",
+    "<!-- eos-auto-reply -->",
+)
+_SAFE_OWNER_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/^~-]{0,199}$")
+_SAFE_AUTOPILOT_BRANCH_RE = re.compile(r"^eos/autopilot/[A-Za-z0-9._/-]+$")
+_GH_WEB_ENTITY_RE = re.compile(
+    r"^https?://[^/]+/([^/]+/[^/]+)/(issues|pull|discussions)/(\d+)(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
+_GH_API_ENTITY_RE = re.compile(
+    r"^https?://[^/]+/repos/([^/]+/[^/]+)/(issues|pulls|discussions)/(\d+)(?:[/?#].*)?$",
+    re.IGNORECASE,
+)
+_SUPPORTED_REPLY_TARGET_KINDS: frozenset[str] = frozenset(
+    {
+        "issue",
+        "issue_comment",
+        "github_comment",
+        "discussion",
+        "discussion_reply",
+        "discussion_comment",
+        "pr",
+        "pr_comment",
+        "local_draft",
+    }
+)
+
+
+class GitHubBridgeGateError(epic_mod.EosError, PermissionError):
+    """Raised when an outbound GitHub reply or Auto-PR gate denies execution."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        decision: str = "",
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.decision = decision
+        self.details = dict(details or {})
 
 _CLOSED_EOS_STATUSES = frozenset({"done", "dropped", "moved"})
 _EOS_RESERVED_HEADING_RE = re.compile(
@@ -952,11 +1021,44 @@ def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
     return int(res["exit_code"])
 
 
+def _handle_gh_sync_community(args: argparse.Namespace, _epic_mod: Any) -> int:
+    from_json_arg: Any = None
+    if getattr(args, "from_file", None) is not None:
+        from_json_arg = args.from_file
+    elif getattr(args, "stdin", False):
+        from_json_arg = sys.stdin.read()
+    repo_root = (
+        Path(args.repo).expanduser().resolve()
+        if getattr(args, "repo", None) is not None
+        else Path.cwd().resolve()
+    )
+    res = sync_github_community_inbox(
+        repo_root,
+        owner_repo=args.owner_repo,
+        from_json=from_json_arg,
+        dry_run=bool(getattr(args, "dry_run", False)),
+        ingest=bool(getattr(args, "ingest", False)),
+        bot_logins=tuple(part.strip() for part in str(getattr(args, "bot_logins", "") or "").split(",") if part.strip()),
+        token_env=str(getattr(args, "token_env", "GITHUB_TOKEN") or "GITHUB_TOKEN"),
+        max_items=int(getattr(args, "max_items", 50) or 50),
+    )
+    if getattr(args, "as_json", False):
+        print(json.dumps(res, indent=2))
+    else:
+        prefix = "[dry-run] " if res["dry_run"] else ""
+        print(
+            f"{prefix}gh sync-community ({res['owner_repo']}): "
+            f"drops={len(res['drops'])} deduped={res['deduped_count']} "
+            f"skipped_bots={res['skipped_bot_count']} not_modified={res['not_modified']}"
+        )
+    return 0
+
+
 def register_cli(subparsers: Any, common_parent: Any) -> None:
-    """Register ``epic.py gh import-issue | format-pr-comment | sync-plan | check-pr``."""
+    """Register ``epic.py gh import-issue | format-pr-comment | sync-plan | check-pr | sync-community``."""
     gh_p = subparsers.add_parser(
         "gh",
-        help="offline-deterministic GitHub Issues & PR bridge (import-issue, format-pr-comment, sync-plan, check-pr)",
+        help="offline-deterministic GitHub Issues & PR bridge (import-issue, format-pr-comment, sync-plan, check-pr, sync-community)",
     )
     gh_sub = gh_p.add_subparsers(dest="gh_cmd", required=True)
 
@@ -1014,3 +1116,1188 @@ def register_cli(subparsers: Any, common_parent: Any) -> None:
     chk.add_argument("--format", dest="output_format", choices=["md", "json", "check-run"], default="md", help="output format (md|json|check-run)")
     chk.add_argument("--json-out", dest="json_out", type=Path, default=None, help="write full JSON proof packet to path")
     chk.set_defaults(_module_handler=_handle_gh_check_pr)
+
+    sc = gh_sub.add_parser(
+        "sync-community",
+        help="sync GitHub Issues, Comments, Discussions & Replies into quarantined community drops",
+    )
+    sc.add_argument("--repo", type=Path, default=None, help="repository root (defaults to cwd)")
+    sc.add_argument("--owner-repo", dest="owner_repo", required=True, help="GitHub owner/repo slug (e.g. acme/demo)")
+    sc_src = sc.add_mutually_exclusive_group()
+    sc_src.add_argument("--from-file", dest="from_file", type=Path, default=None, help="offline JSON payload file")
+    sc_src.add_argument("--stdin", action="store_true", help="read offline JSON payload from stdin")
+    sc.add_argument("--bot-logins", dest="bot_logins", default="", help="comma-separated bot logins to skip")
+    sc.add_argument("--token-env", dest="token_env", default="GITHUB_TOKEN", help="env var name for optional GitHub token")
+    sc.add_argument("--max-items", dest="max_items", type=int, default=50, help="maximum new drops to process")
+    sc.add_argument("--ingest", action="store_true", help="create quarantined INB-* drops via eos_intake")
+    sc.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview without writing cursors, dedup, or INB cards")
+    sc.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sc.set_defaults(_module_handler=_handle_gh_sync_community)
+
+
+# ---------------------------------------------------------------------------
+# v1.9.0 Community Watcher, Quarantined Ingestion, Reply & Auto-PR Bridge
+# ---------------------------------------------------------------------------
+
+
+def _utc_iso_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _extract_user_login_and_type(user_obj: Any) -> tuple[str, str]:
+    if isinstance(user_obj, dict):
+        raw_login = str(user_obj.get("login") or user_obj.get("name") or "")
+        raw_type = str(user_obj.get("type") or user_obj.get("__typename") or "").strip().lower()
+    elif isinstance(user_obj, str):
+        raw_login = user_obj
+        raw_type = ""
+    else:
+        raw_login = ""
+        raw_type = ""
+    clean_login = " ".join(sanitize_external_text(raw_login).splitlines()).strip().lstrip("@")
+    return clean_login, raw_type
+
+
+def _is_bot_or_self_authored(
+    item: Mapping[str, Any],
+    *,
+    sender_obj: Any,
+    body_text: str,
+    bot_set: set[str],
+) -> bool:
+    user_obj = item.get("user") if item.get("user") is not None else item.get("author")
+    login, u_type = _extract_user_login_and_type(user_obj)
+    if not login and sender_obj is not None:
+        login, s_type = _extract_user_login_and_type(sender_obj)
+        if not u_type:
+            u_type = s_type
+    low_login = login.lower()
+    if u_type == "bot" or low_login.endswith("[bot]") or (low_login and low_login in bot_set):
+        return True
+    if any(marker in body_text for marker in _SELF_LOOP_MARKERS):
+        return True
+    return False
+
+
+def _extract_gh_thread_parts(url: str) -> tuple[str | None, str | None, int | None]:
+    if not url:
+        return None, None, None
+    for pat in (_GH_WEB_ENTITY_RE, _GH_API_ENTITY_RE):
+        m = pat.match(url.strip())
+        if m:
+            owner_repo = m.group(1)
+            raw_kind = m.group(2).lower()
+            norm_kind = "discussion" if raw_kind == "discussions" else "issue"
+            try:
+                num = int(m.group(3))
+            except ValueError:
+                num = None
+            return owner_repo, norm_kind, num
+    return None, None, None
+
+
+def _unwrap_graphql_collection(container: Any) -> list[dict[str, Any]]:
+    if isinstance(container, list):
+        return [x for x in container if isinstance(x, dict)]
+    if isinstance(container, dict):
+        nodes = container.get("nodes")
+        if isinstance(nodes, list):
+            return [x for x in nodes if isinstance(x, dict)]
+        edges = container.get("edges")
+        if isinstance(edges, list):
+            out: list[dict[str, Any]] = []
+            for edge in edges:
+                if isinstance(edge, dict) and isinstance(edge.get("node"), dict):
+                    out.append(edge["node"])
+            return out
+    return []
+
+
+def _infer_community_event_kind(
+    item: Mapping[str, Any],
+    *,
+    explicit_kind: str | None = None,
+    parent: Mapping[str, Any] | None = None,
+) -> str:
+    if explicit_kind:
+        ek = explicit_kind.strip().lower()
+        if ek in ("discussion_comment", "discussion_reply", "discussionreply", "discussioncomment"):
+            return "discussion_reply"
+        if ek in ("issue_comment", "issuecomment"):
+            return "issue_comment"
+        if ek in ("discussion",):
+            return "discussion"
+        if ek in ("issue",):
+            return "issue"
+
+    typename = str(item.get("__typename") or item.get("event_kind") or item.get("kind") or "").strip().lower()
+    if typename in ("discussioncomment", "discussionreply", "discussion_comment", "discussion_reply"):
+        return "discussion_reply"
+    if typename in ("issuecomment", "issue_comment"):
+        return "issue_comment"
+    if typename == "discussion":
+        return "discussion"
+    if typename == "issue":
+        return "issue"
+
+    raw_url = str(item.get("html_url") or item.get("url") or "").strip().lower()
+    if parent is not None:
+        p_url = str(parent.get("html_url") or parent.get("url") or "").strip().lower()
+        p_type = str(parent.get("__typename") or "").strip().lower()
+        if "/discussions/" in p_url or "/discussions/" in raw_url or p_type == "discussion":
+            return "discussion_reply"
+        return "issue_comment"
+
+    if "/discussions/" in raw_url:
+        if "#discussioncomment-" in raw_url or item.get("reply_to") is not None or item.get("replyTo") is not None or item.get("discussion_id") is not None:
+            return "discussion_reply"
+        return "discussion"
+
+    if "#issuecomment-" in raw_url or "/issues/comments/" in raw_url or item.get("issue_url") is not None:
+        return "issue_comment"
+
+    return "issue"
+
+
+def _iter_community_records(
+    payload: Any,
+    *,
+    explicit_kind: str | None = None,
+    parent: Mapping[str, Any] | None = None,
+    sender_obj: Any = None,
+) -> list[tuple[str, dict[str, Any], Mapping[str, Any] | None, Any]]:
+    results: list[tuple[str, dict[str, Any], Mapping[str, Any] | None, Any]] = []
+    if payload is None:
+        return results
+    if isinstance(payload, (list, tuple)):
+        for elem in payload:
+            results.extend(
+                _iter_community_records(
+                    elem,
+                    explicit_kind=explicit_kind,
+                    parent=parent,
+                    sender_obj=sender_obj,
+                )
+            )
+        return results
+    if not isinstance(payload, dict):
+        return results
+
+    # GraphQL envelope (`{"data": {...}}`)
+    if isinstance(payload.get("data"), dict) and not any(
+        k in payload for k in ("html_url", "url", "title", "body", "number")
+    ):
+        data_obj = payload["data"]
+        repo_obj = data_obj.get("repository")
+        if isinstance(repo_obj, dict):
+            for key, key_kind in (
+                ("issues", "issue"),
+                ("discussions", "discussion"),
+                ("issue", "issue"),
+                ("discussion", "discussion"),
+            ):
+                if key in repo_obj:
+                    sub = repo_obj[key]
+                    unwrapped = _unwrap_graphql_collection(sub) if isinstance(sub, dict) and ("nodes" in sub or "edges" in sub) else sub
+                    results.extend(_iter_community_records(unwrapped, explicit_kind=key_kind))
+            return results
+        if isinstance(data_obj.get("node"), dict):
+            return _iter_community_records(data_obj["node"])
+        return _iter_community_records(data_obj)
+
+    # Webhook event envelopes (`issue` + `comment`, `discussion` + `comment`/`reply`)
+    has_direct_entity_fields = any(k in payload for k in ("html_url", "url", "number", "title"))
+    if not has_direct_entity_fields:
+        ev_sender = payload.get("sender")
+        if isinstance(payload.get("comment"), dict) and isinstance(payload.get("discussion"), dict):
+            results.append(("discussion_reply", payload["comment"], payload["discussion"], ev_sender))
+            return results
+        if isinstance(payload.get("reply"), dict) and isinstance(payload.get("discussion"), dict):
+            results.append(("discussion_reply", payload["reply"], payload["discussion"], ev_sender))
+            return results
+        if isinstance(payload.get("comment"), dict) and isinstance(payload.get("issue"), dict):
+            results.append(("issue_comment", payload["comment"], payload["issue"], ev_sender))
+            return results
+        if isinstance(payload.get("issue"), dict):
+            results.append(("issue", payload["issue"], None, ev_sender))
+            return results
+        if isinstance(payload.get("discussion"), dict):
+            results.append(("discussion", payload["discussion"], None, ev_sender))
+            return results
+
+        # Container keys (`issues`, `comments`, `discussions`, `replies`, `items`, `events`, `nodes`, `edges`)
+        matched_container = False
+        for key, hint_kind in (
+            ("issues", "issue"),
+            ("issue_comments", "issue_comment"),
+            ("discussions", "discussion"),
+            ("discussion_replies", "discussion_reply"),
+            ("comments", None),
+            ("replies", None),
+            ("items", None),
+            ("events", None),
+            ("nodes", explicit_kind),
+            ("edges", explicit_kind),
+        ):
+            val = payload.get(key)
+            if isinstance(val, list) or (isinstance(val, dict) and ("nodes" in val or "edges" in val)):
+                matched_container = True
+                unwrapped = _unwrap_graphql_collection(val) if isinstance(val, dict) else val
+                results.extend(
+                    _iter_community_records(
+                        unwrapped,
+                        explicit_kind=hint_kind,
+                        parent=parent,
+                        sender_obj=ev_sender or sender_obj,
+                    )
+                )
+        if matched_container:
+            return results
+
+    # Direct entity dict (REST or GraphQL node)
+    kind = _infer_community_event_kind(payload, explicit_kind=explicit_kind, parent=parent)
+    results.append((kind, payload, parent, sender_obj))
+
+    # Nested GraphQL/REST comments & replies inside an issue or discussion node
+    nested_comments = payload.get("comments")
+    if isinstance(nested_comments, list) or (isinstance(nested_comments, dict) and ("nodes" in nested_comments or "edges" in nested_comments)):
+        child_kind = "discussion_reply" if "discussion" in kind else "issue_comment"
+        for c_item in _unwrap_graphql_collection(nested_comments):
+            results.append((child_kind, c_item, payload, None))
+            nested_replies = c_item.get("replies")
+            if isinstance(nested_replies, list) or (isinstance(nested_replies, dict) and ("nodes" in nested_replies or "edges" in nested_replies)):
+                for r_item in _unwrap_graphql_collection(nested_replies):
+                    results.append((child_kind, r_item, payload, None))
+    nested_replies_top = payload.get("replies")
+    if isinstance(nested_replies_top, list) or (isinstance(nested_replies_top, dict) and ("nodes" in nested_replies_top or "edges" in nested_replies_top)):
+        child_kind = "discussion_reply" if "discussion" in kind else "issue_comment"
+        for r_item in _unwrap_graphql_collection(nested_replies_top):
+            results.append((child_kind, r_item, parent or payload, None))
+
+    return results
+
+
+def parse_github_community_events(
+    payloads: Any,
+    *,
+    bot_logins: Sequence[str] = (),
+) -> list[dict[str, Any]]:
+    """Normalize GitHub Issues, Comments, Discussions & Replies into quarantined intake records.
+
+    - Supports REST dicts/lists, webhook envelopes, and GraphQL responses.
+    - Enforces ``source_channel="github_community"``, ``source_visibility="public_github"``,
+      and ``trust_tier="untrusted_external"``.
+    - Sanitizes titles/bodies and fences untrusted prose with
+      ``eos_security.fence_untrusted(..., kind="external", trust_tier="untrusted_external")``.
+    - Skips bot-authored and EOS self-authored items cleanly to prevent reply loops.
+    """
+    bot_set = set(DEFAULT_BOT_LOGINS)
+    for login in bot_logins or ():
+        clean_bot = " ".join(sanitize_external_text(str(login or "")).splitlines()).strip().lstrip("@").lower()
+        if clean_bot:
+            bot_set.add(clean_bot)
+
+    extracted = _iter_community_records(payloads)
+    records: list[dict[str, Any]] = []
+    seen_refs: set[str] = set()
+
+    for event_kind, item, parent, sender_obj in extracted:
+        raw_body = str(item.get("body") or "")
+        if _is_bot_or_self_authored(item, sender_obj=sender_obj, body_text=raw_body, bot_set=bot_set):
+            continue
+
+        raw_url = str(item.get("html_url") or item.get("url") or "").strip()
+        norm_url = _normalize_url(raw_url)
+        raw_parent_url = str(
+            (parent or {}).get("html_url")
+            or (parent or {}).get("url")
+            or item.get("issue_url")
+            or item.get("discussion_url")
+            or ""
+        ).strip()
+        parent_url = _normalize_url(raw_parent_url)
+
+        item_id = str(item.get("id") or item.get("node_id") or "").strip()
+        external_ref = norm_url or (f"github:{event_kind}:{item_id}" if item_id else "")
+        if not external_ref:
+            continue
+        if external_ref in seen_refs:
+            continue
+        seen_refs.add(external_ref)
+
+        owner_repo, url_kind, url_num = _extract_gh_thread_parts(norm_url)
+        if owner_repo is None or url_num is None:
+            p_owner_repo, p_kind, p_num = _extract_gh_thread_parts(parent_url)
+            owner_repo = owner_repo or p_owner_repo
+            url_kind = url_kind or p_kind
+            url_num = url_num or p_num
+
+        entity_number = url_num
+        if entity_number is None:
+            raw_num = item.get("number") if item.get("number") is not None else (parent or {}).get("number")
+            if raw_num is not None and not isinstance(raw_num, bool):
+                try:
+                    entity_number = int(raw_num)
+                except (TypeError, ValueError):
+                    entity_number = None
+
+        thread_entity = url_kind or ("discussion" if "discussion" in event_kind else "issue")
+        if owner_repo and entity_number is not None:
+            thread_id = f"github:{thread_entity}:{owner_repo}#{entity_number}"
+        elif entity_number is not None:
+            thread_id = f"github:{thread_entity}:#{entity_number}"
+        else:
+            thread_id = parent_url or external_ref
+
+        user_obj = item.get("user") if item.get("user") is not None else item.get("author")
+        author_login, _ = _extract_user_login_and_type(user_obj)
+        if not author_login and sender_obj is not None:
+            author_login, _ = _extract_user_login_and_type(sender_obj)
+        clean_author = author_login or "unknown"
+
+        raw_title = str(item.get("title") or "").strip()
+        if not raw_title and parent is not None:
+            parent_title = " ".join(sanitize_external_text(str(parent.get("title") or "")).splitlines()).strip()
+            if parent_title:
+                raw_title = f"Re: {parent_title}"
+        if not raw_title:
+            label_kind = event_kind.replace("_", " ").title()
+            raw_title = f"GitHub {label_kind} ({thread_id})"
+
+        clean_title = " ".join(sanitize_external_text(raw_title).splitlines()).strip()[:200]
+        if not clean_title:
+            clean_title = f"GitHub {event_kind}"
+
+        sanitized_body = _neutralize_eos_headings(sanitize_external_text(raw_body)).strip()
+        fenced_body = eos_security.fence_untrusted(
+            sanitized_body or "(empty body)",
+            kind="external",
+            author=clean_author,
+            trust_tier=COMMUNITY_TRUST_TIER,
+        )
+
+        labels = _extract_label_names(item.get("labels") if item.get("labels") is not None else (parent or {}).get("labels"))
+        dedup_seed = f"{event_kind}:{external_ref}"
+        dedup_key = f"gh:{hashlib.sha256(dedup_seed.encode('utf-8')).hexdigest()}"
+
+        records.append(
+            {
+                "source_channel": COMMUNITY_SOURCE_CHANNEL,
+                "source_visibility": COMMUNITY_SOURCE_VISIBILITY,
+                "trust_tier": COMMUNITY_TRUST_TIER,
+                "event_kind": event_kind,
+                "external_ref": external_ref,
+                "thread_id": thread_id,
+                "parent_ref": parent_url,
+                "graphql_id": item_id,
+                "number": entity_number,
+                "author": clean_author,
+                "title": clean_title,
+                "body": fenced_body,
+                "sanitized_body": sanitized_body,
+                "labels": labels,
+                "created_at": str(item.get("created_at") or item.get("createdAt") or ""),
+                "updated_at": str(item.get("updated_at") or item.get("updatedAt") or ""),
+                "dedup_key": dedup_key,
+                "quarantine": True,
+                "auto_dispatch": False,
+            }
+        )
+
+    return records
+
+
+def _assert_safe_local_subpath(root: Path, target: Path, *, label: str) -> Path:
+    cur = target
+    while True:
+        try:
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise epic_mod.EosError(f"Refusing symlinked path component for {label}: {cur}")
+        except OSError as exc:
+            raise epic_mod.EosError(f"Failed inspecting path for {label} ({cur}): {exc}") from exc
+        if cur == root or cur.parent == cur:
+            break
+        cur = cur.parent
+    resolved = target.resolve()
+    if not resolved.is_relative_to(root):
+        raise epic_mod.EosError(f"{label} escapes repo root: {resolved}")
+    return resolved
+
+
+def _load_community_dedup_keys(root: Path) -> tuple[list[str], Path]:
+    local_dir = _assert_safe_local_subpath(root, root / ".eos-local", label=".eos-local")
+    dedup_path = _assert_safe_local_subpath(root, local_dir / "github_community_dedup.json", label="github_community_dedup.json")
+    if not dedup_path.exists() and not os.path.islink(str(dedup_path)):
+        return [], dedup_path
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(dedup_path), flags)
+    except OSError as exc:
+        raise epic_mod.EosError(f"Refusing unsafe open on {dedup_path}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise epic_mod.EosError(f"Dedup store is not a regular file: {dedup_path}")
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            raw = fh.read()
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+    if not raw.strip():
+        return [], dedup_path
+    try:
+        doc = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise epic_mod.EosError(f"Corrupted JSON in {dedup_path}: {exc}") from exc
+    if not isinstance(doc, dict):
+        raise epic_mod.EosError(f"Dedup store {dedup_path} must be a JSON object")
+    keys = doc.get("keys")
+    if not isinstance(keys, list):
+        return [], dedup_path
+    return [str(k) for k in keys if str(k).strip()], dedup_path
+
+
+def _save_community_dedup_keys(root: Path, dedup_path: Path, keys: list[str]) -> None:
+    local_dir = _assert_safe_local_subpath(root, root / ".eos-local", label=".eos-local")
+    if not local_dir.exists():
+        local_dir.mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            try:
+                os.chmod(local_dir, 0o700)
+            except OSError:
+                pass
+    _assert_safe_local_subpath(root, dedup_path, label="github_community_dedup.json")
+    bounded = keys[-DEFAULT_COMMUNITY_DEDUP_CAPACITY:]
+    doc = {
+        "version": 1,
+        "updated_at": _utc_iso_now(),
+        "keys": bounded,
+    }
+    _atomic.atomic_write_json(dedup_path, doc, indent=2, ensure_ascii=False, mode=0o600)
+
+
+def _read_offline_json_source(from_json: Any) -> Any:
+    if isinstance(from_json, (dict, list)):
+        return from_json
+    if isinstance(from_json, Path) or (
+        isinstance(from_json, str) and not from_json.lstrip().startswith(("{", "["))
+    ):
+        raw_p = Path(from_json).expanduser()
+        if raw_p.is_symlink():
+            raise epic_mod.EosError(f"Refusing symlinked from_json file: {raw_p}")
+        for anc in raw_p.parents:
+            if anc.is_symlink():
+                raise epic_mod.EosError(f"Refusing symlinked ancestor on from_json file: {anc}")
+        resolved = raw_p.resolve()
+        if not resolved.is_file():
+            raise epic_mod.EosError(f"from_json file not found: {resolved}")
+        raw_text = resolved.read_text(encoding="utf-8")
+    elif isinstance(from_json, str):
+        raw_text = from_json
+    else:
+        raise epic_mod.EosError(f"Unsupported from_json type: {type(from_json).__name__}")
+    try:
+        return json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        raise epic_mod.EosError(f"Invalid JSON in from_json: {exc}") from exc
+
+
+def sync_github_community_inbox(
+    repo_root: Path | str,
+    *,
+    owner_repo: str,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    transport: Callable[..., dict[str, Any]] | None = None,
+    from_json: Any = None,
+    dry_run: bool = False,
+    ingest: bool = False,
+    bot_logins: Sequence[str] = (),
+    token_env: str = "GITHUB_TOKEN",
+    max_items: int = 50,
+    include_discussions: bool = True,
+    include_issue_comments: bool = True,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Sync GitHub community Issues/Comments/Discussions/Replies into quarantined drops.
+
+    - When ``from_json`` is provided, runs 100% offline deterministically.
+    - Otherwise polls ``api.github.com`` strictly through ``eos_remote_transport.http_request``
+      with conditional ``ETag`` / ``If-Modified-Since`` cursors so ``304 Not Modified``
+      syncs cost ``$0``.
+    - Persists FIFO dedup keys at ``0o600`` in ``.eos-local/github_community_dedup.json``.
+    - Optionally invokes ``eos_intake.create_intake_drop`` when ``ingest=True`` and ``not dry_run``.
+    """
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    clean_owner_repo = str(owner_repo or "").strip()
+    if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
+        raise epic_mod.EosError(f"Invalid GitHub owner_repo {owner_repo!r}")
+
+    if isinstance(max_items, bool) or int(max_items) <= 0:
+        raise epic_mod.EosError(f"max_items must be a positive integer (got {max_items!r})")
+    eff_max = min(500, int(max_items))
+    eff_transport = transport_fn if transport_fn is not None else transport
+
+    cursor_states: dict[str, Any] = {}
+    all_not_modified = False
+    raw_payloads: Any
+
+    if from_json is not None:
+        mode = "offline_json"
+        raw_payloads = _read_offline_json_source(from_json)
+    else:
+        mode = "remote_transport"
+        endpoints: list[tuple[str, str]] = [
+            (
+                "issues",
+                f"https://api.github.com/repos/{clean_owner_repo}/issues?state=open&sort=updated&direction=desc&per_page={min(eff_max, 100)}",
+            ),
+        ]
+        if include_issue_comments:
+            endpoints.append(
+                (
+                    "issue_comments",
+                    f"https://api.github.com/repos/{clean_owner_repo}/issues/comments?sort=updated&direction=desc&per_page={min(eff_max, 100)}",
+                )
+            )
+        if include_discussions:
+            endpoints.append(
+                (
+                    "discussions",
+                    f"https://api.github.com/repos/{clean_owner_repo}/discussions?per_page={min(eff_max, 100)}",
+                )
+            )
+
+        collected: list[Any] = []
+        any_modified = False
+        for stream_name, url in endpoints:
+            cursor_key = f"github_community:{clean_owner_repo}:{stream_name}"
+            cursor = eos_remote_transport.load_remote_cursor(root, cursor_key) or {}
+            try:
+                resp = eos_remote_transport.http_request(
+                    url,
+                    method="GET",
+                    headers={"Accept": "application/vnd.github+json"},
+                    token_env=token_env,
+                    require_token=False,
+                    etag=cursor.get("etag"),
+                    if_modified_since=cursor.get("last_modified"),
+                    repo_root=root,
+                    transport_fn=eff_transport,
+                )
+            except eos_remote_transport.RemoteTransportHTTPError as exc:
+                if stream_name == "discussions" and exc.status in (404, 410):
+                    cursor_states[stream_name] = {
+                        "status": exc.status,
+                        "not_modified": True,
+                        "skipped": True,
+                    }
+                    continue
+                raise
+
+            if resp.get("not_modified"):
+                cursor_states[stream_name] = {
+                    "status": 304,
+                    "not_modified": True,
+                    "etag": resp.get("etag") or cursor.get("etag"),
+                }
+                if not dry_run and (cursor or resp.get("etag") or resp.get("last_modified")):
+                    eos_remote_transport.save_remote_cursor(
+                        root,
+                        cursor_key,
+                        etag=resp.get("etag"),
+                        last_modified=resp.get("last_modified"),
+                        url=url,
+                        last_status=304,
+                    )
+                continue
+
+            any_modified = True
+            cursor_states[stream_name] = {
+                "status": int(resp.get("status") or 200),
+                "not_modified": False,
+                "etag": resp.get("etag"),
+            }
+            if not dry_run:
+                eos_remote_transport.save_remote_cursor(
+                    root,
+                    cursor_key,
+                    etag=resp.get("etag"),
+                    last_modified=resp.get("last_modified"),
+                    url=url,
+                    last_status=int(resp.get("status") or 200),
+                )
+            payload_json = resp.get("json")
+            if payload_json is not None:
+                if isinstance(payload_json, list):
+                    collected.append({stream_name: payload_json})
+                else:
+                    collected.append(payload_json)
+
+        raw_payloads = collected
+        all_not_modified = not any_modified
+
+    raw_extracted = _iter_community_records(raw_payloads)
+    normalized = parse_github_community_events(raw_payloads, bot_logins=bot_logins)
+    skipped_bot_count = max(0, len(raw_extracted) - len(normalized))
+
+    dedup_keys, dedup_path = _load_community_dedup_keys(root)
+    dedup_set = set(dedup_keys)
+
+    new_drops: list[dict[str, Any]] = []
+    deduped_count = 0
+    for rec in normalized:
+        dkey = rec["dedup_key"]
+        if dkey in dedup_set:
+            deduped_count += 1
+            continue
+        if len(new_drops) >= eff_max:
+            break
+        new_drops.append(rec)
+        dedup_set.add(dkey)
+        dedup_keys.append(dkey)
+
+    ingested_cards: list[dict[str, Any]] = []
+    if ingest and not dry_run and new_drops:
+        import eos_intake  # noqa: E402
+
+        valid_channels = tuple(getattr(eos_intake, "VALID_INTAKE_CHANNELS", ()))
+        drop_channel = COMMUNITY_SOURCE_CHANNEL if COMMUNITY_SOURCE_CHANNEL in valid_channels else "cli"
+        for drop in new_drops:
+            created = eos_intake.create_intake_drop(
+                root,
+                title=drop["title"],
+                body=drop["sanitized_body"],
+                source_channel=drop_channel,
+                sender=drop["author"],
+                source_ref=drop["external_ref"],
+                tags=[COMMUNITY_SOURCE_CHANNEL, drop["event_kind"], *drop["labels"][:5]],
+                now_ts=now_ts,
+            )
+            ingested_cards.append(created)
+
+    if not dry_run and new_drops:
+        _save_community_dedup_keys(root, dedup_path, dedup_keys)
+
+    return {
+        "ok": True,
+        "owner_repo": clean_owner_repo,
+        "mode": mode,
+        "dry_run": bool(dry_run),
+        "not_modified": bool(all_not_modified),
+        "cost_usd": 0.0,
+        "fetched_count": len(raw_extracted),
+        "normalized_count": len(normalized),
+        "skipped_bot_count": skipped_bot_count,
+        "deduped_count": deduped_count,
+        "drops": new_drops,
+        "ingested": ingested_cards,
+        "cursors": cursor_states,
+        "dedup_path": str(dedup_path),
+    }
+
+
+def _normalize_reply_visibility(visibility: str) -> str:
+    tok = str(visibility or "").strip().lower()
+    if tok in ("public", "public_github"):
+        return "public"
+    if tok in ("private", "private_email"):
+        return "private"
+    return tok
+
+
+def canonical_github_reply_hash(
+    target_ref: str,
+    body: str,
+    *,
+    visibility: str = COMMUNITY_SOURCE_VISIBILITY,
+    card_id: str = "",
+    decision_ids: Sequence[str] = (),
+    target_kind: str = "github_comment",
+) -> str:
+    """Compute canonical TOCTOU SHA-256 hash for a GitHub community reply."""
+    clean_kind = str(target_kind or "github_comment").strip().lower()
+    channel = "local_draft" if clean_kind == "local_draft" else "github_comment"
+    gate_vis = _normalize_reply_visibility(visibility)
+    return eos_v19_gates.canonical_outbound_reply_hash(
+        channel,
+        str(target_ref or "").strip(),
+        str(body or ""),
+        visibility=gate_vis,
+        card_id=str(card_id or "").strip(),
+        decision_ids=tuple(decision_ids),
+    )
+
+
+def build_github_reply_payload(
+    target_kind: str,
+    target_ref: str,
+    body: str,
+    *,
+    visibility: str = COMMUNITY_SOURCE_VISIBILITY,
+    actor: str = "human",
+    human_approved: bool = False,
+    toctou_hash: str = "",
+    preview_sha256: str = "",
+    rate_fuse_ok: bool = True,
+    privacy_redacted: bool = True,
+    card_id: str = "",
+    decision_ids: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Build and fail-closed-gate a human-signed outbound GitHub reply payload."""
+    clean_kind = str(target_kind or "").strip().lower()
+    if clean_kind not in _SUPPORTED_REPLY_TARGET_KINDS:
+        raise GitHubBridgeGateError(
+            f"Unsupported GitHub reply target_kind {target_kind!r}",
+            decision="deny_invalid_target_kind",
+        )
+    clean_ref = str(target_ref or "").strip()
+    if not clean_ref:
+        raise GitHubBridgeGateError(
+            "GitHub reply target_ref must be non-empty",
+            decision="deny_invalid_target_ref",
+        )
+    body_str = str(body or "")
+    if not body_str.strip():
+        raise GitHubBridgeGateError(
+            "GitHub reply body must be non-empty",
+            decision="deny_empty_body",
+        )
+
+    eff_privacy_redacted = bool(privacy_redacted)
+    if eos_remote_transport.scrub_tokens(body_str) != body_str or eos_remote_transport.scan_diff_for_secrets(body_str):
+        eff_privacy_redacted = False
+
+    channel = "local_draft" if clean_kind == "local_draft" else "github_comment"
+    gate_vis = _normalize_reply_visibility(visibility)
+    expected_hash = eos_v19_gates.canonical_outbound_reply_hash(
+        channel,
+        clean_ref,
+        body_str,
+        visibility=gate_vis,
+        card_id=str(card_id or "").strip(),
+        decision_ids=tuple(decision_ids),
+    )
+    alt_hash: str | None = None
+    if str(visibility or "").strip() != gate_vis:
+        alt_hash = eos_v19_gates.canonical_outbound_reply_hash(
+            channel,
+            clean_ref,
+            body_str,
+            visibility=str(visibility or "").strip(),
+            card_id=str(card_id or "").strip(),
+            decision_ids=tuple(decision_ids),
+        )
+
+    raw_toctou = str(toctou_hash or "").strip()
+    raw_preview = str(preview_sha256 or "").strip()
+    if raw_toctou and raw_preview and not hmac.compare_digest(raw_toctou, raw_preview):
+        hash_matched = False
+    else:
+        supplied = raw_toctou or raw_preview
+        hash_matched = bool(supplied) and (
+            hmac.compare_digest(supplied, expected_hash)
+            or (alt_hash is not None and hmac.compare_digest(supplied, alt_hash))
+        )
+
+    gate_decision = eos_v19_gates.evaluate_outbound_reply_gate(
+        actor=str(actor or "").strip(),
+        human_approved=bool(human_approved),
+        toctou_hash_matched=hash_matched,
+        rate_fuse_ok=bool(rate_fuse_ok),
+        privacy_redacted=eff_privacy_redacted,
+        channel=channel,
+        visibility=gate_vis,
+    )
+
+    clean_decisions = sorted({str(d).strip() for d in decision_ids if str(d).strip()})
+    if channel == "local_draft" and gate_decision == "allow_draft_only":
+        return {
+            "ok": True,
+            "gate_decision": gate_decision,
+            "allow_live_send": False,
+            "draft": True,
+            "channel": channel,
+            "visibility": str(visibility),
+            "target_kind": clean_kind,
+            "target_ref": clean_ref,
+            "body": body_str,
+            "toctou_hash": expected_hash,
+            "card_id": str(card_id or "").strip(),
+            "decision_ids": clean_decisions,
+            "payload": {"body": body_str, "draft": True},
+        }
+
+    if gate_decision != "allow_live_send":
+        raise GitHubBridgeGateError(
+            f"Outbound GitHub reply refused ({gate_decision})",
+            decision=gate_decision,
+            details={
+                "channel": channel,
+                "visibility": gate_vis,
+                "target_kind": clean_kind,
+                "target_ref": clean_ref,
+            },
+        )
+
+    return {
+        "ok": True,
+        "gate_decision": gate_decision,
+        "allow_live_send": True,
+        "draft": False,
+        "channel": channel,
+        "visibility": str(visibility),
+        "target_kind": clean_kind,
+        "target_ref": clean_ref,
+        "body": body_str,
+        "toctou_hash": expected_hash,
+        "card_id": str(card_id or "").strip(),
+        "decision_ids": clean_decisions,
+        "payload": {"body": body_str},
+    }
+
+
+def _resolve_issue_number_for_reply(target_ref: str) -> int | None:
+    clean = str(target_ref or "").strip()
+    if not clean:
+        return None
+    if clean.startswith("#"):
+        clean = clean[1:].strip()
+    if clean.isdigit():
+        num = int(clean)
+        return num if num > 0 else None
+    _, _, parsed_num = _extract_gh_thread_parts(clean)
+    return parsed_num if (parsed_num is not None and parsed_num > 0) else None
+
+
+def send_github_community_reply(
+    repo_root: Path | str,
+    *,
+    owner_repo: str,
+    target_kind: str,
+    target_ref: str,
+    body: str,
+    thread_id: str,
+    toctou_hash: str = "",
+    preview_sha256: str = "",
+    human_approved: bool = False,
+    actor: str = "human",
+    card_uid: str = "",
+    decision_ids: Sequence[str] = (),
+    privacy_redacted: bool = True,
+    visibility: str = COMMUNITY_SOURCE_VISIBILITY,
+    reply_to_id: str | None = None,
+    token_env: str = "GITHUB_TOKEN",
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    dry_run: bool = False,
+    limits: Mapping[str, Any] | None = None,
+    now_ts: float | None = None,
+) -> dict[str, Any]:
+    """Validate, rate-fuse, post via ``eos_remote_transport``, and ledger an irreversible GitHub reply."""
+    raw_root = Path(repo_root).expanduser()
+    if raw_root.is_symlink():
+        raise epic_mod.EosError(f"Refusing symlinked repo_root: {raw_root}")
+    root = raw_root.resolve()
+
+    clean_owner_repo = str(owner_repo or "").strip()
+    if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
+        raise GitHubBridgeGateError(f"Invalid GitHub owner_repo {owner_repo!r}", decision="deny_invalid_owner_repo")
+
+    clean_thread = str(thread_id or "").strip()
+    if not clean_thread:
+        raise GitHubBridgeGateError("thread_id must be non-empty", decision="deny_invalid_thread_id")
+
+    clean_kind = str(target_kind or "").strip().lower()
+    if clean_kind == "local_draft":
+        raise GitHubBridgeGateError(
+            "local_draft target_kind cannot execute live GitHub send",
+            decision="allow_draft_only",
+        )
+
+    built = build_github_reply_payload(
+        clean_kind,
+        target_ref,
+        body,
+        visibility=visibility,
+        actor=actor,
+        human_approved=human_approved,
+        toctou_hash=toctou_hash,
+        preview_sha256=preview_sha256,
+        rate_fuse_ok=True,
+        privacy_redacted=privacy_redacted,
+        card_id=card_uid,
+        decision_ids=decision_ids,
+    )
+
+    if clean_kind in ("issue", "issue_comment", "github_comment", "pr", "pr_comment"):
+        issue_num = _resolve_issue_number_for_reply(target_ref)
+        if issue_num is None:
+            raise GitHubBridgeGateError(
+                f"Cannot resolve issue/PR number from target_ref={target_ref!r}",
+                decision="deny_invalid_target_ref",
+            )
+        api_url = f"https://api.github.com/repos/{clean_owner_repo}/issues/{issue_num}/comments"
+        request_json: dict[str, Any] = {"body": built["body"]}
+    else:
+        api_url = "https://api.github.com/graphql"
+        variables: dict[str, Any] = {
+            "discussionId": str(target_ref).strip(),
+            "body": built["body"],
+        }
+        if reply_to_id is not None and str(reply_to_id).strip():
+            variables["replyToId"] = str(reply_to_id).strip()
+        request_json = {
+            "query": (
+                "mutation($discussionId: ID!, $body: String!, $replyToId: ID) { "
+                "addDiscussionComment(input: {discussionId: $discussionId, body: $body, replyToId: $replyToId}) { "
+                "comment { id url } } }"
+            ),
+            "variables": variables,
+        }
+
+    fuse_res = eos_remote_transport.check_and_record_outbound_fuse(
+        root,
+        kind="github_reply",
+        target_ref=built["target_ref"],
+        body=built["body"],
+        thread_id=clean_thread,
+        now_ts=now_ts,
+        limits=limits,
+        dry_run=dry_run,
+        raise_on_deny=False,
+    )
+    if not fuse_res["allowed"]:
+        gate_denial = eos_v19_gates.evaluate_outbound_reply_gate(
+            actor=str(actor or "").strip(),
+            human_approved=bool(human_approved),
+            toctou_hash_matched=True,
+            rate_fuse_ok=False,
+            privacy_redacted=True,
+            channel="github_comment",
+            visibility=_normalize_reply_visibility(visibility),
+        )
+        raise GitHubBridgeGateError(
+            f"Outbound GitHub reply blocked by rate fuse: {fuse_res['reason']}",
+            decision=gate_denial,
+            details={"fuse": fuse_res},
+        )
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "posted": False,
+            "gate_decision": built["gate_decision"],
+            "owner_repo": clean_owner_repo,
+            "target_kind": clean_kind,
+            "target_ref": built["target_ref"],
+            "thread_id": clean_thread,
+            "url": eos_remote_transport.redact_url(api_url),
+            "payload": request_json,
+            "toctou_hash": built["toctou_hash"],
+            "fuse": fuse_res,
+        }
+
+    resp = eos_remote_transport.http_request(
+        api_url,
+        method="POST",
+        headers={"Accept": "application/vnd.github+json"},
+        json_body=request_json,
+        token_env=token_env,
+        require_token=(transport_fn is None),
+        repo_root=root,
+        transport_fn=transport_fn,
+    )
+
+    resp_json = resp.get("json") if isinstance(resp.get("json"), dict) else {}
+    posted_ref = str(resp_json.get("html_url") or resp_json.get("url") or resp_json.get("id") or "")
+    if not posted_ref and isinstance(resp_json.get("data"), dict):
+        add_dc = resp_json["data"].get("addDiscussionComment")
+        if isinstance(add_dc, dict) and isinstance(add_dc.get("comment"), dict):
+            comment_obj = add_dc["comment"]
+            posted_ref = str(comment_obj.get("url") or comment_obj.get("id") or "")
+    if not posted_ref:
+        posted_ref = api_url
+
+    eff_card_uid = str(card_uid or "").strip() or "github-community-reply"
+    effect = eos_remote_transport.record_external_effect(
+        root,
+        card_uid=eff_card_uid,
+        decision_ids=built["decision_ids"],
+        kind="github_community_reply",
+        target_ref=built["target_ref"],
+        url_or_msg_id=posted_ref,
+        reversibility_class=eos_remote_transport.REVERSIBILITY_IRREVERSIBLE,
+        metadata={
+            "owner_repo": clean_owner_repo,
+            "target_kind": clean_kind,
+            "thread_id": clean_thread,
+            "toctou_hash": built["toctou_hash"],
+            "actor": str(actor or "").strip(),
+        },
+    )
+
+    return {
+        "ok": True,
+        "dry_run": False,
+        "posted": True,
+        "gate_decision": built["gate_decision"],
+        "owner_repo": clean_owner_repo,
+        "target_kind": clean_kind,
+        "target_ref": built["target_ref"],
+        "thread_id": clean_thread,
+        "url": posted_ref,
+        "toctou_hash": built["toctou_hash"],
+        "fuse": fuse_res,
+        "effect": effect,
+        "response": resp,
+    }
+
+
+def build_autopilot_pr_payload(
+    card: Any,
+    branch: str,
+    *,
+    base_branch: str = "main",
+    proof_summary: Any = "",
+    diff_stats: Any = None,
+    gate_kwargs: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build an always-Draft Autopilot PR payload with PR Proof Merge Confidence summary.
+
+    Always enforces ``draft: True``, ``auto_merge: False``, and
+    ``branch.startswith("eos/autopilot/")``. When ``gate_kwargs`` is provided,
+    evaluates ``eos_v19_gates.evaluate_auto_pr_gate(...)`` and fails closed on
+    any denial.
+    """
+    clean_branch = str(branch or "").strip()
+    branch_ok = bool(
+        clean_branch.startswith(eos_remote_transport.AUTOPILOT_BRANCH_PREFIX)
+        and _SAFE_AUTOPILOT_BRANCH_RE.fullmatch(clean_branch)
+        and ".." not in clean_branch
+        and not clean_branch.endswith("/")
+    )
+
+    clean_base = str(base_branch or "").strip()
+    if not clean_base or not _SAFE_GIT_REF_RE.fullmatch(clean_base) or ".." in clean_base:
+        raise GitHubBridgeGateError(
+            f"Invalid Autopilot PR base_branch {base_branch!r}",
+            decision="deny_invalid_base_branch",
+        )
+
+    gate_decision: str | None = None
+    if gate_kwargs is not None:
+        gk = dict(gate_kwargs)
+        draft_only_ok = bool(gk.get("draft_only_no_automerge", True))
+        if gk.get("draft") is False or gk.get("auto_merge") is True:
+            draft_only_ok = False
+        gate_decision = eos_v19_gates.evaluate_auto_pr_gate(
+            opt_in_enabled=bool(gk.get("opt_in_enabled", False)),
+            push_policy_allows=bool(gk.get("push_policy_allows", False)),
+            autopilot_branch_prefix=branch_ok,
+            verify_head_fresh=bool(gk.get("verify_head_fresh", False)),
+            cross_model_verifier_pass=bool(gk.get("cross_model_verifier_pass", False)),
+            rate_fuse_ok=bool(gk.get("rate_fuse_ok", True)),
+            secrets_clean=bool(gk.get("secrets_clean", True)),
+            draft_only_no_automerge=draft_only_ok,
+        )
+        if gate_decision != "allow_draft_pr":
+            raise GitHubBridgeGateError(
+                f"Auto-PR payload refused ({gate_decision})",
+                decision=gate_decision,
+                details={"branch": clean_branch, "base_branch": clean_base},
+            )
+    elif not branch_ok:
+        raise GitHubBridgeGateError(
+            f"Auto-PR branch {branch!r} must start with {eos_remote_transport.AUTOPILOT_BRANCH_PREFIX!r} and be a safe ref",
+            decision="deny_invalid_branch_prefix",
+        )
+
+    if isinstance(card, Mapping):
+        card_id = str(card.get("id") or "").strip()
+        raw_title = str(card.get("title") or "").strip()
+        card_stage = str(card.get("stage") or "").strip()
+    else:
+        card_id = str(getattr(card, "id", "") or "").strip()
+        raw_title = str(getattr(card, "title", "") or "").strip()
+        card_stage = str(getattr(card, "stage", "") or "").strip()
+
+    if not card_id:
+        raise GitHubBridgeGateError("Auto-PR card must include a non-empty id", decision="deny_invalid_card")
+
+    safe_card_title = " ".join(
+        eos_remote_transport.scrub_tokens(sanitize_external_text(raw_title)).splitlines()
+    ).strip() or card_id
+    pr_title = f"[EOS Autopilot Draft] {card_id}: {safe_card_title}"[:240]
+
+    merge_conf_line = ""
+    proof_markdown = ""
+    if isinstance(proof_summary, Mapping):
+        mc = proof_summary.get("merge_confidence")
+        if not isinstance(mc, Mapping) and ("verdict" in proof_summary or "cards" in proof_summary or "blast_radius" in proof_summary):
+            mc = eos_proof.compute_merge_confidence(proof_summary)
+        if isinstance(mc, Mapping):
+            merge_conf_line = str(mc.get("summary_line") or "").strip()
+            if not merge_conf_line and mc.get("level"):
+                merge_conf_line = str(mc.get("level"))
+        proof_markdown = str(proof_summary.get("markdown") or proof_summary.get("summary") or "").strip()
+    else:
+        proof_markdown = str(proof_summary or "").strip()
+        merge_conf_line = " ".join(proof_markdown.splitlines()).strip()
+
+    safe_conf_line = eos_remote_transport.scrub_tokens(sanitize_external_text(merge_conf_line)).strip()
+    safe_proof_md = eos_remote_transport.scrub_tokens(sanitize_external_text(proof_markdown)).strip()
+
+    diff_summary_lines: list[str] = []
+    if isinstance(diff_stats, Mapping):
+        files_n = diff_stats.get("files", diff_stats.get("files_changed"))
+        ins_n = diff_stats.get("insertions", diff_stats.get("loc_added"))
+        del_n = diff_stats.get("deletions", diff_stats.get("loc_deleted"))
+        if files_n is not None:
+            diff_summary_lines.append(f"- **Files changed:** {int(files_n)}")
+        if ins_n is not None or del_n is not None:
+            diff_summary_lines.append(f"- **Line delta:** +{int(ins_n or 0)} / -{int(del_n or 0)}")
+        for k, v in sorted(diff_stats.items()):
+            if k not in ("files", "files_changed", "insertions", "loc_added", "deletions", "loc_deleted"):
+                diff_summary_lines.append(f"- **{sanitize_external_text(str(k))}:** {eos_remote_transport.scrub_tokens(sanitize_external_text(str(v)))}")
+    elif diff_stats is not None and str(diff_stats).strip():
+        diff_summary_lines.append(eos_remote_transport.scrub_tokens(sanitize_external_text(str(diff_stats))).strip())
+
+    body_lines = [
+        PR_COMMENT_MARKER,
+        f"### EOS Autopilot Draft PR (`{card_id}`)",
+        "",
+        f"- **Card:** `{card_id}`" + (f" (`{card_stage}`)" if card_stage else ""),
+        f"- **Branch:** `{clean_branch}` -> `{clean_base}`",
+        "- **Merge Policy:** Draft only (`draft: true`, `auto_merge: false`) — requires human review & merge.",
+        "",
+        "### PR Proof Merge Confidence",
+        "",
+        safe_conf_line or "Pending PR proof verification",
+    ]
+    if safe_proof_md and safe_proof_md != safe_conf_line:
+        body_lines.extend(["", safe_proof_md])
+    if diff_summary_lines:
+        body_lines.extend(["", "### Diff Stats", "", *diff_summary_lines])
+
+    pr_body = "\n".join(body_lines).strip() + "\n"
+    return {
+        "title": pr_title,
+        "body": pr_body,
+        "head": clean_branch,
+        "base": clean_base,
+        "draft": True,
+        "auto_merge": False,
+        "card_id": card_id,
+        "merge_confidence": safe_conf_line or "Pending PR proof verification",
+        "proof_summary": safe_proof_md,
+        "diff_stats": dict(diff_stats) if isinstance(diff_stats, Mapping) else diff_stats,
+        "gate_decision": gate_decision,
+    }

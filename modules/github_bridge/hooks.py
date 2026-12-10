@@ -22,6 +22,14 @@ except ImportError:
 MODULE_NAME = bridge.MODULE_NAME
 CARD_SCHEMA = bridge.CARD_SCHEMA
 
+GitHubBridgeGateError = bridge.GitHubBridgeGateError
+parse_github_community_events = bridge.parse_github_community_events
+sync_github_community_inbox = bridge.sync_github_community_inbox
+canonical_github_reply_hash = bridge.canonical_github_reply_hash
+build_github_reply_payload = bridge.build_github_reply_payload
+send_github_community_reply = bridge.send_github_community_reply
+build_autopilot_pr_payload = bridge.build_autopilot_pr_payload
+
 
 def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
     card_ids = [part.strip() for part in str(args.cards or "").split(",") if part.strip()] if args.cards else None
