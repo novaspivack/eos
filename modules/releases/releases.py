@@ -517,17 +517,34 @@ def evaluate_release_gates(
 
     epic_root_resolved = Path(epic.root).resolve()
     other_epics_cards: list[tuple[Any, dict[str, Any]]] = []
-    epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {epic.name: (epic, visible_cards)}
+    epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {
+        epic.name: (epic, visible_cards),
+        epic_root_resolved.name: (epic, visible_cards),
+    }
+    raw_epics_by_name: dict[str, tuple[Any, dict[str, Any]]] = {
+        epic.name: (epic, cards),
+        epic_root_resolved.name: (epic, cards),
+    }
     private_epic_names: set[str] = set()
-    for other_ep in _repo_epics(epic):
+    candidate_epics: list[Any] = list(_repo_epics(epic))
+    if exclude_private and repo_root is not None:
+        seen_cand = {Path(e.root).resolve() for e in candidate_epics}
+        for snap_ep in _discover_snapshot_epics(repo_root):
+            snap_res = Path(snap_ep.root).resolve()
+            if snap_res not in seen_cand:
+                seen_cand.add(snap_res)
+                candidate_epics.append(snap_ep)
+    for other_ep in candidate_epics:
         if Path(other_ep.root).resolve() == epic_root_resolved:
             continue
+        raw_other_cards, _ = epic_mod.load_cards(other_ep)
+        raw_epics_by_name.setdefault(other_ep.name, (other_ep, raw_other_cards))
+        raw_epics_by_name.setdefault(Path(other_ep.root).name, (other_ep, raw_other_cards))
         if exclude_private and priv_mod is not None and repo_root is not None:
             if priv_mod.is_epic_in_private_stream(repo_root, other_ep.root, policy=priv_policy):
                 private_epic_names.add(other_ep.name)
                 private_epic_names.add(Path(other_ep.root).name)
                 continue
-        raw_other_cards, _ = epic_mod.load_cards(other_ep)
         other_cards = (
             {cid: c for cid, c in raw_other_cards.items() if not _card_is_private(c)}
             if exclude_private
@@ -542,10 +559,20 @@ def evaluate_release_gates(
         if "/" in dep_id:
             target_ep_name, target_card_id = dep_id.split("/", 1)
             if exclude_private and target_ep_name in private_epic_names:
+                raw_priv_entry = raw_epics_by_name.get(target_ep_name)
+                if raw_priv_entry is not None and target_card_id in raw_priv_entry[1]:
+                    if raw_priv_entry[1][target_card_id].status in ("done", "dropped"):
+                        continue
                 blockers.append("unresolved depends_on (private)")
                 continue
             target_entry = epics_by_name.get(target_ep_name)
             if target_entry is None or target_card_id not in target_entry[1]:
+                if exclude_private:
+                    raw_entry = raw_epics_by_name.get(target_ep_name)
+                    if raw_entry is not None and target_card_id in raw_entry[1]:
+                        if raw_entry[1][target_card_id].status not in ("done", "dropped"):
+                            blockers.append("unresolved depends_on (private)")
+                        continue
                 blockers.append(f"unresolved depends_on {dep_id!r} (missing card)")
                 continue
             dep_ep, dep_cards = target_entry

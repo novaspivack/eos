@@ -414,9 +414,22 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
 
     # Add a public release card + a visibility: private SEV0 incident card in the public epic
+    pub_ep_name = Path(ep_rel).name
     pub_work = repo / ep_rel / "_eos" / "work"
+    (pub_work / "PRIV-DONE.md").write_text(
+        "---\nid: PRIV-DONE\ntitle: \"PRIVATE_DONE_DEP\"\nstage: S1\nvisibility: private\nstatus: done\n---\n\n# PRIV-DONE\n",
+        encoding="utf-8",
+    )
+    (pub_work / "PRIV-OPEN.md").write_text(
+        "---\nid: PRIV-OPEN\ntitle: \"PRIVATE_OPEN_DEP\"\nstage: S1\nvisibility: private\nstatus: todo\n---\n\n# PRIV-OPEN\n",
+        encoding="utf-8",
+    )
     (pub_work / "REL-01.md").write_text(
-        "---\nid: REL-01\ntitle: \"Public Release 1.0\"\nstage: S1\nkind: release\nstatus: todo\nrollback_plan: \"Revert tag\"\n---\n\n# REL-01\n",
+        f"---\nid: REL-01\ntitle: \"Public Release 1.0\"\nstage: S1\nkind: release\nstatus: todo\nrollback_plan: \"Revert tag\"\ndepends_on:\n  - {pub_ep_name}/PRIV-DONE\n---\n\n# REL-01\n",
+        encoding="utf-8",
+    )
+    (pub_work / "REL-02.md").write_text(
+        f"---\nid: REL-02\ntitle: \"Public Release With Private Deps\"\nstage: S1\nkind: release\nstatus: todo\nrollback_plan: \"Revert tag\"\ndepends_on:\n  - {pub_ep_name}/PRIV-OPEN\n  - EPIC_900_PRV/INC-77\n---\n\n# REL-02\n",
         encoding="utf-8",
     )
     (pub_work / "INC-99.md").write_text(
@@ -466,4 +479,13 @@ def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(
     assert "BUG-88" not in pub_blockers_blob
     assert "EPIC_901_SEC" not in pub_blockers_blob
     assert "EPIC_900_PRV" not in pub_blockers_blob
+    assert "PRIV-DONE" not in pub_blockers_blob
     assert rel_pub["ready"] is True
+
+    rel2_pub = next(r for r in snap_pub["releases"] if r.get("id") == "REL-02")
+    rel2_blob = " | ".join(rel2_pub.get("blockers") or [])
+    assert rel2_pub["ready"] is False
+    assert "unresolved depends_on (private)" in rel2_blob
+    assert "PRIV-OPEN" not in rel2_blob
+    assert "EPIC_900_PRV" not in rel2_blob
+    assert "INC-77" not in rel2_blob

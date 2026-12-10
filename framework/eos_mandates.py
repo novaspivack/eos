@@ -161,6 +161,9 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "scripts/run_tlc.py",
     ".eos-local/**",
     ".git/**",
+    "eos/templates/mandates/**",
+    "tests/holdout/**",
+    "holdout/**",
 )
 
 UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
@@ -417,13 +420,13 @@ def is_constitutional_immutable_path(
 ) -> bool:
     """Return True if ``rel_path`` is unconditionally immutable to autonomous agents.
 
-    Universal constitutional/governance/holdout paths are immutable in every repo.
-    EOS-source-repo-only internal paths (``formal/lean/**``, ``formal/tla/**``,
-    ``framework/eos_*.py``, ``framework/eos_templates/constitution/**``,
-    ``scripts/check_eos_invariants.py``, ``scripts/export_eos_tables_to_lean.py``,
-    ``scripts/run_tlc.py``) are enforced inside the EOS source repository itself
-    (and when ``repo_root`` is omitted, preserving strict 1-arg compatibility),
-    without blocking consuming repositories' own ``formal/lean/`` or ``formal/tla/``.
+    Universal constitutional/governance/holdout/EOS-runtime paths are immutable in
+    every repo. EOS-source-repo-only internal paths (``formal/lean/**``,
+    ``formal/tla/**``, ``scripts/check_eos_invariants.py``,
+    ``scripts/export_eos_tables_to_lean.py``, ``scripts/run_tlc.py``) are enforced
+    inside the EOS source repository itself (and when ``repo_root`` is omitted,
+    preserving strict 1-arg compatibility), without blocking consuming repositories'
+    own ``formal/lean/`` or ``formal/tla/``.
     """
     norm = _normalize_rel_path(rel_path)
     if not norm or norm.startswith("/") or ".." in Path(norm).parts:

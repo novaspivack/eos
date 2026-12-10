@@ -7162,7 +7162,7 @@ def claim_card(
                         runtime_expansion = bool(added_runtime_owns)
                         auto_disp = card.meta.get("auto_dispatch") is True
                         agent_low = clean_agent.lower()
-                        sid_low = str(session_id or "").strip().lower()
+                        sid_low = str(caller_sid or session_id or "").strip().lower()
                         is_autonomous_actor = (
                             bool(autonomous)
                             or agent_low in ("autopilot", "reflex")

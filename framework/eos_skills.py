@@ -650,7 +650,6 @@ def _glob_static_prefix(pattern: str) -> str:
 
 _EOS_SOURCE_ONLY_LAYER1_PATTERNS: frozenset[str] = frozenset(
     {
-        "framework/eos_templates/constitution/**",
         "scripts/check_eos_invariants.py",
         "scripts/export_eos_tables_to_lean.py",
         "scripts/run_tlc.py",
@@ -1198,8 +1197,9 @@ def record_observation(
         first_line = _sanitize_untrusted(norm_content.splitlines()[0]).strip()
         norm_name = (first_line[:64] or "untitled-observation")
 
+    root = _resolve_repo_root(repo_root)
     norm_paths = _normalize_target_paths(target_paths)
-    scan = scan_skill_content(norm_content, norm_paths)
+    scan = scan_skill_content(norm_content, norm_paths, repo_root=root)
     digest = compute_skill_sha256(
         norm_content,
         name=norm_name,
@@ -1230,7 +1230,6 @@ def record_observation(
             else:
                 clean_meta[sk] = _sanitize_untrusted(str(v))[:240]
 
-    root = _resolve_repo_root(repo_root)
     with skills_lock(root):
         doc = _load_store_unlocked(
             root,
@@ -1412,7 +1411,7 @@ def admit_skill(
         norm_paths = _normalize_target_paths(obs_entry.get("target_paths") or ())
 
         # Re-scan raw content AND target paths live (never rely on cached scan_summary).
-        scan = scan_skill_content(raw_content, norm_paths)
+        scan = scan_skill_content(raw_content, norm_paths, repo_root=root)
         sha256_digest = compute_skill_sha256(
             norm_content,
             name=norm_name,
@@ -1675,7 +1674,7 @@ def verify_admitted_skills(
             if str(stored_content_sha).strip() != expected_content_sha:
                 reasons.append("content_sha256_mismatch")
 
-        scan = scan_skill_content(raw_content if isinstance(raw_content, str) else "", norm_paths)
+        scan = scan_skill_content(raw_content if isinstance(raw_content, str) else "", norm_paths, repo_root=root)
         if not scan["trust_scan_clean"]:
             reasons.append("trust_trap_detected")
         if scan["touches_layer1_or_policy"]:
@@ -2062,7 +2061,7 @@ def index_knowledge_skills(
                 raw_targets.append(vals.strip())
 
         norm_content = normalize_skill_content(body_raw)
-        scan = scan_skill_content(body_raw, target_paths=raw_targets)
+        scan = scan_skill_content(body_raw, target_paths=raw_targets, repo_root=root)
 
         is_priv = _is_private_record(
             {

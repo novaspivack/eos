@@ -2305,7 +2305,7 @@ def _read_linux_pid_cwd_doc18(pid_val: int) -> str | None:
 
 
 def _read_regular_small_file_nofollow_doc18(path: Path, max_bytes: int = 4096) -> str | None:
-    """Read a regular non-symlink metadata file safely via ``O_NOFOLLOW``; return None on error/symlink."""
+    """Read a regular non-symlink single-line metadata file safely via ``O_NOFOLLOW``; return None on error/symlink/NUL."""
     try:
         st = os.lstat(path)
     except OSError:
@@ -2318,12 +2318,100 @@ def _read_regular_small_file_nofollow_doc18(path: Path, max_bytes: int = 4096) -
     except OSError:
         return None
     try:
-        raw = os.read(fd, max_bytes).decode("utf-8", errors="replace").strip()
+        raw_bytes = os.read(fd, max_bytes)
     except OSError:
         return None
     finally:
         os.close(fd)
-    return raw or None
+    if b"\x00" in raw_bytes:
+        return None
+    raw = raw_bytes.decode("utf-8", errors="replace").strip()
+    if not raw or "\x00" in raw or "\n" in raw or "\r" in raw:
+        return None
+    return raw
+
+
+def _collect_related_git_targets_doc18(
+    repo_root: Path,
+    git_dir: Path,
+) -> tuple[bool, list[str]]:
+    """Return ``(ok, targets)`` for ``repo_root``, ``git_dir``, common dir, and all registered linked worktrees.
+
+    Fails closed (``ok=False``) on any symlinked, unreadable, or corrupt ``commondir`` / ``worktrees/*/gitdir``.
+    """
+    try:
+        real_repo = os.path.realpath(str(repo_root))
+        real_git = os.path.realpath(str(git_dir))
+    except (OSError, ValueError):
+        return False, []
+    target_list: list[str] = [real_repo, real_git]
+    git_dir_p = Path(real_git)
+    if real_git and git_dir_p.name == ".git":
+        git_parent = str(git_dir_p.parent)
+        if git_parent:
+            target_list.append(git_parent)
+
+    common_git_dir = git_dir_p
+    commondir_file = git_dir_p / "commondir"
+    try:
+        has_commondir = os.path.lexists(str(commondir_file))
+    except (OSError, ValueError):
+        return False, []
+    if has_commondir:
+        raw_common = _read_regular_small_file_nofollow_doc18(commondir_file)
+        if not raw_common:
+            return False, []
+        try:
+            cand_common = Path(raw_common)
+            if not cand_common.is_absolute():
+                cand_common = git_dir_p / cand_common
+            real_common = os.path.realpath(str(cand_common))
+            if not real_common or not os.path.isdir(real_common):
+                return False, []
+        except (OSError, ValueError):
+            return False, []
+        common_git_dir = Path(real_common)
+        target_list.append(real_common)
+        if common_git_dir.name == ".git":
+            common_parent = str(common_git_dir.parent)
+            if common_parent:
+                target_list.append(common_parent)
+
+    wt_root = common_git_dir / "worktrees"
+    try:
+        wt_exists = os.path.lexists(str(wt_root))
+    except (OSError, ValueError):
+        return False, []
+    if wt_exists:
+        try:
+            if os.path.islink(str(wt_root)) or not wt_root.is_dir():
+                return False, []
+            wt_entries = sorted(wt_root.iterdir())
+        except (OSError, ValueError):
+            return False, []
+        for wt_admin in wt_entries:
+            try:
+                if wt_admin.is_symlink():
+                    return False, []
+                if not wt_admin.is_dir():
+                    continue
+                raw_gd = _read_regular_small_file_nofollow_doc18(wt_admin / "gitdir")
+                if not raw_gd:
+                    return False, []
+                gd_path = Path(raw_gd)
+                if not gd_path.is_absolute():
+                    gd_path = wt_admin / gd_path
+                wt_checkout = os.path.realpath(str(gd_path.parent))
+                wt_dot_git = os.path.realpath(str(gd_path))
+                if not wt_checkout:
+                    return False, []
+            except (OSError, ValueError):
+                return False, []
+            target_list.append(wt_checkout)
+            if wt_dot_git:
+                target_list.append(wt_dot_git)
+
+    return True, list(dict.fromkeys(t for t in target_list if t))
 
 
 def _is_unrelated_linux_git_cwd_doc18(
@@ -2335,74 +2423,10 @@ def _is_unrelated_linux_git_cwd_doc18(
     real_cwd = _read_linux_pid_cwd_doc18(pid_val)
     if not real_cwd:
         return False
-    real_repo = os.path.realpath(str(repo_root))
-    real_git = os.path.realpath(str(git_dir))
-    target_list = [real_repo, real_git]
-    git_dir_p = Path(real_git)
-    if real_git and git_dir_p.name == ".git":
-        git_parent = str(git_dir_p.parent)
-        if git_parent:
-            target_list.append(git_parent)
-
-    # Resolve common git dir when git_dir is a linked worktree admin directory
-    common_git_dir = git_dir_p
-    commondir_file = git_dir_p / "commondir"
-    try:
-        has_commondir = os.path.lexists(str(commondir_file))
-    except OSError:
+    ok, target_list = _collect_related_git_targets_doc18(repo_root, git_dir)
+    if not ok or not target_list:
         return False
-    if has_commondir:
-        raw_common = _read_regular_small_file_nofollow_doc18(commondir_file)
-        if not raw_common:
-            return False
-        cand_common = Path(raw_common)
-        if not cand_common.is_absolute():
-            cand_common = git_dir_p / cand_common
-        real_common = os.path.realpath(str(cand_common))
-        if not real_common or not os.path.isdir(real_common):
-            return False
-        common_git_dir = Path(real_common)
-        target_list.append(real_common)
-        if common_git_dir.name == ".git":
-            common_parent = str(common_git_dir.parent)
-            if common_parent:
-                target_list.append(common_parent)
-
-    # Include every registered linked worktree checkout from <common_git_dir>/worktrees/*/gitdir (fail closed on corruption/symlinks)
-    wt_root = common_git_dir / "worktrees"
-    try:
-        wt_exists = os.path.lexists(str(wt_root))
-    except OSError:
-        return False
-    if wt_exists:
-        if os.path.islink(str(wt_root)) or not wt_root.is_dir():
-            return False
-        try:
-            wt_entries = sorted(wt_root.iterdir())
-        except OSError:
-            return False
-        for wt_admin in wt_entries:
-            if wt_admin.is_symlink():
-                return False
-            if not wt_admin.is_dir():
-                continue
-            raw_gd = _read_regular_small_file_nofollow_doc18(wt_admin / "gitdir")
-            if not raw_gd:
-                return False
-            gd_path = Path(raw_gd)
-            if not gd_path.is_absolute():
-                gd_path = wt_admin / gd_path
-            wt_checkout = os.path.realpath(str(gd_path.parent))
-            wt_dot_git = os.path.realpath(str(gd_path))
-            if not wt_checkout:
-                return False
-            target_list.append(wt_checkout)
-            if wt_dot_git:
-                target_list.append(wt_dot_git)
-
-    for target in dict.fromkeys(target_list):
-        if not target:
-            return False
+    for target in target_list:
         try:
             common = os.path.commonpath([real_cwd, target])
         except ValueError:
@@ -2478,6 +2502,7 @@ def _probe_no_active_git_writer_doc18(
         )
         if ps_proc.returncode != 0:
             return False, f"ps_exit_{ps_proc.returncode}"
+        rel_ok, related_targets = _collect_related_git_targets_doc18(repo_root, git_dir)
         target_tokens = tuple(
             dict.fromkeys(
                 [
@@ -2487,6 +2512,7 @@ def _probe_no_active_git_writer_doc18(
                     os.path.realpath(str(git_dir)),
                     str(repo_root),
                     os.path.realpath(str(repo_root)),
+                    *related_targets,
                 ]
             )
         )
@@ -2511,6 +2537,8 @@ def _probe_no_active_git_writer_doc18(
                     return False, f"ps_active_git_repo_writer:pid={pid_val}"
                 arg_words = args_str.split()
                 has_explicit_c = "-C" in arg_words or any(w.startswith("--git-dir") for w in arg_words)
+                if has_explicit_c and not rel_ok:
+                    return False, f"ps_active_git_writer:pid={pid_val}"
                 if not has_explicit_c and any(w in _DOC18_GIT_MUTATING_SUBCOMMANDS for w in arg_words[1:4]):
                     if _is_unrelated_linux_git_cwd_doc18(pid_val, repo_root, git_dir):
                         continue
@@ -2910,12 +2938,12 @@ def _scan_dead_in_progress_claim_pids_doc18(
         except Exception as exc:  # noqa: BLE001
             findings.append(
                 {
-                    "code": "DOC-19",
-                    "category": "privacy_probe_error",
+                    "code": "DOC-18",
+                    "category": "claim_pid_probe_error",
                     "severity": "warning",
-                    "path": ".eos-local/private/policies",
-                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "path": "_eos/work",
+                    "summary": f"Failed to scan in-progress claim PIDs: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
                     "auto_fixable": False,
                 }
             )
@@ -3510,12 +3538,12 @@ def _scan_governance_and_ledger_hygiene_doc19(
         except Exception as exc:  # noqa: BLE001
             findings.append(
                 {
-                    "code": "DOC-19",
-                    "category": "privacy_probe_error",
+                    "code": "DOC-18",
+                    "category": "claim_pid_probe_error",
                     "severity": "warning",
-                    "path": ".eos-local/private/policies",
-                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "path": "_eos/work",
+                    "summary": f"Failed to scan in-progress claim PIDs: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
                     "auto_fixable": False,
                 }
             )
@@ -4200,12 +4228,12 @@ def run_doctor(
         except Exception as exc:  # noqa: BLE001
             findings.append(
                 {
-                    "code": "DOC-19",
-                    "category": "privacy_probe_error",
+                    "code": "DOC-18",
+                    "category": "claim_pid_probe_error",
                     "severity": "warning",
-                    "path": ".eos-local/private/policies",
-                    "summary": f"Failed to run PRIV-05 privacy leak check: {exc}",
-                    "recommendation": "Run `python3 eos/epic.py check-privacy --strict` to inspect the privacy evaluation error.",
+                    "path": "_eos/work",
+                    "summary": f"Failed to scan in-progress claim PIDs: {exc}",
+                    "recommendation": "Run `python3 eos/epic.py doctor` to inspect repository card claim state.",
                     "auto_fixable": False,
                 }
             )

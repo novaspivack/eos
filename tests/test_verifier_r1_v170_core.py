@@ -160,7 +160,8 @@ def test_r1_p0_2_skills_directory_globs_cannot_bypass_layer1(
     assert scan["clean"] is False
 
     repo = tmp_path / "repo"
-    repo.mkdir(exist_ok=True)
+    (repo / "framework").mkdir(parents=True, exist_ok=True)
+    (repo / "framework" / "eos_mandates.py").write_text("# eos source marker\n", encoding="utf-8")
     obs = eos_skills.record_observation(repo, "Safe coding tip.", name="glob-bypass", target_paths=[bad_target])
     with pytest.raises(eos_skills.SkillsGateDeniedError):
         eos_skills.admit_skill(repo, obs["observation_id"], verify_receipt_ok=True, bakeoff_delta=0.2, local_only=True)

@@ -753,7 +753,7 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     )
     assert ok_unrel_wt is True
 
-    # 3d. Corrupt/symlinked worktrees/<name>/gitdir fails closed even for unrelated cwd
+    # 3d. Corrupt/symlinked or NUL-byte worktrees/<name>/gitdir fails closed even for unrelated cwd
     bad_wt_admin = main_repo / ".git" / "worktrees" / "corrupt_wt"
     bad_wt_admin.mkdir()
     (bad_wt_admin / "gitdir").symlink_to(wt_dir / ".git")
@@ -765,7 +765,36 @@ def test_doc18_linux_proc_cwd_scoping_skips_unrelated_and_fails_closed(
     assert ok_corrupt is False
     assert reason_corrupt == "ps_active_git_writer:pid=42424"
     (bad_wt_admin / "gitdir").unlink()
+    (bad_wt_admin / "gitdir").write_bytes(b"/tmp/evil\x00byte/.git\n")
+    ok_nul, reason_nul = eos_doctor._probe_no_active_git_writer_doc18(
+        main_repo / ".git" / "packed-refs.lock",
+        main_repo / ".git",
+        main_repo,
+    )
+    assert ok_nul is False
+    assert reason_nul == "ps_active_git_writer:pid=42424"
+    (bad_wt_admin / "gitdir").unlink()
     bad_wt_admin.rmdir()
+
+    # 3e. Explicit `git -C <linked_wt> commit` is detected via linked-worktree target_tokens
+    def _ps_explicit_c_wt_run(cmd: Any, *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if isinstance(cmd, list) and cmd and cmd[0] == "lsof":
+            return subprocess.CompletedProcess(cmd, returncode=1, stdout="", stderr="")
+        if isinstance(cmd, list) and cmd and cmd[0] == "ps":
+            return subprocess.CompletedProcess(
+                cmd, returncode=0, stdout=f"42424 git git -C {wt_dir} commit -m wt\n", stderr=""
+            )
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_explicit_c_wt_run)
+    ok_exp_c, reason_exp_c = eos_doctor._probe_no_active_git_writer_doc18(
+        main_repo / ".git" / "packed-refs.lock",
+        main_repo / ".git",
+        main_repo,
+    )
+    assert ok_exp_c is False
+    assert reason_exp_c == "ps_active_git_repo_writer:pid=42424"
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _ps_active_git_run)
 
     # 4. Linux + unreadable /proc/<pid>/cwd (FileNotFoundError, PermissionError) or deleted cwd -> fail closed
     for bad_exc in (FileNotFoundError("gone"), PermissionError("hidepid")):

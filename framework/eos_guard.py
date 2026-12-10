@@ -113,12 +113,12 @@ _PROTECTED_IMMUTABLE_FRAGMENTS: tuple[str, ...] = (
 _PROTECTED_DIR_PREFIXES: tuple[str, ...] = (
     ".git",
     ".github/workflows",
+    "framework/eos_templates/constitution",
 )
 
 _EOS_SOURCE_ONLY_PROTECTED_DIR_PREFIXES: tuple[str, ...] = (
     "formal/lean",
     "formal/tla",
-    "framework/eos_templates/constitution",
 )
 
 _MUTATING_VERBS: frozenset[str] = frozenset(

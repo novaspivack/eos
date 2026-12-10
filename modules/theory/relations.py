@@ -1003,6 +1003,7 @@ def evaluate_knowledge_card_curation(
     *,
     now_utc: datetime | str | None = None,
     no_layer1_target: bool | None = None,
+    repo_root: Path | str | None = None,
 ) -> dict[str, Any]:
     """Evaluate a Knowledge Factory card through ``eos_v19_gates.evaluate_knowledge_curation_gate``."""
     meta = _card_mapping(card)
@@ -1028,7 +1029,7 @@ def evaluate_knowledge_card_curation(
             import eos_skills  # noqa: E402
             targets = _string_list(meta.get("target_paths")) + _string_list(meta.get("owns_paths")) + _string_list(meta.get("governs"))
             body_text = str(meta.get("body") or meta.get("scope") or "")
-            scan = eos_skills.scan_skill_content(body_text, target_paths=targets)
+            scan = eos_skills.scan_skill_content(body_text, target_paths=targets, repo_root=repo_root)
             eff_no_l1 = not bool(scan.get("touches_layer1_or_policy"))
             scan_clean = bool(scan.get("trust_scan_clean"))
         except Exception:  # noqa: BLE001
