@@ -1,32 +1,31 @@
-# EOS CRM, Outreach, and Operations Handbook
+# EOS CRM & Business Operations Handbook
 
-This handbook explains how to use Git-native custom streams, standing ledgers, and the optional `ops` module to run project management, founder or team CRM, partner/investor/press outreach, follow-up queues, and operational watchlists with zero SaaS lock-in. It is written for founders, partnerships leads, Chief of Staff agents, and operations teams.
+Run founder or team CRM, partner and investor outreach, follow-up queues, operational watchlists, and binding business commitments right inside Git with zero SaaS lock-in. This guide is written for founders, partnerships leads, Chief of Staff agents, and operations teams managing external relationships alongside engineering epics.
 
 ## Table of Contents
 
-1. [Why Run CRM and Operations in EOS](#1-why-run-crm-and-operations-in-eos)
-2. [How Custom Streams Work in EOS](#2-how-custom-streams-work-in-eos)
-3. [Private Gitignored Streams and Safe Sharing](#3-private-gitignored-streams-and-safe-sharing)
-4. [CRM, Outreach, and Watchlist Card Schemas](#4-crm-outreach-and-watchlist-card-schemas)
-5. [Three Ways to Card It: CLI, Dashboard, and Chief of Staff MCP](#5-three-ways-to-card-it-cli-dashboard-and-chief-of-staff-mcp)
-6. [Querying Follow-Up Queues, Tagging, and Priority Tracking](#6-querying-follow-up-queues-tagging-and-priority-tracking)
-7. [Decision Ledgers for Business and Ops Commitments](#7-decision-ledgers-for-business-and-ops-commitments)
-8. [Showcase Demo Walkthrough and Copy-Paste Templates](#8-showcase-demo-walkthrough-and-copy-paste-templates)
-9. [Honest Operational Boundaries](#9-honest-operational-boundaries)
-10. [Related Documentation](#10-related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. Why Run CRM and Operations in EOS
+## 1. Executive Summary
+
+> [!NOTE]
+> **Looking for DevOps, cloud infrastructure health, or incident response?** See the [SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md). This handbook covers **CRM, partner/investor outreach, watchlists, and non-engineering business operations**.
 
 Most startups and research teams scatter relationship and operational memory across spreadsheets, browser tabs, personal notes, and chat threads. When a follow-up slips or someone leaves a thread, nobody knows what was promised, who owns the next touchpoint, or which engineering epic a partner pilot depends on.
 
-**EOS (Epic Operating System)** treats relationships, outreach pipelines, watchlists, and business commitments as first-class Git-native records right alongside your work epics — or inside **gitignored private streams** when contacts and deal terms are confidential. You do not need to write code: manage everything from the local **EOS Dashboard**, through natural-language **"card it"** requests to an AI Chief of Staff over **MCP**, or via concise CLI commands.
+**EOS (Epic Operating System)** treats relationships, outreach pipelines, watchlists, and business commitments as first-class Git-native records right alongside your work epics — or inside **gitignored private streams** (`eos/eos_local_streams.yaml`) when contacts and deal terms are confidential. You do not need to write code: manage everything from the local **EOS Dashboard**, through natural-language **"card it"** requests to an AI Chief of Staff over **MCP**, or via concise CLI commands.
 
 > **New to EOS?** Read the [Quick Start](../../QUICKSTART.md), [Vocabulary](../VOCABULARY.md), and [User Guide](../USER_GUIDE.md). For non-code wikis and deferred idea vaults, see the [Knowledge Base and Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md).
 
 - **Zero SaaS, zero database, `$0` runtime:** Core EOS runs on Python 3.10+ stdlib and `PyYAML` over plain Markdown and YAML files inside your Git repository, with no per-seat subscriptions or external sync daemons.
-- **Cross-linked to real engineering work:** A partner pilot card (`CRM-01`) can link directly to an engineering card (`related: ["EPIC_012_FED/S3-02"]`) and a pricing ruling (`decisions: [D-20261106-01]`), surfacing the business-to-engineering dependency in the Dashboard **Knowledge Graph**.
+- **Cross-linked to real engineering work:** A partner pilot card (`CRM-01`) can link directly to an engineering milestone card (`EPIC_012_FED/S3-02`) and a pricing ruling (`D-20261106-01`), surfacing the business-to-engineering dependency in the Dashboard **Knowledge Graph**.
 - **Zero-SaaS auditability:** Every touchpoint in `## History`, persistent note in `## Comments`, and commitment in `_eos/DECISIONS.md` carries Git history and timestamps; `epic.py validate --strict` verifies against `git HEAD` that past decisions were not rewritten.
 - **Cleanly separated from engineering queues:** Standing ledger stages (`CRM`, `WCH`, `IDE`, `NOT`, `PAP`) validate strictly on `epic.py checkpoint` without cluttering engineering `epic.py ready` queues or DAG critical paths.
 
@@ -34,49 +33,44 @@ Most startups and research teams scatter relationship and operational memory acr
 
 ---
 
-## 2. How Custom Streams Work in EOS
+## 2. Real-World Use Cases
 
-A **stream** is any named lane of epics, cards, Markdown tables, or note folders configured under `streams:` in `eos/eos_repo_config.yaml` and processed by [`framework/streams.py`](../../framework/streams.py) and [`framework/eos_config.py`](../../framework/eos_config.py). Streams let you view engineering epics, partner outreach, bug triage, and watchlists side by side in one Dashboard.
-
-### Supported Stream Kinds
-
-| `kind` | What It Reads | Typical Use |
-| :--- | :--- | :--- |
-| `epics_dir` | Discovers all `EPIC_<EEE>_<XXX>` folders under `path` (or `paths`) up to `max_depth` (default `4`) | Core engineering, launch, or operations epics |
-| `epic_stream` | One dedicated epic folder (`path` holding `_eos/EPIC.md`) shown as its own Dashboard lane | Partner/investor CRM (`EPIC_014_CRM`), Deferred Ideas (`EPIC_015_IDE`), Bug Triage (`EPIC_013_REL`), Marketing (`_MKT`), Advisory (`_TIM`) |
-| `markdown_table` | Parses GFM tables in a single Markdown file (`path`), extracting status, tags, URLs, card refs, and decision IDs | Lightweight competitor, vendor, press-target, or standards watchlists |
-| `markdown_dir` | Indexes `*.md` files (customizable with `glob:`) inside a directory (`path`), reading optional YAML front matter (`title`, `tags`, `status`, `owner`) | Meeting notes, partner call dossiers, SOPs, or press kits |
-| `knowledge_index` | Reads a sharded `CURRENT.json` inventory generated by `knowledge.py inventory` (up to `max_nodes`, default `400`) | Large document or code cross-reference indices |
-
-### Stream Configuration Keys
-
-| Key | Type & Default | Purpose |
-| :--- | :--- | :--- |
-| `id` | `str` (required) | Unique stream identifier and default slug |
-| `title` | `str` (required) | Human-readable Dashboard column or lane title |
-| `kind` | `str` (required) | One of `epics_dir`, `epic_stream`, `markdown_table`, `markdown_dir`, `knowledge_index` (plus auto-discovered `epics_list`) |
-| `category` | `str` | Palette grouping in `STREAM_PALETTE` (`epics`, `ideas`, `crm`, `watchlist`, `notes`, `advisory`, `marketing`, `knowledge`, `other`) |
-| `color` | `str` (optional) | Custom accent hex color (for example `"#0d9488"`) |
-| `path` / `paths` | `str` / `list[str]` | Repo-relative file or folder path (`paths:` list for `epics_dir` or `epics_list`) |
-| `description` | `str` (optional) | Short summary displayed in the Dashboard |
-| `private` | `bool` (default `false` in repo config) | Marks confidential streams so `--exclude-private` filters them out |
-| `max_depth` | `int` (default `4`) | Directory walk depth for `epics_dir` |
-| `glob` | `str` (default `"*.md"`) | Filename pattern for `markdown_dir` |
-| `max_nodes` | `int` (default `400`) | Node cap for `knowledge_index` |
-
-If you omit `streams:` completely (and do not set `site.auto_discover: false`), `streams.py` automatically discovers epics (`_eos/EPIC.md`), categorizes suffix folders (`_CRM`, `_IDE`, `_WCH`, `_NOT`, `_MKT`, `_TIM`), marks `private` / `founder-private` paths as `private: true`, and indexes `notes/` or `WATCHLIST.md` when present.
+| Team or Role | Trigger Event | How EOS CRM & Business Ops Helps | Practical Outcome |
+| :--- | :--- | :--- | :--- |
+| **Partnerships & BD Leads** | Negotiating a cloud marketplace listing or customer pilot | Tracks contact metadata, `pipeline_stage`, `next_due`, and links directly to engineering cards via `related:` | Engineering blockers and partner commitments stay visible in one **Knowledge Graph** |
+| **Founders & Fundraising** | Running a seed or Series A investor pipeline | Stores confidential memos and outreach cards inside `.gitignore`d `eos_local_streams.yaml` (`private: true`) | Zero confidential contacts ever hit `git push`, while `epic.py ledger` sorts follow-ups by due date |
+| **Chief of Staff Agents** | Morning executive triage across email, calendar, and epics | Queries `eos_ops_due` and `cos_daily_briefing` over native MCP (`--profile cos`) | Surfaces overdue touchpoints and `awaiting: owner` pricing questions automatically |
+| **Product & Strategy Teams** | Monitoring competitors, standards, or vendors | Uses `markdown_table` streams (`WATCHLIST.md`) or `WCH` cards with explicit re-evaluation triggers | Lightweight tracking in Dashboard alongside active epics without SaaS subscriptions |
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 3. Private Gitignored Streams and Safe Sharing
+## 3. Concrete High-Level Worked Example
 
-When a repository has external collaborators, contractors, or public visibility, **never commit confidential investor notes, customer emails, or partner deal terms into tracked Git history**. EOS provides a two-layer privacy boundary combining `.gitignore` with `eos/eos_local_streams.yaml`.
+### Story: Managing the Northwind Cloud Partner Pilot (`CRM-01`)
 
-### Step 1: Gitignore the Private Data and Local Stream File
+1. **Private Stream Isolation:** A partnerships lead stores confidential partner details inside a gitignored directory (`internal/founder-private/CRM/EPIC_001_CRM`) registered in `eos/eos_local_streams.yaml` (`private: true`). When shared Dashboards are built with `--exclude-private`, partner emails stay strictly local.
+2. **Carding & Cross-Linking (`CRM-01`):** She creates `CRM-01` (*"Northwind Cloud — Multi-Region Marketplace Listing"*) with `pipeline_stage: negotiating`, `cadence_days: 7`, `related: ["EPIC_012_FED/S3-02"]`, and `decisions: [D-20261106-01]` (the binding 90-day pilot terms recorded in `_eos/DECISIONS.md`).
+3. **Engineering Visibility & Touchpoint Logging:** After a Tuesday sync, she logs the interaction via `epic.py ops touch CRM-01 --note "Synced on telemetry v2 sign-off"`. EOS automatically updates `last_touch` and advances `next_due` by `cadence_days` (`7` days).
+4. **Chief of Staff Overdue Radar:** The next Monday, the Chief of Staff agent calls `epic.py ops due --days 7 --json` (or `eos_ops_due` over MCP), spots that `EPIC_012_FED/S3-02` just completed in the **Knowledge Graph**, and alerts the partnerships lead in the Dashboard **Modules → Ops** and **Direct to You (`@owner`)** inbox to send final pilot sign-off.
+5. **Pricing Concession Escalation:** When Northwind asks for an extra discount, she sets `status: blocked --awaiting owner` on `CRM-01`, surfacing the decision cleanly in `STATE.md` and the Dashboard Human Attention rail until approved and logged as a new `D-*` ruling.
 
-Add these lines to your repository `.gitignore`:
+```text
+@cos-agent -> @owner: Northwind Cloud pilot (CRM-01) is due today (`next_due: 2026-11-28`).
+Linked engineering card EPIC_012_FED/S3-02 verified done; pilot terms governed by D-20261106-01.
+Action needed: Approve 90-day pilot pricing concession (`awaiting: owner` on CRM-01).
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Gitignore Private Data & Register Local Streams
+
+Keep confidential contacts, investor notes, and negotiation terms out of tracked Git history by adding private paths to `.gitignore` and declaring them in `eos/eos_local_streams.yaml` (`private: true` by default):
 
 ```gitignore
 .eos-site/
@@ -88,9 +82,7 @@ eos/eos_local_streams.yaml
 internal/founder-private/
 ```
 
-### Step 2: Register Private Streams Locally
-
-Create `eos/eos_local_streams.yaml` right next to `eos/eos_repo_config.yaml`. Per `eos_config.load_streams_config()`, every stream listed in `eos/eos_local_streams.yaml` **defaults to `private: true` automatically** (unless you explicitly set `private: false`):
+Create `eos/eos_local_streams.yaml` next to `eos/eos_repo_config.yaml`:
 
 ```yaml
 streams:
@@ -111,11 +103,126 @@ streams:
     description: Sensitive meeting transcripts and negotiation memos.
 ```
 
-Confidential CRM cards can still link outward via `related: ["EPIC_012_FED/S3-02"]` to shared engineering epics while remaining completely invisible on `git push`.
+### Step 2: Initialize a Dedicated CRM Epic
 
-### Step 3: Exclude Private Streams When Sharing or Auditing
+Initialize your CRM epic inside the gitignored path and copy the starter index template:
 
-Use `--exclude-private` when building shared Dashboards or running CI checks, and pass `"exclude_private": true` to Chief of Staff MCP tools (`eos_overview`, `eos_search`) when generating collaborator-safe summaries:
+```sh
+# Create a dedicated CRM epic inside a gitignored directory
+python3 eos/epic.py init --epic internal/founder-private/CRM/EPIC_001_CRM --id EPIC_001_CRM --title "Founder & Team CRM"
+cp eos/eos_templates/CRM_INDEX.md internal/founder-private/CRM/EPIC_001_CRM/README.md
+```
+
+### Step 3: Card Leads & Escalations (CLI, Dashboard, or CoS MCP)
+
+Create cards and log touchpoints from the terminal, launch the writable visual Dashboard, or connect a Chief of Staff agent over MCP:
+
+```sh
+# 1. Create a CRM outreach card with structured metadata
+python3 eos/epic.py new CRM-10 \
+  --epic internal/founder-private/CRM/EPIC_001_CRM \
+  --title "Acme Ventures — Seed Follow-Up" \
+  --stage CRM \
+  --entity-type investor \
+  --contact "Alex Rivera <alex@acme-vc.example>" \
+  --org "Acme Ventures" \
+  --account "founder@company.example" \
+  --pipeline-stage awaiting_reply \
+  --last-touch 2026-11-20 \
+  --next-due 2026-11-27 \
+  --tags seed enterprise \
+  --related EPIC_002_APP/S1-03 \
+  --external-refs "https://mail.example/thread/991" \
+  --scope "Sent technical memo and demo link; follow up in 7 days if no reply."
+
+# 2. Log a touchpoint comment without changing claim locks
+python3 eos/epic.py comment CRM-10 \
+  --epic internal/founder-private/CRM/EPIC_001_CRM \
+  --by founder \
+  --message "Replied asking for SOC-2 timeline; scheduled call for Tuesday."
+
+# 3. Escalate a pricing or contract question to the decision maker
+python3 eos/epic.py status CRM-10 blocked \
+  --epic internal/founder-private/CRM/EPIC_001_CRM \
+  --awaiting owner \
+  --question "Approve 90-day pilot discount for Acme pilot?" \
+  --note "Partner requested pilot pricing concession"
+```
+
+### Step 4: Enable the Optional `ops` Module (`--with-module ops`)
+
+Add automated `cadence_days` advancement, `ops due` radar, and strict PII-commit guards on Git-tracked cards:
+
+```sh
+# 1. Enable the optional ops module
+python3 scripts/install.py --destination /path/to/repo --upgrade --with-module ops
+
+# 2. Record a touchpoint today and advance next_due = today + cadence_days automatically
+python3 eos/epic.py ops touch CRM-10 --epic internal/founder-private/CRM/EPIC_001_CRM --note "Sent follow-up"
+
+# 3. Chief of Staff morning radar (overdue + due within 7 days)
+python3 eos/epic.py ops due --days 7 --json
+
+# 4. Hard PII-commit guard across Git-tracked / non-gitignored CRM-* cards
+python3 eos/epic.py ops pii-scan --strict
+```
+
+### Step 5: Query Due Queues & Exclude Private Streams When Sharing
+
+Use `epic.py ledger` for focused sorting and pass `--exclude-private` whenever generating collaborator-safe Dashboards or CI checks:
+
+```sh
+# 1. Query overdue and upcoming CRM records
+python3 eos/epic.py ledger --epic internal/founder-private/CRM/EPIC_001_CRM --due-before 2026-12-01
+
+# 2. Build a collaborator-safe static Dashboard excluding private streams
+python3 eos/epic.py site build --out .eos-site-shared --exclude-private
+
+# 3. Run CI evidence freshness checks skipping local private streams
+python3 eos/epic.py stale --strict --exclude-private --tracked-only
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+### How Custom Streams Work in EOS
+
+A **stream** is any named lane of epics, cards, Markdown tables, or note folders configured under `streams:` in `eos/eos_repo_config.yaml` and processed by [`framework/streams.py`](../../framework/streams.py) and [`framework/eos_config.py`](../../framework/eos_config.py). Streams let you view engineering epics, partner outreach, bug triage, and watchlists side by side in one Dashboard.
+
+#### Supported Stream Kinds
+
+| `kind` | What It Reads | Typical Use |
+| :--- | :--- | :--- |
+| `epics_dir` | Discovers all `EPIC_<EEE>_<XXX>` folders under `path` (or `paths`) up to `max_depth` (default `4`) | Core engineering, launch, or operations epics |
+| `epic_stream` | One dedicated epic folder (`path` holding `_eos/EPIC.md`) shown as its own Dashboard lane | Partner/investor CRM (`EPIC_014_CRM`), Deferred Ideas (`EPIC_015_IDE`), Bug Triage (`EPIC_013_REL`), Marketing (`_MKT`), Advisory (`_TIM`) |
+| `markdown_table` | Parses GFM tables in a single Markdown file (`path`), extracting status, tags, URLs, card refs, and decision IDs | Lightweight competitor, vendor, press-target, or standards watchlists |
+| `markdown_dir` | Indexes `*.md` files (customizable with `glob:`) inside a directory (`path`), reading optional YAML front matter (`title`, `tags`, `status`, `owner`) | Meeting notes, partner call dossiers, SOPs, or press kits |
+| `knowledge_index` | Reads a sharded `CURRENT.json` inventory generated by `knowledge.py inventory` (up to `max_nodes`, default `400`) | Large document or code cross-reference indices |
+
+#### Stream Configuration Keys
+
+| Key | Type & Default | Purpose |
+| :--- | :--- | :--- |
+| `id` | `str` (required) | Unique stream identifier and default slug |
+| `title` | `str` (required) | Human-readable Dashboard column or lane title |
+| `kind` | `str` (required) | One of `epics_dir`, `epic_stream`, `markdown_table`, `markdown_dir`, `knowledge_index` (plus auto-discovered `epics_list`) |
+| `category` | `str` | Palette grouping in `STREAM_PALETTE` (`epics`, `ideas`, `crm`, `watchlist`, `notes`, `advisory`, `marketing`, `knowledge`, `other`) |
+| `color` | `str` (optional) | Custom accent hex color (for example `"#0d9488"`) |
+| `path` / `paths` | `str` / `list[str]` | Repo-relative file or folder path (`paths:` list for `epics_dir` or `epics_list`) |
+| `description` | `str` (optional) | Short summary displayed in the Dashboard |
+| `private` | `bool` (default `false` in repo config) | Marks confidential streams so `--exclude-private` filters them out |
+| `max_depth` | `int` (default `4`) | Directory walk depth for `epics_dir` |
+| `glob` | `str` (default `"*.md"`) | Filename pattern for `markdown_dir` |
+| `max_nodes` | `int` (default `400`) | Node cap for `knowledge_index` |
+
+If you omit `streams:` completely (and do not set `site.auto_discover: false`), `streams.py` automatically discovers epics (`_eos/EPIC.md`), categorizes suffix folders (`_CRM`, `_IDE`, `_WCH`, `_NOT`, `_MKT`, `_TIM`), marks `private` / `founder-private` paths as `private: true`, and indexes `notes/` or `WATCHLIST.md` when present.
+
+### 3. Private Gitignored Streams and Safe Sharing
+
+When a repository has external collaborators, contractors, or public visibility, **never commit confidential investor notes, customer emails, or partner deal terms into tracked Git history**. EOS provides a two-layer privacy boundary combining `.gitignore` with `eos/eos_local_streams.yaml`. Per `eos_config.load_streams_config()`, every stream listed in `eos/eos_local_streams.yaml` **defaults to `private: true` automatically** (unless you explicitly set `private: false`). Confidential CRM cards can still link outward via `related: ["EPIC_012_FED/S3-02"]` to shared engineering epics while remaining completely invisible on `git push`.
 
 ```sh
 # 1. Build a collaborator-safe static Dashboard excluding private streams
@@ -131,15 +238,9 @@ python3 eos/epic.py stale --strict --exclude-private --tracked-only
 > [!WARNING]
 > **Privacy boundary detail:** `exclude_private: true` filters `epic.py site`, `epic.py stale`, `eos_overview`, and `eos_search` snapshot results. Direct single-card tools (`eos_card_read`, `epic.py brief`) read the exact `--epic` path passed to them, so always combine `private: true` with `.gitignore` isolation on disk when sharing repositories.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 4. CRM, Outreach, and Watchlist Card Schemas
+### CRM, Outreach, and Watchlist Card Schemas
 
 EOS ships built-in structured fields in [`framework/epic.py`](../../framework/epic.py) specifically designed for CRM, outreach, follow-up queues, and watchlists — validated strictly by `epic.py checkpoint` without custom plugins.
-
-### Structured YAML Front-Matter Fields
 
 | Field | Used For | Example |
 | :--- | :--- | :--- |
@@ -160,49 +261,11 @@ EOS ships built-in structured fields in [`framework/epic.py`](../../framework/ep
 
 For operational watchlists (competitors, external APIs, AI models, standards, or press outlets without active outreach), use either `stage: WCH` cards or a single Markdown table configured as a `markdown_table` stream starting from [`framework/eos_templates/WATCHLIST.md`](../../framework/eos_templates/WATCHLIST.md).
 
-[↑ Back to Top](#table-of-contents)
+### Three Ways to Card It: Dashboard & Chief of Staff MCP
 
----
+In [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md) and [`docs/VOCABULARY.md`](../VOCABULARY.md), **"card it"** means converting any chat note, email thread, meeting action item, or operational risk into a durable EOS record.
 
-## 5. Three Ways to Card It: CLI, Dashboard, and Chief of Staff MCP
-
-In [`instructions/EOS_AGENT_RULES.md`](../../instructions/EOS_AGENT_RULES.md) and [`docs/VOCABULARY.md`](../VOCABULARY.md), **"card it"** means converting any chat note, email thread, meeting action item, or operational risk into a durable EOS record. Pick whichever interface fits your workflow best.
-
-### Option A: Via the CLI (`epic.py`)
-
-```sh
-# 1. Create a CRM outreach card with full structured metadata
-python3 eos/epic.py new CRM-10 \
-  --epic internal/founder-private/CRM/EPIC_001_CRM \
-  --title "Acme Ventures — Seed Follow-Up" \
-  --stage CRM \
-  --entity-type investor \
-  --contact "Alex Rivera <alex@acme-vc.example>" \
-  --org "Acme Ventures" \
-  --account "founder@company.example" \
-  --pipeline-stage awaiting_reply \
-  --last-touch 2026-11-20 \
-  --next-due 2026-11-27 \
-  --tags seed enterprise \
-  --related EPIC_002_APP/S1-03 \
-  --external-refs "https://mail.example/thread/991" \
-  --scope "Sent technical memo and demo link; follow up in 7 days if no reply."
-
-# 2. Log a touchpoint or persistent comment without changing claim locks
-python3 eos/epic.py comment CRM-10 \
-  --epic internal/founder-private/CRM/EPIC_001_CRM \
-  --by founder \
-  --message "Replied asking for SOC-2 timeline; scheduled call for Tuesday."
-
-# 3. Escalate a pricing or contract question to the decision maker
-python3 eos/epic.py status CRM-10 blocked \
-  --epic internal/founder-private/CRM/EPIC_001_CRM \
-  --awaiting owner \
-  --question "Approve 90-day pilot discount for Acme pilot?" \
-  --note "Partner requested pilot pricing concession"
-```
-
-### Option B: Via the Local Visual Dashboard (`--writable`)
+#### Via the Local Visual Dashboard (`--writable`)
 
 Start the writable local Control Plane (bound strictly to `127.0.0.1` with CSRF protection):
 
@@ -217,11 +280,9 @@ Non-coders can operate the entire workflow directly from the browser:
 - **Kanban & Card Drawer:** Drag unclaimed `todo` cards to reorder `priority:`, click **Hold** (`hold: true`), post persistent `## Comments`, queue a **Follow-On Task** (`depends_on`), or answer `Awaiting Owner` prompts directly.
 - **Dashboard Assistant Chat (`EOS Chat`):** Ask in plain English (*"Which partner follow-ups are overdue?"*, *"Summarize blocked CRM items"*) using `$0` offline local mode or your configured BYO-LLM; every proposed write requires clicking **`[Approve & Apply]`**.
 
-### Option C: Via a Chief of Staff Agent Over Native MCP (`eos mcp serve`)
+#### Via a Chief of Staff Agent Over Native MCP (`eos mcp serve`)
 
-EOS includes a zero-dependency `stdio` MCP server (`framework/eos_mcp.py`) compatible with **OpenClaw** (24/7 via Telegram, WhatsApp, Slack, or Discord), **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code**, **Windsurf**, and custom frameworks.
-
-Generate your user-level client config once (never commit repo `.mcp.json` files):
+EOS includes a zero-dependency `stdio` MCP server (`framework/eos_mcp.py`) compatible with **OpenClaw** (24/7 via Telegram, WhatsApp, Slack, or Discord), **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Grok Build (Cursor)**, **VS Code**, **Windsurf**, and custom frameworks. Generate your user-level client config once (never commit repo `.mcp.json` files):
 
 ```sh
 # Generate least-privilege Chief of Staff MCP configs for Claude Desktop or OpenClaw
@@ -238,22 +299,7 @@ With `--profile cos`, your Chief of Staff agent gets structured tools across you
 > [!NOTE]
 > **MCP schema note:** `eos_new_card` supports `tags`, `related`, `decisions`, `priority`, and `scope` across all standard and ledger stages, but does not currently expose dedicated `--contact`, `--org`, `--pipeline-stage`, or `--next-due` JSON parameters. Include those fields in `scope` and `tags` when carding via CoS MCP, or update them via `epic.py new` / `epic.py ops touch`.
 
-### Adding the Optional `ops` Module (`--with-module ops`)
-
-Enable `modules: [ops]` when you want automated follow-up cadence calculations, a Chief of Staff overdue radar (`eos_ops_due`), and a hard guard against accidentally committing PII into Git-tracked CRM cards:
-
-```sh
-# Enable the optional ops module for cadence tracking and strict PII-commit protection
-python3 scripts/install.py --destination /path/to/repo --upgrade --with-module ops
-```
-
-Enabling `ops` adds typed `cadence_days: int` and `pii_redacted: bool` schema fields, `epic.py ops due | touch | pii-scan`, MCP tool `eos_ops_due`, and validation blocking unredacted PII or secret tokens in tracked `CRM-*` cards.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Querying Follow-Up Queues, Tagging, and Priority Tracking
+### Querying Follow-Up Queues, `ops` Module & Automations
 
 Use `epic.py ledger` to pull a due-date-sorted queue of standing ledger cards (`CRM`, `WCH`, `IDE`, `NOT`, `PAP`) that highlights overdue follow-ups and open questions:
 
@@ -275,32 +321,12 @@ python3 eos/epic.py ledger --epic path/to/EPIC_CRM --related EPIC_012_FED
 python3 eos/epic.py ledger --epic path/to/EPIC_CRM --stage WCH --include-closed
 ```
 
-### Priority, Cadence, and PII-Commit Guard (`modules/ops/`)
-
 - **Priority ordering:** Set `--priority <INT>` on `epic.py new` (lower integer = higher priority), pass `--insert-position top|bottom`, or drag unclaimed `todo` cards in the Dashboard Kanban view.
 - **Pause without deleting:** Set `hold: true` from the Dashboard (or drop an Owner Inbox entry via `epic.py inbox add`) when an outreach track or ops task should wait.
-- **Automated follow-up cadences (`ops touch` & `ops due`):** With `modules: [ops]` enabled, set `cadence_days: <INT>` on `CRM-*` cards and scan for overdue touchpoints or leaked PII:
-
-```sh
-# 1. Record a touchpoint today and advance next_due = today + cadence_days automatically
-python3 eos/epic.py ops touch CRM-10 --epic internal/founder-private/CRM/EPIC_001_CRM --note "Sent follow-up"
-
-# 2. Chief of Staff morning radar (overdue + due within 7 days)
-python3 eos/epic.py ops due --days 7 --json
-
-# 3. Hard PII-commit guard across Git-tracked / non-gitignored CRM-* cards
-python3 eos/epic.py ops pii-scan --strict
-```
-
-Any Git-tracked or non-gitignored `CRM-*` card containing unredacted emails, phone numbers, SSNs, postal addresses, or secret tokens fails `epic.py validate` unless moved to a `.gitignore`d private stream or scrubbed with `pii_redacted: true`.
-
+- **Automated follow-up cadences & PII-commit guard (`modules/ops/`):** Enabling `modules: [ops]` adds typed `cadence_days: int` and `pii_redacted: bool` schema fields, `epic.py ops due | touch | pii-scan`, and MCP tool `eos_ops_due`. Any Git-tracked or non-gitignored `CRM-*` card containing unredacted emails, phone numbers, SSNs, postal addresses, or secret tokens fails `epic.py validate` unless moved to a `.gitignore`d private stream or scrubbed with `pii_redacted: true`.
 - **Recurring follow-up timers (`_eos/AUTOMATIONS.md`):** If you run a scheduled morning CRM/inbox briefing via an AI agent cron or timer, record the timer name, source session ID, cursor, and exact prompt in `_eos/AUTOMATIONS.md` (template: [`framework/eos_templates/AUTOMATIONS.md`](../../framework/eos_templates/AUTOMATIONS.md)) so handoffs never lose or duplicate scheduled nudges.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Decision Ledgers for Business and Ops Commitments
+### Decision Ledgers for Business and Ops Commitments
 
 Verbal agreements in Slack, Zoom, or email are the easiest commitments to forget — and the hardest to audit later. Record every binding business, pricing, partnership, vendor, legal, or operational policy choice in `_eos/DECISIONS.md`:
 
@@ -315,18 +341,12 @@ Verbal agreements in Slack, Zoom, or email are the easiest commitments to forget
 - **Source:** Partner council review
 ```
 
-### Why This Gives Zero-SaaS Auditability
-
 1. **Append-only enforcement:** `epic.py validate --strict` diffs `_eos/DECISIONS.md` against `git HEAD` and fails if any existing decision block was edited or deleted. To revise a term later, append a new `D-YYYYMMDD-NN` entry with `Supersedes: D-20261106-01`.
 2. **Bi-directional traceability:** Cite the decision ID in every dependent card (`decisions: [D-20261106-01]`). The Dashboard **Audit & Rules** and **Graphs → Knowledge Graph** tabs display `cited_by` links from every partner, legal, and engineering card back to the exact ruling (and with `modules: [ops]`, **Modules ▾ → Ops** shows due items and PII scan health).
 
-[↑ Back to Top](#table-of-contents)
+### Showcase Demo Walkthrough & Copy-Paste Templates
 
----
-
-## 8. Showcase Demo Walkthrough and Copy-Paste Templates
-
-EOS includes a working synthetic multi-stream demo in [`examples/showcase-demo/`](../../examples/showcase-demo/README.md) with 16 epics, 152 cards, 38 decisions, and 4 configured streams. Launch it locally right now to inspect a live CRM and Ops setup:
+EOS includes a working synthetic multi-stream demo in [`examples/showcase-demo/`](../../examples/showcase-demo/README.md) with 16 epics, 152 cards, 38 decisions, and 4 configured streams. Launch it locally to inspect a live CRM and Ops setup:
 
 ```sh
 # Serve the synthetic 16-epic Demo Project on loopback 127.0.0.1:8766
@@ -370,7 +390,7 @@ streams:
     description: Tagged post-milestone proposals, research spikes, and promoted-idea pointers.
 ```
 
-### Copy-Paste CRM Card Template
+#### Copy-Paste CRM Card Template
 
 Based directly on [`examples/showcase-demo/specs/crm/EPIC_014_CRM/_eos/work/CRM-01.md`](../../examples/showcase-demo/specs/crm/EPIC_014_CRM/_eos/work/CRM-01.md):
 
@@ -425,7 +445,7 @@ Org: Northwind Cloud; last touch: 2026-11-21; next due: 2026-11-28.
 Follow up with Northwind Cloud by 2026-11-28.
 ```
 
-### Copy-Paste Watchlist Table Template
+#### Copy-Paste Watchlist Table Template
 
 Based on [`framework/eos_templates/WATCHLIST.md`](../../framework/eos_templates/WATCHLIST.md):
 
@@ -437,19 +457,7 @@ Based on [`framework/eos_templates/WATCHLIST.md`](../../framework/eos_templates/
 | **Example Tool** | Infrastructure | https://example.org/ | **Watch** | Native module X | Streaming batch API | Volume > 10k req/s | `IDE-04` |
 ```
 
-Initialize a dedicated private CRM epic and copy the index template:
-
-```sh
-# Create a dedicated CRM epic inside a gitignored directory
-python3 eos/epic.py init --epic internal/founder-private/CRM/EPIC_001_CRM --id EPIC_001_CRM --title "Founder & Team CRM"
-cp eos/eos_templates/CRM_INDEX.md internal/founder-private/CRM/EPIC_001_CRM/README.md
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 9. Honest Operational Boundaries
+### Honest Operational Boundaries
 
 - **EOS is a record and coordination system, not an outbound mailer:** EOS never sends emails, syncs IMAP/Gmail directly, or schedules external calendar invites on its own. Pair it with your email/calendar client or a Chief of Staff agent (with explicit human approval before any outbound message).
 - **Git-tracked means collaborator-visible:** Any file committed to Git is visible to everyone with repository read access. Always place confidential CRM, compensation, investor, or press-embargo files in a **`.gitignore`d directory** registered via `eos/eos_local_streams.yaml` (`private: true`) and pass `--exclude-private` when building shared Dashboard artifacts.
@@ -461,8 +469,9 @@ cp eos/eos_templates/CRM_INDEX.md internal/founder-private/CRM/EPIC_001_CRM/READ
 
 ---
 
-## 10. Related Documentation
+## Related Documentation
 
+- **[SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)** — DevOps, cloud infrastructure health, and incident response (distinct from business CRM & outreach).
 - **[Optional Modules Overview](../../modules/README.md)** · **[Ops Module Rules](../../modules/ops/OPS_RULES.md)**
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connecting OpenClaw, Claude Desktop, or Antigravity as a 24/7 Chief of Staff over MCP.
 - **[Knowledge Base & Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Running non-code wikis, watchlists, and deferred idea vaults.

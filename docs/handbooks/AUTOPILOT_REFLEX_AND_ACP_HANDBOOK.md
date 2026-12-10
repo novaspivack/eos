@@ -1,23 +1,182 @@
 # Autopilot Safety Kernel, Reactive Reflexes, Admitted Skills & ACP Handbook
 
-Run bounded, human-governed Autopilot dispatching (`eos dispatch`), enforce monotonic capability profiles and Green/Amber/Orange/Red budget pacing, route `$0` local reactive reflexes (`eos reflex`), promote SHA-256-pinned skills (`eos skills`), connect ACP-compatible editors (`eos acp serve`), and trigger a deterministic `<= 5s` global kill-switch (`eos kill-switch`). This handbook covers EOS `v1.7.0`'s opt-in Autopilot & Safety stack (`framework/eos_autopilot_kernel.py`, `framework/eos_reflex.py`, `framework/eos_skills.py`, `framework/eos_acp.py`, and `modules/autopilot/`).
+Run bounded, human-governed Autopilot dispatching (`eos dispatch`) with mechanical capability caps, Green/Amber/Orange/Red budget pacing, `$0` local reactive reflexes (`eos reflex`), SHA-256-pinned skills (`eos skills`), ACP editor connections (`eos acp serve`), and a deterministic `<= 5s` global kill-switch (`eos kill-switch`). This guide serves both agent builders seeking safe automation defaults and platform engineers configuring EOS's Layer-1 Safety Kernel and opt-in `modules/autopilot/` dispatcher.
 
 ## Table of Contents
 
-1. [Architecture: Layer 1 (Immutable Safety Kernel) vs. Layer 2 (Opt-In Autopilot)](#1-architecture-layer-1-immutable-safety-kernel-vs-layer-2-opt-in-autopilot)
-2. [Capability Profiles, Budget Pacing & ResultsLedger](#2-capability-profiles-budget-pacing--resultsledger)
-3. [Global `<= 5s` Kill-Switch & Local Agent Registry](#3-global--5s-kill-switch--local-agent-registry)
-4. [Zero-Token Local Reactive Reflex Tree (`eos reflex`)](#4-zero-token-local-reactive-reflex-tree-eos-reflex)
-5. [Admitted Skill & Rule Library (`eos skills`)](#5-admitted-skill--rule-library-eos-skills)
-6. [Out-of-Process Stdio JSON-RPC Middleware SPI](#6-out-of-process-stdio-json-rpc-middleware-spi)
-7. [Native EOS ACP Adapter (`eos acp serve`)](#7-native-eos-acp-adapter-eos-acp-serve)
-8. [Opt-In `modules/autopilot/` Dispatcher (`eos dispatch`) & Watchdog](#8-opt-in-modulesautopilot-dispatcher-eos-dispatch--watchdog)
-9. [Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees](#9-dashboard-mcp-tools-doctor-doc-17--formal-guarantees)
-10. [Related Documentation](#10-related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. Architecture: Layer 1 (Immutable Safety Kernel) vs. Layer 2 (Opt-In Autopilot)
+## 1. Executive Summary
+
+Autonomous coding loops fail in predictable ways: an agent burns through a token budget retrying a failing command, edits protected safety files, or runs unsupervised in the background without a reliable stop button. EOS solves this by splitting its automation stack into two strict layers:
+
+- **Layer 1 — Immutable Mechanical Safety Kernel (Always On):** Ships in core `framework/` (`eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py`, `eos_acp.py`). It enforces default-deny capability lattices, daily USD spend bands, protected-path locks, `$0` local reflex filtering, and a `<= 5s` process-group kill-switch — none of which can ever be weakened by agents, skills, or plugins.
+- **Layer 2 — Opt-In Local Autopilot Dispatcher (Off by Default):** Lives in `modules/autopilot/` (`--with-module autopilot`). Unless explicitly installed and enabled in `eos/eos_repo_config.yaml`, EOS never spawns autonomous background workers.
+
+> [!TIP]
+> **Smart 3-Tier Model Routing (Keep Continuous Runs Fast & Affordable)**
+>
+> You stay in full control of which models power each stage of your workflow. To keep continuous Autopilot loops fast and cost-effective without sacrificing verification quality, consider pairing EOS's mechanical gates with a 3-tier routing strategy:
+>
+> 1. **`$0` Deterministic Layer:** Use `eos reflex` and `wake_on:` triggers for polling, queue scanning, and triage filtering at zero LLM token cost before any model wakes up.
+> 2. **Local or Cost-Optimized Hosted Models for Continuous Loops:** Consider routing long, unattended Autopilot implementation loops to **locally hosted models** (such as Ollama, LM Studio, or vLLM) or **cost-optimized hosted models** (such as DeepSeek or OpenRouter Flash/mini tiers) rather than expensive frontier models — always your choice.
+> 3. **Frontier Models for High-Leverage Judgment:** Reserve frontier models for architecture and specification design (`/eos-design`), tricky multi-file debugging, and independent cross-model `@verifier` audits (`Writer != Auditor`).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Real-World Use Cases
+
+| Role or Scenario | Trigger Event | How EOS Autopilot & Safety Kernel Helps | Practical Outcome |
+| :--- | :--- | :--- | :--- |
+| **Solo Developer Running Overnight Fixes** | Queue of ready bug/feature cards before logging off | Enables `modules/autopilot/` with `engineer` profile, isolated Git worktrees, and a strict USD daily cap | Workers stay inside `owns_paths`, downshift automatically at `60%` spend (`amber`), and halt at `>= 95%` (`red`) |
+| **Platform Lead Eliminating Idle Polling Burn** | Background watchers waking LLMs on noisy board events | Routes board, verify, and budget checks through `$0` `eos reflex` rules | Only actionable `addressed`, `failed`, or `approval` events trigger wakes; `local_noop` noise costs `$0.00` |
+| **Team Lead Curating Proven Agent Skills** | An agent discovers a faster test or lint checklist | Captures it as a quarantined Stage-1 observation, runs `epic.py verify` + `eos_bakeoff`, then admits with SHA-256 pinning | Proven skills promote safely while trap-scanning blocks any attempt to alter `framework/` or `master_policy.yaml` |
+| **Editor Integration (Zed / ACP Clients)** | Connecting an ACP-compatible editor to EOS | Launches `eos acp serve --mode readonly --exclude-private` | Enforces mode ceilings, strict stdout JSON-RPC purity, and `<untrusted_*>` peer fencing |
+| **Operator Emergency Intervention** | A worker behaves unexpectedly or hits external rate limits | Runs `eos kill-switch trigger` or clicks **Emergency Stop (`<= 5s`)** in the Dashboard | Board pauses immediately, dirty worktrees archive safely via `eos rewind`, and managed process groups terminate within `<= 5s` |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Concrete High-Level Worked Example
+
+### Story: Bounded Overnight Loop, Reflex Filtering, Skill Promotion & Emergency Stop
+
+1. **Zero-Token Pre-Filter (`eos reflex eval`):** At 10:00 PM, three board heartbeats and one ready bug card (`BUG-14`) land. `eos reflex eval` classifies the heartbeats as `local_noop` (`$0.00` spent) and emits a single `addressed` wake for `BUG-14`.
+2. **Bounded Worker Dispatch (`eos dispatch`):** The worker runs in an isolated `git worktree` under the `engineer` capability profile against a `$20.00` daily cap (`green` band). It fixes `BUG-14`, passes targeted tests, and records a `"win"` in `.eos-local/results_ledger.json`.
+3. **Quarantined Skill Capture (`eos skills observe` -> `admit`):** The worker records a reusable pytest speed-up tip as `OBS-0001` inside `.eos-local/skill_observations.json`. After passing verification and showing positive `eos_bakeoff` delta (`0.25`), the owner promotes it to SHA-256-pinned `SKL-0001`.
+4. **Budget Downshift & Emergency Kill-Switch:** On card `S2-03`, daily spend crosses `60%` (`amber`), automatically downshifting concurrency to `1`. When an external staging endpoint begins timing out repeatedly, the operator clicks **Emergency Stop (`<= 5s`)** in Dashboard **Modules → Autopilot** (`eos kill-switch trigger`). EOS pauses the board, archives dirty worktree state via `eos rewind`, and terminates the worker process group cleanly within 5 seconds.
+
+```text
+[eos reflex] 3 board heartbeats -> local_noop ($0.00) | BUG-14 -> addressed
+[ResultsLedger] BUG-14 win (worktree feat/bug-14 verified) | Budget band: green -> amber (concurrency=1)
+[eos kill-switch] owner triggered "Staging timeout" -> board paused, worktree archived, pgid terminated in 0.4s
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Inspect Built-In Layer-1 Safety & Budget State
+
+Even before enabling `modules/autopilot/`, inspect your active capability ceiling, budget band, and `ResultsLedger`:
+
+```sh
+# 1. Inspect clamped capability profile, active agents, and kill-switch state
+python3 eos/epic.py autopilot status --json
+
+# 2. Check the live Green/Amber/Orange/Red budget pacing band
+python3 eos/epic.py autopilot budget --json
+
+# 3. Inspect symmetric Positive + Negative ResultsLedger outcomes
+python3 eos/epic.py autopilot ledger --limit 25 --json
+```
+
+### Step 2: Configure & Dry-Run `$0` Local Reactive Reflexes
+
+Audit reflex rules and simulate event classification with zero LLM calls:
+
+```sh
+# 1. Inspect $0 reflex rules, clamped limits, and bounded state
+python3 eos/epic.py reflex status --json
+
+# 2. Dry-run reflex evaluation across ready cards, unread board mentions, and failures
+python3 eos/epic.py reflex eval --dry-run --json
+
+# 3. Reset bounded reflex hop/cooldown state if saturated (DOC-17 remediation)
+python3 eos/epic.py reflex reset --json
+```
+
+### Step 3: Observe, Verify & Admit Reusable Skills
+
+Capture candidate skills in quarantine, verify trap scans and bake-off deltas, and audit passive context cost:
+
+```sh
+# 1. Record a Stage-1 quarantined observation
+python3 eos/epic.py skills observe --name "Fast pytest target" --target-path tests/ --content "Run targeted unit tests before full suite" --json
+
+# 2. Promote an observation after verify + positive bakeoff delta
+python3 eos/epic.py skills admit OBS-0001 --verify-receipt-ok --bakeoff-delta 0.25 --human-approved --json
+
+# 3. Re-hash and trap-scan all admitted skills, audit context footprint, or revoke by ID
+python3 eos/epic.py skills verify --json
+python3 eos/epic.py skills list --json
+python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py skills revoke SKL-0001 --reason "Superseded" --json
+```
+
+### Step 4: Connect ACP-Compatible Editors (`eos acp serve`)
+
+Launch the stdio JSON-RPC 2.0 ACP adapter with an explicit mode ceiling (`readonly`, `cos`, or `full`) and private stream exclusion:
+
+```sh
+# 1. Launch read-only ACP stdio adapter with private streams excluded
+python3 eos/epic.py acp serve --mode readonly --exclude-private --agent-id zed-acp
+
+# 2. Launch Chief of Staff ACP session via the Global Trusted CLI
+~/.eos/bin/eos --repo /path/to/your-repo acp serve --mode cos --agent-id zed-cos
+```
+
+### Step 5: Enable Opt-In `modules/autopilot/` & Choose Your Runner
+
+Install the optional `autopilot` module only when you want automated local worker dispatch:
+
+```sh
+# Install or upgrade EOS with the opt-in autopilot module
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module autopilot
+```
+
+> [!TIP]
+> **Choosing Your `--runner` & Model Tier (Smart 3-Tier Routing)**
+>
+> Before launching `eos dispatch`, remember you have full choice over which model backs your runner:
+>
+> - **Continuous implementation loops:** Consider pointing `custom-local` or your runner config at a **local model** (Ollama, LM Studio, vLLM) or a **cost-optimized hosted model** (DeepSeek, OpenRouter Flash/mini) while relying on `$0` `eos reflex` for pre-filtering.
+> - **High-leverage judgment & verification:** Use frontier models selectively for `/eos-design` planning, complex debugging, and independent cross-model `@verifier` review (`Writer != Auditor`).
+
+Dry-run your dispatch gates first, then launch a bounded `--once` run:
+
+```sh
+# 1. Dry-run dispatch gates before launching any worker
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+
+# 2. Run a single bounded engineer-profile dispatch in isolated sibling worktrees
+python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer --runner claude-code --max-workers 2 --json
+```
+
+### Step 6: Operate the `<= 5s` Global Kill-Switch
+
+Test or trigger the deterministic emergency halt whenever needed:
+
+```sh
+# 1. Check current kill-switch state
+python3 eos/epic.py kill-switch status --json
+
+# 2. Emergency stop: pause board, set kill-switch, and terminate managed Autopilot process groups (<= 5s)
+python3 eos/epic.py kill-switch trigger --actor owner --reason "Emergency halt" --grace-seconds 5.0 --json
+
+# 3. Clear the kill-switch when ready (and resume the board separately when ready to dispatch)
+python3 eos/epic.py kill-switch clear --actor owner --reason "Issue resolved" --json
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+### Architecture: Layer 1 (Immutable Safety Kernel) vs. Layer 2 (Opt-In Autopilot)
 
 EOS separates mechanical safety from autonomous dispatch so that no runner, reflex rule, admitted skill, or plugin can ever weaken your security rules:
 
@@ -29,13 +188,9 @@ EOS separates mechanical safety from autonomous dispatch so that no runner, refl
 | **Layer 1** | `framework/eos_autopilot_kernel.py`, `eos_reflex.py`, `eos_skills.py`, `eos_acp.py`, `eos_board.py`, `eos_device.py` | Capability bounds, budget bands, protected/holdout paths, kill-switch, reflex gates, skill immutability, ACP mode clamps | **No** — monotonically clamped by `~/.eos/master_policy.yaml` and verified in Lean 4 |
 | **Layer 2** | `modules/autopilot/` (`autopilot.py`, `runners.py`, `watchdog.py`, `hooks.py`) | Bounded local worker dispatch (`eos dispatch`), isolated `eos_worktree` lifecycles, `<= 5s` `os.killpg` watchdog | **No** — every launch passes `evaluate_autopilot_dispatch_gate()` and Layer-1 bookends |
 
-[↑ Back to Top](#table-of-contents)
+### Capability Profiles, Budget Pacing & `ResultsLedger`
 
----
-
-## 2. Capability Profiles, Budget Pacing & ResultsLedger
-
-### Monotonic Capability Profiles (`basic` & `engineer`)
+#### Monotonic Capability Profiles (`basic` & `engineer`)
 
 Every Autopilot worker runs under a declarative capability profile that can only be tightened — never loosened — by `~/.eos/master_policy.yaml` and `HUMAN_ONLY_CAPABILITIES`:
 
@@ -45,7 +200,7 @@ Every Autopilot worker runs under a declarative capability profile that can only
 | **`engineer`** | `basic` plus isolated `eos_worktree` dispatch, local runners, `eos rewind` | `2` | Isolated sibling Git worktrees; scrubbed runner env |
 | **Custom Local** | Defined in gitignored `~/.eos/autopilot_profiles/` or `.eos-local/autopilot_profiles/` | Clamped by `master_policy.yaml` | Symlink-guarded; `allow: []` in `master_policy.yaml` fails closed to zero capabilities |
 
-### Green / Amber / Orange / Red Budget Pacing
+#### Green / Amber / Orange / Red Budget Pacing
 
 Spending against your effective daily USD cap (`min(project_cap, device_cap, master_policy_cap)`) maps deterministically to four pacing bands (`BudgetPacingBandGateMatrix.lean`):
 
@@ -56,51 +211,21 @@ Spending against your effective daily USD cap (`min(project_cap, device_cap, mas
 | **`orange`** | `80% – < 95%` | `freeze_new_launches` | New worker launches and new LLM reflex wakes are **blocked**; running workers finish |
 | **`red`** | `>= 95%` (or hard cap / kill-switch active) | `hard_halt` | Immediate **hard halt** across dispatchers and reflexes |
 
-### Symmetric Positive + Negative `ResultsLedger`
+#### Symmetric Positive + Negative `ResultsLedger`
 
 `ResultsLedger` records every dispatched run symmetrically in gitignored `.eos-local/results_ledger.json` (`0o600`, secret-scrubbed) as either `"win"` (verified completion) or `"loss"` (test failure, stall, rewind, or budget/kill-switch halt). `StartupContextMiddleware` injects a bounded `<= 8` recent-attempt memory footer (excluding `private` epics when `exclude_private=True`) while keeping ephemeral worker scratch state decoupled from durable `DECISIONS.md` and `specs/`.
 
-```sh
-# Inspect clamped capability profile, active agents, and kill-switch state
-python3 eos/epic.py autopilot status --json
+### Global `<= 5s` Kill-Switch & Local Agent Registry
 
-# Check the live Green/Amber/Orange/Red budget pacing band
-python3 eos/epic.py autopilot budget --json
-
-# Inspect symmetric Positive + Negative ResultsLedger outcomes
-python3 eos/epic.py autopilot ledger --limit 25 --json
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. Global `<= 5s` Kill-Switch & Local Agent Registry
-
-When you need to stop Autopilot workers immediately, EOS provides a deterministic `<= 5s` Global Kill-Switch backed by `.eos-local/kill_switch.json` (`0o600`, symlink-guarded, fail-closed on corruption) and `.eos-board/presence.json`:
+The `<= 5s` Global Kill-Switch is backed by `.eos-local/kill_switch.json` (`0o600`, symlink-guarded, fail-closed on corruption) and `.eos-board/presence.json`:
 
 1. **Instant fail-closed flag:** Writes `.eos-local/kill_switch.json` (`active: true`, actor, reason, timestamp) and pauses the shared board (`control.paused: true`) without nesting `epic_lock` and `board_lock`.
 2. **Managed process-group termination:** Scans local, fresh `managed_by_autopilot: true` entries in `.eos-board/presence.json` (skipping PID `1`, self, parent, remote hosts, and stale TTL entries) and sends `SIGTERM` to each managed `pgid`, escalating to `SIGKILL` after `--grace-seconds` (`5.0s` default).
 3. **Archive-before-reset safety:** Dirty worker worktrees are archived to `.eos-local/attempts/` via `eos rewind` before reset so uncommitted progress is never lost.
 
-```sh
-# Check current kill-switch state
-python3 eos/epic.py kill-switch status --json
+### Zero-Token Local Reactive Reflex Tree (`eos reflex`)
 
-# Emergency stop: pause board, set kill-switch, and terminate managed Autopilot process groups (<= 5s)
-python3 eos/epic.py kill-switch trigger --actor owner --reason "Emergency halt" --grace-seconds 5.0 --json
-
-# Clear the kill-switch when ready (and resume the board separately when ready to dispatch)
-python3 eos/epic.py kill-switch clear --actor owner --reason "Issue resolved" --json
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 4. Zero-Token Local Reactive Reflex Tree (`eos reflex`)
-
-Instead of polling LLMs on timers, `framework/eos_reflex.py` classifies repository, board, verify, and budget events locally at **`$0.00` token cost** and wakes an LLM session **only** for three actionable event classes:
+Instead of polling LLMs on timers, `framework/eos_reflex.py` classifies repository, board, verify, and budget events locally at **`$0.00` token cost** and wakes an LLM session **only** for actionable event classes:
 
 | Classification | Default Trigger Rules | Wake Target |
 | :--- | :--- | :--- |
@@ -111,22 +236,7 @@ Instead of polling LLMs on timers, `framework/eos_reflex.py` classifies reposito
 
 Every candidate wake passes `evaluate_reflex_dispatch_gate()` (`ReflexDispatchGateMatrix.lean`): it is denied whenever the board is paused, the kill-switch is active, budget is `orange` or `red`, cooldown has not elapsed, `hop_count >= max_reflex_hops`, origin is `unverified_peer`, or active slots reach `slot_cap` (decremented per wake within a batch). Configuration is monotonically clamped by `master_policy.yaml`.
 
-```sh
-# Inspect $0 reflex rules, clamped limits, and bounded state
-python3 eos/epic.py reflex status --json
-
-# Dry-run reflex evaluation across ready cards, unread board mentions, and failures
-python3 eos/epic.py reflex eval --dry-run --json
-
-# Reset bounded reflex hop/cooldown state if saturated (DOC-17 remediation)
-python3 eos/epic.py reflex reset --json
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 5. Admitted Skill & Rule Library (`eos skills`)
+### Admitted Skill & Rule Library (`eos skills`)
 
 EOS separates untrusted raw skill observations from promoted, SHA-256-pinned admitted skills (`framework/eos_skills.py`) so agents cannot self-modify safety rules:
 
@@ -134,25 +244,7 @@ EOS separates untrusted raw skill observations from promoted, SHA-256-pinned adm
 2. **Stage 2 — Layer-1 Immutability & Trap Scanning:** `scan_skill_content()` blocks any content or `target_paths` (including directory globs like `framework/**`, `scripts/**`, `formal/**`) attempting to alter Layer-1 safety files, `master_policy.yaml`, `protected_paths`, or smuggle BiDi/ANSI traps.
 3. **Stage 3 — Evidence-Backed Admission (`eos skills admit`):** `evaluate_admitted_skill_gate()` (`AdmittedSkillPromotionGateMatrix.lean`) requires a passing `epic.py verify` receipt, positive `eos_bakeoff` improvement (`--bakeoff-delta > 0`), clean trust scan, SHA-256 content pinning in `.eos-local/admitted_skills.json`, and explicit `--human-approved` for non-local sharing.
 
-```sh
-# Record a Stage-1 quarantined observation
-python3 eos/epic.py skills observe --name "Fast pytest target" --target-path tests/ --content "Run targeted unit tests before full suite" --json
-
-# Promote an observation after verify + positive bakeoff delta
-python3 eos/epic.py skills admit OBS-0001 --verify-receipt-ok --bakeoff-delta 0.25 --human-approved --json
-
-# Re-hash and trap-scan all admitted skills, audit passive context footprint, or revoke one by ID
-python3 eos/epic.py skills verify --json
-python3 eos/epic.py skills list --json
-python3 eos/epic.py skills context-bill --json
-python3 eos/epic.py skills revoke SKL-0001 --reason "Superseded" --json
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. Out-of-Process Stdio JSON-RPC Middleware SPI
+### Out-of-Process Stdio JSON-RPC Middleware SPI
 
 EOS provides a composable lifecycle hook pipeline (`on_wakeup` -> `before_tool` -> `after_tool` -> `on_obstacle` -> `on_finish`) without ever running arbitrary Python plugins inside the EOS process (`importlib` remains strictly locked in `scripts/check_eos_invariants.py`):
 
@@ -160,39 +252,14 @@ EOS provides a composable lifecycle hook pipeline (`on_wakeup` -> `before_tool` 
 - **Gitignored local policy only:** External SPI plugins must be declared in gitignored `.eos-local/policy.json` or `~/.eos/local_policy.json` (`0o600`) — never from Git-tracked `eos_repo_config.yaml`.
 - **Isolated execution:** Plugins spawn out-of-process over `stdio` JSON-RPC 2.0 (`shell=False`, `start_new_session=True`) with scrubbed `FORBIDDEN_CREDENTIAL_ENVS`, bounded streaming stdout/stderr caps (`max_payload_bytes`), `os.killpg` timeouts, and blocked `payload_patch` mutation of `command`, `capability`, or `target_paths`.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Native EOS ACP Adapter (`eos acp serve`)
+### Native EOS ACP Adapter (`eos acp serve`)
 
 Alongside MCP (`eos mcp serve`), EOS ships a pure-stdlib JSON-RPC 2.0 **Agent Client Protocol (ACP)** stdio adapter (`framework/eos_acp.py`) for Zed and ACP-compatible editors:
 
 - **Shared framing & strict stdout purity:** Accepts both `Content-Length` and NDJSON framing on `stdin` (terminating cleanly on oversized framing errors to prevent smuggling) and writes strictly JSON-RPC to `stdout`.
 - **Least-privilege session clamps:** Sessions clamp requested modes to the server's `--mode` ceiling (`readonly` default, `cos`, or `full`), preserve `--exclude-private` isolation, delegate tool and resource gates directly to `eos_mcp`, and wrap untrusted peer data in `<untrusted_*>` fences.
 
-```sh
-# Launch read-only ACP stdio adapter with private streams excluded
-python3 eos/epic.py acp serve --mode readonly --exclude-private --agent-id zed-acp
-
-# Launch Chief of Staff ACP session via the Global Trusted CLI
-~/.eos/bin/eos --repo /path/to/your-repo acp serve --mode cos --agent-id zed-cos
-```
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 8. Opt-In `modules/autopilot/` Dispatcher (`eos dispatch`) & Watchdog
-
-Enable `modules/autopilot/` only when you want EOS to launch local worker subprocesses automatically against ready cards:
-
-```sh
-# Install or upgrade EOS with the opt-in autopilot module
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module autopilot
-```
-
-Key CLI options for `epic.py dispatch`:
+### `eos dispatch` CLI Reference & Runner Safety
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
@@ -207,21 +274,9 @@ Key CLI options for `epic.py dispatch`:
 | `--grace-seconds` | `5.0` | `SIGTERM -> SIGKILL` grace window for watchdog termination |
 | `--exclude-private` | `false` | Exclude private-stream cards and private ledger entries |
 
-```sh
-# 1. Dry-run dispatch gates before launching any worker
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
-
-# 2. Run a single bounded engineer-profile dispatch in isolated sibling worktrees
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer --runner claude-code --max-workers 2 --json
-```
-
 *(Safety reminder: `validate_runner_argv` inspects every executable basename — including full paths such as `/usr/bin/git` or `/bin/rm` — and blocks `git push`, `git branch -D`, `git reset --hard`, `--no-verify`, `rm -rf`, and human-only flags while stripping `FORBIDDEN_CREDENTIAL_ENVS` from child environments.)*
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 9. Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
+### Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
 
 - **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the EOS Dashboard (`GET /api/autopilot/status`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the color-coded Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
 - **MCP Tools (`60` total):** `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status` (`read` tier), and `eos_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
@@ -232,9 +287,9 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --once --profile engineer
 
 ---
 
-## 10. Related Documentation
+## Related Documentation
 
-- **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — `v1.9.0`–`v1.9.1` Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, `eos guard` / `/freeze`, and Causal Rollback.
+- **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, `eos guard` / `/freeze`, and Causal Rollback.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger`.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Isolated worktree lifecycles and Negative Memory rewind.
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** · **[Security Model](../../SECURITY.md)**

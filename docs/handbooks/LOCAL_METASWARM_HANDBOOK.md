@@ -1,26 +1,30 @@
 # Local Metaswarm Handbook: Running Multiple Chats & IDEs on One Machine
 
-Run multiple AI coding sessions in parallel on the same repository and epic — for example, two or three **Antigravity `/swarm` chats** alongside **Claude Code**, **OpenAI Codex**, and **Grok Build (formerly Cursor)** — with zero invites, zero cloud servers, and mechanical collision prevention. This guide is for solo developers and local coordinators orchestrating concurrent sessions on one workstation.
+Run multiple AI coding sessions in parallel on the same repository and epic — for example, two or three **Antigravity `/swarm` chats** alongside **Claude Code**, **OpenAI Codex**, and **Grok Build (formerly Cursor)** — with zero invites, zero cloud servers, and mechanical collision prevention. This guide serves solo developers and local coordinators orchestrating concurrent sessions on one workstation.
 
 ## Table of Contents
 
-1. [What Is a Local Metaswarm?](#what-is-a-local-metaswarm)
-2. [Zero-Invite Automatic Coordination on One Device](#zero-invite-automatic-coordination-on-one-device)
-3. [Mixing Tools and Multiple Chats Safely](#mixing-tools-and-multiple-chats-safely)
-4. [Partitioning File Scopes vs. Git Worktrees](#partitioning-file-scopes-vs-git-worktrees)
-5. [Watching Dashboard Board and Presence](#watching-dashboard-board-and-presence)
-6. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
-7. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
-8. [Conversation Forking Safety (`/fork` & `ForkedSessionError`)](#conversation-forking-safety-fork--forkedsessionerror)
-9. [Transcript Retry-Loop Stall Detection](#transcript-retry-loop-stall-detection)
-10. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
-11. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
-12. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
-13. [Related Documentation](#related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Zero-Invite Automatic Coordination on One Device](#zero-invite-automatic-coordination-on-one-device)
+7. [Mixing Tools and Multiple Chats Safely](#mixing-tools-and-multiple-chats-safely)
+8. [Partitioning File Scopes vs. Git Worktrees](#partitioning-file-scopes-vs-git-worktrees)
+9. [Watching Dashboard Board and Presence](#watching-dashboard-board-and-presence)
+10. [Steering Running Swarms Without Breaking Locks](#steering-running-swarms-without-breaking-locks)
+11. [Avoiding Main Branch Commit Collisions](#avoiding-main-branch-commit-collisions)
+12. [Conversation Forking Safety (`/fork` & `ForkedSessionError`)](#conversation-forking-safety-fork--forkedsessionerror)
+13. [Transcript Retry-Loop Stall Detection](#transcript-retry-loop-stall-detection)
+14. [Chaining Overnight and Sequential Swarms With Sentinels](#chaining-overnight-and-sequential-swarms-with-sentinels)
+15. [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher)
+16. [Pre-Flight Checklist and Honest Boundaries](#pre-flight-checklist-and-honest-boundaries)
+17. [Related Documentation](#related-documentation)
 
 ---
 
-## What Is a Local Metaswarm?
+## 1. Executive Summary
 
 A single coding chat works well for one task, but larger features quickly exceed one context window or benefit from running different AI tools side by side. A **Local Metaswarm** lets independent chats and IDEs share one live state on your machine so they never double-claim cards or clobber each other's files.
 
@@ -42,21 +46,53 @@ Keeping internal subagent chatter separate from cross-session coordination preve
 
 ---
 
-## Zero-Invite Automatic Coordination on One Device
+## 2. Real-World Use Cases
 
-When every chat and IDE runs on **your own machine**, coordination works out of the box with no `team:` configuration or invites. EOS detects your primary checkout automatically, serializes state mutations at the OS level, and stays completely quiet until a second session joins.
+| Role or Scenario | Trigger Event | How a Local Metaswarm Helps | Practical Outcome |
+| :--- | :--- | :--- | :--- |
+| **Mixing AI Tools on One Epic** | Running Antigravity `/swarm` for backend APIs alongside Claude Code for billing and Codex for tests | Each session uses a unique `--agent` handle, `--owns-paths` scope, and shared `.eos-board/` via `--git-common-dir` | Zero double-claimed cards and zero overwritten files across tools |
+| **Parallel Builds & Test Suites** | Two chats need to run `pytest` or builds simultaneously | Pairs `git worktree add` + `epic.py claim --worktree ... --branch ...` before dispatching workers | Eliminates `.git/index` and build-directory races while lighting up Dashboard live trains |
+| **Forking an Active Chat (`/fork`)** | Splitting an IDE or CLI session mid-feature | Mechanical `session_id` fencing (`ForkedSessionError`) blocks the fork from touching the parent's card | Fork safely claims a fresh non-overlapping card instead of releasing live work |
+| **Overnight Multi-Wave Execution** | Chaining Wave 1 -> Wave 2 -> Wave 3 across fresh contexts | Coordinates via `epic.py sentinel`, optional `--role program-lead`, and `$0` `board watch --wake-on-message` | Next wave starts only after `git push` + green CI, halting immediately on `BLOCKED` |
 
-| Mechanism | How It Works Under the Hood |
-| :--- | :--- |
-| **Shared board across linked worktrees** | Resolves your primary checkout via `git rev-parse --git-common-dir`, so Chat A in the main repo and Chat B in a linked `git worktree` share the exact same `.eos-board/` directory and `_eos/work/` lock space. |
-| **OS-level atomic serialization** | Every `claim`, `release`, `board reserve`, `board post`, and Kanban reorder acquires an advisory POSIX `flock` (never nesting `epic_lock` with `board_lock`) and writes via same-directory `mkstemp` + `fsync` + `os.replace`. |
-| **Auto-quiet solo mode** | When `<= 1` session is active and no unread direct messages exist, `.eos-board/` stays silent (`should_surface: false`). Once a second session claims a card or posts a heartbeat, `ready` and `claim` surface peers and messages automatically. |
+[↑ Back to Top](#table-of-contents)
 
-*(Exception: Unacknowledged `human_owner` or `human_collaborator` directives — and any `high` or `critical` directives — always appear in a `📣 OWNER PRIORITY DIRECTIVES` banner, even in solo mode.)*
+---
 
-### Quick Start for Two Local Chats
+## 3. Concrete High-Level Worked Example
 
-Run **Chat 1** (coordinator or standalone session) to inspect ready cards, register presence, and lock the first card's path scope:
+### Story: Running Antigravity, Claude Code & Codex Together on `EPIC_001_APP`
+
+1. **Pre-Dispatch Claim (`ag-auth`):** Before spawning subagents inside an Antigravity `/swarm` chat, the coordinator runs `epic.py claim S1-01 --agent ag-auth --owns-paths src/auth/ --branch feat/s1-01`. In the Dashboard **Overview Subway Map**, `S1-01` immediately shows a pulsing live-train ring.
+2. **Parallel Worktree Claim (`claude-api`):** In a separate terminal, a Claude Code session runs `epic.py ready`. Because `S1-01` is locked, Claude Code creates a sibling `git worktree` and claims `S1-02` (`--owns-paths src/billing/ --worktree ../repo-wt-s1-02 --branch feat/s1-02`).
+3. **Cross-Session Contract Question:** `ag-auth` posts a quick schema question to `@claude-api` on the EOS board (`board post --kind question`). `claude-api` checks `board read --for claude-api --unread`, replies in-thread (`--kind answer`), and both sessions stay in their own file scopes.
+4. **Live Owner Steering & Clean Merge:** Midway through the run, the human posts a high-priority directive straight to the active swarm (`board post --to-epic EPIC_001_APP --kind directive`) and watches progress on `http://127.0.0.1:8765`. Once `ag-auth` and `claude-api` verify and merge their feature branches, the coordinator runs `epic.py checkpoint` once on `main` and broadcasts `--done`.
+
+```text
+[board post] ag-auth -> @claude-api (S1-01): "Keep JWT sub claim as UUID string?"
+[board post] claude-api -> @ag-auth (reply-to MSG-...): "Confirmed — UUID string in v2."
+[board post] owner -> @ag-auth (--to-epic EPIC_001_APP, high): "Add rate-limit unit test before releasing."
+[checkpoint] S1-01 & S1-02 merged to main -> checkpoint clean -> ag-auth posted --done handoff.
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Verify `.gitignore` Hygiene & Launch the Live Dashboard
+
+Ensure `.eos-board/`, `.eos-site/`, `.eos-chat/`, `.eos-local/`, and `**/.eos.lock` are in `.gitignore`, then launch the local writable Dashboard on loopback:
+
+```sh
+# Launch the local writable Dashboard on loopback 127.0.0.1:8765
+python3 eos/epic.py site serve --writable --port 8765
+```
+
+### Step 2: Claim Disjoint Scopes from Each Session
+
+In **Chat 1** (coordinator or standalone session), inspect ready cards and lock the first card before spawning workers:
 
 ```sh
 # 1. Inspect ready cards and active peers
@@ -70,16 +106,71 @@ python3 eos/epic.py claim S1-01 --agent antigravity-chat-1 --epic specs/EPIC_001
   --owns-paths src/auth/ --branch feat/s1-01
 ```
 
-In **Chat 2** (a second Antigravity `/swarm`, Claude Code, Codex, or Cursor session), running `ready` immediately reflects Chat 1's active lock and exposes the next safe card:
+In **Chat 2**, create a linked `git worktree` whenever parallel builds or tests run simultaneously, and claim the next ready card:
 
 ```sh
-# 1. Inspect updated queue (S1-01 is now shown as claimed)
-python3 eos/epic.py ready --epic specs/EPIC_001_APP
-
-# 2. Claim the next non-overlapping card
+# Create an isolated worktree and record its path and branch on the claim
+git worktree add ../repo-wt-s1-02 -b feat/s1-02 main
 python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP \
-  --owns-paths src/billing/ --branch feat/s1-02
+  --worktree ../repo-wt-s1-02 --branch feat/s1-02 --owns-paths src/billing/
 ```
+
+### Step 3: Coordinate Across Sessions on `.eos-board/`
+
+Exchange API contracts or steering directives without touching another session's files:
+
+```sh
+# 1. Coordinator 1 asks Coordinator 2 a contract question
+python3 eos/epic.py board post --from ag-auth --to @claude-api --kind question \
+  --epic EPIC_001_APP --card S1-01 --message "Keep JWT sub claim as UUID string?"
+
+# 2. Coordinator 2 checks unread messages, replies in-thread, and acknowledges receipt
+python3 eos/epic.py board read --for claude-api --unread
+python3 eos/epic.py board post --from claude-api --to @ag-auth --kind answer \
+  --reply-to MSG-20261206-120102-a1b2c3 --message "Confirmed — UUID string in v2."
+python3 eos/epic.py board ack --agent claude-api
+```
+
+### Step 4: Merge, Release & Run `checkpoint` Once on `main`
+
+When a card finishes, merge its branch to `main`, release the card, broadcast `--done`, and run `checkpoint` once on `main`:
+
+```sh
+# 1. Clear worktree metadata and release the merged card
+python3 eos/epic.py release S1-02 --agent claude-code-1 --status done --clear-worktree \
+  --note "Merged feat/s1-02 to main" --epic specs/EPIC_001_APP
+
+# 2. Broadcast completion handoff so presence moves cleanly to Recently Completed
+python3 eos/epic.py board post --from claude-code-1 --to @all --kind handoff --epic EPIC_001_APP --card S1-02 --done \
+  --message "S1-02 complete; src/billing/ lock released."
+
+# 3. Run checkpoint once on main after merging completed card branches
+python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+```
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+The sections below provide the complete technical reference for Local Metaswarms: automatic single-device locking, multi-tool session auto-capture, CAS fencing, `git worktree` vs. `--owns-paths` isolation, Dashboard alerts, live steering rules, collision recovery, `/fork` safety, transcript retry-loop stall detection, Sentinel chaining, and the optional Program Orchestrator contract.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Zero-Invite Automatic Coordination on One Device
+
+When every chat and IDE runs on **your own machine**, coordination works out of the box with no `team:` configuration or invites. EOS detects your primary checkout automatically, serializes state mutations at the OS level, and stays completely quiet until a second session joins.
+
+| Mechanism | How It Works Under the Hood |
+| :--- | :--- |
+| **Shared board across linked worktrees** | Resolves your primary checkout via `git rev-parse --git-common-dir`, so Chat A in the main repo and Chat B in a linked `git worktree` share the exact same `.eos-board/` directory and `_eos/work/` lock space. |
+| **OS-level atomic serialization** | Every `claim`, `release`, `board reserve`, `board post`, and Kanban reorder acquires an advisory POSIX `flock` (never nesting `epic_lock` with `board_lock`) and writes via same-directory `mkstemp` + `fsync` + `os.replace`. |
+| **Auto-quiet solo mode** | When `<= 1` session is active and no unread direct messages exist, `.eos-board/` stays silent (`should_surface: false`). Once a second session claims a card or posts a heartbeat, `ready` and `claim` surface peers and messages automatically. |
+
+*(Exception: Unacknowledged `human_owner` or `human_collaborator` directives — and any `high` or `critical` directives — always appear in a `📣 OWNER PRIORITY DIRECTIVES` banner, even in solo mode.)*
 
 [↑ Back to Top](#table-of-contents)
 
@@ -118,31 +209,6 @@ When multiple chats pull from the same epic, EOS enforces strict ordering and op
 | **Queue Precedence Gate** | `QueuePrecedenceError` (exit `2`) | `claim` enforces pending Owner Inbox directives and unified `(priority, p0_bug_rank, card_sort_key)` order among locally eligible cards. Fails closed if higher-priority work is ready unless you ack the directive (`inbox ack`) or pass `--ack-precedence "<reason>"`. |
 | **Kanban CAS** | `--queue-rev <rev>` | Pass `--queue-rev` from `ready --json` so `claim` fails closed if a human reordered the Kanban queue in the Dashboard between `ready` and `claim`. |
 | **Claim Epoch Fencing** | `StaleClaimEpochError` (`--expected-claim-epoch <N>`) | Every `claim` increments the card's monotonic `claim_epoch`. Guard `claim` or `release` with `--expected-claim-epoch` so a paused or stale session never overwrites a reclaimed card. |
-
-### Cross-Session Messaging Between Chats
-
-Use the Cross-Session Board to negotiate API contracts, freeze schemas, or announce completed handoffs across independent chats without editing code or card files:
-
-```sh
-# 1. Coordinator 1 asks Coordinator 2 a contract question
-python3 eos/epic.py board post --from ag-auth --to @claude-api --kind question \
-  --epic EPIC_001_APP --card S1-01 --message "Keep JWT sub claim as UUID string?"
-
-# 2. Coordinator 2 checks unread messages, replies in-thread, and acknowledges receipt
-python3 eos/epic.py board read --for claude-api --unread
-python3 eos/epic.py board post --from claude-api --to @ag-auth --kind answer \
-  --reply-to MSG-20261206-120102-a1b2c3 --message "Confirmed — UUID string in v2."
-python3 eos/epic.py board ack --agent claude-api
-```
-
-When a session finishes its card, release it and post a completion handoff with `--done` so its presence moves cleanly to **Recently Completed / Released** instead of lingering as active:
-
-```sh
-# Release the card and broadcast a completion handoff
-python3 eos/epic.py release S1-01 --agent ag-auth --status done --note "Auth tests passing" --epic specs/EPIC_001_APP
-python3 eos/epic.py board post --from ag-auth --to @all --kind handoff --epic EPIC_001_APP --card S1-01 --done \
-  --message "S1-01 complete; src/auth/ lock released."
-```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -198,24 +264,7 @@ Why this rule matters:
 - **Real-time collision lock:** Setting `status: in_progress`, `agent:`, and `owns_paths` up front prevents a second chat or tool from claiming the same card while your workers are mid-flight.
 - **Live Dashboard visibility:** Active claims light up **Overview Subway Map** pulsing live-train halo rings and Dashboard presence immediately instead of appearing idle until merge.
 
-Standard `git worktree add` works cleanly out of the box even while `worktree.enabled: false` stays set in `eos/eos_repo_config.yaml`:
-
-```sh
-# Create an isolated worktree and record its path and branch on the claim
-git worktree add ../repo-wt-s1-02 -b feat/s1-02 main
-python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP \
-  --worktree ../repo-wt-s1-02 --branch feat/s1-02 --owns-paths src/billing/
-```
-
-When `S1-02` is merged back to `main`, remove the worktree (`git worktree remove`) and pass `--clear-worktree` on `release`:
-
-```sh
-# Clear the worktree metadata when releasing the merged card
-python3 eos/epic.py release S1-02 --agent claude-code-1 --status done --clear-worktree \
-  --note "Merged feat/s1-02 to main" --epic specs/EPIC_001_APP
-```
-
-*(To enforce hard file-scope locks even across separate worktrees, add `strict_path_locks: true` at top level or under `coordination:` in `eos/eos_repo_config.yaml`, or pass `--strict-paths` to `claim`.)*
+Standard `git worktree add` works cleanly out of the box even while `worktree.enabled: false` stays set in `eos/eos_repo_config.yaml`. *(To enforce hard file-scope locks even across separate worktrees, add `strict_path_locks: true` at top level or under `coordination:` in `eos/eos_repo_config.yaml`, or pass `--strict-paths` to `claim`.)*
 
 [↑ Back to Top](#table-of-contents)
 
@@ -223,12 +272,7 @@ python3 eos/epic.py release S1-02 --agent claude-code-1 --status done --clear-wo
 
 ## Watching Dashboard Board and Presence
 
-Start the local writable Dashboard on loopback `127.0.0.1` alongside your Metaswarm to watch every session, progress map, and message thread in real time:
-
-```sh
-# Launch the local writable Dashboard on loopback 127.0.0.1:8765
-python3 eos/epic.py site serve --writable --port 8765
-```
+Start the local writable Dashboard on loopback `127.0.0.1` alongside your Metaswarm to watch every session, progress map, and message thread in real time (`python3 eos/epic.py site serve --writable --port 8765`).
 
 Open **Overview** (for the 3-mode **Live Visual Progress Map**: `Subway Map | Completion Grid | Gantt Timeline`) and the **Board & Swarms** tab to inspect live swarm state:
 
@@ -693,6 +737,10 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 - **Local POSIX filesystem required:** Advisory `flock` and atomic `os.replace` rely on a macOS or Linux local POSIX filesystem (`--git-common-dir` linking worktrees on the same host). Core EOS is not validated for shared network filesystems (NFS/SMB) or Windows `flock` semantics.
 - **No distributed locking across separate machines locally:** Single-machine Metaswarms enjoy machine-checked `EOSClaimReorder.tla` (`11,448` states) guarantees and pass the 6-process OS collision simulator ([Collision Lab](../../examples/collision-lab/README.md)). Once you add a second laptop or remote cloud pod, use cross-device sync (see the [Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)).
 - **Explicit override escapes exist:** Passing `--allow-overlap` or `--ack-precedence` is intentionally permitted for human/coordinator judgment calls and is logged to card history and the board.
+
+[↑ Back to Top](#table-of-contents)
+
+---
 
 ## Related Documentation
 
