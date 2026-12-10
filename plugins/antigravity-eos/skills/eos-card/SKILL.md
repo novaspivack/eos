@@ -1,39 +1,34 @@
 ---
 name: eos-card
-description: Fast-path creation of 1-N scoped EOS work cards or private cards with auto-ID, auto-render, and validation in one CLI call.
+description: Fast Plumbing, Smart Thinking — 1-call EOS card creation (--private, --auto-id, --batch-json) with thoughtful scoping and Inbox promotion enrichment.
 ---
 
-# /eos-card — Fast-Path EOS Card Creation
+# /eos-card — Fast Plumbing, Smart Thinking
 
-File 1 to N cards in **one CLI invocation** (`< 3s`) with automatic ID assignment, rendering, and validation.
+Eliminate mechanical wheel-spinning (Python-env hunting, repo-wide test greps, multi-call ID/render/validate loops) with ONE `< 3s` `epic.py new --auto-id` call, while keeping real engineering thought sharp.
 
-**Strict Fast-Path Scope Guard:** When asked to card items, do **not** run unrelated historical card sweeps, repo-wide test greps, or unsolicited web research. Only check the target epic or private stream if needed.
+## 1. Pick Mode & Visibility (`repo_posture`)
 
-## 1. Pick Visibility by Repo Posture
+- **Mode 1 — Quick Inbox Capture:** Use when explicitly capturing raw links/sparks to analyze later: 1-call private drop (`--private --auto-id`) with a clear summary and `"analyze & enrich later"` acceptance.
+- **Mode 2 — Thoughtful Scoped Card (default):** For epic work and substantive backlog/analysis cards, think first: inspect target `LEDGER.md`/`DAG.md` (or targeted `eos recall`) for duplicates/overlaps/related cards, wire accurate `depends_on`/`owns_paths`/`tags`, and write crisp scope + verifiable Acceptance criteria before running ONE `--auto-id` call.
+- **Visibility:** Use `--private` for confidential, personal, internal-ops, or ambiguous items on `public` / `private_may_publish` repos (`local_private`); use `--epic <EPIC_DIR>` only for intentionally public cards (or `repo_private` cards on `private_team` / `local_only` repos).
 
-- Use `--private` for confidential, personal, internal-ops, or ambiguous items on `public` / `private_may_publish` repos (auto-routes to the verified `.gitignored` private stream and sets `local_private` visibility).
-- Omit `--private` and pass `--epic <EPIC_DIR>` only for intentionally public cards (or shared internal cards on a `private_team` / `local_only` repo).
+## 2. Think First & Bias Toward Safe Action
 
-## 2. Create Card(s) in One Command
+- **Carry forward prior thinking:** Link existing spec refs, knowledge cards, decisions, and related cards rather than dropping context or re-asking resolved points.
+- **Just do it (~85% of cases):** When intent is clear or reversible (e.g., parking a raw/sensitive item in private Inbox and noting 1-click promotion if public was intended), create immediately.
+- **Ask 1 concise question (with recommendation) ONLY** on genuine duplicate/conflict, ambiguous public placement on a public/incubation repo, or underspecified scope for an active coding epic where guessing wrong would misdirect a worker.
 
-Single private card (no `--epic`, ID, or `--stage` needed):
+## 3. Inbox-to-Stream Promotion Enrichment
+
+When promoting or moving a card out of Inbox (`INB-*` or raw quick-capture) into a working epic, backlog, or stream, assume it is raw and **NEVER** blindly rubber-stamp it. Evaluate: (1) validity/quality (keep, split, merge duplicate, or drop with rationale), (2) whether analysis/spec/Crucible is needed first, (3) relationships via `LEDGER.md`/`DAG.md` or `eos recall`, and (4) complete scoped frontmatter + verifiable Acceptance + `PRIV-06` visibility split.
+
+## 4. Create Card(s) in One Command
 
 ```sh
 python3 eos/epic.py new --private --auto-id --title "<concise title>" --scope "<scope>" --acceptance "<done check>" --json
-```
-
-Single epic-scoped card (auto-assigns next ID, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and validates):
-
-```sh
 python3 eos/epic.py new --epic <EPIC_DIR> --auto-id --stage S1 --title "<concise title>" --depends-on <IDS...> --owns-paths <PATHS...> --scope "<scope>" --acceptance "<done check>" --json
-```
-
-Batch create 2+ cards in one call (`--batch-json` accepts a file path or inline JSON array):
-
-```sh
 python3 eos/epic.py new --private --auto-id --batch-json '[{"title":"Item A","scope":"..."},{"title":"Item B","scope":"..."}]' --json
 ```
 
-## 3. Report Result
-
-Return clickable `file://` links to the created card path(s), assigned ID(s), visibility, and validation status.
+Return clickable `file://` links to created card path(s), assigned ID(s), visibility, and validation status.

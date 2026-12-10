@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.2 capabilities."""
-    assert EOS_VERSION == "1.9.2"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.3 capabilities."""
+    assert EOS_VERSION == "1.9.3"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -40,7 +40,18 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "57 Lean 4 modules with `471` public theorems",
+        "58 Lean 4 modules with `480` public theorems",
+        "VisibilityExceptionGateMatrix.lean",
+        "repo_private_streams_always_stripped",
+        "framework/eos_secret_patterns.py",
+        "framework/eos_publish_audit.py",
+        "framework/eos_yaml_fallback.py",
+        "epic.py audit-public",
+        "PRIV-06",
+        "private_may_publish",
+        "private_team",
+        "2,229",
+        "87` Q&A",
         "DestructiveGuardGateMatrix.lean",
         "framework/eos_guard.py",
         "framework/eos_service.py",
@@ -163,6 +174,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "Standard 5-Part Handbook Architecture",
         "CRM & Business Operations",
         "Smart 3-Tier Model Routing Advisory",
+        "Posture-Aware Defensive Privacy, 5-Plane `audit-public`, Fast-Path Carding & Context-Budget Ratchet (`v1.9.3`",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
@@ -203,8 +215,8 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py promote",
         "DOC-01`..`DOC-19",
         "`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full",
-        "57 Lean 4",
-        "471",
+        "58 Lean 4",
+        "480",
         "9 TLA+",
         "16` `--client` presets",
         "8` `eos://` resources",
@@ -225,6 +237,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Standard 5-Part Handbook Architecture",
         "CRM & Business Operations",
         "Smart 3-Tier Model Routing",
+        "Posture-Aware Defensive Privacy",
+        "eos audit-public",
+        "eos_yaml_fallback.py",
+        "2,229",
+        "87 FAQs",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 
@@ -326,3 +343,23 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         writable=False,
     )
     assert "CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md" in res_cm["reply"]
+
+    # 11. v1.9.3 Posture-Aware Privacy, audit-public & Fast-Path Carding
+    res_posture = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do repo_posture, private_team, PRIV-06, and eos audit-public work?",
+        writable=False,
+    )
+    assert "private_may_publish" in res_posture["reply"]
+    assert "VisibilityExceptionGateMatrix.lean" in res_posture["reply"]
+    assert "audit-public" in res_posture["reply"]
+
+    res_fp = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do --private --auto-id fast-path carding and eos_yaml_fallback work?",
+        writable=False,
+    )
+    assert "eos_yaml_fallback.py" in res_fp["reply"]
+    assert "Fast Plumbing, Smart Thinking" in res_fp["reply"]

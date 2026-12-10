@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.9.2`)
+# EOS Quick Start (2 Minutes — `v1.9.3`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -8,7 +8,7 @@
 > **EOS is the agentic nervous system.**
 > **A breakthrough cross-platform coordination layer for AI agents and swarms.**
 
-**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md) for `v1.9.1` → `v1.9.2` release notes).
+**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#193--2026-12-10) for `v1.9.2` → `v1.9.3` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
@@ -320,7 +320,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**Next steps:** Browse the [FAQ](docs/FAQ.md) (`84` Q&A), explore the [41 Operational Handbooks](docs/handbooks/README.md) (including [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Inbox Triage & Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorous Design (`/eos-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md) (private support: `support@epicos.dev`), and [Architecture Guide](docs/ARCHITECTURE.md).
+**Next steps:** Browse the [FAQ](docs/FAQ.md) (`87` Q&A), explore the [41 Operational Handbooks](docs/handbooks/README.md) (including [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Inbox Triage & Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorous Design (`/eos-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), and [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), or review [Agent Terminal Permissions](docs/AGENT_PERMISSIONS.md), the [Security Model](SECURITY.md) (private support: `support@epicos.dev`), and [Architecture Guide](docs/ARCHITECTURE.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -355,8 +355,9 @@ python3 eos/epic.py recall "auth token" --limit 12
 python3 eos/epic.py ready --epic specs/EPIC_001_APP --score
 python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
-# Create work cards, first-class bugs, or renumber offline duplicate IDs
+# Create work cards, `< 3s` fast-path private cards, first-class bugs, or renumber offline duplicate IDs
 python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
@@ -446,6 +447,8 @@ python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
+python3 eos/epic.py privacy posture --json
+python3 eos/epic.py audit-public --strict --json
 python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict

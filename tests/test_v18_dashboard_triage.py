@@ -479,7 +479,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         "16",
         "gemini-cli",
         "DOC-01`..`DOC-19",
-        "57 Lean 4",
+        "58 Lean 4",
         "9 TLA+",
         "14",
         "23 templates",

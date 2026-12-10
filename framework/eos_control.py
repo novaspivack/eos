@@ -4029,6 +4029,9 @@ def _local_grounded_chat(
             "reply": (
                 f"This Dashboard is running **EOS v{EOS_VERSION}** (knowledge source: `eos/EOS_ASSISTANT_KNOWLEDGE.md`).\n\n"
                 "Key capabilities in this version:\n"
+                "- **Posture-Aware Defensive Privacy, 5-Plane `eos audit-public`, Fast-Path Carding & Context-Budget Ratchet (`v1.9.3`, `framework/eos_privacy.py`, `framework/eos_secret_patterns.py`, `framework/eos_publish_audit.py`, `framework/eos_yaml_fallback.py`):**\n"
+                "  - **4 Repo Postures × 4 Storage Tiers × 4 Policy Layers:** Supports `public`, `private_may_publish` (fail-safe default with remote), `private_team` (shared `repo_private` CRM/ops/KF in private Git), and `local_only`, with out-of-band human pins (`~/.eos/repo_privacy_ledger.json`), TOCTOU-bound human exceptions (`VisibilityExceptionGateMatrix.lean`, `384` states / `8` theorems), `PublicExportFilterMatrix.lean` (`288` states / `9` theorems proving `repo_private_streams_always_stripped`), `PRIV-06` one-way `Private -> Public` splits, and `DOC-11`/`DOC-19` deduplication.\n"
+                "  - **Offline 5-Plane `eos audit-public`, `< 3s` Fast-Path Carding & Smart Thinking:** Read-only offline 5-plane pre-publication audit (`0o600` `.eos-local/publish_audit_<ts>.md`), 1-call `epic.py new --private --auto-id` / `--batch-json` backed by pure-stdlib `eos_yaml_fallback.py`, refined `/eos-card` (**Fast Plumbing, Smart Thinking** + **Inbox-to-Stream Promotion Enrichment**), always-on context-budget CI ratchets, Settings Privacy UI (`2,229` UI keys × `14` locales), `58 Lean 4` modules / `480` public theorems (`0 sorry`, `0 axiom`), `9 TLA+` models (`18` configs), `41 operational handbooks`, and `87` FAQs.\n"
                 "- **Agentic Nervous System Positioning, Editorial & 41-Handbook Overhaul (`v1.9.2`, `README.md`, `QUICKSTART.md`, `docs/DOCS_STYLE_GUIDE.md`):**\n"
                 "  - **Breakthrough Front-Door & \"Supercharger, Not Redundant\" Positioning:** EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms, with TOC moved up, 5 plain-English *Ways to Use EOS*, inline 2-swarm proof, and full 14-file `docs/i18n/` sync.\n"
                 "  - **Standard 5-Part Handbook Architecture Across All `41` Handbooks & Operational Clarity:** Uniform progressive disclosure across all `41` handbooks, Knowledge Factory doc-rot clarity (*EOS never deletes knowledge*), **CRM & Business Operations** reframing (`CRM_OUTREACH_AND_OPS_HANDBOOK.md`), and Autopilot **Smart 3-Tier Model Routing** advisory (`$0` reflexes -> local Ollama/LM Studio/vLLM or low-cost continuous loops -> frontier architecture & cross-model verification).\n"
@@ -4063,8 +4066,8 @@ def _local_grounded_chat(
                 "- **Sim-Lab, Holdout Scenarios & Typed Personas (`v1.6.0`):** `epic.py sim-lab` deterministic simulation harness, Holdout Scenarios, and Typed Personas for structured multi-agent verification.\n"
                 "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing, read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, and Dashboard cache/RTL fixes.\n"
                 "- **Universal `Verified by EOS` Badges, Worktrees, `eos rewind`, `eos top` & PR Proof (`v1.4.0`–`v1.5.1`):** Direct-push + PR Proof blast-radius merge gate (`epic.py gh check-pr --strict`, `actions/eos-proof-check/`, `GITHUB_STEP_SUMMARY`, `Merge Confidence`, `eos_check_pr_proof`, `eos://proof-packets`), native Git worktrees (`eos_worktree`, `epic.py claim --worktree`, `DOC-08`), `eos_rewind` Negative Memory, `eos_top` TUI, empirical FinOps (`eos_finops`, `eos://finops`, `DOC-15`), privacy & diff viewers (`check-privacy`, `eos_get_card_dirty_diff`), `devin-cloud` + `epic.py promote` / `eos_promote_card`, zero-config `eos init --xray` (`uvx epic-operating-system init`, `DOC-14`), Observability intake (`sentry`, `datadog`, `ci-log`), and Build Replay (`eos replay`).\n"
-                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,178+` keys/locale + RTL, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **84 FAQs**, and **41 operational handbooks**.\n"
-                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, Post-Upgrade Doctor (`DOC-01`..`DOC-19`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, `$0` `epic.py sim-lab` (`6` core / `12` `--suite extended`), `eos guard` + `/freeze`, and **57 Lean 4 modules / 471 public theorems (`425` `decide`, `0 sorry`, `0 axiom`)** + **9 TLA+ models** (`18` configs, `2,987,770` Fixed states / `2,990,150` total states).\n"
+                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,229` keys/locale + RTL, Settings Privacy Posture & Human Exceptions UI, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **87 FAQs**, and **41 operational handbooks**.\n"
+                "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `epic.py verify` receipts, Post-Upgrade Doctor (`DOC-01`..`DOC-19`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox, `$0` `epic.py sim-lab` (`6` core / `12` `--suite extended`), `eos guard` + `/freeze`, `eos audit-public`, and **58 Lean 4 modules / 480 public theorems (`433` `decide`, `0 sorry`, `0 axiom`)** + **9 TLA+ models** (`18` configs, `2,987,770` Fixed states / `2,990,150` total states).\n"
                 "- **Universal Ecosystem Bridges, MCP & ACP (`v1.2.0`–`v1.9.1`):** Local-only SSRF-hardened signed outbound webhooks (`epic.py notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & Portable Agent Plugin bundles (`plugins/agent-plugin/`, `scripts/install_plugin.py --target all --upgrade`), **14-command native `/eos` Slash Command Pack** (incl. `/eos-design` & `/eos-govern` across Antigravity, Claude Code, Cursor, and OpenCode), `8` official optional modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, `trackers` [`modules/trackers/`, `epic.py sync`], `autopilot`), `/fork` safety (`ForkedSessionError`) + `reclaim.retry_loop_threshold`, native **EOS ACP Adapter** (`epic.py acp serve`), and native Chief of Staff MCP (`eos mcp serve` stdio + loopback `--transport http`, `60` total tools: `25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full — `25/25/1/58/60`, `8` `eos://` resources, protocol `2025-06-18`, and `16` `--client` presets including `codex` and `gemini-cli`)."
             ),
             "proposals": [],
@@ -4097,6 +4100,30 @@ def _local_grounded_chat(
                 "proposals": [],
                 "writable": writable,
             }
+
+    if re.search(r"\b(?:repo_posture|private_may_publish|private_team|audit-public|audit-publish|priv-06|privacy\s+posture|privacy\s+exception)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Posture-Aware Defensive Privacy & 5-Plane `audit-public` (`framework/eos_privacy.py`, `framework/eos_publish_audit.py`):**\n"
+                "- **4 Repository Postures (`privacy.repo_posture`):** `public` (only `public_tracked`), `private_may_publish` (fail-safe default with remote; same isolation as `public`), `private_team` (allows `public` + `repo_private` CRM/ops/KF in private Git while `export-public` strips `repo_private`), and `local_only` (default with no remote; `DOC-11` warns if a remote is added).\n"
+                "- **Out-of-Band Human Pins, Exceptions & `PRIV-06`:** Pins posture in `~/.eos/repo_privacy_ledger.json` (`0o600`), gates human-only TOCTOU exceptions via `VisibilityExceptionGateMatrix.lean` (`384` states; never bypasses Layer-0 credentials and never exposed on MCP), enforces one-way `Private -> Public` (`public_ref:`) splits (`PRIV-06`), and runs offline 5-plane `epic.py audit-public --strict` before public flips."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
+
+    if re.search(r"\b(?:fast-path|fastpath|--private|--auto-id|--batch-json|eos_yaml_fallback|yaml\s+fallback)\b", low):
+        return {
+            "provider": "local",
+            "reply": (
+                f"**EOS v{EOS_VERSION} Fast-Path 1-Call Carding & Stdlib YAML Fallback (`framework/epic.py`, `framework/eos_yaml_fallback.py`):**\n"
+                "- **1-Call Carding (`< 3s`):** `epic.py new --private --auto-id` (or `--batch-json`) assigns the next sequential ID, routes to the verified `.gitignored` private stream, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and validates in one call — backed by pure-stdlib `eos_yaml_fallback.py` when `PyYAML` is absent (`DOC-11`).\n"
+                "- **Fast Plumbing, Smart Thinking (`/eos-card`):** Supports Mode 1 (**Quick Inbox Capture**) and Mode 2 (**Thoughtful Scoped Card**, default) plus the **Inbox-to-Stream Promotion Enrichment Rule**."
+            ),
+            "proposals": [],
+            "writable": writable,
+        }
 
     # --- Focused topic answers for v1.8.0 Intake, Ready Score, Merge Confidence, Factory, DOC-18, Release Playbook & /eos-design ---
     if re.search(r"\b(?:eos\s+intake|triage_inbox|inbox_only|eos_intake_add|sync-email|watch-inbox|untrusted_intake_notice)\b", low) or "+eos-inbox" in low:
@@ -4554,6 +4581,7 @@ def _local_grounded_chat(
         "autopilot", "kill-switch", "kill switch", "budget pacing", "reflex", "admitted skills", "acp", "resultsledger", "v1.7.0",
         "v1.8.0", "intake", "triage_inbox", "inbox_only", "doc-18", "eos-design", "gemini-cli", "eos_factory", "ready --score", "merge confidence", "release playbook",
         "v1.9.0", "constitution", "policy studio", "flight recorder", "decision rollback", "disagree", "rollback", "soft freeze", "canary unlock", "two-tier inbox", "knowledge factory",
+        "v1.9.3", "repo_posture", "audit-public", "audit-publish", "priv-06", "auto-id", "batch-json", "yaml fallback", "privacy posture", "privacy exception",
     )
     if any(k in low for k in _knowledge_topics):
         knowledge = _load_assistant_knowledge()

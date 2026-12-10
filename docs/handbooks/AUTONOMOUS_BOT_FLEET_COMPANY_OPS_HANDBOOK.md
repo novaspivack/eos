@@ -23,7 +23,7 @@ Picture a race condition that strikes the moment a founder or team runs more tha
 
 Even when bots inside a single vendor app can message each other directly (such as Grok Bot DMs and group chats), **bot-to-bot chat is fire-and-forget texting** — and bots across different vendors (OpenAI/ChatGPT/Codex, Anthropic/Claude/Cowork, Google/Gemini/Antigravity, Grok Bot, OpenClaw, Dot, Duet, and IDE swarms) do not share a work ledger, schedule registry, or approval gate.
 
-**Core mental model — Git as a Serverless Company Database + EOS as the Coordination Layer:** Treat a private Git remote as a versioned, zero-ops database and EOS as the coordination plane bridging all three layers of modern AI work:
+**Core mental model — Git as a Serverless Company Database + EOS as the Coordination Layer:** Treat a private Git remote as a versioned, zero-ops database (`privacy.repo_posture: private_team` in `eos/eos_repo_config.yaml`, enabling shared `visibility: repo_private` operational streams while keeping personal PHI/HR, founder-only notes, and raw credentials strictly gitignored under `local_private`) and EOS as the coordination plane bridging all three layers of modern AI work:
 
 1. **Interactive IDE coding swarms** (Antigravity, Claude Code, Codex, Grok Build / Cursor, Windsurf).
 2. **Always-on assistant and ops bots** (Grok Bot, OpenClaw, Claude Cowork, Dot, Duet, OS assistants, custom MCP/cloud bots).
@@ -69,7 +69,13 @@ Imagine a startup running three tools side by side on a single private fleet rep
 
 ### Step 1: Enable `--with-module ops` & Initialize Departmental Streams
 
-Install the `ops` module for CRM cadence and PII guards, initialize only the streams your fleet uses (`--light` for compact ledger streams), and configure color-coded `streams:` in `eos/eos_repo_config.yaml` (keeping confidential deals in gitignored `eos/eos_local_streams.yaml` — see [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-gitignored-streams-and-safe-sharing)):
+Install the `ops` module for CRM cadence and PII guards, initialize only the streams your fleet uses (`--light` for compact ledger streams), pin `privacy.repo_posture: private_team` for shared private company streams (with `visibility: repo_private` on shared internal cards, while keeping founder-confidential deals, HR/PHI, and credentials in gitignored `eos/eos_local_streams.yaml` as `local_private` — see [CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and configure color-coded `streams:` in `eos/eos_repo_config.yaml`:
+
+```yaml
+# eos/eos_repo_config.yaml (for a private company/team repository)
+privacy:
+  repo_posture: private_team  # allows public + repo_private in private Git; export-public strips repo_private
+```
 
 ```sh
 # 1. Install or upgrade EOS with the optional ops module for CRM cadence & PII guards
@@ -208,7 +214,7 @@ Model each workflow or department as its own stream or epic folder under `specs/
 | Stream / Department | Recommended Layout & Stream `kind` | Key Cards, Stages & EOS Safeguards |
 | :--- | :--- | :--- |
 | **Personal / Chief of Staff** | `specs/EPIC_001_COS` (`epic_stream`) + `_eos/AUTOMATIONS.md` | Daily briefings, inbox triage cards, and the central `_eos/AUTOMATIONS.md` registry cataloging every recurring ChatGPT, Claude, Antigravity, Grok Bot, or GitHub Actions schedule (owner, cadence, target epic, kill switch). |
-| **GTM, Sales & CRM** | `specs/EPIC_002_CRM` (`epic_stream`) + `specs/EPIC_003_MKT` + `--with-module ops` | `CRM-*` cards (`contact`, `org`, `pipeline_stage`, `cadence_days`, `last_touch`, `next_due`) queried via `epic.py ops due`; hard PII-commit guard fails `validate --strict` on tracked secrets/PII, while gitignored `eos/eos_local_streams.yaml` keeps confidential deals off the remote. |
+| **GTM, Sales & CRM** | `specs/EPIC_002_CRM` (`epic_stream`) + `specs/EPIC_003_MKT` + `--with-module ops` | `CRM-*` cards (`contact`, `org`, `pipeline_stage`, `cadence_days`, `last_touch`, `next_due`) queried via `epic.py ops due`; with `privacy.repo_posture: private_team`, shared team CRM cards use `visibility: repo_private` inside your private Git repo (automatically stripped by `export-public` and checked by `eos audit-public`), while gitignored `eos/eos_local_streams.yaml` (`local_private`) keeps founder-confidential deals off the remote and `hard_never_commit` blocks raw secrets/SSNs/PANs across all postures. |
 | **Research & Radar** | `specs/EPIC_004_WCH` (`epic_stream` or `WATCHLIST.md` `markdown_table`) + `specs/EPIC_005_NOT` | `WCH` market/topic watchlists, `NOT` standing digests, and `PAP` grounded reports (optionally pair with `--with-module theory` for hypothesis graphs). |
 | **Infrastructure & SRE** | `specs/EPIC_006_OPS` (`epic_stream`) + `ops/runbooks/` (`markdown_dir`) + `--with-module releases` | `INC-*` incident deduplication, `BUG-*` escalations, SLA triage queues, and release-train gates (`epic.py rel gate-check`; see [SRE & Incident Operations Handbook](SRE_AND_INCIDENT_OPS_HANDBOOK.md)). |
 | **Engineering** | `specs/EPIC_007_ENG` (`epics_dir`) | `S1`–`S7` delivery cards with disjoint `owns_paths:`, `depends_on:` DAGs, `epic.py verify` receipts, and SHA-256 `evidence_hashes:`. |

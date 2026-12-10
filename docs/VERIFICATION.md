@@ -1,5 +1,27 @@
 # Verification
 
+## v1.9.3 verification (Posture-Aware Defensive Privacy, 5-Plane `eos audit-public`, `< 3s` Fast-Path Carding + Pure-Stdlib `eos_yaml_fallback.py`, Context-Budget CI Ratchet, `58`th Lean 4 Module `VisibilityExceptionGateMatrix.lean`, Privacy Chaos Fuzzing & 14-Language Settings Privacy UI)
+
+Verified 2026-12-10 on macOS (Python 3.9.6 / pytest, PyYAML, Lean 4 `lake build` v4.36.0, TLA+ TLC):
+
+- **Core Privacy Posture, Canonical Secret Patterns & 8 Privacy-Seam Fixes (`S1-01`, `S1-02`, `BUG-01`):**
+  - **4 Repo Postures × 4 Storage Tiers × 4 Policy Layers (`tests/test_v193_privacy_posture.py`):** Verifies `framework/eos_privacy.py` (`public`, `private_may_publish`, `private_team`, `local_only`), `framework/eos_secret_patterns.py` (`SECRET_PATTERNS`, `PII_PATTERNS`, `scan_secrets`, `scan_pii`, `redact_secrets`), out-of-band human pins (`~/.eos/repo_privacy_ledger.json`, `deny_policy_pin_tampered`), locked `EOS_MASTER_POLICY_PATH` outside test mode, human-only TOCTOU exceptions (`~/.eos/privacy_exceptions.json`, `evaluate_visibility_exception_gate()` across all `384` states), and `PRIV-06` strict one-way `Private -> Public` references.
+  - **8 `v1.9.2` Privacy-Seam Fixes & Dashboard Privacy APIs (`tests/test_v193_privacy_seams.py`):** Verifies `repo_private` stripping across `export_public_progress()`, `eos_replay.py`, `eos_recall.py`, `eos_mcp.py`, `eos_diff.py`, `DOC-11`/`DOC-19` `PRIV-05` deduplication + `local_only`-with-remote warnings, Host/CSRF/writable-gated `/api/privacy/{posture,exceptions,exception,exception/revoke,audit-public}`, and macOS `git check-ignore` error unmasking + PATH preservation (`BUG-01`).
+- **Fast-Path Carding, Stdlib YAML Fallback & Smart Thinking (`S1-03`, `S3-02`):**
+  - **`< 3s` 1-Call Card Creation & `eos_yaml_fallback.py` (`tests/test_v193_fastpath_card.py`):** Verifies pure-stdlib `framework/eos_yaml_fallback.py`, `epic.py new --private --auto-id` / `--batch-json` (`< 3s` single-call ID assignment + render + `validate --strict` without `PyYAML`), `OWNER_INBOX.md` / `LEDGER.md` / `DAG.md` privacy isolation, `PRIV-06` validation, and refined `/eos-card` **Fast Plumbing, Smart Thinking** + **Inbox-to-Stream Promotion Enrichment**.
+- **Offline 5-Plane `eos audit-public` (`S2-01`):**
+  - **`framework/eos_publish_audit.py` (`tests/test_v193_audit_public.py`):** Verifies zero-network read-only 5-plane scanning across working tree, Git index, Git history blobs, `PRIV-05`/`PRIV-06` references, and posture/pins writing `0o600` `.eos-local/publish_audit_<ts>.md`.
+- **Lean 4 Formal Proofs (`58` modules / `480` public theorems [+ `71` private = `551` total] / `433` `decide`, `0 sorry`, `0 axiom`, zero Mathlib), TLA+, Context-Budget Ratchet & Chaos Fuzzing (`S2-02`):**
+  - **Lean 4 (`scripts/export_eos_tables_to_lean.py --check`, `lake --dir formal/lean build` `120` jobs PASS):** Adds `#58` `formal/lean/EOSFormal/VisibilityExceptionGateMatrix.lean` (`384` states, `8` public theorems) and upgrades `PublicExportFilterMatrix.lean` (`288` states, `9` public theorems proving `repo_private_streams_always_stripped`).
+  - **TLA+ / TLC (`scripts/run_tlc.py`):** `9` models / `18` Fixed+Buggy configs (`2,987,770` Fixed / `2,990,150` total states).
+  - **Always-On Context-Budget Ratchet & Privacy Chaos (`scripts/check_eos_invariants.py`, `tests/test_v193_privacy_chaos.py`, `tests/test_formal_lean.py`):** Enforces byte ceilings (`AGENTS.md <= 16,000`, `instructions/EOS_AGENT_RULES.md <= 75,000`, `instructions/AGENTS.example.md <= 28,000`, `plugins/antigravity-eos/rules/AGENTS.md <= 4,000`, total skill frontmatter `<= 5,000` chars) and fuzzes 384-state gate inputs, symlink escapes, TOCTOU tampering, and `audit-public` resilience.
+- **14-Language Dashboard Settings Privacy UI, Docs, Handbooks, Manifests & Assistant Sync (`S3-01`, `S3-02`, `S3-03`):**
+  - **14-Language Dashboard Privacy UI (`tests/test_v193_dashboard_privacy_ui.py`, `tests/test_i18n_v110.py`):** Verifies `2,229` localized UI keys (`+51` new `settings.privacy_*` keys) across all `14` locales (`en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar`, `ko`, `hi`, `it`, `nl`, `he`) + RTL safety.
+  - **Canonical Docs, Manifests, Rules & Assistant Sync (`S3-02`):** Synchronized all `13` manifests to `1.9.3`, `AGENTS.md`, `docs/RELEASE_PLAYBOOK.md`, `instructions/`, `/eos-card` & `/eos-workflow` skills, handbooks, `docs/ARCHITECTURE.md`, `docs/PLATFORM_ARCHITECTURE_MAP.md`, `docs/COMPARISON_MATRIX.md`, `docs/FAQ.md` (`87` Q&A), `SECURITY.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, `$0` Chat Assistant (`framework/eos_control.py`), `CHANGELOG.md`, `README.md`, `QUICKSTART.md`, and `specs/EOS_HOME.md`.
+- **Gate 2–5 Release Suite & Live Visual UI QA (`S4-01`..`S4-03`):** Pending final coordinator execution of Gate 2 Cross-Seam + Cold `@verifier`, Gate 3 Live Visual UI QA, and Gate 5 full `pytest -q` run on final `HEAD`.
+
+---
+
 ## v1.9.1 verification (Two-Pass Full-Stack Hardening, `eos guard` + `/freeze`, Always-On Auto-Sentinels, Cross-Platform `eos service`, Cloudflare Turnstile Contact Form, `4` New LLM Presets, `garrytan/gstack` MIT Interop, `60` MCP Tools, `2×+` `streams.py` Speedup, `24` Roto-Rooter Fixes, `57`th Lean 4 Module `DestructiveGuardGateMatrix.lean`, Eval Regression Gate, Hostile Chaos Fuzz, `12`-Scenario Extended Sim-Lab & Isolated-Venv Zero-Mock Wheel Stranger E2E)
 
 Verified 2026-12-10 on macOS (Python 3.9.6 / pytest, PyYAML, Lean 4 `lake build` v4.36.0, TLA+ TLC):

@@ -294,6 +294,6 @@ EOS `v1.9.0` replaces risky manual file deletions with a **reversible 2-step lif
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@epicos.dev` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `eos recall`, and cross-repo dependencies.
 - **[Security Model](../../SECURITY.md)** — Threat model, `Layer 0.5` Constitution, and `HUMAN_ONLY_ESCAPE_TOOLS`.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 57 Lean 4 modules (`471` public theorems) and 9 TLA+ models (`18` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 58 Lean 4 modules (`480` public theorems) and 9 TLA+ models (`18` configs).
 
 [↑ Back to Top](#table-of-contents)

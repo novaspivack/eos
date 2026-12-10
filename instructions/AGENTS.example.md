@@ -62,8 +62,11 @@ approaches, unresolved gaps and source versions. Never refresh an evidence hash 
 to silence a stale-source warning: inspect the change and record renewed review.
 Any code, workflow, config, policy, or UI change added after `epic.py verify`, a
 Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts
-and MUST be re-verified and re-audited against the final `HEAD` before closing or
-releasing.
+for affected surfaces: the coordinator MUST analyze completed gates/steps (tests, proofs,
+ratchets, UI QA, docs/i18n, Cross-Seam, Cold `@verifier`) and run full, targeted-delta,
+or updated re-runs without wasting cycles on unaffected steps. Whenever any rule changes
+while a swarm/session is live (`epic.py board presence`), immediately post the rule delta
+via `epic.py board post --to coordinator --kind directive --priority high`.
 Before closing a major milestone, CLI/workflow change, or release, run real consumer-path
 (Zero-Mock Stranger E2E) subprocess/API/UI checks with realistic user configs rather than
 relying solely on mocked fixtures, and verify cited external action/package refs resolve.
@@ -134,7 +137,10 @@ ideas or `EPIC_<EEE>_NOT` for durable notes):
 Follow the user's current authorization. This file and EOS status fields grant no new
 permission to spend, deploy, publish, send messages, delete history or change access.
 Keep source ownership, publication holds and private backup permissions distinct.
-Verify the exact repository owner, name and visibility before an authorized push.
+Verify the exact repository owner, name, privacy posture, and visibility before an authorized push:
+- **4 Repo Postures (`privacy.repo_posture`):** `public` (only `public` tracked), `private_may_publish` (fail-safe default with Git remote; same isolation as `public`), `private_team` (allows `public` + `repo_private` in private Git for shared CRM/ops/KF; `local_private` stays gitignored), `local_only` (default with no remote; warns if remote added).
+- **4 Storage Tiers & `PRIV-06` Confidential-Split:** `public_tracked` (`visibility: public`), `repo_private_tracked` (`visibility: repo_private` / `tracked`), `local_private_gitignored` (`visibility: local_private` / `private`, verified `git check-ignore`), and `hard_never_commit` (Layer-0 raw credentials/secrets/SSNs/PANs blocked across all postures). Enforce strict one-way `Private -> Public` references (`public_ref:`; zero private paths or IDs in public files).
+- **Fast-Path Carding & Pre-Publication Audit:** Capture raw private or scoped cards in one `< 3s` call (`epic.py new --private --auto-id` / `--batch-json`, backed by pure-stdlib YAML fallback), pin/inspect posture (`epic.py privacy posture|exception`), and run offline 5-plane `epic.py audit-public --strict` before flipping a repo public.
 Never copy secrets or private project state into reusable examples. Use synthetic data.
 Before changing a record's schema or tool version, preserve a backup, document migration,
 and run preservation, conflict, recovery and compatibility tests.

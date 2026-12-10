@@ -507,6 +507,11 @@ def test_lean_eos_card_skill_fast_path() -> None:
     assert "--private" in body
     assert "--auto-id" in body
     assert "--batch-json" in body
-    assert "historical" in body.lower() and "do **not**" in body.lower()
+    assert "fast plumbing, smart thinking" in body.lower()
+    assert "mode 1" in body.lower() and "quick inbox capture" in body.lower()
+    assert "mode 2" in body.lower() and "thoughtful scoped card" in body.lower()
+    assert "inbox-to-stream promotion enrichment" in body.lower()
+    assert "think first" in body.lower() and "bias toward safe action" in body.lower()
+    assert "priv-06" in body.lower()
     assert "epic.py dag" not in text
     assert len(text.splitlines()) <= 50

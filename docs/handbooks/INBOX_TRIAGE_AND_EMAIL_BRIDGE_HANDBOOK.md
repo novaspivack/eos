@@ -149,7 +149,10 @@ python3 eos/epic.py board watch --agent coordinator --wake-on-message --watch-in
 
 ### Step 5: Triage Quarantined Drops (`promote`, `route`, `drop`)
 
-Review quarantined drops either in the **Dashboard #1 `Inbox`** column (hover `✨ Triage` or Inspector drawer) or via CLI:
+Review quarantined drops either in the **Dashboard #1 `Inbox`** column (hover `✨ Triage` or Inspector drawer) or via CLI (and capture intentional local quick-drops in `< 3s` with `epic.py new --private --auto-id`):
+
+> [!IMPORTANT]
+> **Inbox-to-Stream Promotion Enrichment Rule:** Whenever promoting or moving a card out of Inbox (`INB-*` or a quick-captured private card) into a working epic, backlog, or specialized stream, assume the inbox card is raw and had minimal upfront thought — **NEVER** blindly rubber-stamp it into a working epic. Before or during promotion, always evaluate: (1) **validity and quality** (keep, split into focused cards, merge with an existing duplicate, or drop with rationale), (2) **whether deeper analysis/research/spec/Crucible is needed first**, (3) **relationships to existing cards/epics** (`depends_on`, overlaps, and `related` via the target `LEDGER.md`/`DAG.md` or targeted `eos recall`), and (4) **complete scoped frontmatter + crisp verifiable `## Acceptance` criteria + `PRIV-06` visibility/Confidential-Split check** (`public_ref:` one-way `Private -> Public` only).
 
 ```sh
 # 1. Create a manual quarantined drop via CLI
@@ -207,10 +210,11 @@ Active agent streams learn about new Inbox drops promptly at `$0` LLM token cost
 
 | MCP Profile | Allowed Tools | Capabilities |
 | :--- | :---: | :--- |
-| `readonly` | `23` | Read-only inspection; zero mutations |
+| `readonly` | `25` | Read-only inspection; zero mutations |
+| `owner_readonly` | `25` | Owner read-only inspection (including `eos://` private-stream reads over authenticated loopback HTTP MCP); zero mutations |
 | `inbox_only` | `1` | Blind write-only `eos_intake_add` (`inbox_intake` tier); denies `read`, `cos_write`, `execution_claim`, `human_only_escape` |
-| `cos` | `41` | Chief of Staff triage, intake, carding, board steering, verification |
-| `full` | `43` | Full local operator surface (human-only escapes excluded) |
+| `cos` | `58` | Chief of Staff triage, intake, carding, board steering, verification |
+| `full` | `60` | Full local operator surface (`HUMAN_ONLY_ESCAPE_TOOLS` denied across all 5 profiles) |
 
 **`$0` Reflex Triage:** When new drops arrive, EOS's `$0` Reactive Reflex Tree defaults strictly to **suggest-only** (`suggested_stream:` tag + `ready --score` + `eos recall` deduplication hint). Optional `auto_route_allowlisted_intel: true` routing is restricted exclusively to sender-allowlisted, non-code `auto_dispatch: false` ledger streams (`Competitors` / `Watchlist`).
 

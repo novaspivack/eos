@@ -167,7 +167,7 @@ python3 eos/epic.py sync import --provider notion --epic specs/EPIC_001_APP --fr
 CRM records frequently contain customer names, email addresses, phone numbers, and street addresses. EOS treats CRM payloads strictly according to where they land:
 
 - **Public or Git-tracked epics:** Select only sanitized fields (`Id`, `Name`/`Subject`, `StageName`/`Status`, `Priority`, `Account.Name`, and scrubbed `Description` with zero `Email`, `Phone`, `MailingStreet`, or API tokens). Any unredacted PII fails closed with `deny_pii_or_secret`.
-- **Private gitignored streams (when contact details are needed locally):** Store the target epic under an ignored path such as `internal/founder-private/EPIC_002_CRM`, register it in `eos/eos_local_streams.yaml` (see the [CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-gitignored-streams-and-safe-sharing)), and pass `--allow-pii-private` explicitly.
+- **Private gitignored streams (when contact details are needed locally):** Store the target epic under an ignored path such as `internal/founder-private/EPIC_002_CRM`, register it in `eos/eos_local_streams.yaml` (see the [CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and pass `--allow-pii-private` explicitly.
 - **HubSpot CRM:** Map exported HubSpot deals or tickets into a lightweight JSON array (`id`, `title`, `description`, `status`, `priority`, `url`, `tags`) and ingest with `--provider generic` (or normalize into `salesforce`-shaped `records[]` if mapping `CRM` stage defaults).
 
 ```sh

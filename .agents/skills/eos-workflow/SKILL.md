@@ -77,7 +77,7 @@ Immediately before every `git push`, release tag, or epic close:
    python3 eos/epic.py validate --strict --epic <EPIC_DIR>
    python3 eos/epic.py check-rules --strict
    ```
-3. **Post-Verification Drift Invalidation:** Any code, workflow, config, policy, or UI change added *after* `epic.py verify`, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts — re-run verification and a fresh Cold `@verifier` + Cross-Seam delta audit against final `HEAD` before closing or releasing.
+3. **Post-Verification Drift Invalidation & Coordinator Late Add-On Re-Run Audit:** Any code, workflow, config, policy, or UI change added *after* `epic.py verify`, a Cross-Seam Bug Hunt, or a Cross-Model `@verifier` PASS invalidates prior audit receipts for affected surfaces — analyze completed gates/steps and run full, targeted-delta, or updated re-runs (including `epic.py audit-public` before flipping private repos public) against final `HEAD` without wasting cycles on unaffected steps.
 
 ## 5. Optional Interactive Program Orchestrator (`--role program-lead`)
 

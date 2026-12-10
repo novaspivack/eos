@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 84 most common questions about **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.9.1`–`v1.9.2` hardening, editorial 5-part handbooks, `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents (`60` tools, `16` presets) & `eos://` resources, 14-language RTL Dashboard, webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 87 most common questions about **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.9.3` **posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `eos audit-public`, fast-path `eos new --private --auto-id` + pure-stdlib YAML fallback)**, `v1.9.1`–`v1.9.2` hardening, editorial 5-part handbooks, `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents (`60` tools, `16` presets) & `eos://` resources, 14-language RTL Dashboard (`2,229` keys/locale), webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -102,6 +102,10 @@ Practical, code-grounded answers to the 84 most common questions about **EOS (Ep
   82. [How does cross-platform `eos service` install opt-in background services on macOS, Linux, and Windows?](#82-how-does-cross-platform-eos-service-install-opt-in-background-services-on-macos-linux-and-windows)
   83. [How does the Cloudflare Turnstile Web Contact & Support Form feed quarantined `#1 Inbox`?](#83-how-does-the-cloudflare-turnstile-web-contact--support-form-feed-quarantined-1-inbox)
   84. [How does `garrytan/gstack` MIT-attributed interop integrate with EOS methodologies, `eos skills context-bill`, and `review_contract`?](#84-how-does-garrytangstack-mit-attributed-interop-integrate-with-eos-methodologies-eos-skills-context-bill-and-review_contract)
+- **[Posture-Aware Privacy, `audit-public` & Fast-Path Carding (`v1.9.3`)](#posture-aware-privacy-audit-public--fast-path-carding-v193)**
+  85. [How do the 4 repository privacy postures (`public`, `private_may_publish`, `private_team`, `local_only`) and Confidential-Split (`PRIV-06`) work?](#85-how-do-the-4-repository-privacy-postures-public-private_may_publish-private_team-local_only-and-confidential-split-priv-06-work)
+  86. [How does the offline 5-plane publication audit (`eos audit-public`) protect repos before going public?](#86-how-does-the-offline-5-plane-publication-audit-eos-audit-public-protect-repos-before-going-public)
+  87. [How do fast-path 1-call carding (`eos new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?](#87-how-do-fast-path-1-call-carding-eos-new---private---auto-id-stdlib-yaml-fallback-and-smart-thinking--inbox-promotion-enrichment-work)
 
 ---
 
@@ -290,7 +294,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (471 public zero-sorry, zero-axiom theorems across 57 modules)
+# 3. Lean 4 formal proof sync & build (480 public zero-sorry, zero-axiom theorems across 58 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -1245,6 +1249,51 @@ Inspired by [`garrytan/gstack`](https://github.com/garrytan/gstack) (MIT) and im
 
 - **Policy-sandboxed `gstack` discovery (`framework/eos_methodologies.py`):** Discovers locally installed `gstack` skills (`/review`, `/qa`, `/office-hours`, `/careful`, `/test-audit`, `/ci-audit`, `/deslop-shared-libs`) at `$0` strictly inside EOS's `L0..L4` Layer-1 Policy Sandbox.
 - **Quality gates & context budget (`eos skills context-bill`, `review_contract`, `/eos-audit`, `/eos-plan`):** Audits passive skill frontmatter footprint (`eos skills context-bill --json`), enforces opt-in `review_contract:` release gates on `epic.py release`, adds `[AUTO-FIX]`/`[ASK]` triage to `/eos-audit`, and adds `/office-hours` premise interrogation to `/eos-plan` and `/eos-crucible`.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## Posture-Aware Privacy, `audit-public` & Fast-Path Carding (`v1.9.3`)
+
+### 85. How do the 4 repository privacy postures (`public`, `private_may_publish`, `private_team`, `local_only`) and Confidential-Split (`PRIV-06`) work?
+
+EOS configures `privacy.repo_posture` (`framework/eos_privacy.py`, pinned out-of-band in `~/.eos/repo_privacy_ledger.json` `0o600` so repo edits cannot silently weaken it) across four explicit postures and four storage tiers:
+
+- **`public` & `private_may_publish` *(fail-safe default when a Git remote exists)*:** Allow only `public_tracked` (`visibility: public`) in Git; `.gitignored` `local_private` streams stay local-only.
+- **`private_team`:** Allows `public_tracked` and `repo_private_tracked` (`visibility: repo_private` / `tracked`) in private Git for shared team CRM, ops, strategy, and Knowledge Factory cards (`export-public` and `replay` strip `repo_private` automatically, proven in `PublicExportFilterMatrix.lean`).
+- **`local_only` *(default with no Git remote)*:** Allows `public` and `repo_private` locally while `DOC-11` warns if a Git remote is later added.
+- **Layer-0 `hard_never_commit` & Human Exceptions:** `framework/eos_secret_patterns.py` blocks raw API keys, PEMs, JWTs, DB URLs, SSNs, and PANs across all 4 postures with zero exception bypass; human-only TOCTOU exceptions (`~/.eos/privacy_exceptions.json`, `VisibilityExceptionGateMatrix.lean` `384` states) exist for non-credential warnings only and are never exposed via MCP.
+- **Confidential-Split (`PRIV-06`):** Enforces strict one-way `Private -> Public` links (`public_ref: <PUBLIC_EPIC>/<CARD>`) — zero private paths, private card/epic IDs, or `public -> private` edges in public files.
+
+```sh
+python3 eos/epic.py privacy posture --json
+python3 eos/epic.py privacy posture --set private_team --by owner
+```
+
+---
+
+### 86. How does the offline 5-plane publication audit (`eos audit-public`) protect repos before going public?
+
+Before flipping a private repository public (or auditing a public OSS repo), `framework/eos_publish_audit.py` runs an offline, zero-network, read-only 5-plane scan (`epic.py audit-public --strict`, alias `epic.py privacy audit-publish`) and writes a prioritized `P0`/`P1`/`P2` punch list (`0o600`) to `.eos-local/publish_audit_<ts>.md`:
+
+1. Scans working tree, Git index, and historical Git blobs for credentials, PII, local home paths, and private files (`internal/`, `.eos-local/`, `.env`, `*.pem`).
+2. Checks `repo_posture`, pin integrity (`deny_policy_pin_tampered`), `PRIV-05`/`PRIV-06` split violations, and `.gitignore` coverage without modifying Git objects or rewriting history autonomously.
+
+```sh
+python3 eos/epic.py audit-public --strict --json
+```
+
+---
+
+### 87. How do fast-path 1-call carding (`eos new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?
+
+- **1-Call Fast-Path Plumbing (`< 3s`):** `epic.py new --private --auto-id` (and `--batch-json` for multi-card drops) auto-assigns the next sequential ID, routes to the verified `.gitignored` private stream, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and runs `validate --strict` in a single call, backed by pure-stdlib `framework/eos_yaml_fallback.py` when `PyYAML` is unavailable in sandboxed Python interpreters (`DOC-11` reports fallback health).
+- **Fast Plumbing, Smart Thinking (`/eos-card`):** Mode 1 (**Quick Inbox Capture**) drops raw sparks cleanly into private Inbox; Mode 2 (**Thoughtful Scoped Card**, default) checks target `LEDGER.md`/`DAG.md` or `eos recall` for duplicates/relationships and writes crisp scope + Acceptance criteria before firing the single `--auto-id` call. When promoting Inbox items to working streams, agents must enrich them (validity, deeper spec/Crucible needs, `depends_on`/overlaps, and `PRIV-06` split) rather than rubber-stamping raw notes.
+
+```sh
+python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Enrich on promotion" --json
+```
 
 [↑ Back to Top](#table-of-contents)
 

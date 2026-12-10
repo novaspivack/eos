@@ -246,9 +246,9 @@ Never transcribe a policy table into Lean by hand. Instead, follow a four-step p
 3. **Prove invariants with `decide`:** Finite `inductive` enums (`deriving DecidableEq, Repr, BEq`) let Lean's kernel check every case exhaustively with zero hand-written proof scripts.
 4. **Gate CI on `--check` + `lake build`:** Any edit to a Python policy gate without regenerating and recompiling Lean fails `--check` immediately.
 
-#### Current Verification Scale (`57` Lean 4 Modules / `471` Public Theorems)
+#### Current Verification Scale (`58` Lean 4 Modules / `480` Public Theorems)
 
-EOS currently verifies **`471` public machine-checked theorems** (`425` `decide` uses, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles `118` jobs cleanly) across **`57` Lean 4 modules** in `formal/lean/EOSFormal/`, including `DestructiveGuardGateMatrix.lean` (`eos_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` governance, autonomy, and add-on policy matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
+EOS currently verifies **`480` public machine-checked theorems** (`433` `decide` uses, `0 sorry`, `0 axiom`, zero Mathlib; `lake --dir formal/lean build` compiles `120` jobs cleanly) across **`58` Lean 4 modules** in `formal/lean/EOSFormal/`, including `VisibilityExceptionGateMatrix.lean` (`eos_privacy.evaluate_visibility_exception_gate`, `384` states, `8` public theorems), `PublicExportFilterMatrix.lean` (`288` states, `9` public theorems proving `repo_private_streams_always_stripped`), `DestructiveGuardGateMatrix.lean` (`eos_guard.evaluate_destructive_guard_gate`, `48` states), `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), and `15` governance, autonomy, and add-on policy matrices (see [Verification Record](../VERIFICATION.md)). The nine foundational modules below illustrate the auto-export pattern:
 
 | Module | Public Theorems | Finite Space | Python Source / Scope | Key Invariants Proven |
 | :--- | :--- | :--- | :--- | :--- |
@@ -257,7 +257,7 @@ EOS currently verifies **`471` public machine-checked theorems** (`425` `decide`
 | **`ZeroTrustClaimMatrix.lean`** | `9` | `384` states | `eos_trust.evaluate_zero_trust_claim_gate` | Sandboxing, consent, protected-path, capacity, and quota gating |
 | **`McpProfileMatrix.lean`** | `6` | `12` states | `eos_mcp.evaluate_mcp_tool_gate` | `human_only_escape` always returns `deny_human_only` across `readonly`, `cos`, and `full` |
 | **`CommunityMembershipMatrix.lean`** | `7` | `288` states | `eos_community.evaluate_community_membership_gate` | Non-leaders never accept/decline/kick; revoked or unsigned members cannot mutate membership |
-| **`PublicExportFilterMatrix.lean`** | `8` | `216` states | `eos_site.evaluate_public_export_filter` | Private streams, `ops` PII, `repo_root`, `board`, and `owner_inbox` are unconditionally stripped |
+| **`PublicExportFilterMatrix.lean`** | `9` | `288` states | `eos_site.evaluate_public_export_filter` | Private streams, `repo_private` tracked streams (`repo_private_streams_always_stripped`), `ops` PII, `repo_root`, `board`, and `owner_inbox` are unconditionally stripped |
 | **`PortfolioHttpGateMatrix.lean`** | `5` | `144` states | `eos_site.evaluate_portfolio_http_gate` | Invalid Host/Origin fails closed; untrusted/read-only repos and cross-repo CSRF mismatches never mutate |
 | **`LeanProofAuditMatrix.lean`** | `5` | `48` states | `lean_audit.evaluate_lean_proof_audit_gate` | `sorryAx`, `native_decide`, custom axioms, unallowlisted metaprogramming, protected spec edits, and unsandboxed runs never silently `accept` |
 | **`OrchestratorAuthorityMatrix.lean`** | `10` *(+ `9` bridge lemmas)* | `1,296` states | `eos_orchestrator.evaluate_orchestrator_authority_gate` | Monotonic Master→Parent→Project policy inheritance, bounded-depth/cycle termination at Root Human, and unconditional denial of human-only escapes at every depth |

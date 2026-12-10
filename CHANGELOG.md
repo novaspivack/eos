@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.9.3 — 2026-12-10
+
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
+
+Ships **EOS v1.9.3** (100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, zero mandatory API keys) — **Posture-Aware Defensive Privacy, 5-Plane Publication Audit (`eos audit-public`), Fast-Path Carding & Context-Budget Ratchet**: expands formal verification to **`58` Lean 4 modules / `480` public theorems (`433` `decide`, `0 sorry`, `0 axiom`)**, **`9` TLA+ models / `18` configs**, **`60` typed MCP tools across `5` profiles (`25/25/1/58/60`)**, **`41` operational handbooks**, **`87` FAQs**, and **14-language RTL Dashboard (`2,229` keys/locale, `+51` privacy settings keys)**:
+
+### Added
+- **4 Repository Postures × 4 Storage Tiers × 4 Policy Layers (`framework/eos_privacy.py`, `framework/eos_secret_patterns.py`, `VisibilityExceptionGateMatrix.lean`, `PublicExportFilterMatrix.lean`):**
+  - Introduces `privacy.repo_posture` (`public`, `private_may_publish` [fail-safe default when a Git remote exists], `private_team` [allows shared `visibility: repo_private` CRM/ops/Knowledge Factory in private Git while `export-public` and `replay` strip `repo_private` automatically], and `local_only` [default with no Git remote]) across 4 storage tiers (`public_tracked`, `repo_private_tracked`, `local_private_gitignored`, and Layer-0 `hard_never_commit` blocking credentials, keys, PEMs, JWTs, DB URLs, SSNs, and PANs across all 4 postures).
+  - Pins `{repo_posture, privacy_policy_sha256}` out-of-band in `0o600` `~/.eos/repo_privacy_ledger.json` (`epic.py privacy posture [--set <posture>]`, failing closed on tampering via `deny_policy_pin_tampered`), locks `EOS_MASTER_POLICY_PATH` outside test mode, adds human-only TOCTOU-bound exceptions (`~/.eos/privacy_exceptions.json`, `epic.py privacy exception add|list|revoke`, formally verified in `#58` `VisibilityExceptionGateMatrix.lean` `384` states / `8` theorems, never bypassing Layer-0 credentials and never exposed on MCP), upgrades `PublicExportFilterMatrix.lean` (`288` states / `9` theorems proving `repo_private_streams_always_stripped`), and enforces `PRIV-06` strict one-way `Private -> Public` references (`public_ref:`).
+  - Adds `14`-language Dashboard **Settings → Privacy Posture & Human Exceptions** UI (`+51` `settings.privacy_*` keys, `2,229` keys/locale + RTL) backed by Host/CSRF/writable-gated APIs (`/api/privacy/{posture,exceptions,exception,exception/revoke,audit-public}`).
+- **Offline Read-Only 5-Plane Publication Audit (`framework/eos_publish_audit.py`, `epic.py audit-public` / `privacy audit-publish`):**
+  - Runs a zero-network, read-only 5-plane scan over working tree, Git index, Git history blobs, `PRIV-05`/`PRIV-06` references, and privacy posture/pins before flipping a private repository public (or auditing a public OSS repo), writing a prioritized `P0`/`P1`/`P2` punch list (`0o600`) to `.eos-local/publish_audit_<ts>.md`.
+- **1-Call Fast-Path Carding, Pure-Stdlib YAML Fallback & Smart Thinking (`framework/eos_yaml_fallback.py`, `framework/epic.py`, `/eos-card`):**
+  - Eliminates mechanical card-creation friction (`< 3s` single-call `epic.py new --private --auto-id` and `--batch-json` auto-assigning IDs, rendering `LEDGER.md`/`DAG.md`/`STATE.md`, and running `validate --strict`), backed by pure-stdlib `framework/eos_yaml_fallback.py` when `PyYAML` is absent in sandboxed Python interpreters (`DOC-11` checks posture, pin integrity, `local_only`+remote warnings, and PyYAML/fallback health, with `PRIV-05` deduplicated cleanly to `DOC-19`).
+  - Refines `/eos-card` into **Fast Plumbing, Smart Thinking** (Mode 1 Quick Inbox Capture vs. Mode 2 Thoughtful Scoped Card) alongside the **Inbox-to-Stream Promotion Enrichment Rule** and **Think First, Bias Toward Safe Action**.
+- **Always-On Context-Budget CI Ratchet, Rules & Security Seam Fixes (`scripts/check_eos_invariants.py`):**
+  - Enforces byte ceilings in `scripts/check_eos_invariants.py` (`AGENTS.md <= 16,000`, `instructions/EOS_AGENT_RULES.md <= 75,000`, `instructions/AGENTS.example.md <= 28,000`, `plugins/antigravity-eos/rules/AGENTS.md <= 4,000`, total skill frontmatter `<= 5,000` chars), adds the **Coordinator Late Add-On Re-Run Audit** and **Mid-Run Rule-Update Broadcast** rules, and fixes all 8 discovered `v1.9.2` privacy seams (plus `git check-ignore` macOS CI PATH handling).
+
 ## 1.9.2 — 2026-12-10
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
