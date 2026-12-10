@@ -3453,6 +3453,12 @@ _V190_REQUIRED_CONSTITUTION_IMMUTABLE: tuple[str, ...] = (
     "framework/eos_v19_gates.py",
     "framework/eos_cross_repo.py",
     "framework/eos_mandates.py",
+    "framework/eos_control_loops.py",
+    "framework/eos_methodologies.py",
+    "framework/eos_human_wait.py",
+    "framework/eos_mcp_http.py",
+    "framework/eos_card_lifecycle.py",
+    "framework/eos_email_cos.py",
 )
 _V190_REQUIRED_LAYER1_IMMUTABLE: tuple[str, ...] = (
     "EOS_AI_CONSTITUTION.md",
@@ -3464,6 +3470,12 @@ _V190_REQUIRED_LAYER1_IMMUTABLE: tuple[str, ...] = (
     "framework/eos_v19_gates.py",
     "framework/eos_cross_repo.py",
     "framework/eos_mandates.py",
+    "framework/eos_control_loops.py",
+    "framework/eos_methodologies.py",
+    "framework/eos_human_wait.py",
+    "framework/eos_mcp_http.py",
+    "framework/eos_card_lifecycle.py",
+    "framework/eos_email_cos.py",
 )
 _V190_REQUIRED_PRESERVED_UNHASHED: tuple[str, ...] = (
     "mandates.yaml",
@@ -3475,6 +3487,12 @@ _V190_REQUIRED_CORE_MODULES: tuple[str, ...] = (
     "eos_v19_gates.py",
     "eos_cross_repo.py",
     "eos_mandates.py",
+    "eos_control_loops.py",
+    "eos_methodologies.py",
+    "eos_human_wait.py",
+    "eos_mcp_http.py",
+    "eos_card_lifecycle.py",
+    "eos_email_cos.py",
 )
 _V190_MCP_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
     "eos_policy_activate",
@@ -3484,9 +3502,11 @@ _V190_MCP_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
     "eos_intake_reply_send",
     "eos_github_reply_send",
     "eos_email_send",
+    "eos_trash_purge",
 )
 _V190_REQUIRED_MCP_PROFILES: tuple[str, ...] = (
     "readonly",
+    "owner_readonly",
     "inbox_only",
     "cos",
     "full",
@@ -3517,6 +3537,12 @@ _V190_REQUIRED_POST_ROUTES: tuple[str, ...] = (
     "/api/decisions/rollback-preview",
     "/api/decisions/rollback",
     "/api/streams/stall-remediate",
+    "/api/cards/resume-human",
+    "/api/cards/archive",
+    "/api/cards/unarchive",
+    "/api/cards/trash",
+    "/api/cards/restore",
+    "/api/cards/purge",
 )
 _V190_NEVER_TRACKED_DIR_PARTS: tuple[tuple[str, ...], ...] = (
     (".eos-local", "private", "policies"),
@@ -3530,6 +3556,10 @@ _V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
     "remote_fuse.json",
     "external_effects_ledger.json",
     "schedule_state.json",
+    "human_wait_state.json",
+    "mcp_http_tokens.json",
+    "mcp_http_audit.jsonl",
+    "owner_cos_dedup.json",
 })
 
 
@@ -4010,7 +4040,7 @@ def check_v190_dashboard_zero_tax_and_post_guards(
                 has_writable = any(_is_early_writable_guard(s) for s in stmt.body)
                 for r in routes:
                     seen_routes[r] = (stmt.lineno, after_host and has_csrf, has_writable)
-                    if r.startswith(("/api/governance/", "/api/decisions/", "/api/streams/stall-remediate")):
+                    if r.startswith(("/api/governance/", "/api/decisions/", "/api/streams/stall-remediate", "/api/cards/")):
                         if not after_host:
                             errors.append(f"v1.9.0 dashboard POST-guard violation: {r} precedes _check_host() in {rel}:{stmt.lineno}")
                         if not has_csrf:

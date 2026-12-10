@@ -2942,6 +2942,7 @@ def _card_blocking_decisions_safe(
     repo_root: Path | None = None,
     epic_root: Path | None = None,
     all_cards: dict[str, Card] | None = None,
+    extra_owns_paths: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     eff_epic = epic_root or (card.path.parent.parent if getattr(card, "path", None) else None)
     eff_root: Path | None = None
@@ -2966,10 +2967,26 @@ def _card_blocking_decisions_safe(
         return []
     import eos_mandates as _eos_mandates  # noqa: PLC0415
 
+    check_card = card
+    if extra_owns_paths:
+        existing_owns = card.meta.get("owns_paths") if isinstance(card.meta, dict) else []
+        if isinstance(existing_owns, str):
+            existing_owns = [existing_owns]
+        elif not isinstance(existing_owns, list):
+            existing_owns = []
+        merged_owns = list(
+            dict.fromkeys([*[str(p) for p in existing_owns if str(p).strip()], *[str(p) for p in extra_owns_paths if str(p).strip()]])
+        )
+        check_card = Card(
+            path=card.path,
+            meta={**card.meta, "owns_paths": merged_owns},
+            body=card.body,
+            error=card.error,
+        )
     return _eos_mandates.resolve_blocking_decisions(
         eff_root,
         eff_epic,
-        card,
+        check_card,
         all_cards=all_cards,
     )
 
@@ -6418,6 +6435,7 @@ def claim_card(
                     repo_root=board_root,
                     epic_root=target_epic.root,
                     all_cards=None,
+                    extra_owns_paths=owns_paths,
                 )
             except Exception as exc:  # noqa: BLE001
                 raise QueuePrecedenceError(
@@ -6637,6 +6655,7 @@ def claim_card(
                         repo_root=board_root,
                         epic_root=target_epic.root,
                         all_cards=all_cards,
+                        extra_owns_paths=owns_paths,
                     )
                 except Exception as exc:  # noqa: BLE001
                     raise QueuePrecedenceError(

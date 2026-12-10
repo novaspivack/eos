@@ -266,13 +266,28 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
     repo = tmp_path / "full_v19_repo"
     _init_fresh_git_repo(repo, env)
 
-    # 1. Init repo & enable github_bridge + theory modules via eos_repo_config.yaml
+    # 1. Init repo & install github_bridge + theory modules via real installer
     assert _eos(repo, env, "init", "--repo", str(repo), "--yes", "--no-open").returncode == 0
     epic_dir = repo / "specs" / "EPIC_000_EOS"
-    cfg_path = repo / "eos" / "eos_repo_config.yaml"
-    cfg_doc = yaml.safe_load(cfg_path.read_text(encoding="utf-8")) or {}
-    cfg_doc["modules"] = ["github_bridge", "theory"]
-    cfg_path.write_text(yaml.safe_dump(cfg_doc, sort_keys=False), encoding="utf-8")
+    mod_install = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "scripts" / "install.py"),
+            "--destination",
+            str(repo),
+            "--upgrade",
+            "--with-module",
+            "github_bridge",
+            "--with-module",
+            "theory",
+        ],
+        cwd=str(repo),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert mod_install.returncode == 0, mod_install.stdout + mod_install.stderr
 
     assert _git(repo, env, "add", ".").returncode == 0
     assert _git(repo, env, "commit", "-m", "chore: initial v1.9.0 repo").returncode == 0
@@ -338,26 +353,24 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
         "app/hello.py",
     ).returncode == 0
 
-    # Register pending DEC-001 blocking S1-03 via public eos_mandates API (no CLI register subcommand exists yet)
-    reg_proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys; sys.path.insert(0, sys.argv[1]); "
-                "import eos_mandates; "
-                "eos_mandates.register_decision(sys.argv[2], 'DEC-001', title='Choose API format', blocked_cards=['S1-03'], target_paths=['app/hello.py'])"
-            ),
-            str(REPO_ROOT / "framework"),
-            str(repo),
-        ],
-        cwd=str(repo),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+    # Register pending DEC-001 blocking S1-03 via real CLI `decide register`
+    reg_proc = _eos(
+        repo,
+        env,
+        "decide",
+        "register",
+        "DEC-001",
+        "--title",
+        "Choose API format",
+        "--blocked-cards",
+        "S1-03",
+        "--target-paths",
+        "app/hello.py",
+        "--repo",
+        str(repo),
+        "--json",
     )
-    assert reg_proc.returncode == 0, reg_proc.stderr
+    assert reg_proc.returncode == 0, reg_proc.stdout + reg_proc.stderr
 
     blocked_claim = _eos(
         repo,
@@ -537,11 +550,58 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
     assert rec_res.returncode == 0, rec_res.stdout + rec_res.stderr
     assert json.loads(rec_res.stdout)["meta"]["graph_weight"] == 0.5
 
+    # 5b. v1.9.0 operational add-ons: wait-human -> resume-human + reversible archive/trash/restore
+    wh_res = _eos(
+        repo,
+        env,
+        "wait-human",
+        "S1-03",
+        "--epic",
+        str(epic_dir),
+        "--kind",
+        "login",
+        "--reason",
+        "Need OAuth login approval",
+        "--json",
+    )
+    assert wh_res.returncode == 0, wh_res.stdout + wh_res.stderr
+    rh_res = _eos(
+        repo,
+        env,
+        "resume-human",
+        "S1-03",
+        "--epic",
+        str(epic_dir),
+        "--actor",
+        "human",
+        "--note",
+        "OAuth granted",
+        "--json",
+    )
+    assert rh_res.returncode == 0, rh_res.stdout + rh_res.stderr
+
+    arch_res = _eos(repo, env, "archive", "KFL-002", "--epic", str(epic_dir), "--reason", "Done", "--json")
+    assert arch_res.returncode == 0, arch_res.stdout + arch_res.stderr
+    unarch_res = _eos(repo, env, "unarchive", "KFL-002", "--epic", str(epic_dir), "--json")
+    assert unarch_res.returncode == 0, unarch_res.stdout + unarch_res.stderr
+    tr_res = _eos(repo, env, "trash", "KFL-002", "--epic", str(epic_dir), "--reason", "Duplicate", "--json")
+    assert tr_res.returncode == 0, tr_res.stdout + tr_res.stderr
+    rst_res = _eos(repo, env, "restore", "KFL-002", "--epic", str(epic_dir), "--json")
+    assert rst_res.returncode == 0, rst_res.stdout + rst_res.stderr
+
+    # Re-render epic DAG/LEDGER/STATE cleanly before strict Doctor check
+    assert _eos(repo, env, "render", "--epic", str(epic_dir)).returncode == 0
+
     # 6. doctor --no-global --strict passes cleanly on the full v1.9.0 repo before intentional tamper
     doc_clean = _eos(repo, env, "doctor", "--repo", str(repo), "--no-global", "--strict", "--json")
     assert doc_clean.returncode == 0, doc_clean.stdout + doc_clean.stderr
 
-    # 7. check-pr --strict fails closed on acceptance tampering against git base
+    # Commit the v1.9.0 add-on card state updates before branching for the tamper test
+    assert _git(repo, env, "add", ".").returncode == 0
+    assert _git(repo, env, "commit", "-m", "chore: commit wait-human and lifecycle state").returncode == 0
+
+    # 7. Rolled-back DEC-001 still blocks overlapping owns_paths (`app/hello.py`), while
+    #    non-overlapping `app/tamper_target.py` verifies `check-pr --strict` acceptance tampering.
     assert _git(repo, env, "checkout", "-b", "feat/tamper-check", "main").returncode == 0
     assert _eos(
         repo,
@@ -555,9 +615,9 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
         "--stage",
         "S1",
         "--owns-paths",
-        "app/hello.py",
+        "app/tamper_target.py",
     ).returncode == 0
-    assert _eos(
+    overlap_blk = _eos(
         repo,
         env,
         "claim",
@@ -568,8 +628,22 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
         "worker-b",
         "--owns-paths",
         "app/hello.py",
+    )
+    assert overlap_blk.returncode != 0
+    assert "DEC-001" in (overlap_blk.stdout + overlap_blk.stderr)
+    assert _eos(
+        repo,
+        env,
+        "claim",
+        "S1-04",
+        "--epic",
+        str(epic_dir),
+        "--agent",
+        "worker-b",
+        "--owns-paths",
+        "app/tamper_target.py",
     ).returncode == 0
-    (repo / "app" / "hello.py").write_text('def greet() -> str:\n    return "clean-v2"\n', encoding="utf-8")
+    (repo / "app" / "tamper_target.py").write_text('def greet() -> str:\n    return "clean-v2"\n', encoding="utf-8")
     assert _eos(
         repo,
         env,
@@ -580,7 +654,7 @@ def test_v190_full_governance_rollback_intake_graphrag_stranger_e2e(tmp_path: Pa
         "--",
         sys.executable,
         "-c",
-        "import runpy; assert runpy.run_path('app/hello.py')['greet']() == 'clean-v2'",
+        "import runpy; assert runpy.run_path('app/tamper_target.py')['greet']() == 'clean-v2'",
     ).returncode == 0
 
     # Tamper acceptance criteria in S1-04.md AFTER verify

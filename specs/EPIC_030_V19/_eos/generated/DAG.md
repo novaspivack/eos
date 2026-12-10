@@ -4,11 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane ast-chaos-e2e
+### Lane docs-plugins-countlocks
 
 #### Stream (no stream)
 
-- [S3-03](../work/S3-03.md) — 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Seeded Chaos Fuzz Suite & Zero-Tax + Full Stranger Subprocess E2E · gate G3
+- [S3-04](../work/S3-04.md) — v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml Fix, Standing Sync Rule, Handbooks #38-#40, Knowledge/Docs/14 i18n & All Count-Lock Tests · gate G3
 
 ## In progress
 
@@ -38,13 +38,13 @@ All 1 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 3 of 11; open cards upstream of them: 0.
+Open cards on this gate: 2 of 11; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+Longest open chain (2 cards): S3-04 (todo) → S3-05 (todo)
 
 ### Longest open chain overall
 
-3 cards: S3-03 (todo) → S3-04 (todo) → S3-05 (todo)
+2 cards: S3-04 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -55,10 +55,8 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_03["S3-03 · 8 New check_v190_* AST Ratchets, Extended Lock-Ordering, Se…"]:::todo
     S3_04["S3-04 · v1.9.0 Manifests, /eos-govern across 4 Mirrors, release.yml…"]:::todo
     S3_05["S3-05 · Cold Cross-Model @verifier (0 P0/P1/P2 PASS on Final HEAD),…"]:::todo
   end
-  S3_03 --> S3_04
   S3_04 --> S3_05
 ```
