@@ -12519,7 +12519,7 @@ def execute_decision_rollback(
                     wt_target = (
                         (root / wt_raw) if (wt_raw and not Path(str(wt_raw)).is_absolute()) else (Path(str(wt_raw)) if wt_raw else root)
                     )
-                    claim_ep_raw = c_obj.fm.get("claim_epoch") if c_obj else None
+                    claim_ep_raw = c_obj.opt("claim_epoch") if c_obj else None
                     try:
                         claim_ep_int = max(1, int(claim_ep_raw)) if claim_ep_raw is not None else 1
                     except (TypeError, ValueError):
