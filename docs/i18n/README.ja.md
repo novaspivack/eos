@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: d349fc6ace90814487f30c65cdb3ffc2621c7de2d2af92751c3eb9d870a49ae0 -->
+<!-- eos-i18n-source-sha256: 89b6535063dc30687364872c29b17bf22f63d39750b8667bbfafae495ac7a7c5 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 無料・オープンソース・Git ネイティブなマルチエージェント OS
 
@@ -11,27 +11,55 @@
 [![GitHub stars](https://img.shields.io/github/stars/novaspivack/eos?style=flat)](https://github.com/novaspivack/eos/stargazers)
 [![Verified by EOS](https://github.com/novaspivack/eos/actions/workflows/eos-pr-proof.yml/badge.svg)](https://github.com/novaspivack/eos)
 
-**100% 無料・オープンソース（AGPL-3.0）、チャット・IDE・リポジトリを横断する Git ネイティブなマルチエージェント OS — 日常開発、自律スウォーム、Metaswarm、ソフトウェア／ナレッジファクトリー、さらには会社全体の運用まで実行できます。Claude Code、Codex、Antigravity、Cursor、OpenClaw、Gemini CLI 向けに共有ボード、メモリ、ロック、Lean 4 証明、ダッシュボード＆ Autopilot を MCP/ACP で提供。API キー不要。**
+> **EOS はエージェント型神経系（Agentic Nervous System）です。**
+> **エージェントおよびスウォーム協調のための世界初のクロスプラットフォーム神経系。**
 
-[クイックスタート](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [**CLI チートシート**](#cli-チートシート) · [**FAQ（84問84答）**](../../docs/FAQ.md) · [**ハンドブック（41ガイド）**](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/novaspivack/eos/releases)
+EOS は、すでにお使いのコーディングエージェント（チャット、IDE、マシンをまたいで）をプレーンな Git ファイルで接続する 100% 無料・Git ネイティブなコントロールプレーンです — クラウドサーバー不要、データベース不要、API キー不要で、孤立したツールを永続メモリ付き・衝突ゼロ・形式検証済みのエンジニアリングスウォームへと変えます。
+
+[クイックスタート](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [CLI チートシート](#cli-チートシート) · [FAQ（84問84答）](../../docs/FAQ.md) · [ハンドブック（41ガイド）](../../docs/handbooks/README.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [リリース](https://github.com/novaspivack/eos/releases)
 
 ![EOS — Epic Operating System](../../docs/images/eos-cover.png)
 
-### EOS が選ばれる理由
+- **クロス IDE Metaswarm：** アトミックなカードクレーム、宣言済みファイルスコープ・ロック、Git 同期ボードを通じて、別々のチャット、ツール、ノート PC（Claude Code、OpenAI Codex、Antigravity、Cursor、Gemini CLI、OpenClaw）を同じリポジトリ上で協調させます — クラウドサーバー不要・API キー不要。
+- **楽観ではなく証明：** タスクは改ざん耐性のある SHA-256 検証レシート、オプションのブラインド Holdout Scenarios、そして機械的クロスモデルレビュー（`Writer != Auditor`）が揃ったときのみクローズでき、Lean 4 と TLA+ の形式的・不変条件によって裏付けられています。
+- **憲法に基づく自律性：** ソロコーディングでは儀式ゼロのまま利用でき、必要に応じてエージェント不変のデフォルト AI 憲法（`Layer 0.5`）、`$0` 決定論的反射（Reflexes）、そして `<= 5s` グローバルキルスイッチで統治された Autopilot v2 をオプトインできます。
 
-- **衝突しない並列エージェント。** アトミックなカードクレームとファイルスコープ・ロックにより、同一チェックアウト内の `owns_paths` 重複を拒否します。worktree をまたぐ場合は警告し、`strict_path_locks: true` で厳格に拒否できます。
-- **「完了」＝検証済み。** カードは `verify` レシート（終了コード記録・SHA-256 固定）が揃ったときのみ完了とみなされ、オプションの Skeptic QA ゲートや PR Proof Packet を組み合わせられます。
-- **チャットを超えて残るメモリ。** 決定、状態、履歴はコードと同じ Git に保存されるため、別セッションや別エージェントでも前回の続きから正確に再開できます。`eos rewind` は失敗した試行を巻き戻しつつ負の記憶を残します。
-- **ローカルかつ無料。** AGPL-3.0 ライセンス、純粋な Python 3.10+ 標準ライブラリ＋ `PyYAML` のみで構成。EOS コアが LLM や API キーを呼び出すことはなく、既存のサブスクリプションがそのまま動きます。
-- **機械的ガードレール。** カード単位の予算管理、非公開ストリーム、ゼロトラスト参加者サンドボックス、`<= 5s` グローバルキルスイッチ付きオプトイン Autopilot、さらに Lean 4 と TLA+ で機械検証されたコア並行性・セキュリティ規則を備えます。
+**対応環境：** Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI（Google Workspace Gemini 含む）· Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · さらに任意の MCP / ACP クライアントやエージェントフレームワーク（LangGraph、CrewAI、PydanticAI、OpenAI / Anthropic Agent SDK）。詳細は[対応 MCP クライアントとオーケストレーター](#対応-mcp-クライアントとオーケストレーター)を参照してください。
 
-### 対応クライアント
+**EOS の比較：** ホスト型ソフトウェアファクトリーや単一ベンダーのハーネスとは異なり、EOS はお使いのコーディングエージェントを置き換えたりクラウドデータベースに状態を強制移行させたりしません — 並列比較は **[EOS 比較マトリクス（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)** をご覧ください。
 
-Claude Code · OpenAI Codex · Google Antigravity · Gemini CLI（Google Workspace Gemini 含む）· Grok Build (Cursor) · OpenClaw · Cognition Devin · OpenCode · Cline · Roo Code · Windsurf · Zed · Block Goose · Sourcegraph Amp · VS Code / GitHub Copilot · Claude Desktop · さらに `--client generic` や `eos acp serve` を通じた任意の MCP / ACP クライアントおよびエージェントフレームワーク（LangGraph、CrewAI、PydanticAI、OpenAI / Anthropic Agent SDK）。詳細は[対応 MCP クライアントとオーケストレーター](#対応-mcp-クライアントとオーケストレーター)を参照してください。
+**スター＆フォロー：** EOS がワークフローの助けになったら、ぜひ **[⭐ リポジトリにスターを付け](https://github.com/novaspivack/eos)**、**Watch → Custom → Releases**（または [Releases Atom フィード](https://github.com/novaspivack/eos/releases.atom)）を購読し、[Discussions](https://github.com/novaspivack/eos/discussions) にご参加ください。
 
-### クイックスタート（約 60 秒）
+*他言語版：🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *（さらに **EOS ダッシュボード UI** はアラビア語・ヘブライ語 RTL を含む **14 言語**に対応しています）*
 
-必要なもの：Git と Python 3.10+。
+---
+
+## EOS が存在する理由
+
+AI コーディングエージェント（**Antigravity、Claude Code、Codex、Grok Build（旧 Cursor）**）で本格的なソフトウェアや研究プロジェクトを構築すると、誰もがすぐに 5 つの壁にぶつかります：
+
+- **コンテキスト劣化とセッション記憶喪失：** 長いチャットは圧縮（コンパクション）やリセットが起き、エージェントは昨日の設計判断、未解決のバグ、制約の理由を忘れてしまいます。
+- **ステータス乖離（Status drift）：** 計画はある Markdown ファイルに、チェックボックスは別のファイルに、チャットの要約はさらに別の場所に散らばり、実際に何が完了し、何がブロックされ、次に何へ着手して安全なのか誰も分からなくなります。
+- **未検証の「完了（done）」主張：** 後からコードが変更されたり、テストが再実行されていなかったり、独立検証がないままエージェントが勝利宣言してしまいます。
+- **マルチエージェントと人間の衝突：** 並列セッションが同じファイルを上書きしたり、エージェントの編集中に人間が作業の優先度を組み替えたりします。
+- **孤立したチャットとツールロックイン：** 別々のチャット、異なる IDE、外部 PM SaaS ツールの間には、ファイル所有権を交渉したり、クリーンに一時停止したり、Git 内に状態を保持したりする共通手段がありません。
+
+EOS は、Cursor、Claude Code、Codex、Antigravity をまたいで約 **1,500 万行のエージェントコード** を書いた実戦経験から直接生まれました（[誕生の経緯を読む](#eos-はどのように作られたか)）。お使いのコーディングモデルと IDE が**頭脳**であり、EOS はそれらをつなぐ **Git ネイティブ神経系**です — 共有メモリ（`DECISIONS.md`、GraphRAG `eos recall`、`eos rewind` ネガティブメモリ）、LLM を起こす前に動く `$0` ローカル反射神経、協調とシグナル伝達（`.eos-board/`、アトミックロック、ファイルスコープ予約）、そして安全ホメオスタシス（憲法ガードレール、予算ペーシング、`<= 5s` キルスイッチ、改ざん耐性検証レシート）を提供します。
+
+### なぜ EOS は内蔵 IDE スウォームを超強化するのか（重複ではない理由）
+
+Antigravity、Claude Code、Codex、Cursor に内蔵されたスウォームは、1 つのチャット内で並列サブエージェントを立ち上げるのに優れています — しかしそれらのワーカーは一時的で単一ツールに閉じており、1 セッションに限定されます。EOS はその下に共通の Git ネイティブ・コントロールプレーンとして座り、あらゆる内蔵スウォームの信頼性を劇的に高めます：
+
+- **クロス IDE Metaswarm：** 孤立した単一 IDE スウォームを協調動作する **Metaswarm** へと変え、Antigravity、Claude Code、Codex、Cursor が 1 つのリポジトリ上でライブプレゼンス、ファイルスコープ・ロック、スレッド化されたボードメッセージを共有できるようにします。
+- **コンパクション耐性 Git メモリ + `eos rewind` ネガティブメモリ：** 決定・計画・カード状態がチャットのリセットを超えて Git に生き残り、失敗した試行はクリーンにアーカイブされてネガティブメモリとして記録されるため、次のエージェントが同じ行き止まりを繰り返しません。
+- **衝突防止 Worktree + 改ざん耐性 PR Proof Packets：** 重複するファイル編集をマージコンフリクト発生前にブロックし、出荷されるすべての PR に正確な `HEAD` コミットへリンクされた SHA-256 検証レシートを添付します。
+- **オプションの憲法 Autopilot：** 連続的な無人実行を望む場合は、`$0` 決定論的反射（Reflexes）、因果決定ロールバック、および `<= 5s` キルスイッチを備えたポリシー境界付き Autopilot をオプトインできます。
+
+---
+
+## クイックスタート（60 秒）
+
+macOS または Linux 上の **Git** と **Python 3.10+**（`PyYAML`）が必要です。クラウドサーバー不要、データベース不要、API キー不要です。
 
 ```sh
 # 1. リポジトリに対する EOS の変更内容を事前プレビュー（読み取り専用 X-Ray、変更なし）
@@ -41,50 +69,13 @@ uvx epic-operating-system init --dry-run
 pip install epic-operating-system
 ```
 
-次に、お使いのコーディングエージェント（Claude Code、Codex、Antigravity、Grok Build、Windsurf、Gemini CLI）へ以下を 1 行貼り付けて導入します：
+次に、Git リポジトリ内で**任意の**コーディングエージェント（Claude Code、Codex、Antigravity、Cursor、Windsurf、Gemini CLI）へ次の 1 行を貼り付けてください：
 
 ```text
 Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md
 ```
 
-まず隔離コピーでノーリスクで試したい場合は[ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md)をご利用ください。詳細手順は [QUICKSTART.ja.md](QUICKSTART.ja.md) をご覧ください。
-
-### `v1.9.1` の新機能
-
-**`v1.9.1`：フルスタックのセキュリティ・制御強化、破壊的コマンド保護（`eos guard`）、常時自動センチネル、クロスプラットフォーム `eos service` & Turnstile 取り込み**（[`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [バックグラウンドサービスハンドブック](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [自律ライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)）：
-
-- **破壊的コマンドガード（`eos guard`）、`/freeze` & `gstack` 品質連携：** 純粋 Python `eos guard check-cmd` が破壊的シェルコマンド（`rm -rf`、`find -delete`、`bash -lc`、`git reset --hard`、`DROP TABLE`）を遮断し、`/freeze` が単一ディレクトリへの編集に限定します — Lean 4 モジュール #57（`DestructiveGuardGateMatrix.lean`）、`eos skills context-bill` 検査、機械的 `review_contract` リリースゲート、ポリシーサンドボックス化された `garrytan/gstack`（MIT）連携で裏付けられています。
-- **常時自動センチネル & クロスプラットフォーム `eos service`：** `claim`、`release`、`checkpoint` ごとに `.eos-board/sentinels/<epic_id_lower>.json` を自動更新し、`eos service render|install|status|uninstall` により macOS `launchd`、Linux `systemd --user`、Windows タスクスケジューラ上で非 root バックグラウンド監視・`$0` 反応ツリー・ダッシュボード・ループバック HTTP MCP をオプトイン運用できます。
-- **Turnstile お問い合わせフォーム、4 種の LLM プリセット追加 & `60` MCP ツール：** `#1 Inbox` へ送る Cloudflare Turnstile フォーム（[`cloudflare-turnstile-contact-form`](../../examples/integrations/cloudflare-turnstile-contact-form/README.md)）、**DeepSeek**・**xAI / Grok**・**Groq**・**Mistral**（`local` + `11` LLM プリセット）、`--client codex`（`16` MCP プリセット）、`60` MCP ツール（`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full; MCP `2025-06-18`）、`streams.py` の `2×+` 高速化を追加しました。
-- **深層 Roto-Rooter 強化 & 検証：** `24` 件のクロスシーム不具合を解消し、**57 Lean 4 モジュール / 471 公開定理**（`0 sorry`、`0 axiom`）、**9 TLA+ モデル / 18 設定**（`2,987,770` Fixed 状態）、**41 運用ハンドブック**、**84 問 FAQ**、**`2,178` UI キー × 14 言語**、定量的 Eval 回帰ゲート、敵対的カオスファジング、`12` シナリオ `$0` Sim-Lab（`--suite extended`）、`12` エージェント worktree 負荷検証、Wheel Stranger E2E へ拡張しました。
-
-<details>
-<summary><b>`v1.9.0` およびそれ以前のリリースのハイライト</b></summary>
-
-- **`v1.9.0` — 自律プロジェクトライフサイクル、デフォルト AI 憲法（`Layer 0.5`）、2 層サポート（`support@epicos.dev`）＆ Git ネイティブ・ナレッジファクトリー（[`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)）：** 非 Autopilot ゼロ税デフォルト、エージェント不変 5 条項 AI 憲法（`Layer 0.5`）、3 択ポリシースタジオ（`9` テンプレート、`8` 単調ダイヤル、Shadow Mode）、Autopilot v2（`3A–3D`）、因果ロールバック、2 層サポート `support@epicos.dev` + ループバック HTTP MCP（`owner_readonly`）、ナレッジファクトリー（`KFL`/`DEC`）、`O(N)` GraphRAG `eos recall`、クロスリポジトリリンク、`wait-human`、可逆アーカイブ／ゴミ箱、`DOC-19`、`/eos-govern`。
-
-- **`v1.8.0` — Inbox-to-Ship AI ファクトリー、デュアルメールブリッジ、`/eos-design` & リリース自動化（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)）：** 検疫済み Stream #1 `Inbox`（`eos intake`）+ 書き込み専用ブラインド `inbox_only` MCP + デュアルメールブリッジ、Doctor `DOC-18`（`--fix-stale-locks`）、カスタマイズ可能なリリースプレイブック（`rel init-playbook`/`gate-check`）、`/eos-design`、`ready --score`、PR 証明 `Merge Confidence`、`eos_factory.yaml`、および独立 `--client gemini-cli`。
-
-- **`v1.7.0` — オプトイン Autopilot & Layer-1 セーフティカーネル（[`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）：** オプトイン `eos dispatch` Autopilot（`modules/autopilot/`）、Layer-1 不変 `allow:`/`deny:` ケイパビリティ格子、4 段階日次予算ペーシング、`<= 5s` グローバルキルスイッチ、`eos reflex` `$0.00` 反応型イベントツリー、SHA-256 固定 `eos skills`、ネイティブ `eos acp serve` JSON-RPC 2.0 サーバー、SuperPlane × `Verified by EOS` 連携。
-- **`v1.6.0` — オープンソース AI ソフトウェアファクトリー・コントロールプレーン（[`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)）：** ローカルハイブリッド記憶検索 `eos recall`（2 表 FTS5＋45 日減衰＋2 ホップグラフ橋渡し）、読み取り専用 `wake_on:` 条件トリガー（`DOC-16`）、2 ロールスタック `eos bakeoff` 评测（`1200×630` SVG スコアカード）、ホールドアウト検証（`verify --holdout`）、型付きペルソナ（`can_edit_code: false`）、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `eos sim-lab`、`eos top --portfolio`、OTLP/OpenCode/Devin FinOps、および `zed`/`goose`/`amp` プリセット。
-- **`v1.5.0`–`v1.5.2` — セキュリティ監査・ユニバーサル `Verified by EOS` バッジ & パワーフリート（[`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)）：** 全体横断の `exclude_private` 統一、直接プッシュ＆リリース向け `Verified by EOS` バッジ、ネイティブ Git worktree（`claim --worktree`）、`eos rewind` ネガティブメモリ、`eos top` ターミナルコントロールルーム、実証 FinOps リーダーボード、ネイティブ `/eos*` スラッシュコマンド。
-- **`v1.0.0`–`v1.4.0` — PR 証明パケット・`eos init`・`eos replay`・クロスモデルゲート & 14 言語 RTL UI（[`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)）：** 5 行の `Verified by EOS` PR 証明アクション、10 秒 `uvx epic-operating-system init`、ゼロ CDN `eos replay` ビルドムービー、オプトイン `Writer != Auditor`、PyPI + マーケットプレイス対応、Jira/Linear/Trello/Notion/Salesforce/Sentry 同期、`/fork` フェンス（`ForkedSessionError`）、14 言語 RTL ダッシュボード。
-
-技術詳細とリリース履歴の全文：**[CHANGELOG.md](../../CHANGELOG.md)** · **[最新リリース](https://github.com/novaspivack/eos/releases/latest)**
-
-</details>
-
-### ソフトウェアファクトリー・エージェントハーネス・フレームワークとの比較
-
-ホスト型ソフトウェアファクトリーはリモートサーバー上でエージェントを実行し、エージェントハーネスは単一のコーディングループをラップし、SDK フレームワークは独自のオーケストレーション構築を要求します。**EOS は 100% 無料・ローカルファースト・Git ネイティブなコントロールプレーンであり、あなた自身のリポジトリ内で既に利用しているすべての AI コーディングエージェント（`Claude Code`、`Codex`、`Antigravity`、`Cursor`、`Gemini CLI`、`OpenClaw` など）を協調・記憶・検証します** — サーバー不要、データベース不要、データはマシン外へ出ません。
-
-ホスト型・セルフホスト型ソフトウェアファクトリー、エージェントハーネス、マルチエージェントフレームワークとの詳細な比較（および併用方法）は **[EOS 比較マトリクス（`docs/COMPARISON_MATRIX.md`）](../../docs/COMPARISON_MATRIX.md)** をご覧ください。
-
-### リポジトリにスターを付けてリリースを購読する
-
-EOS が役に立ったらぜひ **[⭐ スターを付ける](https://github.com/novaspivack/eos)** をクリックしてください。最新バージョンの通知を受け取るには **Watch → Custom → Releases** または [Releases Atom フィード](https://github.com/novaspivack/eos/releases.atom)をご利用ください。ご質問・アイデアは [Discussion](https://github.com/novaspivack/eos/discussions) へどうぞ。
-
-*他言語版：🇺🇸 [English](../../README.md) · 🇨🇳 [简体中文](README.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](README.ko.md) · 🇪🇸 [Español](README.es.md) · 🇧🇷 [Português](README.pt-BR.md) · 🇩🇪 [Deutsch](README.de.md) · 🇫🇷 [Français](README.fr.md)* *（**EOS ダッシュボード UI** はアラビア語・ヘブライ語 RTL を含む **14 言語**に対応しています）*
+まず隔離された兄弟コピーで 100% 元に戻せる試用を行いたい場合は **[ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md)** をご利用ください。手動の CLI フラグ、スターターエピック、オプションモジュール、IDE プラグイン設定が必要ですか？ **[QUICKSTART.ja.md](QUICKSTART.ja.md)** をご覧いただくか、**[フルセットアップ・公式 IDE プラグイン・安全なアップグレード](#フルセットアップ公式-ide-プラグイン安全なアップグレード)** へお進みください。
 
 ---
 
@@ -92,73 +83,121 @@ EOS が役に立ったらぜひ **[⭐ スターを付ける](https://github.com
 
 > **プラットフォーム全体アーキテクチャツリー（`1.` – `11.3`）：** EOS の全サブシステム、統合、ガードレール、オプションモジュール、手法、ハンドブックを番号付き階層で一望したい場合は **[EOS プラットフォーム構成・機能マップ（`docs/PLATFORM_ARCHITECTURE_MAP.md`）](../../docs/PLATFORM_ARCHITECTURE_MAP.md)** をご覧ください。
 
-1. [EOS が存在する理由](#eos-が存在する理由)
-2. [クイックスタート（2分で完了）](#クイックスタート2分で完了)
-3. [コア語彙と運用モデル](#コア語彙と運用モデル)
-4. [Metaswarm・マルチ IDE・マルチユーザーセキュリティ](#metaswarmマルチ-ideマルチユーザーセキュリティ)
-5. [ネイティブ MCP サーバー・マスターオーケストレーター・アラート連携](#ネイティブ-mcp-サーバーマスターオーケストレーターアラート連携)
-6. [ダッシュボードツアーとライブインタラクティブショーケース](#ダッシュボードツアーとライブインタラクティブショーケース)
-7. [形式的検証とエンジニアリングガードレール](#形式的検証とエンジニアリングガードレール)
-8. [エージェント指示・運用ルール・ダッシュボードチャット](#エージェント指示運用ルールダッシュボードチャット)
-9. [コンポーザブルなオプションモジュールと純粋 YAML ブループリント](#コンポーザブルなオプションモジュールと純粋-yaml-ブループリント)
-10. [CLI チートシート](#cli-チートシート)
-11. [ドキュメントとサンプル](#ドキュメントとサンプル)
-12. [運用上の境界](#運用上の境界)
-13. [EOS はどのように作られたか](#eos-はどのように作られたか)
-14. [コントリビューション・セキュリティ・マルチエージェントクレジット](#コントリビューションセキュリティマルチエージェントクレジット)
-15. [ライセンス](#ライセンス)
+1. [EOS の使い方](#eos-の使い方)
+   - [1. 単一 IDE での日常的なコーディング](#1-単一-ide-での日常的なコーディング)
+   - [2. 複数 IDE を同時に使った日常的なコーディング](#2-複数-ide-を同時に使った日常的なコーディング)
+   - [3. Metaswarm（チャット・IDE・マシンを横断するスウォームのスウォーム）](#3-metaswarmチャットideマシンを横断するスウォームのスウォーム)
+   - [4. オプションのインテリジェント憲法自律実行（Autopilot）](#4-オプションのインテリジェント憲法自律実行autopilot)
+   - [5. ドメインファクトリーと特化型ユースケース](#5-ドメインファクトリーと特化型ユースケース)
+2. [`v1.9.2` の新機能](#v192-の新機能)
+3. [フルセットアップ・公式 IDE プラグイン・安全なアップグレード](#フルセットアップ公式-ide-プラグイン安全なアップグレード)
+4. [コア語彙と運用モデル](#コア語彙と運用モデル)
+5. [Metaswarm・マルチ IDE・マルチユーザーセキュリティ](#metaswarmマルチ-ideマルチユーザーセキュリティ)
+6. [ネイティブ MCP サーバー・マスターオーケストレーター・アラート連携](#ネイティブ-mcp-サーバーマスターオーケストレーターアラート連携)
+7. [ダッシュボードツアーとライブインタラクティブショーケース](#ダッシュボードツアーとライブインタラクティブショーケース)
+8. [形式的検証とエンジニアリングガードレール](#形式的検証とエンジニアリングガードレール)
+9. [エージェント指示・運用ルール・ダッシュボードチャット](#エージェント指示運用ルールダッシュボードチャット)
+10. [コンポーザブルなオプションモジュールと純粋 YAML ブループリント](#コンポーザブルなオプションモジュールと純粋-yaml-ブループリント)
+11. [CLI チートシート](#cli-チートシート)
+12. [ドキュメントとサンプル](#ドキュメントとサンプル)
+13. [運用上の境界](#運用上の境界)
+14. [EOS はどのように作られたか](#eos-はどのように作られたか)
+15. [コントリビューション・セキュリティ・マルチエージェントクレジット](#コントリビューションセキュリティマルチエージェントクレジット)
+16. [ライセンス](#ライセンス)
 
 ---
 
-## EOS が存在する理由
+## EOS の使い方
 
-AI コーディングエージェント（**Antigravity、Claude Code、Codex、Grok Build（旧 Cursor）**、またはマルチエージェントスウォーム）を使って本格的なソフトウェアや研究プロジェクトを構築すると、誰もがすぐに同じ壁にぶつかります。
+今日の作業に合ったレベルから始められます — すべての階層で基盤となるプレーンファイルの Git 状態は共通であり、ソロ作業時に余計な儀式は一切ありません。
 
-- **コンテキスト劣化とセッション記憶喪失：** 長いチャットは圧縮（コンパクション）やリセットが起き、エージェントは昨日の設計判断、未解決のバグ、制約の理由を忘れてしまいます。
-- **ステータス乖離（Status drift）：** 計画はある Markdown ファイルに、チェックボックスは別のファイルに、チャットの要約はさらに別の場所に散らばり、実際に何が完了し、何がブロックされ、次に何へ着手して安全なのか誰も分からなくなります。
-- **未検証の「完了（done）」主張：** 後からコードが変更されたりテストが再実行されていなかったりするのに、エージェントがタスクを完了扱いにしてしまいます。
-- **マルチエージェントと人間の衝突：** スウォームのワーカーが作業中に人間が優先度を変更・編集したり、並列エージェント同士が同じファイルを上書きしたりします。
-- **孤立したチャットとサイロ化したスウォーム：** 同じコーディングアプリ内であっても、あるいは異なるツールやチームメンバーのマシン間であっても、別々のチャットやスウォーム同士が会話したり、ファイル所有権を交渉したり、互いに干渉せずクリーンに一時停止したりする標準手段がありません。
-- **重量級ツールの負担：** 外部の PM ツール、クラウドデータベース、SaaS 同期デーモンはオフラインワークフローを壊し、プロジェクトの状態を Git の外に閉じ込めてしまいます。
+### 1. 単一 IDE での日常的なコーディング
 
-**EOS は、リポジトリ内のプレーンな Git 管理された Markdown と YAML ファイルを、厳格で自己検証可能な神経系へと変えることで、これらを解決します。**
+開発者 1 人・IDE 1 つ（**Antigravity、Claude Code、Codex、または Cursor**）であっても、EOS は壊れやすいチャットメモリをスペック駆動カード、アトミッククレーム、リンク済み Git worktree、そして `eos rewind` ネガティブメモリへと置き換えます。コードベースが成長するにつれて、設計判断・過去の修正（`eos recall`）・検証レシートがスレッドのコンパクションで消えることなく Git 内に蓄積されます — そして同じ IDE 内で 2〜3 個の並列チャットを開いても、EOS が宣言済み `owns_paths` をロックするため並列セッション同士がファイルを上書きすることは決してありません（[ユーザーガイド](../../docs/USER_GUIDE.md) · [Worktree & `eos rewind` ハンドブック](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)）。
+
+### 2. 複数 IDE を同時に使った日常的なコーディング
+
+1 台のマシン上で同じリポジトリに対して **Antigravity、Claude Code、Codex、Cursor** を招待もサーバーもなしで並走させます。各セッションは `owns_paths` ロック付きで自身のカードをクレームし、ローカルのクロスセッションボード（`.eos-board/`）でコントラクトを協調し、フォークされたセッションの衝突（`ForkedSessionError`）から保護され、ローカルのループバックダッシュボードへ進捗をリアルタイム表示します（[ローカル Metaswarm ハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
+
+### 3. Metaswarm（チャット・IDE・マシンを横断するスウォームのスウォーム）
+
+**Metaswarm** は、別々の IDE チャット、CLI セッション、チームメイトのノート PC、またはクラウドワーカーコンテナ上の複数の独立したスウォームを 1 つの統制されたチームとして協調させます。組み込みの **Swarm Chaining Sentinels** により、複数波の夜間実行が上流コミットの CI 通過までクリーンに待機でき、オプションの**プログラムオーケストレーター**（`--role program-lead`）と**マスターオーケストレーター**がマルチ worktree 実行を監督します。外部コントリビューターやマルチデバイス同期に向けて、EOS はリポジトリ外のサプライチェーン検証（`~/.eos/bin/eos verify-repo`）、強化 OCI サンドボックス、PII ゼロの公開ポータル（**Community Team Swarm**）を強制します。
+
+プロンプト内でメッセージボードに一切言及せずに起動した 2 つの独立した Antigravity `/swarm` セッション（`S4-01` と `S4-02`）が、双方とも `AGENTS.md` を通じて互いの存在を発見し、ファイルスコープをロックし、5 通のスレッドメッセージで共通コントラクトを交渉し、結合テスト 107/107 に合格して順次コミットをクリーンに着地させた実例です：
+
+![EOS ボード上のライブ 2 スウォーム Metaswarm 交渉](../../docs/images/metaswarm-live-negotiation.jpg)
+
+### 4. オプションのインテリジェント憲法自律実行（Autopilot）
+
+単純なヘッドレスループは闇雲にトークンを消費し、終了コード `0` を盲信します。EOS のオプトイン **Autopilot v2**（`--with-module autopilot`）は、境界付き `eos dispatch` 実行とエージェント不変の**デフォルト EOS AI 憲法（`Layer 0.5`）**、**3 択ポリシースタジオ**内の **8 つの調整可能な自律ダイヤル**（厳格な制約から創造的な目標探索まで）、**`$0` 決定論的 Reflexes**、**`<= 5s` グローバルキルスイッチ**、そして人間のコミットで停止し菱形依存関係を保持する**因果意思決定ロールバック（Causal Decision Rollback）**を組み合わせます（[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
+
+> [!TIP]
+> **スマート 3 層モデルルーティング（連続実行を高速かつ低コストに）：** 常にあなたの選択です — アーキテクチャやレビューの厳密さを損なうことなく無人の Autopilot 実行を高速かつ費用対効果高く保つため：
+> 1. **`$0` 決定論的レイヤー：** ポーリング、受信箱フィルタリング、イベントトリアージには `eos reflex` と `wake_on:` トリガーを使用します（`$0` LLM トークン）。
+> 2. **連続ループ向けローカル／コスト最適化ホストモデル：** 長時間の無人 Autopilot ループは、高価なフロンティアモデルではなくローカルホストモデル（**Ollama**、**LM Studio**、**vLLM**）またはコスト最適化ホストモデル（**DeepSeek**、**OpenRouter** Flash/mini）へルーティングすることを推奨します。
+> 3. **高度な判断にフロンティアモデル：** フロンティアモデルは設計（`/eos-design`）、複雑な複数ファイルデバッグ、独立したクロスモデル `@verifier` 監査（`Writer != Auditor`）に温存します。
+
+### 5. ドメインファクトリーと特化型ユースケース
+
+EOS のコアはプレーンな Git ネイティブカード、ストリーム、機械的検証ゲートで構成されているため、同じエンジンがオプションの依存ゼロモジュールとブループリントを通じて特化型ワークフローを駆動します：
+
+- **ソフトウェアファクトリー：** 検疫された `#1 Inbox` 投入物（`eos intake`、メールブリッジ、Turnstile フォーム、Jira/Linear/GitHub 同期）を、`Verified by EOS` 証明パケットと Merge Confidence を備えたレビュー・テスト済み PR へ変換します（[受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [PR 証明パケットハンドブック](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)）。
+- **ナレッジファクトリー：** 散在するチームノウハウを、統治対象のコードや決定事項にリンクされた Git バージョン管理の `KFL`/`DEC` ナレッジカード（*Skills*、*Domain Knowledge*、*Data Access*）へ整理し、`O(N)` GraphRAG `eos recall` で検索可能にします。**EOS がナレッジを削除・消去・サイレント期限切れにすることは決してありません** — 有効期限（`valid_until`、`ttl_days`）は厳格に非破壊なドキュメント陳腐化レビュー通知としてのみ機能します（[Git ネイティブ・ナレッジファクトリーハンドブック](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
+- **理論研究：** 数学、物理学、研究プログラム全体で仮説、導出、反証、および `stale_premise` アラートを追跡します（[研究 & 理論ハンドブック](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)）。
+- **Lean 4 証明スウォーム：** 凍結された定義と互いに素なリーフ証明ファイルに対して 5〜100+ 体の並列エージェントによる Lean 4 定理証明を協調させ、自動 `#print axioms` チェックを実行します（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)）。
+- **CRM と業務運用（CRM & Business Operations）：** 厳格な PII コミット防止ガードを備えた gitignore 済みプライベートストリームで、パートナー／投資家パイプライン、アウトリーチ周期、ウォッチリストを管理します — DevOps/SRE とは明確に区別されています（[CRM と業務運用ハンドブック](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)）。
+- **AutoResearch / 評価ラチェット：** ロックされた評価スクリプトと追記専用リーダーボードを用いて Karpathy 流の機械的オラクル最適化ループ（`greedy` または上位 $k$ 件の `beam`）を実行します（[実験 & AutoResearch ハンドブック](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
+- **マスターオーケストレーター / 参謀長 & 自律ボットフリート：** 最小権限 MCP（`60` ツール、`5` プロファイル）経由で OpenClaw、Claude Desktop/Cowork、Antigravity、Cursor、または Gemini CLI を接続し、複数リポジトリの開発および企業ボットフリートを監督します（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [自律ボットフリートハンドブック](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)）。
+- **SRE & インシデント運用：** 厳格に読み取り専用のマルチプレーン健全性スイープを実行し、異常を `INC-*`/`BUG-*` カードへ隔離し、非難なきポストモーテムループを完結させます（[SRE & インシデント運用ハンドブック](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)）。
+- **Demo Project & 衝突ラボ：** 同梱の 16 エピックショーケースを探索したり、ライブのマルチ IDE 協調をローカルで 30 秒以内にストレステストしたりできます（[Demo Project & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)）。
 
 [↑ 目次へ戻る](#目次)
 
 ---
 
-## クイックスタート（2分で完了）
+## `v1.9.2` の新機能
 
-> 順を追った詳しい手順は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** または **[インストールガイド](../../docs/INSTALLATION.md)** をご覧ください。
+**`v1.9.2`：編集・ポジショニング刷新、全 41 ガイドへの標準 5 部構成ハンドブックアーキテクチャ適用 & スマートモデルルーティング指針**（[`CHANGELOG.md#192--2026-12-10`](../../CHANGELOG.md#192--2026-12-10) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [ハンドブック一覧](../../docs/handbooks/README.md)）：
 
-### 動作要件
+- **ブレイクスルー優先のフロントドア & 「冗長ではなく超強化」ポジショニング：** `README.md`、`QUICKSTART.md`、および `docs/COMPARISON_MATRIX.md` を再構成し、開発者が EOS の存在理由、内蔵 IDE スウォーム（Antigravity、Claude Code、Codex、Cursor）をどのように超強化するか、そしてソロコーディングから Metaswarm・憲法 Autopilot・ドメインファクトリーへどう進むかを即座に把握できるようにしました — 目次は 60 秒クイックスタートの直後に配置しています。
+- **全 41 ガイドへの標準 5 部構成ハンドブックアーキテクチャ適用：** `docs/DOCS_STYLE_GUIDE.md` と `docs/handbooks/` 内の全ハンドブックに統一された段階的開示構造（*エグゼクティブサマリー → 実世界のユースケース → 具体例 → ステップバイステップ設定 → 完全技術仕様*）を確立し、技術的深度を 100% 維持しました。
+- **ナレッジファクトリー、業務運用 & Autopilot ガイダンスの明確化：** ナレッジファクトリーの TTL は非破壊的なドキュメント陳腐化レビュー通知に過ぎないこと（EOS がナレッジを削除することは決してないこと）を冒頭で明記し、`CRM & Business Operations` を DevOps/SRE との混同から明確に切り離し、連続 Autopilot 実行向けのユーザー選択型**スマート 3 層モデルルーティング**指針を追加しました。
+- **14 ファイル多言語同期：** `docs/i18n/` 配下の全 7 言語版 `README.<lang>.md` および 7 言語版 `QUICKSTART.<lang>.md` フロントドア翻訳を厳密な SHA-256 一致状態で同期しました。
 
-- **Git（必須）：** EOS は Git リポジトリ専用に設計されています。Git が決定のイミュータブルな監査証跡、ロールバック安全性、ローカル／プライベート状態の `.gitignore` 分離、デバイス間の協調を提供します。
-- **Python 3.10+** および `PyYAML`（macOS または Linux）。
+<details>
+<summary><b>`v1.9.1`、`v1.9.0` およびそれ以前のリリースの新機能を見る</b></summary>
 
-### 方法 A：コーディングエージェントによる自動セットアップ（推奨 — 1 プロンプト）
+- **`v1.9.1` — フルスタックのセキュリティ・制御強化、破壊的コマンド保護（`eos guard`）、常時自動センチネル、クロスプラットフォーム・バックグラウンドサービス & Turnstile 取り込み（[`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [バックグラウンドサービスハンドブック](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)）：** Lean 4 モジュール #57（`DestructiveGuardGateMatrix.lean`）に裏付けられた純粋 Python `eos guard check-cmd` + `/freeze`、受動的 `eos skills context-bill`、機械的 `review_contract` ゲート、および `garrytan/gstack` MIT 連携を追加。エピックごとの自動 `.eos-board/sentinels/` 維持、クロスプラットフォーム非 root `eos service`（`launchd`、`systemd --user`、Windows タスクスケジューラ）、Cloudflare Turnstile Web コンタクトフォーム、DeepSeek・xAI/Grok・Groq・Mistral LLM プリセット（`local` + `11` プリセット）、`--client codex`（`16` MCP プリセット）、`60` MCP ツール（`25/25/1/58/60`、MCP `2025-06-18`）、`2×+` 高速なコールドスナップショット索引、および `24` 件のクロスシームセキュリティ／制御修正（`57` Lean 4 モジュール / `471` 定理、`9` TLA+ モデル、`41` ハンドブック、`84` FAQ、`2,178` UI キー × 14 言語、`12` シナリオ Sim-Lab）。
 
-自分のリポジトリの隔離コピーで試す**リスクゼロのドライラン**から、**新規**または**既存**リポジトリへの本格導入まで、安心できるレベルを選べます。Git リポジトリ内で**任意の**コーディングエージェント（**Antigravity、Claude Code、Codex、Grok Build（旧 Cursor）、Windsurf、Gemini CLI**）を開き、次の 1 行を貼り付けてください。
+- **`v1.9.0` — 自律プロジェクトライフサイクル、デフォルト AI 憲法（`Layer 0.5`）、2 層サポート（`support@epicos.dev`）＆ Git ネイティブ・ナレッジファクトリー（[`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)）：** 非 Autopilot ゼロ税デフォルト、エージェント不変 5 条項デフォルト EOS AI 憲法（`Layer 0.5`）、3 択ポリシースタジオ（`9` テンプレート、`8` ダイヤル、Shadow Mode）、Autopilot v2（`3A–3D`）、因果意思決定ロールバック、2 層サポート（`support@epicos.dev`）+ ループバック HTTP MCP（`owner_readonly`）、Git ネイティブ・ナレッジファクトリー（`KFL`/`DEC`）、`O(N)` GraphRAG `eos recall`、クロスリポジトリリンク、`wait-human`、可逆アーカイブ／ゴミ箱、`DOC-19`、`/eos-govern`。
 
-- **まず自分のリポジトリで EOS を試したい場合（100% 元に戻せるドライラン）：** リポジトリを隔離された兄弟フォルダ（`../<repo>-eos-trial`）へクローンし、その試行用コピー内に完全動作する `eos/` ランタイムとリポジトリローカルのエージェントルールを組み込み、*あなた自身のコードベース*上でライブダッシュボードを起動します。**元のリポジトリ、`main` ブランチ、グローバル IDE ファイルには一切触れません**（完全なプレイブック：**[DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**）。
+- **`v1.8.0` — Inbox-to-Ship AI ファクトリー、メール取り込みブリッジ、厳密 `/eos-design` & リリースプレイブック自動化（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)）：** 検疫済み Stream #1 `Inbox`（`eos intake`）+ ブラインド `inbox_only` MCP + デュアルメールブリッジ、Doctor `DOC-18`（`--fix-stale-locks`）、カスタマイズ可能なリリースプレイブック（`rel init-playbook`/`gate-check`）、`/eos-design`、`ready --score`、PR 証明 `Merge Confidence`、`eos_factory.yaml`、独立 `--client gemini-cli`。
 
-```markdown
-Do a zero-risk, reversible EOS dry run on this repo by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local EOS checkout).
-```
+- **`v1.7.0` — オプトイン Autopilot & Layer-1 セーフティカーネル（[`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Autopilot & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）：** オプトイン `eos dispatch` Autopilot（`modules/autopilot/`）、Layer-1 不変 `allow:`/`deny:` ケイパビリティ格子、Green/Amber/Orange/Red 予算ペーシング、`<= 5s` グローバルキルスイッチ（`os.killpg` + ボード一時停止）、`$0.00` `eos reflex` 反応型ツリー、SHA-256 固定 `eos skills`、ネイティブ `eos acp serve` JSON-RPC 2.0 アダプター、SuperPlane × `Verified by EOS` 連携。
 
-- **リポジトリへ導入する準備ができている場合（新規・既存リポジトリ、またはアップグレード）：** EOS のドキュメントを読み、ルール競合を監査（`check-rules` / `doctor`）し、編集前にあなたの承認を求め、追記するエージェントルールを可逆な `<!-- eos:start --> ... <!-- eos:end -->` マーカーで囲み（1 コミットでクリーンに導入）、すべてを検証し、ダッシュボード起動コマンドを表示して、対話式の 5 択ネクストステップメニューで完了します（完全なプレイブック：**[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md)**）。
+- **`v1.6.0` — オープンソース AI ソフトウェアファクトリー・コントロールプレーン（[`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)）：** ローカルハイブリッド `eos recall`（2 表 FTS5＋45 日減衰＋2 ホップグラフ橋渡し）、読み取り専用 `wake_on:` 条件トリガー（`DOC-16`）、2 ロールスタック `eos bakeoff`（`1200×630` SVG スコアカード）、Holdout Scenarios（`verify --holdout`）、型付きペルソナ（`can_edit_code: false`）、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `eos sim-lab`、`eos top --portfolio`、OTLP/OpenCode/Devin FinOps、`zed`/`goose`/`amp` プリセット。
 
-```markdown
-Set up this repo to use EOS by reading and following https://raw.githubusercontent.com/novaspivack/eos/main/instructions/GET_STARTED_PROMPT.md (or `instructions/GET_STARTED_PROMPT.md` in my local EOS checkout).
-```
+- **`v1.5.0`–`v1.5.2` — セキュリティ監査・ユニバーサル `Verified by EOS` バッジ & パワーフリートパック（[`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)）：** 全体横断の `exclude_private` 統一、直接プッシュ＆リリース向け `Verified by EOS` バッジ、ネイティブ Git worktree（`claim --worktree`）、`eos rewind` ネガティブメモリ、`eos top` ターミナルコントロールルーム、実証 FinOps リーダーボード、ネイティブ `/eos*` スラッシュコマンド。
 
-> 自分のリポジトリには一切触れず、ちょっと EOS を覗いてみたいだけの場合は、下の **[このチェックアウトで EOS を直接試す（Demo Project）](#このチェックアウトで-eos-を直接試すdemo-project)** へ進んでください。
+- **`v1.0.0`–`v1.4.0` — PR 証明パケット・`eos init`・`eos replay`・クロスモデルゲート・トラッカー & 14 言語 RTL UI（[`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)）：** 5 行の `Verified by EOS` PR 証明アクション、10 秒 `uvx epic-operating-system init`、ゼロ CDN `eos replay` ビルドムービー、オプトイン `Writer != Auditor`、PyPI パッケージ + マーケットプレイスバンドル、Jira/Linear/Trello/Notion/Salesforce/Sentry 同期、`/fork` 安全性（`ForkedSessionError`）、14 言語 RTL ダッシュボード。
+
+技術詳細とリリース履歴の全文：**[CHANGELOG.md](../../CHANGELOG.md)** · **[最新リリース](https://github.com/novaspivack/eos/releases/latest)**
+
+</details>
+
+[↑ 目次へ戻る](#目次)
+
+---
+
+## フルセットアップ・公式 IDE プラグイン・安全なアップグレード
+
+1 プロンプトでの自動オンボーディングやリスクゼロの試用コピーについては、**[QUICKSTART.ja.md の方法 A](QUICKSTART.ja.md#1-方法-aコーディングエージェントによる自動セットアップ推奨)**（[GET_STARTED_PROMPT.md](../../instructions/GET_STARTED_PROMPT.md) · [DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)）をご利用ください。以下に完全な手動セットアップ、1 日目のワークフロー、プラグイン構成、アップグレード手順を示します。
 
 ### 方法 B：手動セットアップ（ステップバイステップ CLI）
 
 #### 1. プロジェクトへ EOS をインストールする（10 秒 `eos init` または PyPI / `install.py`）
 
-`uvx epic-operating-system init`（`eos init` — 安全な読み取り専用リポジトリ X-Ray、`gemini-cli` を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--uninstall`）で任意の Git リポジトリを 10 秒でブートストラップするか、PyPI からスタンドアロンの `eos` および `eos-mcp` CLI をグローバルインストール（`pip install epic-operating-system`）するか、既存の `AGENTS.md` を一切上書きせずに**完全な自己完結型 EOS ランタイム**をリポジトリへコピーできます。
+`uvx epic-operating-system init`（`eos init` — 安全な読み取り専用リポジトリ X-Ray、`gemini-cli` を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--uninstall`）で任意の Git リポジトリを 10 秒でブートストラップするか、PyPI から `eos` および `eos-mcp` をグローバルインストール（`pip install epic-operating-system`）するか、既存の `AGENTS.md` を一切上書きせずに完全な自己完結型 EOS ランタイムをリポジトリへコピーできます：
 
 ```sh
 # 10 秒オンボーディング（まず読み取り専用 X-Ray をプレビューするか、PyPI からスタンドアロン CLI を導入）
@@ -176,7 +215,7 @@ python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-
 # オプションのドメインモジュール（複数指定可: autopilot, experiments, github_bridge, lean, ops, releases, theory, trackers）
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 
-# オプションのグローバルトラスト CLI（~/.eos/bin/eos）と IDE プラグインバンドル（antigravity | claude | cursor | codex | opencode | cline | roo）
+# オプションのグローバルトラスト CLI（~/.eos/bin/eos）と IDE プラグインバンドル（antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp | gemini）
 python3 /path/to/eos/scripts/install_global.py
 python3 /path/to/eos/scripts/install_plugin.py --target antigravity
 ```
@@ -194,12 +233,12 @@ eos/eos_local_streams.yaml
 
 #### 2. 1 日目の基本ワークフロー（インストール後）
 
-低レベルなカードコマンドを手打ちして EOS を管理する必要はありません。`eos/EOS_AGENT_RULES.md` をツール（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc`）に組み込めば、コーディングエージェントが `claim`、`release`、`comment`、`validate` を自動で実行します。
+低レベルなカードコマンドを手打ちして EOS を管理する必要はありません。`eos/EOS_AGENT_RULES.md` をツール（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc`）に組み込めば、コーディングエージェントが `claim`、`release`、`comment`、`validate` を自動で実行します：
 
 1. **既存リポジトリへの導入 — またはエージェントとの新規プロジェクト計画：**
    - **既存コードベース：** コーディングエージェントに **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** を貼り付けると、既存の PRD・ロードマップ・コードを読み取り、既存ドキュメントをリネームせずにアクティブな作業を EOS エピックへ整理します（[既存リポジトリ導入ハンドブック](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
    - **新規プロジェクト：** 作りたいものをコーディングエージェントに伝え、最初のエピック・スペック・作業カードを作成させます。設計の重要度が高い場合は **Crucible**（並列スペシャリストによるセキュリティ／アーキテクチャ／UX レビュー）や組み込みの `hardened-epic` ブループリントを呼び出します（[ベストプラクティス & Crucible ハンドブック](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)）。
-2. **ライブダッシュボードを開く：** ローカルの書き込み可能ダッシュボード（または `scripts/install_global.py` 実行後に `~/.eos/bin/eos` 経由でマルチリポジトリ・ポートフォリオモード）を起動し、サブウェイマップの確認、ドラッグ操作によるカンバンキューの優先順位付け、保留中の判断（Decisions）の承認を行います。
+2. **ライブダッシュボードを開く：** ローカルの書き込み可能ダッシュボード（または `scripts/install_global.py` 実行後に `~/.eos/bin/eos` 経由でマルチリポジトリ・ポートフォリオモード）を起動し、サブウェイマップの確認、ドラッグ操作によるカンバンキューの優先順位付け、保留中の判断（Decisions）の承認を行います：
 
 ```sh
 # 単一リポジトリのダッシュボード（ループバック 127.0.0.1 専用）
@@ -215,7 +254,7 @@ python3 eos/epic.py site serve --writable --port 8765
 
 ### このチェックアウトで EOS を直接試す（Demo Project）
 
-自分のリポジトリに触れる前に動作を確かめたい場合は、EOS チェックアウト内でテストスイートを実行し、16 エピックで構成された合成 **Demo Project** を探索できます。
+自分のリポジトリに触れる前に動作を確かめたい場合は、EOS チェックアウト内でテストスイートを実行し、16 エピックで構成された合成 **Demo Project** を探索できます：
 
 ```sh
 python3 -m venv .venv
@@ -230,7 +269,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### 安全なアップグレード
 
-EOS はリポジトリ設定、カスタムフッター、`AGENTS.md` を保持したまま、アクティブなクレーム（claim）を壊す危険なアップグレードをブロックし、読み取り専用の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を自動実行して設定のズレを検出します（[インストールガイド](../../docs/INSTALLATION.md)）。
+EOS はリポジトリ設定、カスタムフッター、`AGENTS.md` を保持したまま、アクティブなクレーム（claim）を壊す危険なアップグレードをブロックし、読み取り専用の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を自動実行して設定のズレを検出します（[インストールガイド](../../docs/INSTALLATION.md)）：
 
 ```sh
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
@@ -245,9 +284,9 @@ EOS は重複しない 3 つの独立したレイヤーで構成されている�
 | :--- | :--- | :--- | :--- |
 | **1. リポジトリごとのランタイム** | `<repo>/eos/` | リポジトリローカルの CLI、ルール（`eos/EOS_AGENT_RULES.md`）、テンプレート、ブループリント、ローカルダッシュボード | `scripts/install.py --destination <repo> --upgrade` |
 | **2. グローバルトラスト CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
-| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/eos/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.config/amp/`） | EOS の 51 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**14 個のネイティブ `/eos*` スラッシュコマンド**（`/eos-design` と `/eos-govern` 含む） + **`15` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
+| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/eos/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.amp/`） | EOS の 58 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**14 個のネイティブ `/eos*` スラッシュコマンド**（`/eos-design` と `/eos-govern` 含む） + **`15` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
 
-- **すでにリポジトリごとに EOS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code、または Hermes** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な EOS チェックリストをオンデマンドで読み込みます。
+- **すでにリポジトリごとに EOS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code、Zed、Goose、Amp、または Hermes** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な EOS チェックリストをオンデマンドで読み込みます。
 - **6 エコシステムのマーケットプレイス & レジストリ対応：** ローカルインストーラー（`scripts/install_plugin.py`）に加え、EOS は **Antigravity**、**Claude Code**（`/plugin marketplace add novaspivack/eos`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add novaspivack/eos`）、**Nous Research Hermes**（[plugins/hermes-eos/README.md](../../plugins/hermes-eos/README.md)）、および **Official MCP Registry**（[server.json](../../server.json)）向けのネイティブマニフェストを同梱しています。
 - **プラグインを更新する前にリポジトリ／グローバル CLI をアップデートした場合は？** 何も壊れません — プラグインの MCP 設定は `~/.eos/bin/eos` をライブ実行し、8 行のポインタルールは各リポジトリ自身の `eos/EOS_AGENT_RULES.md` へ直接委譲します。古くなり得るのは任意の `eos-workflow` スキルコピーだけであり、`epic.py doctor` の **`DOC-10`**（および `install_global.py --upgrade`）がインストール済み IDE 全体で更新可能になったことを自動通知します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 
@@ -264,7 +303,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ### ワークフローを選ぶ（7 つのクイックスタート・ランブック）
 
-そのままコピー＆ペーストできるコマンド一式は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** と **[41 の運用ハンドブック](../../docs/handbooks/README.md)** に掲載されています。
+そのままコピー＆ペーストできるコマンド一式は **[QUICKSTART.ja.md](QUICKSTART.ja.md)** と **[41 の運用ハンドブック](../../docs/handbooks/README.md)** に掲載されています：
 
 1. **ソロコーディング：** 永続スペック、アトミックカード、ハッシュ結合証跡、ライブローカルダッシュボードを備えた環境で 1 体のコーディングエージェントを動かします（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
 2. **ローカル・マルチ IDE スウォーム：** Antigravity `/swarm`、Claude Code、Codex、Cursor を同じリポジトリ上でファイル衝突なく同時実行します（[ローカル・メタスウォームハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
@@ -280,7 +319,7 @@ python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
 
 ## コア語彙と運用モデル
 
-EOS は人間とエージェントの双方に共通する簡潔な語彙を採用しています（完全な辞書とプロンプトフレーズ集は **[docs/VOCABULARY.md](../../docs/VOCABULARY.md)** を参照してください）。
+EOS は人間とエージェントの双方に共通する簡潔な語彙を採用しています（完全な辞書とプロンプトフレーズ集は **[docs/VOCABULARY.md](../../docs/VOCABULARY.md)** を参照してください）：
 
 - **エピック（Epic）：** 独自のチャーター、依存関係グラフ、追記専用の決定ログを持つ、まとまりのある取り組み・機能ウェーブ・研究トラック。
 - **スペック（Spec）：** 設計上の真実（*何を*構築・検証するか）。スペックはクリーンに保たれ、生きたステータスチェックボックスを重複して持つことはありません。
@@ -289,7 +328,7 @@ EOS は人間とエージェントの双方に共通する簡潔な語彙を採�
 - **スウォーム（Swarm）：** 1 台のマシン上の 1 つのチャット内で動作するコーディネーターとそのサブエージェント群。
 - **メタスウォーム（Metaswarm）：** 複数のチャット、コーディングツール、チームメイトのノート PC、あるいはクラウドワーカーコンテナを横断する「スウォームのスウォーム」— すべて単一の共有 EOS 状態を通じて協調します。
 - **「カード化する（Card it）」：** アイデア、バグ、決定事項、フォローアップを永続的なカードにし、チャット履歴に埋もれて失われるのを防ぎます。
-- **名前付き厳格プラクティス：** 構造化されたワークフローをオンデマンドで呼び出します — **Crucibles**（並列スペシャリストレビュー）、**Cold-Eye & Align** 監査、**Cross-Seam Bug Hunt**（境界横断バグ探索）、**Architectural Hardening**（アーキテクチャ堅牢化）（[ベストプラクティスハンドブック](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)）。
+- **名前付き厳格プラクティス：** 構造化されたワークフローをオンデマンドで呼び出します — **Crucibles**（並列スペシャリストレビュー）、**Cold-Eye & Align** 監査、**Cross-Seam Bug Hunts**（境界横断バグ探索）、**Architectural Hardening**（アーキテクチャ堅牢化）（[ベストプラクティスハンドブック](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)）。
 
 ### EOS が他と違う理由
 
@@ -352,7 +391,7 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 
 ### ゼロトラスト・サプライチェーン & 参加者サンドボックス
 
-ソロリポジトリおよび自身のリポジトリ上のチームリーダーは、追加の摩擦ゼロで実行できます。外部または共有の Metaswarm に参加する場合、EOS はホストマシン、シークレット、トークン予算を自動的に保護します。
+ソロリポジトリおよび自身のリポジトリ上のチームリーダーは、追加の摩擦ゼロで実行できます。外部または共有の Metaswarm に参加する場合、EOS はホストマシン、シークレット、トークン予算を自動的に保護します：
 
 ```sh
 # 1. 公式 novaspivack/eos からリポジトリ外のグローバルトラスト CLI を一度インストール
@@ -380,7 +419,7 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 ## ネイティブ MCP サーバー・マスターオーケストレーター・アラート連携
 
-EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client Protocol（ACP）サーバー**（`eos mcp serve` / `eos acp serve`）と、オプションの **Metaswarm マスターオーケストレーター** が同梱されています。Node やサードパーティ SDK なしで、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**OpenAI Codex**、**Gemini CLI**（Google Workspace Gemini メール取り込み含む）、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Goose**、**Amp**、あるいはカスタムフレームワーク＆オーケストレーター（**LangGraph**、**CrewAI**、**PydanticAI**、**Repomix**、**DeepWiki**、**Agent Beacon**、**Factory**、**Jules**、**Alook/Discord**、**The Harness / Ghost Bot**）など、MCP や ACP 対応の任意のアシスタントやエージェントハブを、1 つまたは複数のリポジトリを統括する**参謀長（Chief of Staff, CoS）**として接続できます。全 `60` ツールが型付き `effect_class` および 5 状態の `outcome_state` 契約を宣言しています（プロトコル `2025-06-18`）。
+EOS には **依存関係ゼロの Model Context Protocol（MCP）サーバー**（`eos mcp serve`）と、オプションの **Metaswarm マスターオーケストレーター** が同梱されています。Node やサードパーティ SDK なしで、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**OpenAI Codex**、**Gemini CLI**（メール取り込み経由の Google Workspace Gemini 含む）、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、あるいはカスタムフレームワーク（**Factory**、**Google Jules**、**LangGraph**、**CrewAI**、**PydanticAI**、**Repomix**、**DeepWiki**、**Alook/Discord**、**The Harness**）など、MCP 対応の任意のアシスタントやエージェントハブを、1 つまたは複数のリポジトリを統括する**参謀長（Chief of Staff, CoS）**として接続できます。
 
 - **リアルタイムデスクトップ・Webhook・モバイルアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** を有効にするとブラウザデスクトップ通知を受け取れます。さらに、Zapier / IFTTT / n8n / Make / Slack / Discord / PagerDuty 向けのローカル専用・署名付きアウトバウンド Webhook（`epic.py notify`）を設定したり、OpenClaw の Telegram / WhatsApp / Slack / Discord リレーと EOS MCP を組み合わせて双方向モバイル承認を実現したりできます（[Webhooks & 自動化ブリッジハンドブック](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
 
@@ -390,7 +429,7 @@ EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client
 | :--- | :--- | :--- |
 | **常駐型・参謀長ハブ** | **OpenClaw** *（Telegram、WhatsApp、Slack、Discord、Web UI から 24/7 で EOS を操作）* | `--client openclaw` → `~/.openclaw/openclaw.json`（`mcp.servers`） |
 | **デスクトップ・エグゼクティブアシスタント** | **Claude Desktop / Claude Cowork**、**Antigravity** *（運用チャット + `/schedule`）* | `--client claude` または `--client antigravity`（`mcpServers`） |
-| **エージェント型コーディング IDE / CLI** | **Claude Code**、**Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**Windsurf**、**Zed**、**Goose**、**Amp**、**VS Code / GitHub Copilot**、**OpenAI Codex** | `--client claude\|devin\|gemini-cli\|codex\|cursor\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode`（`16` プリセット；Gemini CLI は `~/.gemini/settings.json`、VS Code は `servers`、Codex は `~/.codex/config.toml` の `[mcp_servers.eos]`） |
+| **エージェント型コーディング IDE / CLI** | **Claude Code**、**Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、**VS Code / GitHub Copilot**、**OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode`（Gemini CLI は `~/.gemini/settings.json`、VS Code は `servers`、Codex は `~/.codex/config.toml` の `[mcp_servers.eos]`） |
 | **カスタムエージェントフレームワーク** | **LangGraph**、**CrewAI**、**PydanticAI**、**OpenAI / Anthropic Agent SDK**、社内オーケストレーター | `--client generic`（標準ローカル `stdio` JSON-RPC 2.0） |
 
 > [!TIP]
@@ -413,13 +452,13 @@ EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client cline
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client roo
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client zed
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client goose
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client amp
+
+# 専用の書き込み専用ブラインド受信プロファイル（1 ツール：eos_intake_add、読み取り・リソース面 0）
+~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
 
 # OpenClaw（~/.openclaw/openclaw.json -> transport: "stdio" 付き mcp.servers）
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
@@ -428,7 +467,7 @@ EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client
 ~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
-生成されたブロックをユーザーレベルの MCP クライアント設定に貼り付けます。
+生成されたブロックをユーザーレベルの MCP クライアント設定に貼り付けます：
 
 ```json
 {
@@ -443,18 +482,18 @@ EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client
 
 ### 最小権限プロファイルと安全境界
 
-すべての MCP ツール呼び出しは Lean 4 で検証されたプロファイルゲートを通過します（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
+すべての MCP ツール呼び出しは Lean 4 で検証されたプロファイルゲートを通過します（[参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）：
 
 | プロファイル | 許可されるツール階層 | 想定ロール |
 | :--- | :--- | :--- |
-| **`readonly`** | `read`（`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due`, `eos_notify_status`, `eos_get_card_dirty_diff`, `eos_check_pr_proof`, `eos_list_worktrees`, `eos_worktree_status`, `eos_finops_leaderboard`）＋ `8` つのプライバシーフィルタ済み `eos://` リソース | ステータスダッシュボード、`O(N)` GraphRAG 検索（`eos_recall_related`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` 確認（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル読み取り専用確認、PR 証明準備状況、worktree 検査、FinOps リーダーボード、ダーティ差分検査、Webhook ステータス、読み取り専用監査（`25` ツール） |
+| **`readonly`** | `read`（`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due`, `eos_notify_status`, `eos_get_card_dirty_diff`, `eos_check_pr_proof`, `eos_list_worktrees`, `eos_worktree_status`, `eos_finops_leaderboard`）＋ `8` つのプライバシーフィルタ済み `eos://` リソース | ステータスダッシュボード、`O(N)` GraphRAG 検索（`eos_recall_related`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` ポリシーチェック（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル検査、PR 証明準備状況、リンク済み worktree 検査、FinOps リーダーボード、ダーティ worktree 差分検査、Webhook ステータス、ルール／センチネル／オーケストレーター監視、読み取り専用監査（`25` ツール） |
 | **`owner_readonly`** | `read`（同一の `25` 読み取り専用ツール）＋オーナー承認済みプライベートストリーム読み取りアクセス & `8` `eos://` リソース | 強化ループバック HTTP MCP（`eos mcp serve --transport http`）+ ゼロオープンポート Cloudflare Tunnel 経由のリモート個人アシスタント向け（`25` ツール；書き込みゼロ） |
 | **`inbox_only`** | `inbox_write`（`eos_intake_add` のみ、`eos://` リソース 0 件） | Cloudflare Email Worker、`support@epicos.dev` バックオフィス、Google Workspace Gemini、Webhook リレー向けの書き込み専用ブラインド受信 — リポジトリ読み取り表面積ゼロ（`1` ツール） |
-| **`cos`** *（デフォルト）* | `read` + `cos_write` + `inbox_write`（`eos_intake_add`, `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, `eos_promote_card`, `eos_worktree_gc`, `eos_rewind_card`, `eos_kill_switch_trigger`, `eos_reflex_tick`, `eos_knowledge_flag`, `eos_mandate_propose_amendment`, `eos_mandate_decide`, `eos_mandate_cosign`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_intake_reply_draft`, `eos_card_archive`, `eos_card_unarchive`, `eos_card_trash`, `eos_card_restore`, `eos_email_draft_outbound`, `eos_email_send_outbound`, `eos_email_process_owner`） | 参謀長オーケストレーション — ブラインド受信、カード起票、アトミックなバックログ昇格、worktree GC、リワインド、可逆アーカイブ／ゴミ箱、受信箱指示、ボード投稿、一時停止／再開、`<= 5s` キルスイッチ、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、Owner Email-to-CoS、センチネル、競合裁定、スケプティック QA（`58` ツール） |
-| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim`（`eos_claim`, `eos_release`） | 認可済みワークスペース内の実行エージェント（`60` ツール；型付き `effect_class` + `outcome_state`、すべての安全・憲法・クォータゲートを適用） |
+| **`cos`** *（デフォルト）* | `read` + `cos_write` + `inbox_write`（`eos_intake_add`, `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, `eos_promote_card`, `eos_worktree_gc`, `eos_rewind_card`, `eos_kill_switch_trigger`, `eos_reflex_tick`, `eos_knowledge_flag`, `eos_mandate_propose_amendment`, `eos_mandate_decide`, `eos_mandate_cosign`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_intake_reply_draft`, `eos_card_archive`, `eos_card_unarchive`, `eos_card_trash`, `eos_card_restore`, `eos_email_draft_outbound`, `eos_email_send_outbound`, `eos_email_process_owner`） | 参謀長オーケストレーション — カード起票、ブラインド受信、アトミックなバックログ昇格、worktree GC、リセット前アーカイブ付きリワインド、可逆カードアーカイブ／ゴミ箱、受信箱指示、ボード投稿、一時停止／再開、`<= 5s` キルスイッチ、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、Owner Email-to-CoS、センチネル、競合裁定、スケプティック QA（`58` ツール） |
+| **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim`（`eos_claim`, `eos_release`） | 認可済みワークスペース内の実行エージェント（`60` ツール；型付き `effect_class` + `outcome_state`、すべての安全・憲法・クオータゲートを適用） |
 
 - **ユーザー登録のみ & 強化ループバック HTTP：** EOS MCP は常に個人用クライアント設定へ `~/.eos/bin/eos` を指す形で登録し、信頼できない `.mcp.json` を自動実行しないでください。リモート個人アシスタントには `eos mcp serve --transport http`（厳格ループバックバインド + `0o600` SHA-256 Bearer トークン + `60 req/min` レート制限）を使用してください。
-- **人間専用の憲法・安全回避操作は非公開（`HUMAN_ONLY_ESCAPE_TOOLS`）：** `eos_trash_purge`、`eos_policy_activate`、`eos_mandate_steer`、`eos_decision_resolve_human`、`eos_decision_rollback`、ライブ送信（`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`）、サンドボックス解除、クォータ上書き、危険カード承認、チーム除名は `tools/list` から除外され、全 `5` プロファイルで無条件拒否されます。
+- **人間専用の憲法・安全回避操作は非公開（`HUMAN_ONLY_ESCAPE_TOOLS`）：** `eos_trash_purge`、`eos_policy_activate`、`eos_mandate_steer`、`eos_decision_resolve_human`、`eos_decision_rollback`、ライブ送信（`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`）、サンドボックス解除、クオータ上書き、危険カード承認、チーム除名は `tools/list` から除外され、全 `5` プロファイルで無条件拒否されます。
 
 [↑ 目次へ戻る](#目次)
 
@@ -465,9 +504,9 @@ EOS には **依存関係ゼロの Model Context Protocol（MCP）& Agent Client
 *以下のスクリーンショットはすべて同梱の合成 **Demo Project**（`examples/showcase-demo/` — 16 エピック、152 カード、38 件の決定、353 ノード・947 エッジの知識グラフ）から取得したものです。`examples/` 内のファイルがあなたのリポジトリにコピーされることはありません。*
 
 - **14 言語ローカライズ & 完全 RTL 対応：** 書き込み可能ビルド・読み取り専用ビルド・オフライン静的ビルドのいずれでも、**設定（Settings）**からダッシュボードを英語、スペイン語、フランス語、ドイツ語、ポルトガル語、日本語、簡体字・繁体字中国語、アラビア語（RTL）、韓国語、ヒンディー語、イタリア語、オランダ語、ヘブライ語（RTL）に切り替え可能 — ローカライズされた公開埋め込みウィジェット `<eos-progress-map>` にも対応しています。
-- **マルチモニター対応のポップアウト & ドックバックタブ：** **すべて折りたたむ（Collapse All）**の隣にある **`↗ Pop Out`** をクリックすると、アクティブな任意のタブ（**モジュール**を含む）を専用のスリムウィンドウとして切り離せ、**`↙ Dock Back`** で元に戻せます。テーマ、言語、カード／ボード更新はウィンドウ間でリアルタイムに同期されます。
+- **マルチモニター対応のポップアウト & ドックバックタブ：** **すべて折りたたむ（Collapse All）**の隣にある **`↗ Pop Out`** をクリックすると、アクティブな任意のタブ（**Modules** を含む）を専用のスリムウィンドウとして切り離せ、**`↙ Dock Back`** で元に戻せます。テーマ、言語、カード／ボード更新はウィンドウ間でリアルタイムに同期されます。
 
-1 コマンドでローカルのフルインタラクティブショーケースを起動できます（**[デモプロジェクト & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)** を参照）。
+1 コマンドでローカルのフルインタラクティブショーケースを起動できます（**[デモプロジェクト & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)** を参照）：
 
 ```sh
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
@@ -551,7 +590,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 </details>
 
 ### 設定（Settings）& ダッシュボードチャットモデル
-EOS 組み込みの `$0` オフラインローカルモードを使うか、Ollama、LM Studio（1 クリックモデル検出付き）、OpenRouter、OpenAI、Anthropic、または Gemini を生の API キーではなく環境変数名で接続できます（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
+EOS 組み込みの `$0` オフラインローカルモードを使うか、Ollama、LM Studio（1 クリックモデル検出付き）、OpenRouter、OpenAI、Anthropic、Gemini、DeepSeek、xAI / Grok、Groq、Mistral、またはカスタム OpenAI 互換エンドポイント（`local` + `11` プリセット）を生の API キーではなく環境変数名で接続できます（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
 
 ![EOS ダッシュボード 設定とモデル構成](../../docs/images/dashboard-settings.png)
 
@@ -559,15 +598,6 @@ EOS 組み込みの `$0` オフラインローカルモードを使うか、Olla
 <summary>ゼロ CDN エクスポートメニューをプレビュー（PNG スクリーンショット、JSON、Markdown &amp; PDF）</summary>
 
 ![EOS ダッシュボード エクスポートメニュー](../../docs/images/dashboard-export-menu.png)
-
-</details>
-
-<details>
-<summary>事前指示なしの 2 スウォーム Metaswarm 交渉の実例を見る（2 つの Antigravity /swarm チャットによるライブ協働）</summary>
-
-プロンプト内でメッセージボードに一切言及せずに起動した 2 つの独立した Antigravity `/swarm` セッション（`S4-01` と `S4-02`）が、双方とも `AGENTS.md` を通じて互いの存在を発見し、ファイルスコープをロックし、5 通のスレッドメッセージで共通コントラクトを交渉し、結合テスト 107/107 に合格して順次コミットをクリーンに着地させた実例です。
-
-![EOS ボード上のライブ 2 スウォーム Metaswarm 交渉](../../docs/images/metaswarm-live-negotiation.jpg)
 
 </details>
 
@@ -580,26 +610,26 @@ EOS 組み込みの `$0` オフラインローカルモードを使うか、Olla
 
 ## 形式的検証とエンジニアリングガードレール
 
-**インストールされた利用者側 `eos/` コピーは、厳格に依存関係ゼロ（Python 3.10+ 標準ライブラリ + `PyYAML` のみ）を維持します。** 一方 EOS ソースリポジトリ内部では、すべての重要なロック、並行処理プロトコル、セキュリティゲートが CI 上の 4 つの層で機械的に検証されています（[.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
+**インストールされた利用者側 `eos/` コピーは、厳格に依存関係ゼロ（Python 3.10+ 標準ライブラリ + `PyYAML` のみ）を維持します。** 一方 EOS ソースリポジトリ内部では、すべての重要なロック、並行処理プロトコル、セキュリティゲートが CI 上の 4 つの層で機械的に検証されています（[.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）：
 
-- **TLA+ 並行処理モデル（`formal/tla/`）：** 9 つの網羅的 TLC モデル（`18` 個の Fixed+Buggy 設定、`2,987,770` Fixed 状態）がデッドロックフリーのロッキング、クレーム不変性、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree/リワインド安全性、Autopilot キルスイッチ & 有界自己修復ループ（`EOSAutopilotSelfHealLoop.tla`）、古いロック修復（`EOSStaleLockRace.tla`）、およびポリシーエポック／決定ブロック（`EOSPolicyEpochDecisionBlock.tla`）を検証 — 各モデルに `_Buggy` 反例が対になっています。
+- **TLA+ 並行処理モデル（`formal/tla/`）：** 9 つの網羅的 TLC モデル（`18` 個の Fixed+Buggy 設定、`2,987,770` Fixed 状態 / `2,990,150` 総状態）がデッドロックフリーのロッキング、クレーム不変性、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree/リワインド事前クレームエポック安全性、Autopilot キルスイッチ & 有界自己修復ループ（`EOSAutopilotSelfHealLoop.tla`）、古いロック修復（`EOSStaleLockRace.tla`）、およびポリシーエポック／決定ブロック（`EOSPolicyEpochDecisionBlock.tla`）を検証 — それぞれ実際のバグを捕捉できることを証明する意図的に壊された `_Buggy` 反例と対になっています。
 - **Lean 4 決定マトリクス証明（`formal/lean/`）：** 稼働中の Python セキュリティ・ガバナンス・認可テーブルが **57 個の Lean 4 モジュール（`471` の公開定理**、`425` `decide`、`0 sorry`、`0 axiom`、Mathlib ゼロ）へ自動エクスポートされ、PR ごとに乖離を検査します。
-- **高速静的 AST & セキュリティラチェット（`scripts/check_eos_invariants.py`）：** サブ秒検査により依存ゼロ純粋性、モジュール分離、全 HTTP `POST` ルートの CSRF/Host/読み取り専用ガード、SSRF 安全リモートトランスポート & ループバック OTLP/埋め込み/HTTP-MCP ゲート、ゼロネットワーク純粋性、憲法 `Layer 0.5` 不変性 & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、`eval`/正規表現なしの述語 AST、`PRIV-05` 追跡 PII 遮断、`git clean` / `git worktree remove --force` 禁止、`eos_top.py` 必須 ANSI 除去、`DOC-13` & CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、`locales.json`（`2,178` キー／言語）と `KNOWN_MODULES` の全言語 UI パリティ、ゼロ CDN/XSS 衛生、PII/シークレット保護を強制します。
-- **カオスファジング & 6 プロセス Metaswarm シミュレーター：** 決定論的トレースファザー、敵対的カオスファジング & Eval 回帰ゲート（`v1.9.1`）、`v1.9.0` ガバナンス・憲法・因果ロールバック・Autopilot v2・サポート転送・ナレッジファクトリー・カオスファザー、`v1.8.0` ファザー（`tests/test_v18_chaos_fuzz.py`）、Autopilot/Recall/Worktree/PR Proof ファザー、ブラウザ XSS/レデューサファザー、6 プロセス実 OS レースシミュレーター（`623` 並列操作、`0` 違反）、50 エピック / 1,500 カードのスケールベンチマークを搭載しています。
+- **高速静的 AST & セキュリティラチェット（`scripts/check_eos_invariants.py`）：** サブ秒検査により依存ゼロ純粋性、モジュール分離、閉じた `importlib` 許可リスト、禁止 LLM SDK チェック、全 HTTP `POST` ルートの CSRF/Host/読み取り専用ガード、SSRF 安全な Webhook / リモートトランスポートオープナーとループバック限定 OTLP/埋め込み/HTTP-MCP ゲート、オフラインコアモジュール全体のゼロネットワーク純粋性、憲法 `Layer 0.5` 不変性 & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、AST 述語安全性（`eval`/正規表現ゼロ）、`PRIV-05` 追跡 PII 遮断、`git clean` / `git worktree remove --force` 禁止、`eos_top.py` 必須 `sanitize_terminal_text()`、`DOC-13` 自己参照アクションタグ検査 & CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、生のダーティ差分／Recall SQLite／Autopilot ローカル状態／プライベートストリームのエクスポート分離、GitHub ワークフローセキュリティ衛生、Devin/OpenHands クラウドサンドボックスなりすまし防止、`locales.json`（`2,178` キー／言語）と `KNOWN_MODULES` を横断する動的チェック、ゼロ CDN/XSS アセット衛生、および PII/シークレットコミット保護を強制します。
+- **カオスファジング、Eval ゲート、12 エージェント負荷シミュレーション & ゼロ Mock Wheel Stranger E2E：** 決定論的トレースファザー、v1.9.1 Eval 回帰ゲート（`tests/test_v191_eval_regression_gate.py`）+ 敵対的シード済みカオスファズ（`tests/test_v191_hardening_chaos.py`）、v1.9.0 マンデート／憲法／因果ロールバック／Autopilot v2／サポート転送／ナレッジファクトリーカオスファザー、v1.8.0 取り込み／メールブリッジ／古いロック／ファクトリー／リリースゲートカオスファザー（`tests/test_v18_chaos_fuzz.py`）、v1.7.0 Autopilot／予算／反応ツリー／スキル／ACP／キルスイッチファザー、v1.6.0 リコール／トリガー／ベイクオフ／OTLP／ホールドアウト／CI ファザー、worktree/リワインド & top/FinOps カオスファザー、PR 証明／リプレイ／init／クロスモデル／MCP リソースカオスファザー、プライバシー／差分／Devin／バックログカオスファザー、トラッカー／フォーク／リトライループカオスファザー、Webhook SSRF/HMAC & ブリッジプロンプトフェンシングファザー、ブラウザ XSS/レデューサファジング、6 プロセス実 OS レースシミュレーター（`623` 並列操作、`0` 違反）、12 エージェント並列 worktree 負荷ラボ + `12` シナリオ `$0` Sim-Lab（`--suite extended`）+ 隔離仮想環境 Wheel Stranger E2E（`tests/test_v191_stress_sim_and_wheel_e2e.py`）、および 50 エピック / 1,500 カードのスケールベンチマークを搭載しています。
 
 <details>
 <summary>詳細な形式証明・ベンチマーク一覧を見る（TLA+ 状態数、全 57 Lean 4 モジュール &amp; スケール結果）</summary>
 
 | レイヤー | スコープと証明アーティファクト | 検証結果 |
 | :--- | :--- | :--- |
-| **TLA+ / TLC 並行処理モデル** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py)（`EOSClaimReorder.tla`, `EOSControlSync.tla`, `EOSCommunityApplicationFlow.tla`, `EOSPortfolioCsrfIsolation.tla`, `EOSWorktreeRewind.tla`, `EOSAutopilotKillSwitch.tla`, `EOSStaleLockRace.tla`, `EOSAutopilotSelfHealLoop.tla`, `EOSPolicyEpochDecisionBlock.tla`） | **`EOSClaimReorder_Fixed.cfg`：** `11,448` 状態 **PASS**；`_Buggy` は `22` 状態で `NoNestedLockDeadlock` を捕捉。<br>**`EOSControlSync_Fixed.cfg`：** `2,922,408` 状態 **PASS**；`_Buggy` は `1,824` 状態で `PauseBeatsConcurrentResume` を捕捉。<br>**`EOSCommunityApplicationFlow_Fixed.cfg`：** `401` 状態 **PASS**；`_Buggy` は `192` 状態で `RevokedNeverReplaysInvite` を捕捉。<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`：** `270` 状態 **PASS**；`_Buggy` は `39` 状態で `NoCrossRepoCsrfMutation` を捕捉。<br>**`EOSWorktreeRewind_Fixed.cfg`**、**`EOSAutopilotKillSwitch_Fixed.cfg`**、**`EOSStaleLockRace_Fixed.cfg`**、**`EOSAutopilotSelfHealLoop_Fixed.cfg`**、および **`EOSPolicyEpochDecisionBlock_Fixed.cfg`：** すべて **PASS**（失敗する `_Buggy` 反例付き、**`9` モデル / `18` 設定、計 `2,987,770` Fixed 状態 / `2,990,150` 総状態**）。 |
-| **Lean 4 有限決定マトリクス証明** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py)（`57` モジュール、`lake build`） | 稼働中 Python テーブルから自動エクスポート（`0` 乖離）、**`471` の公開定理**（`+ 71` 非公開 = 計 `542`、`425` `decide`、`0 sorry`、`0 axiom`、Mathlib ゼロ）：既存 41 モジュール（`McpProfileMatrix.lean` は `owner_readonly` 含む `25` 状態へ拡張）、`v1.9.0` の 15 モジュール、および `DestructiveGuardGateMatrix.lean`（`v1.9.1`、`9` `decide` 定理）を証明。 |
-| **静的 AST & 衛生ラチェット** | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) | `<1s` で stdlib+PyYAML 純粋性、厳格なモジュール分離、`spec_from_file_location` 許可リスト、危険 API 禁止、`epic_lock`+`board_lock` ネストゼロ、必須 HTTP `POST` セキュリティゲート、SSRF 安全リモート転送 & ループバック OTLP/埋め込み/HTTP-MCP ゲート、憲法 `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、`eval`/正規表現なし AST、`git clean` / `git worktree remove --force` ゼロ、`eos_top.py` 必須 ANSI 除去、CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、`check_dashboard_i18n_parity()`（`2,178` キー／言語 + `KNOWN_MODULES`）、`.eos-local/` 追跡シークレット／台帳ゼロ、ゼロ CDN/XSS 衛生、`PRIV-05`/`ops` PII ガード、TLA+/Lean 同期を強制。 |
-| **カオスファジング & 6 プロセスシミュレーター** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](../../tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](../../tests/test_v140_chaos_fuzz.py) + [`tests/test_worktree_rewind_chaos.py`](../../tests/test_worktree_rewind_chaos.py) + [`tests/test_top_finops_chaos.py`](../../tests/test_top_finops_chaos.py) + [`tests/test_v160_formal_and_chaos.py`](../../tests/test_v160_formal_and_chaos.py) + [`tests/test_v170_formal_and_chaos.py`](../../tests/test_v170_formal_and_chaos.py) + [`tests/test_v18_chaos_fuzz.py`](../../tests/test_v18_chaos_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256` 操作の決定論的トレースファザー + `1,670+` 回の SSRF/HMAC & フェンス試行 + `v1.9.0` ガバナンス／憲法／ロールバック／自己修復／サポート／ナレッジカオスファザー + `v1.8.0` & Autopilot/Recall/Worktree/PR Proof ファザー + Node UI XSS/レデューサファザー（`120` XSS ペイロード） + **6 つの OS ワーカープロセス**（`623` 操作、`0` 違反） + **50 エピック / 1,500 カード `--scale-bench`**。 |
+| **TLA+ / TLC 並行処理モデル** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py)（`EOSClaimReorder.tla`, `EOSControlSync.tla`, `EOSCommunityApplicationFlow.tla`, `EOSPortfolioCsrfIsolation.tla`, `EOSWorktreeRewind.tla`, `EOSAutopilotKillSwitch.tla`, `EOSStaleLockRace.tla`, `EOSAutopilotSelfHealLoop.tla`, `EOSPolicyEpochDecisionBlock.tla`） | **`EOSClaimReorder_Fixed.cfg`：** `11,448` 状態 **PASS**（`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`）；`_Buggy` は `22` 状態で `NoNestedLockDeadlock` を捕捉。<br>**`EOSControlSync_Fixed.cfg`：** `2,922,408` 状態 **PASS**（`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`）；`_Buggy` は `1,824` 状態で `PauseBeatsConcurrentResume` を捕捉。<br>**`EOSCommunityApplicationFlow_Fixed.cfg`：** `401` 状態 **PASS**；`_Buggy` は `192` 状態で `RevokedNeverReplaysInvite` を捕捉。<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`：** `270` 状態 **PASS**；`_Buggy` は `39` 状態で `NoCrossRepoCsrfMutation` を捕捉。<br>**`EOSWorktreeRewind_Fixed.cfg`**、**`EOSAutopilotKillSwitch_Fixed.cfg`**、**`EOSStaleLockRace_Fixed.cfg`**、**`EOSAutopilotSelfHealLoop_Fixed.cfg`**、および **`EOSPolicyEpochDecisionBlock_Fixed.cfg`：** すべて **PASS**（失敗する `_Buggy` 反例付き、**`9` モデル / `18` 設定、計 `2,987,770` Fixed 状態 / `2,990,150` 総状態**）。 |
+| **Lean 4 有限決定マトリクス証明** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_eos_tables_to_lean.py`](../../scripts/export_eos_tables_to_lean.py)（`57` モジュール、`lake build`） | 稼働中 Python テーブルから自動エクスポート（`0` 乖離）、**`471` の公開定理**（`425` `decide`、`0 sorry`、`0 axiom`、Mathlib ゼロ）：`GovernanceMatrix.lean`、`ControlLattice.lean`、`ZeroTrustClaimMatrix.lean`、`McpProfileMatrix.lean`（`owner_readonly` 含む `25` 状態）、`CommunityMembershipMatrix.lean`、`PublicExportFilterMatrix.lean`、`PortfolioHttpGateMatrix.lean`、`LeanProofAuditMatrix.lean`、`OrchestratorAuthorityMatrix.lean`、`WebhookSsrfMatrix.lean`、`SkepticDoneGateMatrix.lean`、`TrackerImportGateMatrix.lean`、`ForkedSessionGateMatrix.lean`、`RetryLoopStallGateMatrix.lean`、`CardPrivacyGateMatrix.lean`、`DirtyDiffGateMatrix.lean`、`BacklogPromotionGateMatrix.lean`、`CrossModelAuditGateMatrix.lean`、`PrProofGateMatrix.lean`、`InitSafetyGateMatrix.lean`、`ReplayExportFilterMatrix.lean`、`McpResourcePrivacyMatrix.lean`、`WorktreeReleaseGateMatrix.lean`、`RewindGateMatrix.lean`、`TopControlGateMatrix.lean`、`FinopsAttributionGateMatrix.lean`、`RecallPrivacyBridgeMatrix.lean`、`RecallEmbeddingSsrfMatrix.lean`、`WakeOnTriggerGateMatrix.lean`、`BakeoffDispatchGateMatrix.lean`、`OtlpReceiverGateMatrix.lean`、`AutopilotCapabilityGateMatrix.lean`、`BudgetPacingBandGateMatrix.lean`、`ReflexDispatchGateMatrix.lean`、`AdmittedSkillPromotionGateMatrix.lean`、`AutopilotDispatchGateMatrix.lean`、`InboxQuarantineGateMatrix.lean`、`EmailIntakeGateMatrix.lean`、`StaleLockRemediationGateMatrix.lean`、`ReleaseGateDriftMatrix.lean`、`FactoryApplyPolicyMatrix.lean`、`MandateEnforcementGateMatrix.lean`、`PolicyAmendmentGateMatrix.lean`、`DecisionBlockGateMatrix.lean`、`SelfHealRetryGateMatrix.lean`、`AutoPrGateMatrix.lean`、`OutboundReplyGateMatrix.lean`、`CrossRepoLinkGateMatrix.lean`、`KnowledgeCurationGateMatrix.lean`、`ControlLoopAuthorityGateMatrix.lean`、`SkillPolicySandboxGateMatrix.lean`、`HumanWaitGateMatrix.lean`、`CapabilityPreflightGateMatrix.lean`、`McpHttpAuthGateMatrix.lean`、`CardArchiveTrashGateMatrix.lean`、`OwnerEmailCosGateMatrix.lean`、および `DestructiveGuardGateMatrix.lean`。 |
+| **静的 AST & 衛生ラチェット** | [`scripts/check_eos_invariants.py`](../../scripts/check_eos_invariants.py) | `<1s` で stdlib+PyYAML 純粋性、厳格なモジュール分離、`spec_from_file_location` / `importlib` 許可リスト、禁止 LLM SDK ゼロ、危険 API 禁止、`epic_lock`+`board_lock` ネストゼロ（`_repo_claim_lock -> epic_lock`）、ガード／セキュリティ経路での無言 `except Exception: pass` ゼロ、必須 HTTP `POST` セキュリティゲート、SSRF 安全リモート転送 & ループバック OTLP/埋め込み/HTTP-MCP ゲート、憲法 `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、`eval`/正規表現なし述語 AST、`git clean` / `git worktree remove --force` ゼロ、`eos_top.py` 必須 ANSI 除去、CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、動的全言語 `check_dashboard_i18n_parity()`（`2,178` キー／言語 + `KNOWN_MODULES`）、`.eos-local/` 追跡シークレット／台帳ゼロ、ゼロ CDN/XSS ウィジェット衛生、`PRIV-05` & `ops` PII ガード、TLA+/Lean 同期を強制。 |
+| **カオスファジング・Eval ゲート & 負荷シミュレーター** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v191_eval_regression_gate.py`](../../tests/test_v191_eval_regression_gate.py) + [`tests/test_v191_hardening_chaos.py`](../../tests/test_v191_hardening_chaos.py) + [`tests/test_v191_stress_sim_and_wheel_e2e.py`](../../tests/test_v191_stress_sim_and_wheel_e2e.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](../../tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](../../tests/test_v140_chaos_fuzz.py) + [`tests/test_worktree_rewind_chaos.py`](../../tests/test_worktree_rewind_chaos.py) + [`tests/test_top_finops_chaos.py`](../../tests/test_top_finops_chaos.py) + [`tests/test_v160_formal_and_chaos.py`](../../tests/test_v160_formal_and_chaos.py) + [`tests/test_v170_formal_and_chaos.py`](../../tests/test_v170_formal_and_chaos.py) + [`tests/test_v18_chaos_fuzz.py`](../../tests/test_v18_chaos_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256` 操作の決定論的トレースファザー + `1,670+` 回の Webhook SSRF/HMAC & ブリッジプロンプトフェンス試行 + v1.9.1 定量 Eval 回帰ゲート & 敵対的シード済みカオスファズ + v1.9.0 マンデート／憲法／ロールバック／自己修復／サポート／ナレッジファザー + v1.8.0 取り込み／メールブリッジ／古いロック／ファクトリー／リリースゲートカオスファザー + Autopilot/Recall/Worktree/PR Proof カオスファザー + Node UI XSS/レデューサファザー（`120` XSS ペイロード） + **6 つの OS ワーカープロセス**（`623` 操作、`0` 違反） + **12 エージェント worktree 負荷ラボ & 隔離仮想環境ゼロ Mock Wheel Stranger E2E** + **50 エピック / 1,500 カード `--scale-bench`**。 |
 
 </details>
 
-ローカルで検証スイートを実行します（[docs/VERIFICATION.md](../../docs/VERIFICATION.md) を参照）。
+ローカルで検証スイートを実行します（[docs/VERIFICATION.md](../../docs/VERIFICATION.md) を参照）：
 
 ```sh
 python3 scripts/check_eos_invariants.py
@@ -618,7 +648,7 @@ python3 -m pytest -q tests/test_formal_tla.py tests/test_formal_lean.py tests/te
 
 Python CLI をインストールするだけでは不十分です — EOS は**人間とコーディングエージェントの間の共有契約（コントラクト）**です。エージェントの指示に明確なルールが読み込まれていなければ、エージェントはチャットメモリに頼り、チェックポイントを飛ばし、編集で衝突を起こしてしまいます。
 
-EOS はリポジトリ非依存のクリーンな 4 つの指示ファイルを [`instructions/`](../../instructions/) に同梱しています。
+EOS はリポジトリ非依存のクリーンな 4 つの指示ファイルを [`instructions/`](../../instructions/) に同梱しています：
 
 | ファイル | 役割 | 使い方 |
 | :--- | :--- | :--- |
@@ -629,7 +659,7 @@ EOS はリポジトリ非依存のクリーンな 4 つの指示ファイルを 
 
 ### ルールの優先順位と競合リンター（`epic.py check-rules`）
 
-EOS が既存の `AGENTS.md`、`CLAUDE.md`、個人用 IDE ルールを上書きすることはありません。明確な **4 層優先順位スタック**（`Local Host Safety` → `EOS Mechanical Invariants` → `Shared Repo Contract` → `Personal User Rules`）を採用しており、乖離が起きる前にルールの競合、肥大化した常時読み込みファイル、重複したスペック名を検出する読み取り専用リンターを備えています（[ルール & 競合リンターハンドブック](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)）。
+EOS が既存の `AGENTS.md`、`CLAUDE.md`、個人用 IDE ルールを上書きすることはありません。明確な **4 層優先順位スタック**（`Local Host Safety` → `EOS Mechanical Invariants` → `Shared Repo Contract` → `Personal User Rules`）を採用しており、乖離が起きる前にルールの競合、肥大化した常時読み込みファイル、重複したスペック名を検出する読み取り専用リンターを備えています（[ルール & 競合リンターハンドブック](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)）：
 
 ```sh
 # リポジトリのルールとエピック／スペック命名を監査（CI では --strict、個人 IDE ルールを含めるには --include-global）
@@ -640,7 +670,7 @@ python3 eos/epic.py check-rules
 ### ダッシュボードチャットとローリングメモリ
 
 - **導入直後から `$0` でオフライン動作：** ローカルモードでは API キーゼロでライブ EOS 状態から直接質問に答え、`[Approve & Apply]` 提案を作成します。
-- **独自モデルを持ち込み可能：** 必要に応じて **設定（Settings）** から環境変数名を指定して Ollama、LM Studio、OpenRouter、OpenAI、Anthropic、Gemini を接続できます（生の API キーを Git に保存することは絶対にありません）。
+- **独自モデルを持ち込み可能：** 必要に応じて **設定（Settings）** から環境変数名を指定して Ollama、LM Studio、OpenRouter、OpenAI、Anthropic、Gemini、DeepSeek、xAI / Grok、Groq、Mistral、またはカスタム OpenAI 互換（`local` + `11` プリセット）を接続できます（生の API キーを Git に保存することは絶対にありません）。
 - **ローリング・フェーズ履歴：** 完了したフェーズをコンパクトなローカル引き継ぎサマリーへ封入することで、長い会話でも高速かつ検索可能な状態を保ちます（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
 
 [↑ 目次へ戻る](#目次)
@@ -649,19 +679,19 @@ python3 eos/epic.py check-rules
 
 ## コンポーザブルなオプションモジュールと純粋 YAML ブループリント
 
-通常のソフトウェアプロジェクトでは、オプションモジュールを有効化しなくてもそのまま動作します。特化型のワークフローが必要になったときは、8 つの依存関係ゼロのオプションモジュール（すべて**デフォルトでオフ**、SHA-256 検証済み）を自由に組み合わせられます。
+通常のソフトウェアプロジェクトでは、オプションモジュールを有効化しなくてもそのまま動作します。特化型のワークフローが必要になったときは、8 つの依存関係ゼロのオプションモジュール（すべて**デフォルトでオフ**、SHA-256 検証済み）を自由に組み合わせられます：
 
-- **`autopilot`** — `--with-module autopilot` でオプトイン有効化：Layer-1 セーフティカーネルと `<= 5s` キルスイッチで保護された隔離兄弟 worktree 自動ディスパッチ（`eos dispatch`）、ゼロトークン反応型イベントツリー（`eos reflex`）、検疫済み観測から分離された承認済みスキルライブラリ（`eos skills`）、および純粋 stdlib の `eos acp serve` を提供（[Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
+- **`autopilot`** — `<= 5s` ウォッチドッグ終了と予算ペーシングを備えた、隔離された兄弟 Git worktree 内でのローカル・境界付き `eos dispatch` Autopilot 実行を運用（[Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
 
 - **`theory`** — 理論研究リポジトリ全体で仮説、証明、反証、陳腐化した前提を追跡します（[研究 & 理論ハンドブック](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)）。
 - **`lean`** — ロックされた定義、互いに素なリーフ証明ファイル、自動公理監査を使って、5〜100+ 体のエージェントによる Lean 4 定理証明を協調させます（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)）。
 - **`experiments`** — ロックされた評価スクリプト、greedy / beam 戦略、追記専用リーダーボードを用いて Karpathy 流 AutoResearch 最適化ループを実行します（[実験 & AutoResearch ハンドブック](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
 - **`releases`** — リリーストレイン、自動チェンジログ、重大度ゲート、非難なきポストモーテム（blameless postmortems）を管理します（[リリース & ポストモーテムハンドブック](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md)）。
-- **`ops`** — Git への PII コミットを防ぐ厳格なガード付きで、構造化された CRM とアウトリーチフォローアップの周期を運用します（[CRM・アウトリーチ & 運用ハンドブック](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)）。
+- **`ops`** — Git への PII コミットを防ぐ厳格なガード付きで、gitignore 済みプライベートストリーム上で CRM パイプライン、パートナー／投資家アウトリーチ、非エンジニアリング業務運用を実行します（[CRM と業務運用ハンドブック](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)）。
 - **`github_bridge`** — ラベル付き GitHub Issue を EOS カードへ冪等に同期し、SHA-256 証跡ハッシュと `epic.py verify` レシートに裏打ちされた PR 検証サマリーコメントを投稿します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 - **`trackers`** — Jira（ADF 含む）、Linear、Trello、Notion、Salesforce/HubSpot CRM、汎用 JSON からフィルタリングしたアクティブなワーキングセットを、軽量・フェンス付き・PII 保護された EOS カードへ同期し、コンパクトな検証レシートをエクスポートします（[トラッカー & CRM ブリッジハンドブック](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)）。
 
-EOS にはさらに **23 個の再利用可能なカードテンプレート**、**9 個のガバナンス・マンデートテンプレート**、および **14 個のマルチカード・ループブループリント**（CLI およびダッシュボードの **`+ クイック追加`** メニューから利用可能）、およびオプションのゼロ CDN **UI ハイライトデッキ** ビルダーも同梱されています（[テンプレート・ブループリント & デッキハンドブック](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [modules/README.md](../../modules/README.md)）。
+EOS にはさらに **23 個の再利用可能なカードテンプレート**、**9 個のガバナンス・マンデートテンプレート**、および **14 個のマルチカード・ループブループリント**（CLI およびダッシュボードの **`+ Quick Add`** メニューから利用可能）、およびオプションのゼロ CDN **UI ハイライトデッキ** ビルダーも同梱されています（[テンプレート・ブループリント & デッキハンドブック](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [modules/README.md](../../modules/README.md)）。
 
 ```sh
 # オプションモジュール付きでインストールまたはアップグレード
@@ -702,8 +732,9 @@ python3 eos/epic.py site export-public --out ./public-status --with-embed
 ### エピック & カードライフサイクル（エージェントが自動実行）
 
 ```sh
-# 新しいエピックの初期化、または今すぐ着手可能なカードの照会
+# 新しいエピックの初期化、関連履歴の検索、または今すぐ着手可能なカードの照会
 python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 eos/epic.py recall "auth token" --limit 12
 python3 eos/epic.py ready --epic specs/EPIC_001_APP
 python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
@@ -721,8 +752,6 @@ python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 -
 python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
 python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
-python3 eos/epic.py recall "auth timeout"
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
 ```
 
 ### テンプレート・ブループリント・オーナー受信箱
@@ -736,10 +765,13 @@ python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --va
 python3 eos/epic.py blueprint list
 python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
 
-# _eos/OWNER_INBOX.md への人間からの指示のキューイングおよび確認応答
+# 人間からの指示と外部取り込みのキューイング・トリアージ・確認応答（_eos/OWNER_INBOX.md + Stream #1 Inbox）
 python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
 python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
 python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+python3 eos/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
+python3 eos/epic.py intake sync-email --dry-run --stdin
+python3 eos/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
 ```
 
 ### Metaswarm ボード・予約・一時停止／再開・クラッシュリカバリ
@@ -767,7 +799,7 @@ python3 eos/epic.py board resume --message "Schema approved"
 python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
 python3 eos/epic.py board sync
 
-# 停滞ロック検査（読み取り専用）、有界ダーティ worktree 差分の確認、またはクラッシュロックの一掃／回収
+# 停滞ロック検査（読み取り専用）、有界ダーティ worktree 差分の確認、またはクラッシュロックの一掃／回収（古い .git/*.lock には `doctor --fix-stale-locks` を使用）
 python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
@@ -778,10 +810,14 @@ python3 eos/epic.py sentinel check wave-1
 ### ヘルスチェック・検証・ルールリント・アップグレード
 
 ```sh
-# ポストアップグレード・ドクター（デフォルトは読み取り専用; 任意で --fix-gitignore / --clean-junk / --ack）
+# ポストアップグレード・ドクター（デフォルトは読み取り専用; 任意で --fix-gitignore / --clean-junk / --fix-stale-locks / --ack）
 python3 eos/epic.py doctor
-python3 eos/epic.py doctor --fix-gitignore --clean-junk
+python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
 python3 eos/epic.py doctor --ack
+
+# リリースプレイブック自動化（modules/releases インストール時）
+python3 eos/epic.py rel init-playbook --profile standard --json
+python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
 
 # ポリシースタジオ、Layer 0.5 AI 憲法、ブロック決定、ナレッジファクトリー、Wait-Human & 可逆アーカイブ
 python3 eos/epic.py mandate templates --json
@@ -790,23 +826,26 @@ python3 eos/epic.py decide list --status pending --json
 python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
 python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
 python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+
+# 破壊的コマンドガード、編集フリーズ、スキルコンテキスト請求書 & クロスプラットフォーム・バックグラウンドサービス
 python3 eos/epic.py guard check-cmd "pytest -q" --json
 python3 eos/epic.py guard freeze src/ --reason "Focused fix"
+python3 eos/epic.py guard unfreeze
 python3 eos/epic.py skills context-bill --json
 python3 eos/epic.py service render --json
 
 # 厳格エピック検証、PR 証明ゲート、レシート、証跡鮮度、バックログ整合性、プライバシーチェック & ルールリンター
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
+python3 eos/epic.py sim-lab --json
+python3 eos/eos_sim.py --suite extended --json
 python3 eos/epic.py stale --strict --check-backlog
 python3 eos/epic.py stale --backfill
 python3 eos/epic.py check-privacy --strict
 python3 eos/epic.py privacy install-hook --pre-commit --pre-push
 python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
 python3 eos/epic.py check-rules --strict
-python3 eos/epic.py sim-lab --json
-python3 eos/eos_sim.py --suite extended --json
 
 # 10 秒リポジトリ導入、インストール／安全アップグレード、グローバルトラスト CLI（~/.eos/trusted/）の更新
 python3 eos/epic.py init --dry-run
@@ -825,7 +864,7 @@ python3 /path/to/eos/scripts/install_global.py --upgrade
 ~/.eos/bin/eos trust status --repo /path/to/external-repo
 ~/.eos/bin/eos device detect
 python3 eos/epic.py top --once --json
-python3 eos/epic.py top --portfolio
+python3 eos/epic.py top --portfolio --once --plain
 ~/.eos/bin/eos usage show --repo /path/to/your-repo
 ~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
 python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
@@ -843,11 +882,10 @@ python3 eos/epic.py team kick bob --reason "Rotating access"
 ### ネイティブ MCP サーバー・マスターオーケストレーター・オプションモジュール
 
 ```sh
-# Claude、Antigravity、Cursor、Devin、OpenCode、Cline、Roo Code、Zed、Goose、Amp、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
+# Claude、Antigravity、Cursor、Devin、OpenCode、Cline、Roo Code、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
 ~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
 ~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
@@ -886,14 +924,14 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 
 ## ドキュメントとサンプル
 
-- **[docs/FAQ.md](../../docs/FAQ.md)** — `v1.9.1`（`eos guard`, `eos service`, 自動センチネル, Turnstile, `gstack`）、`v1.9.0` ゼロ税ガバナンス、デフォルト AI 憲法（`Layer 0.5`）、ポリシースタジオ & 因果意思決定ロールバック、Autopilot v2（`3A–3D`）、`support@epicos.dev` 2 層サポートプレーン & ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー & `O(N)` GraphRAG、外部受信箱 & デュアルメールブリッジ、`/eos-design` & `/eos-govern`、衝突、クラッシュ、セキュリティ、MCP/ACP、予算、トラッカー同期、会話フォーク、コスト、ライセンスを網羅したよくある質問集（`84` 問）
+- **[docs/FAQ.md](../../docs/FAQ.md)** — `v1.9.1` ゼロ税ガバナンス、デフォルト AI 憲法（`Layer 0.5`）、ポリシースタジオ & 因果意思決定ロールバック、Autopilot v2（`3A–3D`）、`eos guard` & `/freeze`、常時自動センチネル、クロスプラットフォーム `eos service`、Cloudflare Turnstile コンタクトフォーム、`garrytan/gstack` MIT 連携、`support@epicos.dev` 2 層コントロールプレーン & ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー & `O(N)` GraphRAG、外部受信箱 & デュアルメールブリッジ、`/eos-design` & `/eos-govern`、衝突、クラッシュ、セキュリティ、MCP/ACP、予算、トラッカー同期、会話フォーク、コスト、ライセンスを網羅したよくある質問集（`84` 問）
 - **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **41 のステップバイステップ運用ハンドブック：**
-  - *協調、ライフサイクル、サポート、受信箱、Worktree とスウォーム：* [バックグラウンドサービス & 自動起動（`eos service`）](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot、反応ツリー、スキル & ACP（`v1.7.0`）](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [ローカル Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [リコール・トリガー & ベイクオフ（`v1.6.0`）](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [プログラムオーケストレーター](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [マルチユーザー管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [マスターオーケストレーター](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [参謀長 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [クラウドワーカー & サンドボックス](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [コミュニティスウォームポータル](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+  - *協調、ライフサイクル、サポート、Autopilot、リコール & Worktree：* [自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [バックグラウンドサービス & 自動起動](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [ローカル Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot セーフティカーネル、反応ツリー、スキル & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [ハイブリッドリコール、`wake_on:` トリガー、ベイクオフ & Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [プログラムオーケストレーター](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [マルチユーザー管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [マスターオーケストレーター](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [参謀長 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [クラウドワーカー & サンドボックス](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [コミュニティスウォームポータル](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *エコシステム連携・トラッカー & プラグイン：* [Webhooks & 自動化ブリッジ](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE プラグイン & GitHub ブリッジ](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [OpenResearch & 科学スウォーム](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
   - *エンジニアリング・設計・SRE と品質：* [PR 証明パケット & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [クロスモデル検証 & スケプティック](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [厳密設計手法（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [ベストプラクティス & Crucible](../../docs/handbooks/EOS_BEST_PRACTICES_HANDBOOK.md) · [形式的検証](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [インシデント & リカバリ](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [既存リポジトリの導入](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [ルール & 競合リンター](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [デモプロジェクト & 衝突ラボ](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
-  - *テンプレート・モジュール & ドメイン：* [テンプレート・ブループリント & デッキ](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [カスタムモジュール開発](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [リリース & ポストモーテム](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究 & 理論](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [実験 & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 証明スウォーム](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM・アウトリーチ & 運用](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [ナレッジベース & 非コードリポジトリ](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
-- **コアリファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v1.9.1`）
-- **サンプル & プレイグラウンド：** [Demo Project](../../examples/showcase-demo/README.md) · [衝突ラボ](../../examples/collision-lab/README.md) · [SuperPlane × `Verified by EOS`](../../examples/integrations/superplane-verified-by-eos.md) · [Devin 統合ガイド](../../examples/integrations/devin-eos-integration.md) · [OpenCode](../../examples/integrations/opencode-eos-integration.md) · [OpenHands](../../examples/integrations/openhands-eos-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-eos-integration.md) · [Sentry & CI バグ取り込み](../../examples/integrations/sentry-ci-bug-intake.md) · [コードグラフ連携ブリッジ](../../examples/integrations/code-graph-eos-bridges.md) · [その他クライアント（Wave 2 レシピ）](../../examples/integrations/wave2-clients-eos-setup.md) · [ゼロトラストサンドボックス](../../examples/zero-trust-sandbox/README.md) · [GitHub Actions CI テンプレート](../../examples/ci/README.md) · [トラッカー同期レシピ](../../examples/integrations/trello-linear-salesforce-sync.md) · [連携レシピ](../../examples/integrations/mobile-approval-relay.md) · [Worktree](../../examples/worktrees/README.md) · [モジュール](../../modules/README.md) · [形式的検証 CI ワークフロー](../../.github/workflows/formal.yml)
+  - *テンプレート・モジュール & ドメイン：* [テンプレート・ブループリント & デッキ](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [カスタムモジュール](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [リリース & ポストモーテム](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究 & 理論](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [実験 & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 証明スウォーム](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM と業務運用](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [ナレッジベース & 非コードリポジトリ](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
+- **コアリファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v1.9.2`）
+- **サンプル & プレイグラウンド：** [Demo Project](../../examples/showcase-demo/README.md) · [衝突ラボ](../../examples/collision-lab/README.md) · [Cloudflare Turnstile コンタクトフォーム](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by EOS`](../../examples/integrations/superplane-verified-by-eos.md) · [Devin 統合ガイド](../../examples/integrations/devin-eos-integration.md) · [OpenCode](../../examples/integrations/opencode-eos-integration.md) · [OpenHands](../../examples/integrations/openhands-eos-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-eos-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix、DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry & CI バグ取り込み](../../examples/integrations/sentry-ci-bug-intake.md) · [コードグラフ連携ブリッジ](../../examples/integrations/code-graph-eos-bridges.md) · [その他クライアント（Wave 2 レシピ）](../../examples/integrations/wave2-clients-eos-setup.md) · [ゼロトラストサンドボックス](../../examples/zero-trust-sandbox/README.md) · [GitHub Actions CI テンプレート](../../examples/ci/README.md) · [トラッカー同期レシピ](../../examples/integrations/trello-linear-salesforce-sync.md) · [連携レシピ](../../examples/integrations/mobile-approval-relay.md) · [Worktree](../../examples/worktrees/README.md) · [モジュール](../../modules/README.md) · [形式的検証 CI ワークフロー](../../.github/workflows/formal.yml)
 
 [↑ 目次へ戻る](#目次)
 
@@ -921,14 +959,14 @@ EOS はホワイトボードの上で机上設計されたものではありま�
 
 アイデア、機能リクエスト、バグ報告がありますか？[GitHub Discussions](https://github.com/novaspivack/eos/discussions) に参加するか、[GitHub Issues](https://github.com/novaspivack/eos/issues) でレポートを開いてください。プライベートなサポートやセキュリティのお問い合わせは **[support@epicos.dev](mailto:support@epicos.dev)** へどうぞ（EOS の非公開 `support_public_quarantined` バックオフィスへルーティングされます）。コミュニティからの PR は大歓迎です — **[CONTRIBUTING.md](../../CONTRIBUTING.md)** と **[SECURITY.md](../../SECURITY.md)** をご覧ください。
 
-### マルチエージェントによる開発経緯（Provenance）
+### マルチエージェントによる開発経緯
 
-EOS は **Nova Spivack** によって開発・維持されており、マルチエージェントおよびクロス IDE ワークフロー全体で EOS 自身を用いた**ドッグフーディング**を積極的に行っています。Nova Spivack による人間のアーキテクチャ設計・デザイン・レビューとともに、EOS は複数の AI コーディングエージェントおよび IDE にまたがる協働で構築されてきました。
+EOS は **Nova Spivack** によって開発・維持されており、マルチエージェントおよびクロス IDE ワークフロー全体で EOS 自身を用いた**ドッグフーディング**を積極的に行っています。Nova Spivack による人間のアーキテクチャ設計・デザイン・レビューとともに、EOS は複数の AI コーディングエージェントおよび IDE にまたがる協働で構築されてきました：
 
-1. **Antigravity** — EOS `v0.1` → `v1.9.1` 全般における主要ビルダー & マルチエージェント Metaswarm オーケストレーター（`v1.9.1` Roto-Rooter 強化、`eos guard` + `/freeze`、自動センチネル、`eos service`、Turnstile フォーム、`garrytan/gstack` MIT、`57` Lean 4 / `471` 公開定理、`9` TLA+、`60` MCP ツール、`16` `--client` プリセット、`local` + `11` LLM プリセット、`19` Doctor、`14` スラッシュコマンド `/eos-govern`、`41` ハンドブック、`84` FAQ、`2,178` UI キー & `12` シナリオ Sim-Lab；さらに `v1.9.0` AI 憲法 `Layer 0.5`、ポリシースタジオ、Autopilot v2 `3A–3D` & 因果ロールバック、`support@epicos.dev`、ナレッジファクトリー `KFL`/`DEC`、`v1.8.0` `eos intake`、`eos_factory.yaml`、`/eos-design`、`v1.7.0` `autopilot`、`eos dispatch`、`<= 5s` キルスイッチ、`eos reflex`、`eos skills`、`eos acp serve`、`eos recall`、`wake_on:`、`eos bakeoff`、`Verified by EOS`、`eos rewind`）。
+1. **Antigravity** — EOS `v0.1` → `v1.9.2` 全般における主要ビルダー & マルチエージェント Metaswarm オーケストレーター（コアエンジン、`Layer 0.5` デフォルト EOS AI 憲法、3 択ポリシースタジオ、Autopilot v2 `3A–3D` & 因果意思決定ロールバック、`eos guard` 破壊的コマンドガード & `/freeze`、常時自動センチネル、クロスプラットフォーム `eos service`、`garrytan/gstack` MIT 連携 + `skills context-bill` + `review_contract`、Cloudflare Turnstile コンタクトフォーム、`support@epicos.dev` 2 層コミュニティ＆サポートコントロールプレーン + Owner Email-to-CoS + ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー `KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + クロスリポジトリ依存リンク、`wait-human` ゲート & 可逆アーカイブ／ゴミ箱、`57` Lean 4 証明モジュール / `471` 公開定理 + `9` TLA+ モデル、ダッシュボード & ライブ進捗マップ、14 言語 UI & RTL、8 言語フロントドア文書、ポップアウトタブ、セキュリティ強化、ゼロトークン `eos intake` & デュアルメール取り込みブリッジ、`eos_factory.yaml` & Merge Confidence エンジン、`/eos-design` & `/eos-govern` スラッシュコマンド、`23` カードテンプレート / `9` マンデートテンプレート / `14` ブループリント、`DOC-01`..`DOC-19` ドクターチェック、オプトイン `modules/autopilot/` + Layer-1 セーフティカーネル + `<= 5s` グローバルキルスイッチ、`$0` 反応型イベントツリー、承認済みスキル＆ルールライブラリ、ネイティブ ACP アダプター、`wake_on:` トリガー、`eos bakeoff`、Holdout Scenarios、型付きペルソナ、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `eos sim-lab` [`12` 拡張シナリオ]、ネイティブ Git worktree & `eos rewind`、`eos top --portfolio` ターミナルコントロールルーム & 実証 FinOps v2、ユニバーサル `Verified by EOS` 証明パケット、10 秒 `eos init`、ゼロ CDN `eos replay`、オプトイン・クロスモデル `Writer != Auditor` 検証、コンポーザブルモジュール、ネイティブ `60` ツール MCP サーバー）。
 2. **Claude Code** — クロス IDE 共同開発、オプションの Theory & Reasoning モジュールへの貢献、マルチセッションテスト。
 3. **Codex** — クロス IDE 協調テスト、CLI の洗練、コードレビュー。
-4. **Grok Build（旧 Cursor）** — クロス IDE 協調テスト、ワークスペース統合、UI 反復改善。
+4. **Grok Build (formerly Cursor)** — クロス IDE 協調テスト、ワークスペース統合、UI 反復改善。
 
 [↑ 目次へ戻る](#目次)
 
