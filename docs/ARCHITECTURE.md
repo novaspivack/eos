@@ -1,6 +1,6 @@
 # EOS Architecture & Operating Limits
 
-This document explains how **EOS (Epic Operating System)** structures ownership across files, enforces concurrency and security boundaries, and isolates optional extensions. It is written for engineers, security reviewers, and contributors evaluating what EOS guarantees — and what it intentionally leaves out of scope.
+This document explains how **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — structures ownership across files, enforces concurrency and security boundaries, and isolates optional extensions. It is written for engineers, security reviewers, and contributors evaluating what EOS guarantees — and what it intentionally leaves out of scope.
 
 ## Table of Contents
 

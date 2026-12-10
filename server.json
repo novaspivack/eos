@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
-  "description": "Git-native coordination, Metaswarm messaging, and Chief of Staff MCP tools for AI agents.",
+  "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer and Chief of Staff MCP server for AI agents and swarms.",
   "version": "1.9.2",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {

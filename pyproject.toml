@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "epic-operating-system"
 version = "1.9.2"
-description = "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents."
+description = "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer for AI agents and swarms."
 readme = "README.md"
 license = "AGPL-3.0-only"
 requires-python = ">=3.10"

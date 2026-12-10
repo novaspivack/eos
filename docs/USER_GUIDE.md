@@ -1,6 +1,6 @@
 # EOS User & Agent Guide
 
-This guide explains how humans and AI coding agents operate **EOS (Epic Operating System)** day to day — from claiming cards and verifying evidence to managing deferred ideas, standing ledgers, and the local visual Dashboard. Run `--help` on any subcommand for exact flags; the CLI parser is always the source of truth.
+This guide explains how humans and AI coding agents operate **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — day to day, from claiming cards and verifying evidence to managing deferred ideas, standing ledgers, and the local visual Dashboard. Run `--help` on any subcommand for exact flags; the CLI parser is always the source of truth.
 
 ## Table of Contents
 

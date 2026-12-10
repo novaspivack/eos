@@ -2,7 +2,7 @@
   "name": "eos",
   "displayName": "EOS (Epic Operating System)",
   "version": "1.9.2",
-  "description": "EOS (Epic Operating System) is a Git-native add-on that helps agents coordinate with zero collisions, zero clobbering, and no dropped balls — including Metaswarm coordination across concurrent agents in different chats and IDEs using Git with no servers or lock-in.",
+  "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer for AI agents and swarms across chats, IDEs, and machines with zero cloud servers or lock-in.",
   "author": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"

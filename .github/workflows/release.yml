@@ -303,10 +303,11 @@ jobs:
               changelog_url = f"https://github.com/{repo}/blob/main/CHANGELOG.md#{anchor}"
               ver = str(version or "").strip().lstrip("v")
               intro = (
-                  "EOS is the open-source, Git-native software factory control plane for AI coding agents: "
-                  "a shared board, atomic card claims and file locks, and verify receipts, so Claude Code, "
-                  "Codex, Antigravity, Cursor, OpenClaw and other agents can work in parallel without colliding. "
-                  "It is local, free (AGPL-3.0), and needs no database or API keys.\n\n"
+                  "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer "
+                  "for AI agents and swarms: a shared board, atomic card claims and file locks, and tamper-evident "
+                  "verify receipts, so Claude Code, Codex, Antigravity, Cursor, OpenClaw and other agents can work "
+                  "in parallel without colliding. It is local, free (AGPL-3.0), and needs no cloud server, database, "
+                  "or API keys.\n\n"
               )
               return (
                   f"{VERIFIED_BADGE_MD}\n\n"

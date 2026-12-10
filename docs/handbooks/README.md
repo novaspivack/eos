@@ -1,6 +1,6 @@
 # EOS Handbooks & Operational Runbooks
 
-Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating System)** — covering solo workflows, local multi-IDE Metaswarms, distributed team governance, Chief of Staff MCP setups, cloud worker sandboxes, formal verification, crash recovery, and domain modules. Designed for both **engineers new to multi-agent Git workflows** and **power users** looking for exact CLI commands and reference workflows.
+Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms covering solo workflows, local multi-IDE Metaswarms, distributed team governance, Chief of Staff MCP setups, cloud worker sandboxes, formal verification, crash recovery, and domain factories. Designed for both **builders new to multi-agent Git workflows** and **deeply technical engineers** looking for exact CLI commands and reference specs.
 
 > Every handbook below follows EOS's **Standard 5-Part Architecture**: **1. Executive Summary** → **2. Real-World Use Cases** → **3. Concrete High-Level Worked Example** → **4. Step-by-Step Setup & Implementation Guide** → **5. Full Technical Specification & Reference Details** (100% technical depth preserved).
 

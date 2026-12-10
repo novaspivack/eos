@@ -12,7 +12,7 @@
     {
       "name": "eos",
       "source": "./",
-      "description": "Git-native execution memory, zero-trust multi-agent coordination, Chief of Staff MCP tools, and verified work cards for AI coding agents.",
+      "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
       "version": "1.9.2",
       "author": {
         "name": "Nova Spivack",
