@@ -157,10 +157,26 @@ def test_doc18_healthy_repos_and_valid_worktree_stay_clean(tmp_path: Path) -> No
 # ---------------------------------------------------------------------------
 
 
-def test_doc18_allowlist_and_explicit_fix_stale_locks_only(tmp_path: Path) -> None:
+def _isolate_ps_from_sibling_xdist_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep real ``lsof`` active while isolating ``ps`` from transient git commands in parallel pytest-xdist workers."""
+    orig_run = eos_doctor.subprocess.run
+
+    def _run_clean_ps(cmd: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "ps":
+            return subprocess.CompletedProcess(cmd, returncode=0, stdout="", stderr="")
+        return orig_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(eos_doctor.subprocess, "run", _run_clean_ps)
+
+
+def test_doc18_allowlist_and_explicit_fix_stale_locks_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     repo = _init_clean_repo(tmp_path, "locks_repo")
     wt = (tmp_path / "locks_repo-wt").resolve()
     _git(repo, "worktree", "add", str(wt), "-b", "feat/locks-wt")
+    _isolate_ps_from_sibling_xdist_workers(monkeypatch)
 
     try:
         allowlisted_paths = [
@@ -309,11 +325,15 @@ def test_doc18_rejects_symlinks_and_hardlinks(tmp_path: Path) -> None:
     assert ext_lock.exists()
 
 
-def test_doc18_rejects_live_open_writer_and_clears_after_exit(tmp_path: Path) -> None:
+def test_doc18_rejects_live_open_writer_and_clears_after_exit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     repo = _init_clean_repo(tmp_path, "live_writer_repo")
     lock_p = repo / ".git" / "index.lock"
     lock_p.write_text("held\n", encoding="utf-8")
     _age_file(lock_p, 300.0)
+    _isolate_ps_from_sibling_xdist_workers(monkeypatch)
 
     # Hold lock_p open in a real background Python process
     holder = subprocess.Popen(
