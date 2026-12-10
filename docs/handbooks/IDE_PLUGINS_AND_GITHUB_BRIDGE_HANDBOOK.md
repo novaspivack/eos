@@ -1,24 +1,219 @@
 # EOS IDE Plugins & Two-Way GitHub Bridge Handbook
 
-Install official **EOS (Epic Operating System)** plugin and skill bundles across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, and Sourcegraph Amp in one command (plus lean recipes for Factory, Google Jules, Repomix, DeepWiki, LangGraph, Alook/Discord Software Factory, and The Harness / ACP), and connect GitHub Issues and Pull Requests directly to EOS cards, PR Proof Packets (`Verified by EOS`), and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setup and GitHub CI integration.
+Install official EOS plugin and skill bundles across your favorite AI coding editors in one command, and connect GitHub Issues and Pull Requests directly to EOS cards, `Verified by EOS` Proof Packets, and SHA-256 verification receipts. This guide is for developers, team leads, and repository maintainers standardizing IDE setups and GitHub CI verification.
 
 ## Table of Contents
 
-1. [Official EOS IDE Bundles & Installer Overview](#1-official-eos-ide-bundles--installer-overview)
-2. [Prerequisites: Installing the Global Trusted CLI](#2-prerequisites-installing-the-global-trusted-cli)
-3. [Installing per IDE With the Plugin Installer](#3-installing-per-ide-with-the-plugin-installer)
-4. [6-Ecosystem Marketplace Bundles & Automatic Live Directive Hook](#4-6-ecosystem-marketplace-bundles--automatic-live-directive-hook)
-5. [Enabling the Optional GitHub Bridge Module](#5-enabling-the-optional-github-bridge-module)
-6. [CLI Reference: `epic.py gh` Subcommands](#6-cli-reference-epicpy-gh-subcommands)
-7. [Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)](#7-two-way-github-actions-workflow-eos-github-bridgeyml)
-8. [Security, Concurrency & Idempotency Guarantees](#8-security-concurrency--idempotency-guarantees)
-9. [Related Documentation](#9-related-documentation)
+1. [1. Executive Summary](#1-executive-summary)
+2. [2. Real-World Use Cases](#2-real-world-use-cases)
+3. [3. Concrete High-Level Worked Example](#3-concrete-high-level-worked-example)
+4. [4. Step-by-Step Setup & Implementation Guide](#4-step-by-step-setup--implementation-guide)
+5. [5. Full Technical Specification & Reference Details](#5-full-technical-specification--reference-details)
+6. [Related Documentation](#related-documentation)
 
 ---
 
-## 1. Official EOS IDE Bundles & Installer Overview
+## 1. Executive Summary
 
-Configuring MCP servers, workflow skills, and always-on rules manually across multiple AI coding tools is error-prone and risks bloating your always-on context window. EOS ships a self-contained official plugin bundle under [plugins/antigravity-eos/](../../plugins/antigravity-eos/plugin.json) alongside a pure-stdlib installer ([scripts/install_plugin.py](../../scripts/install_plugin.py)) that writes clean, non-clobbering artifacts for all four major IDEs.
+### What It Is
+
+This handbook covers two tightly paired capabilities that connect EOS to your coding tools and GitHub repositories:
+
+- **Official EOS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering EOS MCP wiring, lean pointer rules, and 14 `/eos*` slash commands across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
+- **Two-Way GitHub Bridge & PR Proof Gate:** An optional, offline-deterministic GitHub module (`github_bridge`) plus reusable GitHub Actions workflows that turn labeled GitHub Issues into fenced EOS cards, detect open/closed drift, and publish `Verified by EOS` PR Proof Packets with SHA-256 verification receipts.
+
+### What Problem It Solves
+
+Configuring MCP servers, workflow skills, and always-on rules manually across multiple AI coding tools is error-prone and quickly bloats your context window. At the same time, copying GitHub Issue details by hand or reviewing AI-generated pull requests without verifiable test receipts slows down maintainers.
+
+EOS solves both problems cleanly:
+
+- **Zero-conflict IDE registration:** Plugins never overwrite your existing editor configuration, keep always-on pointer rules tiny, and automatically alert you when an installed IDE plugin lags behind your Global Trusted CLI.
+- **Live directive awareness:** In Antigravity, an automatic sub-15ms hook surfaces urgent owner or peer board messages directly into active turns without polling.
+- **Deterministic, injection-safe GitHub sync:** All `github_bridge` CLI commands operate purely offline on piped or file-based JSON payloads, neutralizing prompt injections and preventing duplicate cards or noisy PR comment spam.
+
+### Who It Is For
+
+- **Solo developers** switching between Antigravity, Claude Code, Cursor, Codex, or terminal editors who want one consistent `/eos` workflow everywhere.
+- **Team leads and repository maintainers** standardizing onboarding, slash commands, and automated `Verified by EOS` pull-request gates across contributors.
+- **CI and DevOps engineers** wiring labeled GitHub Issues and PR summary checks with least-privilege GitHub Actions permissions.
+
+### Key Mental Model & Core Terms
+
+Think of the IDE + GitHub integration as **three cleanly separated layers** connected to **offline-deterministic CI gates**:
+
+- **Global Trusted CLI:** Your read-only (`0444`) EOS runtime installed at `~/.eos/bin/eos` and `~/.eos/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
+- **Three-Layer Zero-Conflict Architecture:** Keeps per-repo EOS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
+- **Native `/eos` Slash Command Pack:** Fourteen focused slash commands (plus the core `eos-workflow` skill) that keep everyday non-EOS chats lightweight and load EOS discipline only when invoked.
+- **`github_bridge` Module:** An opt-in, network-free domain module enabled per repository via `--with-module github_bridge` that maps GitHub Issues into `todo` cards and renders collapsible `<!-- eos-pr-summary -->` receipt tables.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 2. Real-World Use Cases
+
+| Role / Scenario | Trigger | Practical Outcome |
+| :--- | :--- | :--- |
+| **Multi-IDE Developer** | Switches between Antigravity, Claude Code, Cursor, and Codex | Runs `install_plugin.py` per IDE to get uniform `/eos*` slash commands and MCP server wiring without clobbering existing config files |
+| **Antigravity `/swarm` Coordinator** | Owner or peer posts a high-priority directive mid-run | The `PreInvocation` hook injects the unread directive automatically on the next turn (`<15ms`) with exact reply and acknowledgment commands |
+| **Open-Source Maintainer** | Labels a GitHub Issue `eos` or `bug` | `eos-github-bridge.yml` converts the issue idempotently into a fenced EOS `BUG` or `S1` card without shell injection or duplicate cards |
+| **Pull Request Reviewer** | Contributor opens or updates a PR referencing `S1-01` | `pr-summary` upserts one clean `<!-- eos-pr-summary -->` table citing card status, `epic.py verify` exit codes, and SHA-256 `evidence_hashes` |
+| **Repository Security Lead** | Enforces scope and verification before merging to `main` | Adds the 5-line `eos-pr-proof.yml` workflow (`Verified by EOS`) and runs `epic.py doctor` (`DOC-10`, `DOC-13`) to audit plugin freshness and workflow safety |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Concrete High-Level Worked Example
+
+Follow how a repository maintainer wires up IDE plugins and two-way GitHub sync from scratch:
+
+1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.eos/bin/eos` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 14 `/eos*` slash commands.
+2. **Enable `github_bridge` and CI workflows:** In the repository, the maintainer enables `--with-module github_bridge` and copies `eos-github-bridge.yml` and `eos-pr-proof.yml` into `.github/workflows/`.
+3. **Issue-to-card automation:** A user files GitHub Issue `#42` ("Fix webhook timeout on retry") and a maintainer applies the `bug` and `p1` labels. The `issue-bridge` job runs `epic.py gh import-issue --stdin`, infers stage `BUG` and severity `P1`, fences the body inside `<untrusted_external>`, and commits card `BUG-02` cleanly.
+4. **Live mid-turn directive during fix:** While an agent is fixing `BUG-02` in Antigravity, the maintainer posts a `high`-priority steering note on `.eos-board/messages.jsonl`. On the next turn, the `PreInvocation` hook injects `<MSG-ID>` automatically; the agent replies via `board post` and advances its cursor via `board ack --up-to`.
+5. **Verified PR Proof & Receipt Summary:** The agent verifies tests via `epic.py verify BUG-02`, runs `check-pr --strict` locally, and pushes the PR. GitHub Actions updates one single `<!-- eos-pr-summary -->` comment showing `PASS` and SHA-256 evidence hashes alongside the `Verified by EOS` check run.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 4. Step-by-Step Setup & Implementation Guide
+
+### Step 1: Install the Global Trusted CLI (Prerequisite)
+
+The bundled `mcp_config.json` launches `~/.eos/bin/eos mcp serve --profile cos`. Installing the **Global Trusted CLI** first ensures your IDE connects to a verified, out-of-repo read-only runtime (`~/.eos/trusted/`, mode `0444`) rather than executing untrusted scripts inside cloned repositories:
+
+```sh
+# 1. Install or upgrade ~/.eos/bin/eos and ~/.eos/trusted/ from your official EOS checkout
+python3 /path/to/eos/scripts/install_global.py
+
+# 2. Or upgrade both the Global Trusted CLI and all already-installed IDE plugins together
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 3. Confirm the Global Trusted CLI is active
+~/.eos/bin/eos --version
+```
+
+If `~/.eos/bin/eos` is missing when you run `scripts/install_plugin.py`, the installer succeeds and prints a clear hint reminding you to run `scripts/install_global.py` before launching the MCP server.
+
+### Step 2: Install Per IDE With `install_plugin.py`
+
+Always preview with `--dry-run` first if you want to inspect exact target paths. `install_plugin.py` refuses to overwrite existing EOS plugin files unless you pass `--upgrade`.
+
+```sh
+# Antigravity: preview, install into ~/.gemini/config/plugins/eos/, or upgrade
+python3 scripts/install_plugin.py --target antigravity --dry-run
+python3 scripts/install_plugin.py --target antigravity
+python3 scripts/install_plugin.py --target antigravity --upgrade
+```
+
+After installing for Antigravity, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active EOS epic status...`, `Claim the next ready EOS card...`, `Run EOS strict validation...`).
+
+For other supported IDEs, install non-clobbering snippets and skills:
+
+```sh
+# Install non-clobbering snippets for Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, or Amp
+python3 scripts/install_plugin.py --target claude
+python3 scripts/install_plugin.py --target cursor
+python3 scripts/install_plugin.py --target codex
+python3 scripts/install_plugin.py --target opencode
+python3 scripts/install_plugin.py --target cline
+python3 scripts/install_plugin.py --target roo
+python3 scripts/install_plugin.py --target zed
+python3 scripts/install_plugin.py --target goose
+python3 scripts/install_plugin.py --target amp
+```
+
+Because `install_plugin.py` never edits your existing global config files automatically, finish wiring the MCP snippet in one quick copy-paste:
+
+- **Claude Code:** Merge `eos-mcp.snippet.json` into `~/.claude.json` (or `~/.claude/settings.json` under `mcpServers`), and optionally import `eos-claude.snippet.md` into your Claude instructions.
+- **Grok Build / Cursor:** Merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/eos-workflow/SKILL.md` are active immediately.
+- **OpenAI Codex:** Append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
+- **OpenCode / Cline / Roo Code:** Merge `eos-mcp.snippet.json` into your client's user MCP config (or run `eos init` in any repo to wire reversible `<!-- eos:start -->` markers into `opencode.md`, `.clinerules`, or `.roo/rules/eos.md`).
+
+To refresh every already-installed IDE plugin in a single command without creating directories for IDEs you do not use:
+
+```sh
+# 1. Preview which installed IDE plugins would be upgraded (never touches unused IDEs)
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade --dry-run
+
+# 2. Upgrade every already-installed IDE plugin in place
+python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
+
+# 3. Or upgrade the Global Trusted CLI and all installed IDE plugins together
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+```
+
+### Step 3: Install via Agent Ecosystem Marketplaces (Optional)
+
+In addition to `install_plugin.py`, you can install directly through marketplace commands in Claude Code or OpenAI Codex / `skills.sh`:
+
+```sh
+# Claude Code marketplace registration (inside Claude Code)
+/plugin marketplace add novaspivack/eos
+
+# OpenAI Codex / skills.sh workflow skill install
+npx skills add novaspivack/eos
+```
+
+### Step 4: Enable the Optional GitHub Bridge Module
+
+Like all optional EOS domain modules, `github_bridge` is **off by default** so repositories that do not sync with GitHub Issues keep zero extra commands or validation rules. Enable it with `--with-module github_bridge`:
+
+```sh
+# 1. Install or upgrade EOS in your project with the optional github_bridge module
+python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module github_bridge
+
+# 2. Verify repository health and strict module registration
+python3 eos/epic.py doctor --no-global --strict
+```
+
+Run `epic.py gh` commands locally against JSON exports or test PR proof checks before pushing:
+
+```sh
+# Import an issue JSON file into specs/EPIC_001_APP (preview first with --dry-run)
+python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --dry-run --json
+python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --json
+
+# Pipe directly from a GitHub API JSON response via --stdin
+cat issue.json | python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --stdin --stage BUG
+
+# Render a Markdown PR status and verification receipt table
+python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,BUG-02
+
+# Inspect drift between exported GitHub Issues and EOS cards (read-only)
+python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.json --json
+
+# Local Proof Gate (core check-pr works even without github_bridge enabled)
+python3 eos/epic.py check-pr --strict
+python3 eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
+```
+
+### Step 5: Add the GitHub Actions Bridge & Proof Workflows
+
+Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/eos-github-bridge.yml](../../examples/ci/eos-github-bridge.yml):
+
+```sh
+mkdir -p .github/workflows
+cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-bridge.yml
+git add .github/workflows/eos-github-bridge.yml
+git commit -m "ci: enable EOS GitHub Issues and PR verification bridge"
+git push origin main
+```
+
+Pair it with the 5-line `Verified by EOS` reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml)) and optional safe fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)).
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 5. Full Technical Specification & Reference Details
+
+### Official EOS IDE Bundles & Target Matrix
+
+EOS ships a self-contained official plugin bundle under [plugins/antigravity-eos/](../../plugins/antigravity-eos/plugin.json) alongside a pure-stdlib installer ([scripts/install_plugin.py](../../scripts/install_plugin.py)) that writes clean, non-clobbering artifacts across all supported IDEs:
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
@@ -56,7 +251,7 @@ The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and 
 | **`/eos-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
 | **`/eos-govern`** | Govern Layer `0.5` Constitution, 3-Choice Policy Studio (`eos/mandates.yaml`), `DEC-*` resolution/rollback, emergency cooloff/canary unlock, and `wait-human`/`archive`/`trash` lifecycle |
 
-### Three-Layer Zero-Conflict Architecture
+### Three-Layer Zero-Conflict Architecture & Staleness Detection (`DOC-10`)
 
 EOS separates project state, trusted execution, and IDE registration into three distinct layers so installing an IDE plugin and upgrading repositories directly never collide:
 
@@ -68,92 +263,9 @@ EOS separates project state, trusted execution, and IDE registration into three 
 
 Because the plugin's MCP config launches `~/.eos/bin/eos` live and its pointer rule defers to each repository's own `eos/EOS_AGENT_RULES.md`, updating the repo or Global Trusted CLI before refreshing IDE plugins never breaks active work. Only the optional `eos-workflow` skill copy can drift behind — which **`DOC-10`** catches automatically.
 
-[↑ Back to Top](#table-of-contents)
+Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, Codex, OpenCode, Cline, and Roo Code). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all supported default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version. Running `--target all` without `--upgrade` fails closed with exit code `2` so fresh installs always remain explicit per IDE.
 
----
-
-## 2. Prerequisites: Installing the Global Trusted CLI
-
-The bundled `mcp_config.json` launches `~/.eos/bin/eos mcp serve --profile cos`. Installing the **Global Trusted CLI** first ensures your IDE connects to a verified, out-of-repo read-only runtime (`~/.eos/trusted/`, mode `0444`) rather than executing untrusted scripts inside cloned repositories:
-
-```sh
-# 1. Install or upgrade ~/.eos/bin/eos and ~/.eos/trusted/ from your official EOS checkout
-python3 /path/to/eos/scripts/install_global.py
-
-# 2. Or upgrade both the Global Trusted CLI and all already-installed IDE plugins together
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
-
-# 3. Confirm the Global Trusted CLI is active
-~/.eos/bin/eos --version
-```
-
-If `~/.eos/bin/eos` is missing when you run `scripts/install_plugin.py`, the installer succeeds and prints a clear hint reminding you to run `scripts/install_global.py` before launching the MCP server.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 3. Installing per IDE With the Plugin Installer
-
-Always preview with `--dry-run` first if you want to inspect exact target paths. `install_plugin.py` refuses to overwrite existing EOS plugin files unless you pass `--upgrade`.
-
-### Antigravity
-
-```sh
-# 1. Preview Antigravity plugin installation
-python3 scripts/install_plugin.py --target antigravity --dry-run
-
-# 2. Install into ~/.gemini/config/plugins/eos/
-python3 scripts/install_plugin.py --target antigravity
-
-# 3. Upgrade an existing installation cleanly later
-python3 scripts/install_plugin.py --target antigravity --upgrade
-```
-
-After installing, open Antigravity Customizations to inspect or toggle the `eos` plugin, including its three built-in starter prompts (`Check the active EOS epic status...`, `Claim the next ready EOS card...`, `Run EOS strict validation...`).
-
-### Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline & Roo Code
-
-```sh
-# Install non-clobbering snippets for Claude Code, Cursor, Codex, OpenCode, Cline, Roo Code, Zed, Goose, or Amp
-python3 scripts/install_plugin.py --target claude
-python3 scripts/install_plugin.py --target cursor
-python3 scripts/install_plugin.py --target codex
-python3 scripts/install_plugin.py --target opencode
-python3 scripts/install_plugin.py --target cline
-python3 scripts/install_plugin.py --target roo
-python3 scripts/install_plugin.py --target zed
-python3 scripts/install_plugin.py --target goose
-python3 scripts/install_plugin.py --target amp
-```
-
-Because `install_plugin.py` never edits your existing global config files automatically, finish wiring the MCP snippet in one quick copy-paste:
-
-- **Claude Code:** Merge `eos-mcp.snippet.json` into `~/.claude.json` (or `~/.claude/settings.json` under `mcpServers`), and optionally import `eos-claude.snippet.md` into your Claude instructions.
-- **Grok Build / Cursor:** Merge `eos-mcp.snippet.json` into `~/.cursor/mcp.json` under `mcpServers`; `rules/eos.mdc` and `skills/eos-workflow/SKILL.md` are active immediately.
-- **OpenAI Codex:** Append `eos-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`, and optionally merge `eos-agents.snippet.md` into `~/.codex/AGENTS.md`.
-- **OpenCode / Cline / Roo Code:** Merge `eos-mcp.snippet.json` into your client's user MCP config (or run `eos init` in any repo to wire reversible `<!-- eos:start -->` markers into `opencode.md`, `.clinerules`, or `.roo/rules/eos.md`).
-
-### Upgrading Installed IDE Plugins & Staleness Detection (`DOC-10`)
-
-Each IDE plugin records its installed EOS version (`plugin.json` for Antigravity and `.eos-plugin.json` for Claude Code, Cursor, Codex, OpenCode, Cline, and Roo Code). Whenever you run `epic.py doctor` or `scripts/install_global.py`, check **`DOC-10`** (`stale_ide_plugin`) performs a read-only, sandbox-safe scan across all supported default IDE locations — including legacy un-stamped installs from earlier releases — and warns if any installed plugin lags behind the current EOS version.
-
-Refresh every already-installed IDE plugin in a single command without ever creating directories for IDEs you do not use:
-
-```sh
-# 1. Preview which installed IDE plugins would be upgraded (never touches unused IDEs)
-python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade --dry-run
-
-# 2. Upgrade every already-installed IDE plugin in place
-python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
-
-# 3. Or upgrade the Global Trusted CLI and all installed IDE plugins together
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
-```
-
-Running `--target all` without `--upgrade` fails closed with exit code `2` so fresh installs always remain explicit per IDE.
-
-### Installer CLI Options
+### Installer CLI Options (`scripts/install_plugin.py`)
 
 | Flag | Default | Description |
 | :--- | :--- | :--- |
@@ -165,11 +277,7 @@ Running `--target all` without `--upgrade` fails closed with exit code `2` so fr
 | `--upgrade` | `false` | Replace existing EOS-managed plugin or snippet files cleanly. |
 | `--json` | `false` | Emit machine-readable JSON status, planned file list, and `next_steps`. |
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 4. 6-Ecosystem Marketplace Bundles & Automatic Live Directive Hook
+### 6-Ecosystem Marketplace Bundles & Lean Integration Recipes
 
 In addition to the local `install_plugin.py` installer, EOS ships ready-to-install marketplace manifests across **six agent ecosystems**, all backed by the same out-of-repo Global Trusted CLI (`~/.eos/bin/eos mcp serve --profile cos`):
 
@@ -183,14 +291,6 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 | **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 23 tools / `inbox_only` 1 tool / `cos` 41 tools / `full` 43 tools, `8` `eos://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
-
-```sh
-# Claude Code marketplace registration (inside Claude Code)
-/plugin marketplace add novaspivack/eos
-
-# OpenAI Codex / skills.sh workflow skill install
-npx skills add novaspivack/eos
-```
 
 ### Automatic `PreInvocation` Live Directive Push (Antigravity)
 
@@ -207,68 +307,17 @@ python3 eos/epic.py board post --from coordinator --kind answer --reply-to <MSG-
 python3 eos/epic.py board ack --agent coordinator --up-to <MSG-ID>
 ```
 
-[↑ Back to Top](#table-of-contents)
+### `github_bridge` Module Internals & `epic.py gh` Subcommands
 
----
+Enabling `github_bridge` copies [modules/github_bridge/](../../modules/github_bridge/bridge.py) into `eos/modules/github_bridge/`, adds `github_bridge` to `modules:` in `eos/eos_repo_config.yaml`, registers the `epic.py gh` subcommand family, adds duplicate-link checks to `epic.py validate`, and populates `snapshot["modules"]["github_bridge"]` in the Dashboard. All `github_bridge` CLI commands are **100% offline-deterministic** (pure Python 3.10+ stdlib + `PyYAML` with zero network calls in core), accepting GitHub JSON payloads via `--from-file` or `--stdin`.
 
-## 5. Enabling the Optional GitHub Bridge Module
-
-Like all optional EOS domain modules, `github_bridge` is **off by default** so repositories that do not sync with GitHub Issues keep zero extra commands or validation rules. Enable it with `--with-module github_bridge`:
-
-```sh
-# 1. Install or upgrade EOS in your project with the optional github_bridge module
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module github_bridge
-
-# 2. Verify repository health and strict module registration
-python3 eos/epic.py doctor --no-global --strict
-```
-
-This copies [modules/github_bridge/](../../modules/github_bridge/bridge.py) into `eos/modules/github_bridge/`, adds `github_bridge` to `modules:` in `eos/eos_repo_config.yaml`, registers the `epic.py gh` subcommand family, adds duplicate-link checks to `epic.py validate`, and populates `snapshot["modules"]["github_bridge"]` in the Dashboard.
-
-All `github_bridge` CLI commands are **100% offline-deterministic** (pure Python 3.10+ stdlib + `PyYAML` with zero network calls in core), accepting GitHub JSON payloads via `--from-file` or `--stdin` so both local tests and GitHub Actions workflows stay fast and predictable.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 6. CLI Reference: `epic.py gh` Subcommands
-
-### 1. `epic.py gh import-issue` — Map a GitHub Issue Into an EOS Card
-
-Deterministically converts a GitHub Issue JSON object into an EOS `todo` card with `external_refs`, sanitized `<untrusted_external>` fencing, `created_by: external-github-issue`, and automatic stage/severity inference:
-
-- **Stage inference:** Labels matching `bug`, `bug:*`, `bug/*`, `type:bug`, or `kind/bug` default to `BUG`; all other issues default to `S1` unless `--stage` overrides it.
-- **Severity inference:** Labels matching `p0`/`critical`/`blocker` → `P0`, `p1`/`high` → `P1`, `p2`/`medium` → `P2`, `p3`/`low` → `P3`.
-- **Idempotent URL deduplication:** Re-importing an already-linked issue `html_url` updates tags, `external_refs`, and the fenced issue body without creating a duplicate card.
-
-```sh
-# Import an issue JSON file into specs/EPIC_001_APP (preview first with --dry-run)
-python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --dry-run --json
-python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --from-file issue.json --json
-
-# Pipe directly from a GitHub API JSON response via --stdin
-cat issue.json | python3 eos/epic.py gh import-issue --epic specs/EPIC_001_APP --stdin --stage BUG
-```
-
-### 2. `epic.py gh format-pr-comment` — Render PR Verification Receipts
-
-Generates an idempotent Markdown summary table (`<!-- eos-pr-summary -->`) listing each referenced card's title, status, parsed `epic.py verify` receipt statuses (`PASS`/`FAIL` + exit code), and recorded SHA-256 `evidence_hashes`:
-
-```sh
-# Render a Markdown PR status and verification receipt table
-python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01,BUG-02
-```
-
-### 3. `epic.py gh sync-plan` — Read-Only Drift Diff
-
-Compares a JSON array of GitHub Issues (or `{"issues": [...]}`) against existing epic cards without modifying any files, grouping issues into `to_create`, `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`, and `skipped_closed_unlinked`:
-
-```sh
-# Inspect drift between exported GitHub Issues and EOS cards (read-only)
-python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.json --json
-```
-
-### Subcommand & Option Summary
+1. **`epic.py gh import-issue` — Map a GitHub Issue Into an EOS Card:** Deterministically converts a GitHub Issue JSON object into an EOS `todo` card with `external_refs`, sanitized `<untrusted_external>` fencing, `created_by: external-github-issue`, and automatic stage/severity inference:
+   - **Stage inference:** Labels matching `bug`, `bug:*`, `bug/*`, `type:bug`, or `kind/bug` default to `BUG`; all other issues default to `S1` unless `--stage` overrides it.
+   - **Severity inference:** Labels matching `p0`/`critical`/`blocker` → `P0`, `p1`/`high` → `P1`, `p2`/`medium` → `P2`, `p3`/`low` → `P3`.
+   - **Idempotent URL deduplication:** Re-importing an already-linked issue `html_url` updates tags, `external_refs`, and the fenced issue body without creating a duplicate card.
+2. **`epic.py gh format-pr-comment` — Render PR Verification Receipts:** Generates an idempotent Markdown summary table (`<!-- eos-pr-summary -->`) listing each referenced card's title, status, parsed `epic.py verify` receipt statuses (`PASS`/`FAIL` + exit code), and recorded SHA-256 `evidence_hashes`.
+3. **`epic.py gh sync-plan` — Read-Only Drift Diff:** Compares a JSON array of GitHub Issues (or `{"issues": [...]}`) against existing epic cards without modifying any files, grouping issues into `to_create`, `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`, and `skipped_closed_unlinked`.
+4. **`epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub Proof Gate (PRs & Direct Pushes):** Verify every PR and direct push to `main` against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`). In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by EOS` badge wired to your `eos-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
 
 | Subcommand | Input Flags | Optional Flags | Mutates Disk? |
 | :--- | :--- | :--- | :---: |
@@ -277,35 +326,9 @@ python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.js
 | `epic.py gh sync-plan` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--json` | No |
 | `epic.py gh check-pr` *(or core `epic.py check-pr`)* | `--base <REF>`, `--head <REF>` *(or `--diff-file` / `--stdin`)* | `--cards`, `--auto-discover`, `--strict`, `--strict-scope`, `--require-cross-model`, `--format md\|json\|check-run`, `--json-out` | No |
 
-### 4. `epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub Proof Gate (PRs & Direct Pushes)
+### Two-Way GitHub Actions Workflow Jobs, Security & Concurrency
 
-Verify every PR and direct push to `main` against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`):
-
-```sh
-# Local Proof Gate (core check-pr works even without github_bridge enabled)
-python3 eos/epic.py check-pr --strict
-python3 eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
-```
-
-In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by EOS` badge wired to your `eos-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
-
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 7. Two-Way GitHub Actions Workflow (`eos-github-bridge.yml`)
-
-Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/eos-github-bridge.yml](../../examples/ci/eos-github-bridge.yml):
-
-```sh
-mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/eos-github-bridge.yml .github/workflows/eos-github-bridge.yml
-git add .github/workflows/eos-github-bridge.yml
-git commit -m "ci: enable EOS GitHub Issues and PR verification bridge"
-git push origin main
-```
-
-### What Each Job Does
+#### Workflow Jobs (`eos-github-bridge.yml`)
 
 1. **`issue-bridge` (`issues: [labeled, closed]`):**
    - When an issue receives an allowed trigger label (`EOS_BRIDGE_LABELS`: `eos,bug,tracked-by-eos`), runs `epic.py gh import-issue --stdin --json` and commits/pushes the resulting card as `github-actions[bot]`.
@@ -314,11 +337,7 @@ git push origin main
    - Scans the PR title, body, and head branch name for EOS card IDs matching `[A-Z][A-Z0-9]*-\d+`.
    - Calls `epic.py gh format-pr-comment` for every matching epic and creates or updates a single `github-actions[bot]` comment keyed by `<!-- eos-pr-summary -->` — never spamming multiple duplicate comments across commits.
 
-[↑ Back to Top](#table-of-contents)
-
----
-
-## 8. Security, Concurrency & Idempotency Guarantees
+#### Security, Concurrency & Idempotency Guarantees
 
 - **Strict job-scoped permissions:** `eos-github-bridge.yml` sets top-level `permissions: {}`. `issue-bridge` receives only `contents: write` and `issues: read`, while `pr-summary` receives only `contents: read` and `pull-requests: write` (never `contents: write` on pull requests).
 - **Serialized concurrency (`cancel-in-progress: false`):** `issue-bridge` serializes per branch so simultaneous issue labels never collide on next card IDs or `git push`, and `pr-summary` serializes per PR number so concurrent pushes cleanly upsert one comment.
@@ -329,10 +348,10 @@ git push origin main
 
 ---
 
-## 9. Related Documentation
+## Related Documentation
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
-- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete 38-tool MCP matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, `14` `--client` presets, and CoS prompts.
+- **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete MCP tool matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, `--client` presets, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.
 - **[GitHub Actions CI Templates](../../examples/ci/README.md)** — Overview of `eos-validate.yml`, `eos-pr-proof.yml`, `eos-pr-proof-fork-comment.yml`, `eos-ci-bug-intake.yml`, `eos-intake.yml`, and `eos-github-bridge.yml` (with automated `.github/workflows/release.yml` maintaining the floating `@v1` tag for the 5-line PR Proof workflow).
