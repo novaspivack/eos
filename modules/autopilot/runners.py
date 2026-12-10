@@ -25,6 +25,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -75,6 +76,7 @@ _FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
     "_PRIVATE_KEY",
     "_CREDENTIALS",
 )
+SAFE_EOS_INTERNAL_ENV_KEYS: frozenset[str] = frozenset({"EOS_RUN_TOKEN"})
 
 _RUNNER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -161,6 +163,8 @@ def is_forbidden_env_key(key: str) -> bool:
     if not clean or not _ENV_KEY_RE.fullmatch(clean):
         return True
     upper = clean.upper()
+    if upper in SAFE_EOS_INTERNAL_ENV_KEYS:
+        return False
     if upper in eos_autopilot_kernel.FORBIDDEN_CREDENTIAL_ENVS:
         return True
     return any(upper.endswith(sfx) for sfx in _FORBIDDEN_ENV_SUFFIXES)
@@ -186,6 +190,7 @@ def build_runner_env(
     base_env: Mapping[str, str] | None = None,
     repo_root: Path | str | None = None,
     worktree_path: Path | str | None = None,
+    run_token: str | None = None,
 ) -> dict[str, str]:
     """Build a strictly credential-scrubbed child environment for Autopilot runners.
 
@@ -232,6 +237,11 @@ def build_runner_env(
             if not key or is_forbidden_env_key(key):
                 continue
             env[key] = str(raw_val)
+
+    eff_token = str(run_token or env.get("EOS_RUN_TOKEN") or "").strip()
+    if not eff_token:
+        eff_token = uuid.uuid4().hex
+    env["EOS_RUN_TOKEN"] = eff_token
 
     return scrub_forbidden_env(env)
 
@@ -538,6 +548,8 @@ def launch_runner(
         if env is not None
         else build_runner_env(repo_root=repo_root, worktree_path=work_dir)
     )
+    if not str(safe_env.get("EOS_RUN_TOKEN") or "").strip():
+        safe_env["EOS_RUN_TOKEN"] = uuid.uuid4().hex
     return subprocess.Popen(
         list(clean_argv),
         cwd=str(work_dir),
@@ -556,6 +568,7 @@ __all__ = [
     "BUILTIN_RUNNER_NAMES",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "RunnerSpec",
+    "SAFE_EOS_INTERNAL_ENV_KEYS",
     "build_runner_env",
     "builtin_runners",
     "is_forbidden_env_key",

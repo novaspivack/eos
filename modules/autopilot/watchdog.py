@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
@@ -39,6 +40,9 @@ DEFAULT_GRACE_SECONDS = 5.0
 MIN_GRACE_SECONDS = 0.05
 DEFAULT_POLL_INTERVAL = 0.025
 DEFAULT_MAX_TAIL_BYTES = 8192
+DEFAULT_HEARTBEAT_SECONDS = 60.0
+DEFAULT_POST_KILL_QUIET_SECONDS = 0.20
+_QUIET_SKIP_DIRS = frozenset({".git", ".eos-local", ".eos-board", ".eos-chat", ".eos-site", "__pycache__"})
 
 
 def _drain_stream(stream: Any, chunks: list[bytes], max_keep_bytes: int) -> None:
@@ -111,6 +115,133 @@ def _signal_process_group(pgid: int, sig: int, proc: subprocess.Popen[bytes]) ->
         pass
 
 
+def sweep_descendants_by_run_token(run_token: str, *, sig: int = signal.SIGKILL) -> list[int]:
+    """Best-effort sweep of surviving descendant processes tagged with ``EOS_RUN_TOKEN=<token>``."""
+    token = str(run_token or "").strip()
+    if not token:
+        return []
+    self_pid = os.getpid()
+    killed: list[int] = []
+    marker = f"EOS_RUN_TOKEN={token}"
+
+    proc_root = Path("/proc")
+    if proc_root.is_dir():
+        marker_b = marker.encode("utf-8")
+        try:
+            entries = list(proc_root.iterdir())
+        except OSError:
+            entries = []
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            pid = int(entry.name)
+            if pid <= 1 or pid == self_pid:
+                continue
+            try:
+                env_bytes = (entry / "environ").read_bytes()
+            except OSError:
+                continue
+            if marker_b in env_bytes.split(b"\x00"):
+                try:
+                    os.kill(pid, sig)
+                    killed.append(pid)
+                except OSError:
+                    pass
+        return killed
+
+    # Non-/proc POSIX (e.g. macOS): best-effort `ps -E -ax -o pid=`
+    try:
+        ps_proc = subprocess.run(
+            ["ps", "-E", "-ax", "-o", "pid="],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return killed
+    if ps_proc.returncode != 0 or not ps_proc.stdout:
+        return killed
+    for line in ps_proc.stdout.splitlines():
+        if marker not in line:
+            continue
+        tok = line.strip().split(None, 1)[0] if line.strip() else ""
+        if not tok.isdigit():
+            continue
+        pid = int(tok)
+        if pid <= 1 or pid == self_pid:
+            continue
+        try:
+            os.kill(pid, sig)
+            killed.append(pid)
+        except OSError:
+            pass
+    return killed
+
+
+def _sample_worktree_mtime(work_dir: Path, *, max_entries: int = 2000) -> tuple[int, int]:
+    """Return ``(max_mtime_ns, visited_count)`` over ``work_dir`` without following symlinks."""
+    max_ns = 0
+    count = 0
+    stack: list[Path] = [work_dir]
+    while stack and count < max_entries:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for entry in it:
+                    if count >= max_entries:
+                        break
+                    if entry.name in _QUIET_SKIP_DIRS:
+                        continue
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        st = entry.stat(follow_symlinks=False)
+                        count += 1
+                        if st.st_mtime_ns > max_ns:
+                            max_ns = st.st_mtime_ns
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(Path(entry.path))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return max_ns, count
+
+
+def run_post_kill_quiet_check(
+    work_dir: Path | str,
+    *,
+    quiet_seconds: float = DEFAULT_POST_KILL_QUIET_SECONDS,
+    pgid: int = -1,
+    proc: subprocess.Popen[bytes] | None = None,
+    run_token: str = "",
+) -> dict[str, Any]:
+    """Verify worktree mtime remains quiet for ``200ms`` post-kill; resweep if writers lingered."""
+    wpath = Path(work_dir).expanduser().resolve()
+    eff_quiet = max(0.05, float(quiet_seconds))
+    t0 = time.monotonic()
+    before = _sample_worktree_mtime(wpath)
+    time.sleep(eff_quiet)
+    after = _sample_worktree_mtime(wpath)
+    reswept = False
+    if after != before:
+        reswept = True
+        if proc is not None:
+            _signal_process_group(pgid, signal.SIGKILL, proc)
+        sweep_descendants_by_run_token(run_token, sig=signal.SIGKILL)
+        time.sleep(eff_quiet)
+        after2 = _sample_worktree_mtime(wpath)
+        quiet_ok = after2 == after
+    else:
+        quiet_ok = True
+    return {
+        "quiet_ok": quiet_ok,
+        "reswept": reswept,
+        "quiet_ms": max(0, int(round((time.monotonic() - t0) * 1000.0))),
+    }
+
+
 def run_with_watchdog(
     argv: Sequence[str],
     *,
@@ -125,6 +256,10 @@ def run_with_watchdog(
     repo_root: Path | str | None = None,
     on_spawn: Callable[[int, int], Any] | None = None,
     prompt_arg_indices: Sequence[int] = (),
+    heartbeat_fn: Callable[[], Any] | None = None,
+    heartbeat_interval: float = DEFAULT_HEARTBEAT_SECONDS,
+    quiet_seconds: float = DEFAULT_POST_KILL_QUIET_SECONDS,
+    run_token: str | None = None,
 ) -> dict[str, Any]:
     """Run ``argv`` in a dedicated session/pgid under deterministic watchdog supervision.
 
@@ -150,8 +285,11 @@ def run_with_watchdog(
     safe_env = (
         runners.scrub_forbidden_env(env)
         if env is not None
-        else runners.build_runner_env(repo_root=repo_root, worktree_path=work_dir)
+        else runners.build_runner_env(repo_root=repo_root, worktree_path=work_dir, run_token=run_token)
     )
+    eff_run_token = str(run_token or safe_env.get("EOS_RUN_TOKEN") or uuid.uuid4().hex).strip()
+    safe_env["EOS_RUN_TOKEN"] = eff_run_token
+    eff_hb_interval = max(0.05, float(heartbeat_interval))
 
     t0 = time.monotonic()
     proc = runners.launch_runner(
@@ -172,8 +310,41 @@ def run_with_watchdog(
     if on_spawn is not None:
         try:
             on_spawn(pid, pgid)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001 — fail-closed: kill child immediately
+            _signal_process_group(pgid, signal.SIGKILL, proc)
+            sweep_descendants_by_run_token(eff_run_token, sig=signal.SIGKILL)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+            quiet_res = run_post_kill_quiet_check(
+                work_dir,
+                quiet_seconds=quiet_seconds,
+                pgid=pgid,
+                proc=proc,
+                run_token=eff_run_token,
+            )
+            elapsed_ms = max(0, int(round((time.monotonic() - t0) * 1000.0)))
+            return {
+                "exit_code": -signal.SIGKILL,
+                "halted": True,
+                "halt_reason": f"on_spawn_failed:{eos_autopilot_kernel.scrub_secrets(str(exc))}",
+                "escalated_sigkill": True,
+                "elapsed_ms": elapsed_ms,
+                "pid": pid,
+                "pgid": pgid,
+                "run_token": eff_run_token,
+                "quiet_check_ok": quiet_res["quiet_ok"],
+                "heartbeat_count": 0,
+                "stdout_tail": "",
+                "stderr_tail": "",
+            }
 
     stdout_chunks: list[bytes] = []
     stderr_chunks: list[bytes] = []
@@ -203,6 +374,8 @@ def run_with_watchdog(
                 pass
 
     deadline = t0 + eff_timeout
+    last_hb = t0
+    heartbeat_count = 0
     halted = False
     halt_reason = ""
     escalated_sigkill = False
@@ -211,6 +384,15 @@ def run_with_watchdog(
         rc = proc.poll()
         if rc is not None:
             break
+
+        now = time.monotonic()
+        if heartbeat_fn is not None and (now - last_hb) >= eff_hb_interval:
+            last_hb = now
+            try:
+                heartbeat_fn()
+                heartbeat_count += 1
+            except Exception:  # noqa: BLE001
+                pass
 
         if poll_halt_fn is not None:
             try:
@@ -232,6 +414,7 @@ def run_with_watchdog(
         sleep_for = min(eff_poll, max(0.005, deadline - now))
         time.sleep(sleep_for)
 
+    quiet_check_ok = True
     if halted:
         _signal_process_group(pgid, signal.SIGTERM, proc)
         grace_deadline = time.monotonic() + eff_grace
@@ -245,6 +428,15 @@ def run_with_watchdog(
                 proc.wait(timeout=2.0)
             except subprocess.TimeoutExpired:
                 pass
+        sweep_descendants_by_run_token(eff_run_token, sig=signal.SIGKILL)
+        quiet_res = run_post_kill_quiet_check(
+            work_dir,
+            quiet_seconds=quiet_seconds,
+            pgid=pgid,
+            proc=proc,
+            run_token=eff_run_token,
+        )
+        quiet_check_ok = bool(quiet_res["quiet_ok"])
     else:
         try:
             proc.wait(timeout=1.0)
@@ -264,6 +456,9 @@ def run_with_watchdog(
         "elapsed_ms": elapsed_ms,
         "pid": pid,
         "pgid": pgid,
+        "run_token": eff_run_token,
+        "quiet_check_ok": quiet_check_ok,
+        "heartbeat_count": heartbeat_count,
         "stdout_tail": _decode_tail(stdout_chunks, eff_tail),
         "stderr_tail": _decode_tail(stderr_chunks, eff_tail),
     }
@@ -271,8 +466,12 @@ def run_with_watchdog(
 
 __all__ = [
     "DEFAULT_GRACE_SECONDS",
+    "DEFAULT_HEARTBEAT_SECONDS",
     "DEFAULT_MAX_TAIL_BYTES",
     "DEFAULT_POLL_INTERVAL",
+    "DEFAULT_POST_KILL_QUIET_SECONDS",
     "MIN_GRACE_SECONDS",
+    "run_post_kill_quiet_check",
     "run_with_watchdog",
+    "sweep_descendants_by_run_token",
 ]
