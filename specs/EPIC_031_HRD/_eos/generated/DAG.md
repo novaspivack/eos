@@ -4,29 +4,23 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane fleshout-connectors-apis
+### Lane shakeout-http-mcp-email-cos
 
 #### Stream (no stream)
 
-- [S2-02](../work/S2-02.md) — Pass 1 Flesh-Out — Solidify External Connectors, Bridges, LLM/MCP/ACP APIs, Client Presets, Plugins & Packaging (S1-02 Gaps + Contract Tests) · gate G2
+- [S2-07](../work/S2-07.md) — Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP MCP, Archive/Trash, Email-to-CoS & Cross-Platform Background Service Installers (macOS/Linux/Windows) + Opt-In Init & Handbook · gate G2
 
-### Lane fleshout-core-modules
-
-#### Stream (no stream)
-
-- [S2-01](../work/S2-01.md) — Pass 1 Flesh-Out — Strengthen & Complete Core Engines & All 8 Optional Modules (S1-01 Gaps + Unit Tests) · gate G2
-
-### Lane fleshout-perf-hygiene-handbooks
+### Lane shakeout-loops-skills-wait
 
 #### Stream (no stream)
 
-- [S2-04](../work/S2-04.md) — Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guided-speedup), Repo Hygiene Cleanup & Strengthen Weak EOS Handbooks/Blueprints · gate G2
+- [S2-06](../work/S2-06.md) — Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-human, Auto-Sentinels, Pure-Python Destructive-Command Guard (eos guard), gstack Interop, Review-Contract Gate & Skill Context-Bill · gate G2
 
-### Lane fleshout-ux-i18n
+### Lane turnstile-contact-form
 
 #### Stream (no stream)
 
-- [S2-03](../work/S2-03.md) — Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Ergonomics & 14-Language i18n/RTL (S1-03 Pro + Clueless-User Critic Fixes) · gate G2
+- [S2-05](../work/S2-05.md) — Pass 1 Build — Cloudflare Turnstile Web Contact & Support Form (epicos.dev + Reusable examples/integrations/cloudflare-turnstile-contact-form/) · gate G2
 
 ## In progress
 
@@ -44,31 +38,31 @@ All 4 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 7 of 7; open cards upstream of them: 0.
+Open cards on this gate: 3 of 7; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S2-02 (todo) → S2-05 (todo)
+Longest open chain (1 cards): S2-05 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 7.
+Open cards on this gate: 3 of 3; open cards upstream of them: 3.
 
-Longest open chain (4 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo)
+Longest open chain (3 cards): S2-05 (todo) → S3-01 (todo) → S3-02 (todo)
 
 ### G4
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 10.
+Open cards on this gate: 2 of 2; open cards upstream of them: 6.
 
-Longest open chain (5 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo)
+Longest open chain (4 cards): S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo)
 
 ### G5
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 12.
+Open cards on this gate: 2 of 2; open cards upstream of them: 8.
 
-Longest open chain (7 cards): S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+Longest open chain (6 cards): S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ### Longest open chain overall
 
-7 cards: S2-02 (todo) → S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
+6 cards: S2-05 (todo) → S3-01 (todo) → S3-02 (todo) → S4-01 (todo) → S5-01 (todo) → S5-02 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -79,10 +73,6 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Pass 1 Flesh-Out — Strengthen & Complete Core Engines & All…"]:::todo
-    S2_02["S2-02 · Pass 1 Flesh-Out — Solidify External Connectors, Bridges, L…"]:::todo
-    S2_03["S2-03 · Pass 1 Flesh-Out — Polish Dashboard UX, Hybrid Chat, CLI Er…"]:::todo
-    S2_04["S2-04 · Pass 1 Flesh-Out — Tier 0/1 Hot-Path Speedups (profile-guid…"]:::todo
     S2_05["S2-05 · Pass 1 Build — Cloudflare Turnstile Web Contact & Support F…"]:::todo
     S2_06["S2-06 · Pass 1 Flesh-Out — Shakeout of v1.9.0 Loops/Skills/wait-hum…"]:::todo
     S2_07["S2-07 · Pass 1 Flesh-Out — Deep Shakeout of v1.9.0 Streamable-HTTP…"]:::todo
@@ -100,14 +90,6 @@ graph TD
     S5_01["S5-01 · Release Gate Prep — Canonical v1.9.1 Manifests, Living-Docs…"]:::todo
     S5_02["S5-02 · Release Gate — Cold Cross-Model @verifier (0 P0/0 P1/0 P2 P…"]:::todo
   end
-  S2_02 --> S2_05
-  S2_01 --> S2_06
-  S2_02 --> S2_07
-  S2_04 --> S2_07
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_03 --> S3_01
-  S2_04 --> S3_01
   S2_05 --> S3_01
   S2_06 --> S3_01
   S2_07 --> S3_01
