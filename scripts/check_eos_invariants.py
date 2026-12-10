@@ -467,6 +467,10 @@ def check_lock_ordering(
         "autopilot_prs_lock": "autopilot_prs_lock",
         "_flight_recorder_lock": "flight_recorder_lock",
         "_remote_transport_lock": "remote_transport_lock",
+        "_repo_claim_lock": "repo_claim_lock",
+        "_guard_lock": "guard_lock",
+        "_skill_waivers_lock": "skill_waivers_lock",
+        "_local_file_lock": "local_file_lock",
     }
 
     def _lock_kind(withitem: ast.withitem) -> str | None:
@@ -496,9 +500,12 @@ def check_lock_ordering(
                         lk = _lock_kind(item)
                         if lk:
                             if self.active_locks and any(prev != lk for prev in self.active_locks):
-                                errors.append(
-                                    f"Nested cross-lock ({' -> '.join(self.active_locks)} -> {lk}) in {rel}:{node.lineno}"
-                                )
+                                # repo_claim_lock is strictly ordered as an outer lock wrapping epic_lock only (CTL-01).
+                                allowed_outer = lk == "epic_lock" and self.active_locks == ["repo_claim_lock"]
+                                if not allowed_outer:
+                                    errors.append(
+                                        f"Nested cross-lock ({' -> '.join(self.active_locks)} -> {lk}) in {rel}:{node.lineno}"
+                                    )
                             entered.append(lk)
                             self.active_locks.append(lk)
                     self.generic_visit(node)
@@ -4089,6 +4096,315 @@ def check_v190_never_tracked_and_gitignore(
             errors.append("v1.9.0 .gitignore ratchet violation: .gitignore must ignore .eos-local/")
 
 
+_V191_NO_SILENT_EXCEPT_MODULES: tuple[str, ...] = (
+    "framework/eos_doctor.py",
+    "framework/eos_trust.py",
+    "framework/eos_security.py",
+    "framework/eos_sandbox.py",
+    "framework/eos_card_lifecycle.py",
+    "framework/eos_service.py",
+    "framework/eos_rollback.py",
+    "framework/eos_mcp_http.py",
+    "framework/eos_v19_gates.py",
+    "framework/eos_diff.py",
+    "framework/eos_factory.py",
+    "framework/eos_init.py",
+    "framework/eos_worktree.py",
+    "framework/eos_rewind.py",
+    "framework/eos_bakeoff.py",
+    "framework/eos_sim.py",
+    "framework/eos_device.py",
+    "framework/eos_rules_lint.py",
+    "framework/_atomic.py",
+)
+
+_V191_NO_SILENT_EXCEPT_GUARD_FUNCS: dict[str, tuple[str, ...]] = {
+    "framework/eos_privacy.py": (
+        "is_epic_meta_private",
+        "is_epic_in_private_stream",
+        "is_card_private",
+    ),
+    "framework/eos_control_loops.py": (
+        "_check_card_quarantined_on_disk",
+        "_read_epic_frontmatter",
+        "evaluate_control_loop_authority_gate",
+    ),
+    "framework/eos_methodologies.py": (
+        "_read_json_0600_nofollow",
+        "load_skill_waivers",
+        "_save_skill_waivers",
+        "_skill_waivers_lock",
+        "evaluate_skill_policy_sandbox_gate",
+        "_resolve_skill_file_for_adjudication",
+    ),
+    "framework/eos_guard.py": (
+        "_guard_lock",
+        "_read_freeze_file",
+        "check_path_against_freeze",
+        "check_command_safety",
+    ),
+    "framework/eos_acp.py": (
+        "_clamp_session_mode",
+        "_is_private_target_for_tool",
+    ),
+    "framework/eos_email_cos.py": (
+        "_local_file_lock",
+        "evaluate_owner_email_cos_gate",
+    ),
+    "framework/eos_site.py": (
+        "_check_host",
+        "_check_csrf",
+    ),
+    "framework/eos_mcp.py": (
+        "evaluate_mcp_tool_gate",
+        "evaluate_mcp_resource_gate",
+        "_handle_tools_call",
+    ),
+}
+
+_V191_NON_CORE_EOS_FILES: frozenset[str] = frozenset({
+    "eos_blueprints.py",
+    "eos_chat_store.py",
+    "eos_community.py",
+    "eos_control.py",
+    "eos_doctor.py",
+    "eos_mcp.py",
+    "eos_orchestrator.py",
+    "eos_rules_lint.py",
+    "eos_showcase.py",
+    "eos_site.py",
+    "eos_version.py",
+    "eos_webhooks.py",
+})
+
+_V191_REQUIRED_CORE_FILES: tuple[str, ...] = (
+    "eos_guard.py",
+    "eos_service.py",
+    "eos_sentinel.py",
+    "eos_rollback.py",
+    "eos_card_lifecycle.py",
+    "eos_email_cos.py",
+)
+
+_V191_STRICT_OFFLINE_MODULES: tuple[str, ...] = (
+    "framework/eos_guard.py",
+    "framework/eos_service.py",
+)
+
+
+def _is_silent_broad_except_pass(handler: ast.ExceptHandler) -> bool:
+    if len(handler.body) != 1 or not isinstance(handler.body[0], ast.Pass):
+        return False
+    if handler.type is None:
+        return True
+    if isinstance(handler.type, ast.Name):
+        return handler.type.id in ("Exception", "BaseException")
+    if isinstance(handler.type, ast.Tuple):
+        return any(
+            isinstance(elt, ast.Name) and elt.id in ("Exception", "BaseException")
+            for elt in handler.type.elts
+        )
+    return False
+
+
+def check_v191_no_silent_except_pass(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: Zero silent `except Exception: pass` / bare `except: pass` in hardened security/privacy/lock/doctor guard paths."""
+    for rel in _V191_NO_SILENT_EXCEPT_MODULES:
+        p = repo_root / rel
+        if not p.is_file():
+            continue
+        tree = _parsed_ast(p, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler) and _is_silent_broad_except_pass(node):
+                errors.append(
+                    f"v1.9.1 silent-swallow violation: bare/broad `except ...: pass` in {rel}:{node.lineno}"
+                )
+
+    for rel, fn_names in sorted(_V191_NO_SILENT_EXCEPT_GUARD_FUNCS.items()):
+        p = repo_root / rel
+        if not p.is_file():
+            continue
+        tree = _parsed_ast(p, ast_cache)
+        target_set = set(fn_names)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in target_set:
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.ExceptHandler) and _is_silent_broad_except_pass(sub):
+                        errors.append(
+                            f"v1.9.1 silent-swallow violation: guard {rel}:{sub.lineno} ({node.name}) uses silent `except ...: pass`"
+                        )
+
+
+def check_v191_runtime_asset_and_trust_sync(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: Keep eos_trust.CORE_REQUIRED_EOS_FILES and install.py REQUIRED_PACKAGED_RUNTIME_ASSETS synced with framework/*.py."""
+    fw_dir = repo_root / "framework"
+    install_path = repo_root / "scripts" / "install.py"
+    trust_path = fw_dir / "eos_trust.py"
+    skills_path = fw_dir / "eos_skills.py"
+    if not (fw_dir.is_dir() and install_path.is_file() and trust_path.is_file()):
+        return
+
+    install_tree = _parsed_ast(install_path, ast_cache)
+    trust_tree = _parsed_ast(trust_path, ast_cache)
+    packaged_assets = _extract_top_level_str_set(install_tree, "REQUIRED_PACKAGED_RUNTIME_ASSETS")
+    core_required = _extract_top_level_str_set(trust_tree, "CORE_REQUIRED_EOS_FILES")
+
+    if packaged_assets is None:
+        errors.append("v1.9.1 packaging-sync violation: missing REQUIRED_PACKAGED_RUNTIME_ASSETS in scripts/install.py")
+        return
+    if core_required is None:
+        errors.append("v1.9.1 trust-sync violation: missing CORE_REQUIRED_EOS_FILES in framework/eos_trust.py")
+        return
+
+    runtime_py = sorted(
+        p.name for p in fw_dir.glob("*.py")
+        if p.is_file() and "__pycache__" not in p.parts
+    )
+    missing_from_pkg = [name for name in runtime_py if name not in packaged_assets]
+    if missing_from_pkg:
+        errors.append(
+            f"v1.9.1 packaging-sync violation: scripts/install.py::REQUIRED_PACKAGED_RUNTIME_ASSETS omits {missing_from_pkg}"
+        )
+
+    missing_core_in_pkg = sorted(core_required - packaged_assets)
+    if missing_core_in_pkg:
+        errors.append(
+            f"v1.9.1 trust-packaging drift: CORE_REQUIRED_EOS_FILES items missing from REQUIRED_PACKAGED_RUNTIME_ASSETS: {missing_core_in_pkg}"
+        )
+
+    missing_req_core = [m for m in _V191_REQUIRED_CORE_FILES if m not in core_required]
+    if missing_req_core:
+        errors.append(
+            f"v1.9.1 trust-sync violation: CORE_REQUIRED_EOS_FILES omits {missing_req_core}"
+        )
+
+    eos_modules = sorted(p.name for p in fw_dir.glob("eos_*.py") if p.is_file())
+    unregistered_eos = [
+        name for name in eos_modules
+        if name not in core_required and name not in _V191_NON_CORE_EOS_FILES
+    ]
+    if unregistered_eos:
+        errors.append(
+            f"v1.9.1 trust-sync violation: new framework/eos_*.py module(s) {unregistered_eos} must be registered in eos_trust.CORE_REQUIRED_EOS_FILES"
+        )
+
+    if skills_path.is_file():
+        skills_tree = _parsed_ast(skills_path, ast_cache)
+        l1_patterns = _extract_top_level_str_set(skills_tree, "LAYER1_IMMUTABLE_PATH_PATTERNS")
+        if l1_patterns is not None and "framework/eos_guard.py" not in l1_patterns:
+            errors.append(
+                "v1.9.1 immutability-sync violation: LAYER1_IMMUTABLE_PATH_PATTERNS in framework/eos_skills.py omits 'framework/eos_guard.py'"
+            )
+
+
+def check_v191_guard_offline_isolation(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: eos_guard.py and eos_service.py have zero network imports; eos_guard.py also bans subprocess/eval/exec."""
+    net_roots = {"urllib", "http", "socket", "ssl", "ftplib", "smtplib", "poplib", "imaplib", "xmlrpc"}
+    for rel in _V191_STRICT_OFFLINE_MODULES:
+        p = repo_root / rel
+        if not p.is_file():
+            continue
+        tree = _parsed_ast(p, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top in net_roots or (rel == "framework/eos_guard.py" and top == "subprocess"):
+                        errors.append(
+                            f"v1.9.1 offline-guard violation: {rel}:{node.lineno} imports {alias.name!r}"
+                        )
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                top = node.module.split(".", 1)[0]
+                if top in net_roots or (rel == "framework/eos_guard.py" and top == "subprocess"):
+                    errors.append(
+                        f"v1.9.1 offline-guard violation: {rel}:{node.lineno} from-imports {node.module!r}"
+                    )
+
+
+def check_v191_s3_defect_class_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: Lock S3-02/S3-03 defect classes out permanently (ACP mode clamp, MCP protocol, CSRF None-return, launchd loop, fail-closed privacy)."""
+    acp_path = repo_root / "framework" / "eos_acp.py"
+    if acp_path.is_file():
+        tree = _parsed_ast(acp_path, ast_cache)
+        ranks_found = False
+        for node in tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if any(isinstance(t, ast.Name) and t.id == "ACP_MODE_RANKS" for t in targets) and node.value is not None:
+                    ranks_found = True
+                    keys = {
+                        k.value
+                        for k in (node.value.keys if isinstance(node.value, ast.Dict) else [])
+                        if isinstance(k, ast.Constant) and isinstance(k.value, str)
+                    }
+                    for req in ("inbox_only", "owner_readonly", "readonly", "cos", "full"):
+                        if req not in keys:
+                            errors.append(f"v1.9.1 ACP-clamp violation: ACP_MODE_RANKS in framework/eos_acp.py omits {req!r}")
+        if not ranks_found:
+            errors.append("v1.9.1 ACP-clamp violation: missing ACP_MODE_RANKS in framework/eos_acp.py")
+
+    mcp_path = repo_root / "framework" / "eos_mcp.py"
+    if mcp_path.is_file():
+        tree = _parsed_ast(mcp_path, ast_cache)
+        supported = _extract_top_level_str_set(tree, "SUPPORTED_PROTOCOL_VERSIONS")
+        if not supported or "2025-06-18" not in supported:
+            errors.append("v1.9.1 MCP-protocol violation: SUPPORTED_PROTOCOL_VERSIONS in framework/eos_mcp.py must include '2025-06-18'")
+
+    site_path = repo_root / "framework" / "eos_site.py"
+    if site_path.is_file():
+        tree = _parsed_ast(site_path, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "_check_csrf":
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Return) and sub.value is None:
+                        errors.append(
+                            f"v1.9.1 CSRF-return violation: _check_csrf() in framework/eos_site.py:{sub.lineno} uses bare `return` (None)"
+                        )
+
+    email_cos_path = repo_root / "framework" / "eos_email_cos.py"
+    if email_cos_path.is_file():
+        tree = _parsed_ast(email_cos_path, ast_cache)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "render_launchd_plist":
+                if not _has_str_const(node, "--loop"):
+                    errors.append(
+                        "v1.9.1 launchd-loop violation: render_launchd_plist() in framework/eos_email_cos.py must pass '--loop' for KeepAlive watchers"
+                    )
+
+    privacy_path = repo_root / "framework" / "eos_privacy.py"
+    if privacy_path.is_file():
+        tree = _parsed_ast(privacy_path, ast_cache)
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "is_epic_meta_private":
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.ExceptHandler):
+                        for inner in ast.walk(sub):
+                            if isinstance(inner, ast.Return) and isinstance(inner.value, ast.Constant) and inner.value.value is False:
+                                errors.append(
+                                    f"v1.9.1 fail-open privacy violation: is_epic_meta_private() in framework/eos_privacy.py:{inner.lineno} returns False inside except handler"
+                                )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -4128,6 +4444,10 @@ def main() -> int:
     check_v190_predicate_ast_no_eval_regex(errors, ast_cache=ast_cache)
     check_v190_dashboard_zero_tax_and_post_guards(errors, ast_cache=ast_cache)
     check_v190_never_tracked_and_gitignore(errors)
+    check_v191_no_silent_except_pass(errors, ast_cache=ast_cache)
+    check_v191_runtime_asset_and_trust_sync(errors, ast_cache=ast_cache)
+    check_v191_guard_offline_isolation(errors, ast_cache=ast_cache)
+    check_v191_s3_defect_class_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
