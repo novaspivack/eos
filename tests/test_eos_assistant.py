@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.1 capabilities."""
-    assert EOS_VERSION == "1.9.1"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.2 capabilities."""
+    assert EOS_VERSION == "1.9.2"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -159,6 +159,10 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "GITHUB_STEP_SUMMARY",
         "is_epic_meta_private()",
         "sanitize_archive_entry_for_private()",
+        "Agentic Nervous System Positioning, Editorial & 41-Handbook Overhaul",
+        "Standard 5-Part Handbook Architecture",
+        "CRM & Business Operations",
+        "Smart 3-Tier Model Routing Advisory",
     ):
         assert needle in knowledge, f"EOS_ASSISTANT_KNOWLEDGE.md missing {needle!r}"
 
@@ -217,6 +221,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
         "codex",
+        "Agentic Nervous System Positioning",
+        "Standard 5-Part Handbook Architecture",
+        "CRM & Business Operations",
+        "Smart 3-Tier Model Routing",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 

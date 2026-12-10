@@ -55,7 +55,8 @@ Three-phase execution (Phase 1 & 2 before `v1.10.0`; Phase 3 refresh right befor
 ## History
 
 - 2026-12-10 11:51 ET — created per Project Owner direction for immediate dedicated Editorial + CMO `/swarm` execution (Phase 1 Diagnose -> Approve -> Phase 2 Implement) plus a post-`v1.10.0` refresh pass.
+- 2026-12-10 13:45 ET — Phase 1 (CMO + Chief Editor diagnosis, Pitch Ladder, `Show HN` draft, and 5-Part Handbook Architecture) approved and Phase 2 shipped in `v1.9.2` (`README.md`, `QUICKSTART.md`, `docs/COMPARISON_MATRIX.md`, `docs/DOCS_STYLE_GUIDE.md`, all 41 operational handbooks, 14-file `docs/i18n/`, `CHANGELOG.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `framework/eos_control.py`).
 
 ## Remaining
 
-- Run Phase 1 & Phase 2 in the dedicated `EOS - Editorial & CMO Overhaul` `/swarm` chat; run Phase 3 refresh at the end of `v1.10.0`.
+- Phase 3 final editorial refresh (affected handbooks, `README.md`, and final `Show HN` launch kit polish) remains queued for the end of `v1.10.0` right before public launch.

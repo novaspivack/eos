@@ -43,7 +43,8 @@ Optional **EOS Autopilot** can run unattended for hours across multi-card waves.
 ## History
 
 - 2026-12-10 11:51 ET — created (deferred, slated for Editorial Pass docs + `v1.10.0` integration alongside `IDE-29-B`) per Project Owner request.
+- 2026-12-10 13:45 ET — Docs & advisory half (**Smart 3-Tier Model Routing Advisory**) shipped in `v1.9.2` across `README.md`, `QUICKSTART.md`, `docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md`, `CHANGELOG.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `framework/eos_control.py`.
 
 ## Remaining
 
-- Include initial docs advisory in the Pre-`v1.10.0` Editorial Pass; wire interactive UI/router defaults in `v1.10.0`.
+- Wire interactive router/UI defaults and `eos init` / Policy Studio setup hints in `v1.10.0` alongside `IDE-29-B` (`framework/eos_llm_router.py`).

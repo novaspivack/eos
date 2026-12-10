@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.9.2 — 2026-12-10
+
+**EOS is the agentic nervous system — the first cross-platform nervous system for agent and swarm orchestration.**
+
+Ships **EOS v1.9.2** (100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, zero mandatory API keys) — **Editorial, Positioning & 41-Handbook Overhaul** built on the `v1.9.1` runtime (`60` MCP tools across `5` profiles, `57` Lean 4 modules / `471` public theorems, `9` TLA+ models / `18` configs, `41` operational handbooks, `84` FAQs, and `14`-language RTL Dashboard):
+
+### Changed
+- **Breakthrough Front-Door & "Supercharger, Not Redundant" Positioning ([`README.md`](README.md), [`QUICKSTART.md`](QUICKSTART.md), [`docs/COMPARISON_MATRIX.md`](docs/COMPARISON_MATRIX.md)):**
+  - Restructured [`README.md`](README.md) and [`QUICKSTART.md`](QUICKSTART.md) with the breakthrough **agentic nervous system** hero, explicit **"Supercharger, Not Redundant"** positioning showing how EOS makes built-in Antigravity, Claude Code, Codex, and Cursor swarms dramatically more reliable, a moved-up **Table of Contents** right after the 60-second Quick Start, **5 plain-English *Ways to Use EOS*** (Single IDE, Multi-IDE Side-by-Side, Cross-IDE/Machine Metaswarms with the inline uncoached 2-swarm proof screenshot, Optional Intelligent Constitutional Autopilot, and Domain Factories), and **What's New** tucked cleanly below the Table of Contents.
+- **Standard 5-Part Handbook Architecture Across All 41 Handbooks ([`docs/DOCS_STYLE_GUIDE.md`](docs/DOCS_STYLE_GUIDE.md), [`docs/handbooks/README.md`](docs/handbooks/README.md)):**
+  - Codified the uniform **Standard 5-Part Handbook Architecture** (*Executive Summary → Real-World Use Cases → Concrete High-Level Worked Example → Step-by-Step Setup & Implementation Guide → Full Technical Specification & Reference Details*) in [`docs/DOCS_STYLE_GUIDE.md`](docs/DOCS_STYLE_GUIDE.md) and rolled it out across all **41 operational handbooks** while preserving 100% of technical reference depth.
+- **Clearer Knowledge Factory, CRM & Business Operations & Smart Model Routing Guidance:**
+  - Clarified in [`KNOWLEDGE_FACTORY_HANDBOOK.md`](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) and [`README.md`](README.md) that **EOS never deletes knowledge** — TTLs (`valid_until`, `ttl_days`) are strictly non-destructive doc-rot review reminders.
+  - Reframed [`CRM_OUTREACH_AND_OPS_HANDBOOK.md`](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) as **CRM & Business Operations** so partner/investor outreach and watchlists are clearly distinct from DevOps and SRE.
+  - Added the **Smart 3-Tier Model Routing Advisory** for optional Autopilot (`$0` deterministic reflexes -> local Ollama, LM Studio, or vLLM or low-cost hosted models for long continuous loops -> frontier models for architecture and cross-model verification).
+- **14-File Front-Door Translation & Assistant Sync ([`docs/i18n/`](docs/i18n/README.zh-CN.md)):**
+  - Synchronized all 7 localized `README.<lang>.md` and 7 `QUICKSTART.<lang>.md` translations (`zh-CN`, `ja`, `ko`, `es`, `pt-BR`, `de`, `fr`) at exact SHA-256 parity alongside version manifests and the `$0` Dashboard Assistant knowledge base.
+
 ## 1.9.1 — 2026-12-10
 
 Ships **EOS v1.9.1** (100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, zero mandatory API keys, strict **Non-Autopilot Zero-Tax default**) — **Two-Pass Full-Stack Hardening, Safety Guards, Cross-Platform Background Services & Connector Shakeout**: expands to **`60` typed MCP tools across `5` profiles (`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full; MCP `2025-06-18` default)**, **`16` `--client` presets** (adding `--client codex`), **`local` + `11` LLM Chat presets** (adding DeepSeek, xAI/Grok, Groq, Mistral), **`41` operational handbooks**, **`84` FAQs**, **14-language RTL Dashboard (`2,178` keys/locale)**, **`57` Lean 4 modules / `471` public theorems (`425` `decide`, `0 sorry`, `0 axiom`)**, **`9` TLA+ models / `18` configs (`2,987,770` Fixed / `2,990,150` total states)**, and **`12`-scenario `$0` Sim-Lab (`--suite extended`)**:
