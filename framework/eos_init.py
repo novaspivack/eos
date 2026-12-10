@@ -56,6 +56,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_security  # type: ignore[no-redef]
 
 try:
+    import eos_trust
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_trust  # type: ignore[no-redef]
+
+try:
     from eos_version import EOS_VERSION
 except ImportError:  # pragma: no cover - package-relative fallback
     from .eos_version import EOS_VERSION
@@ -88,30 +93,22 @@ REQUIRED_GITIGNORE_ENTRIES: tuple[str, ...] = (
     "eos/eos_local_streams.yaml",
 )
 
-PRESERVED_ON_UPGRADE: frozenset[str] = frozenset(
-    {
-        "eos_repo_config.yaml",
-        "eos_local_streams.yaml",
-        "ENV_PREFIX",
-        "allowed_signers",
-    }
-)
+PRESERVED_ON_UPGRADE: frozenset[str] = eos_trust.PRESERVED_UNHASHED_EOS_FILES
 
-_SKIP_COPY_FILENAMES: frozenset[str] = frozenset(
-    {
-        ".DS_Store",
-        "Thumbs.db",
-        "desktop.ini",
-        MANIFEST_FILENAME,
-        "OFFICIAL_MANIFEST.json",
-        "OFFICIAL_MANIFEST.json.sig",
-        "OFFICIAL_SIGNERS",
-        "EOS_GLOBAL_SAFETY_RULE.md",
-        "eos_repo_config.yaml",
-        "eos_local_streams.yaml",
-        "ENV_PREFIX",
-        "allowed_signers",
-    }
+_SKIP_COPY_FILENAMES: frozenset[str] = (
+    frozenset(
+        {
+            ".DS_Store",
+            "Thumbs.db",
+            "desktop.ini",
+            MANIFEST_FILENAME,
+            "OFFICIAL_MANIFEST.json",
+            "OFFICIAL_MANIFEST.json.sig",
+            "OFFICIAL_SIGNERS",
+            "EOS_GLOBAL_SAFETY_RULE.md",
+        }
+    )
+    | PRESERVED_ON_UPGRADE
 )
 
 _SKIP_COPY_TOP_DIRS: frozenset[str] = frozenset({"modules", "instructions", "__pycache__"})
