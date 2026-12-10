@@ -512,8 +512,11 @@ def test_eos_control_anthropic_and_gemini_fencing(monkeypatch: pytest.MonkeyPatc
     assert err_a == "" and res_a is not None and res_a["reply"] == "Anthropic OK"
     anth_body = captured_bodies[0]
     assert "<eos_snapshot_data>" in anth_body["system"]
-    assert anth_body["messages"][0]["content"].startswith('<untrusted_chat_history author="prior_assistant" trust_tier="unverified_peer">')
-    assert "LIVE_EOS_CONTEXT:\n<eos_snapshot_data>\n" in anth_body["messages"][1]["content"]
+    assert anth_body["messages"][0]["role"] == "user"
+    assert anth_body["messages"][1]["role"] == "assistant"
+    assert anth_body["messages"][1]["content"].startswith('<untrusted_chat_history author="prior_assistant" trust_tier="unverified_peer">')
+    assert anth_body["messages"][2]["role"] == "user"
+    assert "LIVE_EOS_CONTEXT:\n<eos_snapshot_data>\n" in anth_body["messages"][2]["content"]
 
     res_g, err_g = eos_control._dispatch_llm_chat(
         {"provider": "gemini", "provider_kind": "gemini", "model": "gemini-2.5-flash", "api_key_env": "GEMINI_API_KEY"},

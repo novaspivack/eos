@@ -1125,16 +1125,25 @@ def site_snapshot(repo_root: Any, exclude_private: bool = False) -> dict[str, An
     incidents: list[dict[str, Any]] = []
     blocking_bugs: list[dict[str, Any]] = []
 
+    priv_policy = None
+    if exclude_private:
+        import eos_privacy  # noqa: PLC0415
+
+        priv_policy = eos_privacy.load_privacy_policy(root)
+
     for ep in epics:
+        if exclude_private and eos_privacy.is_epic_in_private_stream(root, ep.root, policy=priv_policy):
+            continue
         cards, _ = epic_mod.load_cards(ep)
         for c in cards.values():
             if c.error:
                 continue
-            if exclude_private:
-                import eos_privacy  # noqa: PLC0415
-
-                if eos_privacy.is_epic_in_private_stream(root, ep) or eos_privacy.is_card_private(c.meta):
-                    continue
+            if exclude_private and eos_privacy.card_matches_private_policy(
+                card_meta=c.meta,
+                policy=priv_policy,
+                repo_root=root,
+            ):
+                continue
             if _is_rel_card(c):
                 releases.append(evaluate_release_gates(ep, cards, c))
             elif _is_inc_card(c):

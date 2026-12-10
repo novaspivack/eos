@@ -5388,7 +5388,11 @@ def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
     return f"HTTP {status} {safe_reason}".strip() if status else safe_reason
 
 
-def _normalize_alternating_turns(turns: list[dict[str, str]]) -> list[dict[str, str]]:
+def _normalize_alternating_turns(
+    turns: list[dict[str, str]],
+    *,
+    require_leading_user: bool = False,
+) -> list[dict[str, str]]:
     """Merge consecutive same-role messages so Anthropic/Gemini receive strict user/assistant alternation."""
     normalized: list[dict[str, str]] = []
     for turn in turns:
@@ -5397,6 +5401,8 @@ def _normalize_alternating_turns(turns: list[dict[str, str]]) -> list[dict[str, 
         if role not in ("user", "assistant") or not content:
             continue
         if not normalized:
+            if require_leading_user and role == "assistant":
+                normalized.append({"role": "user", "content": "(continued conversation)"})
             normalized.append({"role": role, "content": content})
             continue
         if normalized[-1]["role"] == role:
@@ -5541,7 +5547,7 @@ def _call_anthropic_provider(
     clean_message = eos_security.sanitize_untrusted_text(message)
     raw_messages: list[dict[str, str]] = _prepare_history_turns(history)
     raw_messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
-    messages = _normalize_alternating_turns(raw_messages)
+    messages = _normalize_alternating_turns(raw_messages, require_leading_user=True)
 
     body = json.dumps({
         "model": model,

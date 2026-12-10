@@ -400,3 +400,46 @@ def test_releases_validate_rejects_malformed_playbook_and_hooks_exports(tmp_path
         if isinstance(node, ast.ImportFrom) and node.module == "eos_proof":
             for alias in node.names:
                 assert not alias.name.startswith("_"), f"Private eos_proof helper imported: {alias.name}"
+
+
+def test_releases_site_snapshot_exclude_private_filters_private_epics_and_cards(tmp_path: Path) -> None:
+    eos_config.clear_module_hook_cache()
+    repo, ep_rel = _init_git_releases_repo(tmp_path, "rel_priv_snap")
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_data = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    cfg_data["streams"] = [
+        {"id": "epics", "kind": "epics_dir", "path": "specs"},
+        {"id": "priv_vault", "kind": "epics_dir", "path": ".eos-local/streams/priv_vault", "private": True},
+    ]
+    cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
+
+    # Add a public release card + a visibility: private incident card in the public epic
+    pub_work = repo / ep_rel / "_eos" / "work"
+    (pub_work / "REL-01.md").write_text(
+        "---\nid: REL-01\ntitle: \"Public Release 1.0\"\nstage: S1\nkind: release\nstatus: todo\n---\n\n# REL-01\n",
+        encoding="utf-8",
+    )
+    (pub_work / "INC-99.md").write_text(
+        "---\nid: INC-99\ntitle: \"PRIVATE_CARD_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nvisibility: private\nstatus: todo\n---\n\n# INC-99\n",
+        encoding="utf-8",
+    )
+
+    # Add a private-stream epic with an incident card
+    priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
+    _run_py(repo, "eos/epic.py", "init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Vault")
+    (priv_ep / "_eos" / "work" / "INC-77.md").write_text(
+        "---\nid: INC-77\ntitle: \"PRIVATE_EPIC_INCIDENT_SECRET\"\nstage: S1\nkind: incident\nstatus: todo\n---\n\n# INC-77\n",
+        encoding="utf-8",
+    )
+
+    from modules.releases import releases as releases_mod  # noqa: PLC0415
+
+    snap_all = releases_mod.site_snapshot(repo, exclude_private=False)
+    all_inc_ids = {item["id"] for item in snap_all["incidents"]}
+    assert "INC-99" in all_inc_ids and "INC-77" in all_inc_ids
+
+    snap_pub = releases_mod.site_snapshot(repo, exclude_private=True)
+    pub_inc_ids = {item["id"] for item in snap_pub["incidents"]}
+    assert "INC-99" not in pub_inc_ids
+    assert "INC-77" not in pub_inc_ids
+    assert any(r.get("id") == "REL-01" for r in snap_pub["releases"])
