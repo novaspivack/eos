@@ -2947,29 +2947,45 @@ def _resolve_approved_base_commit(
     repo_root: Path,
     base_ref: str,
     head_ref: str = "HEAD",
-) -> str | None:
-    """Resolve ``merge-base(base_ref, head_ref)``, falling back to ``base_ref`` commit SHA."""
+) -> str:
+    """Resolve ``merge-base(base_ref, head_ref)``, falling back to ``base_ref`` commit SHA.
+
+    Fails closed by raising ``ProofDiffError(..., code="invalid_base_policy")`` when
+    ``base_ref`` cannot be resolved to a valid commit.
+    """
     safe_base = _validate_git_ref(base_ref, label="base")
     safe_head = _validate_git_ref(head_ref or "HEAD", label="head")
     if not _is_git_repo(repo_root):
-        return None
+        raise ProofDiffError(
+            f"Cannot resolve approved base {safe_base!r}: repository is not a valid git working tree",
+            code="invalid_base_policy",
+        )
     try:
         mb_proc = _run_git(repo_root, ["merge-base", safe_base, safe_head], timeout=10.0)
         if mb_proc.returncode == 0:
             mb_sha = mb_proc.stdout.decode("utf-8", errors="replace").strip()
             if mb_sha:
                 return mb_sha
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProofDiffError(
+            f"Failed resolving merge-base for approved base {safe_base!r}: {exc}",
+            code="invalid_base_policy",
+        ) from exc
     try:
         rev_proc = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", f"{safe_base}^{{commit}}"], timeout=5.0)
         if rev_proc.returncode == 0:
             base_sha = rev_proc.stdout.decode("utf-8", errors="replace").strip()
             if base_sha:
                 return base_sha
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProofDiffError(
+            f"Failed verifying approved base commit {safe_base!r}: {exc}",
+            code="invalid_base_policy",
+        ) from exc
+    raise ProofDiffError(
+        f"Cannot resolve approved base ref {safe_base!r} to a valid git commit",
+        code="invalid_base_policy",
+    )
 
 
 def _load_approved_base_config(
@@ -3253,6 +3269,7 @@ def run_pr_proof_check(
                     base_policy_weakening_detected = bool(merged_pol["weakening_detected"])
                     base_policy_weakening_findings = list(merged_pol["weakening_findings"])
         except ProofDiffError as exc:
+            policy_source = "invalid_base_policy"
             base_policy_error = sanitize_public_text(str(exc), repo_root=eff_root)
 
     eff_strict_scope = proof_cfg["strict_scope"] if strict_scope is None else bool(strict_scope)

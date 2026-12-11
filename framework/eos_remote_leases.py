@@ -672,15 +672,35 @@ def _fetch_and_parse_lease(
     remote: str,
     ref: str,
     expected_oid: str,
+    *,
+    expected_epic_id: str | None = None,
+    expected_card_id: str | None = None,
 ) -> RemoteLeaseRecord:
     """Fetch remote lease commit object into ``FETCH_HEAD`` (no worktree touch) and parse payload."""
-    fetch_proc = _run_git(repo_root, ["fetch", "--no-tags", remote, ref])
+    clean_ref = validate_lease_ref(ref)
+    ref_parts = clean_ref.split("/")
+    ref_epic, ref_card = ref_parts[3], ref_parts[4]
+    clean_epic = _validate_ref_segment(expected_epic_id, "epic_id") if expected_epic_id is not None else ref_epic
+    clean_card = _validate_ref_segment(expected_card_id, "card_id") if expected_card_id is not None else ref_card
+    if clean_epic != ref_epic or clean_card != ref_card:
+        raise RemoteLeaseStateError(
+            f"Remote lease ref {clean_ref} does not match expected {clean_epic}/{clean_card}",
+            code="lease_identity_mismatch",
+            details={
+                "ref": clean_ref,
+                "expected_epic_id": clean_epic,
+                "expected_card_id": clean_card,
+                "ref_epic_id": ref_epic,
+                "ref_card_id": ref_card,
+            },
+        )
+    fetch_proc = _run_git(repo_root, ["fetch", "--no-tags", remote, clean_ref])
     if fetch_proc.returncode != 0:
         detail = (fetch_proc.stderr or fetch_proc.stdout or "").strip()
         raise RemoteLeaseOfflineError(
-            f"Failed to fetch remote lease {ref} from {remote!r}: {detail}",
+            f"Failed to fetch remote lease {clean_ref} from {remote!r}: {detail}",
             code="remote_offline",
-            details={"remote": remote, "ref": ref, "returncode": fetch_proc.returncode},
+            details={"remote": remote, "ref": clean_ref, "returncode": fetch_proc.returncode},
         )
     cat_proc = _run_git(repo_root, ["cat-file", "-p", f"{expected_oid}:{LEASE_BLOB_FILENAME}"])
     if cat_proc.returncode != 0:
@@ -693,10 +713,24 @@ def _fetch_and_parse_lease(
         parsed = json.loads(cat_proc.stdout)
     except json.JSONDecodeError as exc:
         raise RemoteLeaseStateError(
-            f"Corrupt JSON in remote lease {ref} ({expected_oid[:12]}): {exc}",
+            f"Corrupt JSON in remote lease {clean_ref} ({expected_oid[:12]}): {exc}",
             code="corrupt_lease_payload",
         ) from exc
-    return RemoteLeaseRecord.from_dict(parsed)
+    record = RemoteLeaseRecord.from_dict(parsed)
+    if record.epic_id != clean_epic or record.card_id != clean_card:
+        raise RemoteLeaseStateError(
+            f"Remote lease payload identity mismatch on {clean_ref}: "
+            f"expected {clean_epic}/{clean_card}, got {record.epic_id}/{record.card_id}",
+            code="lease_identity_mismatch",
+            details={
+                "ref": clean_ref,
+                "expected_epic_id": clean_epic,
+                "expected_card_id": clean_card,
+                "payload_epic_id": record.epic_id,
+                "payload_card_id": record.card_id,
+            },
+        )
+    return record
 
 
 def _create_lease_commit(
@@ -820,6 +854,20 @@ def _resolve_effective_enabled(
     return bool(cfg["remote_enabled"]), cfg
 
 
+def _resolve_effective_remote_and_ttl(
+    cfg: Mapping[str, Any],
+    *,
+    remote: str | None = None,
+    ttl_seconds: int | None = None,
+) -> tuple[str, int]:
+    """Resolve ``remote`` and ``ttl_seconds`` from explicit args or loaded repo config."""
+    raw_remote = (cfg.get("remote") or "origin") if remote is None else remote
+    clean_remote = validate_remote_name(raw_remote)
+    raw_ttl = cfg.get("ttl_seconds") if ttl_seconds is None else ttl_seconds
+    eff_ttl = _validate_ttl_seconds(raw_ttl, default=DEFAULT_LEASE_TTL_SECONDS)
+    return clean_remote, eff_ttl
+
+
 # ---------------------------------------------------------------------------
 # 4. Public Remote Git CAS Lease Operations
 # ---------------------------------------------------------------------------
@@ -831,8 +879,8 @@ def acquire_remote_lease(
     card_id: str,
     *,
     holder: str,
-    ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
-    remote: str = "origin",
+    ttl_seconds: int | None = None,
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
 ) -> dict[str, Any]:
@@ -848,18 +896,24 @@ def acquire_remote_lease(
     clean_card = _validate_ref_segment(card_id, "card_id")
     ref = lease_ref_for(clean_epic, clean_card)
     clean_holder = _validate_actor_string(holder, "holder")
-    clean_remote = validate_remote_name(remote)
-    eff_ttl = _validate_ttl_seconds(ttl_seconds)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, eff_ttl = _resolve_effective_remote_and_ttl(cfg, remote=remote, ttl_seconds=ttl_seconds)
     now = _validate_now_epoch(now_epoch)
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return _disabled_response(op="acquire", epic_id=clean_epic, card_id=clean_card, ref=ref, remote=clean_remote)
 
     expected_oid = _ls_remote_lease_oid(resolved_root, clean_remote, ref)
     prev_record: RemoteLeaseRecord | None = None
     if expected_oid:
-        prev_record = _fetch_and_parse_lease(resolved_root, clean_remote, ref, expected_oid)
+        prev_record = _fetch_and_parse_lease(
+            resolved_root,
+            clean_remote,
+            ref,
+            expected_oid,
+            expected_epic_id=clean_epic,
+            expected_card_id=clean_card,
+        )
         if prev_record.status == "active" and not _is_lease_expired(prev_record, now):
             gate = evaluate_remote_cas_lease_gate(
                 "acquire",
@@ -946,8 +1000,8 @@ def renew_remote_lease(
     *,
     holder: str,
     fencing_token: int,
-    ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS,
-    remote: str = "origin",
+    ttl_seconds: int | None = None,
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
 ) -> dict[str, Any]:
@@ -958,11 +1012,10 @@ def renew_remote_lease(
     ref = lease_ref_for(clean_epic, clean_card)
     clean_holder = _validate_actor_string(holder, "holder")
     token = _validate_fencing_token(fencing_token)
-    clean_remote = validate_remote_name(remote)
-    eff_ttl = _validate_ttl_seconds(ttl_seconds)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, eff_ttl = _resolve_effective_remote_and_ttl(cfg, remote=remote, ttl_seconds=ttl_seconds)
     now = _validate_now_epoch(now_epoch)
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return _disabled_response(op="renew", epic_id=clean_epic, card_id=clean_card, ref=ref, remote=clean_remote)
 
@@ -974,7 +1027,14 @@ def renew_remote_lease(
             details={"ref": ref, "remote": clean_remote},
         )
 
-    prev = _fetch_and_parse_lease(resolved_root, clean_remote, ref, expected_oid)
+    prev = _fetch_and_parse_lease(
+        resolved_root,
+        clean_remote,
+        ref,
+        expected_oid,
+        expected_epic_id=clean_epic,
+        expected_card_id=clean_card,
+    )
     if prev.status == "revoked":
         raise RemoteLeaseStateError(
             f"Cannot renew revoked remote lease {ref} (revoked_by={prev.revoked_by!r}, reason={prev.revoke_reason!r})",
@@ -1063,7 +1123,7 @@ def release_remote_lease(
     *,
     holder: str,
     fencing_token: int,
-    remote: str = "origin",
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
 ) -> dict[str, Any]:
@@ -1074,10 +1134,10 @@ def release_remote_lease(
     ref = lease_ref_for(clean_epic, clean_card)
     clean_holder = _validate_actor_string(holder, "holder")
     token = _validate_fencing_token(fencing_token)
-    clean_remote = validate_remote_name(remote)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, _ = _resolve_effective_remote_and_ttl(cfg, remote=remote)
     now = _validate_now_epoch(now_epoch)
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return _disabled_response(op="release", epic_id=clean_epic, card_id=clean_card, ref=ref, remote=clean_remote)
 
@@ -1089,7 +1149,14 @@ def release_remote_lease(
             details={"ref": ref, "remote": clean_remote},
         )
 
-    prev = _fetch_and_parse_lease(resolved_root, clean_remote, ref, expected_oid)
+    prev = _fetch_and_parse_lease(
+        resolved_root,
+        clean_remote,
+        ref,
+        expected_oid,
+        expected_epic_id=clean_epic,
+        expected_card_id=clean_card,
+    )
     if prev.status != "active":
         raise RemoteLeaseStateError(
             f"Cannot release remote lease {ref} in status {prev.status!r}",
@@ -1171,7 +1238,7 @@ def revoke_remote_lease(
     actor: str,
     actor_kind: str = "human",
     reason: str,
-    remote: str = "origin",
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
 ) -> dict[str, Any]:
@@ -1189,10 +1256,10 @@ def revoke_remote_lease(
             details={"ref": ref, "actor": clean_actor, "actor_kind": actor_kind},
         )
     clean_reason = _validate_reason(reason)
-    clean_remote = validate_remote_name(remote)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, _ = _resolve_effective_remote_and_ttl(cfg, remote=remote)
     now = _validate_now_epoch(now_epoch)
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return _disabled_response(op="revoke", epic_id=clean_epic, card_id=clean_card, ref=ref, remote=clean_remote)
 
@@ -1204,7 +1271,14 @@ def revoke_remote_lease(
             details={"ref": ref, "remote": clean_remote},
         )
 
-    prev = _fetch_and_parse_lease(resolved_root, clean_remote, ref, expected_oid)
+    prev = _fetch_and_parse_lease(
+        resolved_root,
+        clean_remote,
+        ref,
+        expected_oid,
+        expected_epic_id=clean_epic,
+        expected_card_id=clean_card,
+    )
     new_token = int(prev.fencing_token) + 1
     now_iso = _utc_iso(now)
     updated = RemoteLeaseRecord(
@@ -1267,7 +1341,7 @@ def inspect_remote_lease(
     epic_id: str,
     card_id: str,
     *,
-    remote: str = "origin",
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
 ) -> dict[str, Any]:
@@ -1276,10 +1350,10 @@ def inspect_remote_lease(
     clean_epic = _validate_ref_segment(epic_id, "epic_id")
     clean_card = _validate_ref_segment(card_id, "card_id")
     ref = lease_ref_for(clean_epic, clean_card)
-    clean_remote = validate_remote_name(remote)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, _ = _resolve_effective_remote_and_ttl(cfg, remote=remote)
     now = _validate_now_epoch(now_epoch)
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return {
             "ok": True,
@@ -1343,7 +1417,14 @@ def inspect_remote_lease(
         }
 
     try:
-        lease = _fetch_and_parse_lease(resolved_root, clean_remote, ref, remote_oid)
+        lease = _fetch_and_parse_lease(
+            resolved_root,
+            clean_remote,
+            ref,
+            remote_oid,
+            expected_epic_id=clean_epic,
+            expected_card_id=clean_card,
+        )
     except RemoteLeaseOfflineError as exc:
         return {
             "ok": False,
@@ -1395,7 +1476,7 @@ def verify_fencing_token(
     *,
     holder: str,
     fencing_token: int,
-    remote: str = "origin",
+    remote: str | None = None,
     now_epoch: float | None = None,
     remote_enabled: bool | None = None,
     raise_on_fail: bool = False,
@@ -1411,7 +1492,8 @@ def verify_fencing_token(
     ref = lease_ref_for(clean_epic, clean_card)
     clean_holder = _validate_actor_string(holder, "holder")
     token = _validate_fencing_token(fencing_token)
-    clean_remote = validate_remote_name(remote)
+    enabled, cfg = _resolve_effective_enabled(resolved_root, remote_enabled)
+    clean_remote, _ = _resolve_effective_remote_and_ttl(cfg, remote=remote)
     now = _validate_now_epoch(now_epoch)
 
     def _fail(code: str, reason: str, *, exc: Exception | None = None, lease_dict: dict[str, Any] | None = None, offline: bool = False, remote_on: bool = True) -> dict[str, Any]:
@@ -1433,7 +1515,6 @@ def verify_fencing_token(
             "lease": lease_dict,
         }
 
-    enabled, _ = _resolve_effective_enabled(resolved_root, remote_enabled)
     if not enabled:
         return _fail(
             "deny_remote_disabled",
@@ -1456,7 +1537,14 @@ def verify_fencing_token(
         )
 
     try:
-        lease = _fetch_and_parse_lease(resolved_root, clean_remote, ref, remote_oid)
+        lease = _fetch_and_parse_lease(
+            resolved_root,
+            clean_remote,
+            ref,
+            remote_oid,
+            expected_epic_id=clean_epic,
+            expected_card_id=clean_card,
+        )
     except RemoteLeaseOfflineError as exc:
         return _fail("remote_offline", str(exc), exc=exc, offline=True)
     except RemoteLeaseStateError as exc:

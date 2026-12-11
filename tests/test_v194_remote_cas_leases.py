@@ -393,6 +393,123 @@ def test_real_bare_repo_cas_acquire_race_renew_expiry_release_revoke(
     assert erl.verify_fencing_token(worker_a, "EPIC_033_GOV", "S1-08", holder="worker-a", fencing_token=4, now_epoch=1965)["code"] == "lease_released"
 
 
+def test_default_remote_and_ttl_resolved_from_repo_config(tmp_path: Path) -> None:
+    bare = tmp_path / "upstream.git"
+    seed = tmp_path / "seed"
+    worker = tmp_path / "worker"
+
+    subprocess.run(["git", "init", "--bare", str(bare)], check=True, capture_output=True)
+    subprocess.run(["git", "clone", str(bare), str(seed)], check=True, capture_output=True)
+    _git(seed, "config", "user.name", "seed")
+    _git(seed, "config", "user.email", "seed@example.com")
+
+    (seed / "eos").mkdir(parents=True, exist_ok=True)
+    (seed / "eos" / "eos_repo_config.yaml").write_text(
+        "leases:\n  remote_enabled: true\n  remote: upstream\n  ttl_seconds: 900\n",
+        encoding="utf-8",
+    )
+    (seed / "README.md").write_text("config remote & ttl test\n", encoding="utf-8")
+    _git(seed, "add", "eos/eos_repo_config.yaml", "README.md")
+    _git(seed, "commit", "-m", "init")
+    _git(seed, "push", "origin", "HEAD")
+
+    subprocess.run(["git", "clone", "--origin", "upstream", str(bare), str(worker)], check=True, capture_output=True)
+
+    # Acquire with remote=None, ttl_seconds=None -> resolves upstream & 900 from eos_repo_config.yaml
+    acq = erl.acquire_remote_lease(worker, "EPIC_033_GOV", "S1-11", holder="w-cfg", now_epoch=1000)
+    assert acq["ok"] is True
+    assert acq["remote"] == "upstream"
+    assert acq["lease"]["ttl_seconds"] == 900
+    assert acq["lease"]["expires_at_epoch"] == 1900.0
+
+    insp = erl.inspect_remote_lease(worker, "EPIC_033_GOV", "S1-11", now_epoch=1100)
+    assert insp["ok"] is True
+    assert insp["remote"] == "upstream"
+    assert insp["active_and_unexpired"] is True
+
+    ver = erl.verify_fencing_token(worker, "EPIC_033_GOV", "S1-11", holder="w-cfg", fencing_token=1, now_epoch=1100)
+    assert ver["valid"] is True
+    assert ver["remote"] == "upstream"
+
+    ren = erl.renew_remote_lease(worker, "EPIC_033_GOV", "S1-11", holder="w-cfg", fencing_token=1, now_epoch=1200)
+    assert ren["ok"] is True
+    assert ren["remote"] == "upstream"
+    assert ren["lease"]["ttl_seconds"] == 900
+    assert ren["lease"]["expires_at_epoch"] == 2100.0
+
+    rel = erl.release_remote_lease(worker, "EPIC_033_GOV", "S1-11", holder="w-cfg", fencing_token=1, now_epoch=1250)
+    assert rel["ok"] is True
+    assert rel["remote"] == "upstream"
+
+    rev = erl.revoke_remote_lease(
+        worker,
+        "EPIC_033_GOV",
+        "S1-11",
+        actor="maintainer",
+        actor_kind="human",
+        reason="Config remote test",
+        now_epoch=1300,
+    )
+    assert rev["ok"] is True
+    assert rev["remote"] == "upstream"
+
+
+def test_fetch_and_parse_lease_rejects_mismatched_epic_or_card_payload(tmp_path: Path) -> None:
+    bare, worker_a, worker_b = _init_bare_remote_and_two_clones(tmp_path, remote_enabled=True)
+
+    # Acquire legitimate lease on EPIC_033_GOV/S1-08
+    erl.acquire_remote_lease(worker_a, "EPIC_033_GOV", "S1-08", holder="worker-a", now_epoch=1000)
+
+    # Copy that commit object under a DIFFERENT ref (EPIC_033_GOV/S1-99) to simulate spoofed ref->blob mismatch
+    spoof_oid = _git(bare, "rev-parse", "refs/eos/leases/EPIC_033_GOV/S1-08")
+    _git(bare, "update-ref", "refs/eos/leases/EPIC_033_GOV/S1-99", spoof_oid)
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_insp:
+        erl.inspect_remote_lease(worker_b, "EPIC_033_GOV", "S1-99", now_epoch=1100)
+    assert exc_insp.value.code == "lease_identity_mismatch"
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_acq:
+        erl.acquire_remote_lease(worker_b, "EPIC_033_GOV", "S1-99", holder="worker-b", now_epoch=1100)
+    assert exc_acq.value.code == "lease_identity_mismatch"
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_ren:
+        erl.renew_remote_lease(worker_b, "EPIC_033_GOV", "S1-99", holder="worker-a", fencing_token=1, now_epoch=1100)
+    assert exc_ren.value.code == "lease_identity_mismatch"
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_rel:
+        erl.release_remote_lease(worker_b, "EPIC_033_GOV", "S1-99", holder="worker-a", fencing_token=1, now_epoch=1100)
+    assert exc_rel.value.code == "lease_identity_mismatch"
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_rev:
+        erl.revoke_remote_lease(
+            worker_b,
+            "EPIC_033_GOV",
+            "S1-99",
+            actor="maintainer",
+            actor_kind="human",
+            reason="Cleanup spoof",
+            now_epoch=1100,
+        )
+    assert exc_rev.value.code == "lease_identity_mismatch"
+
+    ver = erl.verify_fencing_token(worker_b, "EPIC_033_GOV", "S1-99", holder="worker-a", fencing_token=1, now_epoch=1100)
+    assert ver["ok"] is False
+    assert ver["valid"] is False
+    assert ver["code"] == "lease_identity_mismatch"
+
+    with pytest.raises(erl.RemoteLeaseStateError) as exc_ver:
+        erl.verify_fencing_token(
+            worker_b,
+            "EPIC_033_GOV",
+            "S1-99",
+            holder="worker-a",
+            fencing_token=1,
+            now_epoch=1100,
+            raise_on_fail=True,
+        )
+    assert exc_ver.value.code == "lease_identity_mismatch"
+
+
 # ---------------------------------------------------------------------------
 # 4. Exhaustive 256-State Gate Matrix (Lean 4 #61 Parity)
 # ---------------------------------------------------------------------------

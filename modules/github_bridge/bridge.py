@@ -3059,7 +3059,10 @@ def parse_issue_workunit(
     protected_hits: list[str] = []
     for p in safe_owns_paths:
         matched_pat = _matches_any_protected_path(p, eff_protected)
-        if matched_pat is not None and p not in protected_hits:
+        if (
+            matched_pat is not None
+            or eos_security.matches_holdout_path(p, eff_protected, case_insensitive=True)
+        ) and p not in protected_hits:
             protected_hits.append(p)
     for rej in rejected_paths:
         if rej not in protected_hits:
@@ -3223,7 +3226,7 @@ def _build_draft_pr_body(
         "### Verification Commands",
         "",
         "```sh",
-        f"python eos/epic.py verify --epic specs/{epic_name} --card {card_id} -- <your-test-command>",
+        f"python eos/epic.py verify {card_id} --epic specs/{epic_name} -- <your-test-command>",
         f"python eos/epic.py gh check-pr --epic specs/{epic_name} --cards {card_id} --strict",
         "```",
         "",
@@ -3273,7 +3276,14 @@ def work_issue(
         )
         if str(lbl).strip()
     )
-    eff_protected_paths = eos_config.get_protected_paths(repo_cfg)
+    eff_protected_paths = tuple(
+        dict.fromkeys(
+            [
+                *eos_config.get_protected_paths(repo_cfg),
+                *eos_security.get_holdout_paths(repo_cfg),
+            ]
+        )
+    )
 
     # 1. Load issue payload (offline fixture or live GitHub API via eos_remote_transport)
     eff_owner_repo = str(owner_repo or gh_cfg.get("owner_repo") or "").strip() or _infer_owner_repo_from_git(board_root)

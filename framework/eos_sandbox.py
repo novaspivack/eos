@@ -22,6 +22,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -581,13 +582,24 @@ def run_in_sandbox(
     return int(proc.returncode)
 
 
-REVIEWER_MACOS_SEATBELT_PROFILE = """(version 1)
+REVIEWER_MACOS_SEATBELT_PROFILE = r"""(version 1)
 (deny default)
 (allow process-exec process-fork)
 (allow sysctl-read)
 (allow mach-lookup)
 (deny network*)
 (allow file-read*)
+(deny file-read*
+    (regex #"/\.ssh(/|$)")
+    (regex #"/\.aws(/|$)")
+    (regex #"/\.gnupg(/|$)")
+    (regex #"/\.kube(/|$)")
+    (regex #"/\.eos(/|$)")
+    (regex #"/\.config/gh(/|$)")
+    (regex #"/\.netrc(/|$)")
+    (regex #"/\.git-credentials(/|$)")
+    (regex #"/\.eos-local(/|$)")
+    (regex #"/\.env(\.[^/]*)?(/|$)"))
 (deny file-write*)
 (allow file-write*
     (subpath "/tmp")
@@ -598,6 +610,141 @@ REVIEWER_MACOS_SEATBELT_PROFILE = """(version 1)
 """
 
 _REVIEWER_BACKENDS: frozenset[str] = frozenset({"auto", "oci", "docker", "macos", "sandbox-exec"})
+
+_REVIEWER_SAFE_HOST_ENV_KEYS: tuple[str, ...] = ("PATH", "LANG", "LC_ALL", "TERM", "TMPDIR")
+
+_REVIEWER_SENSITIVE_ENV_PREFIXES: tuple[str, ...] = (
+    "AWS_",
+    "GITHUB_",
+    "OPENROUTER_",
+    "ANTHROPIC_",
+    "OPENAI_",
+    "GEMINI_",
+)
+
+_REVIEWER_SENSITIVE_ENV_SUFFIXES: tuple[str, ...] = (
+    "_TOKEN",
+    "_KEY",
+    "_SECRET",
+    "_PASSWORD",
+    "_CREDENTIAL",
+    "_CREDENTIALS",
+)
+
+
+def _is_sensitive_env_key(key: str) -> bool:
+    upper = key.strip().upper()
+    return upper.startswith(_REVIEWER_SENSITIVE_ENV_PREFIXES) or upper.endswith(
+        _REVIEWER_SENSITIVE_ENV_SUFFIXES
+    )
+
+
+def _build_reviewer_allowlist_env(
+    profile: dict[str, Any] | None,
+    *,
+    home_dir: str = "/tmp/eos-reviewer-home",
+) -> dict[str, str]:
+    """Construct a minimal allowlist env for the reviewer sandbox (never inherits host secrets)."""
+    env: dict[str, str] = {}
+    for key in _REVIEWER_SAFE_HOST_ENV_KEYS:
+        val = os.environ.get(key)
+        if val:
+            env[key] = val
+    env.setdefault("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    env.setdefault("TMPDIR", "/tmp")
+    env["HOME"] = home_dir
+    env["PYTHONNOUSERSITE"] = "1"
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = "/dev/null"
+    for k, v in build_resource_throttle_env(profile).items():
+        if not _is_sensitive_env_key(k):
+            env[k] = v
+    return env
+
+
+def _sbpl_quote(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def _sbpl_ere_escape(value: str) -> str:
+    special = set(r"\.+*?()[]{}^$|")
+    out: list[str] = []
+    for ch in value:
+        if ch in special:
+            out.append("\\" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _build_macos_reviewer_seatbelt_profile(resolved_root: Path) -> str:
+    """Build Seatbelt SBPL profile denying network, writes, user secret dirs, and repo secret paths."""
+    deny_rules: list[str] = [
+        '    (regex #"/\\.ssh(/|$)")',
+        '    (regex #"/\\.aws(/|$)")',
+        '    (regex #"/\\.gnupg(/|$)")',
+        '    (regex #"/\\.kube(/|$)")',
+        '    (regex #"/\\.eos(/|$)")',
+        '    (regex #"/\\.config/gh(/|$)")',
+        '    (regex #"/\\.netrc(/|$)")',
+        '    (regex #"/\\.git-credentials(/|$)")',
+        '    (regex #"/\\.eos-local(/|$)")',
+        '    (regex #"/\\.env(\\.[^/]*)?(/|$)")',
+    ]
+
+    home_candidates: list[Path] = []
+    try:
+        home_raw = Path.home()
+        home_candidates.append(home_raw)
+        home_res = home_raw.resolve()
+        if home_res != home_raw:
+            home_candidates.append(home_res)
+    except (RuntimeError, OSError):
+        pass
+
+    seen_rules: set[str] = set(deny_rules)
+    for home_dir in home_candidates:
+        for rel_dir in (".ssh", ".aws", ".gnupg", ".kube", ".eos", ".config/gh"):
+            rule = f'    (subpath "{_sbpl_quote(str(home_dir / rel_dir))}")'
+            if rule not in seen_rules:
+                seen_rules.add(rule)
+                deny_rules.append(rule)
+        for rel_file in (".netrc", ".git-credentials"):
+            rule = f'    (literal "{_sbpl_quote(str(home_dir / rel_file))}")'
+            if rule not in seen_rules:
+                seen_rules.add(rule)
+                deny_rules.append(rule)
+
+    repo_str = str(resolved_root)
+    for rule in (
+        f'    (subpath "{_sbpl_quote(str(resolved_root / ".eos-local"))}")',
+        f'    (literal "{_sbpl_quote(str(resolved_root / ".env"))}")',
+        f'    (regex #"^{_sbpl_quote(_sbpl_ere_escape(repo_str))}/\\.env\\..*")',
+    ):
+        if rule not in seen_rules:
+            seen_rules.add(rule)
+            deny_rules.append(rule)
+
+    deny_block = "(deny file-read*\n" + "\n".join(deny_rules) + ")"
+    return "\n".join(
+        [
+            "(version 1)",
+            "(deny default)",
+            "(allow process-exec process-fork)",
+            "(allow sysctl-read)",
+            "(allow mach-lookup)",
+            "(deny network*)",
+            "(allow file-read*)",
+            deny_block,
+            "(deny file-write*)",
+            "(allow file-write*",
+            '    (subpath "/tmp")',
+            '    (subpath "/private/tmp")',
+            '    (literal "/dev/null")',
+            '    (literal "/dev/stdout")',
+            '    (literal "/dev/stderr"))',
+        ]
+    )
 
 
 def build_reviewer_sandbox_command(
@@ -633,9 +780,10 @@ def build_reviewer_sandbox_command(
         if isinstance(profile, dict)
         else eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
     )
+    allowlist_env = _build_reviewer_allowlist_env(eff_profile, home_dir="/tmp/eos-reviewer-home")
 
     if eff_backend == "macos":
-        seatbelt_profile = REVIEWER_MACOS_SEATBELT_PROFILE.strip()
+        seatbelt_profile = _build_macos_reviewer_seatbelt_profile(resolved_root)
         argv = ["sandbox-exec", "-p", seatbelt_profile, *cmd_parts]
         return {
             "ok": True,
@@ -647,7 +795,7 @@ def build_reviewer_sandbox_command(
             "command": cmd_parts,
             "argv": argv,
             "seatbelt_profile": seatbelt_profile,
-            "env": build_resource_throttle_env(eff_profile),
+            "env": allowlist_env,
         }
 
     image_token = _validate_cli_token(image, "image")
@@ -670,6 +818,21 @@ def build_reviewer_sandbox_command(
         ]
     )
 
+    eos_local_path = resolved_root / ".eos-local"
+    if eos_local_path.exists() or eos_local_path.is_symlink():
+        argv.extend(["--tmpfs", "/workspace/.eos-local:ro,size=1m"])
+
+    for env_cand in sorted(resolved_root.glob(".env*")):
+        env_name = env_cand.name
+        if env_name != ".env" and not env_name.startswith(".env."):
+            continue
+        _reject_unsafe_chars(env_name, f"repo env path {env_name}")
+        target = f"/workspace/{env_name}"
+        if env_cand.is_dir() and not env_cand.is_symlink():
+            argv.extend(["--tmpfs", f"{target}:ro,size=1m"])
+        else:
+            argv.extend(["--mount", f"type=bind,source=/dev/null,target={target},readonly"])
+
     cores = _extract_positive_int(eff_profile.get("cpu_cores"))
     if cores is not None:
         argv.append(f"--cpus={cores}")
@@ -678,6 +841,9 @@ def build_reviewer_sandbox_command(
         argv.append(f"--memory={ram_str}g")
 
     argv.extend(["-e", "HOME=/tmp/eos-reviewer-home"])
+    argv.extend(["-e", "PYTHONNOUSERSITE=1"])
+    argv.extend(["-e", "GIT_CONFIG_NOSYSTEM=1"])
+    argv.extend(["-e", "GIT_CONFIG_GLOBAL=/dev/null"])
     throttle_env = build_resource_throttle_env(eff_profile)
     for key, val in throttle_env.items():
         argv.extend(["-e", f"{key}={val}"])
@@ -694,7 +860,7 @@ def build_reviewer_sandbox_command(
         "command": cmd_parts,
         "argv": argv,
         "seatbelt_profile": None,
-        "env": throttle_env,
+        "env": allowlist_env,
     }
 
 
@@ -723,16 +889,23 @@ def run_reviewer_sandbox(
             "returncode": 0,
         }
 
-    merged_env = dict(os.environ)
-    merged_env.update(spec.get("env") or {})
-    proc = subprocess.run(
-        spec["argv"],
-        cwd=spec["repo_root"],
-        env=merged_env,
-        check=False,
-    )
+    with tempfile.TemporaryDirectory(prefix="eos-reviewer-home-") as tmp_home:
+        run_env = _build_reviewer_allowlist_env(None, home_dir=tmp_home)
+        for key, val in (spec.get("env") or {}).items():
+            if key in ("HOME",):
+                continue
+            if not _is_sensitive_env_key(str(key)):
+                run_env[str(key)] = str(val)
+        run_env["HOME"] = tmp_home
+        proc = subprocess.run(
+            spec["argv"],
+            cwd=spec["repo_root"],
+            env=run_env,
+            check=False,
+        )
     return {
         **spec,
+        "env": run_env,
         "dry_run": False,
         "executed": True,
         "returncode": int(proc.returncode),

@@ -109,6 +109,7 @@ jobs:
           sys.path.insert(0, str(gh_bridge_dir))
           import bridge as gh_bridge  # noqa: E402
           import eos_config  # noqa: E402
+          import eos_security  # noqa: E402
           import epic as epic_mod  # noqa: E402
 
           event_name = os.environ.get("GH_EVENT_NAME", "").strip()
@@ -143,7 +144,8 @@ jobs:
               for s in os.environ.get("EOS_APPROVAL_LABELS", "eos:approved,eos:ready").split(",")
               if s.strip()
           ]
-          protected_paths = eos_config.get_protected_paths(repo_cfg)
+          holdout_paths = eos_security.get_holdout_paths(repo_cfg)
+          protected_paths = tuple(dict.fromkeys([*eos_config.get_protected_paths(repo_cfg), *holdout_paths]))
           parsed = gh_bridge.parse_issue_workunit(
               issue_obj,
               approval_labels=approval_labels,
@@ -353,10 +355,12 @@ jobs:
 
           repo_cfg = eos_config.load_repo_config(repo_root=repo_root)
           gh_cfg = repo_cfg.get("github_bridge") if isinstance(repo_cfg.get("github_bridge"), dict) else {}
-          protected_paths = eos_config.get_protected_paths(repo_cfg)
+          holdout_paths = eos_security.get_holdout_paths(repo_cfg)
+          protected_paths = tuple(dict.fromkeys([*eos_config.get_protected_paths(repo_cfg), *holdout_paths]))
           protected_hits = [
               p for p in changed_paths
               if any(eos_security._matches_protected_pattern(p, pat, case_insensitive=True) for pat in protected_paths)
+              or eos_security.matches_holdout_path(p, holdout_paths, case_insensitive=True)
           ]
           if is_fork_pr and protected_hits:
               print(f"DENIED: Fork PR #{pr_num} modifies protected path(s): {protected_hits}", file=sys.stderr)
