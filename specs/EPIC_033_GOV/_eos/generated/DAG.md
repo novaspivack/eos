@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S1-10](../work/S1-10.md) — Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewer Sandbox, Standardized Exit Codes (3/4/5) & /bin/zsh Weekly Digest/Lessons · gate G1
+- [S2-03](../work/S2-03.md) — Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorClaimGateMatrix on v4.14.0 (62 Modules), 10 TLA+ Models (20 Configs), AST Ratchets & Chaos Fuzz · gate G2
 - [S4-03](../work/S4-03.md) — Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.9.4, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade · gate G4
 
 ## Blocked
@@ -19,21 +19,19 @@ _None._
 
 ### G1
 
-Open cards on this gate: 1 of 10; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-10 (in_progress)
+All 11 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 1.
+Open cards on this gate: 1 of 3; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-10 (in_progress) → S2-03 (todo)
+Longest open chain (1 cards): S2-03 (in_progress)
 
 ### G3
 
-Open cards on this gate: 1 of 5; open cards upstream of them: 2.
+Open cards on this gate: 1 of 5; open cards upstream of them: 1.
 
-Longest open chain (3 cards): S1-10 (in_progress) → S2-03 (todo) → S3-05 (todo)
+Longest open chain (2 cards): S2-03 (in_progress) → S3-05 (todo)
 
 ### G4
 
@@ -43,7 +41,7 @@ Longest open chain (1 cards): S4-03 (in_progress)
 
 ### Longest open chain overall
 
-3 cards: S1-10 (in_progress) → S2-03 (todo) → S3-05 (todo)
+2 cards: S2-03 (in_progress) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -53,11 +51,8 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_10["S1-10 · Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewe…"]:::in_progress
-  end
   subgraph stage_S2 [S2]
-    S2_03["S2-03 · Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorCl…"]:::todo
+    S2_03["S2-03 · Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorCl…"]:::in_progress
   end
   subgraph stage_S3 [S3]
     S3_05["S3-05 · Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge,…"]:::todo
@@ -65,6 +60,5 @@ graph TD
   subgraph stage_S4 [S4]
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::in_progress
   end
-  S1_10 --> S2_03
   S2_03 --> S3_05
 ```

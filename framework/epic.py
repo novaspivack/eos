@@ -12072,6 +12072,17 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
             section = context(epic, card, cards)
             if section:
                 out.extend([section.rstrip(), ""])
+    try:
+        import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+
+        _rel_section = _eos_cross_repo.format_related_repos_brief_section(
+            repo_root,
+            exclude_private=not eos_privacy.is_epic_in_private_stream(repo_root, epic.root),
+        )
+        if _rel_section:
+            out.extend([_rel_section.rstrip(), ""])
+    except Exception:
+        pass
     out += [
         "## Card fields",
         "",
@@ -17800,6 +17811,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     dg_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     dg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    deps_p = sub.add_parser("deps", help="related-repos catalog & offline-first dependency/supply-chain hygiene check")
+    deps_sub = deps_p.add_subparsers(dest="deps_cmd", required=True)
+    deps_list = deps_sub.add_parser("list", help="list configured related external repos & read-only reuse boundaries")
+    deps_list.add_argument("--repo", type=Path, default=None, help="repository root")
+    deps_list.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private .eos-local/related_repos.yaml entries")
+    deps_list.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    deps_chk = deps_sub.add_parser("check", help="check dependency manifests, pins, drift, banned packages & advisories")
+    deps_chk.add_argument("--repo", type=Path, default=None, help="repository root")
+    deps_chk.add_argument("--scan-imports", dest="scan_imports", action="store_true", help="also AST-scan Python source imports for undeclared dependencies")
+    deps_chk.add_argument("--check-latest", dest="check_latest", action="store_true", help="opt-in online PyPI/npm latest-version staleness check")
+    deps_chk.add_argument("--check-advisories", dest="check_advisories", action="store_true", help="opt-in online OSV security incident/CVE advisory check")
+    deps_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -21156,6 +21180,48 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 sys.stdout.write(str(res.get("markdown") or ""))
             return EXIT_OK
+        if args.cmd == "deps":
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.deps_cmd == "list":
+                import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+
+                cat = _eos_cross_repo.load_related_repos_catalog(
+                    repo_root,
+                    include_local=not bool(getattr(args, "exclude_private", False)),
+                    exclude_private=bool(getattr(args, "exclude_private", False)),
+                )
+                if args.as_json:
+                    print(json.dumps(cat, indent=2))
+                else:
+                    sec = _eos_cross_repo.format_related_repos_brief_section(
+                        repo_root, exclude_private=bool(getattr(args, "exclude_private", False))
+                    )
+                    print(sec or "No related_repos configured.")
+                return EXIT_OK if not cat.get("errors") else EXIT_POLICY_BLOCK
+            if args.deps_cmd == "check":
+                import eos_deps as _eos_deps  # noqa: PLC0415
+
+                reg_fn = None
+                adv_fn = None
+                if bool(getattr(args, "check_latest", False)) or bool(getattr(args, "check_advisories", False)):
+                    import eos_remote_transport as _rt  # noqa: PLC0415
+
+                    if bool(getattr(args, "check_latest", False)):
+                        reg_fn = lambda eco, pkg: _rt.fetch_registry_latest_version(eco, pkg, repo_root=repo_root)
+                    if bool(getattr(args, "check_advisories", False)):
+                        adv_fn = lambda pkgs: _rt.fetch_osv_advisories(pkgs, repo_root=repo_root)
+                scan_paths = [repo_root] if bool(getattr(args, "scan_imports", False)) else None
+                rep = _eos_deps.check_repo_dependencies(
+                    repo_root,
+                    scan_paths=scan_paths,
+                    registry_fetcher=reg_fn,
+                    advisory_fetcher=adv_fn,
+                )
+                if args.as_json:
+                    print(json.dumps(rep, indent=2))
+                else:
+                    print(_eos_deps.format_dependency_check_report(rep))
+                return EXIT_OK if rep.get("ok") else EXIT_POLICY_BLOCK
         if args.cmd == "kill-switch":
             import eos_board as _eos_board
 

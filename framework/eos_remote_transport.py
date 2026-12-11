@@ -3244,6 +3244,121 @@ def search_external_skill_catalog(
     }
 
 
+_SAFE_PKG_NAME_RE = re.compile(r"^[A-Za-z0-9@._/-]{1,128}$")
+_OSV_ECOSYSTEM_MAP = {
+    "python": "PyPI",
+    "pypi": "PyPI",
+    "npm": "npm",
+    "node": "npm",
+    "go": "Go",
+    "rust": "crates.io",
+    "cargo": "crates.io",
+}
+
+
+def fetch_registry_latest_version(
+    ecosystem: str,
+    package_name: str,
+    *,
+    repo_root: Path | str | None = None,
+    timeout_seconds: float = 10.0,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+) -> str | None:
+    """Opt-in SSRF-guarded latest-version lookup on PyPI or npmjs (never called offline)."""
+    eco = str(ecosystem or "").strip().lower()
+    pkg = str(package_name or "").strip()
+    if not _SAFE_PKG_NAME_RE.fullmatch(pkg) or ".." in pkg:
+        return None
+    if eco in ("python", "pypi"):
+        url = f"https://pypi.org/pypi/{urllib.parse.quote(pkg, safe='')}/json"
+        res = http_request(
+            url,
+            allowed_hosts=("pypi.org",),
+            repo_root=repo_root,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+        )
+        data = res.get("json") if isinstance(res.get("json"), dict) else {}
+        info = data.get("info") if isinstance(data.get("info"), dict) else {}
+        ver = str(info.get("version") or "").strip()
+        return ver or None
+    if eco in ("npm", "node"):
+        url = f"https://registry.npmjs.org/{urllib.parse.quote(pkg, safe='@')}/latest"
+        res = http_request(
+            url,
+            allowed_hosts=("registry.npmjs.org",),
+            repo_root=repo_root,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+        )
+        data = res.get("json") if isinstance(res.get("json"), dict) else {}
+        ver = str(data.get("version") or "").strip()
+        return ver or None
+    return None
+
+
+def fetch_osv_advisories(
+    packages: Sequence[Mapping[str, Any]],
+    *,
+    repo_root: Path | str | None = None,
+    timeout_seconds: float = 15.0,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Opt-in SSRF-guarded OSV batch advisory lookup (``api.osv.dev``) for CVEs and ``MAL-*`` incidents."""
+    queries: list[dict[str, Any]] = []
+    meta_rows: list[tuple[str, str, str]] = []
+    for item in list(packages)[:100]:
+        if not isinstance(item, Mapping):
+            continue
+        eco_raw = str(item.get("ecosystem") or "").strip().lower()
+        osv_eco = _OSV_ECOSYSTEM_MAP.get(eco_raw)
+        name = str(item.get("name") or "").strip()
+        ver = str(item.get("version") or "").strip()
+        if not osv_eco or not _SAFE_PKG_NAME_RE.fullmatch(name):
+            continue
+        q: dict[str, Any] = {"package": {"ecosystem": osv_eco, "name": name}}
+        if ver:
+            q["version"] = ver
+        queries.append(q)
+        meta_rows.append((eco_raw or osv_eco.lower(), name, ver))
+    if not queries:
+        return []
+    res = http_request(
+        "https://api.osv.dev/v1/querybatch",
+        method="POST",
+        json_body={"queries": queries},
+        allowed_hosts=("api.osv.dev",),
+        repo_root=repo_root,
+        timeout_seconds=timeout_seconds,
+        transport_fn=transport_fn,
+    )
+    data = res.get("json") if isinstance(res.get("json"), dict) else {}
+    results = data.get("results") if isinstance(data.get("results"), list) else []
+    advisories: list[dict[str, Any]] = []
+    for idx, entry in enumerate(results):
+        if idx >= len(meta_rows) or not isinstance(entry, Mapping):
+            continue
+        eco, pkg_name, ver = meta_rows[idx]
+        for vuln in entry.get("vulns") or []:
+            if not isinstance(vuln, Mapping):
+                continue
+            vid = str(vuln.get("id") or "").strip()
+            if not vid:
+                continue
+            sev = "critical" if vid.upper().startswith("MAL-") else "high"
+            advisories.append({
+                "id": vid,
+                "ecosystem": eco,
+                "package": pkg_name,
+                "version": ver,
+                "severity": str(vuln.get("severity") or sev).lower() if isinstance(vuln.get("severity"), str) else sev,
+                "summary": str(vuln.get("summary") or vuln.get("details") or f"OSV advisory {vid}")[:240],
+                "fixed_version": "",
+                "references": [f"https://osv.dev/vulnerability/{vid}"],
+            })
+    return advisories
+
+
 __all__ = [
     "ALLOWED_REMOTE_HOSTS",
     "AUTOPILOT_BRANCH_PREFIX",
@@ -3275,6 +3390,8 @@ __all__ = [
     "external_effects_ledger_path",
     "fetch_external_skill_bundle",
     "fetch_external_skill_tree",
+    "fetch_osv_advisories",
+    "fetch_registry_latest_version",
     "http_request",
     "is_reversible_effect_class",
     "load_optional_smtp_host",

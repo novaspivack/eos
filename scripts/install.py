@@ -139,6 +139,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_remote_leases.py",
     "eos_plan_gate.py",
     "eos_digest.py",
+    "eos_deps.py",
     "eos_v19_gates.py",
     "eos_cross_repo.py",
     "eos_mandates.py",
