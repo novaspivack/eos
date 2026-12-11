@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 6792b51fa95d1c09274c19171abcded8f8486b406fb85c9a82b2244c0bd137cb -->
+<!-- eos-i18n-source-sha256: 5df6d53e26c34381599165ed38e2979b606f7cd175c4614a5f4548e7751a3f45 -->
 
 # Inicio rápido de EOS (2 minutos — `v1.10.0`)
 
@@ -330,7 +330,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Siguientes pasos:** Consulta las [Preguntas frecuentes](../../docs/FAQ.md) (`93` PyR), explora los [43 manuales operativos](../../docs/handbooks/README.md) (incluidos [Descubrimiento Disruptivo y Paneles Dialécticos](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Enrutamiento de Modelos y Claves API](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Servicios en Segundo Plano y Autoarranque (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Ciclo de Vida Autónomo del Proyecto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plano de Control de Comunidad y Soporte](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Fábrica de Conocimiento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triaje de Bandeja y Puente Dual de Correo](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Perfilado de Rutas Calientes y Aceleración](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Metodología de Diseño Riguroso (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE y Operaciones de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Árbol de Reflejos, Skills y ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers y Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Paquetes de prueba PR y confianza](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificación entre modelos y Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees y `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de control en terminal y FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Flujos avanzados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM y Operaciones de Negocio](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) y [Flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), o revisa los [Permisos de terminal de agentes](../../docs/AGENT_PERMISSIONS.md), el [Modelo de seguridad](../../SECURITY.md) (soporte privado: `support@epicos.dev`) y la [Guía de arquitectura](../../docs/ARCHITECTURE.md).
+**Siguientes pasos:** Consulta las [Preguntas frecuentes](../../docs/FAQ.md) (`93` PyR), explora los [45 manuales operativos](../../docs/handbooks/README.md) (incluidos [Flujos, Equipos, Personas y Paneles Dialécticos](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Puertas de Calidad, Arrendamientos Remotos y Modo Fork](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Descubrimiento Disruptivo y Paneles Dialécticos](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Enrutamiento de Modelos y Claves API](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Servicios en Segundo Plano y Autoarranque (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Ciclo de Vida Autónomo del Proyecto](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plano de Control de Comunidad y Soporte](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Fábrica de Conocimiento Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triaje de Bandeja y Puente Dual de Correo](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Perfilado de Rutas Calientes y Aceleración](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Metodología de Diseño Riguroso (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE y Operaciones de Incidentes](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Árbol de Reflejos, Skills y ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers y Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Paquetes de prueba PR y confianza](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Verificación entre modelos y Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees y `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Sala de control en terminal y FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Flujos avanzados (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Puente con trackers y CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM y Operaciones de Negocio](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) y [Flota de bots autónoma y operaciones de empresa](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), o revisa los [Permisos de terminal de agentes](../../docs/AGENT_PERMISSIONS.md), el [Modelo de seguridad](../../SECURITY.md) (soporte privado: `support@epicos.dev`) y la [Guía de arquitectura](../../docs/ARCHITECTURE.md).
 
 [↑ Volver arriba](#tabla-de-contenidos)
 
@@ -455,7 +455,10 @@ python3 eos/epic.py doctor --ack
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py deps list
 python3 eos/epic.py deps check --scan-imports
 python3 eos/epic.py digest --weekly --days 7
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
@@ -499,6 +502,7 @@ python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EP
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 ~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
 python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
 
 # Invitaciones multiusuario, solicitudes de colaboradores y gestión de miembros
 python3 eos/epic.py team invite --github bob --handle bob --role member

@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 6792b51fa95d1c09274c19171abcded8f8486b406fb85c9a82b2244c0bd137cb -->
+<!-- eos-i18n-source-sha256: 5df6d53e26c34381599165ed38e2979b606f7cd175c4614a5f4548e7751a3f45 -->
 # EOS 빠른 시작 (2분 — `v1.10.0`)
 
 > [!TIP]
@@ -325,7 +325,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**다음 단계:** [FAQ](../../docs/FAQ.md)(`93`문)를 살펴보거나, [43개 운영 핸드북](../../docs/handbooks/README.md)([브레이크스루 발굴 및 변증법 패널](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [모델 라우팅 및 API 키](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [자율 프로젝트 수명 주기](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [커뮤니티 및 지원 제어 평면](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [백그라운드 서비스 및 자동 시작](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git 네이티브 지식 팩토리](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [수신함 트리아지 및 이메일 브리지](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [핫 패스 프로파일링 및 가속](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [엄격한 설계(`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE 및 인시던트 운영](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, 반응 트리, 스킬 및 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [하이브리드 리콜, `wake_on:` 트리거, 베이크오프 및 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR 증명 패킷 및 신뢰](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [교차 모델 검증 및 Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [워크트리 및 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM 및 비즈니스 운영](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md)(비공개 지원: `support@epicos.dev`), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
+**다음 단계:** [FAQ](../../docs/FAQ.md)(`93`문)를 살펴보거나, [45개 운영 핸드북](../../docs/handbooks/README.md)([워크플로, 팀, 페르소나 및 변증법 패널](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [품질 게이트, 원격 리스 및 포크 모드](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [브레이크스루 발굴 및 변증법 패널](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [모델 라우팅 및 API 키](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [자율 프로젝트 수명 주기](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [커뮤니티 및 지원 제어 평면](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [백그라운드 서비스 및 자동 시작](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Git 네이티브 지식 팩토리](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [수신함 트리아지 및 이메일 브리지](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [핫 패스 프로파일링 및 가속](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [엄격한 설계(`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE 및 인시던트 운영](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, 반응 트리, 스킬 및 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [하이브리드 리콜, `wake_on:` 트리거, 베이크오프 및 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR 증명 패킷 및 신뢰](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [교차 모델 검증 및 Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [워크트리 및 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [터미널 제어실 및 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [파워 워크플로 (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [트래커 및 CRM 브리지](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM 및 비즈니스 운영](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md), [자율 봇 플릿 및 기업 운영](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) 포함)을 탐색하거나, [에이전트 터미널 권한](../../docs/AGENT_PERMISSIONS.md), [보안 모델](../../SECURITY.md)(비공개 지원: `support@epicos.dev`), [아키텍처 가이드](../../docs/ARCHITECTURE.md)를 검토해 보세요.
 
 [↑ 맨 위로](#목차)
 
@@ -451,7 +451,10 @@ python3 eos/epic.py doctor --ack
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
 python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py deps list
 python3 eos/epic.py deps check --scan-imports
 python3 eos/epic.py digest --weekly --days 7
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
@@ -493,6 +496,7 @@ python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EP
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
 ~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
 python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
 
 # 멀티 유저 초대, 기여자 신청 및 멤버 관리
 python3 eos/epic.py team invite --github bob --handle bob --role member
