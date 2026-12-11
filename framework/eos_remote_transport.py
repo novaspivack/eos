@@ -1820,6 +1820,114 @@ def _inspect_branch_diff_for_secrets(
     return scan_diff_for_secrets(diff_proc.stdout, changed_paths=changed_paths)
 
 
+def _push_policy_allows_transport(
+    push_policy: Any,
+    *,
+    actor_role: str = "orchestrator",
+    at_exit_gate: bool = True,
+    allow_legacy: bool = True,
+) -> bool:
+    """Evaluate 3-tier ``push_policy`` for guarded remote transport (fail-closed on ``push_on_release``)."""
+    try:
+        try:
+            import eos_config as _eos_config  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_config as _eos_config  # type: ignore[no-redef]
+        return bool(
+            _eos_config.push_policy_allows_autonomous_push(
+                push_policy,
+                actor_role=actor_role,
+                at_exit_gate=at_exit_gate,
+                allow_legacy_aliases=allow_legacy,
+            )
+        )
+    except Exception:
+        norm = str(push_policy or "no_push").strip().lower()
+        if not norm or norm in ("no_push", "push_on_release", "deny", "disabled", "false", "0"):
+            return False
+        if norm == "push_on_complete":
+            role = str(actor_role or "").strip().lower()
+            if role not in (
+                "orchestrator",
+                "coordinator",
+                "wave_orchestrator",
+                "epic_orchestrator",
+                "program_orchestrator",
+                "leader",
+            ):
+                return False
+            return bool(at_exit_gate)
+        if allow_legacy and norm in ("allow", "pr_only"):
+            return True
+        return False
+
+
+def evaluate_auto_pr_gate(
+    opt_in_enabled: bool,
+    push_policy_allows: bool,
+    autopilot_branch_prefix: bool,
+    verify_head_fresh: bool,
+    cross_model_verifier_pass: bool,
+    rate_fuse_ok: bool,
+    secrets_clean: bool,
+    draft_only_no_automerge: bool,
+    *,
+    push_policy: str | None = None,
+    actor_role: str = "orchestrator",
+    at_exit_gate: bool = True,
+) -> str:
+    """Evaluate the guarded Draft Auto-PR gate with 3-tier ``push_policy`` support.
+
+    Preserves full legacy 8-argument compatibility (delegating to
+    ``eos_v19_gates.evaluate_auto_pr_gate`` when ``push_policy`` is omitted)
+    while failing closed on ``push_on_release``, ``no_push``, and non-orchestrator
+    or mid-wave ``push_on_complete`` calls when ``push_policy`` is supplied.
+    """
+    eff_push_allows = bool(push_policy_allows)
+    if push_policy is not None:
+        eff_push_allows = eff_push_allows and _push_policy_allows_transport(
+            push_policy,
+            actor_role=actor_role,
+            at_exit_gate=at_exit_gate,
+            allow_legacy=True,
+        )
+    try:
+        try:
+            import eos_v19_gates as _eos_v19_gates  # type: ignore[import-not-found]
+        except ImportError:
+            from . import eos_v19_gates as _eos_v19_gates  # type: ignore[no-redef]
+        return str(
+            _eos_v19_gates.evaluate_auto_pr_gate(
+                opt_in_enabled=bool(opt_in_enabled),
+                push_policy_allows=eff_push_allows,
+                autopilot_branch_prefix=bool(autopilot_branch_prefix),
+                verify_head_fresh=bool(verify_head_fresh),
+                cross_model_verifier_pass=bool(cross_model_verifier_pass),
+                rate_fuse_ok=bool(rate_fuse_ok),
+                secrets_clean=bool(secrets_clean),
+                draft_only_no_automerge=bool(draft_only_no_automerge),
+            )
+        )
+    except Exception:
+        if not bool(opt_in_enabled):
+            return "deny_opt_in_disabled"
+        if not eff_push_allows:
+            return "deny_push_policy_no_push"
+        if not bool(autopilot_branch_prefix):
+            return "deny_invalid_branch_prefix"
+        if not bool(draft_only_no_automerge):
+            return "deny_non_draft_or_automerge"
+        if not bool(secrets_clean):
+            return "deny_secrets_detected"
+        if not bool(verify_head_fresh):
+            return "deny_stale_or_missing_verify"
+        if not bool(cross_model_verifier_pass):
+            return "deny_cross_model_verifier_not_pass"
+        if not bool(rate_fuse_ok):
+            return "deny_pr_rate_fuse_exceeded"
+        return "allow_draft_pr"
+
+
 def push_autopilot_branch(
     repo_root: Path | str,
     *,
@@ -1834,12 +1942,15 @@ def push_autopilot_branch(
     token_env: str | None = None,
     limits: Mapping[str, Any] | None = None,
     now_ts: float | None = None,
+    actor_role: str = "orchestrator",
+    at_exit_gate: bool = True,
 ) -> dict[str, Any]:
     """Sole guarded Auto-PR ``git push`` entrypoint in EOS.
 
     Enforces:
       - ``auto_pr_enabled=True`` (explicit opt-in)
-      - ``push_policy != "no_push"``
+      - ``push_policy`` authorizes autonomous push (fails closed on ``no_push``,
+        ``push_on_release``, and non-orchestrator/mid-wave ``push_on_complete``)
       - ``branch.startswith("eos/autopilot/")`` with safe ref characters
       - ``verify_passed=True`` and ``verifier_passed=True``
       - zero ``--force`` / ``--force-with-lease`` / ``--no-verify`` flags
@@ -1852,10 +1963,14 @@ def push_autopilot_branch(
             code="auto_pr_disabled",
         )
 
-    norm_policy = str(push_policy or "no_push").strip().lower()
-    if not norm_policy or norm_policy in ("no_push", "deny", "disabled", "false", "0"):
+    if not _push_policy_allows_transport(
+        push_policy,
+        actor_role=actor_role,
+        at_exit_gate=at_exit_gate,
+        allow_legacy=True,
+    ):
         raise RemoteTransportPushError(
-            f"Refusing Auto-PR push under push_policy={push_policy!r}",
+            f"Refusing Auto-PR push under push_policy={push_policy!r} (actor_role={actor_role!r}, at_exit_gate={at_exit_gate})",
             code="push_policy_denied",
         )
 
@@ -1986,8 +2101,21 @@ def open_autopilot_pr(
     dry_run: bool = False,
     limits: Mapping[str, Any] | None = None,
     now_ts: float | None = None,
+    push_policy: str | None = None,
+    actor_role: str = "orchestrator",
+    at_exit_gate: bool = True,
 ) -> dict[str, Any]:
     """Open an always-Draft GitHub PR for an ``eos/autopilot/*`` branch and record it in the ledger."""
+    if push_policy is not None and not _push_policy_allows_transport(
+        push_policy,
+        actor_role=actor_role,
+        at_exit_gate=at_exit_gate,
+        allow_legacy=True,
+    ):
+        raise RemoteTransportPushError(
+            f"Refusing Auto-PR open under push_policy={push_policy!r}",
+            code="push_policy_denied",
+        )
     clean_owner_repo = str(owner_repo or "").strip()
     if not _SAFE_OWNER_REPO_RE.fullmatch(clean_owner_repo):
         raise RemoteTransportValidationError(
@@ -2329,6 +2457,7 @@ __all__ = [
     "build_cloudflare_worker_setup_summary",
     "check_and_record_outbound_fuse",
     "effective_allowed_hosts",
+    "evaluate_auto_pr_gate",
     "external_effects_ledger_path",
     "http_request",
     "is_reversible_effect_class",

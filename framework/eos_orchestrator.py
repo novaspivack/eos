@@ -153,6 +153,7 @@ DEFAULT_AUTHORITY_MATRIX: dict[str, str] = {
     "circuit_breaker_pause": "decide_and_notify",
     "regression_bug_card": "decide_and_notify",
     "draft_decision_amendment": "decide_and_notify",
+    "unclaimed_card_watchdog": "decide_and_notify",
     # Tier 3: escalate_and_wait
     "semantic_merge_tie": "escalate_and_wait",
     "scope_change": "escalate_and_wait",
@@ -3567,6 +3568,7 @@ def orchestrator_tick(
     by: str = "master-orchestrator",
     master_policy_path: Path | str | None = None,
     now: datetime | None = None,
+    unclaimed_threshold_minutes: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate active Metaswarm state and emit a deterministic Watchdog Action Plan JSON.
 
@@ -3612,6 +3614,7 @@ def orchestrator_tick(
     pending_inbox_items: list[dict[str, Any]] = []
     ready_tie_epics: list[dict[str, Any]] = []
     budget_alerts: list[dict[str, Any]] = []
+    unclaimed_watchdog_alerts: list[dict[str, Any]] = []
     try:
         dev_profile = epic_mod.eos_device.load_effective_device_profile(root, allow_detect=False)
     except Exception:
@@ -3621,7 +3624,23 @@ def orchestrator_tick(
     except Exception:
         repo_cfg_full = {}
     repo_quotas = repo_cfg_full.get("quotas") if isinstance(repo_cfg_full.get("quotas"), dict) else None
-    now_ep = now.timestamp() if now is not None else None
+    now_dt = now.astimezone(timezone.utc) if now is not None else datetime.now(timezone.utc)
+    now_ep = now_dt.timestamp()
+    orch_cfg_full = eos_config.load_orchestrator_config(repo_cfg_full)
+    eff_watchdog_threshold = (
+        float(unclaimed_threshold_minutes)
+        if unclaimed_threshold_minutes is not None
+        else orch_cfg_full.get("unclaimed_watchdog_minutes")
+    )
+    ap_v1_cfg = eos_config.load_autopilot_config(repo_cfg_full)
+    ap_v2_cfg = eos_config.load_autopilot_v2_config(repo_cfg_full)
+    autopilot_is_off = not bool(ap_v1_cfg.get("enabled") or ap_v2_cfg.get("enabled"))
+    board_events_cache: list[dict[str, Any]] | None = None
+    if eff_watchdog_threshold is not None and float(eff_watchdog_threshold) > 0 and autopilot_is_off:
+        try:
+            board_events_cache = eos_board.read_board_events(root, limit=500)
+        except Exception:
+            board_events_cache = []
     for ep in epics:
         try:
             assessments = epic_mod.sweep_stale_claims(ep, repo_root=root, dry_run=True, now=now)
@@ -3688,6 +3707,68 @@ def orchestrator_tick(
                     ready_tie_epics.append(
                         {"epic": ep.name, "top_card": rc[0].id, "tied_with": [c.id for c in rc[1:3] if epic_mod.card_priority(c) == p0]}
                     )
+            if eff_watchdog_threshold is not None and float(eff_watchdog_threshold) > 0 and autopilot_is_off:
+                blocked_budget_cids = {
+                    str(b.get("card_id") or "")
+                    for b in budget_alerts
+                    if b.get("epic") == ep.name and b.get("status") == "exceeded" and b.get("should_block")
+                }
+                pending_budget_esc_by_cid: dict[str, dict[str, Any]] = {}
+                for item in pending_inbox_items:
+                    if item.get("epic") == ep.name and "[budget escalation]" in str(item.get("message") or "").lower():
+                        cid_key = str(item.get("card") or "").strip()
+                        if cid_key:
+                            pending_budget_esc_by_cid[cid_key] = item
+                for cand in rc:
+                    if cand.id in blocked_budget_cids or epic_mod.is_card_claimed(cand):
+                        continue
+                    reason_kind = ""
+                    since_dt: datetime | None = None
+                    if cand.id in pending_budget_esc_by_cid:
+                        reason_kind = "raised_budget_unclaimed"
+                        upd_dt = epic_mod._parse_card_timestamp(cand.opt("updated"))
+                        esc_dt = epic_mod._parse_card_timestamp(str(pending_budget_esc_by_cid[cand.id].get("created") or ""))
+                        if upd_dt is not None and esc_dt is not None:
+                            since_dt = max(upd_dt, esc_dt)
+                        else:
+                            since_dt = upd_dt or esc_dt
+                    else:
+                        cand_evs = [
+                            ev
+                            for ev in (board_events_cache or [])
+                            if str(ev.get("epic") or "") == ep.name and str(ev.get("card_id") or "") == cand.id
+                        ]
+                        if cand.deps or cand_evs:
+                            reason_kind = "newly_unblocked_unclaimed"
+                            ev_dt = eos_board._parse_iso(str(cand_evs[-1].get("ts") or "")) if cand_evs else None
+                            dep_dts = [
+                                dt
+                                for d in cand.deps
+                                if d in valid_cards
+                                for dt in [epic_mod._parse_card_timestamp(valid_cards[d].opt("updated") or valid_cards[d].opt("created"))]
+                                if dt is not None
+                            ]
+                            if ev_dt is not None:
+                                since_dt = ev_dt
+                            elif dep_dts:
+                                since_dt = max(dep_dts)
+                            else:
+                                since_dt = epic_mod._parse_card_timestamp(cand.opt("updated") or cand.opt("created"))
+                    if not reason_kind or since_dt is None:
+                        continue
+                    idle_minutes = (now_dt - since_dt).total_seconds() / 60.0
+                    if idle_minutes >= float(eff_watchdog_threshold):
+                        unclaimed_watchdog_alerts.append(
+                            {
+                                "epic": ep.name,
+                                "card_id": cand.id,
+                                "reason": reason_kind,
+                                "idle_minutes": round(idle_minutes, 2),
+                                "threshold_minutes": float(eff_watchdog_threshold),
+                                "since": since_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                                "autopilot_off": True,
+                            }
+                        )
         except Exception:
             pass
 
@@ -3986,6 +4067,20 @@ def orchestrator_tick(
                         }
                     )
 
+    # Watchdog alerts for raised-budget or newly unblocked cards sitting unclaimed while Autopilot is off
+    for uw in unclaimed_watchdog_alerts:
+        uw_act = _add_action(
+            "unclaimed_card_watchdog",
+            f"Unclaimed card {uw['epic']}/{uw['card_id']} ({uw['reason']}) idle {uw['idle_minutes']:.1f}m "
+            f"(>= {uw['threshold_minutes']:g}m) while Autopilot is off",
+            epic_name=uw["epic"],
+            card_id=uw["card_id"],
+            payload=uw,
+        )
+        if apply and uw_act["auto_executable"]:
+            uw_act["executed"] = True
+            applied_results.append({"action": "unclaimed_card_watchdog", **uw})
+
     # Emit outbound webhooks OUTSIDE all epic_lock / board_lock contexts (apply=True only so read-only ticks stay side-effect-free).
     if apply:
         epic_hint = epics[0].name if len(epics) == 1 else (str(epic) if epic else None)
@@ -4075,6 +4170,8 @@ def orchestrator_tick(
             "budget_alerts_count": len(budget_alerts_public),
             "budget_exceeded_count": sum(1 for b in budget_alerts_public if b.get("status") == "exceeded"),
             "budget_alerts": budget_alerts_public,
+            "unclaimed_watchdog_alerts_count": len(unclaimed_watchdog_alerts),
+            "unclaimed_watchdog_alerts": unclaimed_watchdog_alerts,
         },
         "circuit_breakers": {
             "tripped": bool(cb_reasons),

@@ -1,0 +1,706 @@
+"""Tests for EPIC_033_GOV/S1-03:
+
+1. Per-Card Budget Breach -> Raise -> Reclaim lifecycle (solo & multi-user) + orchestrator watchdog.
+2. 3-tier ``push_policy`` standard (``no_push``, ``push_on_release``, narrowed ``push_on_complete``),
+   ``eos_remote_transport`` fail-closed enforcement, ``RL-10`` contradiction linter, and
+   ``eos_guard`` advisory push warnings.
+3. $0 Wake-on-Release (``card_freed`` / ``card_unblocked`` in ``.eos-board/events.jsonl``,
+   ``epic.py wait-card``, and ``epic.py board watch --wake-on-release``) with zero unread
+   coordinator directive pollution and privacy-safe metadata.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAMEWORK = ROOT / "framework"
+if str(FRAMEWORK) not in sys.path:
+    sys.path.insert(0, str(FRAMEWORK))
+
+import eos_board  # noqa: E402
+import eos_config  # noqa: E402
+import eos_device  # noqa: E402
+import eos_guard  # noqa: E402
+import eos_orchestrator  # noqa: E402
+import eos_remote_transport as ert  # noqa: E402
+import eos_rules_lint  # noqa: E402
+import epic as epic_mod  # noqa: E402
+
+
+def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(cwd), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+
+def _init_repo_with_epic(
+    tmp_path: Path,
+    *,
+    epic_id: str = "EPIC_001_TST",
+    repo_cfg_extra: str = "",
+    cards: tuple[dict[str, Any], ...] = (),
+    private_epic: bool = False,
+) -> tuple[Path, Path]:
+    repo = tmp_path / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    _git(repo, "config", "user.name", "Test Owner")
+    _git(repo, "config", "user.email", "owner@example.com")
+    (repo / ".gitignore").write_text(".eos-local/\n.eos-board/\n", encoding="utf-8")
+    (repo / "eos").mkdir(parents=True, exist_ok=True)
+    (repo / "eos" / "eos_repo_config.yaml").write_text(
+        "schema_version: 1\nrepo_id: test-s103\n" + repo_cfg_extra,
+        encoding="utf-8",
+    )
+
+    ep_root = (repo / ".eos-local" / "private" / epic_id) if private_epic else (repo / "specs" / epic_id)
+    eos_dir = ep_root / "_eos"
+    work_dir = eos_dir / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    vis_line = "visibility: private\nprivate: true\n" if private_epic else ""
+    (eos_dir / "EPIC.md").write_text(
+        f"---\nid: {epic_id}\ntitle: Test Epic\nstatus: active\nowner: owner\n{vis_line}"
+        f"scope: S1-03 test epic\nsupersedes: []\nsuperseded_by: []\n"
+        f"tracked_by:\n  - _eos/STATE.md\nopen_items: []\n---\n\n# Test Epic\n",
+        encoding="utf-8",
+    )
+    (eos_dir / "STATE.md").write_text(
+        "# STATE\n\n<!-- eos:auto:start -->\n<!-- eos:auto:end -->\n",
+        encoding="utf-8",
+    )
+    (eos_dir / "DECISIONS.md").write_text("# DECISIONS\n", encoding="utf-8")
+
+    for c in cards:
+        cid = c["id"]
+        stage = cid.split("-", 1)[0]
+        title = c.get("title", f"Card {cid}")
+        status = c.get("status", "todo")
+        deps = json.dumps(c.get("depends_on", []))
+        owns = c.get("owns_paths", [])
+        owns_yaml = "owns_paths: []" if not owns else ("owns_paths:\n" + "\n".join(f"  - {p}" for p in owns))
+        budget = c.get("budget")
+        budget_yaml = ""
+        if isinstance(budget, dict):
+            b_lines = ["budget:"] + [f"  {bk}: {bv}" for bk, bv in budget.items()]
+            budget_yaml = "\n".join(b_lines) + "\n"
+        extra_lines = ""
+        for k in ("tokens", "cost_usd", "created", "updated", "visibility"):
+            if k in c:
+                extra_lines += f"{k}: {c[k]}\n"
+        if "created" not in c:
+            extra_lines += "created: \"2026-12-10\"\n"
+        if "updated" not in c:
+            extra_lines += "updated: \"2026-12-10\"\n"
+        (work_dir / f"{cid}.md").write_text(
+            f"---\n"
+            f"id: {cid}\n"
+            f"title: {json.dumps(title)}\n"
+            f"stage: {stage}\n"
+            f"lane: core\n"
+            f"gate: G1\n"
+            f"status: {status}\n"
+            f"owner: null\n"
+            f"agent: null\n"
+            f"depends_on: {deps}\n"
+            f"decisions: []\n"
+            f"spec: []\n"
+            f"evidence: []\n"
+            f"{owns_yaml}\n"
+            f"{budget_yaml}"
+            f"{extra_lines}"
+            f"---\n\n"
+            f"## Scope\nTest scope for {cid}.\n\n"
+            f"## Acceptance\n- Verify {cid}.\n\n"
+            f"## Key facts\n\n"
+            f"## History\n",
+            encoding="utf-8",
+        )
+
+    _git(repo, "add", ".gitignore", "eos/eos_repo_config.yaml")
+    if not private_epic:
+        _git(repo, "add", "specs")
+    _git(repo, "commit", "-q", "-m", "initial fixture")
+    return repo, ep_root
+
+
+# ---------------------------------------------------------------------------
+# 1. Per-Card Budget Breach -> Raise -> Reclaim (IDE-33) + Watchdog
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("multi_user", [False, True])
+def test_budget_breach_raise_keeps_escalation_open_until_reclaim_resolves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multi_user: bool
+) -> None:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    extra_cfg = ""
+    if multi_user:
+        extra_cfg = (
+            "team:\n"
+            "  mode: multi_user\n"
+            "  leader: owner\n"
+            "  members:\n"
+            "    - handle: owner\n"
+            "      uid: uid-owner\n"
+            "      role: leader\n"
+            "      email: owner@example.com\n"
+        )
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        repo_cfg_extra=extra_cfg,
+        cards=(
+            {
+                "id": "S1-01",
+                "tokens": 250,
+                "budget": {"max_tokens": 100, "on_exceed": "pause_and_escalate"},
+            },
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+    if multi_user:
+        epic_mod.approve_card(ep, "S1-01")
+
+    # 1. Initial claim fails on budget breach and opens deduplicated [Budget Escalation]
+    with pytest.raises(eos_device.CardBudgetExceededError):
+        epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="attempt 1")
+    with pytest.raises(eos_device.CardBudgetExceededError):
+        epic_mod.claim_card(ep, "S1-01", agent="worker-2", note="attempt 2")
+
+    inbox_after_breach = epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+    budget_items = [
+        e for e in inbox_after_breach
+        if e.get("card") == "S1-01" and "[Budget Escalation]" in str(e.get("message") or "")
+    ]
+    assert len(budget_items) == 1
+    assert budget_items[0]["status"] == "pending"
+    if multi_user:
+        assert (repo / ".eos-local" / "owner_inbox.md").is_file()
+
+    # 2. Raise the card's budget -> [Budget Escalation] remains visibly open until re-claimed
+    card_path = ep.work / "S1-01.md"
+    card_txt = card_path.read_text(encoding="utf-8")
+    card_path.write_text(card_txt.replace("max_tokens: 100", "max_tokens: 1000"), encoding="utf-8")
+    if multi_user:
+        epic_mod.approve_card(ep, "S1-01")
+
+    still_open = [
+        e for e in epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+        if e.get("card") == "S1-01" and "[Budget Escalation]" in str(e.get("message") or "")
+    ]
+    assert len(still_open) == 1
+    assert still_open[0]["status"] == "pending"
+
+    # 3. Clean re-claim succeeds (not blocked by [Budget Escalation] in solo or multi_user)
+    #    and auto-resolves the [Budget Escalation] Owner Inbox entry.
+    claimed_path = epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="reclaim after budget raise")
+    assert claimed_path == card_path
+    assert epic_mod.parse_card(card_path).status == "in_progress"
+
+    after_reclaim = [
+        e for e in epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+        if e.get("card") == "S1-01" and "[Budget Escalation]" in str(e.get("message") or "")
+    ]
+    assert len(after_reclaim) == 1
+    assert after_reclaim[0]["status"] == "acked"
+    assert after_reclaim[0]["acked_by"] == "worker-1"
+    assert "Auto-resolved" in str(after_reclaim[0].get("ack_note") or "")
+
+
+def test_multi_user_non_budget_approved_directive_still_blocks_and_pause_preserves_escalation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        repo_cfg_extra=(
+            "team:\n"
+            "  mode: multi_user\n"
+            "  leader: owner\n"
+            "  members:\n"
+            "    - handle: owner\n"
+            "      uid: uid-owner\n"
+            "      role: leader\n"
+            "      email: owner@example.com\n"
+        ),
+        cards=(
+            {
+                "id": "S1-01",
+                "tokens": 250,
+                "budget": {"max_tokens": 100, "on_exceed": "pause_and_escalate"},
+            },
+            {"id": "S1-02"},
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+    epic_mod.approve_card(ep, "S1-01")
+    epic_mod.approve_card(ep, "S1-02")
+
+    with pytest.raises(eos_device.CardBudgetExceededError):
+        epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="breach")
+
+    # Raise budget, then pause board -> claim fails, [Budget Escalation] stays pending
+    cp = ep.work / "S1-01.md"
+    cp.write_text(cp.read_text(encoding="utf-8").replace("max_tokens: 100", "max_tokens: 500"), encoding="utf-8")
+    epic_mod.approve_card(ep, "S1-01")
+    eos_board.pause_board(repo, message="hold all claims", by="owner")
+    with pytest.raises(epic_mod.EosError):
+        epic_mod.claim_card(ep, "S1-01", agent="worker-1", note="while paused")
+    esc_now = [
+        e for e in epic_mod.load_effective_owner_inbox(ep, repo_root=repo)
+        if e.get("card") == "S1-01" and "[Budget Escalation]" in str(e.get("message") or "")
+    ]
+    assert esc_now[0]["status"] == "pending"
+
+    # Unrelated approved card directive still blocks claim_card on S1-02
+    eos_board.resume_board(repo, by="owner")
+    epic_mod.append_owner_inbox(ep, message="Wait for schema signoff", kind="directive", card_id="S1-02", author="owner")
+    with pytest.raises(epic_mod.QueuePrecedenceError):
+        epic_mod.claim_card(ep, "S1-02", agent="worker-1", note="should block")
+
+
+def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    now_utc = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
+    stale_et = "2026-12-11 08:30"  # 13:30 UTC -> 90m before now_utc
+    fresh_et = "2026-12-11 09:55"  # 14:55 UTC -> 5m before now_utc
+
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        repo_cfg_extra=(
+            "orchestrator:\n"
+            "  enabled: true\n"
+            "  unclaimed_watchdog_minutes: 30\n"
+        ),
+        cards=(
+            {
+                "id": "S1-01",
+                "status": "done",
+                "updated": stale_et,
+            },
+            {
+                "id": "S1-02",
+                "status": "todo",
+                "depends_on": ["S1-01"],
+                "updated": stale_et,
+            },
+            {
+                "id": "S1-03",
+                "status": "todo",
+                "tokens": 200,
+                "budget": {"max_tokens": 500, "on_exceed": "pause_and_escalate"},
+                "updated": stale_et,
+            },
+            {
+                "id": "S1-04",
+                "status": "todo",
+                "depends_on": ["S1-01"],
+                "updated": fresh_et,
+            },
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+    # Record a pending [Budget Escalation] on S1-03 (simulating prior breach + budget raise to 500)
+    epic_mod.escalate_card_budget_breach(
+        repo,
+        ep,
+        "S1-03",
+        {"exceeded_reasons": ["tokens 200 >= 100"]},
+        actor="eos-budget-guard",
+    )
+    # Emit a fresh card_unblocked event 5m ago for S1-04 and a stale one 90m ago for S1-02
+    eos_board.emit_card_event(
+        repo,
+        event="card_unblocked",
+        epic=ep.name,
+        card_id="S1-02",
+        status="todo",
+        trigger_card_id="S1-01",
+        source="release",
+    )
+    # Backdate S1-02's event to 90m ago and add S1-04's event 5m ago
+    ev_path = eos_board._events_path(eos_board.board_dir(repo))
+    rows = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    rows[0]["ts"] = (now_utc - timedelta(minutes=90)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows.append(
+        {
+            "id": "EVT-fresh-s104",
+            "seq": 2,
+            "ts": (now_utc - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "event": "card_unblocked",
+            "epic": ep.name,
+            "card_id": "S1-04",
+            "status": "todo",
+            "claim_epoch": 0,
+            "trigger_card_id": "S1-01",
+            "source": "release",
+            "private": False,
+        }
+    )
+    ev_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+
+    # 1. Autopilot is OFF -> S1-02 (newly_unblocked_unclaimed) and S1-03 (raised_budget_unclaimed) fire;
+    #    S1-04 (5m < 30m) does NOT fire.
+    tick = eos_orchestrator.orchestrator_tick(repo, apply=True, now=now_utc)
+    alerts = tick["signals"]["unclaimed_watchdog_alerts"]
+    by_cid = {a["card_id"]: a for a in alerts}
+    assert tick["signals"]["unclaimed_watchdog_alerts_count"] == 2
+    assert by_cid["S1-02"]["reason"] == "newly_unblocked_unclaimed"
+    assert by_cid["S1-03"]["reason"] == "raised_budget_unclaimed"
+    assert "S1-04" not in by_cid
+    assert any(act["action"] == "unclaimed_card_watchdog" for act in tick["actions"])
+
+    # 2. Autopilot ON -> watchdog suppresses unclaimed alerts
+    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "autopilot:\n  enabled: true\n", encoding="utf-8")
+    tick_ap = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now_utc)
+    assert tick_ap["signals"]["unclaimed_watchdog_alerts_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 2. No Auto-Push Policy Standard (IDE-34) + RL-10 + eos_guard
+# ---------------------------------------------------------------------------
+
+
+def test_push_policy_three_tier_config_and_remote_transport_fail_closed(tmp_path: Path) -> None:
+    assert eos_config.VALID_PUSH_POLICIES == ("no_push", "push_on_release", "push_on_complete")
+    assert eos_config.DEFAULT_PUSH_POLICY == "no_push"
+    assert eos_config.resolve_push_policy({}) == "no_push"
+    assert eos_config.resolve_push_policy({"push_policy": "push_on_release"}) == "push_on_release"
+    assert eos_config.resolve_push_policy(
+        {"push_policy": "push_on_complete"},
+        master_policy={"push_policy": "push_on_release"},
+    ) == "push_on_release"
+
+    assert eos_config.validate_push_policy_config({"push_policy": "no_push"}) == []
+    assert eos_config.validate_push_policy_config({"push_policy": "push_on_release"}) == []
+    assert eos_config.validate_push_policy_config({"push_policy": "push_on_complete"}) == []
+    assert eos_config.validate_push_policy_config({"push_policy": "yolo_push"}) != []
+
+    assert eos_config.push_policy_allows_autonomous_push("no_push") is False
+    assert eos_config.push_policy_allows_autonomous_push("push_on_release") is False
+    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="worker", at_exit_gate=True) is False
+    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=False) is False
+    assert eos_config.push_policy_allows_autonomous_push("push_on_complete", actor_role="orchestrator", at_exit_gate=True) is True
+
+    # eos_remote_transport.evaluate_auto_pr_gate preserves 8-arg legacy compatibility and enforces 3-tier push_policy
+    assert ert.evaluate_auto_pr_gate(True, True, True, True, True, True, True, True) == "allow_draft_pr"
+    assert ert.evaluate_auto_pr_gate(
+        True, True, True, True, True, True, True, True, push_policy="push_on_release"
+    ) == "deny_push_policy_no_push"
+    assert ert.evaluate_auto_pr_gate(
+        True, True, True, True, True, True, True, True, push_policy="no_push"
+    ) == "deny_push_policy_no_push"
+    assert ert.evaluate_auto_pr_gate(
+        True, True, True, True, True, True, True, True,
+        push_policy="push_on_complete", actor_role="worker", at_exit_gate=True,
+    ) == "deny_push_policy_no_push"
+    assert ert.evaluate_auto_pr_gate(
+        True, True, True, True, True, True, True, True,
+        push_policy="push_on_complete", actor_role="orchestrator", at_exit_gate=False,
+    ) == "deny_push_policy_no_push"
+    assert ert.evaluate_auto_pr_gate(
+        True, True, True, True, True, True, True, True,
+        push_policy="push_on_complete", actor_role="orchestrator", at_exit_gate=True,
+    ) == "allow_draft_pr"
+
+    # push_autopilot_branch & open_autopilot_pr fail closed on push_on_release and leaf/mid-wave push_on_complete
+    repo, _ = _init_repo_with_epic(tmp_path)
+    _git(repo, "checkout", "-b", "eos/autopilot/test-branch")
+    (repo / "src.txt").write_text("clean\n", encoding="utf-8")
+    _git(repo, "add", "src.txt")
+    _git(repo, "commit", "-q", "-m", "branch commit")
+
+    for bad_kwargs in (
+        {"push_policy": "push_on_release"},
+        {"push_policy": "no_push"},
+        {"push_policy": "push_on_complete", "actor_role": "worker", "at_exit_gate": True},
+        {"push_policy": "push_on_complete", "actor_role": "orchestrator", "at_exit_gate": False},
+    ):
+        with pytest.raises(ert.RemoteTransportPushError) as exc:
+            ert.push_autopilot_branch(
+                repo,
+                branch="eos/autopilot/test-branch",
+                auto_pr_enabled=True,
+                verify_passed=True,
+                verifier_passed=True,
+                dry_run=True,
+                **bad_kwargs,
+            )
+        assert exc.value.code == "push_policy_denied"
+
+    ok_dry = ert.push_autopilot_branch(
+        repo,
+        branch="eos/autopilot/test-branch",
+        push_policy="push_on_complete",
+        actor_role="orchestrator",
+        at_exit_gate=True,
+        auto_pr_enabled=True,
+        verify_passed=True,
+        verifier_passed=True,
+        dry_run=True,
+    )
+    assert ok_dry["ok"] is True
+
+    with pytest.raises(ert.RemoteTransportPushError) as pr_exc:
+        ert.open_autopilot_pr(
+            repo,
+            owner_repo="novaspivack/eos",
+            branch="eos/autopilot/test-branch",
+            base_branch="main",
+            title="Test",
+            body="Body",
+            card_uid="EPIC_001_TST/S1-01",
+            push_policy="push_on_release",
+            dry_run=True,
+        )
+    assert pr_exc.value.code == "push_policy_denied"
+
+
+def test_rl10_detects_auto_push_contradictions_without_doc_false_positives(tmp_path: Path) -> None:
+    repo, _ = _init_repo_with_epic(tmp_path, repo_cfg_extra="push_policy: push_on_release\n")
+    (repo / "eos" / "epic.py").write_text("# stub\n", encoding="utf-8")
+
+    # 1. Valid-pass prose explaining push_policy & prohibitive rules -> zero RL-10 findings
+    (repo / "AGENTS.md").write_text(
+        "# Repo Rules\n\n"
+        "Follow `eos/EOS_AGENT_RULES.md`.\n"
+        "- Under `push_policy: push_on_release`, create local commits and never auto-push.\n"
+        "- Replaces the old \"push after every verified unit\" default.\n"
+        "- `push_policy: push_on_complete` restricts pushes to an orchestrator at exit gate.\n"
+        "- Example anti-pattern: auto-push every verified unit.\n"
+        "\n```markdown\nAuto-push every verified unit to origin/main.\n```\n",
+        encoding="utf-8",
+    )
+    clean_rep = eos_rules_lint.lint_repo_rules(repo)
+    assert clean_rep["strict_ok"] is True
+    assert not any(f["code"] == "RL-10" for f in clean_rep["findings"])
+
+    # 2. Positive detection: repo rule directing auto-push under push_on_release / no_push
+    (repo / "AGENTS.md").write_text(
+        "# Bad Rules\n\n"
+        "Follow `eos/EOS_AGENT_RULES.md`.\n"
+        "- Auto-push every verified unit to origin/main.\n"
+        "- Always run `git push origin main` after tests pass.\n",
+        encoding="utf-8",
+    )
+    bad_rep = eos_rules_lint.lint_repo_rules(repo)
+    rl10_findings = [f for f in bad_rep["findings"] if f["code"] == "RL-10"]
+    assert len(rl10_findings) == 2
+    assert all(f["layer"] == "L3_repo_contract" for f in rl10_findings)
+    assert bad_rep["strict_ok"] is False
+
+    # 3. Positive detection on global rule file (L4_personal)
+    fake_home = tmp_path / "home"
+    (fake_home / ".claude").mkdir(parents=True)
+    (fake_home / ".claude" / "CLAUDE.md").write_text(
+        "# Global\n- Commit and push after every verified change.\n",
+        encoding="utf-8",
+    )
+    (repo / "AGENTS.md").write_text("Follow `eos/EOS_AGENT_RULES.md`.\n", encoding="utf-8")
+    glob_rep = eos_rules_lint.lint_repo_rules(repo, include_global=True, global_home=fake_home)
+    glob_rl10 = [f for f in glob_rep["findings"] if f["code"] == "RL-10"]
+    assert len(glob_rl10) == 1
+    assert glob_rl10[0]["layer"] == "L4_personal"
+
+    # 4. Under push_policy: push_on_complete, RL-10 does not trigger on exit-gate rules
+    txt_rep = eos_rules_lint.lint_rule_text(
+        "- Orchestrator pushes at epic exit gate.\n",
+        push_policy="push_on_complete",
+    )
+    assert not any(f["code"] == "RL-10" for f in txt_rep["findings"])
+
+
+def test_eos_guard_advisory_warning_on_git_push(tmp_path: Path) -> None:
+    repo_no, _ = _init_repo_with_epic(tmp_path / "r_no", repo_cfg_extra="push_policy: no_push\n")
+    res_no = eos_guard.check_command_safety(repo_no, "git push origin main")
+    assert res_no["decision"] == "allow"
+    assert res_no["allowed"] is True
+    assert res_no["push_policy"] == "no_push"
+    assert "push_policy_advisory" in res_no["matched_rules"]
+    assert len(res_no["warnings"]) == 1
+    assert any("push_policy='no_push'" in r for r in res_no["reasons"])
+
+    repo_rel, _ = _init_repo_with_epic(tmp_path / "r_rel", repo_cfg_extra="push_policy: push_on_release\n")
+    res_rel = eos_guard.check_command_safety(repo_rel, "git push origin feature/x")
+    assert res_rel["decision"] == "allow"
+    assert res_rel["push_policy"] == "push_on_release"
+    assert "push_policy_advisory" in res_rel["matched_rules"]
+    assert len(res_rel["warnings"]) == 1
+
+    # Explicit human approval or push_on_complete suppresses autonomous-push advisory
+    res_human = eos_guard.check_command_safety(repo_no, "git push origin main", explicit_human_approval=True)
+    assert res_human["warnings"] == []
+    assert "push_policy_advisory" not in res_human["matched_rules"]
+
+    repo_comp, _ = _init_repo_with_epic(tmp_path / "r_comp", repo_cfg_extra="push_policy: push_on_complete\n")
+    res_comp = eos_guard.check_command_safety(repo_comp, "git push origin main")
+    assert res_comp["warnings"] == []
+    assert "push_policy_advisory" not in res_comp["matched_rules"]
+
+
+# ---------------------------------------------------------------------------
+# 3. $0 Wake-on-Release (D-20261210-06)
+# ---------------------------------------------------------------------------
+
+
+def test_wake_on_release_events_privacy_and_zero_coordinator_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        cards=(
+            {"id": "S1-01", "title": "Secret Card Alpha Title", "owns_paths": ["src/secret_path.py"]},
+            {"id": "S1-02", "title": "Downstream Card Beta", "depends_on": ["S1-01"], "owns_paths": ["src/beta.py"]},
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+
+    # 1. Claim S1-01, then release back to todo -> emits card_freed
+    epic_mod.claim_card(ep, "S1-01", agent="w1", note="working")
+    epic_mod.release_card(ep, "S1-01", status="todo", agent="w1", note="yielded")
+
+    events = eos_board.read_board_events(repo)
+    assert len(events) == 1
+    ev1 = events[0]
+    assert ev1["event"] == "card_freed"
+    assert ev1["epic"] == "EPIC_001_TST"
+    assert ev1["card_id"] == "S1-01"
+    assert ev1["status"] == "todo"
+    assert ev1["source"] == "release"
+    # Privacy: never emit titles or owns_paths
+    raw_ev1 = json.dumps(ev1)
+    assert "Secret Card Alpha Title" not in raw_ev1
+    assert "secret_path.py" not in raw_ev1
+    assert set(ev1.keys()) <= {
+        "id", "seq", "ts", "event", "epic", "card_id", "status",
+        "claim_epoch", "trigger_card_id", "source", "private",
+    }
+
+    # 2. Claim S1-01 again, then force-reclaim -> emits card_freed (source="reclaim")
+    epic_mod.claim_card(ep, "S1-01", agent="w2", note="reclaimed target")
+    epic_mod.reclaim_card(ep, "S1-01", by_handle="coordinator", reason="stalled test", force=True)
+    events = eos_board.read_board_events(repo)
+    assert events[-1]["event"] == "card_freed"
+    assert events[-1]["source"] == "reclaim"
+
+    # 3. Complete S1-01 -> emits card_unblocked for downstream S1-02
+    epic_mod.claim_card(ep, "S1-01", agent="w3", note="finish S1-01")
+    epic_mod.release_card(ep, "S1-01", status="done", agent="w3", note="verified; pytest passed")
+    events = eos_board.read_board_events(repo)
+    assert events[-1]["event"] == "card_unblocked"
+    assert events[-1]["card_id"] == "S1-02"
+    assert events[-1]["trigger_card_id"] == "S1-01"
+    assert events[-1]["source"] == "release"
+
+    # 4. Private epic card release marks private=True and leaks ZERO titles/paths
+    priv_repo, priv_ep_root = _init_repo_with_epic(
+        tmp_path / "priv",
+        epic_id="EPIC_999_SEC",
+        private_epic=True,
+        cards=(
+            {"id": "S1-01", "title": "Confidential M&A Plan", "owns_paths": ["internal/private/ma.md"], "visibility": "private"},
+            {"id": "S1-02", "title": "Followup", "depends_on": ["S1-01"], "visibility": "private"},
+        ),
+    )
+    priv_ep = epic_mod.load_epic(priv_ep_root)
+    epic_mod.claim_card(priv_ep, "S1-01", agent="w-priv", note="work")
+    epic_mod.release_card(priv_ep, "S1-01", status="done", agent="w-priv", note="done; pytest passed")
+    priv_evs = eos_board.read_board_events(priv_repo)
+    assert priv_evs and priv_evs[-1]["private"] is True
+    raw_priv = json.dumps(priv_evs)
+    assert "Confidential M&A Plan" not in raw_priv
+    assert "internal/private/ma.md" not in raw_priv
+
+    # 5. Strictly separated from messages.jsonl: coordinator unread messages remain 0
+    unread_for_coord = eos_board.read_messages(repo, for_agent="coordinator", unread_only=True)
+    assert unread_for_coord == []
+
+
+def test_wait_card_and_board_watch_wake_on_release_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        cards=(
+            {"id": "S1-01"},
+            {"id": "S1-02", "depends_on": ["S1-01"]},
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+
+    # 1. Immediately ready -> exit 0 (CARD_READY)
+    rc_ready = epic_mod.main(["wait-card", "S1-01", "--epic", str(ep_root), "--timeout", "0.2", "--json"])
+    assert rc_ready == 0
+    assert json.loads(capsys.readouterr().out)["status"] == "CARD_READY"
+
+    # 2. Claimed & timeout -> exit 1 (TIMEOUT)
+    epic_mod.claim_card(ep, "S1-01", agent="w1", note="holding")
+    rc_to = epic_mod.main(["wait-card", "S1-01", "--epic", str(ep_root), "--timeout", "0.08", "--poll-interval", "0.02", "--json"])
+    assert rc_to == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "TIMEOUT"
+
+    # 3. Async wake on release -> wait-card wakes immediately with exit 0 (CARD_FREED)
+    def _release_soon() -> None:
+        time.sleep(0.08)
+        epic_mod.release_card(ep, "S1-01", status="todo", agent="w1", note="freed")
+
+    t_rel = threading.Thread(target=_release_soon, daemon=True)
+    t_rel.start()
+    rc_wake = epic_mod.main(["wait-card", "S1-01", "--epic", str(ep_root), "--timeout", "3.0", "--poll-interval", "0.02", "--json"])
+    t_rel.join(timeout=2.0)
+    assert rc_wake == 0
+    wake_out = json.loads(capsys.readouterr().out)
+    assert wake_out["status"] in ("CARD_FREED", "CARD_READY")
+
+    # 4. Async wake on dependency done -> wait-card on S1-02 wakes with CARD_UNBLOCKED/CARD_READY
+    epic_mod.claim_card(ep, "S1-01", agent="w1", note="completing")
+
+    def _finish_soon() -> None:
+        time.sleep(0.08)
+        epic_mod.release_card(ep, "S1-01", status="done", agent="w1", note="done; pytest passed")
+
+    t_done = threading.Thread(target=_finish_soon, daemon=True)
+    t_done.start()
+    rc_unb = epic_mod.main(["wait-card", "S1-02", "--epic", str(ep_root), "--timeout", "3.0", "--poll-interval", "0.02", "--json"])
+    t_done.join(timeout=2.0)
+    assert rc_unb == 0
+    unb_out = json.loads(capsys.readouterr().out)
+    assert unb_out["status"] in ("CARD_UNBLOCKED", "CARD_READY")
+
+    # 5. Closed card -> exit 2 (CARD_CLOSED)
+    rc_closed = epic_mod.main(["wait-card", "S1-01", "--epic", str(ep_root), "--timeout", "0.2", "--json"])
+    assert rc_closed == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "CARD_CLOSED"
+
+    # 6. board watch --wake-on-release wakes with exit 14 and leaves coordinator unread at 0
+    rc_bw = epic_mod.main([
+        "board", "watch", "S1-02", "--wake-on-release", "--repo", str(repo),
+        "--timeout", "0.2", "--poll-interval", "0.02", "--json",
+    ])
+    assert rc_bw == eos_board.EXIT_CARD_RELEASED == 14
+    bw_out = json.loads(capsys.readouterr().out)
+    assert bw_out["status"] == "CARD_RELEASED"
+    assert bw_out["card_id"] == "S1-02"
+    assert eos_board.read_messages(repo, for_agent="coordinator", unread_only=True) == []

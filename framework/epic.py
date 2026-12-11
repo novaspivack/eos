@@ -4118,6 +4118,8 @@ def validate(
             rep.errors.extend(eos_config.validate_reflex_config(repo_cfg))
         if "budget_pacing" in repo_cfg and repo_cfg.get("budget_pacing") is not None:
             rep.errors.extend(eos_config.validate_budget_pacing_config(repo_cfg))
+        if "push_policy" in repo_cfg and repo_cfg.get("push_policy") is not None:
+            rep.errors.extend(eos_config.validate_push_policy_config(repo_cfg))
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -6302,6 +6304,79 @@ def _maybe_run_auto_skeptic_on_done(
     return res
 
 
+def _collect_newly_unblocked_cards_unlocked(
+    target_epic: Epic,
+    completed_card_id: str,
+    prev_status: str,
+) -> list[dict[str, Any]]:
+    """Return metadata for downstream ``todo`` unclaimed cards newly unblocked by ``completed_card_id`` -> ``done``."""
+    if str(prev_status or "").strip().lower() == "done":
+        return []
+    cards_now, _ = load_cards(target_epic)
+    follow_now = moved_follow(target_epic, cards_now)
+    out: list[dict[str, Any]] = []
+    for cid, cand in sorted(cards_now.items()):
+        if cand.error or cid == completed_card_id:
+            continue
+        if cand.status != "todo" or is_card_claimed(cand) or is_card_held(cand):
+            continue
+        if completed_card_id not in cand.deps:
+            continue
+        if all(dep_done(cards_now, d, follow_now) for d in cand.deps):
+            out.append(
+                {
+                    "card_id": cid,
+                    "status": cand.status,
+                    "claim_epoch": card_claim_epoch(cand),
+                    "private": str(cand.opt("visibility") or "").strip().lower() == "private",
+                }
+            )
+    return out
+
+
+def _emit_wake_events_best_effort(
+    board_root: Path,
+    target_epic: Epic,
+    *,
+    freed_card: dict[str, Any] | None = None,
+    unblocked_cards: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+    trigger_card_id: str | None = None,
+    source: str = "release",
+) -> None:
+    """Emit metadata-only ``card_freed`` / ``card_unblocked`` events strictly AFTER ``epic_lock`` release."""
+    if not freed_card and not unblocked_cards:
+        return
+    try:
+        import eos_board as _eos_board  # noqa: PLC0415
+
+        epic_priv = bool(eos_config._is_private_epic_root(target_epic.root, repo_root=board_root))
+        if freed_card:
+            _eos_board.emit_card_event(
+                board_root,
+                event="card_freed",
+                epic=target_epic.name,
+                card_id=str(freed_card["card_id"]),
+                status=str(freed_card.get("status") or "todo"),
+                claim_epoch=int(freed_card.get("claim_epoch") or 0),
+                source=source,
+                private=bool(epic_priv or freed_card.get("private")),
+            )
+        for item in unblocked_cards:
+            _eos_board.emit_card_event(
+                board_root,
+                event="card_unblocked",
+                epic=target_epic.name,
+                card_id=str(item["card_id"]),
+                status=str(item.get("status") or "todo"),
+                claim_epoch=int(item.get("claim_epoch") or 0),
+                trigger_card_id=trigger_card_id,
+                source=source,
+                private=bool(epic_priv or item.get("private")),
+            )
+    except Exception:  # noqa: BLE001 — wake events are best-effort and never break core card transitions
+        pass
+
+
 def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str | None = None, agent: str | None = None,
                worktree: str | None = None, branch: str | None = None, awaiting: str | None = None,
                question: str | None = None, clear_awaiting: bool = False, started: str | None = None,
@@ -6324,7 +6399,14 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
     clean_sb = str(skeptic_by or "").strip() or None
     plan: dict[str, Any] = {"proceed": True, "mode": "bypass_disabled"}
     updated_path: Path | None = None
+    prev_status_val = ""
+    newly_unblocked: list[dict[str, Any]] = []
     with epic_lock(target_epic):
+        cpath_pre = target_epic.work / f"{card_id}.md"
+        if cpath_pre.exists():
+            pre_c = parse_card(cpath_pre)
+            if not pre_c.error:
+                prev_status_val = pre_c.status
         if status == "done":
             cpath = target_epic.work / f"{card_id}.md"
             if not cpath.exists():
@@ -6332,6 +6414,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             cur_card = parse_card(cpath)
             if cur_card.error:
                 raise EosError(f"{cpath.name}: {cur_card.error}")
+            prev_status_val = cur_card.status
             plan = _pre_mutation_skeptic_plan_for_done(
                 target_epic,
                 cur_card,
@@ -6397,6 +6480,9 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                     skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
                     skeptic_override_at=ov["skeptic_override_at"] if ov else None,
                 )
+                newly_unblocked = _collect_newly_unblocked_cards_unlocked(
+                    target_epic, card_id, prev_status_val
+                )
         else:
             updated_path = _set_status_unlocked(
                 target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
@@ -6427,6 +6513,14 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             skeptic_by=clean_sb,
             skip_cross_model=skip_cross_model,
         )
+        if newly_unblocked:
+            _emit_wake_events_best_effort(
+                target_epic.repo_root or target_epic.root,
+                target_epic,
+                unblocked_cards=newly_unblocked,
+                trigger_card_id=card_id,
+                source="set_status",
+            )
     assert updated_path is not None
     return updated_path
 
@@ -6849,6 +6943,8 @@ def _inbox_entry_blocks_claim(entry: dict[str, Any], card_id: str) -> bool:
         return False
     ekind = str(entry.get("kind") or "").strip().lower()
     ecard = str(entry.get("card") or "").strip()
+    if ekind == "decision" and "[budget escalation]" in str(entry.get("message") or "").lower():
+        return False
     has_approval = "approval" in entry
     approval = str(entry.get("approval") or "").strip().lower()
     # Multi-user unapproved/pending/conflicted/superseded proposals never block worker claims.
@@ -8171,6 +8267,26 @@ def claim_card(
         )
         raise budget_exceeded_err
     assert updated_path is not None
+    should_auto_resolve_budget = True
+    if was_already_claimed and not override_quota:
+        try:
+            _ep_b, _card_b, b_ev_now = evaluate_repo_card_budget(
+                board_root,
+                card_uid or card_id,
+                epic_arg=target_epic.root,
+                profile=device_profile,
+            )
+            if isinstance(b_ev_now, dict) and b_ev_now.get("should_block"):
+                should_auto_resolve_budget = False
+        except Exception:
+            pass
+    if should_auto_resolve_budget:
+        _auto_resolve_budget_escalations(
+            target_epic,
+            card_id,
+            actor=clean_agent,
+            repo_root=board_root,
+        )
     _maybe_record_claim_usage(
         board_root,
         multi_user=multi_user,
@@ -8334,6 +8450,9 @@ def release_card(
     eff_note = note
     cur_epoch = 0
     card_uid_rel = ""
+    prev_status_rel = ""
+    card_priv_rel = False
+    newly_unblocked_rel: list[dict[str, Any]] = []
     with epic_lock(target_epic):
         path = target_epic.work / f"{card_id}.md"
         if not path.exists():
@@ -8341,6 +8460,8 @@ def release_card(
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
+        prev_status_rel = card.status
+        card_priv_rel = str(card.opt("visibility") or "").strip().lower() == "private"
         holder = claimed_by(card)
         cur_epoch = card_claim_epoch(card)
         card_uid_rel = f"{target_epic.name}/{card_id}"
@@ -8510,6 +8631,9 @@ def release_card(
                     skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
                     skeptic_override_at=ov["skeptic_override_at"] if ov else None,
                 )
+                newly_unblocked_rel = _collect_newly_unblocked_cards_unlocked(
+                    target_epic, card_id, prev_status_rel
+                )
         else:
             updated_path = _set_status_unlocked(
                 target_epic,
@@ -8556,6 +8680,26 @@ def release_card(
             )
         except Exception:  # noqa: BLE001
             pass
+    if status == "todo":
+        _emit_wake_events_best_effort(
+            board_root,
+            target_epic,
+            freed_card={
+                "card_id": card_id,
+                "status": "todo",
+                "claim_epoch": cur_epoch,
+                "private": card_priv_rel,
+            },
+            source="release",
+        )
+    elif status == "done" and newly_unblocked_rel:
+        _emit_wake_events_best_effort(
+            board_root,
+            target_epic,
+            unblocked_cards=newly_unblocked_rel,
+            trigger_card_id=card_id,
+            source="release",
+        )
     if status == "done":
         _post_skeptic_plan_side_effects(
             target_epic,
@@ -9697,6 +9841,18 @@ def reclaim_card(
         attempt_outcome="rework_reclaim",
         stage="reclaim",
     )
+    if dest_status == "todo":
+        _emit_wake_events_best_effort(
+            board_root,
+            target_epic,
+            freed_card={
+                "card_id": card_id,
+                "status": dest_status,
+                "claim_epoch": new_epoch,
+                "private": str(card_meta_copy.get("visibility") or "").strip().lower() == "private",
+            },
+            source="reclaim",
+        )
 
     return {
         "card_id": card_id,
@@ -13031,6 +13187,319 @@ def evaluate_repo_card_budget(
     return (ep, card, ev)
 
 
+def _auto_resolve_budget_escalations(
+    epic: Epic,
+    card_id: str,
+    *,
+    actor: str,
+    repo_root: Path | None = None,
+) -> list[str]:
+    """Auto-resolve pending ``[Budget Escalation]`` Owner Inbox entries for ``card_id`` on clean re-claim.
+
+    Handles both solo (``_eos/OWNER_INBOX.md``) and multi-user (``.eos-local/owner_inbox.md``
+    plus shared ``_eos/OWNER_INBOX.md``) storage under ``epic_lock`` with zero nested locks.
+    """
+    target_epic = _coerce_epic(epic)
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else (target_epic.repo_root or target_epic.root)
+    clean_actor = str(actor or "").strip() or "agent"
+    clean_card = str(card_id or "").strip()
+    if not clean_card:
+        return []
+
+    resolved_ids: list[str] = []
+    shared_changed = False
+    stamp_txt = now_et().strftime("%Y-%m-%d %H:%M ET")
+
+    def _matches_budget_esc(item: dict[str, Any]) -> bool:
+        return (
+            str(item.get("status") or "").strip().lower() == "pending"
+            and str(item.get("card") or "").strip() == clean_card
+            and "[budget escalation]" in str(item.get("message") or "").lower()
+        )
+
+    with epic_lock(target_epic):
+        local_path = local_owner_inbox_path(eff_root)
+        if local_path.is_file() and not local_path.is_symlink():
+            local_entries = _parse_owner_inbox_file(local_path, include_epic=True)
+            local_changed = False
+            for item in local_entries:
+                entry_epic = str(item.get("epic") or "").strip()
+                if entry_epic and entry_epic != target_epic.name:
+                    continue
+                if _matches_budget_esc(item):
+                    item["status"] = "acked"
+                    item["acked_at"] = stamp_txt
+                    item["acked_by"] = clean_actor
+                    item["ack_note"] = "Auto-resolved on card re-claim"
+                    resolved_ids.append(str(item.get("id") or ""))
+                    local_changed = True
+            if local_changed:
+                atomic_write_text(
+                    local_path,
+                    _render_owner_inbox(
+                        target_epic,
+                        local_entries,
+                        include_epic=True,
+                        title="# Local Owner Inbox",
+                    ),
+                    encoding="utf-8",
+                    mode=0o600,
+                )
+
+        shared_path = owner_inbox_path(target_epic)
+        if shared_path.is_file() and not shared_path.is_symlink():
+            shared_entries = load_owner_inbox(target_epic)
+            for item in shared_entries:
+                if _matches_budget_esc(item):
+                    item["status"] = "acked"
+                    item["acked_at"] = stamp_txt
+                    item["acked_by"] = clean_actor
+                    item["ack_note"] = "Auto-resolved on card re-claim"
+                    resolved_ids.append(str(item.get("id") or ""))
+                    shared_changed = True
+            if shared_changed:
+                atomic_write_text(
+                    shared_path,
+                    _render_owner_inbox(target_epic, shared_entries),
+                    encoding="utf-8",
+                )
+
+    if shared_changed:
+        try:
+            import eos_board as _eos_board
+
+            _eos_board.bump_queue_seq(eff_root, target_epic.name)
+        except Exception:  # noqa: BLE001
+            pass
+    return [rid for rid in resolved_ids if rid]
+
+
+def wait_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    timeout_seconds: float = 300.0,
+    poll_interval: float = 0.5,
+    repo_root: Path | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Wait at $0 tokens (stat-gated, zero subprocesses) until ``card_id`` frees up or unblocks.
+
+    Exit codes:
+    - ``0``: Card is ready to claim (``CARD_READY`` / ``CARD_FREED`` / ``CARD_UNBLOCKED``).
+    - ``1``: Timeout elapsed while card remains claimed/blocked/held.
+    - ``2``: Card is closed (``done`` / ``moved`` / ``dropped``).
+    - ``11``: Board transitioned to paused mid-wait (``STILL_PAUSED_TIMEOUT``).
+    """
+    import eos_board as _eos_board  # noqa: PLC0415
+
+    target_epic = resolve_shared_epic_for_claim(epic)
+    board_root = (
+        Path(repo_root).expanduser().resolve()
+        if repo_root is not None
+        else (target_epic.repo_root or target_epic.root)
+    )
+    eff_timeout = max(0.0, float(timeout_seconds))
+    eff_poll = max(0.01, float(poll_interval))
+
+    bdir = _eos_board.board_dir(board_root)
+    events_path = _eos_board._events_path(bdir)
+    ctrl_path = _eos_board._control_path(bdir)
+    card_path = target_epic.work / f"{card_id}.md"
+
+    def _dir_sig(d: Path) -> tuple[int, int, int] | None:
+        try:
+            if os.path.islink(d):
+                return None
+            st = os.stat(d)
+            return (st.st_mtime_ns, st.st_ino, st.st_dev)
+        except OSError:
+            return None
+
+    def _eval_state() -> tuple[str, Card | None, list[str]]:
+        if not card_path.is_file() or card_path.is_symlink():
+            return ("missing", None, [])
+        cards_map, _ = load_cards(target_epic)
+        c = cards_map.get(card_id)
+        if c is None or c.error:
+            return ("missing", None, [])
+        if c.status in ("done", "moved", "dropped"):
+            return ("closed", c, [])
+        follow = moved_follow(target_epic, cards_map)
+        unmet = [d for d in c.deps if not dep_done(cards_map, d, follow)]
+        if (
+            c.status == "todo"
+            and not is_card_claimed(c)
+            and not is_card_held(c)
+            and not bool(c.meta.get("human_wait_paused"))
+            and not unmet
+        ):
+            return ("ready", c, [])
+        return ("waiting", c, unmet)
+
+    state, card_obj, unmet_deps = _eval_state()
+    if state == "missing":
+        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+    if state == "ready":
+        assert card_obj is not None
+        return (
+            0,
+            {
+                "status": "CARD_READY",
+                "event": "CARD_READY",
+                "exit_code": 0,
+                "epic": target_epic.name,
+                "card_id": card_id,
+                "card_status": card_obj.status,
+                "claim_epoch": card_claim_epoch(card_obj),
+                "unmet_deps": [],
+            },
+        )
+    if state == "closed":
+        assert card_obj is not None
+        return (
+            2,
+            {
+                "status": "CARD_CLOSED",
+                "event": "CARD_CLOSED",
+                "exit_code": 2,
+                "epic": target_epic.name,
+                "card_id": card_id,
+                "card_status": card_obj.status,
+                "claim_epoch": card_claim_epoch(card_obj),
+            },
+        )
+
+    assert card_obj is not None
+    baseline_events = _eos_board.read_board_events(
+        board_root, epic=target_epic.name, card_id=card_id, limit=50
+    )
+    baseline_seq = max((int(e.get("seq") or 0) for e in baseline_events), default=0)
+    ctrl = _eos_board._load_control_readonly(ctrl_path)
+    was_paused = bool(ctrl.get("paused"))
+    last_events_sig = _eos_board._file_stat_sig(events_path)
+    last_ctrl_sig = _eos_board._file_stat_sig(ctrl_path)
+    last_card_sig = _eos_board._file_stat_sig(card_path)
+    last_work_sig = _dir_sig(target_epic.work)
+    dep_paths = [target_epic.work / f"{d}.md" for d in card_obj.deps]
+    last_dep_sigs = tuple(_eos_board._file_stat_sig(dp) for dp in dep_paths)
+
+    deadline = time.monotonic() + eff_timeout
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(eff_poll, remaining))
+        cur_events_sig = _eos_board._file_stat_sig(events_path)
+        cur_ctrl_sig = _eos_board._file_stat_sig(ctrl_path)
+        cur_card_sig = _eos_board._file_stat_sig(card_path)
+        cur_work_sig = _dir_sig(target_epic.work)
+        cur_dep_sigs = tuple(_eos_board._file_stat_sig(dp) for dp in dep_paths)
+        if (
+            cur_events_sig == last_events_sig
+            and cur_ctrl_sig == last_ctrl_sig
+            and cur_card_sig == last_card_sig
+            and cur_work_sig == last_work_sig
+            and cur_dep_sigs == last_dep_sigs
+        ):
+            continue
+
+        if cur_ctrl_sig != last_ctrl_sig:
+            ctrl = _eos_board._load_control_readonly(ctrl_path)
+            last_ctrl_sig = cur_ctrl_sig
+            is_paused = bool(ctrl.get("paused"))
+            if not was_paused and is_paused:
+                return (
+                    11,
+                    {
+                        "status": "STILL_PAUSED_TIMEOUT",
+                        "event": "STILL_PAUSED_TIMEOUT",
+                        "exit_code": 11,
+                        "epic": target_epic.name,
+                        "card_id": card_id,
+                        "paused": True,
+                        "pause_epoch": int(ctrl.get("pause_epoch") or 0),
+                    },
+                )
+            was_paused = is_paused
+
+        matched_ev: dict[str, Any] | None = None
+        if cur_events_sig != last_events_sig:
+            last_events_sig = cur_events_sig
+            new_evs = _eos_board.read_board_events(
+                board_root,
+                epic=target_epic.name,
+                card_id=card_id,
+                since_seq=baseline_seq,
+                limit=20,
+            )
+            if new_evs:
+                matched_ev = new_evs[-1]
+
+        last_card_sig = cur_card_sig
+        last_work_sig = cur_work_sig
+        last_dep_sigs = cur_dep_sigs
+        state, cur_card, unmet_deps = _eval_state()
+        if state == "ready" and cur_card is not None:
+            if matched_ev is None:
+                late_evs = _eos_board.read_board_events(
+                    board_root,
+                    epic=target_epic.name,
+                    card_id=card_id,
+                    since_seq=baseline_seq,
+                    limit=20,
+                )
+                if late_evs:
+                    matched_ev = late_evs[-1]
+            ev_kind = str((matched_ev or {}).get("event") or "").lower()
+            ev_name = (
+                "CARD_FREED"
+                if ev_kind == "card_freed"
+                else ("CARD_UNBLOCKED" if ev_kind == "card_unblocked" else "CARD_READY")
+            )
+            return (
+                0,
+                {
+                    "status": ev_name,
+                    "event": ev_name,
+                    "exit_code": 0,
+                    "epic": target_epic.name,
+                    "card_id": card_id,
+                    "card_status": cur_card.status,
+                    "claim_epoch": card_claim_epoch(cur_card),
+                    "unmet_deps": [],
+                    "board_event": matched_ev,
+                },
+            )
+        if state == "closed" and cur_card is not None:
+            return (
+                2,
+                {
+                    "status": "CARD_CLOSED",
+                    "event": "CARD_CLOSED",
+                    "exit_code": 2,
+                    "epic": target_epic.name,
+                    "card_id": card_id,
+                    "card_status": cur_card.status,
+                    "claim_epoch": card_claim_epoch(cur_card),
+                },
+            )
+
+    _, cur_card, unmet_deps = _eval_state()
+    return (
+        1,
+        {
+            "status": "TIMEOUT",
+            "event": "TIMEOUT",
+            "exit_code": 1,
+            "epic": target_epic.name,
+            "card_id": card_id,
+            "card_status": cur_card.status if cur_card is not None else "unknown",
+            "held_by": claimed_by(cur_card) if cur_card is not None else None,
+            "unmet_deps": unmet_deps,
+        },
+    )
+
+
 def escalate_card_budget_breach(
     repo_root: Path,
     target_epic: Epic | None,
@@ -15548,15 +16017,19 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_archive.add_argument("--force", action="store_true", help="archive even while paused or pending escalations/moderation exist")
     bd_archive.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_archive.add_argument("--repo", type=Path, default=None, help="repository root")
-    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause or unread-message loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE, 13=NEW_INBOX_DROP)")
-    bd_watch.add_argument("--agent", required=True, help="agent identifier watching the board")
+    bd_watch = bd_sub.add_parser("watch", help="stat-gated reactive pause, unread-message, or wake-on-release loop (exits 0=RESUMED/TIMEOUT, 10=OWNER_PROMPT_WHILE_PAUSED, 11=STILL_PAUSED_TIMEOUT, 12=NEW_BOARD_MESSAGE, 13=NEW_INBOX_DROP, 14=CARD_RELEASED)")
+    bd_watch.add_argument("card_id", nargs="?", default=None, help="optional card ID to watch with --wake-on-release")
+    bd_watch.add_argument("--card", dest="card_opt", default=None, help="optional card ID alias for --wake-on-release")
+    bd_watch.add_argument("--agent", default=None, help="agent identifier watching the board (optional with --wake-on-release)")
     bd_watch.add_argument("--wake-on-message", action="store_true", help="exit immediately with code 12 (NEW_BOARD_MESSAGE) when unread messages for --agent/@all/@owner exist or arrive, or 0 on timeout")
+    bd_watch.add_argument("--wake-on-release", dest="wake_on_release", action="store_true", help="exit immediately with code 14 (CARD_RELEASED) on $0 metadata-only card_freed / card_unblocked events in .eos-board/events.jsonl")
     bd_watch.add_argument("--watch-inbox", dest="watch_inbox", action="store_true", help="also watch triage_inbox via O(1) stat() polling and exit 13 (NEW_INBOX_DROP) on new drops (auto-enables --wake-on-message)")
     bd_watch.add_argument("--inbox-poll-seconds", dest="inbox_poll_seconds", type=float, default=60.0, help="fallback stat() poll interval in seconds for --watch-inbox (default: 60.0, floor: 5.0)")
-    bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with --wake-on-message)")
-    bd_watch.add_argument("--interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
+    bd_watch.add_argument("--timeout", type=float, default=None, help="timeout in seconds (default: 30 in pause mode, 300 with wake flags)")
+    bd_watch.add_argument("--interval", "--poll-interval", dest="interval", type=float, default=2.0, help="poll interval in seconds (default: 2.0)")
     bd_watch.add_argument("--since", dest="since_msg_id", default=None, help="ignore messages/prompts at or before this message ID")
-    bd_watch.add_argument("--epic", default=None, help="optional epic ID or path to also wake on epic-targeted directives")
+    bd_watch.add_argument("--since-seq", dest="since_event_seq", type=int, default=None, help="ignore board release events at or before this event seq")
+    bd_watch.add_argument("--epic", default=None, help="optional epic ID or path to also wake on epic-targeted directives or release events")
     bd_watch.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     bd_watch.add_argument("--repo", type=Path, default=None, help="repository root")
     bd_pause = bd_sub.add_parser("pause", help="activate emergency Metaswarm pause (blocks new claims/reservations and warns active swarms)")
@@ -16690,6 +17163,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     wh_p.add_argument("--actor", default="agent", help="requesting actor (default: agent)")
     wh_p.add_argument("--threshold-minutes", dest="threshold_minutes", type=float, default=15.0, help="single-reminder threshold in minutes (default: 15.0)")
     wh_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    wc_p = sub.add_parser("wait-card", help="$0 stat-gated wait until a claimed or blocked card frees up or unblocks (exits 0=READY/FREED/UNBLOCKED, 1=TIMEOUT, 2=CLOSED)")
+    wc_p.add_argument("id", help="card ID (or <EPIC>/<ID>)")
+    wc_p.add_argument("--epic", default=None, help="optional epic ID or path")
+    wc_p.add_argument("--timeout", type=float, default=300.0, help="timeout in seconds (default: 300.0)")
+    wc_p.add_argument("--poll-interval", dest="poll_interval", type=float, default=0.5, help="stat poll interval in seconds (default: 0.5)")
+    wc_p.add_argument("--repo", type=Path, default=None, help="repository root")
+    wc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     rh_p = sub.add_parser("resume-human", parents=[common], help="human-only resume of a waiting_for_human card (accumulates paused wall time)")
     rh_p.add_argument("id", help="card ID")
@@ -17926,7 +18407,16 @@ def main(argv: list[str] | None = None) -> int:
                         )
                     return 0
                 if args.board_cmd == "watch":
-                    eff_wake = bool(args.wake_on_message or getattr(args, "watch_inbox", False))
+                    eff_wake_msg = bool(args.wake_on_message or getattr(args, "watch_inbox", False))
+                    eff_wake_rel = bool(getattr(args, "wake_on_release", False))
+                    eff_wake = bool(eff_wake_msg or eff_wake_rel)
+                    eff_agent = str(getattr(args, "agent", None) or "").strip()
+                    if not eff_agent:
+                        if eff_wake_rel and not eff_wake_msg:
+                            eff_agent = "watcher"
+                        else:
+                            raise EosError("--agent is required for board watch")
+                    watch_card_id = getattr(args, "card_opt", None) or getattr(args, "card_id", None)
                     eff_timeout = (
                         float(args.timeout)
                         if args.timeout is not None
@@ -17934,21 +18424,24 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     watch_rc, watch_payload = _eos_board.watch_board(
                         b_repo,
-                        agent=args.agent,
+                        agent=eff_agent,
                         timeout_seconds=eff_timeout,
                         poll_interval=args.interval,
                         since_msg_id=args.since_msg_id,
-                        wake_on_message=eff_wake,
+                        wake_on_message=eff_wake_msg,
                         epic=getattr(args, "epic", None),
                         watch_inbox=bool(getattr(args, "watch_inbox", False)),
                         inbox_poll_interval=float(getattr(args, "inbox_poll_seconds", 60.0)),
+                        wake_on_release=eff_wake_rel,
+                        card_id=watch_card_id,
+                        since_event_seq=getattr(args, "since_event_seq", None),
                     )
                     if args.as_json:
                         print(json.dumps(watch_payload, indent=2))
                     elif eff_wake:
                         if int(watch_rc) == _eos_board.EXIT_NEW_BOARD_MESSAGE:
                             msgs = watch_payload.get("messages") or []
-                            print(f"NEW_BOARD_MESSAGE ({len(msgs)} unread for {args.agent}):")
+                            print(f"NEW_BOARD_MESSAGE ({len(msgs)} unread for {eff_agent}):")
                             for m in msgs:
                                 print(
                                     f"  [{m.get('id', '')} {m.get('kind', 'note')}] "
@@ -17960,14 +18453,21 @@ def main(argv: list[str] | None = None) -> int:
                             for d in drops:
                                 notice = d.get("fenced_notice") or d.get("title") or ""
                                 print(f"  [{d.get('card_id', '')}] {notice}")
+                        elif int(watch_rc) == getattr(_eos_board, "EXIT_CARD_RELEASED", 14):
+                            evs = watch_payload.get("events") or []
+                            latest = watch_payload.get("latest_event") or {}
+                            print(
+                                f"CARD_RELEASED ({len(evs)} event(s)): {latest.get('epic', '')}/{latest.get('card_id', '')} "
+                                f"event={latest.get('event', '')} status={latest.get('status', '')} seq={latest.get('seq', 0)}"
+                            )
                         elif int(watch_rc) == 0:
-                            print(f"TIMEOUT (0 unread for {args.agent})")
+                            print(f"TIMEOUT (0 unread/events for {eff_agent})")
                         else:
                             ev = watch_payload.get("event") or "STILL_PAUSED_TIMEOUT"
-                            print(f"board watch ({args.agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
+                            print(f"board watch ({eff_agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
                     else:
                         ev = watch_payload.get("event") or ("RESUMED" if watch_rc == 0 else "STILL_PAUSED")
-                        print(f"board watch ({args.agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
+                        print(f"board watch ({eff_agent}): {ev} (exit={watch_rc}, pause_epoch={watch_payload.get('pause_epoch')})")
                     return int(watch_rc)
                 if args.board_cmd == "pause":
                     res = _eos_board.pause_board(b_repo, message=args.message, by=args.by, transport=transport)
@@ -20768,6 +21268,62 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if args.cmd in ("new", "card"):
             return _handle_cli_new_command(args)
+        if args.cmd == "wait-card":
+            wc_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            raw_wc_id = str(args.id or "").strip()
+            wc_epic_arg = getattr(args, "epic", None)
+            if "/" in raw_wc_id:
+                ep_pfx, tail_cid = raw_wc_id.split("/", 1)
+                wc_epic_arg = wc_epic_arg or ep_pfx.strip()
+                raw_wc_id = tail_cid.strip()
+            if wc_epic_arg:
+                ep_cand = Path(str(wc_epic_arg)).expanduser()
+                if (ep_cand / "_eos").is_dir() or (ep_cand.name == "_eos" and ep_cand.is_dir()):
+                    wc_epic = load_epic(ep_cand)
+                else:
+                    matched_ep = next(
+                        (
+                            e
+                            for e in _iter_repo_epics_for_board(wc_repo)
+                            if e.name == str(wc_epic_arg).strip() or e.root.name == str(wc_epic_arg).strip()
+                        ),
+                        None,
+                    )
+                    wc_epic = matched_ep if matched_ep is not None else load_epic(wc_repo / str(wc_epic_arg))
+            else:
+                wc_matches: list[Epic] = []
+                cand_epics = list(_iter_repo_epics_for_board(wc_repo))
+                if (wc_repo / "_eos" / "work").is_dir():
+                    try:
+                        root_ep = load_epic(wc_repo)
+                        if all(e.root.resolve() != root_ep.root.resolve() for e in cand_epics):
+                            cand_epics.append(root_ep)
+                    except Exception:
+                        pass
+                for ep_item in cand_epics:
+                    if (ep_item.work / f"{raw_wc_id}.md").is_file():
+                        wc_matches.append(ep_item)
+                if len(wc_matches) == 1:
+                    wc_epic = wc_matches[0]
+                elif len(wc_matches) > 1:
+                    raise EosError(f"Multiple epics contain card {raw_wc_id!r}; pass --epic")
+                else:
+                    raise EosError(f"Card {raw_wc_id!r} not found under {wc_repo}")
+            wc_rc, wc_payload = wait_card(
+                wc_epic,
+                raw_wc_id,
+                timeout_seconds=float(args.timeout),
+                poll_interval=float(args.poll_interval),
+                repo_root=wc_repo,
+            )
+            if args.as_json:
+                print(json.dumps(wc_payload, indent=2))
+            else:
+                print(
+                    f"wait-card {wc_payload['epic']}/{wc_payload['card_id']}: "
+                    f"{wc_payload['status']} (status={wc_payload.get('card_status')}, exit={wc_rc})"
+                )
+            return int(wc_rc)
         epic = load_epic(args.epic)
         shared_epic = resolve_shared_epic(epic)
         if args.cmd == "validate":

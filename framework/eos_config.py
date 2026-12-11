@@ -709,6 +709,110 @@ def validate_security_config(cfg: dict[str, Any] | None) -> list[str]:
     return errors
 
 
+VALID_PUSH_POLICIES: tuple[str, ...] = ("no_push", "push_on_release", "push_on_complete")
+DEFAULT_PUSH_POLICY: str = "no_push"
+_PUSH_POLICY_RANK: dict[str, int] = {
+    "no_push": 0,
+    "push_on_release": 1,
+    "push_on_complete": 2,
+}
+_PUSH_DENY_ALIASES: frozenset[str] = frozenset({"no_push", "deny", "disabled", "false", "0"})
+_PUSH_ORCHESTRATOR_ROLES: frozenset[str] = frozenset({
+    "orchestrator",
+    "coordinator",
+    "wave_orchestrator",
+    "epic_orchestrator",
+    "program_orchestrator",
+    "leader",
+})
+_PUSH_LEAF_ROLES: frozenset[str] = frozenset({
+    "worker",
+    "leaf",
+    "leaf_agent",
+    "agent",
+    "subagent",
+    "mcp",
+    "mcp_client",
+})
+
+
+def resolve_push_policy(
+    cfg: dict[str, Any] | None = None,
+    *,
+    repo_root: Path | None = None,
+    master_policy: dict[str, Any] | None = None,
+) -> str:
+    """Resolve effective 3-tier ``push_policy`` (``no_push`` | ``push_on_release`` | ``push_on_complete``).
+
+    Applies monotonic clamping from optional ``master_policy`` (where
+    ``no_push < push_on_release < push_on_complete``) and defaults to ``no_push``.
+    """
+    eff_cfg = cfg if isinstance(cfg, dict) else (load_repo_config(repo_root=repo_root) if repo_root is not None else {})
+    raw = str(eff_cfg.get("push_policy") or DEFAULT_PUSH_POLICY).strip().lower()
+    if not raw or raw in _PUSH_DENY_ALIASES:
+        pol = "no_push"
+    elif raw in VALID_PUSH_POLICIES:
+        pol = raw
+    else:
+        pol = raw
+
+    mp = master_policy if isinstance(master_policy, dict) else load_master_policy()
+    if isinstance(mp, dict) and mp.get("push_policy") is not None:
+        mp_raw = str(mp.get("push_policy") or "").strip().lower()
+        if not mp_raw or mp_raw in _PUSH_DENY_ALIASES:
+            mp_pol = "no_push"
+        elif mp_raw in VALID_PUSH_POLICIES:
+            mp_pol = mp_raw
+        else:
+            mp_pol = "no_push"
+        if pol in _PUSH_POLICY_RANK and mp_pol in _PUSH_POLICY_RANK:
+            if _PUSH_POLICY_RANK[mp_pol] < _PUSH_POLICY_RANK[pol]:
+                pol = mp_pol
+        elif mp_pol == "no_push":
+            pol = "no_push"
+    return pol
+
+
+def push_policy_allows_autonomous_push(
+    push_policy: Any,
+    *,
+    actor_role: str = "orchestrator",
+    at_exit_gate: bool = True,
+    allow_legacy_aliases: bool = False,
+) -> bool:
+    """Return True only when ``push_policy`` authorizes an autonomous remote push.
+
+    - ``no_push`` and ``push_on_release`` strictly deny autonomous pushes.
+    - ``push_on_complete`` is narrowed exclusively to an authorized epic/wave
+      orchestrator at the exit gate (never leaf/worker agents or mid-wave edits).
+    """
+    raw = str(push_policy or DEFAULT_PUSH_POLICY).strip().lower()
+    if not raw or raw in _PUSH_DENY_ALIASES or raw == "push_on_release":
+        return False
+    if raw == "push_on_complete":
+        role = str(actor_role or "").strip().lower()
+        if not role or role in _PUSH_LEAF_ROLES or role not in _PUSH_ORCHESTRATOR_ROLES:
+            return False
+        return bool(at_exit_gate)
+    if allow_legacy_aliases and raw in ("allow", "pr_only"):
+        return True
+    return False
+
+
+def validate_push_policy_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional top-level ``push_policy`` in ``eos_repo_config.yaml``."""
+    if cfg is None or not isinstance(cfg, dict):
+        return []
+    if "push_policy" not in cfg or cfg["push_policy"] is None:
+        return []
+    raw = cfg["push_policy"]
+    if not isinstance(raw, str) or raw.strip().lower() not in VALID_PUSH_POLICIES:
+        return [
+            f"push_policy {raw!r} is invalid (expected one of {', '.join(VALID_PUSH_POLICIES)})"
+        ]
+    return []
+
+
 def strict_path_locks() -> bool:
     """Return True when overlapping ``owns_paths`` should hard-refuse even across separate worktrees."""
     cfg = load_config()
@@ -2783,6 +2887,19 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
     orch_skeptic = dict(raw.get("skeptic") or {}) if isinstance(raw.get("skeptic"), dict) else {}
     merged_skeptic = {**top_skeptic, **orch_skeptic}
 
+    unclaimed_watchdog_minutes: float | None = None
+    raw_uw = raw.get("unclaimed_watchdog")
+    if isinstance(raw_uw, dict):
+        uw_enabled = _coerce_opt_bool(raw_uw.get("enabled"))
+        if uw_enabled is True:
+            unclaimed_watchdog_minutes = _positive_finite_float(raw_uw.get("threshold_minutes")) or 30.0
+        elif uw_enabled is None and raw_uw.get("threshold_minutes") is not None:
+            unclaimed_watchdog_minutes = _positive_finite_float(raw_uw.get("threshold_minutes"))
+    if "unclaimed_watchdog_minutes" in raw and raw["unclaimed_watchdog_minutes"] is not None:
+        parsed_uw = _positive_finite_float(raw["unclaimed_watchdog_minutes"])
+        if parsed_uw is not None:
+            unclaimed_watchdog_minutes = parsed_uw
+
     return {
         "enabled": enabled,
         "explicit_enabled": explicit_enabled,
@@ -2799,6 +2916,7 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "authority_matrix": dict(raw.get("authority_matrix") or {}) if isinstance(raw.get("authority_matrix"), dict) else {},
         "circuit_breaker": dict(raw.get("circuit_breaker") or {}) if isinstance(raw.get("circuit_breaker"), dict) else {},
         "skeptic": merged_skeptic,
+        "unclaimed_watchdog_minutes": unclaimed_watchdog_minutes,
     }
 
 
@@ -3074,6 +3192,21 @@ def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:
                         f"orchestrator.authority_matrix[{k!r}] = {v!r} is invalid "
                         f"(expected {', '.join(VALID_AUTHORITY_LEVELS)})"
                     )
+    if "unclaimed_watchdog_minutes" in raw and raw["unclaimed_watchdog_minutes"] is not None:
+        uwm = raw["unclaimed_watchdog_minutes"]
+        if isinstance(uwm, bool) or not isinstance(uwm, (int, float)) or not math.isfinite(float(uwm)) or float(uwm) <= 0:
+            errors.append("orchestrator.unclaimed_watchdog_minutes must be a positive finite number")
+    if "unclaimed_watchdog" in raw and raw["unclaimed_watchdog"] is not None:
+        uw = raw["unclaimed_watchdog"]
+        if not isinstance(uw, dict):
+            errors.append("orchestrator.unclaimed_watchdog must be a mapping")
+        else:
+            if "enabled" in uw and uw["enabled"] is not None and not isinstance(uw["enabled"], bool):
+                errors.append("orchestrator.unclaimed_watchdog.enabled must be a boolean")
+            if "threshold_minutes" in uw and uw["threshold_minutes"] is not None:
+                tm = uw["threshold_minutes"]
+                if isinstance(tm, bool) or not isinstance(tm, (int, float)) or not math.isfinite(float(tm)) or float(tm) <= 0:
+                    errors.append("orchestrator.unclaimed_watchdog.threshold_minutes must be a positive finite number")
     return errors
 
 

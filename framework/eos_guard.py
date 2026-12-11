@@ -64,6 +64,14 @@ except ImportError:  # pragma: no cover - package-relative fallback
     except ImportError:  # pragma: no cover
         eos_security = None  # type: ignore[assignment]
 
+try:
+    import eos_config  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_config  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        eos_config = None  # type: ignore[assignment]
+
 
 # ---------------------------------------------------------------------------
 # Constants & Exceptions
@@ -997,6 +1005,8 @@ def _analyze_git_command(
             matched_rules.append("git_push_force_main")
             reasons.append("Force-pushing main/master is blocked.")
             return "destructive", False, False
+        if "git_push" not in matched_rules:
+            matched_rules.append("git_push")
         return "safe", False, False
 
     if subcmd == "branch":
@@ -1398,9 +1408,31 @@ def _analyze_command_internal(
     }
 
 
+def _resolve_repo_push_policy(repo_root: Path) -> str:
+    """Resolve effective ``push_policy`` for ``repo_root`` without external side effects."""
+    if eos_config is not None:
+        try:
+            return str(eos_config.resolve_push_policy(repo_root=repo_root))
+        except (OSError, ValueError, eos_config.EosConfigError):
+            return "no_push"
+    for rel in ("eos/eos_repo_config.yaml", "framework/eos_repo_config.yaml", "eos_repo_config.yaml"):
+        cand = repo_root / rel
+        if cand.is_file() and not cand.is_symlink():
+            try:
+                for ln in cand.read_text(encoding="utf-8", errors="replace").splitlines():
+                    m = re.match(r"^\s*push_policy\s*:\s*['\"]?([A-Za-z0-9_-]+)['\"]?\s*$", ln)
+                    if m:
+                        return m.group(1).strip().lower()
+            except OSError:
+                pass
+    return "no_push"
+
+
 def analyze_shell_command(cmd: str) -> dict[str, Any]:
     """Classify a shell command using pure Python without executing anything."""
-    return _analyze_command_internal(cmd, repo_root=None, depth=0)
+    res = _analyze_command_internal(cmd, repo_root=None, depth=0)
+    res["matched_rules"] = [r for r in res["matched_rules"] if r != "git_push"]
+    return res
 
 
 def check_command_safety(
@@ -1413,6 +1445,11 @@ def check_command_safety(
     """Evaluate a shell command against destructive rules, protected paths, and active freeze."""
     root = _resolve_safe_repo_root(repo_root)
     analysis = _analyze_command_internal(cmd, repo_root=root, depth=0)
+    is_git_push = any(
+        r in ("git_push", "git_push_force", "git_push_force_main")
+        for r in analysis["matched_rules"]
+    )
+    analysis["matched_rules"] = [r for r in analysis["matched_rules"] if r != "git_push"]
     freeze_state = get_freeze_status(root)
     freeze_active = bool(freeze_state["active"])
     freeze_scope = str(freeze_state["scope_path"] or "")
@@ -1455,6 +1492,22 @@ def check_command_safety(
         is_constitution_or_protected=protected_hit,
     )
     allowed = decision in ("allow", "warn")
+
+    warnings: list[str] = []
+    eff_push_policy = _resolve_repo_push_policy(root) if is_git_push else None
+    if (
+        is_git_push
+        and not explicit_human_approval
+        and eff_push_policy in ("no_push", "push_on_release", "deny", "disabled", "false", "0")
+    ):
+        adv_msg = (
+            f"Advisory: push_policy={eff_push_policy!r} denies autonomous git push; "
+            f"confirm explicit approval or release-gate authorization before pushing."
+        )
+        warnings.append(adv_msg)
+        analysis["matched_rules"].append("push_policy_advisory")
+        analysis["reasons"].append(adv_msg)
+
     return {
         "ok": allowed,
         "allowed": allowed,
@@ -1470,6 +1523,8 @@ def check_command_safety(
         "target_paths": combined_targets,
         "out_of_freeze_paths": out_of_freeze_paths,
         "reasons": list(dict.fromkeys(analysis["reasons"])),
+        "warnings": warnings,
+        "push_policy": eff_push_policy,
     }
 
 

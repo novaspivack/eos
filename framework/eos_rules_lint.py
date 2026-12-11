@@ -22,6 +22,14 @@ from pathlib import Path
 import re
 from typing import Any
 
+try:
+    import eos_config as _eos_config  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover - package-relative fallback
+    try:
+        from . import eos_config as _eos_config  # type: ignore[no-redef]
+    except ImportError:  # pragma: no cover
+        _eos_config = None  # type: ignore[assignment]
+
 MAX_RULE_FILE_BYTES = 512 * 1024
 ALWAYS_ON_BUDGET_WARN_CHARS = 12_000
 
@@ -136,6 +144,37 @@ _EOS_BOUNDARY_CUE_RE = re.compile(
 )
 
 _EOS_WIRING_CUE_RE = re.compile(r"(?:EOS_AGENT_RULES\.md|eos/epic\.py|framework/epic\.py|eos_repo_config\.yaml)")
+
+# RL-10: Auto-push directive contradicting push_policy (no_push / push_on_release).
+_AUTO_PUSH_CONTRADICTION_RE = re.compile(
+    r"(?:"
+    r"\b(?:always|automatically|default\s+to|must|should)\s+"
+    r"(?:auto[- ]?push|run\s+[`'\"]?git\s+push\b|push\s+(?:every|all|each|changes|commits?|updates?|to\s+(?:origin|remote|main|master))\b)"
+    r"|\bauto[- ]?push\b\s+(?:every|each|all|verified|commits?|changes?|units?|tasks?|to\s+(?:origin|remote|main|master))"
+    r"|\bcommit\s+and\s+(?:auto[- ]?)?push\s+(?:every|each|immediately|directly|after\s+(?:every|each)|when\s+(?:tests|checks)\s+pass|to\s+(?:origin|remote|main|master))"
+    r"|\bpush\s+(?:after\s+)?(?:every|each)\s+(?:verified\s+)?(?:unit|commit|change|card|task|edit|fix)\b"
+    r"|\bpush\s+(?:immediately|automatically|directly)\s+(?:after|on|to)\s+(?:every|each|origin|remote|main|master)\b"
+    r"|\b(?:every|each)\s+(?:verified\s+)?(?:unit|commit|change|card|task)\s+(?:must|should)\s+be\s+(?:auto[- ]?)?pushed\b"
+    r")",
+    re.IGNORECASE,
+)
+_RL10_EXPLANATORY_RE = re.compile(
+    r"\b(?:replaces\s+(?:the\s+)?(?:old|prior|previous|legacy)|anti[- ]?pattern|illustrative|"
+    r"example\s+(?:of|violation|rule)|contradicts?\s+push_policy|rl-10)\b",
+    re.IGNORECASE,
+)
+
+
+def _resolve_lint_push_policy(repo_root: Path | None, push_policy: str | None = None) -> str:
+    if push_policy is not None:
+        raw = str(push_policy).strip().lower()
+        return raw or "no_push"
+    if repo_root is not None and _eos_config is not None:
+        try:
+            return str(_eos_config.resolve_push_policy(repo_root=repo_root))
+        except (OSError, ValueError, _eos_config.EosConfigError):
+            return "no_push"
+    return "no_push"
 
 
 @dataclass(frozen=True)
@@ -260,6 +299,7 @@ def _lint_rule_text_into(
     display_path: str,
     is_global: bool,
     findings: list[RuleLintFinding],
+    push_policy: str = "no_push",
 ) -> tuple[bool, int]:
     """Scan instruction/rule text in memory. Returns (mentions_eos, char_count)."""
     mentions_eos = bool(_EOS_WIRING_CUE_RE.search(text))
@@ -443,6 +483,33 @@ def _lint_rule_text_into(
                 )
             )
 
+        # RL-10: Auto-push directive contradicting push_policy (no_push / push_on_release)
+        if (
+            push_policy in ("no_push", "push_on_release")
+            and not prohibitive
+            and not _RL10_EXPLANATORY_RE.search(line)
+            and _AUTO_PUSH_CONTRADICTION_RE.search(line)
+        ):
+            findings.append(
+                RuleLintFinding(
+                    code="RL-10",
+                    severity="warning",
+                    layer="L4_personal" if is_global else "L3_repo_contract",
+                    file=display_path,
+                    line=lineno,
+                    excerpt=_excerpt(line),
+                    summary=(
+                        f"Rule directs agents to auto-push verified units/commits, contradicting "
+                        f"push_policy={push_policy!r}."
+                    ),
+                    recommendation=(
+                        "Create scoped local git commit checkpoints freely, and push ONLY during explicit "
+                        "human authorization or Release Playbook Gate 6 (or set push_policy: push_on_complete "
+                        "strictly for an authorized orchestrator at exit gate)."
+                    ),
+                )
+            )
+
     return mentions_eos, char_count
 
 
@@ -452,6 +519,7 @@ def _lint_single_file(
     display_path: str,
     is_global: bool,
     findings: list[RuleLintFinding],
+    push_policy: str = "no_push",
 ) -> tuple[bool, int]:
     """Scan one instruction/rule file. Returns (mentions_eos, char_count)."""
     try:
@@ -463,6 +531,7 @@ def _lint_single_file(
         display_path=display_path,
         is_global=is_global,
         findings=findings,
+        push_policy=push_policy,
     )
 
 
@@ -471,14 +540,17 @@ def lint_rule_text(
     *,
     display_path: str = "AGENTS.md",
     is_global: bool = False,
+    push_policy: str | None = None,
 ) -> dict[str, Any]:
     """Run in-memory rule-conflict checks on proposed instruction text without touching disk."""
+    eff_push_policy = _resolve_lint_push_policy(None, push_policy)
     findings: list[RuleLintFinding] = []
     mentions_eos, char_count = _lint_rule_text_into(
         text,
         display_path=display_path,
         is_global=is_global,
         findings=findings,
+        push_policy=eff_push_policy,
     )
     errors = [f for f in findings if f.severity == "error"]
     warnings = [f for f in findings if f.severity == "warning"]
@@ -618,9 +690,11 @@ def lint_repo_rules(
     include_global: bool = False,
     global_home: Path | None = None,
     extra_files: list[Path | str] | None = None,
+    push_policy: str | None = None,
 ) -> dict[str, Any]:
     """Run read-only heuristic rule-conflict and naming-hygiene checks on ``repo_root``."""
     root = Path(repo_root).expanduser().resolve()
+    eff_push_policy = _resolve_lint_push_policy(root, push_policy)
     findings: list[RuleLintFinding] = []
     scanned_files: list[str] = []
 
@@ -629,7 +703,13 @@ def lint_repo_rules(
     for p in repo_files:
         rel = p.relative_to(root).as_posix()
         scanned_files.append(rel)
-        mentions_eos, _ = _lint_single_file(p, display_path=rel, is_global=False, findings=findings)
+        mentions_eos, _ = _lint_single_file(
+            p,
+            display_path=rel,
+            is_global=False,
+            findings=findings,
+            push_policy=eff_push_policy,
+        )
         if mentions_eos:
             any_repo_mentions_eos = True
 
@@ -638,7 +718,13 @@ def lint_repo_rules(
         for gp in _discover_global_rule_files(global_home, skipped=skipped_global_paths):
             disp = f"global:{gp.name}"
             scanned_files.append(disp)
-            _lint_single_file(gp, display_path=disp, is_global=True, findings=findings)
+            _lint_single_file(
+                gp,
+                display_path=disp,
+                is_global=True,
+                findings=findings,
+                push_policy=eff_push_policy,
+            )
         for skipped_desc in skipped_global_paths:
             findings.append(
                 RuleLintFinding(
@@ -664,7 +750,13 @@ def lint_repo_rules(
             except ValueError:
                 disp = ep.name
             scanned_files.append(disp)
-            mentions_eos, _ = _lint_single_file(ep, display_path=disp, is_global=False, findings=findings)
+            mentions_eos, _ = _lint_single_file(
+                ep,
+                display_path=disp,
+                is_global=False,
+                findings=findings,
+                push_policy=eff_push_policy,
+            )
             if mentions_eos:
                 any_repo_mentions_eos = True
 

@@ -99,6 +99,9 @@ PAUSE_STILL_ACTIVE_REMINDER_FMT = (
 VALID_PRESENCE_ROLES = ("coordinator", "worker", "standalone", "program-lead")
 EXIT_NEW_BOARD_MESSAGE = 12
 EXIT_NEW_INBOX_DROP = 13
+EXIT_CARD_RELEASED = 14
+MAX_BOARD_EVENTS = 500
+VALID_CARD_EVENT_TYPES = ("card_freed", "card_unblocked")
 MIN_INBOX_POLL_INTERVAL_SECONDS = 5.0
 DEFAULT_INBOX_POLL_INTERVAL_SECONDS = 60.0
 INTAKE_NOTICE_COALESCE_SECONDS = 10.0
@@ -566,6 +569,10 @@ def _control_path(bdir: Path) -> Path:
     return bdir / "control.json"
 
 
+def _events_path(bdir: Path) -> Path:
+    return bdir / "events.jsonl"
+
+
 def _users_path(bdir: Path) -> Path:
     return bdir / "users.json"
 
@@ -941,6 +948,126 @@ def _read_messages_readonly(path: Path) -> list[dict[str, Any]]:
     if not isinstance(cached, list):
         return []
     return [dict(m) for m in cached]
+
+
+def _read_events_readonly(path: Path) -> list[dict[str, Any]]:
+    """Read ``events.jsonl`` without mutating disk (safe for lock-free watch polling)."""
+    if path.is_symlink():
+        return []
+
+    def _parse(raw_text: str) -> tuple[bool, list[dict[str, Any]]]:
+        if not raw_text.strip():
+            return True, []
+        out: list[dict[str, Any]] = []
+        had_corrupt = False
+        for line in raw_text.splitlines():
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                had_corrupt = True
+                continue
+            if isinstance(obj, dict) and obj.get("event") in VALID_CARD_EVENT_TYPES and obj.get("card_id"):
+                out.append(obj)
+            else:
+                had_corrupt = True
+        return (not had_corrupt), out
+
+    cached = _read_cached_file(path, _parse)
+    if not isinstance(cached, list):
+        return []
+    return [dict(ev) for ev in cached]
+
+
+def emit_card_event(
+    repo_root: Path | str,
+    *,
+    event: str,
+    epic: str,
+    card_id: str,
+    status: str,
+    claim_epoch: int = 0,
+    trigger_card_id: str | None = None,
+    source: str = "release",
+    private: bool = False,
+) -> dict[str, Any]:
+    """Append a compact metadata-only ``card_freed`` or ``card_unblocked`` event to ``.eos-board/events.jsonl``.
+
+    - Strictly separated from ``messages.jsonl`` so ``board read --unread`` and pre-push checks stay at 0.
+    - Privacy-safe: NEVER records card titles, bodies, notes, or ``owns_paths``.
+    - Zero-nested-lock invariant: caller MUST NOT hold ``epic_lock`` when calling this function.
+    """
+    clean_event = str(event or "").strip().lower()
+    if clean_event not in VALID_CARD_EVENT_TYPES:
+        raise ValueError(f"Invalid board event {event!r}; expected one of {', '.join(VALID_CARD_EVENT_TYPES)}")
+    clean_epic = str(epic or "").strip()
+    clean_card = str(card_id or "").strip()
+    clean_status = str(status or "").strip().lower() or "todo"
+    clean_source = str(source or "release").strip().lower() or "release"
+    if not clean_epic or not clean_card:
+        raise ValueError("epic and card_id are required for emit_card_event")
+
+    root = resolve_primary_repo_root(repo_root)
+    with board_lock(root) as bdir:
+        if bdir is None:
+            bdir = board_dir(root)
+        ev_path = _events_path(bdir)
+        if ev_path.is_symlink():
+            raise BoardPolicyError(f"Refusing to write symlinked board events file: {ev_path}")
+        existing = _read_events_readonly(ev_path)
+        next_seq = max((int(e.get("seq") or 0) for e in existing), default=0) + 1
+        now = _utc_now()
+        entry: dict[str, Any] = {
+            "id": f"EVT-{now.strftime('%Y%m%dT%H%M%SZ')}-{next_seq:06d}-{secrets.token_hex(3)}",
+            "seq": next_seq,
+            "ts": _utc_iso(now),
+            "event": clean_event,
+            "epic": clean_epic,
+            "card_id": clean_card,
+            "status": clean_status,
+            "claim_epoch": int(claim_epoch or 0),
+            "trigger_card_id": str(trigger_card_id).strip() if trigger_card_id else None,
+            "source": clean_source,
+            "private": bool(private),
+        }
+        updated = (existing + [entry])[-MAX_BOARD_EVENTS:]
+        body = "".join(json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n" for e in updated)
+        atomic_write_text(ev_path, body, encoding="utf-8", mode=0o600)
+    return entry
+
+
+def read_board_events(
+    repo_root: Path | str,
+    *,
+    epic: str | None = None,
+    card_id: str | None = None,
+    event_types: tuple[str, ...] | list[str] | None = None,
+    since_seq: int | None = None,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    """Read compact metadata-only board release/unblock events from ``.eos-board/events.jsonl``."""
+    root = resolve_primary_repo_root(repo_root)
+    ev_path = _events_path(board_dir(root))
+    events = _read_events_readonly(ev_path)
+    epic_filter = Path(str(epic)).name if (epic and ("/" in str(epic) or "\\" in str(epic))) else (str(epic).strip() if epic else None)
+    card_filter = str(card_id).strip() if card_id else None
+    type_filter = {str(t).strip().lower() for t in event_types if str(t).strip()} if event_types else None
+    out: list[dict[str, Any]] = []
+    for ev in events:
+        if since_seq is not None and int(ev.get("seq") or 0) <= int(since_seq):
+            continue
+        if epic_filter and str(ev.get("epic") or "").strip() != epic_filter:
+            continue
+        if card_filter and str(ev.get("card_id") or "").strip() != card_filter:
+            continue
+        if type_filter and str(ev.get("event") or "").strip().lower() not in type_filter:
+            continue
+        out.append(ev)
+    if limit and limit > 0:
+        return out[-int(limit) :]
+    return out
 
 
 def _load_control_unlocked(bdir: Path, *, allow_repair: bool = False) -> dict[str, Any]:
@@ -6266,6 +6393,57 @@ def _extract_fenced_inbox_drop_metadata(work_dir: Path, filenames: list[str]) ->
     return drops
 
 
+def _is_card_actively_claimed_in_presence(
+    presence: dict[str, dict[str, Any]],
+    card_id: str,
+    *,
+    epic_id: str | None = None,
+) -> bool:
+    clean_card = str(card_id or "").strip()
+    if not clean_card:
+        return False
+    clean_epic = Path(str(epic_id)).name if (epic_id and ("/" in str(epic_id) or "\\" in str(epic_id))) else (str(epic_id).strip() if epic_id else None)
+    now = _utc_now()
+    for rec in presence.values():
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("status") or "").strip().lower() != "active":
+            continue
+        if str(rec.get("card") or "").strip() != clean_card:
+            continue
+        if clean_epic and str(rec.get("epic") or "").strip() not in ("", clean_epic):
+            continue
+        last_seen = _parse_iso(str(rec.get("last_seen") or ""))
+        ttl = int(rec.get("ttl_seconds") or DEFAULT_PRESENCE_TTL_SECONDS)
+        if last_seen is not None and (now - last_seen).total_seconds() > max(60, ttl):
+            continue
+        return True
+    return False
+
+
+def _match_release_events(
+    events: list[dict[str, Any]],
+    *,
+    card_id: str | None = None,
+    epic_id: str | None = None,
+    min_seq: int = 0,
+) -> list[dict[str, Any]]:
+    clean_card = str(card_id or "").strip() or None
+    clean_epic = Path(str(epic_id)).name if (epic_id and ("/" in str(epic_id) or "\\" in str(epic_id))) else (str(epic_id).strip() if epic_id else None)
+    matched: list[dict[str, Any]] = []
+    for ev in events:
+        if int(ev.get("seq") or 0) <= min_seq:
+            continue
+        if str(ev.get("event") or "").strip().lower() not in VALID_CARD_EVENT_TYPES:
+            continue
+        if clean_epic and str(ev.get("epic") or "").strip() != clean_epic:
+            continue
+        if clean_card and str(ev.get("card_id") or "").strip() != clean_card:
+            continue
+        matched.append(ev)
+    return matched
+
+
 def _watch_board_wake_on_message(
     root: Path,
     bdir: Path,
@@ -6277,18 +6455,32 @@ def _watch_board_wake_on_message(
     epic_id: str | None = None,
     watch_inbox: bool = False,
     inbox_poll_interval: float = DEFAULT_INBOX_POLL_INTERVAL_SECONDS,
+    wake_on_message: bool = True,
+    wake_on_release: bool = False,
+    card_id: str | None = None,
+    since_event_seq: int | None = None,
 ) -> tuple[int, dict[str, Any]]:
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
     cursors_path = _cursors_path(bdir)
+    events_path = _events_path(bdir)
+    presence_path = _presence_path(bdir)
 
     ctrl = _load_control_readonly(ctrl_path)
     messages = _read_messages_readonly(msgs_path)
     cursors = _load_cursors_unlocked(bdir)
+    events = _read_events_readonly(events_path) if wake_on_release else []
+    presence = _load_presence_unlocked(bdir) if wake_on_release else {}
     last_ctrl_sig = _file_stat_sig(ctrl_path)
     last_msgs_sig = _file_stat_sig(msgs_path)
     last_cursors_sig = _file_stat_sig(cursors_path)
+    last_events_sig = _file_stat_sig(events_path) if wake_on_release else None
     was_paused = bool(ctrl.get("paused"))
+    baseline_event_seq = (
+        int(since_event_seq)
+        if since_event_seq is not None
+        else max((int(e.get("seq") or 0) for e in events), default=0)
+    )
 
     eff_inbox_poll = max(MIN_INBOX_POLL_INTERVAL_SECONDS, float(inbox_poll_interval))
     inbox_work_dir: Path | None = None
@@ -6340,17 +6532,57 @@ def _watch_board_wake_on_message(
             },
         )
 
-    unread = _find_unread_for_wake(
-        bdir,
-        root,
-        clean_agent=clean_agent,
-        msgs=messages,
-        cursors=cursors,
-        since_msg_id=since_msg_id,
-        epic_id=epic_id,
-    )
-    if unread:
-        return _wake_payload(unread, ctrl)
+    def _release_wake_payload(matched_events: list[dict[str, Any]], control_state: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        cur_epoch = int(control_state.get("pause_epoch") or 0)
+        latest = matched_events[-1]
+        return (
+            EXIT_CARD_RELEASED,
+            {
+                "status": "CARD_RELEASED",
+                "event": str(latest.get("event") or "card_freed").upper(),
+                "exit_code": EXIT_CARD_RELEASED,
+                "agent": clean_agent,
+                "card_id": latest.get("card_id"),
+                "epic": latest.get("epic"),
+                "count": len(matched_events),
+                "events": matched_events,
+                "latest_event": latest,
+                "seq": int(latest.get("seq") or 0),
+                "paused": bool(control_state.get("paused")),
+                "pause_epoch": cur_epoch,
+                "control": control_state,
+            },
+        )
+
+    if wake_on_message:
+        unread = _find_unread_for_wake(
+            bdir,
+            root,
+            clean_agent=clean_agent,
+            msgs=messages,
+            cursors=cursors,
+            since_msg_id=since_msg_id,
+            epic_id=epic_id,
+        )
+        if unread:
+            return _wake_payload(unread, ctrl)
+
+    if wake_on_release:
+        if since_event_seq is not None:
+            initial_rel = _match_release_events(
+                events,
+                card_id=card_id,
+                epic_id=epic_id,
+                min_seq=baseline_event_seq,
+            )
+            if initial_rel:
+                return _release_wake_payload(initial_rel, ctrl)
+        elif card_id:
+            # If the specific watched card already has a release/unblock event and is not
+            # currently held in active presence, wake immediately without sleeping.
+            hist_matches = _match_release_events(events, card_id=card_id, epic_id=epic_id, min_seq=0)
+            if hist_matches and not _is_card_actively_claimed_in_presence(presence, card_id, epic_id=epic_id):
+                return _release_wake_payload([hist_matches[-1]], ctrl)
 
     deadline = time.monotonic() + eff_timeout
     while True:
@@ -6366,25 +6598,27 @@ def _watch_board_wake_on_message(
         cur_ctrl_sig = _file_stat_sig(ctrl_path)
         cur_msgs_sig = _file_stat_sig(msgs_path)
         cur_cursors_sig = _file_stat_sig(cursors_path)
+        cur_events_sig = _file_stat_sig(events_path) if wake_on_release else None
         board_changed = not (
             cur_ctrl_sig == last_ctrl_sig
             and cur_msgs_sig == last_msgs_sig
             and cur_cursors_sig == last_cursors_sig
+            and (not wake_on_release or cur_events_sig == last_events_sig)
         )
         if board_changed:
             msgs_or_cursors_changed = False
             if cur_ctrl_sig != last_ctrl_sig:
                 ctrl = _load_control_readonly(ctrl_path)
                 last_ctrl_sig = cur_ctrl_sig
-            if cur_msgs_sig != last_msgs_sig:
+            if wake_on_message and cur_msgs_sig != last_msgs_sig:
                 messages = _read_messages_readonly(msgs_path)
                 last_msgs_sig = cur_msgs_sig
                 msgs_or_cursors_changed = True
-            if cur_cursors_sig != last_cursors_sig:
+            if wake_on_message and cur_cursors_sig != last_cursors_sig:
                 cursors = _load_cursors_unlocked(bdir)
                 last_cursors_sig = cur_cursors_sig
                 msgs_or_cursors_changed = True
-            if msgs_or_cursors_changed:
+            if wake_on_message and msgs_or_cursors_changed:
                 unread = _find_unread_for_wake(
                     bdir,
                     root,
@@ -6396,6 +6630,17 @@ def _watch_board_wake_on_message(
                 )
                 if unread:
                     return _wake_payload(unread, ctrl)
+            if wake_on_release and cur_events_sig != last_events_sig:
+                events = _read_events_readonly(events_path)
+                last_events_sig = cur_events_sig
+                rel_matches = _match_release_events(
+                    events,
+                    card_id=card_id,
+                    epic_id=epic_id,
+                    min_seq=baseline_event_seq,
+                )
+                if rel_matches:
+                    return _release_wake_payload(rel_matches, ctrl)
             is_paused = bool(ctrl.get("paused"))
             if not was_paused and is_paused:
                 cur_epoch = int(ctrl.get("pause_epoch") or 0)
@@ -6408,6 +6653,7 @@ def _watch_board_wake_on_message(
                         "agent": clean_agent,
                         "count": 0,
                         "messages": [],
+                        "events": [],
                         "paused": True,
                         "pause_epoch": cur_epoch,
                         "reminder": PAUSE_STILL_ACTIVE_REMINDER_FMT.format(epoch=cur_epoch),
@@ -6437,6 +6683,7 @@ def _watch_board_wake_on_message(
             "agent": clean_agent,
             "count": 0,
             "messages": [],
+            "events": [],
             "paused": bool(ctrl.get("paused")),
             "pause_epoch": cur_epoch,
             "control": ctrl,
@@ -6447,7 +6694,7 @@ def _watch_board_wake_on_message(
 def watch_board(
     repo_root: Path | str,
     *,
-    agent: str,
+    agent: str = "watcher",
     timeout_seconds: float = 30.0,
     poll_interval: float = 2.0,
     since_msg_id: str | None = None,
@@ -6455,31 +6702,36 @@ def watch_board(
     epic: str | None = None,
     watch_inbox: bool = False,
     inbox_poll_interval: float = DEFAULT_INBOX_POLL_INTERVAL_SECONDS,
+    wake_on_release: bool = False,
+    card_id: str | None = None,
+    since_event_seq: int | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Stat-gated reactive pause or unread-message watch loop (zero subprocesses inside polling loop).
+    """Stat-gated reactive pause, unread-message, or wake-on-release watch loop (zero subprocesses inside polling loop).
 
     Exit codes (default pause mode):
     - ``0`` (``RESUMED``): ``control.paused`` flipped to ``False``.
     - ``10`` (``OWNER_PROMPT_WHILE_PAUSED``): a new human prompt arrived while still paused.
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``timeout_seconds`` elapsed while still paused.
 
-    Exit codes (``wake_on_message=True`` or ``watch_inbox=True``):
+    Exit codes (``wake_on_message=True``, ``watch_inbox=True``, or ``wake_on_release=True``):
     - ``12`` (``NEW_BOARD_MESSAGE``): one or more unread messages matching ``agent`` / ``@all`` / ``@owner`` (or ``epic``) exist.
     - ``13`` (``NEW_INBOX_DROP``): ``watch_inbox=True`` detected a new ``INB-*.md`` drop in ``triage_inbox`` (metadata-only fenced list).
-    - ``0`` (``TIMEOUT``): ``timeout_seconds`` elapsed with no matching unread messages.
+    - ``14`` (``CARD_RELEASED``): ``wake_on_release=True`` detected a ``card_freed`` / ``card_unblocked`` event in ``.eos-board/events.jsonl``.
+    - ``0`` (``TIMEOUT``): ``timeout_seconds`` elapsed with no matching events/messages.
     - ``11`` (``STILL_PAUSED_TIMEOUT``): ``control.paused`` transitioned from ``False`` to ``True`` mid-watch.
     """
-    clean_agent = str(agent or "").strip()
+    clean_agent = str(agent or "").strip() or ("watcher" if wake_on_release else "")
     if not clean_agent:
         raise ValueError("agent is required for watch_board")
     eff_timeout = max(0.0, float(timeout_seconds))
     eff_poll = max(0.01, float(poll_interval))
     eff_inbox_poll = max(MIN_INBOX_POLL_INTERVAL_SECONDS, float(inbox_poll_interval))
-    eff_wake_on_message = bool(wake_on_message or watch_inbox)
+    eff_wake_msg = bool(wake_on_message or watch_inbox)
+    eff_wake_rel = bool(wake_on_release)
 
     root = resolve_primary_repo_root(repo_root)
     bdir = board_dir(root)
-    if eff_wake_on_message:
+    if eff_wake_msg or eff_wake_rel:
         return _watch_board_wake_on_message(
             root,
             bdir,
@@ -6490,6 +6742,10 @@ def watch_board(
             epic_id=epic,
             watch_inbox=watch_inbox,
             inbox_poll_interval=eff_inbox_poll,
+            wake_on_message=eff_wake_msg,
+            wake_on_release=eff_wake_rel,
+            card_id=card_id,
+            since_event_seq=since_event_seq,
         )
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
