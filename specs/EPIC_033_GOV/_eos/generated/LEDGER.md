@@ -9,16 +9,16 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| S2 | 0 | 1 | 0 | 1 | 0 | 0 | 0 | 2 |
-| S3 | 2 | 0 | 0 | 2 | 0 | 0 | 0 | 4 |
+| S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| S3 | 1 | 1 | 0 | 2 | 0 | 0 | 0 | 4 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **5** | **1** | **0** | **9** | **0** | **0** | **0** | **15** |
+| **Total** | **4** | **1** | **0** | **10** | **0** | **0** | **0** | **15** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 9 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 10 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -38,7 +38,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | done | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
-| [S2-02](../work/S2-02.md) | Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60 ExternalSkillAdmissionGateMatrix (192 States) on v4.14.0, AST Ratchets & Chaos Fuzzing | in_progress | — | formal-router-skills | — | G2 | S1-04, S1-05, S1-06, S2-01 |
+| [S2-02](../work/S2-02.md) | Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60 ExternalSkillAdmissionGateMatrix (192 States) on v4.14.0, AST Ratchets & Chaos Fuzzing | done | — | formal-router-skills | — | G2 | S1-04, S1-05, S1-06, S2-01 |
 
 ### S3
 
@@ -46,7 +46,7 @@
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix | done | — | ui-i18n | — | G3 | S1-01, S1-02 |
 | [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | done | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
-| [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | todo | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
+| [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | in_progress | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | todo | — | docs-i18n | — | G3 | S3-03 |
 
 ### S4

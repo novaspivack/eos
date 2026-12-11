@@ -558,8 +558,8 @@ def test_destructive_guard_gate_lean_matrix_and_v191_ast_ratchets(tmp_path: Path
     lean_dir = REPO_ROOT / "formal" / "lean"
     root_lean = (lean_dir / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((lean_dir / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 58
-    assert len(exporter.generate_lean_files()) == 58
+    assert len(all_mods) == 60
+    assert len(exporter.generate_lean_files()) == 60
     assert "import EOSFormal.DestructiveGuardGateMatrix" in root_lean
 
     dg_txt = (lean_dir / "EOSFormal" / "DestructiveGuardGateMatrix.lean").read_text(encoding="utf-8")
