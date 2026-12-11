@@ -655,3 +655,146 @@ def test_lean_eos_card_skill_fast_path() -> None:
     assert "priv-06" in body.lower()
     assert "epic.py dag" not in text
     assert len(text.splitlines()) <= 50
+
+
+def test_stream_enrichment_policy_and_auto_link_priv06_isolation(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Verify policy-driven idempotent enrichment hints and PRIV-06-safe $0 --auto-link ('see also')."""
+    import eos_config
+
+    # 1. Pure policy evaluation: defaults off, creator/stage/entity filters, strict idempotency
+    assert eos_config.evaluate_card_enrichment_policy({})["enrichment_needed"] is False
+
+    comp_policy = {
+        "enrichment": {
+            "mode": "background_agent",
+            "trigger_for_creators": ["owner", "user"],
+            "trigger_for_stages": ["WCH"],
+            "trigger_for_entity_types": ["competitor"],
+        }
+    }
+    hit = eos_config.evaluate_card_enrichment_policy(
+        comp_policy,
+        created_by="owner",
+        stage="WCH",
+        entity_type="competitor",
+        external_refs=["https://example.org/tool"],
+    )
+    assert hit["enrichment_needed"] is True
+    assert hit["mode"] == "background_agent"
+    assert "local_related_links" in hit["steps"]
+    assert "web_research_teardown" in hit["steps"]
+
+    # Agent-created card excluded when trigger_for_creators is [owner, user]
+    agent_skip = eos_config.evaluate_card_enrichment_policy(
+        comp_policy,
+        created_by="agent",
+        stage="WCH",
+        entity_type="competitor",
+        external_refs=["https://example.org/tool"],
+    )
+    assert agent_skip["enrichment_needed"] is False
+    assert agent_skip["reason"] == "creator_agent_excluded"
+
+    # Idempotency: skips if already enriched via enriched_at, enrichment_status=done, or existing spec report
+    assert (
+        eos_config.evaluate_card_enrichment_policy(
+            comp_policy,
+            created_by="owner",
+            stage="WCH",
+            entity_type="competitor",
+            enriched_at="2026-12-11T05:00:00Z",
+        )["enrichment_needed"]
+        is False
+    )
+    assert (
+        eos_config.evaluate_card_enrichment_policy(
+            comp_policy,
+            created_by="owner",
+            stage="WCH",
+            entity_type="competitor",
+            spec=["reports/already-done.md"],
+        )["already_enriched"]
+        is True
+    )
+    assert (
+        eos_config.evaluate_card_enrichment_policy(
+            comp_policy,
+            created_by="owner",
+            stage="WCH",
+            entity_type="competitor",
+            no_enrich=True,
+        )["reason"]
+        == "disabled_by_flag"
+    )
+
+    # 2. End-to-end CLI --auto-link + PRIV-06 isolation (public card NEVER links private card)
+    repo, pub_epic, priv_epic = _init_repo_with_private_stream(tmp_path)
+    pub_ep = epic_mod.load_epic(pub_epic)
+    priv_ep = epic_mod.load_epic(priv_epic)
+    epic_mod.new_card(
+        pub_ep,
+        "S1-01",
+        "Distributed quantum scheduler architecture",
+        "S1",
+        scope="Public distributed quantum scheduler benchmark",
+        acceptance="Done",
+    )
+    epic_mod.new_card(
+        priv_ep,
+        "INB-001",
+        "Secret quantum scheduler pricing dossier",
+        "INB",
+        visibility="private",
+        scope="Private quantum scheduler pricing notes",
+        acceptance="Done",
+    )
+    epic_mod.render_epic(pub_ep)
+    epic_mod.render_epic(priv_ep)
+
+    rc_pub = epic_mod.main(
+        [
+            "new",
+            "--repo",
+            str(repo),
+            "--epic",
+            str(pub_epic),
+            "--auto-id",
+            "--stage",
+            "S1",
+            "--title",
+            "Quantum scheduler latency optimization",
+            "--scope",
+            "Optimize distributed quantum scheduler throughput",
+            "--auto-link",
+            "--json",
+        ]
+    )
+    assert rc_pub == 0
+    pub_out = json.loads(capsys.readouterr().out)
+    pub_card = pub_out["cards"][0]
+    assert "S1-01" in pub_card["related"]
+    assert all("INB-001" not in r and "EPIC_900_INB" not in r for r in pub_card["related"])
+    assert pub_card["enrichment_hint"]["mode"] == "off"
+
+    # Private card --auto-link can link private & public matches without violating PRIV-06
+    rc_priv = epic_mod.main(
+        [
+            "new",
+            "--repo",
+            str(repo),
+            "--private",
+            "--auto-id",
+            "--title",
+            "Quantum scheduler competitor pricing follow-up",
+            "--scope",
+            "Compare quantum scheduler pricing",
+            "--auto-link",
+            "--enrich",
+            "--json",
+        ]
+    )
+    assert rc_priv == 0
+    priv_out = json.loads(capsys.readouterr().out)
+    priv_card = priv_out["cards"][0]
+    assert priv_card["enrichment_hint"]["enrichment_needed"] is True
+    assert any("INB-001" in r or "S1-01" in r for r in priv_card["related"])

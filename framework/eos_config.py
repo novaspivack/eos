@@ -1222,7 +1222,7 @@ def evaluate_card_enrichment_policy(
     """
     raw_enr = (
         stream_settings.get("enrichment")
-        if isinstance(stream_settings, Mapping) and isinstance(stream_settings.get("enrichment"), Mapping)
+        if isinstance(stream_settings, dict) and isinstance(stream_settings.get("enrichment"), dict)
         else {}
     )
     mode = str(raw_enr.get("mode") or "off").strip().lower()

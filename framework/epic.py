@@ -15470,6 +15470,60 @@ def _parse_batch_json_input(raw_arg: str) -> tuple[list[dict[str, Any]], dict[st
     return items, meta_defaults
 
 
+def _suggest_related_card_ids(
+    repo_root: Path,
+    target_epic: Epic,
+    *,
+    query_text: str,
+    self_id: str,
+    is_private: bool,
+    limit: int = 3,
+) -> list[str]:
+    """Return up to ``limit`` `$0` offline ``related:`` ('see also') card IDs via local recall (PRIV-06 safe)."""
+    q = str(query_text or "").strip()
+    if not q or limit <= 0:
+        return []
+    try:
+        import eos_recall as _eos_recall
+
+        res = _eos_recall.query_recall(
+            repo_root,
+            q,
+            limit=max(limit + 6, 8),
+            exclude_private=not is_private,
+            semantic=False,
+            refresh=True,
+        )
+    except Exception:
+        return []
+
+    out: list[str] = []
+    seen: set[str] = set()
+    self_upper = str(self_id or "").strip().upper()
+    target_name = str(target_epic.name or "").strip()
+    for item in (res.get("anchors") or []):
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("kind") or "").strip().lower() != "card":
+            continue
+        if not is_private and bool(item.get("is_private")):
+            continue
+        cid = str(item.get("card_id") or "").strip()
+        ep_id = str(item.get("epic_id") or "").strip()
+        if not cid:
+            continue
+        if cid.upper() == self_upper and (not ep_id or ep_id == target_name):
+            continue
+        ref = cid if (not ep_id or ep_id == target_name) else f"{ep_id}/{cid}"
+        key = ref.upper()
+        if key not in seen:
+            seen.add(key)
+            out.append(ref)
+            if len(out) >= limit:
+                break
+    return out
+
+
 def _resolve_new_command_repo_root(args: argparse.Namespace) -> Path:
     if getattr(args, "repo", None) is not None:
         return Path(args.repo).expanduser().resolve()
@@ -15665,6 +15719,53 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         eff_sev = raw_item.get("severity") if raw_item.get("severity") is not None else (tpl_data["severity"] if tpl_data else None)
         raw_status = raw_item.get("status") or "todo"
         eff_status = raw_status if raw_status != "todo" else (tpl_data["status"] if tpl_data else "todo")
+        eff_created_by = str(raw_item.get("created_by") or getattr(args, "created_by", None) or "owner").strip() or "owner"
+        is_priv_card = bool(
+            item_private
+            or str(eff_vis or "").strip().lower() in ("private", "local_private", "local_private_gitignored")
+            or _is_private_epic_context(target_epic, eff_root)
+        )
+        stream_key_for_enr = str(item_stream or target_epic.name or "").strip()
+        try:
+            stream_cfg_for_enr = eos_config.resolve_stream_settings(
+                stream_key_for_enr,
+                repo_root=eff_root,
+            )
+        except Exception:
+            stream_cfg_for_enr = {}
+        eff_spec_list = list(raw_item.get("spec") or [])
+        eff_ext_refs = list(raw_item.get("external_refs") or [])
+        want_no_enrich = bool(raw_item.get("no_enrich", getattr(args, "no_enrich", False)))
+        want_force_enrich = bool(raw_item.get("enrich", getattr(args, "enrich", False)))
+        want_auto_link = bool(raw_item.get("auto_link", getattr(args, "auto_link", False)))
+        enrichment_hint = eos_config.evaluate_card_enrichment_policy(
+            stream_cfg_for_enr,
+            created_by=eff_created_by,
+            stage=eff_stage,
+            entity_type=str(raw_item.get("entity_type") or ""),
+            external_refs=eff_ext_refs,
+            spec=eff_spec_list,
+            force_enrich=want_force_enrich,
+            no_enrich=want_no_enrich,
+        )
+        suggested_related: list[str] = []
+        if not want_no_enrich and (
+            want_auto_link
+            or (
+                enrichment_hint.get("enrichment_needed")
+                and "local_related_links" in (enrichment_hint.get("steps") or [])
+            )
+        ):
+            q_parts = [str(eff_title or ""), str(eff_scope or ""), " ".join(eff_tags)]
+            suggested_related = _suggest_related_card_ids(
+                eff_root,
+                target_epic,
+                query_text=" ".join(p for p in q_parts if p).strip(),
+                self_id=eff_cid,
+                is_private=is_priv_card,
+                limit=3,
+            )
+        eff_related = list(dict.fromkeys([*list(raw_item.get("related") or []), *suggested_related]))
 
         path = new_card(
             target_epic,
@@ -15677,7 +15778,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             raw_item.get("owner") if raw_item.get("owner") is not None else getattr(args, "owner", None),
             list(raw_item.get("depends_on") or []),
             list(raw_item.get("decisions") or []),
-            list(raw_item.get("spec") or []),
+            eff_spec_list,
             list(raw_item.get("evidence") or []),
             str(eff_scope or ""),
             status=str(eff_status),
@@ -15685,7 +15786,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             kind=eff_kind,
             severity=eff_sev,
             owns_paths=list(raw_item.get("owns_paths") or []),
-            related=list(raw_item.get("related") or []),
+            related=eff_related,
             entity_type=raw_item.get("entity_type"),
             contact=raw_item.get("contact"),
             org=raw_item.get("org"),
@@ -15693,7 +15794,8 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             pipeline_stage=raw_item.get("pipeline_stage"),
             last_touch=raw_item.get("last_touch"),
             next_due=raw_item.get("next_due"),
-            external_refs=list(raw_item.get("external_refs") or []),
+            external_refs=eff_ext_refs,
+            created_by=eff_created_by,
             priority=raw_item.get("priority"),
             insert_position=raw_item.get("insert_position"),
             handle_suffix=raw_item.get("handle_suffix"),
@@ -15731,6 +15833,9 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 "status": str(eff_status),
                 "stage": eff_stage,
                 "stream": item_stream,
+                "related": eff_related,
+                "auto_linked": suggested_related,
+                "enrichment_hint": enrichment_hint,
             }
         )
 
@@ -16058,7 +16163,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--evidence", nargs="*", default=[])
     n.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this card owns (for claim-time overlap guards)")
     n.add_argument("--tags", nargs="*", default=[])
-    n.add_argument("--related", nargs="*", default=[], help="cross-epic or cross-ledger card links")
+    n.add_argument("--related", nargs="*", default=[], help="cross-epic or cross-ledger 'see also' card links")
+    n.add_argument("--auto-link", dest="auto_link", action="store_true", help="auto-populate up to 3 'see also' related: links via $0 offline recall (PRIV-06 safe)")
+    n.add_argument("--enrich", dest="enrich", action="store_true", help="force enrichment_hint on this card regardless of stream enrichment policy")
+    n.add_argument("--no-enrich", dest="no_enrich", action="store_true", help="skip automatic enrichment hints and local auto-linking on this card")
+    n.add_argument("--created-by", dest="created_by", default=None, help="creator kind for enrichment policy matching (owner, user, agent)")
     n.add_argument("--entity-type", help="optional ledger entity type (investor, partner, vendor, advisor, competitor, ...)")
     n.add_argument("--contact", help="optional primary contact name/email")
     n.add_argument("--org", help="optional company or organization name")
