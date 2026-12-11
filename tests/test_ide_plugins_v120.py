@@ -1035,3 +1035,145 @@ def test_install_plugin_slash_commands_and_non_clobber_upgrade(tmp_path: Path, t
     assert sentinel_dest.read_text(encoding="utf-8") != "# local-override\n"
     if custom_cmd is not None:
         assert custom_cmd.read_text(encoding="utf-8").endswith("Keep me.\n")
+
+
+def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
+    """Verify eos_card_guard.py mechanically blocks raw hand-written EOS cards/epics across IDEs."""
+    import ast
+
+    hooks_path = BUNDLE_DIR / "hooks.json"
+    guard_script = BUNDLE_DIR / "hooks" / "eos_card_guard.py"
+    assert guard_script.is_file(), "Missing eos_card_guard.py PreToolUse hook"
+    assert guard_script.stat().st_mode & 0o111, "eos_card_guard.py must be executable (0o755)"
+
+    # 1. Pure stdlib AST invariant (no network, yaml, subprocess)
+    tree = ast.parse(guard_script.read_text(encoding="utf-8"), filename=str(guard_script))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name.split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module.split(".")[0])
+    banned = {"yaml", "urllib", "http", "socket", "requests", "subprocess"}
+    assert not (imported & banned), f"eos_card_guard.py must stay pure stdlib: {imported & banned}"
+
+    # 2. Registered in hooks.json under PreToolUse
+    hooks_cfg = json.loads(hooks_path.read_text(encoding="utf-8"))
+    pre_tool = hooks_cfg["eos-card-creation-guard"]["PreToolUse"]
+    assert isinstance(pre_tool, list) and len(pre_tool) == 1
+    assert "write_file" in pre_tool[0]["matcher"]
+    assert "Write" in pre_tool[0]["matcher"]
+    assert pre_tool[0]["hooks"][0]["command"] == "python3 ./hooks/eos_card_guard.py"
+
+    def _run_guard(payload: Any) -> dict[str, Any]:
+        raw_in = payload if isinstance(payload, str) else json.dumps(payload)
+        proc = subprocess.run(
+            [sys.executable, str(guard_script)],
+            input=raw_in,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    # 3. Malformed stdin fails open {}
+    assert _run_guard("") == {}
+    assert _run_guard("{broken") == {}
+
+    # 4. Antigravity write_file targeting _eos/work/CMP-03.md -> hard deny
+    ag_card = _run_guard(
+        {
+            "cwd": "/workspace/myrepo",
+            "toolCall": {
+                "id": "t1",
+                "name": "write_file",
+                "args": {"Path": "/workspace/myrepo/specs/EPIC_001_APP/_eos/work/S1-05.md", "Content": "---"},
+            },
+        }
+    )
+    assert ag_card.get("decision") == "deny"
+    assert set(ag_card.keys()) == {"decision", "reason"}
+    assert "epic.py new" in ag_card["reason"]
+
+    # 5. Antigravity write_file targeting _eos/EPIC.md -> hard deny pointing to epic.py init
+    ag_epic = _run_guard(
+        {
+            "cwd": "/workspace/myrepo",
+            "toolCall": {
+                "id": "t2",
+                "name": "write_file",
+                "args": {"Path": "internal/private/COMPETITORS/_eos/EPIC.md", "Content": "---"},
+            },
+        }
+    )
+    assert ag_epic.get("decision") == "deny"
+    assert "epic.py init" in ag_epic["reason"]
+
+    # 6. Claude Code Write tool targeting _eos/work/S1-09.md -> Claude Code hookSpecificOutput deny
+    cc_card = _run_guard(
+        {
+            "cwd": "/workspace/myrepo",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "/workspace/myrepo/specs/EPIC_001_APP/_eos/work/S1-09.md"},
+        }
+    )
+    assert cc_card["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "epic.py new" in cc_card["hookSpecificOutput"]["permissionDecisionReason"]
+
+    # 7. Targeted edit_file on existing card -> allowed ({})
+    assert (
+        _run_guard(
+            {
+                "cwd": "/workspace/myrepo",
+                "toolCall": {
+                    "id": "t3",
+                    "name": "edit_file",
+                    "args": {"Path": "/workspace/myrepo/specs/EPIC_001_APP/_eos/work/S1-05.md"},
+                },
+            }
+        )
+        == {}
+    )
+
+    # 8. Non-EOS files and tmp/tests fixture paths -> allowed ({})
+    assert (
+        _run_guard(
+            {
+                "cwd": "/workspace/myrepo",
+                "toolCall": {
+                    "id": "t4",
+                    "name": "write_file",
+                    "args": {"Path": "/workspace/myrepo/src/app.py"},
+                },
+            }
+        )
+        == {}
+    )
+    assert (
+        _run_guard(
+            {
+                "cwd": "/tmp/pytest-run",
+                "toolCall": {
+                    "id": "t5",
+                    "name": "write_file",
+                    "args": {"Path": "/tmp/pytest-run/specs/EPIC_001/_eos/work/S1-01.md"},
+                },
+            }
+        )
+        == {}
+    )
+    assert (
+        _run_guard(
+            {
+                "cwd": "/workspace/myrepo",
+                "toolCall": {
+                    "id": "t6",
+                    "name": "write_file",
+                    "args": {"Path": "/workspace/myrepo/tests/fixtures/EPIC_001/_eos/work/S1-01.md"},
+                },
+            }
+        )
+        == {}
+    )

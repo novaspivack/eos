@@ -7,10 +7,10 @@ description: Fast Plumbing, Smart Thinking — create 1-N scoped or private EOS 
 Card request / details: `$ARGUMENTS`
 
 1. **Pick Mode & Visibility (`repo_posture`):**
-   - **Mode 1 — Quick Inbox Capture:** When explicitly capturing raw links/sparks to analyze later, drop in 1 call with `--private --auto-id` and `"analyze & enrich later"` acceptance.
-   - **Mode 2 — Thoughtful Scoped Card (default):** For epic work and substantive backlog/analysis cards, think first — inspect target `LEDGER.md`/`DAG.md` (or targeted `eos recall`) for duplicates/overlaps/related cards, wire `depends_on`/`owns_paths`/`tags`, and write crisp scope + verifiable Acceptance criteria before running ONE `--auto-id` call.
-   - **Think First & Bias Toward Safe Action:** Carry forward prior spec/knowledge/decision context; just do it (~85% of cases) when clear/reversible; ask 1 concise question ONLY on genuine duplicate/conflict, ambiguous public placement, or underspecified active coding scope.
-   - **Inbox-to-Stream Promotion Enrichment:** When promoting/moving out of Inbox (`INB-*` or raw quick-capture), assume it is raw — evaluate validity (keep/split/merge/drop), deeper spec/Crucible needs, relationships, and complete frontmatter + verifiable Acceptance + `PRIV-06` visibility split.
+   - **Mode 1 — Instant Quick Capture (default for "card X to Y", URLs, ideas, competitors, inbox drops):** Card **immediately in 1 `< 1s` `epic.py new --auto-id` call FIRST** using existing conversation context (zero pre-card web searches), reply right away with the card link, then run optional **idempotent background enrichment** (e.g., `$0` `eos recall` `related:` "see also" linking or opt-in competitor/URL research per `stream_settings.<stream>.enrichment`) only if needed and not already done.
+   - **Mode 2 — Thoughtful Scoped Card:** For active coding epic work and substantive specs, inspect target `LEDGER.md`/`DAG.md` (or `$0` `eos recall`) for duplicates/overlaps/`related:` cards, wire `depends_on`/`owns_paths`/`tags`, and write verifiable Acceptance criteria before running ONE `--auto-id` call.
+   - **Never hand-write cards:** Always use `epic.py new` / MCP `eos_new_card` (`eos_card_guard.py` `PreToolUse` hook mechanically blocks raw writes to `_eos/work/*.md` / `_eos/EPIC.md`).
+   - **Inbox-to-Stream Promotion Enrichment:** When promoting/moving out of Inbox (`INB-*` or raw quick-capture), assume it is raw — evaluate validity (keep/split/merge/drop), deeper spec/Crucible needs, relationships (`depends_on`, `related:`), and complete frontmatter + verifiable Acceptance + `PRIV-06` visibility split.
 2. **Create Card(s) in One `< 3s` Call (auto-assigns ID, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and validates):**
    ```sh
    python3 eos/epic.py new --private --auto-id --title "<concise title>" --scope "<scope>" --acceptance "<done check>" --json

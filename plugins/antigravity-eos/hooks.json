@@ -7,5 +7,19 @@
         "timeout": 3
       }
     ]
+  },
+  "eos-card-creation-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "write_file|write_to_file|create_file|Write|CreateFile",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/eos_card_guard.py",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
   }
 }
