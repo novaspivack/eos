@@ -9,7 +9,6 @@ _None._
 ## In progress
 
 - [S1-03](../work/S1-03.md) — Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) · gate G1
-- [S3-01](../work/S3-01.md) — 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix · gate G3
 
 ## Blocked
 
@@ -31,13 +30,13 @@ Longest open chain (5 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (to
 
 ### G3
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 6.
+Open cards on this gate: 3 of 4; open cards upstream of them: 6.
 
 Longest open chain (7 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 10.
+Open cards on this gate: 3 of 3; open cards upstream of them: 9.
 
 Longest open chain (10 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
@@ -64,7 +63,6 @@ graph TD
     S2_02["S2-02 · Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60…"]:::todo
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · 14-Language RTL Dashboard Settings -> Streams UI, 1-Click M…"]:::in_progress
     S3_02["S3-02 · 14-Language RTL Dashboard Settings -> Models & AI (Simple/A…"]:::todo
     S3_03["S3-03 · v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Bud…"]:::todo
     S3_04["S3-04 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::todo
@@ -84,17 +82,14 @@ graph TD
   S2_01 --> S2_02
   S1_04 --> S3_02
   S1_05 --> S3_02
-  S3_01 --> S3_02
   S1_03 --> S3_03
   S1_06 --> S3_03
   S2_01 --> S3_03
   S2_02 --> S3_03
-  S3_01 --> S3_03
   S3_02 --> S3_03
   S3_03 --> S3_04
   S2_01 --> S4_01
   S2_02 --> S4_01
-  S3_01 --> S4_01
   S3_02 --> S4_01
   S3_03 --> S4_01
   S3_04 --> S4_01
