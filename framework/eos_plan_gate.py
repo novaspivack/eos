@@ -166,6 +166,7 @@ CARD_TAG_ESCALATIONS: dict[str, dict[str, Any]] = {
     "compliance-qa-required": {"qa_active": True, "methodologies": ["compliance_eval"]},
     "human-review-required": {"qa_active": True, "planes": ["human_review"]},
     "plan-gate-required": {"plan_active": True},
+    "gherkin-ac-required": {"plan_active": True, "require_gherkin_ac": True},
 }
 
 PLAN_AND_QA_GATE_DECISIONS: tuple[str, ...] = (
@@ -604,6 +605,9 @@ def load_plan_gate_config(
     lock_even_for_human = _coerce_bool(raw_pg.get("lock_even_for_human"), False) or _coerce_bool(
         mp_pg.get("lock_even_for_human"), False
     )
+    require_gherkin_ac = _coerce_bool(raw_pg.get("require_gherkin_ac"), False) or _coerce_bool(
+        mp_pg.get("require_gherkin_ac"), False
+    )
 
     return {
         "enabled": enabled,
@@ -615,6 +619,7 @@ def load_plan_gate_config(
         "compliance_policies": compliance_policies,
         "playbook_paths": playbook_paths,
         "lock_even_for_human": lock_even_for_human,
+        "require_gherkin_ac": require_gherkin_ac,
     }
 
 
@@ -706,6 +711,98 @@ def load_qa_gate_config(
 # ---------------------------------------------------------------------------
 # 4. Markdown Front-Matter, Playbook & Git Surface Digest Helpers
 # ---------------------------------------------------------------------------
+
+
+_FENCE_OPEN_RE = re.compile(r"^(`{3,}|~{3,})")
+_GHERKIN_GIVEN_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?given(?:\*\*|__)?\b", re.IGNORECASE | re.MULTILINE)
+_GHERKIN_WHEN_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?when(?:\*\*|__)?\b", re.IGNORECASE | re.MULTILINE)
+_GHERKIN_THEN_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?then(?:\*\*|__)?\b", re.IGNORECASE | re.MULTILINE)
+
+
+def _strip_fenced_code_blocks(text: str) -> str:
+    """Remove triple-backtick or triple-tilde fenced code blocks without regex backtracking."""
+    out_lines: list[str] = []
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in str(text or "").splitlines():
+        stripped = line.lstrip(" \t")
+        if not in_fence:
+            m = _FENCE_OPEN_RE.match(stripped)
+            if m:
+                in_fence = True
+                fence_char = m.group(1)[0]
+                fence_len = len(m.group(1))
+                continue
+            out_lines.append(line)
+        else:
+            if stripped.startswith(fence_char * fence_len) and stripped[fence_len:].strip(fence_char + " \t") == "":
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+    return "\n".join(out_lines)
+
+
+def has_valid_gherkin_ac(text: str) -> dict[str, Any]:
+    """Deterministically validate Gherkin ``Given``/``When``/``Then`` acceptance clauses ($0 offline).
+
+    Strips fenced code blocks before checking case-insensitive line-anchored
+    ``Given``, ``When``, and ``Then`` clauses so illustrative examples inside code
+    fences never satisfy acceptance criteria.
+    """
+    cleaned = _strip_fenced_code_blocks(text)
+    has_given = bool(_GHERKIN_GIVEN_RE.search(cleaned))
+    has_when = bool(_GHERKIN_WHEN_RE.search(cleaned))
+    has_then = bool(_GHERKIN_THEN_RE.search(cleaned))
+    missing: list[str] = []
+    if not has_given:
+        missing.append("Given")
+    if not has_when:
+        missing.append("When")
+    if not has_then:
+        missing.append("Then")
+    return {
+        "ok": has_given and has_when and has_then,
+        "has_given": has_given,
+        "has_when": has_when,
+        "has_then": has_then,
+        "missing": missing,
+    }
+
+
+def _extract_markdown_body_safe(path: Path) -> str:
+    if not path.is_file() or path.is_symlink():
+        return ""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = text.splitlines()
+    if lines and lines[0].strip() == "---":
+        for idx in range(1, len(lines)):
+            if lines[idx].strip() in ("---", "..."):
+                return "\n".join(lines[idx + 1 :])
+    return text
+
+
+def _extract_card_acceptance_text(card_path: Path | None, card_meta: Mapping[str, Any]) -> str:
+    body = _extract_markdown_body_safe(card_path) if card_path is not None else ""
+    if body:
+        lines = body.splitlines()
+        in_ac = False
+        ac_lines: list[str] = []
+        for line in lines:
+            if re.match(r"^##\s+Acceptance(?:\s+Criteria)?\s*$", line.strip(), re.IGNORECASE):
+                in_ac = True
+                continue
+            if in_ac and re.match(r"^##\s+\S", line.strip()):
+                break
+            if in_ac:
+                ac_lines.append(line)
+        if ac_lines or in_ac:
+            return "\n".join(ac_lines).strip()
+        return body.strip()
+    return str(card_meta.get("acceptance") or "").strip()
 
 
 def _parse_markdown_front_matter(path: Path) -> dict[str, Any]:
@@ -1169,16 +1266,38 @@ def _resolve_plan_requirements(
     crucible_tags = set(plan_cfg["crucible_tags"])
     required_spec_checks: list[str] = list(plan_cfg["spec_checks"])
     required_compliance: list[str] = list(plan_cfg["compliance_policies"])
+    require_gherkin_ac = bool(plan_cfg.get("require_gherkin_ac", False))
     relaxation_blocked: list[str] = []
+
+    if require_gherkin_ac:
+        active = True
 
     if "plan-gate-required" in tags:
         active = True
+    if "gherkin-ac-required" in tags:
+        active = True
+        require_gherkin_ac = True
+
+    card_ac_format = str(card_meta.get("ac_format") or "").strip().lower()
+    if card_ac_format == "gherkin":
+        active = True
+        require_gherkin_ac = True
+    elif card_ac_format and require_gherkin_ac:
+        relaxation_blocked.append(
+            f"card.ac_format={card_ac_format!r} ignored (cannot relax require_gherkin_ac)"
+        )
 
     for fm in linked["spec_front_matters"]:
         if fm.get("plan_gate_required") is False and active:
             relaxation_blocked.append("spec.plan_gate_required=false ignored (monotonic escalation only)")
         elif fm.get("plan_gate_required") is True:
             active = True
+
+        if fm.get("require_gherkin_ac") is True:
+            active = True
+            require_gherkin_ac = True
+        elif fm.get("require_gherkin_ac") is False and require_gherkin_ac:
+            relaxation_blocked.append("spec.require_gherkin_ac=false ignored (monotonic escalation only)")
 
         if fm.get("require_plan_and_test_plan") is True:
             require_plan_and_test_plan = True
@@ -1249,6 +1368,7 @@ def _resolve_plan_requirements(
         "crucible_needed": crucible_needed,
         "required_spec_checks": effective_spec_checks,
         "compliance_policies": required_compliance,
+        "require_gherkin_ac": require_gherkin_ac,
         "relaxation_blocked": relaxation_blocked,
     }
 
@@ -1550,6 +1670,9 @@ def check_plan_gate(
             "playbook_paths": playbook["paths"],
             "required_spec_checks": [],
             "missing_or_stale_checks": [],
+            "require_gherkin_ac": False,
+            "gherkin_ac_ok": True,
+            "missing_gherkin_clauses": [],
             "relaxation_blocked": reqs["relaxation_blocked"],
         }
 
@@ -1585,6 +1708,41 @@ def check_plan_gate(
             missing_or_stale_checks.append({"check_id": req_check, "status": "STALE_SPEC"})
         elif str(rec.get("playbook_sha256") or "") != playbook["sha256"]:
             missing_or_stale_checks.append({"check_id": req_check, "status": "STALE_PLAYBOOK"})
+
+    gherkin_ac_ok = True
+    missing_gherkin_clauses: list[str] = []
+    if reqs.get("require_gherkin_ac"):
+        card_path = (
+            (epic_dir / "_eos" / "work" / f"{card_id}.md")
+            if (epic_dir is not None and card_id)
+            else None
+        )
+        card_ac_text = _extract_card_acceptance_text(card_path, card_meta)
+        card_gherkin = has_valid_gherkin_ac(card_ac_text) if card_ac_text else None
+        spec_gherkin_results = [
+            has_valid_gherkin_ac(_extract_markdown_body_safe(resolved_root / sp))
+            for sp in linked["resolved_specs"]
+        ]
+        if (card_gherkin and card_gherkin["ok"]) or any(sr["ok"] for sr in spec_gherkin_results):
+            gherkin_ac_ok = True
+            missing_gherkin_clauses = []
+        else:
+            gherkin_ac_ok = False
+            if card_gherkin is not None:
+                missing_gherkin_clauses = list(card_gherkin["missing"])
+            elif spec_gherkin_results:
+                best = min(spec_gherkin_results, key=lambda r: len(r["missing"]))
+                missing_gherkin_clauses = list(best["missing"])
+            else:
+                missing_gherkin_clauses = ["Given", "When", "Then"]
+            missing_or_stale_checks.append(
+                {
+                    "check_id": "gherkin_ac",
+                    "status": "FAILED",
+                    "auto_evaluated": True,
+                    "missing": missing_gherkin_clauses,
+                }
+            )
 
     plan_digest_approved = digest_matches and (len(missing_or_stale_checks) == 0)
 
@@ -1643,6 +1801,9 @@ def check_plan_gate(
         "missing_playbooks": playbook["missing_configured"],
         "required_spec_checks": reqs["required_spec_checks"],
         "missing_or_stale_checks": missing_or_stale_checks,
+        "require_gherkin_ac": bool(reqs.get("require_gherkin_ac")),
+        "gherkin_ac_ok": gherkin_ac_ok,
+        "missing_gherkin_clauses": missing_gherkin_clauses,
         "relaxation_blocked": reqs["relaxation_blocked"],
         "receipt": receipt,
     }
@@ -2186,6 +2347,7 @@ __all__ = [
     "compute_git_head_and_surface_hash",
     "detect_playbook_bundle",
     "evaluate_plan_and_qa_gate",
+    "has_valid_gherkin_ac",
     "load_plan_gate_config",
     "load_qa_gate_config",
     "record_plan_check_receipt",

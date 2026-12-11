@@ -218,6 +218,12 @@ DEFAULT_MAX_VERIFIER_ROUNDS = 2
 DEFAULT_MAX_SELF_HEAL_RETRIES = 2
 DEFAULT_MAX_TOTAL_SELF_HEAL_RETRIES_PER_EPIC_24H = 10
 DEFAULT_RESERVATION_TTL_SECONDS = 3600.0
+DEFAULT_MAX_CONSULT_WAIT_SECONDS = 0.0
+MAX_CONSULT_WAIT_SECONDS = 60.0
+DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS = 1
+MAX_AUTOPILOT_CONSULT_ROUNDS = 2
+MAX_PERSONA_GUIDANCE_CHARS = 600
+VERIFIER_PERSONA_ROLES: frozenset[str] = frozenset({"auditor", "verifier", "critic"})
 
 JOURNAL_PHASES: tuple[str, ...] = (
     "CLAIMED",
@@ -1431,6 +1437,150 @@ def clamp_capability_profile(
     )
 
 
+def _coerce_opt_bool_val(raw: Any, default: bool = True) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, str):
+        low = raw.strip().lower()
+        if low in ("true", "yes", "1", "on"):
+            return True
+        if low in ("false", "no", "0", "off"):
+            return False
+    return default
+
+
+def resolve_persona_spec(
+    persona_slug: str | None,
+    repo_config: Mapping[str, Any] | None,
+) -> tuple[bool, dict[str, Any] | None, str]:
+    """Resolve an optional card ``persona`` slug against enabled ``repo_config['personas']``.
+
+    Fails closed with ``(False, None, 'deny_unknown_persona')`` whenever a card
+    requests a persona slug that is absent, malformed, or ``enabled: false``.
+    """
+    raw_slug = str(persona_slug or "").strip()
+    if not raw_slug:
+        return True, None, ""
+    if not isinstance(repo_config, Mapping):
+        return False, None, "deny_unknown_persona"
+    raw_personas = repo_config.get("personas")
+    if not isinstance(raw_personas, Mapping) or not raw_personas:
+        return False, None, "deny_unknown_persona"
+
+    matched_key: str | None = None
+    matched_spec: Mapping[str, Any] | None = None
+    if raw_slug in raw_personas and isinstance(raw_personas[raw_slug], Mapping):
+        matched_key = raw_slug
+        matched_spec = raw_personas[raw_slug]
+    else:
+        target_low = raw_slug.lower()
+        for k, v in raw_personas.items():
+            if isinstance(k, str) and k.strip().lower() == target_low and isinstance(v, Mapping):
+                matched_key = k.strip()
+                matched_spec = v
+                break
+
+    if matched_key is None or matched_spec is None:
+        return False, None, "deny_unknown_persona"
+    if _coerce_opt_bool_val(matched_spec.get("enabled"), True) is False:
+        return False, None, "deny_unknown_persona"
+
+    can_edit_code = _coerce_opt_bool_val(matched_spec.get("can_edit_code"), True)
+    role = str(matched_spec.get("role") or matched_key).strip().lower()
+    raw_awp = matched_spec.get("allowed_write_paths")
+    has_explicit_awp = "allowed_write_paths" in matched_spec and raw_awp is not None
+    allowed_write_paths: list[str] = []
+    if isinstance(raw_awp, (list, tuple)):
+        allowed_write_paths = [str(p).strip() for p in raw_awp if str(p or "").strip()]
+    elif isinstance(raw_awp, str) and raw_awp.strip():
+        allowed_write_paths = [raw_awp.strip()]
+
+    guidance_raw = ""
+    for gk in ("guidance", "instructions", "prompt", "system_prompt", "description"):
+        val = matched_spec.get(gk)
+        if isinstance(val, str) and val.strip():
+            guidance_raw = val.strip()
+            break
+    guidance = scrub_secrets(re.sub(r"\s+", " ", guidance_raw)).strip()[:MAX_PERSONA_GUIDANCE_CHARS]
+
+    allow_caps = _normalize_cap_set(
+        matched_spec.get("allow_capabilities") or matched_spec.get("allow"),
+        field_name=f"personas.{matched_key}.allow_capabilities",
+    ) if (matched_spec.get("allow_capabilities") is not None or matched_spec.get("allow") is not None) else None
+    deny_caps = _normalize_cap_set(
+        matched_spec.get("deny_capabilities") or matched_spec.get("deny"),
+        field_name=f"personas.{matched_key}.deny_capabilities",
+    )
+
+    return True, {
+        "slug": matched_key,
+        "role": role,
+        "can_edit_code": can_edit_code,
+        "has_explicit_allowed_write_paths": has_explicit_awp,
+        "allowed_write_paths": allowed_write_paths,
+        "model_profile": str(matched_spec.get("model_profile") or "").strip(),
+        "model_tier": str(matched_spec.get("model_tier") or "").strip().lower(),
+        "guidance": guidance,
+        "allow_capabilities": sorted(allow_caps) if allow_caps is not None else None,
+        "deny_capabilities": sorted(deny_caps),
+    }, ""
+
+
+def clamp_profile_for_persona(
+    profile: CapabilityProfile,
+    *,
+    persona: Mapping[str, Any] | None,
+) -> CapabilityProfile:
+    """Monotonically clamp ``profile`` for an enabled card persona (read-only removes code edits)."""
+    if not isinstance(persona, Mapping):
+        return profile
+    allow = set(profile.allow)
+    deny = set(profile.deny)
+    notes = list(profile.clamp_notes)
+
+    can_edit = bool(persona.get("can_edit_code", True))
+    if not can_edit:
+        if "edit_owned_paths" in allow:
+            allow.discard("edit_owned_paths")
+            notes.append("readonly_persona_denied:edit_owned_paths")
+        deny.add("edit_owned_paths")
+
+    p_deny = persona.get("deny_capabilities")
+    if p_deny:
+        deny_set = {str(c).strip().lower() for c in p_deny if str(c or "").strip()}
+        if deny_set:
+            removed = sorted(allow & deny_set)
+            allow -= deny_set
+            deny |= deny_set
+            if removed:
+                notes.append(f"persona_denied:{','.join(removed)}")
+
+    p_allow = persona.get("allow_capabilities")
+    if p_allow is not None:
+        allow_set = {str(c).strip().lower() for c in p_allow if str(c or "").strip()}
+        dropped = sorted(allow - allow_set)
+        allow &= allow_set
+        if dropped:
+            notes.append(f"persona_allowlist_clamped:{','.join(dropped)}")
+
+    allow -= HUMAN_ONLY_CAPABILITIES
+    deny |= HUMAN_ONLY_CAPABILITIES
+
+    return CapabilityProfile(
+        name=profile.name,
+        allow=frozenset(allow),
+        deny=frozenset(deny),
+        max_workers=profile.max_workers,
+        require_worktree_isolation=profile.require_worktree_isolation,
+        allow_spi_plugins=profile.allow_spi_plugins,
+        source=profile.source,
+        valid=profile.valid,
+        enabled=profile.enabled,
+        description=profile.description,
+        clamp_notes=tuple(notes),
+    )
+
+
 def _profile_from_mapping(
     name: str,
     raw: Mapping[str, Any],
@@ -2202,6 +2352,32 @@ class StartupContextMiddleware:
                 for bk in ("scope", "acceptance"):
                     if active_card.get(bk):
                         short_card[bk] = scrub_secrets(str(active_card[bk]))[:1000]
+                p_slug = str(active_card.get("persona") or "").strip()
+                if p_slug:
+                    short_card["persona"] = scrub_secrets(p_slug)[:80]
+                    p_guidance = str(active_card.get("persona_guidance") or "").strip()
+                    p_role = str(active_card.get("persona_role") or "").strip()
+                    has_p_edit = "persona_can_edit_code" in active_card
+                    p_can_edit = bool(active_card.get("persona_can_edit_code", True))
+                    if not p_guidance or not p_role or not has_p_edit:
+                        rc_for_ctx = _load_repo_config_safe(self.repo_root)
+                        p_ok, p_spec, _ = resolve_persona_spec(p_slug, rc_for_ctx)
+                        if p_ok and p_spec is not None:
+                            if not p_guidance:
+                                p_guidance = str(p_spec.get("guidance") or "").strip()
+                            if not p_role:
+                                p_role = str(p_spec.get("role") or "").strip()
+                            if not has_p_edit:
+                                p_can_edit = bool(p_spec.get("can_edit_code", True))
+                                has_p_edit = True
+                    if p_role:
+                        short_card["persona_role"] = scrub_secrets(p_role)[:64]
+                    if has_p_edit:
+                        short_card["persona_can_edit_code"] = p_can_edit
+                    if p_guidance:
+                        short_card["persona_guidance"] = scrub_secrets(
+                            re.sub(r"\s+", " ", p_guidance)
+                        ).strip()[:MAX_PERSONA_GUIDANCE_CHARS]
 
         short_epic: dict[str, Any] = {}
         if isinstance(active_epic, Mapping):
@@ -2224,6 +2400,9 @@ class StartupContextMiddleware:
                 short_card["scope"] = short_card["scope"][:240]
             if "acceptance" in short_card:
                 short_card["acceptance"] = short_card["acceptance"][:240]
+            short_json = json.dumps(short_term, ensure_ascii=False, sort_keys=True)
+            if len(short_json) > self.max_short_term_chars and "persona_guidance" in short_card:
+                short_card["persona_guidance"] = short_card["persona_guidance"][:240]
 
         # 2. Long-term bounded hints (ResultsLedger + recall_hints), filtered & XML-fenced.
         eff_ledger = ledger if ledger is not None else ResultsLedger(self.repo_root)
@@ -2311,6 +2490,12 @@ class StartupContextMiddleware:
                 lines.append(f"- Scope: {short_card['scope']}")
             if short_card.get("acceptance"):
                 lines.append(f"- Acceptance: {short_card['acceptance']}")
+            if short_card.get("persona"):
+                role_part = short_card.get("persona_role") or "worker"
+                edit_part = short_card.get("persona_can_edit_code", True)
+                lines.append(f"- Persona: {short_card['persona']} (role={role_part}, can_edit_code={edit_part})")
+            if short_card.get("persona_guidance"):
+                lines.append(f"- Persona Guidance: {short_card['persona_guidance'][:MAX_PERSONA_GUIDANCE_CHARS]}")
         lines.append("")
         lines.append("## Long-Term Bounded Memory Hints (Untrusted Reference)")
         if fenced_hints:
@@ -3787,6 +3972,54 @@ def resolve_effective_autopilot_limits(
                 except (TypeError, ValueError):
                     pass
 
+    consult_before_reject = False
+    consult_wait_seconds = DEFAULT_MAX_CONSULT_WAIT_SECONDS
+    max_consult_rounds = DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS
+    for src in (
+        eff_rc.get("autopilot_v2") if isinstance(eff_rc.get("autopilot_v2"), dict) else None,
+        eff_rc.get("autopilot") if isinstance(eff_rc.get("autopilot"), dict) else None,
+    ):
+        if not isinstance(src, dict):
+            continue
+        if "consult_before_reject" in src and src["consult_before_reject"] is not None:
+            consult_before_reject = _coerce_opt_bool_val(src["consult_before_reject"], False)
+        if "consult_wait_seconds" in src and src["consult_wait_seconds"] is not None and not isinstance(src["consult_wait_seconds"], bool):
+            try:
+                wv = float(src["consult_wait_seconds"])
+                if math.isfinite(wv):
+                    consult_wait_seconds = max(0.0, min(MAX_CONSULT_WAIT_SECONDS, wv))
+            except (TypeError, ValueError):
+                pass
+        if "max_consult_rounds" in src and src["max_consult_rounds"] is not None and not isinstance(src["max_consult_rounds"], bool):
+            try:
+                mr = int(src["max_consult_rounds"])
+                max_consult_rounds = max(0, min(MAX_AUTOPILOT_CONSULT_ROUNDS, mr))
+            except (TypeError, ValueError):
+                pass
+    for src in (
+        eff_mp,
+        eff_mp.get("autopilot") if isinstance(eff_mp.get("autopilot"), dict) else None,
+        eff_mp.get("autopilot_v2") if isinstance(eff_mp.get("autopilot_v2"), dict) else None,
+    ):
+        if not isinstance(src, dict):
+            continue
+        if "consult_before_reject" in src and src["consult_before_reject"] is not None:
+            if _coerce_opt_bool_val(src["consult_before_reject"], True) is False:
+                consult_before_reject = False
+        if "consult_wait_seconds" in src and src["consult_wait_seconds"] is not None and not isinstance(src["consult_wait_seconds"], bool):
+            try:
+                wv = float(src["consult_wait_seconds"])
+                if math.isfinite(wv):
+                    consult_wait_seconds = min(consult_wait_seconds, max(0.0, min(MAX_CONSULT_WAIT_SECONDS, wv)))
+            except (TypeError, ValueError):
+                pass
+        if "max_consult_rounds" in src and src["max_consult_rounds"] is not None and not isinstance(src["max_consult_rounds"], bool):
+            try:
+                mr = int(src["max_consult_rounds"])
+                max_consult_rounds = min(max_consult_rounds, max(0, min(MAX_AUTOPILOT_CONSULT_ROUNDS, mr)))
+            except (TypeError, ValueError):
+                pass
+
     return {
         "autopilot_v2": ap_v2,
         "governance": gov,
@@ -3808,6 +4041,9 @@ def resolve_effective_autopilot_limits(
             ),
         ),
         "max_waves": max(1, int(ap_v2.get("max_waves") or 1)),
+        "consult_before_reject": consult_before_reject,
+        "consult_wait_seconds": consult_wait_seconds,
+        "max_consult_rounds": max_consult_rounds,
     }
 
 
@@ -4337,15 +4573,19 @@ def transition_journal_phase(
                 raise AutopilotPolicyError(
                     f"Refusing Exit-0 phantom win: cannot transition directly from {prev_phase} to {clean_phase}"
                 )
+            diff_ok = bool(entry.get("has_non_empty_diff")) or (
+                clean_phase == "DONE" and bool(entry.get("readonly_audit_zero_diff"))
+            )
             if not (
-                bool(entry.get("has_non_empty_diff"))
+                diff_ok
                 and bool(entry.get("diff_within_cap"))
                 and bool(entry.get("verify_receipt_fresh"))
                 and str(entry.get("cross_model_status") or "").lower() == "pass"
             ):
                 raise AutopilotPolicyError(
-                    f"Refusing unverified transition to {clean_phase}: requires non-empty diff, "
-                    "diff within cap, fresh HEAD verify receipt, and cross-model verifier PASS"
+                    f"Refusing unverified transition to {clean_phase}: requires non-empty diff "
+                    "(or readonly_audit_zero_diff for DONE), diff within cap, fresh HEAD verify receipt, "
+                    "and cross-model verifier PASS"
                 )
 
         entry["phase"] = clean_phase
@@ -4730,6 +4970,8 @@ def resolve_headless_worker_model_route(
     card_meta: Mapping[str, Any] | None = None,
     is_quarantined: bool = False,
     surface: str = "headless_worker",
+    persona: Mapping[str, Any] | None = None,
+    persona_model_profile: str | None = None,
 ) -> dict[str, Any]:
     """Resolve optional per-task model router config for Autopilot ``headless_worker`` / ``cross_model_verifier``."""
     try:
@@ -4738,17 +4980,60 @@ def resolve_headless_worker_model_route(
         from . import eos_llm_router as _eos_llm_router
 
     eff_surface = surface if surface in _eos_llm_router.TASK_SURFACES else "headless_worker"
+    if persona is not None and eff_surface == "headless_worker":
+        p_role = str(persona.get("role") or "").strip().lower()
+        if p_role in VERIFIER_PERSONA_ROLES:
+            eff_surface = "cross_model_verifier"
+
     cfg = _eos_llm_router.load_effective_models_config(
         repo_root,
         surface=eff_surface,
         card_meta=card_meta,
         is_quarantined=is_quarantined,
     )
+    card_override = dict(cfg["card_override"])
+    override_ok = not (bool(card_override.get("requested")) and not bool(card_override.get("allowed")))
+
+    selected_profile = str(cfg["selected_profile"])
+    selected_profile_config = dict(cfg["selected_profile_config"])
+
+    # Honor trusted repo-config persona model_profile when card did not explicitly override
+    if override_ok and not card_override.get("requested"):
+        p_prof = str(
+            persona_model_profile
+            or (persona.get("model_profile") if isinstance(persona, Mapping) else "")
+            or ""
+        ).strip()
+        if not p_prof and isinstance(persona, Mapping) and str(persona.get("model_tier") or "").strip():
+            tier_fn = getattr(eos_security, "resolve_model_tier_to_router_profile", None) if eos_security is not None else None
+            if callable(tier_fn):
+                try:
+                    t_res = tier_fn(str(persona["model_tier"]), repo_root=repo_root)
+                    if isinstance(t_res, Mapping) and t_res.get("model_profile"):
+                        p_prof = str(t_res["model_profile"]).strip()
+                    elif isinstance(t_res, str):
+                        p_prof = t_res.strip()
+                except Exception:  # noqa: BLE001
+                    pass
+        if p_prof and p_prof in cfg["profiles"]:
+            selected_profile = p_prof
+            selected_profile_config = dict(cfg["profiles"][p_prof])
+
+    provider = str(selected_profile_config.get("provider") or "local").strip()
+    model_id = str(selected_profile_config.get("model") or "eos-local").strip()
+    model_family = _eos_llm_router.resolve_model_family(model_id, provider=provider)
+
     return {
+        "ok": override_ok,
+        "gate_decision": "allow" if override_ok else "deny_untrusted_card_override",
+        "reason": "" if override_ok else str(card_override.get("reason") or "deny_untrusted_card_override"),
         "surface": eff_surface,
-        "selected_profile": cfg["selected_profile"],
-        "selected_profile_config": cfg["selected_profile_config"],
-        "card_override": cfg["card_override"],
+        "selected_profile": selected_profile,
+        "selected_profile_config": selected_profile_config,
+        "provider": provider,
+        "model": model_id,
+        "model_family": model_family,
+        "card_override": card_override,
         "caps": cfg["caps"],
     }
 
@@ -4763,9 +5048,11 @@ __all__ = [
     "BUDGET_PACING_ACTIONS",
     "BUILTIN_CAPABILITY_PROFILES",
     "CapabilityProfile",
+    "DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS",
     "DEFAULT_CAPABILITY_PROFILE",
     "DEFAULT_MAX_CARD_FILES",
     "DEFAULT_MAX_CARD_LOC",
+    "DEFAULT_MAX_CONSULT_WAIT_SECONDS",
     "DEFAULT_MAX_LEDGER_ENTRIES",
     "DEFAULT_MAX_RUNNER_INVOCATIONS_PER_HOUR",
     "DEFAULT_MAX_RUNNER_WALL_MINUTES_PER_HOUR",
@@ -4787,7 +5074,10 @@ __all__ = [
     "Layer1BudgetBookend",
     "Layer1CapabilityBookend",
     "Layer1SecretScrubBookend",
+    "MAX_AUTOPILOT_CONSULT_ROUNDS",
+    "MAX_CONSULT_WAIT_SECONDS",
     "MAX_LEDGER_ENTRIES_CAP",
+    "MAX_PERSONA_GUIDANCE_CHARS",
     "MAX_SPI_PAYLOAD_BYTES_CAP",
     "MAX_SPI_TIMEOUT_SECONDS",
     "MiddlewareChain",
@@ -4796,6 +5086,7 @@ __all__ = [
     "SpiPluginSpec",
     "StartupContextMiddleware",
     "VALID_SPEND_BANDS",
+    "VERIFIER_PERSONA_ROLES",
     "_normalize_retry_loop_text",
     "autopilot_dispatch_lock",
     "autopilot_dispatch_lock_path",
@@ -4810,6 +5101,7 @@ __all__ = [
     "check_capability",
     "check_card_inbox_quarantine",
     "clamp_capability_profile",
+    "clamp_profile_for_persona",
     "classify_spend_band",
     "compute_diff_and_inverse_hashes",
     "compute_failure_signature",
@@ -4837,6 +5129,7 @@ __all__ = [
     "reserve_dispatch_slots",
     "resolve_effective_autopilot_limits",
     "resolve_headless_worker_model_route",
+    "resolve_persona_spec",
     "results_ledger_lock",
     "results_ledger_lock_path",
     "results_ledger_path",

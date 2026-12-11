@@ -1968,13 +1968,14 @@ def _collect_repo_events(
             mentions = _MENTION_RE.findall(raw_body)
             is_addressed = (
                 not is_intake_notice
+                and kind != "consult"
                 and (
                     kind in ("directive", "request", "handoff", "question")
                     or (to_field.startswith("@") and to_field.lower() not in ("@all", "@everyone"))
                     or any(m.lower() not in ("all", "everyone") for m in mentions)
                 )
             )
-            if is_intake_notice:
+            if is_intake_notice or kind == "consult":
                 ev_type = "board_noise"
             elif kind == "escalation":
                 ev_type = "owner_decision_required"

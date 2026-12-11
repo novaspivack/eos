@@ -77,6 +77,16 @@ _FORBIDDEN_ENV_SUFFIXES: tuple[str, ...] = (
     "_CREDENTIALS",
 )
 SAFE_EOS_INTERNAL_ENV_KEYS: frozenset[str] = frozenset({"EOS_RUN_TOKEN"})
+SAFE_PERSONA_MODEL_ENV_KEYS: frozenset[str] = frozenset(
+    {
+        "EOS_PERSONA",
+        "EOS_PERSONA_CAN_EDIT_CODE",
+        "EOS_MODEL_PROFILE",
+        "EOS_MODEL_PROVIDER",
+        "EOS_MODEL_ID",
+        "EOS_MODEL_FAMILY",
+    }
+)
 
 _RUNNER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -236,7 +246,10 @@ def build_runner_env(
             key = str(raw_key or "").strip()
             if not key or is_forbidden_env_key(key):
                 continue
-            env[key] = str(raw_val)
+            val_str = str(raw_val)
+            if key in SAFE_PERSONA_MODEL_ENV_KEYS:
+                val_str = eos_autopilot_kernel.scrub_secrets(val_str).replace("\x00", "").strip()
+            env[key] = val_str
 
     eff_token = str(run_token or env.get("EOS_RUN_TOKEN") or "").strip()
     if not eff_token:
@@ -569,6 +582,7 @@ __all__ = [
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "RunnerSpec",
     "SAFE_EOS_INTERNAL_ENV_KEYS",
+    "SAFE_PERSONA_MODEL_ENV_KEYS",
     "build_runner_env",
     "builtin_runners",
     "is_forbidden_env_key",

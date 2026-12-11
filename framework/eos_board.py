@@ -87,7 +87,9 @@ VALID_MESSAGE_KINDS = (
     "directive",
     "checkin",
     "escalation",
+    "consult",
 )
+DEFAULT_MAX_CONSULT_ROUNDS = 2
 VALID_SENDER_TYPES = ("human_owner", "human_collaborator", "agent")
 VALID_MESSAGE_PRIORITIES = ("critical", "high", "normal")
 VALID_PRESENCE_STATUSES = ("active", "paused", "released", "offline")
@@ -2715,6 +2717,43 @@ def post_queue_change_directive(
     )
 
 
+def _resolve_max_consult_rounds(
+    repo_root: Path,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> int:
+    """Resolve per-thread/per-card consult round-trip cap, monotonically clampable downward."""
+    cap = DEFAULT_MAX_CONSULT_ROUNDS
+    cfg = _load_repo_cfg(repo_root)
+    board_cfg = cfg.get("board") if isinstance(cfg.get("board"), dict) else {}
+    raw_repo_cap = board_cfg.get("max_consult_rounds")
+    if raw_repo_cap is not None and not isinstance(raw_repo_cap, bool):
+        try:
+            cap = min(cap, max(0, int(raw_repo_cap)))
+        except (TypeError, ValueError):
+            pass
+    try:
+        mp = eos_config._resolve_master_policy_for_clamp(master_policy)
+    except eos_config.EosConfigError as exc:
+        raise BoardPolicyError(f"Invalid master_policy while checking consult cap: {exc}") from exc
+    if isinstance(mp, dict):
+        for src in (
+            mp,
+            mp.get("board") if isinstance(mp.get("board"), dict) else None,
+            mp.get("autopilot") if isinstance(mp.get("autopilot"), dict) else None,
+            mp.get("autopilot_v2") if isinstance(mp.get("autopilot_v2"), dict) else None,
+        ):
+            if not isinstance(src, dict):
+                continue
+            raw_mp_cap = src.get("max_consult_rounds")
+            if raw_mp_cap is not None and not isinstance(raw_mp_cap, bool):
+                try:
+                    cap = min(cap, max(0, int(raw_mp_cap)))
+                except (TypeError, ValueError):
+                    pass
+    return cap
+
+
 def post_message(
     repo_root: Path | str,
     *,
@@ -2748,6 +2787,7 @@ def post_message(
     queue_rev: str | None = None,
     needs_human: bool | None = None,
     _from_pause_control: bool = False,
+    master_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Append a cross-session message atomically (enforcing messaging policy, pause check-ins, & moderation)."""
     clean_from = str(from_agent or "").strip()
@@ -2907,7 +2947,9 @@ def post_message(
                 resolved_recipients = list(resolution["resolved_recipients"])
                 offline_fallback = False
 
-        if eff_priority is None:
+        if norm_kind == "consult":
+            eff_priority = "normal"
+        elif eff_priority is None:
             eff_priority = "high" if norm_kind in ("directive", "escalation") else "normal"
         eff_pause_epoch = int(pause_epoch) if pause_epoch is not None else cur_pause_epoch
         eff_requires_checkin = bool(requires_checkin) if requires_checkin is not None else False
@@ -2943,6 +2985,32 @@ def post_message(
                 eff_thread = clean_reply
         if not eff_thread:
             eff_thread = msg_id
+
+        if norm_kind == "consult":
+            max_consult_rounds = _resolve_max_consult_rounds(root, master_policy=master_policy)
+            max_consult_msgs = max_consult_rounds * 2
+            thread_consults = sum(
+                1
+                for m in messages
+                if str(m.get("kind") or "").strip().lower() == "consult"
+                and str(m.get("thread_id") or "").strip() == eff_thread
+            )
+            card_consults = 0
+            if eff_epic and card:
+                norm_ep_cf = str(eff_epic).strip().casefold()
+                norm_card_cf = str(card).strip().casefold()
+                card_consults = sum(
+                    1
+                    for m in messages
+                    if str(m.get("kind") or "").strip().lower() == "consult"
+                    and str(m.get("epic") or "").strip().casefold() == norm_ep_cf
+                    and str(m.get("card") or "").strip().casefold() == norm_card_cf
+                )
+            if thread_consults >= max_consult_msgs or card_consults >= max_consult_msgs:
+                raise BoardPolicyError(
+                    f"Consult cap reached (max_rounds={max_consult_rounds}, max_messages={max_consult_msgs}) "
+                    f"for thread={eff_thread!r} epic={eff_epic!r} card={card!r}."
+                )
 
         eff_approval = str(approval_state).strip() if approval_state else decision
         now_str = _utc_iso(now)
@@ -5843,6 +5911,8 @@ def find_conflicting_path_reservations(
 
 
 def _is_priority_owner_message(msg: dict[str, Any]) -> bool:
+    if str(msg.get("kind") or "note").strip().lower() == "consult":
+        return False
     stype = str(msg.get("sender_type") or "").strip().lower()
     prio = str(msg.get("priority") or "").strip().lower()
     return stype in ("human_owner", "human_collaborator") or prio in ("critical", "high")
@@ -6086,6 +6156,8 @@ def unread_coordinator_directives(
     out: list[dict[str, Any]] = []
     for idx, msg in enumerate(messages):
         kind = str(msg.get("kind") or "note").strip().lower()
+        if kind == "consult":
+            continue
         prio = str(msg.get("priority") or "normal").strip().lower()
         if kind != "directive" and prio not in ("high", "critical"):
             continue

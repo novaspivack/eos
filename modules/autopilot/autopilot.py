@@ -51,6 +51,7 @@ import eos_proof  # noqa: E402
 import eos_reflex  # noqa: E402
 import eos_remote_transport  # noqa: E402
 import eos_rewind  # noqa: E402
+import eos_security  # noqa: E402
 import eos_v19_gates  # noqa: E402
 import eos_worktree  # noqa: E402
 import epic as epic_mod  # noqa: E402
@@ -463,10 +464,11 @@ def _build_runner_invocation(
     repo_root: Path,
     worktree_path: Path,
     run_token: str | None = None,
+    extra_env: Mapping[str, str] | None = None,
 ) -> tuple[tuple[str, ...], dict[str, str], str | None, tuple[int, ...]]:
     prefix_list = list(spec.command)
     stdin_text: str | None = None
-    extra_env: dict[str, str] = {}
+    merged_extra_env: dict[str, str] = dict(extra_env or {})
     prompt_arg_indices: tuple[int, ...] = ()
 
     if spec.prompt_mode == "stdin":
@@ -480,12 +482,12 @@ def _build_runner_invocation(
         prefix_list.append(prompt_text)
         prompt_arg_indices = (prompt_idx,)
     elif spec.prompt_mode == "env":
-        extra_env["EOS_AUTOPILOT_PROMPT"] = prompt_text
+        merged_extra_env["EOS_AUTOPILOT_PROMPT"] = prompt_text
 
     clean_argv = runners.validate_runner_argv(prefix_list, prompt_arg_indices=prompt_arg_indices)
     env = runners.build_runner_env(
         allow_env=spec.allow_env,
-        extra_env=extra_env,
+        extra_env=merged_extra_env,
         base_env=base_env,
         repo_root=repo_root,
         worktree_path=worktree_path,
@@ -845,16 +847,55 @@ def _check_diff_in_scope(
     owns_paths: Sequence[str],
     *,
     repo_config: dict[str, Any],
+    can_edit_code: bool = True,
+    allowed_write_paths: Sequence[str] = (),
 ) -> tuple[bool, str]:
     for p in changed_paths:
         if eos_autopilot_kernel.path_touches_protected_or_holdout(p, repo_config=repo_config):
             return False, f"protected_or_holdout_path_modified:{p}"
+    if not can_edit_code:
+        norm_allowed = eos_board.normalize_owned_paths(list(allowed_write_paths or []))
+        for p in changed_paths:
+            if not eos_security.is_doc_or_spec_path(p):
+                return False, f"readonly_persona_edited_code:{p}"
+            if norm_allowed and not eos_board.find_path_overlaps([p], norm_allowed):
+                return False, f"readonly_persona_out_of_write_scope:{p}"
     norm_owns = eos_board.normalize_owned_paths(list(owns_paths or []))
     if norm_owns:
         for p in changed_paths:
             if not eos_board.find_path_overlaps([p], norm_owns):
                 return False, f"out_of_scope_diff:{p}"
     return True, ""
+
+
+def _resolve_card_persona_and_route(
+    primary_root: Path,
+    card: epic_mod.Card,
+    *,
+    repo_config: Mapping[str, Any],
+    is_quarantined: bool = False,
+) -> tuple[bool, str, dict[str, Any] | None, dict[str, Any]]:
+    """Resolve card ``persona`` against trusted repo config and bind its model router surface."""
+    raw_persona = str(card.opt("persona") or "").strip()
+    p_ok, persona_spec, p_err = eos_autopilot_kernel.resolve_persona_spec(raw_persona, repo_config)
+    if not p_ok:
+        return False, p_err or "deny_unknown_persona", None, {}
+    surface = "headless_worker"
+    if (
+        persona_spec is not None
+        and str(persona_spec.get("role") or "").strip().lower() in eos_autopilot_kernel.VERIFIER_PERSONA_ROLES
+    ):
+        surface = "cross_model_verifier"
+    route = eos_autopilot_kernel.resolve_headless_worker_model_route(
+        primary_root,
+        card_meta=card.meta,
+        is_quarantined=is_quarantined,
+        surface=surface,
+        persona=persona_spec,
+    )
+    if not route.get("ok", True):
+        return False, str(route.get("gate_decision") or "deny_untrusted_card_override"), persona_spec, route
+    return True, "", persona_spec, route
 
 
 def _invoke_cross_model_verifier(
@@ -1274,6 +1315,11 @@ def _execute_claimed_card_worker(
     reported_cost_usd: float | None = None,
     expected_mandate_epoch: int | None = None,
     release_session_id: str | None = None,
+    persona_spec: Mapping[str, Any] | None = None,
+    model_route: Mapping[str, Any] | None = None,
+    consult_before_reject: bool | None = None,
+    consult_wait_seconds: float | None = None,
+    max_consult_rounds: int | None = None,
 ) -> dict[str, Any]:
     card_uid = f"{ep.name}/{card.id}"
     owns_paths = card.lst("owns_paths")
@@ -1298,6 +1344,30 @@ def _execute_claimed_card_worker(
     max_verifier_rounds = int(eff_limits["max_verifier_rounds"])
     max_self_heal_retries = int(eff_limits["max_self_heal_retries"])
     max_epic_retries_24h = int(eff_limits["max_total_self_heal_retries_per_epic_24h"])
+    eff_consult_before_reject = (
+        bool(eff_limits.get("consult_before_reject", False))
+        if consult_before_reject is None
+        else bool(consult_before_reject)
+    )
+    if any(
+        isinstance(src, Mapping) and src.get("consult_before_reject") is False
+        for src in (
+            master_policy,
+            master_policy.get("autopilot") if isinstance(master_policy, Mapping) else None,
+            master_policy.get("autopilot_v2") if isinstance(master_policy, Mapping) else None,
+        )
+    ):
+        eff_consult_before_reject = False
+    eff_consult_wait = (
+        float(eff_limits.get("consult_wait_seconds", 0.0))
+        if consult_wait_seconds is None
+        else max(0.0, min(eos_autopilot_kernel.MAX_CONSULT_WAIT_SECONDS, float(consult_wait_seconds)))
+    )
+    eff_max_consult = (
+        int(eff_limits.get("max_consult_rounds", eos_autopilot_kernel.DEFAULT_AUTOPILOT_MAX_CONSULT_ROUNDS))
+        if max_consult_rounds is None
+        else max(0, min(eos_autopilot_kernel.MAX_AUTOPILOT_CONSULT_ROUNDS, int(max_consult_rounds)))
+    )
 
     if expected_mandate_epoch is not None:
         initial_mandate_epoch = int(expected_mandate_epoch)
@@ -1358,21 +1428,132 @@ def _execute_claimed_card_worker(
         except Exception:  # noqa: BLE001
             pass
 
-    startup_ctx = ctx_mw.build_context(
-        active_card={
-            "id": card.id,
-            "uid": card_uid,
+    eff_persona: dict[str, Any] | None = dict(persona_spec) if isinstance(persona_spec, Mapping) else None
+    eff_route: dict[str, Any] | None = dict(model_route) if isinstance(model_route, Mapping) else None
+    persona_route_err = ""
+    if eff_persona is None and str(card.opt("persona") or "").strip():
+        p_ok, resolved_p, p_err = eos_autopilot_kernel.resolve_persona_spec(card.opt("persona"), repo_config)
+        if not p_ok:
+            persona_route_err = p_err or "deny_unknown_persona"
+        else:
+            eff_persona = resolved_p
+    if not persona_route_err and eff_route is None:
+        q_ok_w, _ = eos_autopilot_kernel.check_card_inbox_quarantine(
+            card.meta,
+            epic_root=ep.root,
+            repo_root=primary_root,
+        )
+        route_surface = (
+            "cross_model_verifier"
+            if eff_persona is not None
+            and str(eff_persona.get("role") or "").strip().lower() in eos_autopilot_kernel.VERIFIER_PERSONA_ROLES
+            else "headless_worker"
+        )
+        eff_route = eos_autopilot_kernel.resolve_headless_worker_model_route(
+            primary_root,
+            card_meta=card.meta,
+            is_quarantined=not q_ok_w,
+            surface=route_surface,
+            persona=eff_persona,
+        )
+        if not eff_route.get("ok", True):
+            persona_route_err = str(eff_route.get("gate_decision") or "deny_untrusted_card_override")
+
+    if persona_route_err:
+        rewind_res = archive_and_rewind_failed_run(
+            primary_root,
+            worktree_path,
+            ep.name,
+            card.id,
+            claim_epoch,
+            reason=persona_route_err,
+            failure_category="manual_rewind",
+        )
+        epic_mod.release_card(
+            ep,
+            card.id,
+            status="todo",
+            agent=agent_name,
+            session_id=eff_release_sid,
+            clear_worktree=True,
+            force=True,
+            expected_claim_epoch=claim_epoch,
+            note=f"Autopilot pre-launch denied ({persona_route_err}); rewound",
+        )
+        _safe_transition("REWOUND_TODO", reason=persona_route_err)
+        ledger.record_outcome(
+            "loss",
+            card_uid=card_uid,
+            card_id=card.id,
+            epic_id=ep.name,
+            summary=f"Pre-launch denied: {persona_route_err}",
+            reason=persona_route_err,
+            diffstat={"files_changed": 0, "insertions": 0, "deletions": 0},
+            runner=runner_spec.name,
+            profile=profile.name,
+            duration_seconds=0.0,
+            cost_usd=0.0,
+            attempt_epoch=claim_epoch,
+            is_private=is_private,
+        )
+        _reconcile_on_exit("loss")
+        return {
+            "card_uid": card_uid,
+            "card_id": card.id,
             "epic_id": ep.name,
-            "title": card.title,
-            "status": "in_progress",
-            "stage": card.stage,
-            "lane": card.opt("lane") or "",
-            "tags": card.lst("tags"),
-            "scope": (card.body or "")[:300],
-            "owns_paths": owns_paths,
-            "depends_on": card.deps,
-            "is_private": is_private,
-        },
+            "ok": False,
+            "outcome": "loss",
+            "phase": "REWOUND_TODO",
+            "reason": persona_route_err,
+            "worktree": str(worktree_path),
+            "branch": branch_name,
+            "run_id": eff_run_id,
+            "run_token": eff_run_token,
+            "rewind": rewind_res,
+        }
+
+    eff_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=eff_persona)
+    eff_route = eff_route or {}
+    persona_slug = str(eff_persona.get("slug") or "") if eff_persona is not None else ""
+    can_edit_code = bool(eff_persona.get("can_edit_code", True)) if eff_persona is not None else True
+    allowed_write_paths = list(eff_persona.get("allowed_write_paths") or ()) if eff_persona is not None else []
+    has_explicit_awp = bool(eff_persona.get("has_explicit_allowed_write_paths", False)) if eff_persona is not None else False
+    model_profile_name = str(eff_route.get("selected_profile") or "local_default")
+    model_provider = str(eff_route.get("provider") or "local")
+    model_id = str(eff_route.get("model") or "eos-local")
+    resolved_model_family = str(eff_route.get("model_family") or "unknown")
+    extra_persona_model_env: dict[str, str] = {
+        "EOS_PERSONA": persona_slug,
+        "EOS_PERSONA_CAN_EDIT_CODE": "true" if can_edit_code else "false",
+        "EOS_MODEL_PROFILE": model_profile_name,
+        "EOS_MODEL_PROVIDER": model_provider,
+        "EOS_MODEL_ID": model_id,
+        "EOS_MODEL_FAMILY": resolved_model_family,
+    }
+
+    active_card_ctx: dict[str, Any] = {
+        "id": card.id,
+        "uid": card_uid,
+        "epic_id": ep.name,
+        "title": card.title,
+        "status": "in_progress",
+        "stage": card.stage,
+        "lane": card.opt("lane") or "",
+        "tags": card.lst("tags"),
+        "scope": (card.body or "")[:300],
+        "owns_paths": owns_paths,
+        "depends_on": card.deps,
+        "is_private": is_private,
+    }
+    if eff_persona is not None:
+        active_card_ctx["persona"] = persona_slug
+        active_card_ctx["persona_role"] = str(eff_persona.get("role") or "")
+        active_card_ctx["persona_can_edit_code"] = can_edit_code
+        if eff_persona.get("guidance"):
+            active_card_ctx["persona_guidance"] = str(eff_persona["guidance"])
+
+    startup_ctx = ctx_mw.build_context(
+        active_card=active_card_ctx,
         active_epic={"id": ep.name, "title": ep.name},
         ledger=ledger,
         exclude_private=exclude_private,
@@ -1393,6 +1574,7 @@ def _execute_claimed_card_worker(
         repo_root=primary_root,
         worktree_path=worktree_path,
         run_token=eff_run_token,
+        extra_env=extra_persona_model_env,
     )
 
     before_dec = chain.run_hook(
@@ -1436,7 +1618,7 @@ def _execute_claimed_card_worker(
             reason=before_dec.reason,
             diffstat={"files_changed": 0, "insertions": 0, "deletions": 0},
             runner=runner_spec.name,
-            profile=profile.name,
+            profile=eff_profile.name,
             duration_seconds=0.0,
             cost_usd=0.0,
             attempt_epoch=claim_epoch,
@@ -1494,6 +1676,8 @@ def _execute_claimed_card_worker(
     eff_timeout = min(float(timeout_seconds), float(runner_spec.timeout_seconds))
     retries_used = 0
     verifier_rounds = 0
+    consult_rounds = 0
+    consult_info: dict[str, Any] | None = None
     prior_signatures: list[str] = []
     prev_failed_tests: int | None = None
     prev_passed_tests: int | None = None
@@ -1514,6 +1698,7 @@ def _execute_claimed_card_worker(
                 repo_root=primary_root,
                 worktree_path=worktree_path,
                 run_token=eff_run_token,
+                extra_env=extra_persona_model_env,
             )
             attempt_env["EOS_SELF_HEAL_ATTEMPT"] = str(retries_used)
 
@@ -1539,7 +1724,7 @@ def _execute_claimed_card_worker(
                     branch=branch_name,
                     pid=pid,
                     pgid=pgid,
-                    profile=profile.name,
+                    profile=eff_profile.name,
                     runner=runner_spec.name,
                     budget_band=budget_state["spend_band"],
                     managed_by_autopilot=True,
@@ -1572,7 +1757,7 @@ def _execute_claimed_card_worker(
                     branch=branch_name,
                     pid=spawned_pid or None,
                     pgid=spawned_pgid or None,
-                    profile=profile.name,
+                    profile=eff_profile.name,
                     runner=runner_spec.name,
                     budget_band=budget_state["spend_band"],
                     managed_by_autopilot=True,
@@ -1608,7 +1793,7 @@ def _execute_claimed_card_worker(
                             card=card.id,
                             worktree=str(worktree_path),
                             branch=branch_name,
-                            profile=profile.name,
+                            profile=eff_profile.name,
                             runner=runner_spec.name,
                             managed_by_autopilot=True,
                         )
@@ -1707,14 +1892,20 @@ def _execute_claimed_card_worker(
                 }
 
             # --- Hardened v2 VERIFYING_LOCAL gates ---
-            if not has_non_empty_diff:
+            if not has_non_empty_diff and can_edit_code:
                 hook_denied_reason = "empty_diff"
+                break
+
+            if not can_edit_code and has_explicit_awp and not allowed_write_paths and diff_details["changed_paths"]:
+                hook_denied_reason = f"readonly_persona_out_of_write_scope:{diff_details['changed_paths'][0]}"
                 break
 
             scope_ok, scope_err = _check_diff_in_scope(
                 diff_details["changed_paths"],
                 owns_paths,
                 repo_config=repo_config,
+                can_edit_code=can_edit_code,
+                allowed_write_paths=allowed_write_paths,
             )
             if not scope_ok:
                 hook_denied_reason = scope_err
@@ -1876,11 +2067,14 @@ def _execute_claimed_card_worker(
             verifier_rounds += 1
             _safe_transition(
                 "CROSS_MODEL_AUDITING",
-                has_non_empty_diff=True,
+                has_non_empty_diff=has_non_empty_diff,
                 diff_within_cap=True,
                 verify_receipt_fresh=True,
                 verifier_rounds=verifier_rounds,
             )
+            eff_writer_family = str(card.opt("writer_model_family") or "").strip()
+            if not eff_writer_family and resolved_model_family and resolved_model_family != "unknown":
+                eff_writer_family = resolved_model_family
             cm_res = _invoke_cross_model_verifier(
                 cross_model_verifier,
                 primary_root=primary_root,
@@ -1890,7 +2084,7 @@ def _execute_claimed_card_worker(
                 diffstat=diffstat,
                 verify_receipt=verify_res,
                 round_num=verifier_rounds,
-                writer_model_family=str(card.opt("writer_model_family") or ""),
+                writer_model_family=eff_writer_family,
             )
             if not cm_res["passed"]:
                 if eff_self_heal and retries_used < max_self_heal_retries and verifier_rounds < max_verifier_rounds:
@@ -1932,6 +2126,85 @@ def _execute_claimed_card_worker(
                         extra_retry_prompt = eos_autopilot_kernel.scrub_secrets(cm_fb)[:1200]
                         continue
 
+                if eff_consult_before_reject and consult_rounds < eff_max_consult:
+                    consult_thread_id = f"consult:{ep.name}:{card.id}:e{claim_epoch}"
+                    raw_consult_summary = (
+                        f"[consult] {card_uid} (epoch={claim_epoch}, round={consult_rounds + 1}/{eff_max_consult}) "
+                        f"verifier non-pass ({cm_res['reason']}): {cm_res.get('feedback') or ''}"
+                    )
+                    consult_summary = eos_autopilot_kernel.scrub_secrets(raw_consult_summary).strip()[:1200]
+                    consult_retrying = False
+                    try:
+                        posted_consult = eos_board.post_message(
+                            primary_root,
+                            from_agent=agent_name,
+                            to="@coordinator",
+                            kind="consult",
+                            priority="normal",
+                            thread_id=consult_thread_id,
+                            epic=ep.name,
+                            card=card.id,
+                            message=consult_summary,
+                            update_presence=False,
+                            master_policy=master_policy,
+                        )
+                        consult_rounds += 1
+                        consult_info = {
+                            "posted": True,
+                            "thread_id": consult_thread_id,
+                            "message_id": posted_consult["id"],
+                            "rounds": consult_rounds,
+                            "wait_seconds": eff_consult_wait,
+                            "reply_received": False,
+                            "halted_reason": "",
+                        }
+                        if eff_consult_wait > 0.0:
+                            deadline = time.monotonic() + eff_consult_wait
+                            while time.monotonic() < deadline:
+                                halt_reason = _combined_halt_poll()
+                                if halt_reason:
+                                    consult_info["halted_reason"] = halt_reason
+                                    break
+                                board_msgs = eos_board.read_messages(primary_root, limit=100, fence=False)
+                                reply_msg = next(
+                                    (
+                                        m
+                                        for m in reversed(board_msgs)
+                                        if str(m.get("thread_id") or "") == consult_thread_id
+                                        and str(m.get("id") or "") != str(posted_consult["id"])
+                                        and str(m.get("from_agent") or "").strip() != agent_name
+                                    ),
+                                    None,
+                                )
+                                if reply_msg is not None:
+                                    consult_info["reply_received"] = True
+                                    consult_info["reply_id"] = reply_msg.get("id")
+                                    consult_info["reply_from"] = reply_msg.get("from_agent")
+                                    if verifier_rounds < max_verifier_rounds:
+                                        reply_txt = eos_autopilot_kernel.scrub_secrets(
+                                            str(reply_msg.get("message") or "")
+                                        ).strip()[:1200]
+                                        extra_retry_prompt = (
+                                            f"Consult guidance ({reply_msg.get('from_agent')}): {reply_txt}"
+                                        )
+                                        consult_retrying = True
+                                    break
+                                rem = deadline - time.monotonic()
+                                if rem <= 0.0:
+                                    break
+                                time.sleep(min(0.05, rem))
+                    except (eos_board.BoardPolicyError, eos_board.BoardPausedError, ValueError) as exc:
+                        consult_info = {
+                            "posted": False,
+                            "thread_id": consult_thread_id,
+                            "rounds": consult_rounds,
+                            "wait_seconds": eff_consult_wait,
+                            "reply_received": False,
+                            "error": str(exc),
+                        }
+                    if consult_retrying:
+                        continue
+
                 _safe_transition(
                     "HELD",
                     cross_model_status="fail",
@@ -1967,7 +2240,7 @@ def _execute_claimed_card_worker(
                     reason=cm_res["reason"],
                     diffstat=diffstat,
                     runner=runner_spec.name,
-                    profile=profile.name,
+                    profile=eff_profile.name,
                     duration_seconds=total_wall_seconds,
                     cost_usd=0.0,
                     attempt_epoch=claim_epoch,
@@ -1981,6 +2254,9 @@ def _execute_claimed_card_worker(
                     "outcome": "loss",
                     "phase": "HELD",
                     "reason": cm_res["reason"],
+                    "persona": persona_slug or None,
+                    "model_route": eff_route,
+                    "consult": consult_info,
                     "worktree": str(worktree_path),
                     "branch": branch_name,
                     "diffstat": diffstat,
@@ -1990,10 +2266,10 @@ def _execute_claimed_card_worker(
                     "run_token": eff_run_token,
                 }
 
-            # Cross-model PASS -> DONE or PR_OPENED
+            # Cross-model PASS -> DONE or PR_OPENED (read-only zero-diff audits never open code PRs)
             final_phase = "DONE"
             pr_result: dict[str, Any] | None = None
-            if auto_pr_enabled and auto_pr_owner_repo and branch_name:
+            if auto_pr_enabled and auto_pr_owner_repo and branch_name and has_non_empty_diff:
                 pr_result = open_guarded_autopilot_pr(
                     primary_root,
                     card=card,
@@ -2016,7 +2292,8 @@ def _execute_claimed_card_worker(
 
             _safe_transition(
                 final_phase,
-                has_non_empty_diff=True,
+                has_non_empty_diff=has_non_empty_diff,
+                readonly_audit_zero_diff=(not can_edit_code and not has_non_empty_diff),
                 diff_within_cap=True,
                 verify_receipt_fresh=True,
                 cross_model_status="pass",
@@ -2055,7 +2332,7 @@ def _execute_claimed_card_worker(
                 reason="verified_and_audited",
                 diffstat=diffstat,
                 runner=runner_spec.name,
-                profile=profile.name,
+                profile=eff_profile.name,
                 duration_seconds=total_wall_seconds,
                 cost_usd=0.0,
                 attempt_epoch=claim_epoch,
@@ -2069,6 +2346,9 @@ def _execute_claimed_card_worker(
                 "outcome": "win",
                 "phase": final_phase,
                 "reason": "verified_and_audited",
+                "persona": persona_slug or None,
+                "model_route": eff_route,
+                "consult": consult_info,
                 "worktree": str(worktree_path),
                 "branch": branch_name,
                 "diffstat": diffstat,
@@ -2118,7 +2398,7 @@ def _execute_claimed_card_worker(
             reason=fail_reason,
             diffstat=diffstat,
             runner=runner_spec.name,
-            profile=profile.name,
+            profile=eff_profile.name,
             duration_seconds=total_wall_seconds,
             cost_usd=0.0,
             attempt_epoch=claim_epoch,
@@ -2179,6 +2459,9 @@ def dispatch_epic(
     heartbeat_interval: float = DEFAULT_HEARTBEAT_SECONDS,
     reported_cost_usd: float | None = None,
     skip_crash_reconcile: bool = False,
+    consult_before_reject: bool | None = None,
+    consult_wait_seconds: float | None = None,
+    max_consult_rounds: int | None = None,
 ) -> dict[str, Any]:
     """Run one bounded Autopilot dispatch pass through Layer-1/v2 safety gates and local runners."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
@@ -2278,6 +2561,12 @@ def dispatch_epic(
         "trust_tier": "local_self",
         "human_promoted": False,
     }
+    first_persona_ok = True
+    first_persona_err = ""
+    first_persona: dict[str, Any] | None = None
+    first_route: dict[str, Any] = {}
+    eff_first_profile = profile
+
     if has_candidate:
         first_ep, first_card, _first_priv = candidates[0]
         q_clear, q_details = eos_autopilot_kernel.check_card_inbox_quarantine(
@@ -2285,8 +2574,15 @@ def dispatch_epic(
             epic_root=first_ep.root,
             repo_root=primary_root,
         )
+        first_persona_ok, first_persona_err, first_persona, first_route = _resolve_card_persona_and_route(
+            primary_root,
+            first_card,
+            repo_config=eff_rc,
+            is_quarantined=not q_clear,
+        )
+        eff_first_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=first_persona)
         cap_ok, cap_reason = eos_autopilot_kernel.check_capability(
-            profile,
+            eff_first_profile,
             required_cap,
             target_paths=first_card.lst("owns_paths"),
             repo_config=eff_rc,
@@ -2294,7 +2590,7 @@ def dispatch_epic(
         )
         if cap_ok and not dry_run and has_git:
             wt_cap_ok, wt_cap_reason = eos_autopilot_kernel.check_capability(
-                profile,
+                eff_first_profile,
                 "spawn_worktree",
                 target_paths=first_card.lst("owns_paths"),
                 repo_config=eff_rc,
@@ -2405,7 +2701,10 @@ def dispatch_epic(
                 if blocking_decisions:
                     gate_reason = "deny_blocking_decision"
                     break
-    if gate_allowed and frozen:
+    if gate_allowed and not first_persona_ok:
+        gate_allowed = False
+        gate_reason = first_persona_err or "deny_unknown_persona"
+    elif gate_allowed and frozen:
         gate_allowed = False
         gate_reason = "deny_autopilot_frozen"
     elif gate_allowed and fence_active:
@@ -2414,7 +2713,7 @@ def dispatch_epic(
 
     chain = eos_autopilot_kernel.MiddlewareChain(
         primary_root,
-        profile=profile,
+        profile=eff_first_profile,
         master_policy=eff_mp,
         repo_config=eff_rc,
         base_env=base_env,
@@ -2428,7 +2727,7 @@ def dispatch_epic(
         "once": bool(once),
         "repo_root": str(primary_root),
         "module_enabled": mod_enabled,
-        "profile": profile.to_dict(),
+        "profile": eff_first_profile.to_dict(),
         "runner": runner_spec.to_dict(),
         "requested_max_workers": requested_workers,
         "clamped_max_workers": clamped_workers,
@@ -2474,17 +2773,34 @@ def dispatch_epic(
         previews: list[dict[str, Any]] = []
         for ep, card, is_priv in candidates:
             card_uid = f"{ep.name}/{card.id}"
+            p_ok_d, p_err_d, p_spec_d, route_d = _resolve_card_persona_and_route(
+                primary_root,
+                card,
+                repo_config=eff_rc,
+                is_quarantined=False,
+            )
+            if not p_ok_d:
+                base_summary["gate_allowed"] = False
+                base_summary["gate_reason"] = p_err_d
+                return base_summary
+            ac_dict: dict[str, Any] = {
+                "id": card.id,
+                "uid": card_uid,
+                "epic_id": ep.name,
+                "title": card.title,
+                "status": "todo",
+                "stage": card.stage,
+                "tags": card.lst("tags"),
+                "scope": (card.body or "")[:300],
+            }
+            if p_spec_d is not None:
+                ac_dict["persona"] = p_spec_d["slug"]
+                ac_dict["persona_role"] = p_spec_d["role"]
+                ac_dict["persona_can_edit_code"] = p_spec_d["can_edit_code"]
+                if p_spec_d.get("guidance"):
+                    ac_dict["persona_guidance"] = p_spec_d["guidance"]
             ctx_pkt = ctx_mw.build_context(
-                active_card={
-                    "id": card.id,
-                    "uid": card_uid,
-                    "epic_id": ep.name,
-                    "title": card.title,
-                    "status": "todo",
-                    "stage": card.stage,
-                    "tags": card.lst("tags"),
-                    "scope": (card.body or "")[:300],
-                },
+                active_card=ac_dict,
                 active_epic={"id": ep.name, "title": ep.name},
                 ledger=ledger,
                 exclude_private=exclude_private,
@@ -2495,6 +2811,8 @@ def dispatch_epic(
                     "card_id": card.id,
                     "epic_id": ep.name,
                     "is_private": is_priv,
+                    "persona": p_spec_d["slug"] if p_spec_d else None,
+                    "model_route": route_d,
                     "outcome": "dry_run_preview",
                     "startup_context_chars": ctx_pkt["char_count"],
                     "methodology_recommendations": list(ctx_pkt.get("methodology_recommendations") or [])[:3],
@@ -2505,7 +2823,8 @@ def dispatch_epic(
         return base_summary
 
     # Filter eligible candidates before reserving atomic budget slots under autopilot_dispatch_lock.
-    eligible_candidates: list[tuple[epic_mod.Epic, epic_mod.Card, bool]] = []
+    eligible_candidates: list[tuple[epic_mod.Epic, epic_mod.Card, bool, dict[str, Any] | None, eos_autopilot_kernel.CapabilityProfile, dict[str, Any]]] = []
+    first_reject_reason = ""
     for ep, card, is_priv in candidates[:available_slots]:
         q_ok_loop, _q_info_loop = eos_autopilot_kernel.check_card_inbox_quarantine(
             card.meta,
@@ -2514,8 +2833,19 @@ def dispatch_epic(
         )
         if not q_ok_loop:
             continue
+        p_ok_loop, p_err_loop, p_spec_loop, route_loop = _resolve_card_persona_and_route(
+            primary_root,
+            card,
+            repo_config=eff_rc,
+            is_quarantined=not q_ok_loop,
+        )
+        if not p_ok_loop:
+            if not first_reject_reason:
+                first_reject_reason = p_err_loop
+            continue
+        cand_profile = eos_autopilot_kernel.clamp_profile_for_persona(profile, persona=p_spec_loop)
         card_ok, _c_reason = eos_autopilot_kernel.check_capability(
-            profile,
+            cand_profile,
             required_cap,
             target_paths=card.lst("owns_paths"),
             repo_config=eff_rc,
@@ -2530,11 +2860,11 @@ def dispatch_epic(
         cand_hist = eos_control_loops.collect_dispatch_cycle_history(primary_root, card_id=card.id)
         if eos_control_loops.detect_cyclic_dispatch_deadlock(cand_hist, card_id=card.id).get("cyclic_loop_detected"):
             continue
-        eligible_candidates.append((ep, card, is_priv))
+        eligible_candidates.append((ep, card, is_priv, p_spec_loop, cand_profile, route_loop))
 
     if not eligible_candidates:
         base_summary["gate_allowed"] = False
-        base_summary["gate_reason"] = "deny_no_eligible_candidates"
+        base_summary["gate_reason"] = first_reject_reason or "deny_no_eligible_candidates"
         return base_summary
 
     try:
@@ -2544,7 +2874,7 @@ def dispatch_epic(
 
     cand_payloads: list[dict[str, Any]] = []
     pre_tokens: list[str] = []
-    for ep, card, _is_priv in eligible_candidates:
+    for ep, card, _is_priv, _p_spec, _c_prof, _c_route in eligible_candidates:
         rtok = uuid.uuid4().hex
         pre_tokens.append(rtok)
         cand_payloads.append(
@@ -2594,16 +2924,17 @@ def dispatch_epic(
         pass
 
     claimed_jobs: list[dict[str, Any]] = []
-    for idx, (ep, card, is_priv) in enumerate(eligible_candidates):
+    for idx, (ep, card, is_priv, cand_persona, cand_profile, cand_route) in enumerate(eligible_candidates):
         if idx >= len(reserved_slots):
             break
         res_obj = reserved_slots[idx]
         res_id = str(res_obj["reservation_id"])
         run_token = str(res_obj.get("run_token") or pre_tokens[idx])
+        worker_prefix = str(cand_persona["slug"]) if cand_persona is not None else agent_prefix
         slot = 1
-        while f"{agent_prefix}-{slot}" in used_agent_names:
+        while f"{worker_prefix}-{slot}" in used_agent_names:
             slot += 1
-        worker_agent = f"{agent_prefix}-{slot}"
+        worker_agent = f"{worker_prefix}-{slot}"
         used_agent_names.add(worker_agent)
         next_epoch = epic_mod.card_claim_epoch(card) + 1
         worker_session_id = f"autopilot-{os.getpid()}-{ep.name}-{card.id}-e{next_epoch}-{secrets.token_hex(3)}"
@@ -2613,7 +2944,7 @@ def dispatch_epic(
                 card.id,
                 agent=worker_agent,
                 session_id=worker_session_id,
-                note=f"Autopilot dispatch ({profile.name}/{runner_spec.name})",
+                note=f"Autopilot dispatch ({cand_profile.name}/{runner_spec.name})",
                 worktree="auto" if has_git else None,
                 owns_paths=card.lst("owns_paths") or None,
                 owner_pid=os.getpid(),
@@ -2673,6 +3004,9 @@ def dispatch_epic(
                 "run_id": j_entry["run_id"],
                 "run_token": run_token,
                 "reservation_id": res_id,
+                "persona_spec": cand_persona,
+                "profile": cand_profile,
+                "model_route": cand_route,
             }
         )
 
@@ -2702,6 +3036,9 @@ def dispatch_epic(
         "heartbeat_interval": float(heartbeat_interval),
         "reported_cost_usd": reported_cost_usd,
         "expected_mandate_epoch": initial_mandate_epoch,
+        "consult_before_reject": consult_before_reject,
+        "consult_wait_seconds": consult_wait_seconds,
+        "max_consult_rounds": max_consult_rounds,
     }
 
     results: list[dict[str, Any]] = []
@@ -2719,7 +3056,7 @@ def dispatch_epic(
                 has_git=has_git,
                 agent_name=job["agent_name"],
                 runner_spec=runner_spec,
-                profile=profile,
+                profile=job["profile"],
                 chain=chain,
                 ctx_mw=ctx_mw,
                 ledger=ledger,
@@ -2737,6 +3074,8 @@ def dispatch_epic(
                 run_id=job["run_id"],
                 run_token=job["run_token"],
                 reservation_id=job["reservation_id"],
+                persona_spec=job["persona_spec"],
+                model_route=job["model_route"],
                 **worker_extra_kwargs,
             )
         )
@@ -2755,7 +3094,7 @@ def dispatch_epic(
                     has_git=has_git,
                     agent_name=job["agent_name"],
                     runner_spec=runner_spec,
-                    profile=profile,
+                    profile=job["profile"],
                     chain=chain,
                     ctx_mw=ctx_mw,
                     ledger=ledger,
@@ -2773,6 +3112,8 @@ def dispatch_epic(
                     run_id=job["run_id"],
                     run_token=job["run_token"],
                     reservation_id=job["reservation_id"],
+                    persona_spec=job["persona_spec"],
+                    model_route=job["model_route"],
                     **worker_extra_kwargs,
                 )
                 for job in claimed_jobs

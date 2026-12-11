@@ -294,6 +294,8 @@ def _collect_unread_directives(bdir: Path, *, allow_governance_markers: bool = F
         if str(msg.get("approval_state") or "").strip().lower() == "rejected":
             continue
         kind = str(msg.get("kind") or "note").strip().lower()
+        if kind == "consult":
+            continue
         priority = str(msg.get("priority") or "normal").strip().lower()
         if kind != "directive" and priority not in ("high", "critical"):
             continue
