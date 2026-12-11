@@ -55,7 +55,7 @@ _DEFAULT_WORKFLOW_CID_RE = re.compile(r"^(?:[A-Z0-9]+)-[A-Za-z0-9-]+$")
 _DEFAULT_D_ID_RE = re.compile(r"^D-\d{8}-\d+$")
 _DEFAULT_OPTIONAL_KEYS: frozenset[str] = frozenset({
     "kind", "severity", "lane", "gate", "priority", "hold", "visibility", "stream",
-    "persona", "ac_format", "awaiting", "question", "owns_paths", "spec", "tags",
+    "persona", "ac_format", "team", "awaiting", "question", "owns_paths", "spec", "tags",
     "review_contract", "requires_capabilities", "model_profile", "budget", "resources",
 })
 _DEFAULT_EXTRA_META_FORBIDDEN_KEYS: frozenset[str] = frozenset({
@@ -148,7 +148,7 @@ def _load_yaml_file(path: Path, *, root_dir: Path) -> dict[str, Any]:
 
 def _discover_entries(subdir: str, *, repo_root: Path | None = None) -> dict[str, dict[str, Any]]:
     entries: dict[str, dict[str, Any]] = {}
-    strict_symlinks = subdir == "workflows"
+    strict_symlinks = subdir in ("workflows", "teams")
     if strict_symlinks and repo_root is not None:
         rr = Path(repo_root).expanduser().resolve()
         local_templates_dir = rr / "eos" / "templates"
@@ -445,6 +445,185 @@ def enable_persona_template(
         "updated": updated,
         "skipped": skipped,
         "personas": {s: personas_map[s] for s in target_slugs if s in personas_map},
+    }
+
+
+def _is_human_team_member(token: str) -> bool:
+    """Return True if ``token`` represents a human team member (``human`` or ``human:<handle>``)."""
+    clean = str(token or "").strip()
+    low = clean.lower()
+    if low == "human":
+        return True
+    if low.startswith("human:"):
+        return bool(clean.split(":", 1)[1].strip())
+    return False
+
+
+def _scan_repo_yaml_if_applicable(
+    data: dict[str, Any],
+    *,
+    kind_label: str,
+    slug: str,
+    repo_root: Path | None = None,
+) -> None:
+    if str(data.get("_source") or "") == "repo" and data.get("_path"):
+        file_path = Path(str(data["_path"]))
+        if file_path.is_symlink() or not file_path.is_file():
+            raise BlueprintError(f"Refusing invalid or symlinked {kind_label} path {file_path}")
+        try:
+            import eos_skills  # noqa: PLC0415
+        except ImportError:
+            try:
+                from . import eos_skills  # type: ignore[no-redef]
+            except ImportError:
+                eos_skills = None  # type: ignore[assignment]
+        if eos_skills is not None:
+            raw_text = file_path.read_text(encoding="utf-8")
+            scan = eos_skills.scan_skill_content(raw_text, repo_root=repo_root)
+            if not scan.get("clean"):
+                findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
+                raise BlueprintError(f"Security scan rejected {kind_label} {slug!r}: {findings}")
+
+
+def _validate_team_template_data(
+    slug: str,
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Validate pure-YAML Named Agent Team metadata (zero executable keys, valid roster fields)."""
+    _assert_no_forbidden_exec_keys(data, context=f"Team template {slug!r}")
+    _scan_repo_yaml_if_applicable(data, kind_label="team template", slug=slug, repo_root=repo_root)
+
+    if "title" in data and data["title"] is not None and not isinstance(data["title"], str):
+        raise BlueprintError(f"Team template {slug!r} 'title' must be a string")
+    if "description" in data and data["description"] is not None and not isinstance(data["description"], str):
+        raise BlueprintError(f"Team template {slug!r} 'description' must be a string")
+
+    members = data.get("members")
+    if not isinstance(members, list) or not members or not all(isinstance(m, str) and m.strip() for m in members):
+        raise BlueprintError(f"Team template {slug!r} 'members' must be a non-empty list of non-empty strings")
+    for m in members:
+        m_clean = m.strip()
+        if m_clean.lower().startswith("human:") and not m_clean.split(":", 1)[1].strip():
+            raise BlueprintError(f"Team template {slug!r} has empty human handle in member {m!r}")
+
+    if "lead" in data and data["lead"] is not None:
+        lead = data["lead"]
+        if not isinstance(lead, str) or not lead.strip():
+            raise BlueprintError(f"Team template {slug!r} 'lead' must be a non-empty string")
+        lead_clean = lead.strip()
+        if lead_clean.lower().startswith("human:") and not lead_clean.split(":", 1)[1].strip():
+            raise BlueprintError(f"Team template {slug!r} has empty human handle in lead {lead!r}")
+
+    if "default_workflow" in data and data["default_workflow"] is not None:
+        dw = data["default_workflow"]
+        if not isinstance(dw, str) or not dw.strip():
+            raise BlueprintError(f"Team template {slug!r} 'default_workflow' must be a non-empty string")
+
+    if "tags" in data and data["tags"] is not None:
+        tags = data["tags"]
+        if not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
+            raise BlueprintError(f"Team template {slug!r} 'tags' must be a list of non-empty strings")
+
+    return data
+
+
+def list_teams(*, repo_root: Path | str | None = None) -> list[dict[str, Any]]:
+    """Return metadata summaries for all available opt-in Named Agent Teams."""
+    rr = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    entries = _discover_entries("teams", repo_root=rr)
+    out: list[dict[str, Any]] = []
+    for slug in sorted(entries):
+        d = _validate_team_template_data(slug, dict(entries[slug]), repo_root=rr)
+        out.append({
+            "name": slug,
+            "title": str(d.get("title") or slug),
+            "description": str(d.get("description") or "").strip(),
+            "lead": str(d["lead"]).strip() if d.get("lead") is not None else None,
+            "members": [str(m).strip() for m in (d.get("members") or [])],
+            "default_workflow": str(d["default_workflow"]).strip() if d.get("default_workflow") is not None else None,
+            "tags": [str(t).strip() for t in (d.get("tags") or [])],
+            "source": str(d.get("_source") or "builtin"),
+        })
+    return out
+
+
+def load_team(name: str, *, repo_root: Path | str | None = None) -> dict[str, Any]:
+    """Load and validate a single Named Agent Team definition by slug."""
+    slug = _validate_slug(name, kind="team")
+    rr = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    entries = _discover_entries("teams", repo_root=rr)
+    if slug not in entries:
+        avail = ", ".join(sorted(entries)) or "none"
+        raise BlueprintError(f"Unknown team {slug!r} (available: {avail})")
+    data = dict(entries[slug])
+    _validate_team_template_data(slug, data, repo_root=rr)
+    return data
+
+
+def enable_team(
+    repo_root: Path | str,
+    slug: str,
+    *,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Opt-in enable all catalog persona members of a Named Agent Team in ``eos/eos_repo_config.yaml``."""
+    try:
+        import eos_skills  # noqa: PLC0415
+    except ImportError:
+        from . import eos_skills  # type: ignore[no-redef]
+
+    rr = Path(repo_root).expanduser().resolve()
+    team_data = load_team(slug, repo_root=rr)
+    clean_slug = str(team_data.get("name") or slug).strip().lower()
+
+    tpl_path = Path(str(team_data.get("_path") or ""))
+    if not tpl_path.is_file() or tpl_path.is_symlink():
+        raise BlueprintError(f"Refusing invalid or symlinked team template path for {clean_slug!r}")
+    raw_text = tpl_path.read_text(encoding="utf-8")
+    scan = eos_skills.scan_skill_content(raw_text, repo_root=rr)
+    if not scan.get("clean"):
+        findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
+        raise BlueprintError(f"Security scan rejected team {clean_slug!r}: {findings}")
+
+    catalog_personas = {item["name"] for item in list_persona_templates(repo_root=rr)}
+    enabled_personas: list[str] = []
+    already_enabled: list[str] = []
+    human_members: list[str] = []
+    adhoc_members: list[str] = []
+    seen_members: set[str] = set()
+
+    for raw_member in team_data.get("members") or []:
+        member_clean = str(raw_member).strip()
+        member_key = member_clean.lower()
+        if member_key in seen_members:
+            continue
+        seen_members.add(member_key)
+        if _is_human_team_member(member_clean):
+            human_members.append(member_clean)
+            continue
+        if member_key in catalog_personas:
+            res = enable_persona_template(rr, member_key, dry_run=dry_run, force=force)
+            if member_key in (res.get("enabled") or []):
+                enabled_personas.append(member_key)
+            elif member_key in (res.get("skipped") or []):
+                already_enabled.append(member_key)
+            continue
+        adhoc_members.append(member_clean)
+
+    return {
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "team": clean_slug,
+        "title": str(team_data.get("title") or clean_slug),
+        "lead": str(team_data["lead"]).strip() if team_data.get("lead") is not None else None,
+        "enabled_personas": enabled_personas,
+        "already_enabled": already_enabled,
+        "human_members": human_members,
+        "adhoc_members": adhoc_members,
+        "default_workflow": str(team_data["default_workflow"]).strip() if team_data.get("default_workflow") is not None else None,
     }
 
 
@@ -876,6 +1055,9 @@ def _format_card_summary(c: dict[str, Any], *, include_key: bool = False) -> dic
         out["persona"] = extra["persona"]
     if extra.get("ac_format"):
         out["ac_format"] = extra["ac_format"]
+    team_val = c.get("team") or extra.get("team")
+    if team_val:
+        out["team"] = team_val
     return out
 
 
@@ -889,25 +1071,41 @@ def _collect_persona_status(
     apply_enable: bool,
     eff_cfg: dict[str, Any] | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Return ``(missing_personas, enabled_personas, warnings)`` for planned cards."""
+    """Return ``(missing_personas, enabled_personas, warnings)`` for planned cards and referenced teams."""
     cfg = eff_cfg if eff_cfg is not None else eos_config.load_repo_config(repo_root=repo_root)
     enabled_keys = {
         str(k).strip().lower()
         for k in (cfg.get("personas") or {}).keys()
         if str(k).strip()
     }
-    ref_personas = sorted({
+    avail_templates = {item["name"] for item in list_persona_templates(repo_root=repo_root)}
+    ref_set: set[str] = {
         str((c.get("extra_meta") or {}).get("persona") or "").strip()
         for c in plan
         if str((c.get("extra_meta") or {}).get("persona") or "").strip()
+    }
+    ref_teams = sorted({
+        str(c.get("team") or (c.get("extra_meta") or {}).get("team") or "").strip().lower()
+        for c in plan
+        if str(c.get("team") or (c.get("extra_meta") or {}).get("team") or "").strip()
     })
+    for team_slug in ref_teams:
+        team_data = load_team(team_slug, repo_root=repo_root)
+        for raw_member in team_data.get("members") or []:
+            member_clean = str(raw_member).strip()
+            if not member_clean or _is_human_team_member(member_clean):
+                continue
+            member_key = member_clean.lower()
+            if member_key in avail_templates:
+                ref_set.add(member_key)
+
+    ref_personas = sorted(ref_set)
     missing = [p for p in ref_personas if p.lower() not in enabled_keys]
     enabled_list: list[str] = []
     warnings: list[str] = []
     if not missing:
         return missing, enabled_list, warnings
     if enable_personas and apply_enable:
-        avail_templates = {item["name"] for item in list_persona_templates(repo_root=repo_root)}
         for p_slug in missing:
             norm_slug = p_slug.lower()
             if norm_slug in avail_templates:
@@ -1324,26 +1522,16 @@ def _format_loop_contract(loop_cfg: dict[str, Any], *, iteration: int | None = N
 
 def _validate_workflow_data(slug: str, data: dict[str, Any], *, repo_root: Path | None = None) -> dict[str, Any]:
     _assert_no_forbidden_exec_keys(data, context=f"Workflow {slug!r}")
-    if str(data.get("_source") or "") == "repo" and data.get("_path"):
-        wf_path = Path(str(data["_path"]))
-        if wf_path.is_symlink() or not wf_path.is_file():
-            raise BlueprintError(f"Refusing invalid or symlinked workflow path {wf_path}")
-        try:
-            import eos_skills  # noqa: PLC0415
-        except ImportError:
-            try:
-                from . import eos_skills  # type: ignore[no-redef]
-            except ImportError:
-                eos_skills = None  # type: ignore[assignment]
-        if eos_skills is not None:
-            raw_text = wf_path.read_text(encoding="utf-8")
-            scan = eos_skills.scan_skill_content(raw_text, repo_root=repo_root)
-            if not scan.get("clean"):
-                findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
-                raise BlueprintError(f"Security scan rejected workflow {slug!r}: {findings}")
+    _scan_repo_yaml_if_applicable(data, kind_label="workflow", slug=slug, repo_root=repo_root)
 
     if "objective" in data and data["objective"] is not None and not isinstance(data["objective"], str):
         raise BlueprintError(f"Workflow {slug!r} 'objective' must be a string")
+    if "team" in data and data["team"] is not None:
+        raw_wf_team = data["team"]
+        if not isinstance(raw_wf_team, str) or not raw_wf_team.strip():
+            raise BlueprintError(f"Workflow {slug!r} 'team' must be a non-empty string")
+        if "{{" not in raw_wf_team:
+            load_team(raw_wf_team, repo_root=repo_root)
     if "loop" in data and data["loop"] is not None:
         _validate_loop_block(data["loop"], context=f"Workflow {slug!r}")
 
@@ -1363,6 +1551,12 @@ def _validate_workflow_data(slug: str, data: dict[str, Any], *, repo_root: Path 
             inc = step.get("include_workflow")
             if not isinstance(inc, str) or not inc.strip():
                 raise BlueprintError(f"Workflow {slug!r} steps[{idx}] 'include_workflow' must be a non-empty string")
+        if "team" in step and step["team"] is not None:
+            raw_step_team = step["team"]
+            if not isinstance(raw_step_team, str) or not raw_step_team.strip():
+                raise BlueprintError(f"Workflow {slug!r} steps[{idx}] 'team' must be a non-empty string")
+            if "{{" not in raw_step_team:
+                load_team(raw_step_team, repo_root=repo_root)
     return data
 
 
@@ -1396,6 +1590,7 @@ def list_workflows(*, repo_root: Path | None = None, include_blueprints: bool = 
             "title": str(d.get("title") or slug),
             "description": str(d.get("description") or "").strip(),
             "objective": str(d.get("objective") or "").strip(),
+            "team": str(d["team"]).strip() if d.get("team") is not None else None,
             "kind": kind,
             "step_count": len(steps),
             "has_includes": has_includes,
@@ -1458,6 +1653,7 @@ def _build_workflow_card_node(
     stage_override: str | None = None,
     title_suffix: str = "",
     loop_note: str = "",
+    team_slug: str | None = None,
 ) -> dict[str, Any]:
     tpl_name = _substitute_str(str(entry.get("template") or "").strip(), resolved_vars).strip()
     base = (
@@ -1495,6 +1691,8 @@ def _build_workflow_card_node(
     scope = _substitute_str(str(entry.get("scope") or base.get("scope") or ""), resolved_vars).strip()
     acceptance = _substitute_str(str(entry.get("acceptance") or base.get("acceptance") or ""), resolved_vars).strip()
     key_facts = _substitute_str(str(entry.get("key_facts") or base.get("key_facts") or ""), resolved_vars).strip()
+    if team_slug:
+        key_facts = _append_text_block(key_facts, f"Team: {team_slug}")
     if loop_note:
         acceptance = _append_text_block(acceptance, loop_note)
         key_facts = _append_text_block(key_facts, loop_note)
@@ -1508,6 +1706,8 @@ def _build_workflow_card_node(
     for k_meta in ("visibility", "stream", "persona", "ac_format"):
         if entry.get(k_meta) is not None:
             extra_meta[k_meta] = _substitute_value(entry.get(k_meta), resolved_vars)
+    if team_slug and "team" in allowed_extra:
+        extra_meta["team"] = team_slug
     if entry.get("methodology") is not None and "methodology" in allowed_extra:
         extra_meta["methodology"] = _substitute_value(entry.get("methodology"), resolved_vars)
 
@@ -1515,7 +1715,7 @@ def _build_workflow_card_node(
         {k: v for k, v in extra_meta.items() if k in allowed_extra},
         module_schema,
     )
-    return {
+    node_out: dict[str, Any] = {
         "key": full_key,
         "explicit_id": explicit_id,
         "title": title,
@@ -1536,6 +1736,9 @@ def _build_workflow_card_node(
         "depends_on_keys": [],
         "external_depends_on": [],
     }
+    if team_slug:
+        node_out["team"] = team_slug
+    return node_out
 
 
 def plan_workflow(
@@ -1546,6 +1749,7 @@ def plan_workflow(
     max_depth: int = DEFAULT_MAX_WORKFLOW_DEPTH,
     epic: Any | None = None,
     epic_mod: Any | None = None,
+    team: str | None = None,
 ) -> dict[str, Any]:
     """Expand a composable workflow DAG in memory without writing files."""
     if isinstance(max_depth, bool) or not isinstance(max_depth, int) or max_depth < 0:
@@ -1589,8 +1793,29 @@ def plan_workflow(
 
     root_vars = _resolve_variables(root_wf, variables)
     included_workflows: list[str] = []
+    team_cache: dict[str, dict[str, Any]] = {}
     depth_tracker = [0]
     card_count_tracker = [0]
+
+    def _resolve_team_slug(raw_team: Any, *, cur_vars: dict[str, str], context: str) -> str | None:
+        if raw_team is None:
+            return None
+        if not isinstance(raw_team, str) or not raw_team.strip():
+            raise BlueprintError(f"{context} 'team' must be a non-empty string")
+        sub = _substitute_str(raw_team, cur_vars).strip()
+        if not sub:
+            raise BlueprintError(f"{context} 'team' must be a non-empty string")
+        slug = _validate_slug(sub, kind="team")
+        if slug not in team_cache:
+            team_cache[slug] = load_team(slug, repo_root=eff_repo_root)
+        return slug
+
+    if team is not None:
+        if not isinstance(team, str) or not team.strip():
+            raise BlueprintError(f"Workflow {root_slug!r} 'team' override must be a non-empty string")
+        root_team_slug = _resolve_team_slug(team, cur_vars=root_vars, context=f"Workflow {root_slug!r}")
+    else:
+        root_team_slug = _resolve_team_slug(root_wf.get("team"), cur_vars=root_vars, context=f"Workflow {root_slug!r}")
 
     def _add_card_checked(bucket: list[dict[str, Any]], node: dict[str, Any]) -> None:
         card_count_tracker[0] += 1
@@ -1610,6 +1835,7 @@ def plan_workflow(
         stack: tuple[str, ...],
         call_states: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
         stage_override: str | None,
+        wf_team: str | None,
     ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
         depth_tracker[0] = max(depth_tracker[0], depth)
         req_mods = [str(m).strip() for m in (wf_data.get("required_modules") or []) if str(m).strip()]
@@ -1662,6 +1888,17 @@ def plan_workflow(
                         f"(allowed: {', '.join(eff_stages)})"
                     )
                 step_stage_override = so
+
+            step_explicit_team = (
+                _resolve_team_slug(
+                    step.get("team"),
+                    cur_vars=current_vars,
+                    context=f"Workflow {wf_slug!r} step {step_key!r}",
+                )
+                if "team" in step and step.get("team") is not None
+                else None
+            )
+            step_team = step_explicit_team if step_explicit_team is not None else wf_team
 
             inc_raw = step.get("include_workflow")
             if inc_raw is not None:
@@ -1723,6 +1960,8 @@ def plan_workflow(
                             stack=(*stack, child_slug),
                             call_states=(*call_states, (child_slug, child_vars_sig)),
                             stage_override=step_stage_override,
+                            inherited_team=step_team,
+                            explicit_team_override=step_explicit_team,
                         )
                         loop_note = _format_loop_contract(step_loop, iteration=it)
                         for nd in c_nodes:
@@ -1753,6 +1992,8 @@ def plan_workflow(
                         stack=(*stack, child_slug),
                         call_states=(*call_states, (child_slug, child_vars_sig)),
                         stage_override=step_stage_override,
+                        inherited_team=step_team,
+                        explicit_team_override=step_explicit_team,
                     )
                     loop_note = _format_loop_contract(step_loop) if step_loop is not None else ""
                     for nd in c_nodes:
@@ -1782,6 +2023,7 @@ def plan_workflow(
                             stage_override=step_stage_override,
                             title_suffix=f"(iteration {it}/{n_iters})",
                             loop_note=loop_note,
+                            team_slug=step_team,
                         )
                         if it > 1:
                             nd["depends_on_keys"].append(iter_keys[-1])
@@ -1804,6 +2046,7 @@ def plan_workflow(
                         allowed_extra=allowed_extra,
                         stage_override=step_stage_override,
                         loop_note=loop_note,
+                        team_slug=step_team,
                     )
                     _add_card_checked(expanded_nodes, nd)
                     nodes_by_key[full_key] = nd
@@ -1869,7 +2112,19 @@ def plan_workflow(
         stack: tuple[str, ...],
         call_states: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
         stage_override: str | None,
+        inherited_team: str | None,
+        explicit_team_override: str | None = None,
     ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+        if explicit_team_override is not None:
+            eff_wf_team = explicit_team_override
+        elif depth > 0 and wf_data.get("team") is not None:
+            eff_wf_team = _resolve_team_slug(
+                wf_data.get("team"),
+                cur_vars=current_vars,
+                context=f"Workflow {wf_slug!r}",
+            )
+        else:
+            eff_wf_team = inherited_team
         wf_loop = (
             _validate_loop_block(wf_data["loop"], context=f"Workflow {wf_slug!r}", variables=current_vars)
             if wf_data.get("loop") is not None
@@ -1891,6 +2146,7 @@ def plan_workflow(
                     stack=stack,
                     call_states=call_states,
                     stage_override=stage_override,
+                    wf_team=eff_wf_team,
                 )
                 loop_note = _format_loop_contract(wf_loop, iteration=it)
                 for nd in it_nodes:
@@ -1920,6 +2176,7 @@ def plan_workflow(
             stack=stack,
             call_states=call_states,
             stage_override=stage_override,
+            wf_team=eff_wf_team,
         )
         if wf_loop is not None and not wf_loop.get("unroll"):
             loop_note = _format_loop_contract(wf_loop)
@@ -1942,6 +2199,8 @@ def plan_workflow(
         stack=(root_slug,),
         call_states=((root_slug, root_vars_sig),),
         stage_override=None,
+        inherited_team=root_team_slug,
+        explicit_team_override=root_team_slug,
     )
 
     objective = _substitute_str(str(root_wf.get("objective") or ""), root_vars).strip()
@@ -2009,6 +2268,12 @@ def plan_workflow(
 
     planned_cards = _assign_concrete_ids(existing_ids)
 
+    teams_referenced: list[str] = []
+    for c in planned_cards:
+        t_val = str(c.get("team") or (c.get("extra_meta") or {}).get("team") or "").strip()
+        if t_val and t_val not in teams_referenced:
+            teams_referenced.append(t_val)
+
     warnings: list[str] = []
     if eff_repo_root is not None:
         try:
@@ -2030,6 +2295,8 @@ def plan_workflow(
         "title": _substitute_str(str(root_wf.get("title") or root_slug), root_vars).strip(),
         "description": _substitute_str(str(root_wf.get("description") or ""), root_vars).strip(),
         "objective": objective,
+        "team": root_team_slug,
+        "teams_referenced": teams_referenced,
         "loop": root_loop,
         "depth_reached": depth_tracker[0],
         "max_depth": eff_max_depth,
@@ -2067,6 +2334,7 @@ def apply_workflow(
     dry_run: bool = False,
     enable_personas: bool = False,
     max_depth: int = DEFAULT_MAX_WORKFLOW_DEPTH,
+    team: str | None = None,
 ) -> dict[str, Any]:
     """Expand and atomically apply a composable workflow DAG to ``epic`` under ``epic_lock``."""
     repo_root = epic.repo_root or epic.root
@@ -2077,6 +2345,7 @@ def apply_workflow(
         max_depth=max_depth,
         epic=epic,
         epic_mod=epic_mod,
+        team=team,
     )
     root_slug = preview["workflow"]
 
@@ -2098,6 +2367,8 @@ def apply_workflow(
             "workflow": root_slug,
             "kind": preview["kind"],
             "objective": preview["objective"],
+            "team": preview.get("team"),
+            "teams_referenced": list(preview.get("teams_referenced") or []),
             "loop": preview["loop"],
             "depth_reached": preview["depth_reached"],
             "included_workflows": preview["included_workflows"],
@@ -2117,6 +2388,7 @@ def apply_workflow(
             max_depth=max_depth,
             epic=epic,
             epic_mod=epic_mod,
+            team=team,
         )
         return locked_plan["cards"]
 
@@ -2136,6 +2408,8 @@ def apply_workflow(
         "workflow": root_slug,
         "kind": preview["kind"],
         "objective": preview["objective"],
+        "team": preview.get("team"),
+        "teams_referenced": list(preview.get("teams_referenced") or []),
         "loop": preview["loop"],
         "depth_reached": preview["depth_reached"],
         "included_workflows": preview["included_workflows"],

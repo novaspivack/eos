@@ -2,6 +2,7 @@ name: full-sdlc-delivery
 title: "Full SDLC Delivery Workflow (Onramp -> Design -> Harden -> Docs -> QA)"
 description: "End-to-end composable workflow from Product Onramp and Rigorous Design Loop through cross-seam hardening, living-docs sync, and QA sign-off."
 objective: "Take a feature from requirements and architecture on-ramp through rigorous design, hardened implementation, living-docs sync, and QA sign-off."
+team: core_delivery
 vars:
   product: "Target Product"
   feature: "Target Feature"

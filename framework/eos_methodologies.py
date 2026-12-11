@@ -195,6 +195,7 @@ VALID_METHODOLOGY_KINDS: tuple[str, ...] = (
     "blueprint",
     "workflow",
     "composable_workflow",
+    "team",
     "skill",
 )
 
@@ -255,8 +256,9 @@ _KIND_ORDER: dict[str, int] = {
     "composable_workflow": 1,
     "card_template": 2,
     "blueprint": 3,
-    "skill": 4,
-    "handbook": 5,
+    "team": 4,
+    "skill": 5,
+    "handbook": 6,
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -927,6 +929,57 @@ def _index_templates_and_blueprints(repo_root: Path, resolved_root: Path) -> lis
             }
         )
 
+    try:
+        team_entries = eos_blueprints._discover_entries("teams", repo_root=repo_root)
+    except Exception:
+        team_entries = {}
+    for slug in sorted(team_entries):
+        d = team_entries[slug]
+        raw_path = Path(str(d.get("_path") or ""))
+        if not raw_path.is_file() or raw_path.is_symlink():
+            continue
+        try:
+            raw_text = _read_regular_file_nofollow(raw_path)
+        except OSError:
+            continue
+        title = _clean_single_line(str(d.get("title") or slug), max_len=100)
+        desc = _clean_single_line(str(d.get("description") or title), max_len=MAX_DESCRIPTION_CHARS)
+        lead = str(d.get("lead") or "").strip()
+        members = [str(m).strip() for m in (d.get("members") or []) if str(m).strip()]
+        default_wf = str(d.get("default_workflow") or "").strip()
+        raw_tags = [
+            *[str(t).strip() for t in (d.get("tags") or []) if str(t).strip()],
+            "team",
+        ]
+        tags = list(dict.fromkeys(raw_tags))[:10]
+        out.append(
+            {
+                "id": f"team:{slug}",
+                "name": slug,
+                "kind": "team",
+                "description": desc,
+                "path": _display_path(raw_path, resolved_root),
+                "sha256": _sha256_text(raw_text),
+                "keywords": _bounded_keywords(
+                    slug,
+                    title,
+                    desc,
+                    tags,
+                    lead,
+                    members,
+                    default_wf,
+                    "team",
+                    "roster",
+                ),
+                "stage": "S1",
+                "tags": tags,
+                "lead": lead or None,
+                "members": members,
+                "default_workflow": default_wf or None,
+                "source": str(d.get("_source") or "builtin"),
+            }
+        )
+
     return out
 
 
@@ -1202,7 +1255,7 @@ def build_skill_sandbox_envelope(
 
 
 def _is_trusted_builtin_doc(kind: str, display_path: str) -> bool:
-    if kind not in ("handbook", "card_template", "blueprint", "workflow", "composable_workflow"):
+    if kind not in ("handbook", "card_template", "blueprint", "workflow", "composable_workflow", "team"):
         return False
     norm = _normalize_rel_path(display_path).lower()
     return any(norm.startswith(prefix) for prefix in _BUILTIN_TRUSTED_PREFIXES)

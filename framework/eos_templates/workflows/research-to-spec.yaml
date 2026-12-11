@@ -2,6 +2,7 @@ name: research-to-spec
 title: "Research-to-Spec Discovery & Dialectical Lock Workflow"
 description: "Composable workflow chaining Breakthrough Discovery -> Dialectical Panel -> Verified Spec Lock & Plan Gate Sign-Off."
 objective: "Discover a non-obvious solution, stress-test it via a Dialectical Panel, and lock a verified implementation spec."
+team: research_lab
 vars:
   topic: "Target Problem or Feature"
   problem: "Hard Problem or Open Research Question"
