@@ -71,6 +71,8 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "93` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
+        "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md",
+        "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md",
         "personas catalog",
         "backlog hygiene",
         "epic.py bulk",
@@ -192,7 +194,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "43` step-by-step operational handbooks",
+        "45` step-by-step operational handbooks",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -270,12 +272,14 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "43 operational handbooks",
+        "45 operational handbooks",
         "eos guard",
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
+        "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md",
+        "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md",
         "personas catalog",
         "backlog hygiene",
         "epic.py bulk",
@@ -461,13 +465,16 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     assert "deps check" in res_opt_c["reply"]
     assert "related_repos" in res_opt_c["reply"]
     assert "epic.py lease" in res_opt_c["reply"]
+    assert "human_review" in res_opt_c["reply"]
+    assert "QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md" in res_opt_c["reply"]
 
     # 13. v1.10.0 Personas, Teams, Composable Workflows, Panels, Backlog Hygiene, Bulk Ops & Breakthrough Discovery
     for prompt, expected_tokens in (
-        ("How do personas catalog, personas enable, teams list, and product-onramp work?", ["personas catalog", "product-onramp", "codebase_mapper", "core_delivery"]),
+        ("How do personas catalog, personas enable, teams list, and product-onramp work?", ["personas catalog", "product-onramp", "codebase_mapper", "core_delivery", "WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md"]),
         ("How do workflow plan, loop evaluate, methodology recommend, and /eos-flow work?", ["research-to-spec", "loop evaluate", "methodology", "/eos-flow"]),
         ("How do epic.py backlog hygiene and epic.py bulk work?", ["backlog hygiene", "eos_bulk.py", "PRIV-06"]),
-        ("How do breakthrough-discovery and dialectical-panel work?", ["breakthrough-discovery", "dialectical-panel", "BREAKTHROUGH_DISCOVERY_HANDBOOK.md", "/eos-panel"]),
+        ("How do breakthrough-discovery and dialectical-panel work?", ["breakthrough-discovery", "dialectical-panel", "BREAKTHROUGH_DISCOVERY_HANDBOOK.md", "/eos-panel", "human_role"]),
+        ("Tell me about recent releases v1.9.1 to v1.9.3", ["v1.9.3", "v1.9.2", "v1.9.1", "eos guard"]),
     ):
         r_v110 = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
         assert "EOS_ASSISTANT_KNOWLEDGE.md" in r_v110["reply"]

@@ -242,12 +242,12 @@ def test_eos_control_assistant_counts_refreshed(tmp_path: Path) -> None:
     res_new = eos_control.handle_chat_message(repo, snap, "What's new in EOS?", writable=False)
     assert "25 templates" in res_new["reply"]
     assert "18 blueprints" in res_new["reply"]
-    assert "43 operational handbooks" in res_new["reply"]
+    assert "45 operational handbooks" in res_new["reply"]
 
     res_des = eos_control.handle_chat_message(repo, snap, "Tell me about /eos-design", writable=False)
     assert "25 templates" in res_des["reply"]
     assert "18 blueprints" in res_des["reply"]
-    assert "43 operational handbooks" in res_des["reply"]
+    assert "45 operational handbooks" in res_des["reply"]
 
 
 # ---------------------------------------------------------------------------

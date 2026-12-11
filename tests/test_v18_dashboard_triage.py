@@ -486,7 +486,7 @@ def test_local_assistant_v180_highlights_and_exact_counts(tmp_path: Path) -> Non
         "18 blueprints",
         "/eos-design",
         "/eos-govern",
-        "43 operational handbooks",
+        "45 operational handbooks",
         "inbox_only",
         "ready --score",
         "Merge Confidence",
