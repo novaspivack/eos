@@ -165,6 +165,14 @@ def _load_eos_mandates() -> Any | None:
         return None
 
 
+def _load_eos_llm_router() -> Any | None:
+    try:
+        import eos_llm_router as _mod
+        return _mod
+    except ImportError:  # pragma: no cover
+        return None
+
+
 def _compute_governance_runtime_flags(
     repo_root: Path | str | None,
     *,
@@ -1344,6 +1352,8 @@ def render_site_html(
         "chat_new_phase_api": f"{prefix}/chat/new-phase" if is_live else None,
         "settings_api": f"{prefix}/settings" if is_live else None,
         "detect_models_api": f"{prefix}/settings/detect-models" if is_live else None,
+        "models_config_api": f"{prefix}/models/config" if is_live else None,
+        "test_connection_api": f"{prefix}/settings/test-connection" if is_write else None,
         "transcript_api": f"{prefix}/transcript" if is_live else None,
         "board_api": f"{prefix}/board" if is_live else None,
         "board_post_api": f"{prefix}/board/post" if is_write else None,
@@ -1370,6 +1380,7 @@ def render_site_html(
         "governance_canary_unlock_api": f"{prefix}/governance/canary-unlock" if is_write else None,
         "governance_policy_studio_api": f"{prefix}/governance/policy-studio" if is_write else None,
         "governance_proposal_decide_api": f"{prefix}/governance/proposals/decide" if is_write else None,
+        "external_skills_decide_api": f"{prefix}/governance/external-skills/decide" if is_write else None,
         "flight_recorder_api": f"{prefix}/flight-recorder" if is_live else None,
         "decision_rollback_preview_api": f"{prefix}/decisions/rollback-preview" if is_write else None,
         "decision_rollback_api": f"{prefix}/decisions/rollback" if is_write else None,
@@ -2723,6 +2734,58 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
                     "error": str(exc)[:200],
                 })
 
+    router_mod = _load_eos_llm_router()
+    model_routing: dict[str, Any] = {
+        "ok": False,
+        "active_preset": "local_only",
+        "source": "default",
+        "selected_profile": "local_default",
+        "profiles_count": 1,
+        "paid_profiles_count": 0,
+        "active_paid_surfaces": [],
+        "all_zero_cost": True,
+        "surfaces": {},
+        "caps": {},
+        "budget": {},
+        "allow_fallback_cost_escalation": False,
+    }
+    if router_mod is not None:
+        try:
+            ms = router_mod.summarize_models_status(repo_root)
+            profs = ms.get("profiles") or {}
+            surfs = ms.get("surfaces") or {}
+            paid_count = sum(
+                1
+                for p in profs.values()
+                if isinstance(p, dict) and str(p.get("cost_tier") or "zero") != "zero" and p.get("enabled", True)
+            )
+            active_paid_surfaces = [
+                sname
+                for sname, scfg in surfs.items()
+                if isinstance(scfg, dict)
+                and str((profs.get(scfg.get("profile") or "") or {}).get("cost_tier") or "zero") != "zero"
+            ]
+            budget_info = dict(ms.get("budget") or {})
+            if excl_priv:
+                budget_info.pop("ledger_path", None)
+                budget_info.pop("repo_root", None)
+            model_routing = {
+                "ok": True,
+                "active_preset": ms.get("active_preset", "local_only"),
+                "source": ms.get("source", "default"),
+                "selected_profile": ms.get("selected_profile", "local_default"),
+                "profiles_count": len(profs),
+                "paid_profiles_count": paid_count,
+                "active_paid_surfaces": active_paid_surfaces,
+                "all_zero_cost": len(active_paid_surfaces) == 0,
+                "surfaces": surfs,
+                "caps": ms.get("caps") or {},
+                "budget": budget_info,
+                "allow_fallback_cost_escalation": bool(ms.get("allow_fallback_cost_escalation", False)),
+            }
+        except Exception as exc:  # noqa: BLE001
+            model_routing["error"] = eos_secret_patterns.redact_secrets(str(exc))[:240]
+
     return {
         "ok": True,
         "repo_id": ctx.repo_id,
@@ -2735,6 +2798,7 @@ def _collect_autopilot_status_payload(ctx: _RepoContext) -> dict[str, Any]:
         "skills": skills,
         "ledger": ledger,
         "profiles": profiles,
+        "model_routing": model_routing,
     }
 
 
@@ -2809,11 +2873,47 @@ def _collect_privacy_posture_payload(ctx: _RepoContext) -> dict[str, Any]:
     }
 
 
+def _collect_external_skill_proposals_section(ctx: _RepoContext) -> tuple[list[dict[str, Any]], int, int]:
+    """Load quarantined external skill proposals and trusted catalog count with privacy scrubbing."""
+    repo_root = ctx.repo_root
+    excl_priv = bool(ctx.exclude_private)
+    trusted_catalogs_count = 0
+    try:
+        eff_cfg = eos_config.load_repo_config(path=ctx.config_path, repo_root=repo_root)
+        skills_cfg = eos_config.load_skills_catalog_config(eff_cfg)
+        trusted_catalogs_count = len(skills_cfg.get("trusted_catalogs") or [])
+    except Exception:  # noqa: BLE001
+        trusted_catalogs_count = 0
+
+    eos_sk_mod = _load_eos_skills()
+    proposals_out: list[dict[str, Any]] = []
+    if eos_sk_mod is not None:
+        try:
+            raw_ext = eos_sk_mod.list_external_skill_proposals(
+                repo_root,
+                exclude_private=excl_priv,
+                include_fenced=False,
+                limit=100,
+            )
+        except Exception:  # noqa: BLE001
+            raw_ext = []
+        for entry in raw_ext:
+            if not isinstance(entry, dict):
+                continue
+            item = dict(entry)
+            if excl_priv:
+                item = _sanitize_governance_payload_for_privacy(item, repo_root, exclude_private=True)
+            proposals_out.append(item)
+    pending_count = sum(1 for p in proposals_out if str(p.get("status") or "").strip().lower() == "pending")
+    return proposals_out, trusted_catalogs_count, pending_count
+
+
 def _collect_governance_state_payload(ctx: _RepoContext) -> dict[str, Any]:
     mand_mod = _load_eos_mandates()
     repo_root = ctx.repo_root
     excl_priv = bool(ctx.exclude_private)
     gov_flags = _compute_governance_runtime_flags(repo_root, config_path=ctx.config_path)
+    ext_skill_proposals, trusted_catalogs_count, pending_ext_skill_cnt = _collect_external_skill_proposals_section(ctx)
 
     if mand_mod is None:
         return {
@@ -2822,6 +2922,9 @@ def _collect_governance_state_payload(ctx: _RepoContext) -> dict[str, Any]:
             "configured": False,
             "autopilot_enabled": gov_flags["autopilot_enabled"],
             "pending_human_decisions": gov_flags["pending_human_decisions"],
+            "external_skill_proposals": ext_skill_proposals,
+            "trusted_catalogs_count": trusted_catalogs_count,
+            "pending_external_skill_proposals": pending_ext_skill_cnt,
         }
 
     configured = bool(mand_mod.is_governance_configured(repo_root))
@@ -2930,6 +3033,9 @@ def _collect_governance_state_payload(ctx: _RepoContext) -> dict[str, Any]:
         "proposals": proposals,
         "decisions": decisions,
         "pending_human_decisions": pending_cnt,
+        "external_skill_proposals": ext_skill_proposals,
+        "trusted_catalogs_count": trusted_catalogs_count,
+        "pending_external_skill_proposals": pending_ext_skill_cnt,
     }
 
 
@@ -3074,6 +3180,200 @@ def _apply_governance_setup(ctx: _RepoContext, body: dict[str, Any], *, actor: s
         "activation": act_res,
         "state": _collect_governance_state_payload(ctx),
     }
+
+
+def _is_global_settings_blocked(ctx: _RepoContext) -> bool:
+    """Return True when global ~/.eos/settings.json writes must be refused."""
+    eff_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
+    team_cfg = eos_config.load_team_config(eff_cfg)
+    local_ident = eos_config.resolve_local_identity(ctx.repo_root, eff_cfg)
+    trust_pol = (
+        eos_trust.load_local_trust_policy(ctx.repo_root)
+        if eos_trust is not None
+        else {}
+    )
+    is_joined = bool(trust_pol.get("joined_multi_user"))
+    is_non_leader_mu = (
+        team_cfg.get("mode") == "multi_user"
+        and str(local_ident.get("role") or "").strip().lower() != "leader"
+    )
+    unverified_trusted_rt = (
+        os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
+        and not bool(trust_pol.get("repo_verified_ok"))
+    )
+    return bool(is_joined or is_non_leader_mu or unverified_trusted_rt or ctx.forced_readonly)
+
+
+def _reject_raw_secret_fields(obj: Any, router_mod: Any) -> None:
+    """Fail closed if a request payload contains raw API keys or secret values."""
+    if not isinstance(obj, dict):
+        return
+    for fk in ("api_key", "secret", "token", "password", "raw_key"):
+        val = obj.get(fk)
+        if val is not None and str(val).strip():
+            raise router_mod.LlmRouterConfigError(
+                f"Raw secret field {fk!r} is forbidden; pass an environment variable name in api_key_env.",
+                code="raw_secret_forbidden",
+            )
+    if "api_key_env" in obj and obj.get("api_key_env") is not None:
+        router_mod._validate_api_key_env(obj.get("api_key_env"))
+
+
+def _save_global_models_config(ctx: _RepoContext, body: dict[str, Any], router_mod: Any) -> None:
+    """Validate and persist global models routing under ~/.eos/settings.json['models'] (0o600)."""
+    global_path = router_mod._global_settings_path()
+    global_raw = router_mod._read_json_mapping_safe(global_path) if global_path.exists() else {}
+    existing_models = global_raw.get("models")
+    merge = bool(body.get("merge", True))
+    if merge and isinstance(existing_models, dict):
+        current = dict(existing_models)
+    else:
+        current = router_mod._default_models_doc()
+
+    doc: dict[str, Any] = {
+        "version": 1,
+        "active_preset": str(current.get("active_preset") or "local_only"),
+        "allow_fallback_cost_escalation": bool(current.get("allow_fallback_cost_escalation", False)),
+        "profiles": dict(current.get("profiles") or router_mod._default_models_doc()["profiles"]),
+        "surfaces": dict(current.get("surfaces") or router_mod._default_models_doc()["surfaces"]),
+        "caps": dict(current.get("caps") or router_mod._default_models_doc()["caps"]),
+    }
+
+    if body.get("preset"):
+        doc = router_mod.apply_preset_config(str(body["preset"]), doc)
+    if "allow_fallback_cost_escalation" in body:
+        doc["allow_fallback_cost_escalation"] = bool(body["allow_fallback_cost_escalation"])
+    if "active_preset" in body and body["active_preset"]:
+        doc["active_preset"] = str(body["active_preset"]).strip()[:64]
+
+    if "profiles" in body:
+        raw_profiles = body["profiles"]
+        if not isinstance(raw_profiles, dict):
+            raise router_mod.LlmRouterConfigError("'profiles' must be an object", code="invalid_profiles")
+        new_profiles = (
+            dict(doc["profiles"])
+            if merge
+            else {"local_default": router_mod._default_models_doc()["profiles"]["local_default"]}
+        )
+        for pname, pcfg in raw_profiles.items():
+            if pcfg is None:
+                if str(pname) != "local_default":
+                    new_profiles.pop(str(pname), None)
+                continue
+            sanitized = router_mod.sanitize_profile(str(pname), pcfg)
+            stored: dict[str, Any] = {
+                "provider": sanitized["provider"],
+                "model": sanitized["model"],
+                "base_url": sanitized["base_url"],
+                "api_key_env": sanitized["api_key_env"],
+                "cost_tier": sanitized["cost_tier"],
+                "allow_card_override": sanitized["allow_card_override"],
+                "data_collection": sanitized["data_collection"],
+                "timeout_seconds": sanitized["timeout_seconds"],
+                "enabled": sanitized["enabled"],
+            }
+            if "max_tokens" in sanitized:
+                stored["max_tokens"] = sanitized["max_tokens"]
+            new_profiles[sanitized["name"]] = stored
+        doc["profiles"] = new_profiles
+
+    if "surfaces" in body:
+        raw_surfaces = body["surfaces"]
+        if not isinstance(raw_surfaces, dict):
+            raise router_mod.LlmRouterConfigError("'surfaces' must be an object", code="invalid_surfaces")
+        for sname, scfg in raw_surfaces.items():
+            if sname not in router_mod.TASK_SURFACES:
+                if sname in router_mod.RESERVED_TASK_SURFACES:
+                    raise router_mod.LlmRouterConfigError(
+                        f"Surface {sname!r} is reserved for v1.10.0 Companion Node",
+                        code="reserved_surface",
+                    )
+                raise router_mod.LlmRouterConfigError(f"Unknown task surface {sname!r}", code="invalid_surface")
+            if not isinstance(scfg, dict):
+                raise router_mod.LlmRouterConfigError(f"Surface {sname!r} config must be an object", code="invalid_surface")
+            prof_ref = str(scfg.get("profile") or "local_default").strip()
+            if prof_ref not in doc["profiles"]:
+                raise router_mod.LlmRouterConfigError(
+                    f"Surface {sname!r} references unknown profile {prof_ref!r}",
+                    code="unknown_profile",
+                )
+            raw_fbs = scfg.get("fallbacks") or []
+            if not isinstance(raw_fbs, (list, tuple)):
+                raise router_mod.LlmRouterConfigError(f"Surface {sname!r} fallbacks must be a list", code="invalid_fallbacks")
+            clean_fbs: list[str] = []
+            for fb in raw_fbs:
+                fb_name = str(fb or "").strip()
+                if not fb_name or fb_name == prof_ref:
+                    continue
+                if fb_name not in doc["profiles"]:
+                    raise router_mod.LlmRouterConfigError(
+                        f"Surface {sname!r} fallback references unknown profile {fb_name!r}",
+                        code="unknown_profile",
+                    )
+                if fb_name not in clean_fbs:
+                    clean_fbs.append(fb_name)
+            if len(clean_fbs) > router_mod.MAX_FALLBACK_HOPS - 1:
+                raise router_mod.LlmRouterConfigError(
+                    f"Surface {sname!r} allows at most {router_mod.MAX_FALLBACK_HOPS - 1} fallbacks",
+                    code="too_many_fallbacks",
+                )
+            doc["surfaces"][sname] = {"profile": prof_ref, "fallbacks": clean_fbs}
+
+    if "caps" in body:
+        doc["caps"] = router_mod._normalize_caps(body["caps"])
+
+    for sname in router_mod.TASK_SURFACES:
+        scfg = doc["surfaces"].get(sname) or {"profile": "local_default", "fallbacks": []}
+        if scfg.get("profile") not in doc["profiles"]:
+            scfg["profile"] = "local_default"
+        scfg["fallbacks"] = [
+            fb for fb in (scfg.get("fallbacks") or []) if fb in doc["profiles"]
+        ][: router_mod.MAX_FALLBACK_HOPS - 1]
+        doc["surfaces"][sname] = scfg
+
+    global_raw["models"] = doc
+    router_mod._write_json_0600(global_path, global_raw)
+
+
+def _collect_models_config_payload(ctx: _RepoContext, *, surface: str | None = None) -> dict[str, Any]:
+    """Return effective model-routing profiles, surfaces, caps, and env presence without raw secrets."""
+    router_mod = _load_eos_llm_router()
+    if router_mod is None:
+        return {"ok": False, "error": "llm_router_unavailable"}
+    status = router_mod.summarize_models_status(ctx.repo_root, surface=surface)
+    env_names: set[str] = set()
+    for spec in router_mod.PROVIDER_CATALOG:
+        ev = str(spec.get("default_api_key_env") or "").strip()
+        if ev and router_mod.SAFE_ENV_VAR_RE.match(ev):
+            env_names.add(ev)
+    for prof in (status.get("profiles") or {}).values():
+        if isinstance(prof, dict):
+            ev = str(prof.get("api_key_env") or "").strip()
+            if ev and router_mod.SAFE_ENV_VAR_RE.match(ev):
+                env_names.add(ev)
+    has_repo_override = False
+    try:
+        mpath = router_mod.models_config_path(ctx.repo_root)
+        has_repo_override = bool(router_mod._read_json_mapping_safe(mpath)) if mpath.exists() else False
+    except Exception:  # noqa: BLE001
+        has_repo_override = False
+
+    out = dict(status)
+    out["providers"] = list(router_mod.PROVIDER_CATALOG)
+    out["env_presence"] = {name: bool(os.environ.get(name, "").strip()) for name in sorted(env_names)}
+    out["writable"] = bool(ctx.writable)
+    out["global_scope_allowed"] = not _is_global_settings_blocked(ctx)
+    out["has_repo_models_override"] = has_repo_override
+    out["exclude_private"] = bool(ctx.exclude_private)
+    if ctx.exclude_private:
+        out.pop("repo_root", None)
+        out.pop("models_config_path", None)
+        if isinstance(out.get("budget"), dict):
+            b = dict(out["budget"])
+            b.pop("ledger_path", None)
+            b.pop("repo_root", None)
+            out["budget"] = b
+    return out
 
 
 def _enrich_settings_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -6917,6 +7217,27 @@ def create_live_server(
             if route_path == "/api/settings":
                 self._send_json(200, _enrich_settings_payload(eos_chat_store.load_settings(ctx.repo_root)), head_only=head_only)
                 return
+            if route_path == "/api/models/config":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                surface_arg = (qs.get("surface") or [""])[0].strip() or None
+                try:
+                    payload = _collect_models_config_payload(target_ctx, surface=surface_arg)
+                except Exception as exc:  # noqa: BLE001
+                    self._send_json(
+                        400,
+                        {"ok": False, "error": "models_config_error", "message": eos_secret_patterns.redact_secrets(str(exc))},
+                        head_only=head_only,
+                    )
+                    return
+                self._send_json(200 if payload.get("ok") else 503, payload, head_only=head_only)
+                return
             if route_path == "/api/settings/detect-models":
                 base_url = (qs.get("base_url") or [""])[0]
                 try:
@@ -7818,24 +8139,7 @@ def create_live_server(
                     return
                 scope = str(body.get("scope") or "global").strip().lower()
                 if scope == "global":
-                    eff_cfg = eos_config.load_repo_config(ctx.config_path, repo_root=ctx.repo_root)
-                    team_cfg = eos_config.load_team_config(eff_cfg)
-                    local_ident = eos_config.resolve_local_identity(ctx.repo_root, eff_cfg)
-                    trust_pol = (
-                        eos_trust.load_local_trust_policy(ctx.repo_root)
-                        if eos_trust is not None
-                        else {}
-                    )
-                    is_joined = bool(trust_pol.get("joined_multi_user"))
-                    is_non_leader_mu = (
-                        team_cfg.get("mode") == "multi_user"
-                        and str(local_ident.get("role") or "").strip().lower() != "leader"
-                    )
-                    unverified_trusted_rt = (
-                        os.environ.get("EOS_TRUSTED_RUNTIME", "").strip() == "1"
-                        and not bool(trust_pol.get("repo_verified_ok"))
-                    )
-                    if is_joined or is_non_leader_mu or unverified_trusted_rt or ctx.forced_readonly:
+                    if _is_global_settings_blocked(ctx):
                         self._send_json(
                             403,
                             {
@@ -7850,6 +8154,157 @@ def create_live_server(
                     self._send_json(400, {"error": "invalid_settings", "message": str(exc)})
                     return
                 self._send_json(200, {"ok": True, "settings": _enrich_settings_payload(updated)})
+                return
+
+            if route_path == "/api/models/config":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update model routing configuration")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                router_mod = _load_eos_llm_router()
+                if router_mod is None:
+                    self._send_json(503, {"ok": False, "error": "llm_router_unavailable"})
+                    return
+                scope = str(body.get("scope") or "repo").strip().lower()
+                if scope == "global" and _is_global_settings_blocked(ctx):
+                    self._send_json(
+                        403,
+                        {
+                            "ok": False,
+                            "error": "global_settings_blocked",
+                            "message": "Global ~/.eos/settings.json writes are blocked from joined or untrusted repository contexts; use scope='repo'.",
+                        },
+                    )
+                    return
+                try:
+                    _reject_raw_secret_fields(body, router_mod)
+                    if isinstance(body.get("profiles"), dict):
+                        for pcfg in body["profiles"].values():
+                            if isinstance(pcfg, dict):
+                                _reject_raw_secret_fields(pcfg, router_mod)
+                    if scope == "global":
+                        _save_global_models_config(ctx, body, router_mod)
+                    elif scope == "clear_repo":
+                        primary_root = router_mod._resolve_primary_repo_root(ctx.repo_root)
+                        with router_mod.models_lock(primary_root):
+                            mpath = router_mod.models_config_path(primary_root)
+                            if mpath.exists() or mpath.parent.exists():
+                                router_mod._write_json_0600(mpath, {})
+                    else:
+                        router_mod.save_models_config(
+                            ctx.repo_root,
+                            body,
+                            merge=bool(body.get("merge", True)),
+                        )
+                    payload = _collect_models_config_payload(ctx)
+                except router_mod.LlmRouterError as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": exc.code,
+                            "message": eos_secret_patterns.redact_secrets(str(exc)),
+                        },
+                    )
+                    return
+                except ValueError as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "invalid_models_config",
+                            "message": eos_secret_patterns.redact_secrets(str(exc)),
+                        },
+                    )
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, payload)
+                return
+
+            if route_path == "/api/settings/test-connection":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "test model connection")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                router_mod = _load_eos_llm_router()
+                if router_mod is None:
+                    self._send_json(503, {"ok": False, "error": "llm_router_unavailable"})
+                    return
+                try:
+                    _reject_raw_secret_fields(body, router_mod)
+                    raw_pcfg = body.get("profile_config")
+                    if isinstance(raw_pcfg, dict):
+                        _reject_raw_secret_fields(raw_pcfg, router_mod)
+                        prof_cfg: dict[str, Any] | None = dict(raw_pcfg)
+                    elif any(k in body for k in ("provider", "model", "base_url", "api_key_env")):
+                        prof_cfg = {
+                            k: body[k]
+                            for k in ("provider", "model", "base_url", "api_key_env", "cost_tier", "data_collection", "timeout_seconds")
+                            if k in body
+                        }
+                    else:
+                        prof_cfg = None
+                    prof_name = str(body.get("profile_name") or body.get("profile") or "").strip() or None
+                    surface_arg = str(body.get("surface") or "").strip() or None
+                    raw_timeout = body.get("timeout_seconds", 12)
+                    timeout_val = max(3, min(30, int(raw_timeout))) if not isinstance(raw_timeout, bool) else 12
+                    if prof_cfg is not None:
+                        router_mod.sanitize_profile(prof_name or "preview", prof_cfg, resolve_dns=False)
+                    res = router_mod.test_model_connection(
+                        ctx.repo_root,
+                        profile_name=prof_name,
+                        profile_config=prof_cfg,
+                        surface=surface_arg,
+                        timeout_seconds=timeout_val,
+                    )
+                except router_mod.LlmRouterError as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": exc.code,
+                            "status": exc.code,
+                            "message": eos_secret_patterns.redact_secrets(str(exc)),
+                        },
+                    )
+                    return
+                except (TypeError, ValueError) as exc:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "invalid_test_connection_request",
+                            "status": "invalid_request",
+                            "message": eos_secret_patterns.redact_secrets(str(exc)),
+                        },
+                    )
+                    return
+                safe_res = {
+                    "ok": bool(res.get("ok")),
+                    "profile": str(res.get("profile") or ""),
+                    "provider": str(res.get("provider") or ""),
+                    "model": str(res.get("model") or ""),
+                    "cost_tier": str(res.get("cost_tier") or "zero"),
+                    "model_family": str(res.get("model_family") or "unknown"),
+                    "api_key_env": str(res.get("api_key_env") or ""),
+                    "api_key_present": bool(res.get("api_key_present", False)),
+                    "status": str(res.get("status") or ("ok" if res.get("ok") else "error")),
+                    "error": eos_secret_patterns.redact_secrets(str(res.get("error") or ""))[:320],
+                    "latency_ms": int(res.get("latency_ms") or 0),
+                }
+                if ctx.exclude_private and safe_res["error"]:
+                    safe_res["error"] = _sanitize_governance_payload_for_privacy(
+                        safe_res["error"], ctx.repo_root, exclude_private=True
+                    )
+                self._send_json(200, safe_res)
                 return
 
             if route_path == "/api/board/post":
@@ -9791,6 +10246,66 @@ def create_live_server(
                     return
                 except (mand_mod.MandateError, ValueError) as exc:
                     self._send_json(400, {"error": "proposal_decide_failed", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                self._send_json(200, {"ok": True, "decision": dec_res, "state": _collect_governance_state_payload(ctx)})
+                return
+
+            if route_path == "/api/governance/external-skills/decide":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "decide external skill proposal")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                eos_sk_mod = _load_eos_skills()
+                if eos_sk_mod is None:
+                    self._send_json(503, {"ok": False, "error": "skills_module_unavailable"})
+                    return
+                ctx.resolve_local_actor(body, keys=("actor", "by", "by_handle"))
+                prop_id = str(body.get("proposal_id") or "").strip()
+                decision_val = str(body.get("decision") or body.get("action") or "").strip()
+                exp_sha = str(body.get("expected_sha256") or body.get("bundle_sha256") or "").strip()
+                reason_val = str(body.get("reason") or "").strip()
+                if not prop_id or not exp_sha:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "missing_proposal_fields",
+                            "message": "proposal_id and expected_sha256 are required.",
+                        },
+                    )
+                    return
+                try:
+                    dec_res = eos_sk_mod.decide_external_skill_proposal(
+                        ctx.repo_root,
+                        prop_id,
+                        decision=decision_val,
+                        actor="human",
+                        actor_kind="human",
+                        expected_sha256=exp_sha,
+                        reason=reason_val,
+                    )
+                except eos_sk_mod.SkillsNotFoundError as exc:
+                    self._send_json(404, {"ok": False, "error": "proposal_not_found", "message": str(exc)})
+                    return
+                except eos_sk_mod.SkillsGateDeniedError as exc:
+                    status_code = 409 if exc.reason == "toctou_sha256_mismatch" else 403
+                    self._send_json(
+                        status_code,
+                        {
+                            "ok": False,
+                            "error": exc.reason or "external_skill_denied",
+                            "message": str(exc),
+                            "scan_report": exc.scan_report,
+                        },
+                    )
+                    return
+                except (eos_sk_mod.SkillsError, ValueError) as exc:
+                    self._send_json(400, {"ok": False, "error": "external_skill_decide_failed", "message": str(exc)})
                     return
                 ctx.invalidate_cache()
                 self._send_json(200, {"ok": True, "decision": dec_res, "state": _collect_governance_state_payload(ctx)})

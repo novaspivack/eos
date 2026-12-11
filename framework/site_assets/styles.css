@@ -8501,5 +8501,349 @@ dialog.rewind-dialog {
   }
 }
 
+/* --- Settings -> Models & AI (Simple/Advanced Routing), IDE-31 Advisories & External Skills (v1.9.4 S3-02) --- */
+.ltr-iso {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.models-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-block-end: 12px;
+}
+
+.models-mode-pane[hidden] {
+  display: none;
+}
+
+.models-zero-tip {
+  margin-block-start: 6px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--ok);
+}
+
+.models-test-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.models-adv-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.models-adv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  text-align: start;
+}
+
+.models-adv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.models-preset-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.models-profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.models-profile-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+
+.models-profile-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.models-profile-ident {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.models-profile-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.models-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.models-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  min-width: 0;
+  text-align: start;
+}
+
+.models-ctl-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding-block: 4px;
+}
+
+.models-add-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.models-add-profile-row input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.models-routing-table th,
+.models-routing-table td {
+  vertical-align: top;
+}
+
+.models-surface-title {
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-block-end: 3px;
+}
+
+.models-guard-shield {
+  display: inline-flex;
+  margin-block-start: 4px;
+}
+
+.models-surface-warn {
+  display: inline-flex;
+  margin-block-start: 4px;
+  white-space: normal;
+  text-align: start;
+}
+
+.models-fb-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.models-fb-empty {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.models-fb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding-block: 2px;
+  padding-inline: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-surface);
+  font-size: 11.5px;
+}
+
+.models-fb-btn {
+  padding-inline: 4px;
+  min-height: 22px;
+  line-height: 1;
+}
+
+.models-fb-add-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.models-caps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 8px;
+}
+
+.models-companion-note {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: start;
+}
+
+.models-save-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ap-token-advisory-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-block: 10px;
+  padding-inline: 14px;
+  margin-block-end: 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-inline-start: 4px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-surface));
+  text-align: start;
+}
+
+.ap-token-advisory-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gov-token-advisory-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  text-align: start;
+}
+
+.gov-ext-skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gov-ext-skill-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gov-ext-skill-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.gov-ext-skill-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.gov-ext-sha-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gov-ext-sha {
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.gov-ext-skill-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.gov-ext-diff-details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding-block: 6px;
+  padding-inline: 10px;
+  background: var(--bg-elevated);
+  font-size: 12px;
+}
+
+.gov-ext-diff-details summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.gov-ext-diff-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block-start: 8px;
+  overflow-wrap: anywhere;
+}
+
+[dir="rtl"] .models-adv-section,
+[dir="rtl"] .models-ctl,
+[dir="rtl"] .models-companion-note,
+[dir="rtl"] .ap-token-advisory-banner,
+[dir="rtl"] .gov-token-advisory-hint,
+[dir="rtl"] .gov-ext-skill-card {
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .models-profile-grid,
+  .models-caps-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 
 

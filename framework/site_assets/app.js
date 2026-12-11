@@ -532,6 +532,17 @@
     })(),
     epicStreamKindFilter: "all", // "all" | "delivery_epic" | "standing_stream"
     settingsActiveTab: "general", // "general" | "privacy" | "streams" | "models"
+    settingsModelsMode: "simple", // "simple" | "advanced"
+    modelsConfigData: null,
+    modelsConfigDraft: null,
+    modelsTestResults: {},
+    tokenAdvisoryDismissed: (() => {
+      try {
+        return localStorage.getItem("eos_token_advisory_dismissed") === "1";
+      } catch (e) {
+        return false;
+      }
+    })(),
     streamsSettingsData: null,
     skepticBlockedByUid: {},
     collapsedPanes: (() => {
@@ -789,6 +800,12 @@
     if (pendProps > 0) {
       effectiveUnread += pendProps;
     }
+    const pendExtProps = state.governanceData && Array.isArray(state.governanceData.external_skill_proposals)
+      ? state.governanceData.external_skill_proposals.filter((p) => p && p.status === "pending").length
+      : 0;
+    if (pendExtProps > 0) {
+      effectiveUnread += pendExtProps;
+    }
     const rawWaits = Array.isArray(b.human_waits)
       ? b.human_waits
       : (Array.isArray(SNAP && SNAP.human_waits) ? SNAP.human_waits : []);
@@ -802,6 +819,7 @@
       unreadMessageCount,
       pendingDecisions: govSum.pendingDecCount,
       pendingProposals: pendProps,
+      pendingExternalSkillProposals: pendExtProps,
       activeHumanWaits,
     };
   }
@@ -823,7 +841,11 @@
         ? govData.pending_human_decisions
         : (rt.pending_human_decisions != null ? rt.pending_human_decisions : (meta.pending_human_decisions || 0))
     );
-    return { autopilotEnabled, governanceConfigured, pendingDecCount };
+    const pendingExtSkillsCount = govData && Array.isArray(govData.external_skill_proposals)
+      ? govData.external_skill_proposals.filter((p) => p && p.status === "pending").length
+      : Number((govData && govData.pending_external_skill_proposals) || 0);
+    const trustedCatalogsCount = Number((govData && govData.trusted_catalogs_count) || 0);
+    return { autopilotEnabled, governanceConfigured, pendingDecCount, pendingExtSkillsCount, trustedCatalogsCount };
   }
 
   function isAutopilotSurfaced() {
@@ -835,8 +857,8 @@
   }
 
   function isGovernanceOptedIn() {
-    const { autopilotEnabled, governanceConfigured, pendingDecCount } = getGovernanceRuntimeSummary();
-    return Boolean(autopilotEnabled || governanceConfigured || pendingDecCount > 0);
+    const { autopilotEnabled, governanceConfigured, pendingDecCount, pendingExtSkillsCount, trustedCatalogsCount } = getGovernanceRuntimeSummary();
+    return Boolean(autopilotEnabled || governanceConfigured || pendingDecCount > 0 || pendingExtSkillsCount > 0 || trustedCatalogsCount > 0);
   }
 
   function formatSourceChannelBadgeHtml(sourceChannel) {
@@ -5526,6 +5548,10 @@
     state.autopilotKillReason = "";
     state.privacyPosture = null;
     state.privacyPostureError = "";
+    state.streamsSettingsData = null;
+    state.modelsConfigData = null;
+    state.modelsConfigDraft = null;
+    state.modelsTestResults = {};
     state.autopilotKillConfirm = false;
     state.autopilotKillSubmitting = false;
     state.roomChannel = "all";
@@ -5730,8 +5756,11 @@
     const graphsCountEl = document.getElementById("count-graphs");
     if (graphsCountEl) graphsCountEl.textContent = String(dagNodesCount + kgNodesCount);
     syncReasoningTab();
+    const govExtPend = state.governanceData && Array.isArray(state.governanceData.external_skill_proposals)
+      ? state.governanceData.external_skill_proposals.filter((p) => p && p.status === "pending").length
+      : Number((state.governanceData && state.governanceData.pending_external_skill_proposals) || 0);
     document.getElementById("count-audit").textContent = String(
-      (c.decisions || 0) + (c.stale_evidence || 0) + (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0)
+      (c.decisions || 0) + (c.stale_evidence || 0) + (c.awaiting_owner || 0) + (c.owner_inbox_pending || 0) + govExtPend
     );
     const chronCountEl = document.getElementById("count-chronology");
     if (chronCountEl) {
@@ -16522,6 +16551,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             <label style="font-size:12px;font-weight:600;margin-top:4px">${esc(t("gov.choice_daily_cap"))}
               <input type="number" id="govDailyCapInput" min="1" step="1" value="${esc(state.setupDailyCapUsd || "25")}" style="width:100%;margin-top:4px">
             </label>
+            <div class="gov-token-advisory-hint" id="govTokenCapHint">
+              <span>${esc(t("gov.token_advisory_daily_cap_hint"))}</span>
+              <button type="button" class="btn btn-sm btn-quiet" id="govOpenModelsCapBtn">${esc(t("gov.token_advisory_open_models_btn"))}</button>
+            </div>
           </div>
 
           <div class="gov-choice-card">
@@ -16619,6 +16652,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       </div>
 
+      ${renderExternalSkillProposalsHtml(gov, canWrite)}
+
       <div class="panel" style="margin-bottom:16px">
         <h2 class="section-heading"><span>${esc(t("gov.decisions_open_heading"))}</span><span class="pill">${openDecs.length}</span></h2>
         ${
@@ -16688,11 +16723,129 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     `;
   }
 
+  function buildSafeGithubSourceUrl(repoSlug, commitSha, skillPath) {
+    const cleanRepo = String(repoSlug || "").trim();
+    const cleanSha = String(commitSha || "").trim().toLowerCase();
+    const cleanPath = String(skillPath || "").trim().replace(/^\/+/, "");
+    if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(cleanRepo)) return "";
+    if (!/^[0-9a-f]{40}$/.test(cleanSha)) {
+      return safeUrl(`https://github.com/${cleanRepo}`) || "";
+    }
+    const suffix = cleanPath ? `/blob/${cleanSha}/${cleanPath.split("/").map((seg) => encodeURIComponent(seg)).join("/")}` : `/tree/${cleanSha}`;
+    return safeUrl(`https://github.com/${cleanRepo}${suffix}`) || "";
+  }
+
+  function renderExternalSkillProposalsHtml(govData, canWrite) {
+    const gov = govData && typeof govData === "object" ? govData : {};
+    const extProposals = Array.isArray(gov.external_skill_proposals) ? gov.external_skill_proposals : [];
+    const trustedCatalogsCount = Number(gov.trusted_catalogs_count || 0);
+    if (trustedCatalogsCount <= 0 && extProposals.length === 0) {
+      return "";
+    }
+    const pendingExt = extProposals.filter((p) => p && String(p.status || "").toLowerCase() === "pending");
+    const statusLabelMap = {
+      pending: t("gov.ext_skill_status_pending"),
+      approved_direct: t("gov.ext_skill_status_approved_direct"),
+      approved_constrained: t("gov.ext_skill_status_approved_constrained"),
+      rejected: t("gov.ext_skill_status_rejected"),
+    };
+    const statusClsMap = {
+      pending: "pill-held",
+      approved_direct: "pill-ready",
+      approved_constrained: "pill-ready",
+      rejected: "pill-danger",
+    };
+    const ordered = [
+      ...pendingExt,
+      ...extProposals.filter((p) => p && String(p.status || "").toLowerCase() !== "pending"),
+    ];
+    return `
+      <div class="panel" id="govExtSkillsPanel" style="margin-bottom:16px">
+        <h2 class="section-heading">
+          <span>${esc(t("gov.ext_skill_heading"))}</span>
+          <span class="pill ${pendingExt.length ? "pill-held" : ""}" id="govExtSkillsPendingCount">${esc(String(pendingExt.length))}</span>
+        </h2>
+        ${
+          ordered.length
+            ? `<div class="gov-proposal-list">
+                ${ordered.map((p) => {
+                  const pid = String(p.proposal_id || "");
+                  const st = String(p.status || "pending").toLowerCase();
+                  const isPending = st === "pending";
+                  const repoSlug = String(p.repo || "");
+                  const commitSha = String(p.commit_sha || "");
+                  const skillPath = String(p.skill_path || "");
+                  const bundleSha = String(p.bundle_sha256 || "");
+                  const srcUrl = buildSafeGithubSourceUrl(repoSlug, commitSha, skillPath);
+                  const reqConstrained = Boolean(p.requires_constrained_sandbox);
+                  const allowedTools = Array.isArray(p.allowed_tools) ? p.allowed_tools : [];
+                  const forbiddenSteps = Array.isArray(p.forbidden_steps) ? p.forbidden_steps : [];
+                  const targetPaths = Array.isArray(p.target_paths) ? p.target_paths : [];
+                  return `<div class="gov-proposal-card gov-ext-skill-card ${isPending ? "" : "is-tightens"}" data-ext-proposal-id="${esc(pid)}">
+                    <div class="gov-ext-skill-head">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
+                        <span class="pill pill-mono ltr-iso" dir="ltr">${esc(pid)}</span>
+                        <strong>${esc(p.name || skillPath || pid)}</strong>
+                      </div>
+                      <span class="pill ${statusClsMap[st] || "pill-mono"}">${esc(statusLabelMap[st] || st)}</span>
+                    </div>
+                    ${p.description ? `<div class="gov-ext-skill-desc">${esc(p.description)}</div>` : ""}
+                    <div class="gov-ext-skill-meta">
+                      <span>${esc(t("gov.ext_skill_source_label"))}: ${
+                        srcUrl
+                          ? `<a href="${esc(srcUrl)}" target="_blank" rel="noopener noreferrer" class="ltr-iso" dir="ltr">${esc(repoSlug)}${skillPath ? "/" + esc(skillPath) : ""}</a>`
+                          : `<code class="ltr-iso" dir="ltr">${esc(repoSlug)}${skillPath ? "/" + esc(skillPath) : ""}</code>`
+                      }</span>
+                      ${
+                        commitSha
+                          ? `<span class="gov-ext-sha-wrap">${esc(t("gov.ext_skill_commit_label"))}: <code class="gov-ext-sha ltr-iso" dir="ltr">${esc(commitSha)}</code> <button type="button" class="btn btn-sm btn-quiet" data-copy-text="${esc(commitSha)}">${esc(t("gov.ext_skill_copy_sha"))}</button></span>`
+                          : ""
+                      }
+                    </div>
+                    <div class="gov-ext-skill-badges">
+                      <span class="pill pill-ready ltr-iso" dir="ltr">${esc(t("gov.ext_skill_license_badge", { spdx: p.license_spdx || "OSI" }))}</span>
+                      <span class="pill pill-ready">✓ ${esc(t("gov.ext_skill_trap_clean"))}</span>
+                      <span class="pill ${reqConstrained ? "pill-held" : "pill-ready"}">${esc(reqConstrained ? t("gov.ext_skill_sandbox_constrained") : t("gov.ext_skill_sandbox_standard"))}</span>
+                      ${p.allow_mandated_agent_constrained ? `<span class="pill">${esc(t("gov.ext_skill_mandated_opted_in"))}</span>` : ""}
+                    </div>
+                    <details class="gov-ext-diff-details">
+                      <summary>${esc(t("gov.ext_skill_policy_diff_summary"))}</summary>
+                      <div class="gov-ext-diff-body">
+                        <div><strong>${esc(t("gov.ext_skill_allowed_tools"))}:</strong> ${allowedTools.length ? allowedTools.map((tl) => `<code class="ltr-iso" dir="ltr">${esc(tl)}</code>`).join(" ") : esc(t("gov.ext_skill_none_listed"))}</div>
+                        <div><strong>${esc(t("gov.ext_skill_forbidden_steps"))}:</strong> ${forbiddenSteps.length ? forbiddenSteps.map((fs) => `<span class="pill pill-held">${esc(fs)}</span>`).join(" ") : esc(t("gov.ext_skill_none_listed"))}</div>
+                        <div><strong>${esc(t("gov.ext_skill_target_paths"))}:</strong> ${targetPaths.length ? targetPaths.map((tp) => `<code class="ltr-iso" dir="ltr">${esc(tp)}</code>`).join(" ") : esc(t("gov.ext_skill_none_listed"))}</div>
+                        ${bundleSha ? `<div><strong>${esc(t("gov.ext_skill_bundle_sha"))}:</strong> <code class="ltr-iso" dir="ltr">${esc(bundleSha)}</code></div>` : ""}
+                      </div>
+                    </details>
+                    ${
+                      isPending && canWrite && RUNTIME.external_skills_decide_api
+                        ? `<div class="gov-proposal-actions">
+                            <button type="button" class="btn btn-sm btn-primary" data-ext-skill-decide="approve_direct" data-ext-prop-id="${esc(pid)}" data-ext-prop-sha="${esc(bundleSha)}" ${reqConstrained ? `disabled title="${esc(t("gov.ext_skill_direct_blocked_hint"))}"` : ""}>${esc(t("gov.ext_skill_approve_direct"))}</button>
+                            <button type="button" class="btn btn-sm" data-ext-skill-decide="approve_constrained" data-ext-prop-id="${esc(pid)}" data-ext-prop-sha="${esc(bundleSha)}">${esc(t("gov.ext_skill_approve_constrained"))}</button>
+                            <button type="button" class="btn btn-sm pill-danger" data-ext-skill-decide="reject" data-ext-prop-id="${esc(pid)}" data-ext-prop-sha="${esc(bundleSha)}">${esc(t("gov.ext_skill_reject"))}</button>
+                          </div>`
+                        : ""
+                    }
+                  </div>`;
+                }).join("")}
+              </div>`
+            : `<div class="empty-state">${esc(t("gov.ext_skill_empty"))}</div>`
+        }
+      </div>
+    `;
+  }
+
   // --- Tab 6: Audit & Rules ---
   function renderAudit() {
     const el = document.getElementById("panel-audit");
     const activeRepo = getActiveRepoId();
     const optedIn = isGovernanceOptedIn();
+    const govSum = getGovernanceRuntimeSummary();
+    const govData = state.governanceData || {};
+    const pendPolProps = Array.isArray(govData.proposals)
+      ? govData.proposals.filter((p) => p && p.status === "pending").length
+      : 0;
+    const totalGovBadge = Number(govSum.pendingDecCount || 0) + pendPolProps + Number(govSum.pendingExtSkillsCount || 0);
     if (RUNTIME.rules_check_api && state.rulesCheckRepo !== activeRepo && !state.rulesCheckLoading && !state.rulesCheckError) {
       fetchRulesCheck(false);
     }
@@ -16706,7 +16859,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       <div class="gov-subview-bar">
         <div class="segmented" role="group">
           <button type="button" data-audit-subview="audit" aria-pressed="${state.auditSubView !== "governance"}">${esc(t("audit.rules_subtab"))}</button>
-          <button type="button" data-audit-subview="governance" aria-pressed="${state.auditSubView === "governance"}">${esc(optedIn ? t("audit.policy_tab_on") : t("audit.policy_tab_off"))}</button>
+          <button type="button" data-audit-subview="governance" aria-pressed="${state.auditSubView === "governance"}">${esc(optedIn ? t("audit.policy_tab_on") : t("audit.policy_tab_off"))}${totalGovBadge > 0 ? ` <span class="tab-count" id="govSubtabPendingBadge">${esc(String(totalGovBadge))}</span>` : ""}</button>
         </div>
       </div>
     `;
@@ -19330,6 +19483,872 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     hostEl.appendChild(wrap);
   }
 
+  const MODEL_TASK_SURFACES = [
+    "dashboard_chat",
+    "email_cos",
+    "inbox_triage",
+    "autopilot_reflex",
+    "headless_worker",
+    "cross_model_verifier",
+    "summarizer_and_digest",
+  ];
+  const COST_TIER_RANK = { zero: 0, low: 1, standard: 2, frontier: 3 };
+
+  function getRoutingSurfaceLabel(surface) {
+    const map = {
+      dashboard_chat: t("settings.routing_surface_dashboard_chat"),
+      email_cos: t("settings.routing_surface_email_cos"),
+      inbox_triage: t("settings.routing_surface_inbox_triage"),
+      autopilot_reflex: t("settings.routing_surface_autopilot_reflex"),
+      headless_worker: t("settings.routing_surface_headless_worker"),
+      cross_model_verifier: t("settings.routing_surface_cross_model_verifier"),
+      summarizer_and_digest: t("settings.routing_surface_summarizer_and_digest"),
+    };
+    return map[surface] || surface;
+  }
+
+  function getCostTierLabel(tier) {
+    const map = {
+      zero: t("settings.models_cost_tier_zero"),
+      low: t("settings.models_cost_tier_low"),
+      standard: t("settings.models_cost_tier_standard"),
+      frontier: t("settings.models_cost_tier_frontier"),
+    };
+    return map[String(tier || "zero").toLowerCase()] || String(tier || "zero");
+  }
+
+  function resolveModelFamilyClient(rawModel, rawProvider) {
+    const clean = String(rawModel || "").trim().toLowerCase();
+    const prov = String(rawProvider || "").trim().toLowerCase();
+    if (!clean) {
+      if (prov === "anthropic") return "anthropic_claude";
+      if (prov === "gemini") return "google_gemini";
+      if (prov === "openai") return "openai";
+      if (prov === "xai") return "xai_grok";
+      if (["deepseek", "groq", "mistral", "ollama"].includes(prov)) return "open_weights";
+      return "unknown";
+    }
+    if (["openrouter", "openrouter/auto", "openrouter:openrouter/auto", "openrouter/free", "openrouter:openrouter/free", "auto"].includes(clean)) {
+      return "unknown";
+    }
+    let work = clean.replace(/^openrouter[:/]/, "").replace(/:(?:free|beta|nitro|floor|online|extended|exacto|thinking)$/, "");
+    work = work.replace("x-ai/", "xai/").replace("x-ai:", "xai:");
+    const tokens = work.split(/[/:\s._-]+/).filter(Boolean);
+    if (tokens.some((tk) => tk.startsWith("claude") || tk.startsWith("anthropic"))) return "anthropic_claude";
+    if (tokens.some((tk) => tk.startsWith("gemini") || tk.startsWith("google"))) return "google_gemini";
+    if (tokens.some((tk) => tk.startsWith("gpt") || tk.startsWith("codex") || tk.startsWith("openai") || tk === "o1" || tk === "o3" || tk === "o4")) return "openai";
+    if (tokens.some((tk) => tk.startsWith("grok") || tk.startsWith("xai"))) return "xai_grok";
+    if (tokens.some((tk) => tk.startsWith("deepseek") || tk.startsWith("qwen") || tk.startsWith("llama") || tk.startsWith("mistral") || tk.startsWith("ollama"))) return "open_weights";
+    if (prov && prov !== "openrouter") {
+      if (prov === "anthropic") return "anthropic_claude";
+      if (prov === "gemini") return "google_gemini";
+      if (prov === "openai") return "openai";
+      if (prov === "xai") return "xai_grok";
+      if (["deepseek", "groq", "mistral", "ollama"].includes(prov)) return "open_weights";
+    }
+    return "unknown";
+  }
+
+  function resolveModelsFallbackFromSettings() {
+    const s = state.chatSettings || {};
+    const prov = String(s.provider || "local").toLowerCase();
+    const profiles = {
+      local_default: {
+        name: "local_default",
+        provider: "local",
+        model: "eos-local",
+        base_url: "",
+        api_key_env: "",
+        requires_key: false,
+        api_key_present: true,
+        cost_tier: "zero",
+        allow_card_override: true,
+        model_family: "unknown",
+        enabled: true,
+        circuit_closed: true,
+      },
+    };
+    const surfaces = {};
+    MODEL_TASK_SURFACES.forEach((surf) => {
+      surfaces[surf] = { profile: "local_default", fallbacks: [] };
+    });
+    if (prov !== "local") {
+      profiles.legacy_default = {
+        name: "legacy_default",
+        provider: prov,
+        model: String(s.model || ""),
+        base_url: String(s.base_url || ""),
+        api_key_env: String(s.api_key_env || ""),
+        requires_key: Boolean(s.requires_key),
+        api_key_present: Boolean(s.api_key_present),
+        cost_tier: ["ollama", "lmstudio"].includes(prov) ? "zero" : "standard",
+        allow_card_override: true,
+        model_family: resolveModelFamilyClient(s.model, prov),
+        enabled: true,
+        circuit_closed: true,
+      };
+      surfaces.dashboard_chat = { profile: "legacy_default", fallbacks: [] };
+    }
+    return {
+      ok: true,
+      source: s.source || "default",
+      active_preset: "local_only",
+      allow_fallback_cost_escalation: false,
+      profiles,
+      surfaces,
+      caps: { max_usd_per_day: null, max_usd_per_card: null, max_tokens_per_call: 16384 },
+      providers: (s && Array.isArray(s.providers)) ? s.providers : [],
+      env_presence: (s && typeof s.env_presence === "object" && s.env_presence) ? s.env_presence : {},
+      global_scope_allowed: true,
+    };
+  }
+
+  function buildModelsDraftFromData(data) {
+    const src = data && typeof data === "object" ? data : resolveModelsFallbackFromSettings();
+    const rawProfiles = (src.profiles && typeof src.profiles === "object") ? src.profiles : {};
+    const profiles = {};
+    Object.keys(rawProfiles).forEach((pname) => {
+      const p = rawProfiles[pname];
+      if (!p || typeof p !== "object") return;
+      profiles[pname] = {
+        name: String(p.name || pname),
+        provider: String(p.provider || "local"),
+        model: String(p.model || "eos-local"),
+        base_url: String(p.base_url || ""),
+        api_key_env: String(p.api_key_env || ""),
+        requires_key: Boolean(p.requires_key),
+        api_key_present: Boolean(p.api_key_present),
+        cost_tier: String(p.cost_tier || "zero"),
+        allow_card_override: p.allow_card_override !== false,
+        data_collection: String(p.data_collection || ""),
+        enabled: p.enabled !== false,
+        model_family: String(p.model_family || resolveModelFamilyClient(p.model, p.provider)),
+        circuit_closed: p.circuit_closed !== false,
+        circuit_retry_after_seconds: Number(p.circuit_retry_after_seconds || 0),
+      };
+    });
+    if (!profiles.local_default) {
+      profiles.local_default = resolveModelsFallbackFromSettings().profiles.local_default;
+    }
+    const rawSurfaces = (src.surfaces && typeof src.surfaces === "object") ? src.surfaces : {};
+    const surfaces = {};
+    MODEL_TASK_SURFACES.forEach((sname) => {
+      const sc = rawSurfaces[sname] && typeof rawSurfaces[sname] === "object" ? rawSurfaces[sname] : {};
+      const profRef = profiles[sc.profile] ? sc.profile : "local_default";
+      const fbs = Array.isArray(sc.fallbacks)
+        ? sc.fallbacks.filter((f) => f && f !== profRef && profiles[f]).slice(0, 4)
+        : [];
+      surfaces[sname] = { profile: profRef, fallbacks: fbs };
+    });
+    const rawCaps = (src.caps && typeof src.caps === "object") ? src.caps : {};
+    return {
+      active_preset: String(src.active_preset || "local_only"),
+      allow_fallback_cost_escalation: Boolean(src.allow_fallback_cost_escalation),
+      profiles,
+      surfaces,
+      caps: {
+        max_usd_per_day: rawCaps.max_usd_per_day != null && rawCaps.max_usd_per_day !== "" ? Number(rawCaps.max_usd_per_day) : null,
+        max_usd_per_card: rawCaps.max_usd_per_card != null && rawCaps.max_usd_per_card !== "" ? Number(rawCaps.max_usd_per_card) : null,
+        max_tokens_per_call: Number(rawCaps.max_tokens_per_call || 16384),
+      },
+      scope: "repo",
+    };
+  }
+
+  async function fetchModelsConfig(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    if (!RUNTIME || !RUNTIME.models_config_api) {
+      state.modelsConfigData = resolveModelsFallbackFromSettings();
+      state.modelsConfigDraft = buildModelsDraftFromData(state.modelsConfigData);
+      return state.modelsConfigData;
+    }
+    try {
+      const res = await fetch(RUNTIME.models_config_api, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      state.modelsConfigData = await res.json();
+      state.modelsConfigDraft = buildModelsDraftFromData(state.modelsConfigData);
+    } catch (_err) {
+      if (!options.silent) {
+        showToast(t("settings.server_unreachable"), "warn");
+      }
+      if (!state.modelsConfigData) {
+        state.modelsConfigData = resolveModelsFallbackFromSettings();
+      }
+      state.modelsConfigDraft = buildModelsDraftFromData(state.modelsConfigData);
+    }
+    return state.modelsConfigData;
+  }
+
+  async function saveModelsConfigRequest(payload) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.models_config_api) {
+      showToast(t("settings.models_adv_unavailable"), "warn");
+      return null;
+    }
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.models_config_api, payload);
+      if (!res.ok || !data || data.ok === false) {
+        const msg = (data && (data.message || data.error)) || t("settings.models_adv_save_failed");
+        showToast(msg, "error");
+        return null;
+      }
+      state.modelsConfigData = data;
+      state.modelsConfigDraft = buildModelsDraftFromData(data);
+      broadcastSyncEvent("data-mutated", { url: RUNTIME.models_config_api });
+      return data;
+    } catch (_err) {
+      showToast(t("settings.models_adv_save_failed"), "error");
+      return null;
+    }
+  }
+
+  async function testModelConnectionRequest(payload, statusEl) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.test_connection_api) {
+      const msg = t("settings.models_test_conn_readonly");
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+      showToast(msg, "warn");
+      return null;
+    }
+    if (statusEl) setPrivacyStatusMsg(statusEl, t("settings.models_test_conn_testing"), "");
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.test_connection_api, payload);
+      if (!res.ok || !data || !data.ok) {
+        const errTxt = (data && (data.error || data.message || data.status)) || `HTTP ${res.status}`;
+        const msg = t("settings.models_test_conn_failed", { error: errTxt });
+        if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+        return data || { ok: false, error: errTxt };
+      }
+      const okMsg = t("settings.models_test_conn_ok", { latency: formatLocalizedNumber(Number(data.latency_ms || 0)) });
+      if (statusEl) setPrivacyStatusMsg(statusEl, okMsg, "ok");
+      return data;
+    } catch (_err) {
+      const msg = t("settings.models_test_conn_failed", { error: t("settings.server_unreachable") });
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+      return { ok: false, error: msg };
+    }
+  }
+
+  async function decideExternalSkillProposalRequest(proposalId, decision, expectedSha256) {
+    if (!RUNTIME || !RUNTIME.writable || !RUNTIME.external_skills_decide_api) return null;
+    const pid = String(proposalId || "").trim();
+    const dec = String(decision || "").trim();
+    const sha = String(expectedSha256 || "").trim();
+    if (!pid || !dec || !sha) return null;
+    try {
+      const { res, data } = await apiPostJson(RUNTIME.external_skills_decide_api, {
+        proposal_id: pid,
+        decision: dec,
+        expected_sha256: sha,
+      });
+      if (res.status === 409) {
+        showToast(t("gov.ext_skill_toctou_conflict", { id: pid }), "warn");
+        await fetchGovernanceState(true);
+        renderAudit();
+        return null;
+      }
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("gov.ext_skill_decide_failed"), "error");
+        return null;
+      }
+      if (data.state) state.governanceData = data.state;
+      showToast(t("gov.ext_skill_decided_toast", { id: pid, decision: dec }), "ok");
+      renderAudit();
+      if (state.autopilotData && typeof fetchAutopilotStatus === "function") {
+        void fetchAutopilotStatus(true);
+      }
+      return data;
+    } catch (_err) {
+      showToast(t("gov.ext_skill_decide_failed"), "error");
+      return null;
+    }
+  }
+
+  function hasSurfaceCostEscalation(surfaceCfg, draft) {
+    if (!surfaceCfg || !draft || draft.allow_fallback_cost_escalation) return false;
+    const profs = draft.profiles || {};
+    const prim = profs[surfaceCfg.profile];
+    const primRank = COST_TIER_RANK[(prim && prim.cost_tier) || "zero"] ?? 0;
+    const fbs = Array.isArray(surfaceCfg.fallbacks) ? surfaceCfg.fallbacks : [];
+    return fbs.some((fbName) => {
+      const fbProf = profs[fbName];
+      const fbRank = COST_TIER_RANK[(fbProf && fbProf.cost_tier) || "zero"] ?? 0;
+      return fbRank > primRank;
+    });
+  }
+
+  function hasVerifierFamilyConflict(surfaceCfg, draft) {
+    if (!surfaceCfg || !draft) return false;
+    const profs = draft.profiles || {};
+    const workerSurf = (draft.surfaces && draft.surfaces.headless_worker) || { profile: "local_default", fallbacks: [] };
+    const workerPrim = profs[workerSurf.profile];
+    const workerFam = workerPrim ? resolveModelFamilyClient(workerPrim.model, workerPrim.provider) : "unknown";
+    const verPrim = profs[surfaceCfg.profile];
+    const hops = [verPrim, ...(Array.isArray(surfaceCfg.fallbacks) ? surfaceCfg.fallbacks.map((f) => profs[f]) : [])].filter(Boolean);
+    return hops.some((hp) => {
+      if (String(hp.provider || "").toLowerCase() === "local") return false;
+      const fam = resolveModelFamilyClient(hp.model, hp.provider);
+      if (fam === "unknown") return true;
+      if (workerFam !== "unknown" && fam === workerFam) return true;
+      return false;
+    });
+  }
+
+  function renderModelsAdvancedSection(hostEl) {
+    if (!hostEl) return;
+    clearDomNode(hostEl);
+    const data = state.modelsConfigData || resolveModelsFallbackFromSettings();
+    if (!state.modelsConfigDraft) {
+      state.modelsConfigDraft = buildModelsDraftFromData(data);
+    }
+    const draft = state.modelsConfigDraft;
+    const providers = Array.isArray(data.providers) && data.providers.length
+      ? data.providers
+      : ((state.chatSettings && Array.isArray(state.chatSettings.providers)) ? state.chatSettings.providers : []);
+    const envPresence = (data.env_presence && typeof data.env_presence === "object") ? data.env_presence : {};
+    const canWrite = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.models_config_api && !RUNTIME.untrusted_forced_readonly);
+    const canTest = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.test_connection_api && !RUNTIME.untrusted_forced_readonly);
+    const globalAllowed = data.global_scope_allowed !== false;
+
+    const wrap = makePrivacyEl("div", "models-adv-wrap");
+
+    if (!RUNTIME || !RUNTIME.models_config_api) {
+      const note = makePrivacyEl("div", "privacy-readonly-hint", t("settings.models_adv_unavailable"));
+      note.id = "modelsAdvUnavailableHint";
+      wrap.appendChild(note);
+    }
+
+    // 1. 1-Click Routing Presets Bar
+    const presetsCard = makePrivacyEl("div", "panel models-adv-section");
+    const presetsHead = makePrivacyEl("div", "models-adv-head");
+    presetsHead.appendChild(makePrivacyEl("strong", "", t("settings.models_presets_heading")));
+    const presetsBtns = makePrivacyEl("div", "models-preset-actions");
+    const localOnlyBtn = makePrivacyEl("button", "btn btn-sm", t("settings.models_preset_local_only"));
+    localOnlyBtn.type = "button";
+    localOnlyBtn.id = "modelsPresetLocalOnlyBtn";
+    localOnlyBtn.disabled = !canWrite;
+    localOnlyBtn.setAttribute("aria-pressed", draft.active_preset === "local_only" ? "true" : "false");
+    localOnlyBtn.addEventListener("click", async () => {
+      const saved = await saveModelsConfigRequest({ preset: "local_only", scope: draft.scope || "repo" });
+      if (saved) {
+        showToast(t("settings.models_preset_applied_toast", { preset: t("settings.models_preset_local_only") }), "ok");
+        renderModelsAdvancedSection(hostEl);
+      }
+    });
+    const threeTierBtn = makePrivacyEl("button", "btn btn-sm btn-primary", t("settings.models_preset_3_tier"));
+    threeTierBtn.type = "button";
+    threeTierBtn.id = "modelsPreset3TierBtn";
+    threeTierBtn.disabled = !canWrite;
+    threeTierBtn.setAttribute("aria-pressed", draft.active_preset === "local_first_3_tier" ? "true" : "false");
+    threeTierBtn.addEventListener("click", async () => {
+      const saved = await saveModelsConfigRequest({ preset: "local_first_3_tier", scope: draft.scope || "repo" });
+      if (saved) {
+        showToast(t("settings.models_preset_applied_toast", { preset: t("settings.models_preset_3_tier") }), "ok");
+        renderModelsAdvancedSection(hostEl);
+      }
+    });
+    presetsBtns.appendChild(localOnlyBtn);
+    presetsBtns.appendChild(threeTierBtn);
+    presetsHead.appendChild(presetsBtns);
+    presetsCard.appendChild(presetsHead);
+    wrap.appendChild(presetsCard);
+
+    // 2. Named Profiles List
+    const profCard = makePrivacyEl("div", "panel models-adv-section");
+    const profHead = makePrivacyEl("div", "models-adv-head");
+    profHead.appendChild(makePrivacyEl("strong", "", t("settings.models_profiles_heading")));
+    profCard.appendChild(profHead);
+
+    const profList = makePrivacyEl("div", "models-profiles-list");
+    profList.id = "modelsProfilesList";
+    const profileNames = Object.keys(draft.profiles);
+    profileNames.forEach((pname) => {
+      const prof = draft.profiles[pname];
+      const row = makePrivacyEl("div", "models-profile-row");
+      row.dataset.profileName = pname;
+
+      const rowHead = makePrivacyEl("div", "models-profile-row-head");
+      const ident = makePrivacyEl("div", "models-profile-ident");
+      const namePill = setPrivacyLtrAttrs(makePrivacyEl("code", "pill pill-mono ltr-iso", pname));
+      ident.appendChild(namePill);
+      const fam = resolveModelFamilyClient(prof.model, prof.provider);
+      const famPill = setPrivacyLtrAttrs(makePrivacyEl("span", "pill ltr-iso", t("settings.models_family_badge", { family: fam })));
+      ident.appendChild(famPill);
+      if (prof.circuit_closed === false) {
+        ident.appendChild(makePrivacyEl("span", "pill pill-danger", t("settings.models_circuit_open_badge", { seconds: formatLocalizedNumber(Math.ceil(prof.circuit_retry_after_seconds || 60)) })));
+      }
+      rowHead.appendChild(ident);
+
+      const headActions = makePrivacyEl("div", "models-profile-head-actions");
+      const testBtn = makePrivacyEl("button", "btn btn-sm", t("settings.models_test_conn_btn"));
+      testBtn.type = "button";
+      testBtn.dataset.testProfile = pname;
+      testBtn.disabled = !canTest;
+      const testOut = makePrivacyEl("span", "privacy-status-msg");
+      testOut.hidden = true;
+      testBtn.addEventListener("click", async () => {
+        await testModelConnectionRequest({
+          profile_name: pname,
+          profile_config: {
+            provider: prof.provider,
+            model: prof.model,
+            base_url: prof.base_url,
+            api_key_env: prof.api_key_env,
+            cost_tier: prof.cost_tier,
+            data_collection: prof.data_collection || "",
+          },
+        }, testOut);
+      });
+      headActions.appendChild(testBtn);
+
+      if (pname !== "local_default") {
+        const rmBtn = makePrivacyEl("button", "btn btn-sm pill-danger", t("settings.models_profile_remove_btn"));
+        rmBtn.type = "button";
+        rmBtn.disabled = !canWrite;
+        rmBtn.addEventListener("click", () => {
+          delete draft.profiles[pname];
+          MODEL_TASK_SURFACES.forEach((s) => {
+            if (draft.surfaces[s].profile === pname) draft.surfaces[s].profile = "local_default";
+            draft.surfaces[s].fallbacks = draft.surfaces[s].fallbacks.filter((f) => f !== pname);
+          });
+          renderModelsAdvancedSection(hostEl);
+        });
+        headActions.appendChild(rmBtn);
+      }
+      rowHead.appendChild(headActions);
+      row.appendChild(rowHead);
+
+      const grid = makePrivacyEl("div", "models-profile-grid");
+      // Provider
+      const provLbl = makePrivacyEl("label", "models-ctl", t("settings.provider_label"));
+      const provSel = makePrivacyEl("select");
+      provSel.disabled = !canWrite || pname === "local_default";
+      providers.forEach((sp) => {
+        const opt = makePrivacyEl("option", "", sp.label || sp.id);
+        opt.value = sp.id;
+        if (sp.id === prof.provider) opt.selected = true;
+        provSel.appendChild(opt);
+      });
+      provSel.addEventListener("change", () => {
+        prof.provider = provSel.value;
+        const spec = providers.find((x) => x.id === prof.provider);
+        if (spec) {
+          prof.model = spec.default_model || prof.model;
+          prof.base_url = spec.default_base_url || "";
+          prof.api_key_env = spec.default_api_key_env || "";
+          prof.cost_tier = spec.cost_tier || prof.cost_tier;
+        }
+        renderModelsAdvancedSection(hostEl);
+      });
+      provLbl.appendChild(provSel);
+      grid.appendChild(provLbl);
+
+      // Model
+      const modLbl = makePrivacyEl("label", "models-ctl", t("settings.model_label"));
+      const modIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+      modIn.type = "text";
+      modIn.value = prof.model || "";
+      modIn.disabled = !canWrite || pname === "local_default";
+      modIn.addEventListener("input", () => {
+        prof.model = modIn.value;
+      });
+      modLbl.appendChild(modIn);
+      grid.appendChild(modLbl);
+
+      // Cost Tier
+      const tierLbl = makePrivacyEl("label", "models-ctl", t("settings.models_cost_tier_label"));
+      const tierSel = makePrivacyEl("select");
+      tierSel.dataset.profileCostTier = pname;
+      tierSel.disabled = !canWrite || pname === "local_default";
+      ["zero", "low", "standard", "frontier"].forEach((tierVal) => {
+        const opt = makePrivacyEl("option", "", getCostTierLabel(tierVal));
+        opt.value = tierVal;
+        if (tierVal === prof.cost_tier) opt.selected = true;
+        tierSel.appendChild(opt);
+      });
+      tierSel.addEventListener("change", () => {
+        prof.cost_tier = tierSel.value;
+        renderModelsAdvancedSection(hostEl);
+      });
+      tierLbl.appendChild(tierSel);
+      grid.appendChild(tierLbl);
+
+      // Env Key
+      const envLbl = makePrivacyEl("label", "models-ctl", t("settings.api_key_env_label"));
+      const envIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+      envIn.type = "text";
+      envIn.dataset.profileEnvKey = pname;
+      envIn.value = prof.api_key_env || "";
+      envIn.placeholder = t("settings.api_key_env_placeholder");
+      envIn.disabled = !canWrite || pname === "local_default";
+      envIn.addEventListener("input", () => {
+        prof.api_key_env = envIn.value;
+      });
+      envLbl.appendChild(envIn);
+      if (prof.api_key_env) {
+        const present = Boolean(envPresence[prof.api_key_env] || prof.api_key_present);
+        const envBadge = setPrivacyLtrAttrs(makePrivacyEl(
+          "span",
+          `pill ${present ? "pill-ready" : "pill-held"}`,
+          present ? `✓ ${prof.api_key_env}` : prof.api_key_env
+        ));
+        envLbl.appendChild(envBadge);
+      }
+      grid.appendChild(envLbl);
+
+      // Base URL
+      const baseLbl = makePrivacyEl("label", "models-ctl", t("settings.base_url_label"));
+      const baseIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+      baseIn.type = "text";
+      baseIn.value = prof.base_url || "";
+      baseIn.disabled = !canWrite || pname === "local_default";
+      baseIn.addEventListener("input", () => {
+        prof.base_url = baseIn.value;
+      });
+      baseLbl.appendChild(baseIn);
+      grid.appendChild(baseLbl);
+
+      // Card Override checkbox
+      const coLbl = makePrivacyEl("label", "checkbox-label models-ctl-check");
+      const coChk = makePrivacyEl("input");
+      coChk.type = "checkbox";
+      coChk.dataset.profileCardOverride = pname;
+      coChk.checked = Boolean(prof.allow_card_override);
+      coChk.disabled = !canWrite;
+      coChk.addEventListener("change", () => {
+        prof.allow_card_override = Boolean(coChk.checked);
+      });
+      coLbl.appendChild(coChk);
+      coLbl.appendChild(makePrivacyEl("span", "", t("settings.models_card_override_label")));
+      grid.appendChild(coLbl);
+
+      row.appendChild(grid);
+      row.appendChild(testOut);
+      profList.appendChild(row);
+    });
+    profCard.appendChild(profList);
+
+    // Add Profile Row
+    const addRow = makePrivacyEl("div", "models-add-profile-row");
+    const addIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    addIn.type = "text";
+    addIn.id = "modelsAddProfileName";
+    addIn.placeholder = t("settings.models_profile_add_placeholder");
+    addIn.disabled = !canWrite;
+    const addBtn = makePrivacyEl("button", "btn btn-sm", t("settings.models_profile_add_btn"));
+    addBtn.type = "button";
+    addBtn.id = "modelsAddProfileBtn";
+    addBtn.disabled = !canWrite;
+    addBtn.addEventListener("click", () => {
+      const nextName = String(addIn.value || "").trim();
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(nextName)) {
+        showToast(t("settings.models_profile_invalid_name"), "error");
+        return;
+      }
+      if (draft.profiles[nextName]) {
+        showToast(t("settings.models_profile_exists"), "error");
+        return;
+      }
+      draft.profiles[nextName] = {
+        name: nextName,
+        provider: "openrouter",
+        model: "openai/gpt-4.1-mini",
+        base_url: "https://openrouter.ai/api/v1",
+        api_key_env: "OPENROUTER_API_KEY",
+        requires_key: true,
+        api_key_present: Boolean(envPresence.OPENROUTER_API_KEY),
+        cost_tier: "low",
+        allow_card_override: true,
+        data_collection: "deny",
+        enabled: true,
+        model_family: "openai",
+        circuit_closed: true,
+      };
+      renderModelsAdvancedSection(hostEl);
+    });
+    addRow.appendChild(addIn);
+    addRow.appendChild(addBtn);
+    profCard.appendChild(addRow);
+    wrap.appendChild(profCard);
+
+    // 3. Per-Task Routing Table (7 Active Surfaces)
+    const rtCard = makePrivacyEl("div", "panel models-adv-section");
+    rtCard.appendChild(makePrivacyEl("strong", "", t("settings.routing_heading")));
+    const tableWrap = makePrivacyEl("div", "ap-table-wrap");
+    const table = makePrivacyEl("table", "ap-table models-routing-table");
+    table.id = "modelsTaskRoutingTable";
+    const thead = makePrivacyEl("thead");
+    const headTr = makePrivacyEl("tr");
+    headTr.appendChild(makePrivacyEl("th", "", t("settings.routing_col_surface")));
+    headTr.appendChild(makePrivacyEl("th", "", t("settings.routing_col_primary")));
+    headTr.appendChild(makePrivacyEl("th", "", t("settings.routing_col_fallbacks")));
+    thead.appendChild(headTr);
+    table.appendChild(thead);
+
+    const tbody = makePrivacyEl("tbody");
+    MODEL_TASK_SURFACES.forEach((sname) => {
+      const scfg = draft.surfaces[sname] || { profile: "local_default", fallbacks: [] };
+      const tr = makePrivacyEl("tr");
+      tr.dataset.taskSurface = sname;
+
+      // Surface column
+      const tdSurf = makePrivacyEl("td");
+      tdSurf.appendChild(makePrivacyEl("div", "models-surface-title", getRoutingSurfaceLabel(sname)));
+      tdSurf.appendChild(setPrivacyLtrAttrs(makePrivacyEl("code", "pill-mono ltr-iso", sname)));
+      if (sname === "cross_model_verifier") {
+        const shield = makePrivacyEl("span", "pill pill-ready models-guard-shield", `🛡️ ${t("settings.routing_cross_model_guard_badge")}`);
+        shield.id = "modelsCrossModelGuardBadge";
+        tdSurf.appendChild(shield);
+        if (hasVerifierFamilyConflict(scfg, draft)) {
+          const cWarn = makePrivacyEl("div", "pill pill-danger models-surface-warn", t("settings.routing_verifier_conflict_warn"));
+          cWarn.id = "modelsVerifierConflictWarn";
+          tdSurf.appendChild(cWarn);
+        }
+      }
+      if (hasSurfaceCostEscalation(scfg, draft)) {
+        const escWarn = makePrivacyEl("div", "pill pill-held models-surface-warn", t("settings.routing_anti_escalation_warn"));
+        escWarn.dataset.antiEscalationWarn = sname;
+        tdSurf.appendChild(escWarn);
+      }
+      tr.appendChild(tdSurf);
+
+      // Primary profile select column
+      const tdPrim = makePrivacyEl("td");
+      const primSel = setPrivacyLtrAttrs(makePrivacyEl("select"));
+      primSel.dataset.surfacePrimary = sname;
+      primSel.disabled = !canWrite;
+      Object.keys(draft.profiles).forEach((pname) => {
+        const opt = setPrivacyLtrAttrs(makePrivacyEl("option", "", `${pname} (${getCostTierLabel(draft.profiles[pname].cost_tier)})`));
+        opt.value = pname;
+        if (pname === scfg.profile) opt.selected = true;
+        primSel.appendChild(opt);
+      });
+      primSel.addEventListener("change", () => {
+        scfg.profile = primSel.value;
+        scfg.fallbacks = scfg.fallbacks.filter((f) => f !== scfg.profile);
+        renderModelsAdvancedSection(hostEl);
+      });
+      tdPrim.appendChild(primSel);
+      tr.appendChild(tdPrim);
+
+      // Ordered fallback chain chips column
+      const tdFbs = makePrivacyEl("td");
+      const chainWrap = makePrivacyEl("div", "models-fb-chain");
+      if (!scfg.fallbacks.length) {
+        chainWrap.appendChild(makePrivacyEl("span", "models-fb-empty", t("settings.routing_fb_none")));
+      } else {
+        scfg.fallbacks.forEach((fbName, idx) => {
+          const chip = makePrivacyEl("span", "models-fb-chip");
+          chip.dataset.fbChip = `${sname}:${fbName}`;
+          const fbProf = draft.profiles[fbName];
+          const fbLbl = setPrivacyLtrAttrs(makePrivacyEl("span", "ltr-iso", fbName));
+          chip.appendChild(fbLbl);
+          if (fbProf) {
+            chip.appendChild(makePrivacyEl("span", "pill pill-mono", getCostTierLabel(fbProf.cost_tier)));
+          }
+          const upBtn = makePrivacyEl("button", "btn btn-sm btn-quiet models-fb-btn", "↑");
+          upBtn.type = "button";
+          upBtn.disabled = !canWrite || idx === 0;
+          upBtn.dataset.fbMove = "up";
+          upBtn.dataset.fbSurface = sname;
+          upBtn.dataset.fbIndex = String(idx);
+          upBtn.setAttribute("aria-label", t("settings.routing_fb_move_up", { profile: fbName }));
+          upBtn.addEventListener("click", () => {
+            if (idx <= 0) return;
+            const arr = scfg.fallbacks;
+            [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+            renderModelsAdvancedSection(hostEl);
+          });
+          const dnBtn = makePrivacyEl("button", "btn btn-sm btn-quiet models-fb-btn", "↓");
+          dnBtn.type = "button";
+          dnBtn.disabled = !canWrite || idx >= scfg.fallbacks.length - 1;
+          dnBtn.dataset.fbMove = "down";
+          dnBtn.dataset.fbSurface = sname;
+          dnBtn.dataset.fbIndex = String(idx);
+          dnBtn.setAttribute("aria-label", t("settings.routing_fb_move_down", { profile: fbName }));
+          dnBtn.addEventListener("click", () => {
+            if (idx >= scfg.fallbacks.length - 1) return;
+            const arr = scfg.fallbacks;
+            [arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]];
+            renderModelsAdvancedSection(hostEl);
+          });
+          const rmFbBtn = makePrivacyEl("button", "btn btn-sm btn-quiet models-fb-btn", "×");
+          rmFbBtn.type = "button";
+          rmFbBtn.disabled = !canWrite;
+          rmFbBtn.dataset.fbRemove = fbName;
+          rmFbBtn.dataset.fbSurface = sname;
+          rmFbBtn.setAttribute("aria-label", t("settings.routing_fb_remove", { profile: fbName }));
+          rmFbBtn.addEventListener("click", () => {
+            scfg.fallbacks = scfg.fallbacks.filter((_, i) => i !== idx);
+            renderModelsAdvancedSection(hostEl);
+          });
+          chip.appendChild(upBtn);
+          chip.appendChild(dnBtn);
+          chip.appendChild(rmFbBtn);
+          chainWrap.appendChild(chip);
+        });
+      }
+      const candidates = Object.keys(draft.profiles).filter((p) => p !== scfg.profile && !scfg.fallbacks.includes(p));
+      if (candidates.length && scfg.fallbacks.length < 4) {
+        const addChain = makePrivacyEl("div", "models-fb-add-row");
+        const addSel = setPrivacyLtrAttrs(makePrivacyEl("select"));
+        addSel.disabled = !canWrite;
+        addSel.setAttribute("aria-label", t("settings.routing_fb_add_aria"));
+        candidates.forEach((cn) => {
+          const opt = setPrivacyLtrAttrs(makePrivacyEl("option", "", cn));
+          opt.value = cn;
+          addSel.appendChild(opt);
+        });
+        const addFbBtn = makePrivacyEl("button", "btn btn-sm", t("settings.routing_fb_add_btn"));
+        addFbBtn.type = "button";
+        addFbBtn.disabled = !canWrite;
+        addFbBtn.dataset.fbAddSurface = sname;
+        addFbBtn.addEventListener("click", () => {
+          const chosen = addSel.value;
+          if (chosen && !scfg.fallbacks.includes(chosen) && scfg.fallbacks.length < 4) {
+            scfg.fallbacks.push(chosen);
+            renderModelsAdvancedSection(hostEl);
+          }
+        });
+        addChain.appendChild(addSel);
+        addChain.appendChild(addFbBtn);
+        chainWrap.appendChild(addChain);
+      }
+      tdFbs.appendChild(chainWrap);
+      tr.appendChild(tdFbs);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    tableWrap.appendChild(table);
+    rtCard.appendChild(tableWrap);
+    rtCard.appendChild(makePrivacyEl("div", "models-companion-note", t("settings.models_companion_reserved")));
+    wrap.appendChild(rtCard);
+
+    // 4. Caps, Anti-Escalation Toggle & Save
+    const footerCard = makePrivacyEl("div", "panel models-adv-section");
+    const escLbl = makePrivacyEl("label", "checkbox-label models-ctl-check");
+    const escChk = makePrivacyEl("input");
+    escChk.type = "checkbox";
+    escChk.id = "modelsAllowEscalationChk";
+    escChk.checked = Boolean(draft.allow_fallback_cost_escalation);
+    escChk.disabled = !canWrite;
+    escChk.addEventListener("change", () => {
+      draft.allow_fallback_cost_escalation = Boolean(escChk.checked);
+      renderModelsAdvancedSection(hostEl);
+    });
+    escLbl.appendChild(escChk);
+    escLbl.appendChild(makePrivacyEl("span", "", t("settings.models_allow_escalation_label")));
+    footerCard.appendChild(escLbl);
+
+    const capsGrid = makePrivacyEl("div", "models-caps-grid");
+    const dCapLbl = makePrivacyEl("label", "models-ctl", t("settings.models_daily_cap_label"));
+    const dCapIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    dCapIn.type = "number";
+    dCapIn.id = "modelsAdvDailyCapUsd";
+    dCapIn.step = "0.01";
+    dCapIn.min = "0";
+    dCapIn.placeholder = t("settings.models_daily_cap_placeholder");
+    dCapIn.value = draft.caps.max_usd_per_day != null ? String(draft.caps.max_usd_per_day) : "";
+    dCapIn.disabled = !canWrite;
+    dCapIn.addEventListener("input", () => {
+      draft.caps.max_usd_per_day = dCapIn.value.trim() === "" ? null : Number(dCapIn.value);
+    });
+    dCapLbl.appendChild(dCapIn);
+    capsGrid.appendChild(dCapLbl);
+
+    const cCapLbl = makePrivacyEl("label", "models-ctl", t("settings.models_per_card_cap_label"));
+    const cCapIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    cCapIn.type = "number";
+    cCapIn.id = "modelsAdvPerCardCapUsd";
+    cCapIn.step = "0.01";
+    cCapIn.min = "0";
+    cCapIn.placeholder = t("settings.models_per_card_cap_placeholder");
+    cCapIn.value = draft.caps.max_usd_per_card != null ? String(draft.caps.max_usd_per_card) : "";
+    cCapIn.disabled = !canWrite;
+    cCapIn.addEventListener("input", () => {
+      draft.caps.max_usd_per_card = cCapIn.value.trim() === "" ? null : Number(cCapIn.value);
+    });
+    cCapLbl.appendChild(cCapIn);
+    capsGrid.appendChild(cCapLbl);
+
+    const mTokLbl = makePrivacyEl("label", "models-ctl", t("settings.models_max_tokens_label"));
+    const mTokIn = setPrivacyLtrAttrs(makePrivacyEl("input"));
+    mTokIn.type = "number";
+    mTokIn.id = "modelsAdvMaxTokens";
+    mTokIn.min = "256";
+    mTokIn.step = "256";
+    mTokIn.value = String(draft.caps.max_tokens_per_call || 16384);
+    mTokIn.disabled = !canWrite;
+    mTokIn.addEventListener("input", () => {
+      const n = parseInt(mTokIn.value, 10);
+      draft.caps.max_tokens_per_call = Number.isFinite(n) && n > 0 ? n : 16384;
+    });
+    mTokLbl.appendChild(mTokIn);
+    capsGrid.appendChild(mTokLbl);
+
+    const scopeLbl = makePrivacyEl("label", "models-ctl", t("settings.save_scope_label"));
+    const scopeSel = makePrivacyEl("select");
+    scopeSel.id = "modelsAdvScopeSelect";
+    scopeSel.disabled = !canWrite;
+    const repoOpt = makePrivacyEl("option", "", t("settings.scope_repo"));
+    repoOpt.value = "repo";
+    scopeSel.appendChild(repoOpt);
+    if (globalAllowed) {
+      const globOpt = makePrivacyEl("option", "", t("settings.scope_global"));
+      globOpt.value = "global";
+      scopeSel.appendChild(globOpt);
+    }
+    scopeSel.value = (draft.scope === "global" && globalAllowed) ? "global" : "repo";
+    scopeSel.addEventListener("change", () => {
+      draft.scope = scopeSel.value;
+    });
+    scopeLbl.appendChild(scopeSel);
+    capsGrid.appendChild(scopeLbl);
+    footerCard.appendChild(capsGrid);
+
+    if (!globalAllowed) {
+      footerCard.appendChild(makePrivacyEl("div", "models-companion-note", t("settings.models_global_locked_hint")));
+    }
+
+    const saveRow = makePrivacyEl("div", "models-save-row");
+    const saveBtn = makePrivacyEl("button", "btn btn-primary btn-sm", t("settings.models_adv_save_btn"));
+    saveBtn.type = "button";
+    saveBtn.id = "modelsSaveAdvancedBtn";
+    saveBtn.disabled = !canWrite;
+    saveBtn.addEventListener("click", async () => {
+      const cleanProfiles = {};
+      Object.keys(draft.profiles).forEach((pn) => {
+        const p = draft.profiles[pn];
+        cleanProfiles[pn] = {
+          provider: p.provider,
+          model: p.model,
+          base_url: p.base_url,
+          api_key_env: p.api_key_env,
+          cost_tier: p.cost_tier,
+          allow_card_override: Boolean(p.allow_card_override),
+          data_collection: p.data_collection || "",
+          enabled: p.enabled !== false,
+        };
+      });
+      const res = await saveModelsConfigRequest({
+        merge: false,
+        scope: (draft.scope === "global" && globalAllowed) ? "global" : "repo",
+        active_preset: draft.active_preset || "custom",
+        allow_fallback_cost_escalation: Boolean(draft.allow_fallback_cost_escalation),
+        profiles: cleanProfiles,
+        surfaces: draft.surfaces,
+        caps: draft.caps,
+      });
+      if (res) {
+        showToast(t("settings.models_adv_saved_toast", { preset: res.active_preset || "custom" }), "ok");
+        renderModelsAdvancedSection(hostEl);
+      }
+    });
+    saveRow.appendChild(saveBtn);
+    footerCard.appendChild(saveRow);
+    wrap.appendChild(footerCard);
+
+    hostEl.appendChild(wrap);
+  }
+
   async function openSettingsModal() {
     const rawOpts = arguments.length > 0 ? arguments[0] : undefined;
     const options = rawOpts && typeof rawOpts === "object" ? rawOpts : {};
@@ -19369,6 +20388,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     } else {
       state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
     }
+    if (RUNTIME.models_config_api) {
+      if (!options.preserveOpen || !state.modelsConfigData) {
+        await fetchModelsConfig({ silent: Boolean(options.preserveOpen) });
+      }
+    } else {
+      state.modelsConfigData = resolveModelsFallbackFromSettings();
+      state.modelsConfigDraft = buildModelsDraftFromData(state.modelsConfigData);
+    }
 
     state.activeInspectorUid = "__settings__";
     state.activeInspectorForm = null;
@@ -19395,11 +20422,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     `;
     document.getElementById("inspectorTitle").textContent = t("settings.title");
 
+    const modelsData = state.modelsConfigData || resolveModelsFallbackFromSettings();
+    const modelsCaps = (modelsData && modelsData.caps) || {};
+    const modelsMode = state.settingsModelsMode === "advanced" ? "advanced" : "simple";
+    const modelsModeBarHtml = `
+      <div class="models-mode-bar">
+        <div class="segmented" role="group" aria-label="${esc(t("settings.models_mode_aria"))}">
+          <button type="button" id="settingsModelsModeSimpleBtn" data-models-mode="simple" aria-pressed="${modelsMode === "simple" ? "true" : "false"}">${esc(t("settings.models_mode_simple"))}</button>
+          <button type="button" id="settingsModelsModeAdvancedBtn" data-models-mode="advanced" aria-pressed="${modelsMode === "advanced" ? "true" : "false"}">${esc(t("settings.models_mode_advanced"))}</button>
+        </div>
+      </div>
+    `;
     const aiSectionHtml = RUNTIME.settings_api && s
-      ? `<div class="settings-note">
+      ? `${modelsModeBarHtml}
+        <div id="settingsModelsSimplePane" class="models-mode-pane" ${modelsMode === "simple" ? "" : "hidden"}>
+        <div class="settings-note" id="settingsModelsZeroTip">
           <strong>${esc(t("settings.agnostic_title"))}</strong> ${esc(t("settings.agnostic_body_pre"))}
           <code dir="ltr">eos/epic.py</code>.
           ${esc(t("settings.agnostic_body_post"))}
+          <div class="models-zero-tip">${esc(t("settings.models_zero_local_tip"))}</div>
         </div>
 
         <form id="eosSettingsForm" class="inline-form">
@@ -19430,7 +20471,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <div id="settingsProviderHint" style="font-size:12px;color:var(--text-secondary)"></div>
 
           <label style="font-size:12px;font-weight:600">${esc(t("settings.model_label"))}
-            <input type="text" name="model" id="settingsModelInput" value="${esc(s.model || "")}" placeholder="${esc(t("settings.model_placeholder"))}">
+            <input type="text" name="model" id="settingsModelInput" dir="ltr" value="${esc(s.model || "")}" placeholder="${esc(t("settings.model_placeholder"))}">
           </label>
 
           <div id="localDetectRow" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -19456,12 +20497,26 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
             }
           </div>
 
+          <div id="simpleTestConnectionRow" class="models-test-row">
+            <button type="button" id="simpleTestConnectionBtn" class="btn btn-sm" ${RUNTIME.writable && RUNTIME.test_connection_api ? "" : `disabled title="${esc(t("settings.models_test_conn_readonly"))}"`}>${esc(t("settings.models_test_conn_btn"))}</button>
+            <span id="simpleTestConnectionResult" class="privacy-status-msg" aria-live="polite" hidden></span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+            <label style="font-size:12px;font-weight:600">${esc(t("settings.models_daily_cap_label"))}
+              <input type="number" name="max_usd_per_day" id="settingsSimpleDailyCapUsd" dir="ltr" min="0" step="0.01" value="${modelsCaps.max_usd_per_day != null ? esc(String(modelsCaps.max_usd_per_day)) : ""}" placeholder="${esc(t("settings.models_daily_cap_placeholder"))}">
+            </label>
+            <label style="font-size:12px;font-weight:600">${esc(t("settings.models_per_card_cap_label"))}
+              <input type="number" name="max_usd_per_card" id="settingsSimplePerCardCapUsd" dir="ltr" min="0" step="0.01" value="${modelsCaps.max_usd_per_card != null ? esc(String(modelsCaps.max_usd_per_card)) : ""}" placeholder="${esc(t("settings.models_per_card_cap_placeholder"))}">
+            </label>
+          </div>
+
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <label style="font-size:12px;font-weight:600">${esc(t("settings.context_budget_label"))}
-              <input type="number" name="context_budget_tokens" min="4000" max="128000" step="1000" value="${esc(s.context_budget_tokens || 16000)}">
+              <input type="number" name="context_budget_tokens" dir="ltr" min="4000" max="128000" step="1000" value="${esc(s.context_budget_tokens || 16000)}">
             </label>
             <label style="font-size:12px;font-weight:600">${esc(t("settings.rollover_pct_label"))}
-              <input type="number" name="auto_rollover_pct" min="50" max="95" step="5" value="${esc(Math.round((s.auto_rollover_ratio || 0.8) * 100))}">
+              <input type="number" name="auto_rollover_pct" dir="ltr" min="50" max="95" step="5" value="${esc(Math.round((s.auto_rollover_ratio || 0.8) * 100))}">
             </label>
           </div>
 
@@ -19486,7 +20541,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px">
           ${esc(t("settings.storage_note_pre"))} <code dir="ltr">.eos-chat/sessions/</code>.
           ${esc(t("settings.storage_note_post"))}
-        </div>`
+        </div>
+        </div>
+        <div id="settingsModelsAdvancedPane" class="models-mode-pane" ${modelsMode === "advanced" ? "" : "hidden"}></div>`
       : `<div class="settings-note">${esc(settingsFetchFailed ? t("settings.server_unreachable") : t("settings.ai_readonly_note"))}</div>`;
 
     document.getElementById("inspectorBody").innerHTML = `
@@ -19616,6 +20673,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const streamsPanelHost = document.getElementById("settingsStreamsPanel");
     if (streamsPanelHost) {
       renderStreamsSettingsSection(streamsPanelHost);
+    }
+    const modelsAdvHost = document.getElementById("settingsModelsAdvancedPane");
+    const modelsSimpleHost = document.getElementById("settingsModelsSimplePane");
+    const modelsSimpleBtn = document.getElementById("settingsModelsModeSimpleBtn");
+    const modelsAdvBtn = document.getElementById("settingsModelsModeAdvancedBtn");
+    const switchModelsMode = (nextMode) => {
+      state.settingsModelsMode = nextMode === "advanced" ? "advanced" : "simple";
+      if (modelsSimpleHost) modelsSimpleHost.hidden = state.settingsModelsMode !== "simple";
+      if (modelsAdvHost) modelsAdvHost.hidden = state.settingsModelsMode !== "advanced";
+      if (modelsSimpleBtn) modelsSimpleBtn.setAttribute("aria-pressed", state.settingsModelsMode === "simple" ? "true" : "false");
+      if (modelsAdvBtn) modelsAdvBtn.setAttribute("aria-pressed", state.settingsModelsMode === "advanced" ? "true" : "false");
+      if (state.settingsModelsMode === "advanced" && modelsAdvHost) {
+        renderModelsAdvancedSection(modelsAdvHost);
+      }
+    };
+    if (modelsSimpleBtn) modelsSimpleBtn.addEventListener("click", () => switchModelsMode("simple"));
+    if (modelsAdvBtn) modelsAdvBtn.addEventListener("click", () => switchModelsMode("advanced"));
+    if (modelsMode === "advanced" && modelsAdvHost) {
+      renderModelsAdvancedSection(modelsAdvHost);
     }
     if (langSel) {
       langSel.addEventListener("change", async () => {
@@ -19799,9 +20875,25 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         });
       }
 
+      const simpleTestBtn = document.getElementById("simpleTestConnectionBtn");
+      const simpleTestRes = document.getElementById("simpleTestConnectionResult");
+      if (simpleTestBtn) {
+        simpleTestBtn.addEventListener("click", async () => {
+          await testModelConnectionRequest({
+            profile_config: {
+              provider: provSel ? provSel.value : "local",
+              model: modelInput ? modelInput.value.trim() : "",
+              base_url: baseInput ? baseInput.value.trim() : "",
+              api_key_env: keyInput ? keyInput.value.trim() : "",
+            },
+          }, simpleTestRes);
+        });
+      }
+
       settingsForm.addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);
+        const scopeVal = String(fd.get("scope") || "global");
         const body = {
           provider: String(fd.get("provider") || "local"),
           model: String(fd.get("model") || ""),
@@ -19810,8 +20902,10 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           context_budget_tokens: parseInt(String(fd.get("context_budget_tokens") || "16000"), 10) || 16000,
           auto_rollover_ratio: (parseInt(String(fd.get("auto_rollover_pct") || "80"), 10) || 80) / 100,
           local_slash_fast_path: Boolean((document.getElementById("settingsLocalSlashFastPathChk") || {}).checked),
-          scope: String(fd.get("scope") || "global"),
+          scope: scopeVal,
         };
+        const dCapRaw = String(fd.get("max_usd_per_day") || "").trim();
+        const cCapRaw = String(fd.get("max_usd_per_card") || "").trim();
         try {
           const res = await fetch(RUNTIME.settings_api, {
             method: "POST",
@@ -19825,6 +20919,16 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           if (!res.ok) {
             showToast(data.message || data.error || t("settings.save_failed"), "error");
             return;
+          }
+          if (RUNTIME.models_config_api && RUNTIME.writable && (dCapRaw !== "" || cCapRaw !== "" || (state.modelsConfigData && state.modelsConfigData.models_config_exists))) {
+            const capsPayload = {
+              max_usd_per_day: dCapRaw === "" ? null : Number(dCapRaw),
+              max_usd_per_card: cCapRaw === "" ? null : Number(cCapRaw),
+            };
+            const mScope = (scopeVal === "global" && (!state.modelsConfigData || state.modelsConfigData.global_scope_allowed !== false))
+              ? "global"
+              : (scopeVal === "clear_repo" ? "clear_repo" : "repo");
+            await saveModelsConfigRequest({ merge: true, scope: mScope, caps: capsPayload });
           }
           state.chatSettings = data.settings;
           broadcastSyncEvent("data-mutated", { url: RUNTIME.settings_api });
@@ -20604,7 +21708,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
     if (e.target.closest("#onboardingOpenChatBtn") || e.target.closest("#chatConfigureModelBtn")) {
       if (e.target.closest("#chatConfigureModelBtn")) {
-        void openSettingsModal();
+        void openSettingsModal({ tab: "models" });
       } else {
         void toggleChatDrawer(true);
       }
@@ -20770,6 +21874,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       state.flightRecorderData = null;
       void fetchFlightRecorder(true);
       renderAudit();
+      return;
+    }
+    const extSkillBtn = e.target.closest("[data-ext-skill-decide]");
+    if (extSkillBtn) {
+      if (!RUNTIME.writable || !RUNTIME.external_skills_decide_api) return;
+      const extPropId = extSkillBtn.dataset.extPropId || "";
+      const extDecision = extSkillBtn.dataset.extSkillDecide || "";
+      const extSha = extSkillBtn.dataset.extPropSha || "";
+      await decideExternalSkillProposalRequest(extPropId, extDecision, extSha);
+      return;
+    }
+    if (e.target.closest("#govOpenModelsCapBtn")) {
+      void openSettingsModal({ tab: "models" });
       return;
     }
     const rbBtn = e.target.closest("[data-rollback-decision]");
@@ -21244,7 +22361,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const settingsBtn = document.getElementById("settingsBtn");
     if (settingsBtn) settingsBtn.addEventListener("click", () => openSettingsModal());
     const chatSettingsBtn = document.getElementById("chatSettingsBtn");
-    if (chatSettingsBtn) chatSettingsBtn.addEventListener("click", () => openSettingsModal());
+    if (chatSettingsBtn) chatSettingsBtn.addEventListener("click", () => openSettingsModal({ tab: "models" }));
     const chatHistoryBtn = document.getElementById("chatHistoryBtn");
     if (chatHistoryBtn) {
       chatHistoryBtn.addEventListener("click", () => {
@@ -23640,6 +24757,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const skills = ap.skills || {};
     const ledger = ap.ledger || {};
     const profiles = Array.isArray(ap.profiles) ? ap.profiles : [];
+    const routing = ap.model_routing || {};
+    const paidSurfCount = Array.isArray(routing.active_paid_surfaces) ? routing.active_paid_surfaces.length : 0;
+    const isZeroRouting = routing.all_zero_cost !== false && paidSurfCount === 0;
+    const advisoryBody = isZeroRouting
+      ? t("autopilot.token_advisory_body_zero", { preset: String(routing.active_preset || "local_only") })
+      : t("autopilot.token_advisory_body_paid", {
+          preset: String(routing.active_preset || "custom"),
+          count: formatLocalizedNumber(paidSurfCount),
+        });
+    const tokenAdvisoryHtml = !state.tokenAdvisoryDismissed
+      ? `<div class="ap-token-advisory-banner" id="apTokenAdvisoryBanner" role="status">
+          <div class="ap-token-advisory-copy">
+            <strong>💡 ${escHtml(t("autopilot.token_advisory_title"))}</strong>
+            <div style="font-size:12px;color:var(--text-secondary)">${escHtml(advisoryBody)}</div>
+          </div>
+          <div class="ap-token-advisory-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="apOpenModelsSettingsBtn">${escHtml(t("autopilot.token_advisory_configure_btn"))}</button>
+            <button type="button" class="btn btn-sm btn-quiet" id="apDismissTokenAdvisoryBtn" aria-label="${escHtml(t("autopilot.token_advisory_dismiss_aria"))}">×</button>
+          </div>
+        </div>`
+      : "";
 
     // 1. Budget Pacing Gauge
     const band = _normalizeAutopilotBand(budget.spend_band);
@@ -23824,15 +24962,32 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const sid = String(sk.skill_id || sk.id || "skill");
         const isTampered = tamperedIds.has(sid);
         const isVerified = verifiedSet.has(sid) && !isTampered;
+        const isExternal = String(sk.origin || "").toLowerCase() === "external_catalog";
+        const admMode = String(sk.admission_mode || "").toLowerCase();
         const badgeHtml = isTampered
           ? `<span class="pill pill-danger">${escHtml(t("autopilot.skill_tampered_badge"))}</span>`
           : `<span class="pill ${isVerified ? "pill-ready" : "pill-mono"}">${escHtml(t("autopilot.skill_verified_badge"))}</span>`;
+        const extBadgeHtml = isExternal
+          ? `<span class="pill pill-mono">${escHtml(t("autopilot.skill_external_badge"))}</span>`
+          : "";
+        const modePillHtml = isExternal && admMode
+          ? `<span class="pill ${admMode === "direct" ? "pill-ready" : "pill-held"}">${escHtml(admMode === "direct" ? t("autopilot.skill_mode_direct") : t("autopilot.skill_mode_constrained"))}</span>`
+          : "";
+        const licPillHtml = isExternal && sk.license_spdx
+          ? `<span class="pill ltr-iso" dir="ltr">${escHtml(String(sk.license_spdx))}</span>`
+          : "";
+        const shaTxt = isExternal && sk.commit_sha ? String(sk.commit_sha).slice(0, 12) : String(sk.sha256 || "").slice(0, 16);
         return `<div class="ap-list-row">
           <div class="ap-list-row-head">
             <strong>${escHtml(String(sk.name || sid))}</strong>
-            ${badgeHtml}
+            <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+              ${extBadgeHtml}
+              ${modePillHtml}
+              ${licPillHtml}
+              ${badgeHtml}
+            </div>
           </div>
-          <div style="font-size:11.5px;color:var(--text-secondary)" class="pill-mono">${escHtml(String(sk.sha256 || "").slice(0, 16))}</div>
+          <div style="font-size:11.5px;color:var(--text-secondary)" class="pill-mono ltr-iso" dir="ltr">${escHtml(shaTxt)}</div>
         </div>`;
       }),
       ...observations.map((obs) => {
@@ -23928,6 +25083,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
     return `
       ${headerBar}
+      ${tokenAdvisoryHtml}
       <div class="ap-grid-2">${budgetCardHtml}${killCardHtml}</div>
       ${agentsPanelHtml}
       <div class="ap-grid-2">${reflexCardHtml}${skillsCardHtml}</div>
@@ -23937,6 +25093,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
 
   function bindAutopilotModuleEvents(containerEl) {
     if (!containerEl) return;
+    const openModelsBtn = containerEl.querySelector("#apOpenModelsSettingsBtn");
+    if (openModelsBtn) {
+      openModelsBtn.addEventListener("click", () => {
+        void openSettingsModal({ tab: "models" });
+      });
+    }
+    const dismissAdvBtn = containerEl.querySelector("#apDismissTokenAdvisoryBtn");
+    if (dismissAdvBtn) {
+      dismissAdvBtn.addEventListener("click", () => {
+        state.tokenAdvisoryDismissed = true;
+        try {
+          localStorage.setItem("eos_token_advisory_dismissed", "1");
+        } catch (_err) {}
+        const banner = containerEl.querySelector("#apTokenAdvisoryBanner");
+        if (banner) banner.hidden = true;
+        if (state.tab === "graphs" || state.moduleView === "autopilot") {
+          containerEl.innerHTML = renderAutopilotModuleBody(state.autopilotData);
+          bindAutopilotModuleEvents(containerEl);
+        }
+      });
+    }
     const refBtn = containerEl.querySelector("#apRefreshBtn");
     if (refBtn) {
       refBtn.addEventListener("click", () => {
@@ -24066,6 +25243,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       loadLocaleCatalog,
       setLocale,
       openSettingsModal,
+      fetchModelsConfig,
+      saveModelsConfigRequest,
+      testModelConnectionRequest,
+      renderModelsAdvancedSection,
+      decideExternalSkillProposalRequest,
+      renderExternalSkillProposalsHtml,
       fetchStreamsSettings,
       renderStreamsSettingsSection,
       saveStreamSettingsRequest,
@@ -24107,6 +25290,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       formatAutopilotActionLabel,
       syncAutopilotControlPill,
       renderAutopilotModuleBody,
+      bindAutopilotModuleEvents,
       fetchAutopilotStatus,
       submitAutopilotKillSwitch,
       isInboxStream,
@@ -24124,6 +25308,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       renderKanban,
       renderReleasesModuleBody,
       openItemInspector,
+      getEffectiveHumanAttentionState,
       getGovernanceRuntimeSummary,
       isAutopilotSurfaced,
       isGovernanceOptedIn,
