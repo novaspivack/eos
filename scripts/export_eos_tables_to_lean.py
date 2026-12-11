@@ -59,6 +59,7 @@ import eos_privacy  # noqa: E402
 import eos_proof  # noqa: E402
 import eos_recall  # noqa: E402
 import eos_reflex  # noqa: E402
+import eos_remote_transport  # noqa: E402
 import eos_replay  # noqa: E402
 import eos_rewind  # noqa: E402
 import eos_site  # noqa: E402
@@ -1604,9 +1605,150 @@ def render_webhook_ssrf_matrix_lean() -> str:
     return "\n".join(lines)
 
 
+def _probe_skeptic_stream_applicability() -> list[tuple[str, str, str, bool, bool, str, bool, bool]]:
+    """Probe live ``eos_orchestrator.effective_skeptic_policy`` across all 576 finite stream states."""
+    stream_policies = ("inherit", "require", "skip_non_code", "skip")
+    stream_kinds = ("delivery_epic", "standing_stream")
+    scopes = ("code_cards", "delivery_epics", "all")
+    tag_modes = ("none", "security_or_milestone", "skeptic_required")
+
+    results: list[tuple[str, str, str, bool, bool, str, bool, bool]] = []
+    old_settings = os.environ.get("EOS_GLOBAL_SETTINGS_PATH")
+    old_global_home = os.environ.get("EOS_GLOBAL_HOME")
+    old_master_policy = os.environ.get("EOS_MASTER_POLICY_PATH")
+    try:
+        with tempfile.TemporaryDirectory(prefix="eos-lean-skeptic-") as tmp:
+            root = Path(tmp)
+            os.environ["EOS_GLOBAL_SETTINGS_PATH"] = str(root / "nonexistent-settings.json")
+            os.environ["EOS_GLOBAL_HOME"] = str(root / "isolated-eos-home")
+            os.environ.pop("EOS_MASTER_POLICY_PATH", None)
+
+            (root / "eos").mkdir(parents=True, exist_ok=True)
+            del_dir = root / "specs" / "EPIC_001_DEL"
+            st_dir = root / "specs" / "STREAMS" / "ideas" / "EPIC_002_IDE"
+            for ep_dir, eid, title in (
+                (del_dir, "EPIC_001_DEL", "Delivery Probe"),
+                (st_dir, "EPIC_002_IDE", "Standing Probe"),
+            ):
+                (ep_dir / "_eos" / "work").mkdir(parents=True, exist_ok=True)
+                (ep_dir / "_eos" / "EPIC.md").write_text(
+                    f"---\nid: {eid}\ntitle: {title}\nstatus: active\ncreated: 2026-12-10\nupdated: 2026-12-10\n---\n",
+                    encoding="utf-8",
+                )
+                (ep_dir / "_eos" / "DECISIONS.md").write_text("# Decisions\n", encoding="utf-8")
+                (ep_dir / "_eos" / "STATE.md").write_text("# State\n", encoding="utf-8")
+
+            del_ep = epic.Epic(del_dir)
+            st_ep = epic.Epic(st_dir)
+
+            for sp in stream_policies:
+                cfg_yaml = (
+                    "schema_version: 1\n"
+                    "streams:\n"
+                    "  - id: epics\n"
+                    "    title: Epics\n"
+                    "    kind: epics_dir\n"
+                    "    path: specs\n"
+                    "    private: false\n"
+                    "  - id: ideas\n"
+                    "    title: Ideas\n"
+                    "    kind: epic_stream\n"
+                    "    category: ideas\n"
+                    "    path: specs/STREAMS/ideas\n"
+                    "    private: false\n"
+                    "stream_settings:\n"
+                    f"  epics:\n    skeptic_policy: {sp}\n"
+                    f"  ideas:\n    skeptic_policy: {sp}\n"
+                )
+                (root / "eos" / "eos_repo_config.yaml").write_text(cfg_yaml, encoding="utf-8")
+                epic.clear_repo_config_cache()
+                eos_config.clear_module_hook_cache()
+
+                for sk in stream_kinds:
+                    ep_obj = del_ep if sk == "delivery_epic" else st_ep
+                    for sc in scopes:
+                        for global_auto in (False, True):
+                            pol = {
+                                "skeptic": {
+                                    "auto_on_done": global_auto,
+                                    "scope": sc,
+                                    "require_different_model_family": False,
+                                    "lock_even_for_human": False,
+                                    "allow_mandated_orchestrator_override": False,
+                                    "reopen_on_defect": True,
+                                },
+                                "upstream_locked_true": [],
+                            }
+                            for ct in (False, True):
+                                owns = ["src/app.py"] if ct else []
+                                for tag_mode in tag_modes:
+                                    tags = (
+                                        []
+                                        if tag_mode == "none"
+                                        else (["security"] if tag_mode == "security_or_milestone" else ["skeptic-required"])
+                                    )
+                                    for is_ledger in (False, True):
+                                        cid = "IDE-01" if is_ledger else "S1-01"
+                                        stage = "IDE" if is_ledger else "S1"
+                                        card_p = ep_obj.work / f"{cid}.md"
+                                        card_p.write_text(
+                                            "---\n"
+                                            f"id: {cid}\n"
+                                            "title: Probe card\n"
+                                            f"stage: {stage}\n"
+                                            "lane: core\n"
+                                            "status: todo\n"
+                                            f"owns_paths: {owns!r}\n"
+                                            f"tags: {tags!r}\n"
+                                            "created: 2026-12-10\n"
+                                            "updated: 2026-12-10\n"
+                                            "---\n\n## Scope\nProbe.\n",
+                                            encoding="utf-8",
+                                        )
+                                        card_obj = epic.parse_card(card_p)
+                                        res = eos_orchestrator.effective_skeptic_policy(
+                                            root,
+                                            epic=ep_obj,
+                                            card=card_obj,
+                                            policy=pol,
+                                            check_git_diff=False,
+                                        )
+                                        results.append(
+                                            (
+                                                sp,
+                                                sk,
+                                                sc,
+                                                global_auto,
+                                                ct,
+                                                tag_mode,
+                                                is_ledger,
+                                                bool(res["effective_auto_on_done"]),
+                                            )
+                                        )
+    finally:
+        epic.clear_repo_config_cache()
+        eos_config.clear_module_hook_cache()
+        if old_settings is None:
+            os.environ.pop("EOS_GLOBAL_SETTINGS_PATH", None)
+        else:
+            os.environ["EOS_GLOBAL_SETTINGS_PATH"] = old_settings
+        if old_global_home is None:
+            os.environ.pop("EOS_GLOBAL_HOME", None)
+        else:
+            os.environ["EOS_GLOBAL_HOME"] = old_global_home
+        if old_master_policy is None:
+            os.environ.pop("EOS_MASTER_POLICY_PATH", None)
+        else:
+            os.environ["EOS_MASTER_POLICY_PATH"] = old_master_policy
+    return results
+
+
 def render_skeptic_done_gate_matrix_lean() -> str:
-    """Export live ``eos_orchestrator.evaluate_skeptic_done_gate`` across all 32 finite states."""
+    """Export live ``eos_orchestrator.evaluate_skeptic_done_gate`` (32 legacy + 1536 v1.9.4 states)
+    and ``eos_orchestrator.effective_skeptic_policy`` (576 stream-applicability states)."""
     decisions = eos_orchestrator.VALID_SKEPTIC_DONE_DECISIONS
+    decisions_v194 = eos_orchestrator.SKEPTIC_DONE_GATE_DECISIONS_V194
+    actor_kinds = eos_orchestrator.VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS
 
     arms: list[str] = []
     for auto_on_done in (False, True):
@@ -1617,14 +1759,96 @@ def render_skeptic_done_gate_matrix_lean() -> str:
                         dec = eos_orchestrator.evaluate_skeptic_done_gate(
                             auto_on_done, upstream_locked, skip_req, has_defects, reopen_cfg
                         )
-                        b_auto = "true" if auto_on_done else "false"
-                        b_lock = "true" if upstream_locked else "false"
-                        b_skip = "true" if skip_req else "false"
-                        b_def = "true" if has_defects else "false"
-                        b_reopen = "true" if reopen_cfg else "false"
                         arms.append(
-                            f"  | {b_auto}, {b_lock}, {b_skip}, {b_def}, {b_reopen} => SkepticDoneDecision.{dec}"
+                            f"  | {_lean_bool(auto_on_done)}, {_lean_bool(upstream_locked)}, "
+                            f"{_lean_bool(skip_req)}, {_lean_bool(has_defects)}, {_lean_bool(reopen_cfg)} "
+                            f"=> SkepticDoneDecision.{dec}"
                         )
+
+    stream_rows = _probe_skeptic_stream_applicability()
+    stream_arms: list[str] = [
+        f"  | StreamSkepticPolicy.{sp}, StreamKind.{sk}, SkepticScope.{sc}, "
+        f"{_lean_bool(ga)}, {_lean_bool(ct)}, EscalationTag.{tm}, {_lean_bool(il)} => {_lean_bool(eff)}"
+        for sp, sk, sc, ga, ct, tm, il, eff in stream_rows
+    ]
+
+    stream_helpers: list[str] = []
+    stream_dispatch: list[str] = []
+    for sp in ("inherit", "require", "skip_non_code", "skip"):
+        for sk in ("delivery_epic", "standing_stream"):
+            lname = f"stream_table_eq_model_{sp}_{sk}"
+            stream_helpers.extend(
+                [
+                    f"private theorem {lname} (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :",
+                    f"    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.{sp} StreamKind.{sk} sc ga ct tag il =",
+                    f"      evalSkepticStreamModel StreamSkepticPolicy.{sp} StreamKind.{sk} sc ga ct tag il := by",
+                    "  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl",
+                    "",
+                ]
+            )
+            stream_dispatch.append(
+                f"  · exact {lname} sc ga ct tag il"
+            )
+
+    v194_subtables: list[str] = []
+    v194_helpers: list[str] = []
+    v194_dispatch: list[str] = []
+    for ak in actor_kinds:
+        for skip_req in (False, True):
+            skip_lbl = "skip" if skip_req else "exec"
+            tname = f"evalSkepticV194Table_{ak}_{skip_lbl}"
+            sub_arms: list[str] = []
+            for auto_on_done in (False, True):
+                for upstream_locked in (False, True):
+                    for has_defects in (False, True):
+                        for reopen_cfg in (False, True):
+                            for has_reason in (False, True):
+                                for lock_human in (False, True):
+                                    for mand_ok in (False, True):
+                                        for ov_exp in (False, True):
+                                            dec = eos_orchestrator.evaluate_skeptic_done_gate(
+                                                auto_on_done,
+                                                upstream_locked,
+                                                skip_req,
+                                                has_defects,
+                                                reopen_cfg,
+                                                actor_kind=ak,
+                                                has_override_reason=has_reason,
+                                                lock_even_for_human=lock_human,
+                                                mandated_orch_ok=mand_ok,
+                                                override_explicit=ov_exp,
+                                            )
+                                            if dec not in decisions_v194:
+                                                raise RuntimeError(
+                                                    f"Unexpected v1.9.4 Skeptic done decision {dec!r}"
+                                                )
+                                            sub_arms.append(
+                                                f"  | {_lean_bool(auto_on_done)}, {_lean_bool(upstream_locked)}, "
+                                                f"{_lean_bool(has_defects)}, {_lean_bool(reopen_cfg)}, "
+                                                f"{_lean_bool(has_reason)}, {_lean_bool(lock_human)}, "
+                                                f"{_lean_bool(mand_ok)}, {_lean_bool(ov_exp)} => "
+                                                f"SkepticDoneDecisionV194.{dec}"
+                                            )
+            v194_subtables.extend(
+                [
+                    f"def {tname} : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194",
+                    *sub_arms,
+                    "",
+                ]
+            )
+            for auto_b in ("false", "true"):
+                for lock_b in ("false", "true"):
+                    lname = f"table_v194_eq_model_{ak}_{skip_lbl}_{auto_b}_{lock_b}"
+                    v194_helpers.extend(
+                        [
+                            f"private theorem {lname} (ul hd ro hasR mandOk ovExp : Bool) :",
+                            f"    {tname} {auto_b} ul hd ro hasR {lock_b} mandOk ovExp =",
+                            f"      evalSkepticDoneV194Model SkepticOverrideActorKind.{ak} {auto_b} ul {_lean_bool(skip_req)} hd ro hasR {lock_b} mandOk ovExp := by",
+                            "  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl",
+                            "",
+                        ]
+                    )
+                    v194_dispatch.append(f"  · exact {lname} ul hd ro hasR mandOk ovExp")
 
     lines: list[str] = [
         "/-",
@@ -1673,6 +1897,202 @@ def render_skeptic_done_gate_matrix_lean() -> str:
         "    evaluateSkepticDoneGate a ul sk hd ro = SkepticDoneDecision.pass_clean ↔",
         "    (a = true ∧ sk = false ∧ hd = false) := by",
         "  cases a <;> cases ul <;> cases sk <;> cases hd <;> cases ro <;> decide",
+        "",
+        "-- ---------------------------------------------------------------------------",
+        "-- v1.9.4 Stream-Scoped Skeptic Applicability & Non-Overridable Code Guard",
+        "-- ---------------------------------------------------------------------------",
+        "",
+        "inductive StreamSkepticPolicy where",
+        "  | inherit",
+        "  | require",
+        "  | skip_non_code",
+        "  | skip",
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive StreamKind where",
+        "  | delivery_epic",
+        "  | standing_stream",
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive SkepticScope where",
+        "  | code_cards",
+        "  | delivery_epics",
+        "  | all",
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive EscalationTag where",
+        "  | none",
+        "  | security_or_milestone",
+        "  | skeptic_required",
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "def evalSkepticStreamModel",
+        "    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope)",
+        "    (globalAutoOnDone codeTouching : Bool) (tag : EscalationTag) (isLedger : Bool) : Bool :=",
+        "  if sp == StreamSkepticPolicy.require then true",
+        "  else if tag == EscalationTag.skeptic_required then true",
+        "  else if !globalAutoOnDone then false",
+        "  else if codeTouching || (tag != EscalationTag.none) then true",
+        "  else match sc with",
+        "  | SkepticScope.all => true",
+        "  | SkepticScope.code_cards => false",
+        "  | SkepticScope.delivery_epics =>",
+        "    match sk with",
+        "    | StreamKind.delivery_epic => true",
+        "    | StreamKind.standing_stream =>",
+        "      if sp == StreamSkepticPolicy.skip_non_code || sp == StreamSkepticPolicy.skip then false",
+        "      else !isLedger",
+        "",
+        "/-- 576-state Stream-Scoped Skeptic applicability table exported directly from",
+        "    `eos_orchestrator.effective_skeptic_policy`. -/",
+        "def evaluateSkepticStreamAutoOnDone :",
+        "    StreamSkepticPolicy → StreamKind → SkepticScope → Bool → Bool → EscalationTag → Bool → Bool",
+        *stream_arms,
+        "",
+        *stream_helpers,
+        "theorem stream_table_matches_model",
+        "    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope)",
+        "    (ga ct : Bool) (tag : EscalationTag) (il : Bool) :",
+        "    evaluateSkepticStreamAutoOnDone sp sk sc ga ct tag il =",
+        "      evalSkepticStreamModel sp sk sc ga ct tag il := by",
+        "  cases sp <;> cases sk",
+        *stream_dispatch,
+        "",
+        "/-- Non-overridable code-touching guard: when global Skeptic is active, code-touching cards",
+        "    are NEVER stream-exempt regardless of stream_policy, stream_kind, scope, or ledger stage. -/",
+        "theorem code_touching_never_stream_exempt",
+        "    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope) (tag : EscalationTag) (il : Bool) :",
+        "    evaluateSkepticStreamAutoOnDone sp sk sc true true tag il = true := by",
+        "  rw [stream_table_matches_model]",
+        "  cases sp <;> cases sk <;> cases sc <;> cases tag <;> cases il <;> decide",
+        "",
+        "/-- Under `delivery_epics` or `all` scope, `delivery_epic` streams are never stream- or ledger-exempt. -/",
+        "theorem delivery_epic_under_delivery_scope_never_stream_exempt",
+        "    (sp : StreamSkepticPolicy) (sc : SkepticScope) (ct : Bool) (tag : EscalationTag) (il : Bool) :",
+        "    sc ≠ SkepticScope.code_cards →",
+        "    evaluateSkepticStreamAutoOnDone sp StreamKind.delivery_epic sc true ct tag il = true := by",
+        "  rw [stream_table_matches_model]",
+        "  cases sp <;> cases sc <;> cases ct <;> cases tag <;> cases il <;> decide",
+        "",
+        "/-- Escalation tag `skeptic-required` enables Skeptic QA unconditionally. -/",
+        "theorem skeptic_required_tag_always_enables",
+        "    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope) (ga ct il : Bool) :",
+        "    evaluateSkepticStreamAutoOnDone sp sk sc ga ct EscalationTag.skeptic_required il = true := by",
+        "  rw [stream_table_matches_model]",
+        "  cases sp <;> cases sk <;> cases sc <;> cases ga <;> cases ct <;> cases il <;> decide",
+        "",
+        "-- ---------------------------------------------------------------------------",
+        "-- v1.9.4 3-Tier Pre-Mutation Override Gate (1536 states)",
+        "-- ---------------------------------------------------------------------------",
+        "",
+        "inductive SkepticOverrideActorKind where",
+        *[f"  | {ak}" for ak in actor_kinds],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive SkepticDoneDecisionV194 where",
+        *[f"  | {d}" for d in decisions_v194],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "def evalSkepticDoneV194Model",
+        "    (ak : SkepticOverrideActorKind)",
+        "    (autoOnDone upstreamLocked skipRequested hasDefects reopenOnDefect hasReason lockHuman mandOk ovExp : Bool) :",
+        "    SkepticDoneDecisionV194 :=",
+        "  if !autoOnDone then SkepticDoneDecisionV194.bypass_disabled",
+        "  else if skipRequested then",
+        "    match ak with",
+        "    | SkepticOverrideActorKind.worker_or_mcp => SkepticDoneDecisionV194.deny_override_unauthorized",
+        "    | SkepticOverrideActorKind.mandated_orchestrator =>",
+        "      if lockHuman then SkepticDoneDecisionV194.deny_override_locked_for_human",
+        "      else if !hasReason then SkepticDoneDecisionV194.deny_override_missing_reason",
+        "      else if mandOk then SkepticDoneDecisionV194.allow_mandated_orchestrator_override",
+        "      else SkepticDoneDecisionV194.deny_override_unauthorized",
+        "    | SkepticOverrideActorKind.human =>",
+        "      if lockHuman then SkepticDoneDecisionV194.deny_override_locked_for_human",
+        "      else if hasReason then SkepticDoneDecisionV194.allow_human_override",
+        "      else if ovExp then SkepticDoneDecisionV194.deny_override_missing_reason",
+        "      else if upstreamLocked then SkepticDoneDecisionV194.deny_skip_locked_reopen",
+        "      else SkepticDoneDecisionV194.allow_audited_skip",
+        "  else if !hasDefects then SkepticDoneDecisionV194.pass_clean",
+        "  else if reopenOnDefect then SkepticDoneDecisionV194.reopen_on_defect",
+        "  else SkepticDoneDecisionV194.warn_only",
+        "",
+        "/-- 1536-state v1.9.4 Skeptic Done / 3-Tier Override gate exported directly from",
+        "    `eos_orchestrator.evaluate_skeptic_done_gate` (factored into 6 x 256-state tables). -/",
+        *v194_subtables,
+        "def evaluateSkepticDoneGateV194",
+        "    (ak : SkepticOverrideActorKind)",
+        "    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) : SkepticDoneDecisionV194 :=",
+        "  match ak, sk with",
+        *[
+            f"  | SkepticOverrideActorKind.{ak}, {_lean_bool(skip_req)} => "
+            f"evalSkepticV194Table_{ak}_{'skip' if skip_req else 'exec'} a ul hd ro hasR lockH mandOk ovExp"
+            for ak in actor_kinds
+            for skip_req in (False, True)
+        ],
+        "",
+        *v194_helpers,
+        "theorem table_v194_matches_model",
+        "    (ak : SkepticOverrideActorKind)",
+        "    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :",
+        "    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp =",
+        "      evalSkepticDoneV194Model ak a ul sk hd ro hasR lockH mandOk ovExp := by",
+        "  cases ak <;> cases sk <;> cases a <;> cases lockH",
+        *v194_dispatch,
+        "",
+        "/-- Tier 3: Workers and MCP clients NEVER override or skip Skeptic QA. -/",
+        "theorem worker_or_mcp_never_overrides",
+        "    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by",
+        "  rw [table_v194_matches_model]",
+        "  cases a <;> cases sk <;> cases hd <;> cases ro <;> simp [evalSkepticDoneV194Model]",
+        "",
+        "/-- Tier 2: Mandated orchestrators are DENIED by default (`mandated_orch_ok = false`). -/",
+        "theorem mandated_orchestrator_denied_by_default",
+        "    (a ul sk hd ro hasR lockH ovExp : Bool) :",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧",
+        "    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by",
+        "  rw [table_v194_matches_model]",
+        "  cases a <;> cases sk <;> cases lockH <;> cases hasR <;> cases hd <;> cases ro <;> simp [evalSkepticDoneV194Model]",
+        "",
+        "/-- When Master/Parent Policy locks `auto_on_done`, non-human agents without all 4 mechanical proofs",
+        "    cannot skip or override Skeptic QA. -/",
+        "theorem upstream_locked_blocks_agent_override",
+        "    (ak : SkepticOverrideActorKind) (hd ro hasR lockH ovExp : Bool) :",
+        "    ak ≠ SkepticOverrideActorKind.human →",
+        "    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧",
+        "    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧",
+        "    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by",
+        "  rw [table_v194_matches_model]",
+        "  cases ak <;> cases lockH <;> cases hasR <;> simp [evalSkepticDoneV194Model]",
+        "",
+        "/-- When `lock_even_for_human = true`, NO actor (human or mandated orchestrator) can override Skeptic QA. -/",
+        "theorem lock_even_for_human_blocks_all_overrides",
+        "    (ak : SkepticOverrideActorKind) (ul hd ro hasR mandOk ovExp : Bool) :",
+        "    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧",
+        "    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧",
+        "    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by",
+        "  rw [table_v194_matches_model]",
+        "  cases ak <;> simp [evalSkepticDoneV194Model]",
+        "",
+        "/-- Defects never pass clean on the v1.9.4 gate when Skeptic QA runs unskipped. -/",
+        "theorem defects_never_pass_clean_v194",
+        "    (ak : SkepticOverrideActorKind) (ul ro hasR lockH mandOk ovExp : Bool) :",
+        "    evaluateSkepticDoneGateV194 ak true ul false true ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.pass_clean := by",
+        "  rw [table_v194_matches_model]",
+        "  cases ro <;> simp [evalSkepticDoneV194Model]",
+        "",
+        "/-- Exhaustive coverage: every v1.9.4 state maps to one of the 11 `SkepticDoneDecisionV194` constructors. -/",
+        "theorem gate_v194_exhaustive_coverage",
+        "    (ak : SkepticOverrideActorKind) (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :",
+        *[
+            f"    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.{d}"
+            + (" ∨" if i < len(decisions_v194) - 1 else " := by")
+            for i, d in enumerate(decisions_v194)
+        ],
+        "  cases evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp <;> decide",
         "",
         "end EOSFormal.SkepticDoneGateMatrix",
         "",
@@ -5438,6 +5858,155 @@ def render_auto_pr_gate_matrix_lean() -> str:
         "    evaluateAutoPrGate optIn pushOk branchOk verifyOk cmPass rateOk secClean draftOnly = AutoPrDecision.deny_pr_rate_fuse_exceeded := by",
         "  cases evaluateAutoPrGate optIn pushOk branchOk verifyOk cmPass rateOk secClean draftOnly <;> decide",
         "",
+        "-- ---------------------------------------------------------------------------",
+        "-- v1.9.4 3-Tier push_policy Transport & Auto-PR Gate (1536 states)",
+        "-- ---------------------------------------------------------------------------",
+        "",
+        "inductive PushPolicyTier where",
+        *[f"  | {p}" for p in eos_config.VALID_PUSH_POLICIES],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "inductive PushActorRole where",
+        "  | orchestrator",
+        "  | worker",
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "def evalPushPolicyAllowsTransport (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool) : Bool :=",
+        "  match pol, role, atExit with",
+        "  | PushPolicyTier.push_on_complete, PushActorRole.orchestrator, true => true",
+        "  | _, _, _ => false",
+        "",
+        "/-- 12-state 3-tier `push_policy` transport table exported directly from",
+        "    `eos_config.push_policy_allows_autonomous_push`. -/",
+        "def pushPolicyAllowsTransport : PushPolicyTier → PushActorRole → Bool → Bool",
+        *[
+            f"  | PushPolicyTier.{pol}, PushActorRole.{role}, {_lean_bool(at_exit)} => "
+            f"{_lean_bool(eos_config.push_policy_allows_autonomous_push(pol, actor_role=role, at_exit_gate=at_exit))}"
+            for pol in eos_config.VALID_PUSH_POLICIES
+            for role in ("orchestrator", "worker")
+            for at_exit in (False, True)
+        ],
+        "",
+        "theorem push_policy_transport_matches_model (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool) :",
+        "    pushPolicyAllowsTransport pol role atExit = evalPushPolicyAllowsTransport pol role atExit := by",
+        "  cases pol <;> cases role <;> cases atExit <;> rfl",
+        "",
+        "def evalAutoPrV194Model",
+        "    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)",
+        "    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) : AutoPrDecision :=",
+        "  evalAutoPrModel optIn (evalPushPolicyAllowsTransport pol role atExit)",
+        "    branchOk verifyOk cmPass rateOk secClean draftOnly",
+        "",
+        "/-- 1536-state v1.9.4 Auto-PR gate exported directly from",
+        "    `eos_remote_transport.evaluate_auto_pr_gate` across 3-tier `push_policy` and actor roles",
+        "    (factored into 6 x 256-state tables). -/",
+        *[
+            line
+            for pol in eos_config.VALID_PUSH_POLICIES
+            for role in ("orchestrator", "worker")
+            for line in (
+                f"def evalAutoPrV194Table_{pol}_{role} :",
+                "    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision",
+                *[
+                    f"  | {_lean_bool(opt_in)}, {_lean_bool(at_exit)}, "
+                    f"{_lean_bool(branch_ok)}, {_lean_bool(verify_ok)}, {_lean_bool(cm_pass)}, "
+                    f"{_lean_bool(rate_ok)}, {_lean_bool(sec_clean)}, {_lean_bool(draft_only)} => "
+                    f"AutoPrDecision.{eos_remote_transport.evaluate_auto_pr_gate(opt_in, True, branch_ok, verify_ok, cm_pass, rate_ok, sec_clean, draft_only, push_policy=pol, actor_role=role, at_exit_gate=at_exit)}"
+                    for opt_in in (False, True)
+                    for at_exit in (False, True)
+                    for branch_ok in (False, True)
+                    for verify_ok in (False, True)
+                    for cm_pass in (False, True)
+                    for rate_ok in (False, True)
+                    for sec_clean in (False, True)
+                    for draft_only in (False, True)
+                ],
+                "",
+            )
+        ],
+        "def evaluateAutoPrGateV194",
+        "    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)",
+        "    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) : AutoPrDecision :=",
+        "  match pol, role with",
+        *[
+            f"  | PushPolicyTier.{pol}, PushActorRole.{role} => "
+            f"evalAutoPrV194Table_{pol}_{role} optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly"
+            for pol in eos_config.VALID_PUSH_POLICIES
+            for role in ("orchestrator", "worker")
+        ],
+        "",
+        *[
+            line
+            for pol in eos_config.VALID_PUSH_POLICIES
+            for role in ("orchestrator", "worker")
+            for opt_b in ("false", "true")
+            for ex_b in ("false", "true")
+            for line in (
+                f"private theorem table_v194_eq_model_{pol}_{role}_{opt_b}_{ex_b} (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+                f"    evalAutoPrV194Table_{pol}_{role} {opt_b} {ex_b} branchOk verifyOk cmPass rateOk secClean draftOnly =",
+                f"      evalAutoPrV194Model {opt_b} PushPolicyTier.{pol} PushActorRole.{role} {ex_b} branchOk verifyOk cmPass rateOk secClean draftOnly := by",
+                "  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl",
+                "",
+            )
+        ],
+        "theorem table_v194_matches_model",
+        "    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)",
+        "    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+        "    evaluateAutoPrGateV194 optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly =",
+        "      evalAutoPrV194Model optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly := by",
+        "  cases pol <;> cases role <;> cases optIn <;> cases atExit",
+        *[
+            f"  · exact table_v194_eq_model_{pol}_{role}_{opt_b}_{ex_b} branchOk verifyOk cmPass rateOk secClean draftOnly"
+            for pol in eos_config.VALID_PUSH_POLICIES
+            for role in ("orchestrator", "worker")
+            for opt_b in ("false", "true")
+            for ex_b in ("false", "true")
+        ],
+        "",
+        "/-- `push_on_release` fails closed identically to `no_push` for autonomous transport. -/",
+        "theorem push_on_release_equivalent_to_no_push_transport (role : PushActorRole) (atExit : Bool) :",
+        "    pushPolicyAllowsTransport PushPolicyTier.push_on_release role atExit =",
+        "      pushPolicyAllowsTransport PushPolicyTier.no_push role atExit := by",
+        "  cases role <;> cases atExit <;> rfl",
+        "",
+        "/-- `push_on_release` fails closed identically to `no_push` across every Auto-PR input state. -/",
+        "theorem push_on_release_identical_to_no_push_auto_pr",
+        "    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+        "    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_release role atExit branchOk verifyOk cmPass rateOk secClean draftOnly =",
+        "      evaluateAutoPrGateV194 optIn PushPolicyTier.no_push role atExit branchOk verifyOk cmPass rateOk secClean draftOnly := by",
+        "  rw [table_v194_matches_model, table_v194_matches_model]",
+        "  rfl",
+        "",
+        "/-- `push_on_release` NEVER opens an autonomous PR. -/",
+        "theorem push_on_release_never_opens_pr",
+        "    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+        "    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_release role atExit branchOk verifyOk cmPass rateOk secClean draftOnly ≠",
+        "      AutoPrDecision.allow_draft_pr := by",
+        "  rw [table_v194_matches_model]",
+        "  cases optIn <;> cases role <;> cases atExit <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]",
+        "",
+        "/-- Leaf/worker actors and non-exit-gate steps NEVER open an Auto-PR even under `push_on_complete`. -/",
+        "theorem worker_or_mid_wave_push_on_complete_never_opens_pr",
+        "    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+        "    (role = PushActorRole.worker ∨ atExit = false) →",
+        "    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_complete role atExit branchOk verifyOk cmPass rateOk secClean draftOnly ≠",
+        "      AutoPrDecision.allow_draft_pr := by",
+        "  rw [table_v194_matches_model]",
+        "  intro h",
+        "  rcases h with rfl | rfl",
+        "  · cases optIn <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]",
+        "  · cases optIn <;> cases role <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]",
+        "",
+        "/-- `allow_draft_pr` on the v1.9.4 gate holds iff opt-in, `push_on_complete`, orchestrator at exit gate, and all safety checks pass. -/",
+        "theorem allow_draft_pr_v194_iff",
+        "    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole)",
+        "    (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :",
+        "    evaluateAutoPrGateV194 optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly = AutoPrDecision.allow_draft_pr ↔",
+        "    (optIn = true ∧ pol = PushPolicyTier.push_on_complete ∧ role = PushActorRole.orchestrator ∧ atExit = true ∧",
+        "     branchOk = true ∧ verifyOk = true ∧ cmPass = true ∧ rateOk = true ∧ secClean = true ∧ draftOnly = true) := by",
+        "  rw [table_v194_matches_model]",
+        "  cases optIn <;> cases pol <;> cases role <;> cases atExit <;> cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> decide",
+        "",
         "end EOSFormal.AutoPrGateMatrix",
         "",
     ]
@@ -7059,6 +7628,145 @@ def render_card_archive_trash_gate_matrix_lean() -> str:
         "    evaluateCardArchiveTrashGate action isHuman claimed inTrash confirmPurge preservesPrivate = CardArchiveTrashDecision.deny_purge_not_in_trash ∨",
         "    evaluateCardArchiveTrashGate action isHuman claimed inTrash confirmPurge preservesPrivate = CardArchiveTrashDecision.deny_purge_requires_confirm := by",
         "  cases evaluateCardArchiveTrashGate action isHuman claimed inTrash confirmPurge preservesPrivate <;> decide",
+        "",
+        "-- ---------------------------------------------------------------------------",
+        "-- v1.9.4 Non-Human Protected-Card Trash Guard & Verified Delete Confirmation (1280 states)",
+        "-- ---------------------------------------------------------------------------",
+        "",
+        "inductive CardArchiveTrashDecisionV194 where",
+        *[f"  | {d}" for d in eos_card_lifecycle.EXPANDED_CARD_ARCHIVE_TRASH_GATE_DECISIONS],
+        "  deriving DecidableEq, Repr, BEq",
+        "",
+        "def evalCardArchiveTrashV194Model",
+        "    (action : CardLifecycleAction)",
+        "    (isHuman claimed inTrash confirmPurge preservesPrivate protectedAgentTrash isDoneVerified confirmVerifiedDelete : Bool) :",
+        "    CardArchiveTrashDecisionV194 :=",
+        "  if !preservesPrivate then CardArchiveTrashDecisionV194.deny_private_boundary_violation",
+        "  else match action with",
+        "  | CardLifecycleAction.purge =>",
+        "      if !isHuman then CardArchiveTrashDecisionV194.deny_purge_human_only",
+        "      else if claimed then CardArchiveTrashDecisionV194.deny_card_claimed",
+        "      else if !inTrash then CardArchiveTrashDecisionV194.deny_purge_not_in_trash",
+        "      else if !confirmPurge then CardArchiveTrashDecisionV194.deny_purge_requires_confirm",
+        "      else CardArchiveTrashDecisionV194.allow_human_permanent_purge",
+        "  | CardLifecycleAction.archive =>",
+        "      if claimed then CardArchiveTrashDecisionV194.deny_card_claimed",
+        "      else CardArchiveTrashDecisionV194.allow_archive",
+        "  | CardLifecycleAction.trash =>",
+        "      if claimed then CardArchiveTrashDecisionV194.deny_card_claimed",
+        "      else if !isHuman && protectedAgentTrash then CardArchiveTrashDecisionV194.deny_agent_trash_protected_card",
+        "      else if isHuman && isDoneVerified && !confirmVerifiedDelete then CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm",
+        "      else CardArchiveTrashDecisionV194.allow_trash",
+        "  | CardLifecycleAction.unarchive => CardArchiveTrashDecisionV194.allow_unarchive",
+        "  | CardLifecycleAction.restore =>",
+        "      if !inTrash then CardArchiveTrashDecisionV194.deny_restore_not_in_trash",
+        "      else CardArchiveTrashDecisionV194.allow_restore",
+        "",
+        "/-- 1280-state v1.9.4 Card Archive/Trash/Purge gate exported directly from",
+        "    `eos_card_lifecycle.evaluate_card_archive_trash_gate`. -/",
+        "def evaluateCardArchiveTrashGateV194 :",
+        "    CardLifecycleAction → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → CardArchiveTrashDecisionV194",
+        *[
+            f"  | CardLifecycleAction.{act}, {_lean_bool(is_human)}, {_lean_bool(claimed)}, {_lean_bool(in_trash)}, "
+            f"{_lean_bool(confirm_purge)}, {_lean_bool(priv_ok)}, {_lean_bool(prot_agent)}, "
+            f"{_lean_bool(done_ver)}, {_lean_bool(conf_ver)} => "
+            f"CardArchiveTrashDecisionV194.{eos_card_lifecycle.evaluate_card_archive_trash_gate(act, is_human, claimed, in_trash, confirm_purge, priv_ok, card_protected_from_agent_trash=prot_agent, card_is_done_verified=done_ver, confirm_verified_delete=conf_ver)}"
+            for act in actions
+            for is_human in (False, True)
+            for claimed in (False, True)
+            for in_trash in (False, True)
+            for confirm_purge in (False, True)
+            for priv_ok in (False, True)
+            for prot_agent in (False, True)
+            for done_ver in (False, True)
+            for conf_ver in (False, True)
+        ],
+        "",
+        *[
+            line
+            for act in actions
+            for ih_b in ("false", "true")
+            for cl_b in ("false", "true")
+            for line in (
+                f"private theorem table_v194_eq_model_{act}_{ih_b}_{cl_b} (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :",
+                f"    evaluateCardArchiveTrashGateV194 CardLifecycleAction.{act} {ih_b} {cl_b} inTrash confirmPurge preservesPrivate protAgent doneVer confVer =",
+                f"      evalCardArchiveTrashV194Model CardLifecycleAction.{act} {ih_b} {cl_b} inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by",
+                "  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl",
+                "",
+            )
+        ],
+        "/-- Exported 1280-state table matches `evalCardArchiveTrashV194Model` everywhere. -/",
+        "theorem table_v194_matches_model",
+        "    (action : CardLifecycleAction)",
+        "    (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer =",
+        "      evalCardArchiveTrashV194Model action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by",
+        "  cases action <;> cases isHuman <;> cases claimed",
+        *[
+            f"  · exact table_v194_eq_model_{act}_{ih_b}_{cl_b} inTrash confirmPurge preservesPrivate protAgent doneVer confVer"
+            for act in actions
+            for ih_b in ("false", "true")
+            for cl_b in ("false", "true")
+        ],
+        "",
+        "/-- Private-boundary violation (`preservesPrivate = false`) ALWAYS denies unconditionally in v1.9.4. -/",
+        "theorem private_boundary_violation_always_denies_v194",
+        "    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge protAgent doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge false protAgent doneVer confVer =",
+        "      CardArchiveTrashDecisionV194.deny_private_boundary_violation := by",
+        "  rw [table_v194_matches_model]",
+        "  cases action <;> rfl",
+        "",
+        "/-- Non-human agents NEVER trash `done`/verified/`BUG`/audit cards (`protectedAgentTrash = true`). -/",
+        "theorem non_human_never_trashes_protected_card",
+        "    (claimed inTrash confirmPurge preservesPrivate doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false claimed inTrash confirmPurge preservesPrivate true doneVer confVer ≠",
+        "      CardArchiveTrashDecisionV194.allow_trash := by",
+        "  rw [table_v194_matches_model]",
+        "  cases preservesPrivate <;> cases claimed <;> simp [evalCardArchiveTrashV194Model]",
+        "",
+        "/-- Unclaimed boundary-safe protected cards return `deny_agent_trash_protected_card` for non-human trash. -/",
+        "theorem non_human_trash_protected_card_returns_specific_deny",
+        "    (inTrash confirmPurge doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false false inTrash confirmPurge true true doneVer confVer =",
+        "      CardArchiveTrashDecisionV194.deny_agent_trash_protected_card := by",
+        "  rw [table_v194_matches_model]",
+        "  rfl",
+        "",
+        "/-- Humans trashing verified `done` cards must explicitly pass `confirmVerifiedDelete = true`. -/",
+        "theorem human_verified_trash_requires_confirm",
+        "    (claimed inTrash confirmPurge preservesPrivate protAgent : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash true claimed inTrash confirmPurge preservesPrivate protAgent true false ≠",
+        "      CardArchiveTrashDecisionV194.allow_trash := by",
+        "  rw [table_v194_matches_model]",
+        "  cases preservesPrivate <;> cases claimed <;> simp [evalCardArchiveTrashV194Model]",
+        "",
+        "/-- Permanent `purge` remains strictly human-only, trashed-only, confirmed-only, unclaimed, and boundary-safe in v1.9.4. -/",
+        "theorem purge_strictly_human_trashed_confirmed_unclaimed_iff_v194",
+        "    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer =",
+        "      CardArchiveTrashDecisionV194.allow_human_permanent_purge ↔",
+        "    (action = CardLifecycleAction.purge ∧ isHuman = true ∧ claimed = false ∧ inTrash = true ∧ confirmPurge = true ∧ preservesPrivate = true) := by",
+        "  rw [table_v194_matches_model]",
+        "  cases action <;> cases isHuman <;> cases claimed <;> cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> simp [evalCardArchiveTrashV194Model]",
+        "",
+        "/-- Non-human actors (`isHuman = false`) NEVER execute permanent purge in v1.9.4. -/",
+        "theorem non_human_never_purges_v194",
+        "    (action : CardLifecycleAction) (claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :",
+        "    evaluateCardArchiveTrashGateV194 action false claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer ≠",
+        "      CardArchiveTrashDecisionV194.allow_human_permanent_purge := by",
+        "  rw [table_v194_matches_model]",
+        "  cases action <;> cases preservesPrivate <;> cases claimed <;> cases inTrash <;> cases protAgent <;> simp [evalCardArchiveTrashV194Model]",
+        "",
+        "/-- Exhaustive coverage: every v1.9.4 state maps to one of the 14 `CardArchiveTrashDecisionV194` constructors. -/",
+        "theorem gate_v194_exhaustive_coverage",
+        "    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :",
+        *[
+            f"    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.{d}"
+            + (" ∨" if i < len(eos_card_lifecycle.EXPANDED_CARD_ARCHIVE_TRASH_GATE_DECISIONS) - 1 else " := by")
+            for i, d in enumerate(eos_card_lifecycle.EXPANDED_CARD_ARCHIVE_TRASH_GATE_DECISIONS)
+        ],
+        "  cases evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer <;> decide",
         "",
         "end EOSFormal.CardArchiveTrashGateMatrix",
         "",

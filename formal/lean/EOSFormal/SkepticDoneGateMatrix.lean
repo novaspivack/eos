@@ -81,4 +81,2528 @@ theorem pass_clean_iff_enabled_unskipped_defect_free (a ul sk hd ro : Bool) :
     (a = true ∧ sk = false ∧ hd = false) := by
   cases a <;> cases ul <;> cases sk <;> cases hd <;> cases ro <;> decide
 
+-- ---------------------------------------------------------------------------
+-- v1.9.4 Stream-Scoped Skeptic Applicability & Non-Overridable Code Guard
+-- ---------------------------------------------------------------------------
+
+inductive StreamSkepticPolicy where
+  | inherit
+  | require
+  | skip_non_code
+  | skip
+  deriving DecidableEq, Repr, BEq
+
+inductive StreamKind where
+  | delivery_epic
+  | standing_stream
+  deriving DecidableEq, Repr, BEq
+
+inductive SkepticScope where
+  | code_cards
+  | delivery_epics
+  | all
+  deriving DecidableEq, Repr, BEq
+
+inductive EscalationTag where
+  | none
+  | security_or_milestone
+  | skeptic_required
+  deriving DecidableEq, Repr, BEq
+
+def evalSkepticStreamModel
+    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope)
+    (globalAutoOnDone codeTouching : Bool) (tag : EscalationTag) (isLedger : Bool) : Bool :=
+  if sp == StreamSkepticPolicy.require then true
+  else if tag == EscalationTag.skeptic_required then true
+  else if !globalAutoOnDone then false
+  else if codeTouching || (tag != EscalationTag.none) then true
+  else match sc with
+  | SkepticScope.all => true
+  | SkepticScope.code_cards => false
+  | SkepticScope.delivery_epics =>
+    match sk with
+    | StreamKind.delivery_epic => true
+    | StreamKind.standing_stream =>
+      if sp == StreamSkepticPolicy.skip_non_code || sp == StreamSkepticPolicy.skip then false
+      else !isLedger
+
+/-- 576-state Stream-Scoped Skeptic applicability table exported directly from
+    `eos_orchestrator.effective_skeptic_policy`. -/
+def evaluateSkepticStreamAutoOnDone :
+    StreamSkepticPolicy → StreamKind → SkepticScope → Bool → Bool → EscalationTag → Bool → Bool
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.inherit, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.require, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip_non_code, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.delivery_epic, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.code_cards, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.delivery_epics, true, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.none, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, false => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.security_or_milestone, true => false
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, false, true, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, false, EscalationTag.skeptic_required, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.none, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.security_or_milestone, true => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, false => true
+  | StreamSkepticPolicy.skip, StreamKind.standing_stream, SkepticScope.all, true, true, EscalationTag.skeptic_required, true => true
+
+private theorem stream_table_eq_model_inherit_delivery_epic (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.inherit StreamKind.delivery_epic sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.inherit StreamKind.delivery_epic sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_inherit_standing_stream (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.inherit StreamKind.standing_stream sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.inherit StreamKind.standing_stream sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_require_delivery_epic (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.require StreamKind.delivery_epic sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.require StreamKind.delivery_epic sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_require_standing_stream (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.require StreamKind.standing_stream sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.require StreamKind.standing_stream sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_skip_non_code_delivery_epic (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.skip_non_code StreamKind.delivery_epic sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.skip_non_code StreamKind.delivery_epic sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_skip_non_code_standing_stream (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.skip_non_code StreamKind.standing_stream sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.skip_non_code StreamKind.standing_stream sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_skip_delivery_epic (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.skip StreamKind.delivery_epic sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.skip StreamKind.delivery_epic sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+private theorem stream_table_eq_model_skip_standing_stream (sc : SkepticScope) (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone StreamSkepticPolicy.skip StreamKind.standing_stream sc ga ct tag il =
+      evalSkepticStreamModel StreamSkepticPolicy.skip StreamKind.standing_stream sc ga ct tag il := by
+  cases sc <;> cases ga <;> cases ct <;> cases tag <;> cases il <;> rfl
+
+theorem stream_table_matches_model
+    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope)
+    (ga ct : Bool) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone sp sk sc ga ct tag il =
+      evalSkepticStreamModel sp sk sc ga ct tag il := by
+  cases sp <;> cases sk
+  · exact stream_table_eq_model_inherit_delivery_epic sc ga ct tag il
+  · exact stream_table_eq_model_inherit_standing_stream sc ga ct tag il
+  · exact stream_table_eq_model_require_delivery_epic sc ga ct tag il
+  · exact stream_table_eq_model_require_standing_stream sc ga ct tag il
+  · exact stream_table_eq_model_skip_non_code_delivery_epic sc ga ct tag il
+  · exact stream_table_eq_model_skip_non_code_standing_stream sc ga ct tag il
+  · exact stream_table_eq_model_skip_delivery_epic sc ga ct tag il
+  · exact stream_table_eq_model_skip_standing_stream sc ga ct tag il
+
+/-- Non-overridable code-touching guard: when global Skeptic is active, code-touching cards
+    are NEVER stream-exempt regardless of stream_policy, stream_kind, scope, or ledger stage. -/
+theorem code_touching_never_stream_exempt
+    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope) (tag : EscalationTag) (il : Bool) :
+    evaluateSkepticStreamAutoOnDone sp sk sc true true tag il = true := by
+  rw [stream_table_matches_model]
+  cases sp <;> cases sk <;> cases sc <;> cases tag <;> cases il <;> decide
+
+/-- Under `delivery_epics` or `all` scope, `delivery_epic` streams are never stream- or ledger-exempt. -/
+theorem delivery_epic_under_delivery_scope_never_stream_exempt
+    (sp : StreamSkepticPolicy) (sc : SkepticScope) (ct : Bool) (tag : EscalationTag) (il : Bool) :
+    sc ≠ SkepticScope.code_cards →
+    evaluateSkepticStreamAutoOnDone sp StreamKind.delivery_epic sc true ct tag il = true := by
+  rw [stream_table_matches_model]
+  cases sp <;> cases sc <;> cases ct <;> cases tag <;> cases il <;> decide
+
+/-- Escalation tag `skeptic-required` enables Skeptic QA unconditionally. -/
+theorem skeptic_required_tag_always_enables
+    (sp : StreamSkepticPolicy) (sk : StreamKind) (sc : SkepticScope) (ga ct il : Bool) :
+    evaluateSkepticStreamAutoOnDone sp sk sc ga ct EscalationTag.skeptic_required il = true := by
+  rw [stream_table_matches_model]
+  cases sp <;> cases sk <;> cases sc <;> cases ga <;> cases ct <;> cases il <;> decide
+
+-- ---------------------------------------------------------------------------
+-- v1.9.4 3-Tier Pre-Mutation Override Gate (1536 states)
+-- ---------------------------------------------------------------------------
+
+inductive SkepticOverrideActorKind where
+  | human
+  | mandated_orchestrator
+  | worker_or_mcp
+  deriving DecidableEq, Repr, BEq
+
+inductive SkepticDoneDecisionV194 where
+  | bypass_disabled
+  | allow_audited_skip
+  | deny_skip_locked_reopen
+  | pass_clean
+  | warn_only
+  | reopen_on_defect
+  | allow_human_override
+  | allow_mandated_orchestrator_override
+  | deny_override_unauthorized
+  | deny_override_missing_reason
+  | deny_override_locked_for_human
+  deriving DecidableEq, Repr, BEq
+
+def evalSkepticDoneV194Model
+    (ak : SkepticOverrideActorKind)
+    (autoOnDone upstreamLocked skipRequested hasDefects reopenOnDefect hasReason lockHuman mandOk ovExp : Bool) :
+    SkepticDoneDecisionV194 :=
+  if !autoOnDone then SkepticDoneDecisionV194.bypass_disabled
+  else if skipRequested then
+    match ak with
+    | SkepticOverrideActorKind.worker_or_mcp => SkepticDoneDecisionV194.deny_override_unauthorized
+    | SkepticOverrideActorKind.mandated_orchestrator =>
+      if lockHuman then SkepticDoneDecisionV194.deny_override_locked_for_human
+      else if !hasReason then SkepticDoneDecisionV194.deny_override_missing_reason
+      else if mandOk then SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+      else SkepticDoneDecisionV194.deny_override_unauthorized
+    | SkepticOverrideActorKind.human =>
+      if lockHuman then SkepticDoneDecisionV194.deny_override_locked_for_human
+      else if hasReason then SkepticDoneDecisionV194.allow_human_override
+      else if ovExp then SkepticDoneDecisionV194.deny_override_missing_reason
+      else if upstreamLocked then SkepticDoneDecisionV194.deny_skip_locked_reopen
+      else SkepticDoneDecisionV194.allow_audited_skip
+  else if !hasDefects then SkepticDoneDecisionV194.pass_clean
+  else if reopenOnDefect then SkepticDoneDecisionV194.reopen_on_defect
+  else SkepticDoneDecisionV194.warn_only
+
+/-- 1536-state v1.9.4 Skeptic Done / 3-Tier Override gate exported directly from
+    `eos_orchestrator.evaluate_skeptic_done_gate` (factored into 6 x 256-state tables). -/
+def evalSkepticV194Table_human_exec : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+
+def evalSkepticV194Table_human_skip : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.allow_audited_skip
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.deny_skip_locked_reopen
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.allow_human_override
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+
+def evalSkepticV194Table_mandated_orchestrator_exec : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+
+def evalSkepticV194Table_mandated_orchestrator_skip : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_missing_reason
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.allow_mandated_orchestrator_override
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_locked_for_human
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_locked_for_human
+
+def evalSkepticV194Table_worker_or_mcp_exec : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.pass_clean
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.pass_clean
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.warn_only
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.warn_only
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.reopen_on_defect
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.reopen_on_defect
+
+def evalSkepticV194Table_worker_or_mcp_skip : Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → SkepticDoneDecisionV194
+  | false, false, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, false, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, false, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, false, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, false, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, false, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, false, true => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, false => SkepticDoneDecisionV194.bypass_disabled
+  | false, true, true, true, true, true, true, true => SkepticDoneDecisionV194.bypass_disabled
+  | true, false, false, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, false, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, false, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, false, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, false, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, false, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, true, false, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, true, false, true => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, true, true, false => SkepticDoneDecisionV194.deny_override_unauthorized
+  | true, true, true, true, true, true, true, true => SkepticDoneDecisionV194.deny_override_unauthorized
+
+def evaluateSkepticDoneGateV194
+    (ak : SkepticOverrideActorKind)
+    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) : SkepticDoneDecisionV194 :=
+  match ak, sk with
+  | SkepticOverrideActorKind.human, false => evalSkepticV194Table_human_exec a ul hd ro hasR lockH mandOk ovExp
+  | SkepticOverrideActorKind.human, true => evalSkepticV194Table_human_skip a ul hd ro hasR lockH mandOk ovExp
+  | SkepticOverrideActorKind.mandated_orchestrator, false => evalSkepticV194Table_mandated_orchestrator_exec a ul hd ro hasR lockH mandOk ovExp
+  | SkepticOverrideActorKind.mandated_orchestrator, true => evalSkepticV194Table_mandated_orchestrator_skip a ul hd ro hasR lockH mandOk ovExp
+  | SkepticOverrideActorKind.worker_or_mcp, false => evalSkepticV194Table_worker_or_mcp_exec a ul hd ro hasR lockH mandOk ovExp
+  | SkepticOverrideActorKind.worker_or_mcp, true => evalSkepticV194Table_worker_or_mcp_skip a ul hd ro hasR lockH mandOk ovExp
+
+private theorem table_v194_eq_model_human_exec_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_exec false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human false ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_exec_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_exec false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human false ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_exec_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_exec true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human true ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_exec_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_exec true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human true ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_skip_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_skip false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human false ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_skip_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_skip false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human false ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_skip_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_skip true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human true ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_human_skip_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_human_skip true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.human true ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_exec_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_exec false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator false ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_exec_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_exec false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator false ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_exec_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_exec true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator true ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_exec_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_exec true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator true ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_skip_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_skip false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator false ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_skip_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_skip false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator false ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_skip_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_skip true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator true ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_mandated_orchestrator_skip_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_mandated_orchestrator_skip true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.mandated_orchestrator true ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_exec_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_exec false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp false ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_exec_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_exec false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp false ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_exec_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_exec true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp true ul false hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_exec_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_exec true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp true ul false hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_skip_false_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_skip false ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp false ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_skip_false_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_skip false ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp false ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_skip_true_false (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_skip true ul hd ro hasR false mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp true ul true hd ro hasR false mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+private theorem table_v194_eq_model_worker_or_mcp_skip_true_true (ul hd ro hasR mandOk ovExp : Bool) :
+    evalSkepticV194Table_worker_or_mcp_skip true ul hd ro hasR true mandOk ovExp =
+      evalSkepticDoneV194Model SkepticOverrideActorKind.worker_or_mcp true ul true hd ro hasR true mandOk ovExp := by
+  cases ul <;> cases hd <;> cases ro <;> cases hasR <;> cases mandOk <;> cases ovExp <;> rfl
+
+theorem table_v194_matches_model
+    (ak : SkepticOverrideActorKind)
+    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp =
+      evalSkepticDoneV194Model ak a ul sk hd ro hasR lockH mandOk ovExp := by
+  cases ak <;> cases sk <;> cases a <;> cases lockH
+  · exact table_v194_eq_model_human_exec_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_exec_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_exec_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_exec_true_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_skip_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_skip_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_skip_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_human_skip_true_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_exec_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_exec_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_exec_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_exec_true_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_skip_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_skip_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_skip_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_mandated_orchestrator_skip_true_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_exec_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_exec_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_exec_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_exec_true_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_skip_false_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_skip_false_true ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_skip_true_false ul hd ro hasR mandOk ovExp
+  · exact table_v194_eq_model_worker_or_mcp_skip_true_true ul hd ro hasR mandOk ovExp
+
+/-- Tier 3: Workers and MCP clients NEVER override or skip Skeptic QA. -/
+theorem worker_or_mcp_never_overrides
+    (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.worker_or_mcp a ul sk hd ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by
+  rw [table_v194_matches_model]
+  cases a <;> cases sk <;> cases hd <;> cases ro <;> simp [evalSkepticDoneV194Model]
+
+/-- Tier 2: Mandated orchestrators are DENIED by default (`mandated_orch_ok = false`). -/
+theorem mandated_orchestrator_denied_by_default
+    (a ul sk hd ro hasR lockH ovExp : Bool) :
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧
+    evaluateSkepticDoneGateV194 SkepticOverrideActorKind.mandated_orchestrator a ul sk hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by
+  rw [table_v194_matches_model]
+  cases a <;> cases sk <;> cases lockH <;> cases hasR <;> cases hd <;> cases ro <;> simp [evalSkepticDoneV194Model]
+
+/-- When Master/Parent Policy locks `auto_on_done`, non-human agents without all 4 mechanical proofs
+    cannot skip or override Skeptic QA. -/
+theorem upstream_locked_blocks_agent_override
+    (ak : SkepticOverrideActorKind) (hd ro hasR lockH ovExp : Bool) :
+    ak ≠ SkepticOverrideActorKind.human →
+    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧
+    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧
+    evaluateSkepticDoneGateV194 ak true true true hd ro hasR lockH false ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by
+  rw [table_v194_matches_model]
+  cases ak <;> cases lockH <;> cases hasR <;> simp [evalSkepticDoneV194Model]
+
+/-- When `lock_even_for_human = true`, NO actor (human or mandated orchestrator) can override Skeptic QA. -/
+theorem lock_even_for_human_blocks_all_overrides
+    (ak : SkepticOverrideActorKind) (ul hd ro hasR mandOk ovExp : Bool) :
+    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_human_override ∧
+    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∧
+    evaluateSkepticDoneGateV194 ak true ul true hd ro hasR true mandOk ovExp ≠ SkepticDoneDecisionV194.allow_audited_skip := by
+  rw [table_v194_matches_model]
+  cases ak <;> simp [evalSkepticDoneV194Model]
+
+/-- Defects never pass clean on the v1.9.4 gate when Skeptic QA runs unskipped. -/
+theorem defects_never_pass_clean_v194
+    (ak : SkepticOverrideActorKind) (ul ro hasR lockH mandOk ovExp : Bool) :
+    evaluateSkepticDoneGateV194 ak true ul false true ro hasR lockH mandOk ovExp ≠ SkepticDoneDecisionV194.pass_clean := by
+  rw [table_v194_matches_model]
+  cases ro <;> simp [evalSkepticDoneV194Model]
+
+/-- Exhaustive coverage: every v1.9.4 state maps to one of the 11 `SkepticDoneDecisionV194` constructors. -/
+theorem gate_v194_exhaustive_coverage
+    (ak : SkepticOverrideActorKind) (a ul sk hd ro hasR lockH mandOk ovExp : Bool) :
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.bypass_disabled ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.allow_audited_skip ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.deny_skip_locked_reopen ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.pass_clean ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.warn_only ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.reopen_on_defect ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.allow_human_override ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.allow_mandated_orchestrator_override ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.deny_override_unauthorized ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.deny_override_missing_reason ∨
+    evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp = SkepticDoneDecisionV194.deny_override_locked_for_human := by
+  cases evaluateSkepticDoneGateV194 ak a ul sk hd ro hasR lockH mandOk ovExp <;> decide
+
 end EOSFormal.SkepticDoneGateMatrix

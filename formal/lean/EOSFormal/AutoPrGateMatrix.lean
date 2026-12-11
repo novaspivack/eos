@@ -393,4 +393,1813 @@ theorem gate_exhaustive_coverage (optIn pushOk branchOk verifyOk cmPass rateOk s
     evaluateAutoPrGate optIn pushOk branchOk verifyOk cmPass rateOk secClean draftOnly = AutoPrDecision.deny_pr_rate_fuse_exceeded := by
   cases evaluateAutoPrGate optIn pushOk branchOk verifyOk cmPass rateOk secClean draftOnly <;> decide
 
+-- ---------------------------------------------------------------------------
+-- v1.9.4 3-Tier push_policy Transport & Auto-PR Gate (1536 states)
+-- ---------------------------------------------------------------------------
+
+inductive PushPolicyTier where
+  | no_push
+  | push_on_release
+  | push_on_complete
+  deriving DecidableEq, Repr, BEq
+
+inductive PushActorRole where
+  | orchestrator
+  | worker
+  deriving DecidableEq, Repr, BEq
+
+def evalPushPolicyAllowsTransport (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool) : Bool :=
+  match pol, role, atExit with
+  | PushPolicyTier.push_on_complete, PushActorRole.orchestrator, true => true
+  | _, _, _ => false
+
+/-- 12-state 3-tier `push_policy` transport table exported directly from
+    `eos_config.push_policy_allows_autonomous_push`. -/
+def pushPolicyAllowsTransport : PushPolicyTier → PushActorRole → Bool → Bool
+  | PushPolicyTier.no_push, PushActorRole.orchestrator, false => false
+  | PushPolicyTier.no_push, PushActorRole.orchestrator, true => false
+  | PushPolicyTier.no_push, PushActorRole.worker, false => false
+  | PushPolicyTier.no_push, PushActorRole.worker, true => false
+  | PushPolicyTier.push_on_release, PushActorRole.orchestrator, false => false
+  | PushPolicyTier.push_on_release, PushActorRole.orchestrator, true => false
+  | PushPolicyTier.push_on_release, PushActorRole.worker, false => false
+  | PushPolicyTier.push_on_release, PushActorRole.worker, true => false
+  | PushPolicyTier.push_on_complete, PushActorRole.orchestrator, false => false
+  | PushPolicyTier.push_on_complete, PushActorRole.orchestrator, true => true
+  | PushPolicyTier.push_on_complete, PushActorRole.worker, false => false
+  | PushPolicyTier.push_on_complete, PushActorRole.worker, true => false
+
+theorem push_policy_transport_matches_model (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool) :
+    pushPolicyAllowsTransport pol role atExit = evalPushPolicyAllowsTransport pol role atExit := by
+  cases pol <;> cases role <;> cases atExit <;> rfl
+
+def evalAutoPrV194Model
+    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)
+    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) : AutoPrDecision :=
+  evalAutoPrModel optIn (evalPushPolicyAllowsTransport pol role atExit)
+    branchOk verifyOk cmPass rateOk secClean draftOnly
+
+/-- 1536-state v1.9.4 Auto-PR gate exported directly from
+    `eos_remote_transport.evaluate_auto_pr_gate` across 3-tier `push_policy` and actor roles
+    (factored into 6 x 256-state tables). -/
+def evalAutoPrV194Table_no_push_orchestrator :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+
+def evalAutoPrV194Table_no_push_worker :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+
+def evalAutoPrV194Table_push_on_release_orchestrator :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+
+def evalAutoPrV194Table_push_on_release_worker :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+
+def evalAutoPrV194Table_push_on_complete_orchestrator :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_invalid_branch_prefix
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_stale_or_missing_verify
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_stale_or_missing_verify
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_stale_or_missing_verify
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_stale_or_missing_verify
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_cross_model_verifier_not_pass
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_cross_model_verifier_not_pass
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_pr_rate_fuse_exceeded
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_secrets_detected
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_non_draft_or_automerge
+  | true, true, true, true, true, true, true, true => AutoPrDecision.allow_draft_pr
+
+def evalAutoPrV194Table_push_on_complete_worker :
+    Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → AutoPrDecision
+  | false, false, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, false, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, false, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, false, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, false, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, false, true, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, false, true => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, false => AutoPrDecision.deny_opt_in_disabled
+  | false, true, true, true, true, true, true, true => AutoPrDecision.deny_opt_in_disabled
+  | true, false, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, false, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, false, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, false, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, false, true, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, false, true, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, false, true => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, false => AutoPrDecision.deny_push_policy_no_push
+  | true, true, true, true, true, true, true, true => AutoPrDecision.deny_push_policy_no_push
+
+def evaluateAutoPrGateV194
+    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)
+    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) : AutoPrDecision :=
+  match pol, role with
+  | PushPolicyTier.no_push, PushActorRole.orchestrator => evalAutoPrV194Table_no_push_orchestrator optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+  | PushPolicyTier.no_push, PushActorRole.worker => evalAutoPrV194Table_no_push_worker optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+  | PushPolicyTier.push_on_release, PushActorRole.orchestrator => evalAutoPrV194Table_push_on_release_orchestrator optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+  | PushPolicyTier.push_on_release, PushActorRole.worker => evalAutoPrV194Table_push_on_release_worker optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+  | PushPolicyTier.push_on_complete, PushActorRole.orchestrator => evalAutoPrV194Table_push_on_complete_orchestrator optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+  | PushPolicyTier.push_on_complete, PushActorRole.worker => evalAutoPrV194Table_push_on_complete_worker optIn atExit branchOk verifyOk cmPass rateOk secClean draftOnly
+
+private theorem table_v194_eq_model_no_push_orchestrator_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_orchestrator false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.no_push PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_orchestrator_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_orchestrator false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.no_push PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_orchestrator_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_orchestrator true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.no_push PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_orchestrator_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_orchestrator true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.no_push PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_worker_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_worker false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.no_push PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_worker_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_worker false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.no_push PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_worker_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_worker true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.no_push PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_no_push_worker_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_no_push_worker true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.no_push PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_orchestrator_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_orchestrator false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_release PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_orchestrator_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_orchestrator false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_release PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_orchestrator_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_orchestrator true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_release PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_orchestrator_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_orchestrator true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_release PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_worker_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_worker false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_release PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_worker_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_worker false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_release PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_worker_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_worker true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_release PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_release_worker_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_release_worker true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_release PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_orchestrator_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_orchestrator false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_complete PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_orchestrator_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_orchestrator false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_complete PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_orchestrator_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_orchestrator true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_complete PushActorRole.orchestrator false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_orchestrator_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_orchestrator true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_complete PushActorRole.orchestrator true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_worker_false_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_worker false false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_complete PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_worker_false_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_worker false true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model false PushPolicyTier.push_on_complete PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_worker_true_false (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_worker true false branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_complete PushActorRole.worker false branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+private theorem table_v194_eq_model_push_on_complete_worker_true_true (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evalAutoPrV194Table_push_on_complete_worker true true branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model true PushPolicyTier.push_on_complete PushActorRole.worker true branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> rfl
+
+theorem table_v194_matches_model
+    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole) (atExit : Bool)
+    (branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evaluateAutoPrGateV194 optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evalAutoPrV194Model optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  cases pol <;> cases role <;> cases optIn <;> cases atExit
+  · exact table_v194_eq_model_no_push_orchestrator_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_orchestrator_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_orchestrator_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_orchestrator_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_worker_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_worker_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_worker_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_no_push_worker_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_orchestrator_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_orchestrator_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_orchestrator_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_orchestrator_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_worker_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_worker_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_worker_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_release_worker_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_orchestrator_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_orchestrator_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_orchestrator_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_orchestrator_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_worker_false_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_worker_false_true branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_worker_true_false branchOk verifyOk cmPass rateOk secClean draftOnly
+  · exact table_v194_eq_model_push_on_complete_worker_true_true branchOk verifyOk cmPass rateOk secClean draftOnly
+
+/-- `push_on_release` fails closed identically to `no_push` for autonomous transport. -/
+theorem push_on_release_equivalent_to_no_push_transport (role : PushActorRole) (atExit : Bool) :
+    pushPolicyAllowsTransport PushPolicyTier.push_on_release role atExit =
+      pushPolicyAllowsTransport PushPolicyTier.no_push role atExit := by
+  cases role <;> cases atExit <;> rfl
+
+/-- `push_on_release` fails closed identically to `no_push` across every Auto-PR input state. -/
+theorem push_on_release_identical_to_no_push_auto_pr
+    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_release role atExit branchOk verifyOk cmPass rateOk secClean draftOnly =
+      evaluateAutoPrGateV194 optIn PushPolicyTier.no_push role atExit branchOk verifyOk cmPass rateOk secClean draftOnly := by
+  rw [table_v194_matches_model, table_v194_matches_model]
+  rfl
+
+/-- `push_on_release` NEVER opens an autonomous PR. -/
+theorem push_on_release_never_opens_pr
+    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_release role atExit branchOk verifyOk cmPass rateOk secClean draftOnly ≠
+      AutoPrDecision.allow_draft_pr := by
+  rw [table_v194_matches_model]
+  cases optIn <;> cases role <;> cases atExit <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]
+
+/-- Leaf/worker actors and non-exit-gate steps NEVER open an Auto-PR even under `push_on_complete`. -/
+theorem worker_or_mid_wave_push_on_complete_never_opens_pr
+    (optIn : Bool) (role : PushActorRole) (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    (role = PushActorRole.worker ∨ atExit = false) →
+    evaluateAutoPrGateV194 optIn PushPolicyTier.push_on_complete role atExit branchOk verifyOk cmPass rateOk secClean draftOnly ≠
+      AutoPrDecision.allow_draft_pr := by
+  rw [table_v194_matches_model]
+  intro h
+  rcases h with rfl | rfl
+  · cases optIn <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]
+  · cases optIn <;> cases role <;> simp [evalAutoPrV194Model, evalPushPolicyAllowsTransport, evalAutoPrModel]
+
+/-- `allow_draft_pr` on the v1.9.4 gate holds iff opt-in, `push_on_complete`, orchestrator at exit gate, and all safety checks pass. -/
+theorem allow_draft_pr_v194_iff
+    (optIn : Bool) (pol : PushPolicyTier) (role : PushActorRole)
+    (atExit branchOk verifyOk cmPass rateOk secClean draftOnly : Bool) :
+    evaluateAutoPrGateV194 optIn pol role atExit branchOk verifyOk cmPass rateOk secClean draftOnly = AutoPrDecision.allow_draft_pr ↔
+    (optIn = true ∧ pol = PushPolicyTier.push_on_complete ∧ role = PushActorRole.orchestrator ∧ atExit = true ∧
+     branchOk = true ∧ verifyOk = true ∧ cmPass = true ∧ rateOk = true ∧ secClean = true ∧ draftOnly = true) := by
+  rw [table_v194_matches_model]
+  cases optIn <;> cases pol <;> cases role <;> cases atExit <;> cases branchOk <;> cases verifyOk <;> cases cmPass <;> cases rateOk <;> cases secClean <;> cases draftOnly <;> decide
+
 end EOSFormal.AutoPrGateMatrix

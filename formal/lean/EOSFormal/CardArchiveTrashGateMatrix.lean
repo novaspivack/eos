@@ -310,4 +310,1531 @@ theorem gate_exhaustive_coverage
     evaluateCardArchiveTrashGate action isHuman claimed inTrash confirmPurge preservesPrivate = CardArchiveTrashDecision.deny_purge_requires_confirm := by
   cases evaluateCardArchiveTrashGate action isHuman claimed inTrash confirmPurge preservesPrivate <;> decide
 
+-- ---------------------------------------------------------------------------
+-- v1.9.4 Non-Human Protected-Card Trash Guard & Verified Delete Confirmation (1280 states)
+-- ---------------------------------------------------------------------------
+
+inductive CardArchiveTrashDecisionV194 where
+  | allow_archive
+  | allow_unarchive
+  | allow_trash
+  | allow_restore
+  | allow_human_permanent_purge
+  | deny_invalid_action
+  | deny_private_boundary_violation
+  | deny_card_claimed
+  | deny_restore_not_in_trash
+  | deny_purge_human_only
+  | deny_purge_not_in_trash
+  | deny_purge_requires_confirm
+  | deny_agent_trash_protected_card
+  | deny_verified_delete_requires_confirm
+  deriving DecidableEq, Repr, BEq
+
+def evalCardArchiveTrashV194Model
+    (action : CardLifecycleAction)
+    (isHuman claimed inTrash confirmPurge preservesPrivate protectedAgentTrash isDoneVerified confirmVerifiedDelete : Bool) :
+    CardArchiveTrashDecisionV194 :=
+  if !preservesPrivate then CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  else match action with
+  | CardLifecycleAction.purge =>
+      if !isHuman then CardArchiveTrashDecisionV194.deny_purge_human_only
+      else if claimed then CardArchiveTrashDecisionV194.deny_card_claimed
+      else if !inTrash then CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+      else if !confirmPurge then CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+      else CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.archive =>
+      if claimed then CardArchiveTrashDecisionV194.deny_card_claimed
+      else CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.trash =>
+      if claimed then CardArchiveTrashDecisionV194.deny_card_claimed
+      else if !isHuman && protectedAgentTrash then CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+      else if isHuman && isDoneVerified && !confirmVerifiedDelete then CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+      else CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.unarchive => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.restore =>
+      if !inTrash then CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+      else CardArchiveTrashDecisionV194.allow_restore
+
+/-- 1280-state v1.9.4 Card Archive/Trash/Purge gate exported directly from
+    `eos_card_lifecycle.evaluate_card_archive_trash_gate`. -/
+def evaluateCardArchiveTrashGateV194 :
+    CardLifecycleAction → Bool → Bool → Bool → Bool → Bool → Bool → Bool → Bool → CardArchiveTrashDecisionV194
+  | CardLifecycleAction.archive, false, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, false, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, false, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, false, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_archive
+  | CardLifecycleAction.archive, true, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.archive, true, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.archive, true, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.unarchive, false, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, false, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, false, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.unarchive, true, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.unarchive, true, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_unarchive
+  | CardLifecycleAction.trash, false, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, false, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_agent_trash_protected_card
+  | CardLifecycleAction.trash, false, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, false, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, false, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm
+  | CardLifecycleAction.trash, true, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_trash
+  | CardLifecycleAction.trash, true, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.trash, true, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.trash, true, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.restore, false, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, false, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, false, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, false, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_restore_not_in_trash
+  | CardLifecycleAction.restore, true, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.restore, true, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.restore, true, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_restore
+  | CardLifecycleAction.purge, false, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, false, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, false, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_human_only
+  | CardLifecycleAction.purge, true, false, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_not_in_trash
+  | CardLifecycleAction.purge, true, false, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_purge_requires_confirm
+  | CardLifecycleAction.purge, true, false, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, false, true, true, true, false, false, false => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, false, false, true => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, false, true, false => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, false, true, true => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, true, false, false => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, true, false, true => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, true, true, false => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, false, true, true, true, true, true, true => CardArchiveTrashDecisionV194.allow_human_permanent_purge
+  | CardLifecycleAction.purge, true, true, false, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, false, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, false, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, false, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, false, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, false, false, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, false, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, false, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, false, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, true, false, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, true, false, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, true, true, false => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, false, true, true, true => CardArchiveTrashDecisionV194.deny_private_boundary_violation
+  | CardLifecycleAction.purge, true, true, true, true, true, false, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, false, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, false, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, false, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, true, false, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, true, false, true => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, true, true, false => CardArchiveTrashDecisionV194.deny_card_claimed
+  | CardLifecycleAction.purge, true, true, true, true, true, true, true, true => CardArchiveTrashDecisionV194.deny_card_claimed
+
+private theorem table_v194_eq_model_archive_false_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.archive false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.archive false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_archive_false_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.archive false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.archive false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_archive_true_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.archive true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.archive true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_archive_true_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.archive true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.archive true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_unarchive_false_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.unarchive false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.unarchive false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_unarchive_false_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.unarchive false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.unarchive false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_unarchive_true_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.unarchive true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.unarchive true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_unarchive_true_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.unarchive true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.unarchive true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_trash_false_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.trash false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_trash_false_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.trash false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_trash_true_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.trash true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_trash_true_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.trash true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_restore_false_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.restore false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.restore false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_restore_false_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.restore false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.restore false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_restore_true_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.restore true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.restore true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_restore_true_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.restore true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.restore true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_purge_false_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.purge false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.purge false false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_purge_false_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.purge false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.purge false true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_purge_true_false (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.purge true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.purge true false inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+private theorem table_v194_eq_model_purge_true_true (inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.purge true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model CardLifecycleAction.purge true true inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> rfl
+
+/-- Exported 1280-state table matches `evalCardArchiveTrashV194Model` everywhere. -/
+theorem table_v194_matches_model
+    (action : CardLifecycleAction)
+    (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      evalCardArchiveTrashV194Model action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer := by
+  cases action <;> cases isHuman <;> cases claimed
+  · exact table_v194_eq_model_archive_false_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_archive_false_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_archive_true_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_archive_true_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_unarchive_false_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_unarchive_false_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_unarchive_true_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_unarchive_true_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_trash_false_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_trash_false_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_trash_true_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_trash_true_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_restore_false_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_restore_false_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_restore_true_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_restore_true_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_purge_false_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_purge_false_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_purge_true_false inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+  · exact table_v194_eq_model_purge_true_true inTrash confirmPurge preservesPrivate protAgent doneVer confVer
+
+/-- Private-boundary violation (`preservesPrivate = false`) ALWAYS denies unconditionally in v1.9.4. -/
+theorem private_boundary_violation_always_denies_v194
+    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge false protAgent doneVer confVer =
+      CardArchiveTrashDecisionV194.deny_private_boundary_violation := by
+  rw [table_v194_matches_model]
+  cases action <;> rfl
+
+/-- Non-human agents NEVER trash `done`/verified/`BUG`/audit cards (`protectedAgentTrash = true`). -/
+theorem non_human_never_trashes_protected_card
+    (claimed inTrash confirmPurge preservesPrivate doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false claimed inTrash confirmPurge preservesPrivate true doneVer confVer ≠
+      CardArchiveTrashDecisionV194.allow_trash := by
+  rw [table_v194_matches_model]
+  cases preservesPrivate <;> cases claimed <;> simp [evalCardArchiveTrashV194Model]
+
+/-- Unclaimed boundary-safe protected cards return `deny_agent_trash_protected_card` for non-human trash. -/
+theorem non_human_trash_protected_card_returns_specific_deny
+    (inTrash confirmPurge doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash false false inTrash confirmPurge true true doneVer confVer =
+      CardArchiveTrashDecisionV194.deny_agent_trash_protected_card := by
+  rw [table_v194_matches_model]
+  rfl
+
+/-- Humans trashing verified `done` cards must explicitly pass `confirmVerifiedDelete = true`. -/
+theorem human_verified_trash_requires_confirm
+    (claimed inTrash confirmPurge preservesPrivate protAgent : Bool) :
+    evaluateCardArchiveTrashGateV194 CardLifecycleAction.trash true claimed inTrash confirmPurge preservesPrivate protAgent true false ≠
+      CardArchiveTrashDecisionV194.allow_trash := by
+  rw [table_v194_matches_model]
+  cases preservesPrivate <;> cases claimed <;> simp [evalCardArchiveTrashV194Model]
+
+/-- Permanent `purge` remains strictly human-only, trashed-only, confirmed-only, unclaimed, and boundary-safe in v1.9.4. -/
+theorem purge_strictly_human_trashed_confirmed_unclaimed_iff_v194
+    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer =
+      CardArchiveTrashDecisionV194.allow_human_permanent_purge ↔
+    (action = CardLifecycleAction.purge ∧ isHuman = true ∧ claimed = false ∧ inTrash = true ∧ confirmPurge = true ∧ preservesPrivate = true) := by
+  rw [table_v194_matches_model]
+  cases action <;> cases isHuman <;> cases claimed <;> cases inTrash <;> cases confirmPurge <;> cases preservesPrivate <;> cases protAgent <;> cases doneVer <;> cases confVer <;> simp [evalCardArchiveTrashV194Model]
+
+/-- Non-human actors (`isHuman = false`) NEVER execute permanent purge in v1.9.4. -/
+theorem non_human_never_purges_v194
+    (action : CardLifecycleAction) (claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 action false claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer ≠
+      CardArchiveTrashDecisionV194.allow_human_permanent_purge := by
+  rw [table_v194_matches_model]
+  cases action <;> cases preservesPrivate <;> cases claimed <;> cases inTrash <;> cases protAgent <;> simp [evalCardArchiveTrashV194Model]
+
+/-- Exhaustive coverage: every v1.9.4 state maps to one of the 14 `CardArchiveTrashDecisionV194` constructors. -/
+theorem gate_v194_exhaustive_coverage
+    (action : CardLifecycleAction) (isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer : Bool) :
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.allow_archive ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.allow_unarchive ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.allow_trash ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.allow_restore ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.allow_human_permanent_purge ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_invalid_action ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_private_boundary_violation ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_card_claimed ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_restore_not_in_trash ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_purge_human_only ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_purge_not_in_trash ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_purge_requires_confirm ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_agent_trash_protected_card ∨
+    evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer = CardArchiveTrashDecisionV194.deny_verified_delete_requires_confirm := by
+  cases evaluateCardArchiveTrashGateV194 action isHuman claimed inTrash confirmPurge preservesPrivate protAgent doneVer confVer <;> decide
+
 end EOSFormal.CardArchiveTrashGateMatrix

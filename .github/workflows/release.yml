@@ -83,6 +83,8 @@ jobs:
 
           TAG_RE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+$")
           DISCUSSION_NUMBER = 5
+          DISCUSSION_RELEASE_START = "<!-- eos-latest-release:start -->"
+          DISCUSSION_RELEASE_END = "<!-- eos-latest-release:end -->"
           MAX_DISCUSSION_BODY_CHARS = 60000
           VERIFIED_BADGE_MD = (
               "[![Verified by EOS](https://img.shields.io/badge/Verified_by-EOS-6366f1?style=flat-square)]"
@@ -199,6 +201,48 @@ jobs:
                   return title
 
               return title
+
+
+          def build_discussion_latest_release_block(
+              tag: str,
+              repo: str,
+              *,
+              release_url: str | None = None,
+              changelog_url: str | None = None,
+          ) -> str:
+              clean_tag = validate_release_tag(tag)
+              rel_url = release_url or f"https://github.com/{repo}/releases/tag/{clean_tag}"
+              chg_url = changelog_url or f"https://github.com/{repo}/blob/main/CHANGELOG.md"
+              return (
+                  f"{DISCUSSION_RELEASE_START}\n"
+                  f"**Latest Release:** [`EOS {clean_tag}`]({rel_url}) · [`CHANGELOG.md`]({chg_url})\n\n"
+                  f"{UPGRADE_BLOCK}\n"
+                  f"{DISCUSSION_RELEASE_END}"
+              )
+
+
+          def refresh_discussion_body(
+              current_body: str,
+              tag: str,
+              repo: str,
+              *,
+              release_url: str | None = None,
+              changelog_url: str | None = None,
+          ) -> str:
+              body = str(current_body or "")
+              block = build_discussion_latest_release_block(
+                  tag,
+                  repo,
+                  release_url=release_url,
+                  changelog_url=changelog_url,
+              )
+              start_idx = body.find(DISCUSSION_RELEASE_START)
+              if start_idx != -1:
+                  end_idx = body.find(DISCUSSION_RELEASE_END, start_idx + len(DISCUSSION_RELEASE_START))
+                  if end_idx != -1:
+                      return body[:start_idx] + block + body[end_idx + len(DISCUSSION_RELEASE_END) :]
+              trimmed = body.lstrip()
+              return f"{block}\n\n{trimmed}" if trimmed else block
 
 
           def rewrite_relative_repo_links(
@@ -509,6 +553,7 @@ jobs:
                   discussion(number: $number) {
                     id
                     title
+                    body
                     url
                     comments(first: 100, after: $after) {
                       pageInfo {
@@ -526,6 +571,7 @@ jobs:
               """
               discussion_id: str | None = None
               discussion_title = ""
+              discussion_body: str | None = None
               all_comments: list[dict[str, Any]] = []
               after: str | None = None
               while True:
@@ -543,6 +589,8 @@ jobs:
                   discussion_id = str(disc["id"])
                   if not discussion_title and disc.get("title"):
                       discussion_title = str(disc["title"])
+                  if discussion_body is None and isinstance(disc.get("body"), str):
+                      discussion_body = str(disc["body"])
                   comments_conn = disc.get("comments") or {}
                   nodes = comments_conn.get("nodes") or []
                   all_comments.extend(n for n in nodes if isinstance(n, dict))
@@ -578,34 +626,67 @@ jobs:
                   comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
 
               updated_title = bump_discussion_title(discussion_title, tag)
-              if discussion_title and updated_title != discussion_title:
-                  update_title_mutation = """
-                  mutation($discussionId: ID!, $title: String!) {
-                    updateDiscussion(input: {discussionId: $discussionId, title: $title}) {
-                      discussion {
-                        id
-                        title
-                        url
-                      }
-                    }
-                  }
-                  """
+              title_changed = bool(discussion_title and updated_title != discussion_title)
+
+              changelog_match = re.search(r"\*\*Changelog:\*\*\s*\[[^\]]+\]\(([^)]+)\)", comment_body)
+              changelog_url = changelog_match.group(1) if changelog_match else None
+              updated_body = (
+                  refresh_discussion_body(
+                      discussion_body,
+                      tag,
+                      repo,
+                      changelog_url=changelog_url,
+                  )
+                  if discussion_body is not None
+                  else None
+              )
+              body_changed = bool(updated_body is not None and updated_body != discussion_body)
+
+              if title_changed or body_changed:
+                  mut_params = ["$discussionId: ID!"]
+                  mut_input = ["discussionId: $discussionId"]
+                  mut_fields = ["id", "url"]
+                  mut_vars: dict[str, Any] = {"discussionId": discussion_id}
+                  if title_changed:
+                      mut_params.append("$title: String!")
+                      mut_input.append("title: $title")
+                      mut_fields.append("title")
+                      mut_vars["title"] = updated_title
+                  if body_changed:
+                      mut_params.append("$body: String!")
+                      mut_input.append("body: $body")
+                      mut_fields.append("body")
+                      mut_vars["body"] = updated_body
+                  update_mutation = (
+                      f"mutation({', '.join(mut_params)}) {{\n"
+                      f"  updateDiscussion(input: {{{', '.join(mut_input)}}}) {{\n"
+                      f"    discussion {{\n"
+                      f"      {' '.join(mut_fields)}\n"
+                      f"    }}\n"
+                      f"  }}\n"
+                      f"}}"
+                  )
                   try:
                       _graphql(
-                          update_title_mutation,
-                          {"discussionId": discussion_id, "title": updated_title},
+                          update_mutation,
+                          mut_vars,
                           token,
                           request_fn=request_fn,
                       )
-                      print(
-                          f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"
-                      )
+                      if title_changed:
+                          print(
+                              f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"
+                          )
+                      if body_changed:
+                          print(
+                              f"Refreshed Discussion #{discussion_number} latest-release summary block for {tag}"
+                          )
                   except Exception as exc:  # noqa: BLE001
                       if not _is_discussion_permission_error(exc):
                           raise
                       print(
                           f"::warning::Non-fatal: Discussion #{discussion_number} updateDiscussion failed with permission error ({exc}). "
-                          f"Set optional repository secret EOS_DISCUSSION_PAT for auto-title/pin updates, or update title manually to {updated_title!r}.",
+                          f"Set optional repository secret EOS_DISCUSSION_PAT for auto-title/body/pin updates, or update manually to {updated_title!r}.",
                           file=sys.stderr,
                       )
 

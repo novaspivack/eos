@@ -797,3 +797,180 @@ def test_discussion_update_forbidden_is_nonfatal_and_supports_discussion_pat(
         )
 
 
+def test_refresh_discussion_body_inserts_replaces_and_preserves_prose() -> None:
+    ns = _load_release_module()
+    refresh_discussion_body = ns["refresh_discussion_body"]
+    start_marker = ns["DISCUSSION_RELEASE_START"]
+    end_marker = ns["DISCUSSION_RELEASE_END"]
+
+    intro_prose = (
+        "# Welcome to EOS Announcements\n\n"
+        "EOS is the Git-native coordination layer for AI agents and swarms.\n"
+    )
+    inserted = refresh_discussion_body(
+        intro_prose,
+        "v1.9.4",
+        "novaspivack/eos",
+        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+    )
+    assert inserted.startswith(start_marker)
+    assert end_marker in inserted
+    assert "EOS v1.9.4" in inserted
+    assert "https://github.com/novaspivack/eos/releases/tag/v1.9.4" in inserted
+    assert "https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11" in inserted
+    assert "### Sync Your Fork & Upgrade" in inserted
+    assert intro_prose.strip() in inserted
+
+    # Replacing an existing bounded block updates the release summary while preserving prose before & after
+    existing_with_markers = (
+        "## Pinned Release Thread\n\n"
+        f"{start_marker}\n"
+        "**Latest Release:** [`EOS v1.9.0`](https://github.com/novaspivack/eos/releases/tag/v1.9.0)\n"
+        f"{end_marker}\n\n"
+        "### Community Guidelines\nAsk questions below!"
+    )
+    refreshed = refresh_discussion_body(
+        existing_with_markers,
+        "v1.9.4",
+        "novaspivack/eos",
+        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+    )
+    assert refreshed.startswith("## Pinned Release Thread\n\n")
+    assert refreshed.endswith("\n\n### Community Guidelines\nAsk questions below!")
+    assert "v1.9.4" in refreshed
+    assert "v1.9.0" not in refreshed
+    assert refreshed.count(start_marker) == 1
+    assert refreshed.count(end_marker) == 1
+
+    # Idempotent on repeat run with same tag
+    assert (
+        refresh_discussion_body(
+            refreshed,
+            "v1.9.4",
+            "novaspivack/eos",
+            changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+        )
+        == refreshed
+    )
+
+
+def test_post_discussion_announcement_refreshes_body_idempotently_and_falls_back_on_403(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ns = _load_release_module()
+    post_discussion_announcement = ns["post_discussion_announcement"]
+    build_discussion_comment = ns["build_discussion_comment"]
+    refresh_discussion_body = ns["refresh_discussion_body"]
+
+    comment_body = build_discussion_comment(
+        tag="v1.9.4",
+        repo="novaspivack/eos",
+        release_url="https://github.com/novaspivack/eos/releases/tag/v1.9.4",
+        heading_text="1.9.4 — 2026-12-11",
+        section_body="- Stream settings and governance hardening.",
+    )
+    initial_body = (
+        "Pinned EOS intro prose.\n\n"
+        "<!-- eos-latest-release:start -->\nOld v1.9.0 block\n<!-- eos-latest-release:end -->\n\n"
+        "Footer prose."
+    )
+    expected_body = refresh_discussion_body(
+        initial_body,
+        "v1.9.4",
+        "novaspivack/eos",
+        changelog_url="https://github.com/novaspivack/eos/blob/main/CHANGELOG.md#194--2026-12-11",
+    )
+
+    # 1. Updates both title and marker-bounded body in updateDiscussion
+    updates: list[dict[str, Any]] = []
+
+    def fake_req_refresh(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        variables = (payload or {}).get("variables") or {}
+        if "addDiscussionComment" in query:
+            return {"data": {"addDiscussionComment": {"comment": {"id": "C_194", "url": "https://example/c194"}}}}
+        if "updateDiscussion" in query:
+            updates.append(variables)
+            return {"data": {"updateDiscussion": {"discussion": {"id": "DISC_5", "url": "https://example/d5"}}}}
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.9.3 is live!",
+                        "body": initial_body,
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []},
+                    }
+                }
+            }
+        }
+
+    res = post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_refresh)
+    assert res == {"id": "C_194", "url": "https://example/c194"}
+    assert updates == [
+        {
+            "discussionId": "DISC_5",
+            "title": "EOS v1.0.0 – v1.9.4 is live!",
+            "body": expected_body,
+        }
+    ]
+
+    # 2. Idempotent: when comment, title, and body block are already v1.9.4, zero mutations fire
+    def fake_req_idempotent(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        assert "addDiscussionComment" not in query
+        assert "updateDiscussion" not in query
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.9.4 is live!",
+                        "body": expected_body,
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [{"id": "C_194", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.4"}],
+                        },
+                    }
+                }
+            }
+        }
+
+    assert post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_idempotent) is None
+
+    # 3. HTTP 403 on updateDiscussion body refresh is non-fatal
+    def fake_req_403_body(
+        url: str, token: str, *, method: str = "GET", payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        query = str((payload or {}).get("query") or "")
+        if "updateDiscussion" in query:
+            raise urllib.error.HTTPError(url, 403, "Forbidden", hdrs=None, fp=io.BytesIO(b"{}"))
+        return {
+            "data": {
+                "repository": {
+                    "discussion": {
+                        "id": "DISC_5",
+                        "title": "EOS v1.0.0 – v1.9.4 is live!",
+                        "body": initial_body,
+                        "url": "https://github.com/novaspivack/eos/discussions/5",
+                        "comments": {
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                            "nodes": [{"id": "C_194", "body": "See https://github.com/novaspivack/eos/releases/tag/v1.9.4"}],
+                        },
+                    }
+                }
+            }
+        }
+
+    assert post_discussion_announcement("novaspivack/eos", "v1.9.4", comment_body, "tok", request_fn=fake_req_403_body) is None
+    err_out = capsys.readouterr().err
+    assert "Non-fatal:" in err_out
+
+
+

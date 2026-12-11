@@ -4552,6 +4552,264 @@ def check_v193_privacy_post_guards(
             errors.append(f"v1.9.3 privacy POST-guard violation: missing POST route {req_route!r} in {rel}")
 
 
+_V194_REQUIRED_SKEPTIC_ESCAPE_TOOLS: tuple[str, ...] = (
+    "eos_override_skeptic",
+    "eos_skip_skeptic",
+    "override_skeptic",
+    "skip_skeptic",
+)
+_V194_FORBIDDEN_RELEASE_ARGS: frozenset[str] = frozenset({
+    "override_skeptic",
+    "skip_skeptic",
+    "override_reason",
+    "override_by",
+    "actor_kind",
+    "skip_cross_model",
+})
+_V194_REQUIRED_LOCAL_STREAMS_L0_PATHS: tuple[str, ...] = (
+    "eos/eos_local_streams.yaml",
+    "**/eos_local_streams.yaml",
+)
+_V194_REQUIRED_POST_ROUTES: tuple[str, ...] = (
+    "/api/streams/settings",
+    "/api/card/status",
+)
+
+
+def _extract_dict_str_tuple_values(tree: ast.Module, dict_name: str, key_name: str) -> set[str] | None:
+    for node in tree.body:
+        val_node: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            if any(isinstance(t, ast.Name) and t.id == dict_name for t in node.targets):
+                val_node = node.value
+        elif isinstance(node, ast.AnnAssign):
+            if isinstance(node.target, ast.Name) and node.target.id == dict_name:
+                val_node = node.value
+        if not isinstance(val_node, ast.Dict):
+            continue
+        for k_node, v_node in zip(val_node.keys, val_node.values):
+            if isinstance(k_node, ast.Constant) and k_node.value == key_name:
+                if isinstance(v_node, (ast.Tuple, ast.List, ast.Set)):
+                    return {
+                        elt.value
+                        for elt in v_node.elts
+                        if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+                    }
+    return None
+
+
+def _is_card_id_re_expr(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name) and node.id == "CARD_ID_RE":
+        return True
+    if isinstance(node, ast.Attribute) and node.attr == "CARD_ID_RE":
+        return True
+    return False
+
+
+def _is_stages_expr(node: ast.AST) -> bool:
+    if isinstance(node, ast.Name) and node.id == "STAGES":
+        return True
+    if isinstance(node, ast.Attribute) and node.attr == "STAGES":
+        return True
+    return False
+
+
+def check_v194_governance_and_prefix_ratchets(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+    ast_cache: dict[pathlib.Path, ast.Module] | None = None,
+) -> None:
+    """Ratchet: v1.9.4 bare CARD_ID_RE/STAGES ban, Skeptic override walls, L0 local_streams lock, and POST guards."""
+    # 1. Forbid bare CARD_ID_RE.(match|fullmatch|search) and bare `in STAGES` checks outside eos_config.py & core defs
+    allowed_stage_def_funcs = {"_effective_stages", "_effective_card_id_re"}
+    for subdir in ("framework", "modules"):
+        base = repo_root / subdir
+        if not base.is_dir():
+            continue
+        for py_file in sorted(base.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = _rel(py_file, repo_root)
+            if rel == "framework/eos_config.py":
+                continue
+            tree = _parsed_ast(py_file, ast_cache)
+
+            class _BareRegexVisitor(ast.NodeVisitor):
+                def __init__(self) -> None:
+                    self.fn_stack: list[str] = []
+
+                def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+                    self.fn_stack.append(node.name)
+                    self.generic_visit(node)
+                    self.fn_stack.pop()
+
+                def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+                    self.fn_stack.append(node.name)
+                    self.generic_visit(node)
+                    self.fn_stack.pop()
+
+                def visit_Call(self, node: ast.Call) -> None:
+                    cur_fn = self.fn_stack[-1] if self.fn_stack else ""
+                    if not (rel == "framework/epic.py" and cur_fn in allowed_stage_def_funcs):
+                        if (
+                            isinstance(node.func, ast.Attribute)
+                            and node.func.attr in ("match", "fullmatch", "search")
+                            and _is_card_id_re_expr(node.func.value)
+                        ):
+                            errors.append(
+                                f"v1.9.4 bare-regex violation: {rel}:{node.lineno} calls bare CARD_ID_RE.{node.func.attr}() "
+                                "(use eos_config.card_id_re() / _effective_card_id_re())"
+                            )
+                    self.generic_visit(node)
+
+                def visit_Compare(self, node: ast.Compare) -> None:
+                    cur_fn = self.fn_stack[-1] if self.fn_stack else ""
+                    if not (rel == "framework/epic.py" and cur_fn in allowed_stage_def_funcs):
+                        for op, comp in zip(node.ops, node.comparators):
+                            if isinstance(op, (ast.In, ast.NotIn)) and _is_stages_expr(comp):
+                                errors.append(
+                                    f"v1.9.4 bare-stages violation: {rel}:{node.lineno} checks membership in bare STAGES "
+                                    "(use eos_config.all_stages() / _effective_stages() / _is_valid_stage())"
+                                )
+                    self.generic_visit(node)
+
+            _BareRegexVisitor().visit(tree)
+
+    # 2. Skeptic override/skip stay in HUMAN_ONLY_ESCAPE_TOOLS and eos_release never accepts override args
+    mcp_path = repo_root / "framework" / "eos_mcp.py"
+    if mcp_path.is_file():
+        mcp_tree = _parsed_ast(mcp_path, ast_cache)
+        mcp_rel = _rel(mcp_path, repo_root)
+        escape_tools = _extract_top_level_str_set(mcp_tree, "HUMAN_ONLY_ESCAPE_TOOLS") or set()
+        missing_sk = [t for t in _V194_REQUIRED_SKEPTIC_ESCAPE_TOOLS if t not in escape_tools]
+        if missing_sk:
+            errors.append(
+                f"v1.9.4 Skeptic escape-wall violation: HUMAN_ONLY_ESCAPE_TOOLS in {mcp_rel} omits {missing_sk}"
+            )
+        found_eos_release = False
+        for node in ast.walk(mcp_tree):
+            if isinstance(node, ast.Call) and _ast_call_target_name(node.func) == "McpToolSpec":
+                kw_map = {kw.arg: kw.value for kw in node.keywords if kw.arg}
+                name_node = kw_map.get("name")
+                if isinstance(name_node, ast.Constant) and name_node.value == "eos_release":
+                    found_eos_release = True
+                    schema_node = kw_map.get("input_schema")
+                    if schema_node is not None:
+                        for sub in ast.walk(schema_node):
+                            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                                if sub.value in _V194_FORBIDDEN_RELEASE_ARGS:
+                                    errors.append(
+                                        f"v1.9.4 Skeptic escape-wall violation: eos_release schema in {mcp_rel}:{sub.lineno} "
+                                        f"exposes forbidden override arg {sub.value!r}"
+                                    )
+            elif isinstance(node, ast.FunctionDef) and node.name == "_tool_release":
+                for sub in ast.walk(node):
+                    if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                        if sub.value in _V194_FORBIDDEN_RELEASE_ARGS:
+                            errors.append(
+                                f"v1.9.4 Skeptic escape-wall violation: _tool_release() in {mcp_rel}:{sub.lineno} "
+                                f"references forbidden override arg {sub.value!r}"
+                            )
+                    elif isinstance(sub, ast.keyword) and sub.arg in _V194_FORBIDDEN_RELEASE_ARGS:
+                        errors.append(
+                            f"v1.9.4 Skeptic escape-wall violation: _tool_release() in {mcp_rel}:{sub.lineno} "
+                            f"passes forbidden keyword {sub.arg!r}"
+                        )
+        if not found_eos_release:
+            errors.append(f"v1.9.4 Skeptic escape-wall violation: missing eos_release McpToolSpec in {mcp_rel}")
+
+    # 3. eos_local_streams.yaml stays L0-protected across mandates & offline guard
+    mandates_path = repo_root / "framework" / "eos_mandates.py"
+    if mandates_path.is_file():
+        m_tree = _parsed_ast(mandates_path, ast_cache)
+        m_rel = _rel(mandates_path, repo_root)
+        for const_name in ("CONSTITUTIONAL_IMMUTABLE_PATHS", "UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS"):
+            vals = _extract_top_level_str_set(m_tree, const_name) or set()
+            missing = [p for p in _V194_REQUIRED_LOCAL_STREAMS_L0_PATHS if p not in vals]
+            if missing:
+                errors.append(
+                    f"v1.9.4 L0-protection violation: {const_name} in {m_rel} omits {missing}"
+                )
+        l0_vals = _extract_dict_str_tuple_values(m_tree, "TIER_LOCKED_PATHS", "L0") or set()
+        missing_l0 = [p for p in _V194_REQUIRED_LOCAL_STREAMS_L0_PATHS if p not in l0_vals]
+        if missing_l0:
+            errors.append(
+                f"v1.9.4 L0-protection violation: TIER_LOCKED_PATHS['L0'] in {m_rel} omits {missing_l0}"
+            )
+
+    guard_path = repo_root / "framework" / "eos_guard.py"
+    if guard_path.is_file():
+        g_tree = _parsed_ast(guard_path, ast_cache)
+        g_rel = _rel(guard_path, repo_root)
+        frags = _extract_top_level_str_set(g_tree, "_PROTECTED_IMMUTABLE_FRAGMENTS") or set()
+        if "eos_local_streams.yaml" not in frags:
+            errors.append(
+                f"v1.9.4 L0-protection violation: _PROTECTED_IMMUTABLE_FRAGMENTS in {g_rel} omits 'eos_local_streams.yaml'"
+            )
+
+    # 4. POST /api/streams/settings and POST /api/card/status enforce _check_host, _check_csrf, and ctx.writable
+    site_path = repo_root / "framework" / "eos_site.py"
+    if site_path.is_file():
+        s_rel = _rel(site_path, repo_root)
+        s_tree = _parsed_ast(site_path, ast_cache)
+        handle_post_fn = next(
+            (n for n in ast.walk(s_tree) if isinstance(n, ast.FunctionDef) and n.name == "_handle_post"),
+            None,
+        )
+        if handle_post_fn is None:
+            errors.append(f"v1.9.4 POST-guard violation: missing _handle_post() in {s_rel}")
+            return
+        body = handle_post_fn.body
+        host_idx = next((i for i, s in enumerate(body) if _is_early_self_check_guard(s, "_check_host")), None)
+        if host_idx is None:
+            errors.append(f"v1.9.4 POST-guard violation: _handle_post() missing top-level _check_host() in {s_rel}")
+            return
+
+        seen_v194_routes: set[str] = set()
+
+        def _scan_v194_routes(stmts: list[ast.stmt], *, top_level: bool) -> None:
+            for idx, stmt in enumerate(stmts):
+                if not isinstance(stmt, ast.If):
+                    continue
+                routes = _extract_route_literals(stmt.test)
+                if routes is not None:
+                    after_host = (not top_level) or (idx > host_idx)
+                    csrf_idx = next((i for i, s in enumerate(stmt.body) if _is_early_self_check_guard(s, "_check_csrf")), None)
+                    writable_idx = next((i for i, s in enumerate(stmt.body) if _is_early_writable_guard(s)), None)
+                    for r in routes:
+                        if r in _V194_REQUIRED_POST_ROUTES:
+                            seen_v194_routes.add(r)
+                            if not after_host:
+                                errors.append(f"v1.9.4 POST-guard violation: {r} precedes _check_host() in {s_rel}:{stmt.lineno}")
+                            if csrf_idx is None:
+                                errors.append(f"v1.9.4 POST-guard violation: {r} missing _check_csrf() in {s_rel}:{stmt.lineno}")
+                            if writable_idx is None:
+                                errors.append(f"v1.9.4 POST-guard violation: {r} missing ctx.writable guard in {s_rel}:{stmt.lineno}")
+                            if csrf_idx is not None and writable_idx is not None:
+                                gate_lim = max(csrf_idx, writable_idx)
+                                for j, sub in enumerate(stmt.body[:gate_lim]):
+                                    if j in (csrf_idx, writable_idx):
+                                        continue
+                                    for cname in _stmt_call_names(sub):
+                                        if any(cname.startswith(pfx) for pfx in _READONLY_MUTATION_CALL_PREFIXES):
+                                            errors.append(
+                                                f"v1.9.4 POST-guard violation: {r} calls {cname}() before CSRF/writable gate in {s_rel}:{sub.lineno}"
+                                            )
+                    if stmt.orelse:
+                        _scan_v194_routes(stmt.orelse, top_level=False)
+                else:
+                    if stmt.body:
+                        _scan_v194_routes([s for s in stmt.body if isinstance(s, ast.If)], top_level=False)
+                    if stmt.orelse:
+                        _scan_v194_routes(stmt.orelse, top_level=False)
+
+        _scan_v194_routes(body, top_level=True)
+        for req_route in _V194_REQUIRED_POST_ROUTES:
+            if req_route not in seen_v194_routes:
+                errors.append(f"v1.9.4 POST-guard violation: missing POST route {req_route!r} in {s_rel}")
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -4597,6 +4855,7 @@ def main() -> int:
     check_v191_guard_offline_isolation(errors, ast_cache=ast_cache)
     check_v191_s3_defect_class_ratchets(errors, ast_cache=ast_cache)
     check_v193_privacy_post_guards(errors, ast_cache=ast_cache)
+    check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
