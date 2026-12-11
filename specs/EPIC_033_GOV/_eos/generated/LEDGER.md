@@ -8,11 +8,11 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 1 | 3 | 0 | 6 | 0 | 0 | 0 | 10 |
+| S1 | 0 | 1 | 0 | 9 | 0 | 0 | 0 | 10 |
 | S2 | 1 | 0 | 0 | 2 | 0 | 0 | 0 | 3 |
 | S3 | 1 | 0 | 0 | 4 | 0 | 0 | 0 | 5 |
 | S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **3** | **4** | **0** | **14** | **0** | **0** | **0** | **21** |
+| **Total** | **2** | **2** | **0** | **17** | **0** | **0** | **0** | **21** |
 
 ## Spec coverage
 
@@ -32,10 +32,10 @@
 | [S1-04](../work/S1-04.md) | Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory | done | — | llm-router | — | G1 | S1-03 |
 | [S1-05](../work/S1-05.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate | done | — | external-skills | — | G1 | S1-04 |
 | [S1-06](../work/S1-06.md) | Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC_026_AUT Closeout, Evaluator-Optimizer Blueprint, $0 Contextual Recall, Rubric Grader, .claude/agents Importer & MCP 2025-06-18 | done | — | ecosystem-interop | — | G1 | S1-05 |
-| [S1-07](../work/S1-07.md) | Approved-Base Validation Policy (eos_proof.py), Signed Release Provenance (attest-build-provenance) & public_ref/No-Handwritten-Cards Hygiene | in_progress | — | proof-provenance | — | G1 | S1-06 |
-| [S1-08](../work/S1-08.md) | Optional Remote Git CAS Leases (refs/eos/leases/*, Fencing Tokens, TTL, Renew, Revoke) & TLA+ EOSRemoteCasLease | in_progress | — | remote-cas-leases | — | G1 | S1-06 |
-| [S1-09](../work/S1-09.md) | GitHub-Issues-Native Turnkey Flow (gh work-issue) & Outside-Contributor Fork Mode (Per-Contributor Claim Caps + Fork Coordinator Action) | in_progress | — | github-issues-fork | — | G1 | S1-06 |
-| [S1-10](../work/S1-10.md) | Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewer Sandbox, Standardized Exit Codes (3/4/5) & /bin/zsh Weekly Digest/Lessons | todo | — | plan-sandbox-digest | — | G1 | S1-07, S1-08, S1-09 |
+| [S1-07](../work/S1-07.md) | Approved-Base Validation Policy (eos_proof.py), Signed Release Provenance (attest-build-provenance) & public_ref/No-Handwritten-Cards Hygiene | done | — | proof-provenance | — | G1 | S1-06 |
+| [S1-08](../work/S1-08.md) | Optional Remote Git CAS Leases (refs/eos/leases/*, Fencing Tokens, TTL, Renew, Revoke) & TLA+ EOSRemoteCasLease | done | — | remote-cas-leases | — | G1 | S1-06 |
+| [S1-09](../work/S1-09.md) | GitHub-Issues-Native Turnkey Flow (gh work-issue) & Outside-Contributor Fork Mode (Per-Contributor Claim Caps + Fork Coordinator Action) | done | — | github-issues-fork | — | G1 | S1-06 |
+| [S1-10](../work/S1-10.md) | Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewer Sandbox, Standardized Exit Codes (3/4/5) & /bin/zsh Weekly Digest/Lessons | in_progress | — | plan-sandbox-digest | — | G1 | S1-07, S1-08, S1-09 |
 
 ### S2
 

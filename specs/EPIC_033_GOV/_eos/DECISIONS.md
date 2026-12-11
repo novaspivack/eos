@@ -90,3 +90,25 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **supersedes:** []
 - **standing:** true
 - **source:** Project Owner Option C directive (2026-12-11 03:59 ET).
+
+## D-20261211-02 — Add Opt-In Spec/Feature-Selectable Pre-Ship `qa_gate:` Policy (Monotonic Escalation Only) to `S1-10`
+
+- **date/time (ET):** 2026-12-11 04:12
+- **by:** Project Owner
+- **decision:** Include an opt-in pre-ship `qa_gate:` policy inside `S1-10` (`framework/eos_plan_gate.py`) alongside `plan_gate:` (both OFF by default globally). Support monotonic selective opt-in: even when `qa_gate.enabled: false` at the repo level, an individual spec or card can selectively require QA (via spec front-matter `qa_required: true` / `qa_planes: [visual, e2e, verifier]` or card tags `qa-required` / `visual-qa-required`). A spec or card may ONLY escalate QA rigor, never relax repo or Master Policy QA requirements. Bind each required QA plane receipt to `git HEAD` / surface tree-hash so post-QA edits mechanically invalidate only affected planes (exit code `4` until re-verified or explicitly overridden by a human with mandatory reason).
+- **verbatim:** Yeah, add it as an optional policy. It can also, I think, be one that could also be selectively turned on when something is specified. What do you think? Even if it's not on, it could be turned on in a spec. Certain features have to be QA'd, not all, but certain.
+- **rationale:** Gives teams zero-friction defaults on trivial work while guaranteeing mechanical, HEAD-pinned QA (Visual/E2E/Verifier) on features whose specs opt in — without honor-system drift.
+- **supersedes:** []
+- **standing:** true
+- **source:** Project Owner directive (2026-12-11 04:11 ET).
+
+## D-20261211-03 — Extend `qa_gate:` with Custom Repo QA Playbooks, Named Harnesses & Pluggable Domain QA Methodologies (e.g. Perf Speedup, Lean Proof Validity)
+
+- **date/time (ET):** 2026-12-11 04:15
+- **by:** Project Owner
+- **decision:** Extend `qa_gate:` in `S1-10` (`framework/eos_plan_gate.py`) to support: (1) optional repo-owned QA Playbooks (`qa_gate.playbook_path`, auto-detecting `docs/QA_PLAYBOOK.md` or `eos/QA_PLAYBOOK.md`, binding QA receipts to `playbook_sha256` + `git HEAD`); (2) named QA harnesses (`qa_gate.harnesses`, e.g. Playwright, k6, custom suites, verified via receipt `harness_id` without blindly auto-executing untrusted scripts); and (3) pluggable domain-specific QA methodologies (`qa_methodologies`, e.g. `perf_speedup` hot-path profiling/speedup checks, `lean_proof_audit` anti-vacuity/`0 sorry`/`0 axiom` proof checks, `visual_qa`, `security_verifier`, or custom org methodologies) selectable globally, by surface/file pattern, or per-spec/per-card (monotonic escalation only).
+- **verbatim:** Some organizations have their own QA playbooks. The QA policy could use one if it exists. That could be an optional thing that the repo owner can create. They may have specific harnesses that need to be used for QA. We also have a particular methodology, for example, that tests something for potential speedups. That could be rolled into the QA feature: test this to see if it could be sped up. We have a particular methodology, but there may be others depending on what it is. Another example is if it's a proof in Lean, check that it's really a good, valid proof, etc.
+- **rationale:** Makes EOS's pre-ship QA gate genuinely universal across software, performance engineering, formal Lean 4 proofs, and custom org QA processes while preserving zero-trust safety and zero friction when unconfigured.
+- **supersedes:** []
+- **standing:** true
+- **source:** Project Owner directives (2026-12-11 04:13–04:14 ET).

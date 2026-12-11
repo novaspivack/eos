@@ -106,6 +106,7 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "triage_classification",
         "ship_notify_pending",
         "promoted_from",
+        "public_ref",
         "superseded_by",
     )
     for k in expected_keys:
@@ -133,6 +134,7 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "triage_classification": "bug",
         "ship_notify_pending": True,
         "promoted_from": "INB-20261209-001",
+        "public_ref": "EPIC_033_GOV",
         "superseded_by": ["KFL-002"],
     }
     for k, val in valid_samples.items():
