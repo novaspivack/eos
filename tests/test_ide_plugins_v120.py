@@ -898,6 +898,7 @@ EXPECTED_SLASH_COMMANDS: tuple[str, ...] = (
     "eos-top",
     "eos-plan",
     "eos-crucible",
+    "eos-panel",
     "eos-design",
     "eos-audit",
     "eos-harden",

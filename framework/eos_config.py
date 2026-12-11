@@ -11,6 +11,7 @@ import re
 import subprocess
 import threading
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -3427,6 +3428,29 @@ DEFAULT_BUDGET_AMBER_PCT = 0.60
 DEFAULT_BUDGET_ORANGE_PCT = 0.80
 DEFAULT_BUDGET_RED_PCT = 0.95
 
+VALID_COGNITIVE_METHODOLOGY_MODES: tuple[str, ...] = ("off", "recommend_only", "auto_spawn")
+_COGNITIVE_MODE_ORDER: dict[str, int] = {"off": 0, "recommend_only": 1, "auto_spawn": 2}
+VALID_COGNITIVE_BUDGET_ZONES: tuple[str, ...] = ("green", "amber", "yellow", "orange", "red")
+_COGNITIVE_BUDGET_ZONE_RANK: dict[str, int] = {
+    "green": 0,
+    "amber": 1,
+    "yellow": 1,
+    "orange": 2,
+    "red": 3,
+}
+DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES: dict[str, Any] = {
+    "mode": "recommend_only",
+    "require_budget_zone": "green",
+    "min_rewinds_before_breakthrough": 2,
+    "max_panels_per_epic": 2,
+    "max_breakthroughs_per_epic": 2,
+    "allowed_methodologies": [
+        "breakthrough-discovery",
+        "dialectical-panel",
+        "rigorous-design-loop",
+    ],
+}
+
 
 def _clamp_int_bound(raw: Any, *, default: int, minimum: int, maximum: int) -> int:
     if raw is None or isinstance(raw, bool):
@@ -3675,6 +3699,8 @@ def load_autopilot_config(
     if deny_caps:
         allow_caps = [c for c in allow_caps if c not in deny_caps]
 
+    cognitive_methodologies = _load_cognitive_methodologies_config(ap, mp_ap, mp)
+
     return {
         "enabled": enabled,
         "explicit_enabled": explicit_enabled,
@@ -3685,6 +3711,328 @@ def load_autopilot_config(
         "daily_cap_usd": daily_cap_usd,
         "allow_capabilities": allow_caps,
         "deny_capabilities": sorted(deny_caps),
+        "cognitive_methodologies": cognitive_methodologies,
+    }
+
+
+def _load_cognitive_methodologies_config(
+    ap: dict[str, Any],
+    mp_ap: dict[str, Any],
+    mp: dict[str, Any],
+) -> dict[str, Any]:
+    """Parse ``autopilot.cognitive_methodologies`` with safe defaults and monotonic clamping."""
+    raw_cm = ap.get("cognitive_methodologies")
+    cm = dict(raw_cm) if isinstance(raw_cm, dict) else {}
+
+    mode = str(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["mode"])
+    raw_mode = cm.get("mode")
+    if isinstance(raw_mode, str) and raw_mode.strip().lower() in VALID_COGNITIVE_METHODOLOGY_MODES:
+        mode = raw_mode.strip().lower()
+
+    req_bz = str(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["require_budget_zone"])
+    raw_bz = cm.get("require_budget_zone")
+    if isinstance(raw_bz, str) and raw_bz.strip().lower() in VALID_COGNITIVE_BUDGET_ZONES:
+        req_bz = raw_bz.strip().lower()
+
+    min_rewinds = _clamp_int_bound(
+        cm.get("min_rewinds_before_breakthrough"),
+        default=int(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["min_rewinds_before_breakthrough"]),
+        minimum=1,
+        maximum=10,
+    )
+    max_panels = _clamp_int_bound(
+        cm.get("max_panels_per_epic"),
+        default=int(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["max_panels_per_epic"]),
+        minimum=0,
+        maximum=10,
+    )
+    max_breakthroughs = _clamp_int_bound(
+        cm.get("max_breakthroughs_per_epic"),
+        default=int(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["max_breakthroughs_per_epic"]),
+        minimum=0,
+        maximum=10,
+    )
+
+    allowed_methodologies = list(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["allowed_methodologies"])
+    if "allowed_methodologies" in cm and cm["allowed_methodologies"] is not None:
+        raw_am = cm["allowed_methodologies"]
+        if isinstance(raw_am, (list, tuple, set, str)):
+            allowed_methodologies = _normalize_str_list(
+                list(raw_am) if isinstance(raw_am, set) else raw_am,
+                lowercase=True,
+            )
+
+    mp_cm_sources: list[dict[str, Any]] = []
+    for mp_src in (mp_ap, mp):
+        raw_mp_cm = mp_src.get("cognitive_methodologies")
+        if isinstance(raw_mp_cm, dict):
+            mp_cm_sources.append(raw_mp_cm)
+
+    for mp_cm in mp_cm_sources:
+        raw_mp_mode = mp_cm.get("mode")
+        if isinstance(raw_mp_mode, str) and raw_mp_mode.strip().lower() in VALID_COGNITIVE_METHODOLOGY_MODES:
+            mp_mode = raw_mp_mode.strip().lower()
+            if _COGNITIVE_MODE_ORDER[mp_mode] < _COGNITIVE_MODE_ORDER[mode]:
+                mode = mp_mode
+
+        raw_mp_bz = mp_cm.get("require_budget_zone")
+        if isinstance(raw_mp_bz, str) and raw_mp_bz.strip().lower() in VALID_COGNITIVE_BUDGET_ZONES:
+            mp_bz = raw_mp_bz.strip().lower()
+            if _COGNITIVE_BUDGET_ZONE_RANK[mp_bz] < _COGNITIVE_BUDGET_ZONE_RANK[req_bz]:
+                req_bz = mp_bz
+
+        if "min_rewinds_before_breakthrough" in mp_cm and mp_cm["min_rewinds_before_breakthrough"] is not None:
+            mp_mr = _clamp_int_bound(
+                mp_cm["min_rewinds_before_breakthrough"],
+                default=min_rewinds,
+                minimum=1,
+                maximum=10,
+            )
+            min_rewinds = max(min_rewinds, mp_mr)
+
+        if "max_panels_per_epic" in mp_cm and mp_cm["max_panels_per_epic"] is not None:
+            mp_mp = _clamp_int_bound(
+                mp_cm["max_panels_per_epic"],
+                default=max_panels,
+                minimum=0,
+                maximum=10,
+            )
+            max_panels = min(max_panels, mp_mp)
+
+        if "max_breakthroughs_per_epic" in mp_cm and mp_cm["max_breakthroughs_per_epic"] is not None:
+            mp_mb = _clamp_int_bound(
+                mp_cm["max_breakthroughs_per_epic"],
+                default=max_breakthroughs,
+                minimum=0,
+                maximum=10,
+            )
+            max_breakthroughs = min(max_breakthroughs, mp_mb)
+
+        if "allowed_methodologies" in mp_cm and mp_cm["allowed_methodologies"] is not None:
+            mp_am_raw = mp_cm["allowed_methodologies"]
+            if isinstance(mp_am_raw, (list, tuple, set, str)):
+                mp_allowed = _normalize_str_list(
+                    list(mp_am_raw) if isinstance(mp_am_raw, set) else mp_am_raw,
+                    lowercase=True,
+                )
+                allowed_methodologies = [m for m in allowed_methodologies if m in mp_allowed]
+
+    return {
+        "mode": mode,
+        "require_budget_zone": req_bz,
+        "min_rewinds_before_breakthrough": min_rewinds,
+        "max_panels_per_epic": max_panels,
+        "max_breakthroughs_per_epic": max_breakthroughs,
+        "allowed_methodologies": allowed_methodologies,
+    }
+
+
+def evaluate_cognitive_methodology_trigger(
+    repo_root: Path | str | None,
+    *,
+    card_meta: Mapping[str, Any] | None = None,
+    negative_memory_count: int = 0,
+    budget_zone: str = "green",
+    existing_panels_in_epic: int = 0,
+    existing_breakthroughs_in_epic: int = 0,
+    config: dict[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Deterministically evaluate cognitive methodology recommendations/auto-spawn at ``$0``.
+
+    Pure Python, zero network, zero LLM calls. Respects ``master_policy.yaml`` monotonic
+    clamping, budget-zone gating (blocks ``auto_spawn`` outside required zone), and epic caps.
+    """
+    if config is None:
+        raw_rc = load_repo_config(repo_root=Path(repo_root).expanduser()) if repo_root else {}
+        ap_cfg = load_autopilot_config(raw_rc, master_policy=master_policy)
+    elif isinstance(config, dict):
+        if "autopilot" in config:
+            ap_cfg = load_autopilot_config(config, master_policy=master_policy)
+        elif "cognitive_methodologies" in config:
+            ap_cfg = load_autopilot_config({"autopilot": config}, master_policy=master_policy)
+        elif any(
+            k in config
+            for k in (
+                "mode",
+                "require_budget_zone",
+                "min_rewinds_before_breakthrough",
+                "max_panels_per_epic",
+                "max_breakthroughs_per_epic",
+                "allowed_methodologies",
+            )
+        ):
+            ap_cfg = load_autopilot_config(
+                {"autopilot": {"cognitive_methodologies": config}},
+                master_policy=master_policy,
+            )
+        else:
+            ap_cfg = load_autopilot_config(config, master_policy=master_policy)
+    else:
+        ap_cfg = load_autopilot_config({}, master_policy=master_policy)
+
+    cm = ap_cfg["cognitive_methodologies"]
+    mode = str(cm["mode"])
+    req_bz = str(cm["require_budget_zone"])
+    min_rewinds = int(cm["min_rewinds_before_breakthrough"])
+    max_panels = int(cm["max_panels_per_epic"])
+    max_breakthroughs = int(cm["max_breakthroughs_per_epic"])
+    allowed_set = {str(m).strip().lower() for m in (cm.get("allowed_methodologies") or ()) if str(m).strip()}
+
+    if mode == "off":
+        return {
+            "mode": "off",
+            "should_recommend": False,
+            "should_auto_spawn": False,
+            "recommended_blueprint": None,
+            "trigger_reasons": [],
+            "blocked_reason": "mode_off",
+        }
+
+    meta = dict(card_meta) if isinstance(card_meta, Mapping) else {}
+    card_status = str(meta.get("status") or "").strip().lower()
+    card_kind = str(meta.get("kind") or "").strip().lower()
+    raw_tags = meta.get("tags") or ()
+    if isinstance(raw_tags, str):
+        card_tags = {t.strip().lower() for t in raw_tags.split(",") if t.strip()}
+    elif isinstance(raw_tags, (list, tuple, set)):
+        card_tags = {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+    else:
+        card_tags = set()
+
+    try:
+        eff_neg = 0 if isinstance(negative_memory_count, bool) else max(0, int(negative_memory_count or 0))
+    except (TypeError, ValueError):
+        eff_neg = 0
+    for rkey in ("rewind_count", "negative_memory_count", "reclaim_count"):
+        raw_rc = meta.get(rkey)
+        if isinstance(raw_rc, int) and not isinstance(raw_rc, bool) and raw_rc > eff_neg:
+            eff_neg = raw_rc
+
+    bt_reasons: list[str] = []
+    if eff_neg >= min_rewinds:
+        bt_reasons.append(f"negative_memory_count>={min_rewinds} ({eff_neg})")
+    if card_status == "blocked":
+        bt_reasons.append("card_status=blocked")
+    if card_kind == "spike":
+        bt_reasons.append("card_kind=spike")
+    bt_tags = sorted(
+        card_tags & {"stuck", "roadblock", "breakthrough", "discovery", "invention", "hard-problem", "research"}
+    )
+    if bt_tags:
+        bt_reasons.append(f"tags={','.join(bt_tags)}")
+
+    panel_reasons: list[str] = []
+    panel_tags = sorted(
+        card_tags
+        & {
+            "panel",
+            "dialectical",
+            "genius-team",
+            "tiger-team",
+            "user-panel",
+            "debate",
+            "brainstorm",
+            "consensus",
+            "ui-review",
+            "spec-review",
+            "management-team",
+            "board-of-directors",
+        }
+    )
+    if panel_tags:
+        panel_reasons.append(f"tags={','.join(panel_tags)}")
+
+    design_reasons: list[str] = []
+    design_tags = sorted(card_tags & {"design-loop", "rigorous-design", "multi-critic", "redesign", "visual-qa"})
+    if design_tags:
+        design_reasons.append(f"tags={','.join(design_tags)}")
+
+    candidates: list[tuple[str, list[str]]] = []
+    if bt_reasons:
+        candidates.append(("breakthrough-discovery", bt_reasons))
+    if panel_reasons:
+        candidates.append(("dialectical-panel", panel_reasons))
+    if design_reasons:
+        candidates.append(("rigorous-design-loop", design_reasons))
+
+    if not candidates:
+        return {
+            "mode": mode,
+            "should_recommend": False,
+            "should_auto_spawn": False,
+            "recommended_blueprint": None,
+            "trigger_reasons": [],
+            "blocked_reason": None,
+        }
+
+    chosen_bp: str | None = None
+    chosen_reasons: list[str] = []
+    for bp_slug, rlist in candidates:
+        if bp_slug in allowed_set:
+            chosen_bp = bp_slug
+            chosen_reasons = list(rlist)
+            break
+
+    if chosen_bp is None:
+        all_reasons = [r for _bp, rlist in candidates for r in rlist]
+        return {
+            "mode": mode,
+            "should_recommend": False,
+            "should_auto_spawn": False,
+            "recommended_blueprint": None,
+            "trigger_reasons": all_reasons,
+            "blocked_reason": f"methodology_not_allowed:{candidates[0][0]}",
+        }
+
+    try:
+        panels_count = 0 if isinstance(existing_panels_in_epic, bool) else max(0, int(existing_panels_in_epic or 0))
+    except (TypeError, ValueError):
+        panels_count = 0
+    try:
+        bt_count = (
+            0 if isinstance(existing_breakthroughs_in_epic, bool) else max(0, int(existing_breakthroughs_in_epic or 0))
+        )
+    except (TypeError, ValueError):
+        bt_count = 0
+
+    cap_blocked: str | None = None
+    if chosen_bp == "dialectical-panel" and panels_count >= max_panels:
+        cap_blocked = f"max_panels_per_epic_reached:{panels_count}>={max_panels}"
+    elif chosen_bp == "breakthrough-discovery" and bt_count >= max_breakthroughs:
+        cap_blocked = f"max_breakthroughs_per_epic_reached:{bt_count}>={max_breakthroughs}"
+
+    norm_zone = str(budget_zone or "").strip().lower()
+    req_rank = _COGNITIVE_BUDGET_ZONE_RANK.get(req_bz, 0)
+    if norm_zone not in _COGNITIVE_BUDGET_ZONE_RANK:
+        budget_blocked: str | None = "budget_zone_unknown"
+    elif _COGNITIVE_BUDGET_ZONE_RANK[norm_zone] > req_rank:
+        budget_blocked = f"budget_zone_blocked:{norm_zone}>require:{req_bz}"
+    else:
+        budget_blocked = None
+
+    should_recommend = True
+    if mode == "recommend_only":
+        should_auto_spawn = False
+        blocked_reason = cap_blocked
+    else:
+        if cap_blocked is not None:
+            should_auto_spawn = False
+            blocked_reason = cap_blocked
+        elif budget_blocked is not None:
+            should_auto_spawn = False
+            blocked_reason = budget_blocked
+        else:
+            should_auto_spawn = True
+            blocked_reason = None
+
+    return {
+        "mode": mode,
+        "should_recommend": should_recommend,
+        "should_auto_spawn": should_auto_spawn,
+        "recommended_blueprint": chosen_bp,
+        "trigger_reasons": chosen_reasons,
+        "blocked_reason": blocked_reason,
     }
 
 
@@ -3722,6 +4070,40 @@ def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
             lv = raw[lk]
             if not isinstance(lv, list) or not all(isinstance(x, str) and x.strip() for x in lv):
                 errors.append(f"autopilot.{lk} must be a list of non-empty strings")
+    if "cognitive_methodologies" in raw and raw["cognitive_methodologies"] is not None:
+        cm_raw = raw["cognitive_methodologies"]
+        if not isinstance(cm_raw, dict):
+            errors.append("autopilot.cognitive_methodologies must be a mapping")
+        else:
+            if "mode" in cm_raw and cm_raw["mode"] is not None:
+                cm_mode = cm_raw["mode"]
+                if not isinstance(cm_mode, str) or cm_mode.strip().lower() not in VALID_COGNITIVE_METHODOLOGY_MODES:
+                    errors.append(
+                        f"autopilot.cognitive_methodologies.mode must be one of {', '.join(VALID_COGNITIVE_METHODOLOGY_MODES)}"
+                    )
+            if "require_budget_zone" in cm_raw and cm_raw["require_budget_zone"] is not None:
+                cm_bz = cm_raw["require_budget_zone"]
+                if not isinstance(cm_bz, str) or cm_bz.strip().lower() not in VALID_COGNITIVE_BUDGET_ZONES:
+                    errors.append(
+                        f"autopilot.cognitive_methodologies.require_budget_zone must be one of {', '.join(VALID_COGNITIVE_BUDGET_ZONES)}"
+                    )
+            for ik, lo, hi in (
+                ("min_rewinds_before_breakthrough", 1, 10),
+                ("max_panels_per_epic", 0, 10),
+                ("max_breakthroughs_per_epic", 0, 10),
+            ):
+                if ik in cm_raw and cm_raw[ik] is not None:
+                    iv = cm_raw[ik]
+                    if isinstance(iv, bool) or not isinstance(iv, int) or iv < lo or iv > hi:
+                        errors.append(
+                            f"autopilot.cognitive_methodologies.{ik} must be an integer between {lo} and {hi}"
+                        )
+            if "allowed_methodologies" in cm_raw and cm_raw["allowed_methodologies"] is not None:
+                am = cm_raw["allowed_methodologies"]
+                if not isinstance(am, list) or not all(isinstance(x, str) and x.strip() for x in am):
+                    errors.append(
+                        "autopilot.cognitive_methodologies.allowed_methodologies must be a list of non-empty strings"
+                    )
     return errors
 
 

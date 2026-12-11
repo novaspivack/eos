@@ -2442,6 +2442,9 @@ class StartupContextMiddleware:
                     "seq": entry.get("seq"),
                     "outcome": entry.get("outcome"),
                     "card_uid": entry.get("card_uid"),
+                    "card_id": entry.get("card_id"),
+                    "tags": list(entry.get("tags") or [])[:16],
+                    "status": entry.get("status"),
                     "summary": bounded_line,
                     "fenced": fenced,
                 }
@@ -2503,7 +2506,67 @@ class StartupContextMiddleware:
         else:
             lines.append("(none)")
 
+        active_card_ids: set[str] = set()
+        if isinstance(active_card, Mapping) and not (eff_exclude_private and short_card.get("is_private")):
+            for ck in ("uid", "card_uid", "id", "card_id"):
+                cv = str(active_card.get(ck) or "").strip()
+                if cv:
+                    active_card_ids.add(cv)
+                    if "/" in cv:
+                        active_card_ids.add(cv.rsplit("/", 1)[-1].strip())
+
+        _NEG_LEDGER_TAGS = frozenset(
+            {"negative_memory", "negative-memory", "rewind", "reclaim", "rollback", "tombstoned_by_rollback"}
+        )
+        counted_ledger_neg = 0
+        for lh in ledger_hints_out:
+            lh_ids: set[str] = set()
+            for ck in ("card_uid", "card_id"):
+                cv = str(lh.get(ck) or "").strip()
+                if cv:
+                    lh_ids.add(cv)
+                    if "/" in cv:
+                        lh_ids.add(cv.rsplit("/", 1)[-1].strip())
+            if active_card_ids and lh_ids and not (active_card_ids & lh_ids):
+                continue
+            lh_outcome = str(lh.get("outcome") or "").strip().lower()
+            lh_status = str(lh.get("status") or "").strip().lower()
+            lh_tags = {str(t).strip().lower() for t in (lh.get("tags") or ()) if str(t).strip()}
+            lh_summary_low = str(lh.get("summary") or "").lower()
+            if (
+                lh_outcome == "loss"
+                or lh_status == "tombstoned_by_rollback"
+                or bool(lh_tags & _NEG_LEDGER_TAGS)
+                or "negative_memory" in lh_summary_low
+                or "negative memory" in lh_summary_low
+                or "[tombstoned_by_rollback]" in lh_summary_low
+            ):
+                counted_ledger_neg += 1
+
+        existing_neg_count = 0
+        if isinstance(active_card, Mapping):
+            for rkey in ("rewind_count", "negative_memory_count", "reclaim_count"):
+                raw_rc = active_card.get(rkey)
+                if isinstance(raw_rc, int) and not isinstance(raw_rc, bool) and raw_rc > existing_neg_count:
+                    existing_neg_count = raw_rc
+        total_neg_count = max(existing_neg_count, counted_ledger_neg)
+
+        card_meta_for_meth: dict[str, Any] | None = None
+        if isinstance(active_card, Mapping):
+            card_meta_for_meth = dict(active_card)
+            card_meta_for_meth["negative_memory_count"] = total_neg_count
+        elif total_neg_count > 0:
+            card_meta_for_meth = {"negative_memory_count": total_neg_count}
+
         meth_recs: list[dict[str, Any]] = []
+        cog_trigger: dict[str, Any] = {
+            "mode": "recommend_only",
+            "should_recommend": False,
+            "should_auto_spawn": False,
+            "recommended_blueprint": None,
+            "trigger_reasons": [],
+            "blocked_reason": None,
+        }
         if not (eff_exclude_private and short_card.get("is_private")):
             try:
                 try:
@@ -2516,11 +2579,20 @@ class StartupContextMiddleware:
                     str(short_epic.get("title") or ""),
                 ]
                 q_str = " ".join(p for p in query_parts if p and p != "[redacted]").strip()
-                if q_str:
+                has_meta_signal = bool(
+                    card_meta_for_meth
+                    and (
+                        total_neg_count > 0
+                        or card_meta_for_meth.get("tags")
+                        or str(card_meta_for_meth.get("status") or "").strip().lower() == "blocked"
+                        or str(card_meta_for_meth.get("kind") or "").strip().lower() == "spike"
+                    )
+                )
+                if q_str or has_meta_signal:
                     meth_recs = _eos_methodologies.recommend_methodologies(
                         self.repo_root,
                         q_str,
-                        card_meta=active_card if isinstance(active_card, Mapping) else None,
+                        card_meta=card_meta_for_meth,
                         limit=3,
                         include_user_homes=None,
                     )
@@ -2531,6 +2603,97 @@ class StartupContextMiddleware:
                         lines.append(meth_fmt)
             except Exception:  # noqa: BLE001
                 meth_recs = []
+
+            try:
+                try:
+                    import eos_config as _eos_config_mod  # type: ignore[import-not-found]
+                except ImportError:
+                    from . import eos_config as _eos_config_mod  # type: ignore[no-redef]
+                rc_for_trig = _eos_config_mod.load_repo_config(repo_root=self.repo_root)
+                ap_for_trig = _eos_config_mod.load_autopilot_config(rc_for_trig)
+                cm_mode = str((ap_for_trig.get("cognitive_methodologies") or {}).get("mode") or "recommend_only")
+
+                detected_zone: str | None = None
+                try:
+                    try:
+                        import eos_device as _eos_device_mod  # type: ignore[import-not-found]
+                    except ImportError:
+                        from . import eos_device as _eos_device_mod  # type: ignore[no-redef]
+                    band_info = _eos_device_mod.get_current_budget_band(
+                        self.repo_root, repo_config=rc_for_trig
+                    )
+                    if isinstance(band_info, Mapping):
+                        if bool(band_info.get("kill_switch_active")) or bool(band_info.get("hard_cap_breached")):
+                            detected_zone = "red"
+                        else:
+                            raw_band = str(band_info.get("spend_band") or "").strip().lower()
+                            if raw_band:
+                                detected_zone = raw_band
+                except Exception:  # noqa: BLE001
+                    detected_zone = None
+
+                if detected_zone is not None:
+                    eff_budget_zone = detected_zone
+                elif cm_mode == "auto_spawn":
+                    eff_budget_zone = "yellow"
+                else:
+                    eff_budget_zone = "green"
+
+                existing_panels = 0
+                existing_bts = 0
+                if isinstance(active_epic, Mapping):
+                    for pk in ("existing_panels_in_epic", "panel_count", "panels_count"):
+                        pv = active_epic.get(pk)
+                        if isinstance(pv, int) and not isinstance(pv, bool) and pv >= 0:
+                            existing_panels = pv
+                            break
+                    for bk in ("existing_breakthroughs_in_epic", "breakthrough_count", "breakthroughs_count"):
+                        bv = active_epic.get(bk)
+                        if isinstance(bv, int) and not isinstance(bv, bool) and bv >= 0:
+                            existing_bts = bv
+                            break
+
+                cog_trigger = _eos_config_mod.evaluate_cognitive_methodology_trigger(
+                    self.repo_root,
+                    card_meta=card_meta_for_meth,
+                    negative_memory_count=total_neg_count,
+                    budget_zone=eff_budget_zone,
+                    existing_panels_in_epic=existing_panels,
+                    existing_breakthroughs_in_epic=existing_bts,
+                    config=rc_for_trig,
+                )
+                if (
+                    cog_trigger.get("mode") != "off"
+                    and (cog_trigger.get("should_recommend") or cog_trigger.get("should_auto_spawn"))
+                ):
+                    bp_slug = str(cog_trigger.get("recommended_blueprint") or "").strip()
+                    if bp_slug:
+                        raw_ep_id = str(short_epic.get("id") or short_epic.get("epic_id") or "").strip()
+                        if raw_ep_id and raw_ep_id != "[redacted]":
+                            epic_arg = raw_ep_id if raw_ep_id.startswith("specs/") else f"specs/{raw_ep_id}"
+                        else:
+                            epic_arg = "<EPIC_DIR>"
+                        action_lbl = "auto_spawn" if cog_trigger.get("should_auto_spawn") else "recommend_only"
+                        reasons_txt = ", ".join(
+                            str(r) for r in (cog_trigger.get("trigger_reasons") or ()) if str(r).strip()
+                        )
+                        meta_line = f"- Mode: {cog_trigger['mode']} ({action_lbl}) | Blueprint: {bp_slug}"
+                        if reasons_txt:
+                            meta_line += f" | Triggers: {reasons_txt}"
+                        if cog_trigger.get("blocked_reason"):
+                            meta_line += f" | Blocked: {cog_trigger['blocked_reason']}"
+                        lines.append("")
+                        lines.append("## Cognitive Methodology Trigger ($0)")
+                        lines.append(meta_line)
+                        lines.append("```sh")
+                        lines.append(f"python3 eos/epic.py blueprint apply {bp_slug} --epic {epic_arg}")
+                        if bp_slug == "dialectical-panel":
+                            lines.append("# or invoke /eos-panel directly in chat")
+                        lines.append("```")
+            except Exception:  # noqa: BLE001
+                pass
+        else:
+            cog_trigger["blocked_reason"] = "private_card_redacted"
 
         rendered = "\n".join(lines)
         if len(rendered) > self.max_total_chars:
@@ -2545,6 +2708,7 @@ class StartupContextMiddleware:
                 "truncated_count": truncated_count,
             },
             "methodology_recommendations": meth_recs[:3],
+            "cognitive_methodology_trigger": cog_trigger,
             "rendered_prompt": rendered,
             "exclude_private": eff_exclude_private,
             "decoupled": True,
