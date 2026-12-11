@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: e7d2f8b166949a7673d4389093d6ca9768e6743bdb3b66b82cf83eea2cb393d9 -->
-# EOS 빠른 시작 (2분 — `v1.9.3`)
+<!-- eos-i18n-source-sha256: 75c4770c51622cd2451636357c7166cba42261201ba721a7d6faf4d6a6efa850 -->
+# EOS 빠른 시작 (2분 — `v1.9.4`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **EOS는 에이전틱 신경계(Agentic Nervous System)입니다.**
 > **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**
 
-**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **EOS(Epic Operating System)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 EOS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v1.9.2` → `v1.9.3` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#193--2026-12-10) 참고).
+**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **EOS(Epic Operating System)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 EOS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v1.9.3` → `v1.9.4` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#194--2026-12-11) 참고).
 
 > **사전 요구 사항:** 프로젝트가 macOS 또는 Linux 환경에서 **Python 3.10+** 및 `PyYAML`을 실행하는 **Git 저장소**(`git init`)여야 합니다.
 
@@ -535,6 +535,9 @@ python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reas
 python3 eos/epic.py guard check-cmd "pytest -q" --json
 python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
 python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py skills catalog list
+python3 eos/epic.py models status --json
+python3 eos/epic.py personas list
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
