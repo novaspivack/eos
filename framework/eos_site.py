@@ -1334,6 +1334,8 @@ def render_site_html(
         "replay_export_api": f"{prefix}/replay/export" if is_write else None,
         "stream_create_api": f"{prefix}/stream/create" if is_write else None,
         "stream_delete_api": f"{prefix}/stream/delete" if is_write else None,
+        "streams_settings_api": f"{prefix}/streams/settings" if is_live else None,
+        "card_status_api": f"{prefix}/card/status" if is_write else None,
         "doc_api": f"{prefix}/doc" if is_live else None,
         "chronology_api": f"{prefix}/chronology" if is_live else None,
         "chat_api": f"{prefix}/chat" if is_live else None,
@@ -3741,6 +3743,13 @@ def _create_custom_stream(
     description = " ".join(str(body.get("description") or "").splitlines()).strip()
     raw_priv = body.get("private", False)
     is_private = raw_priv if isinstance(raw_priv, bool) else str(raw_priv or "").strip().lower() in ("true", "1", "yes")
+    raw_prefix = body.get("card_id_prefix")
+    card_id_prefix: str | None = None
+    if raw_prefix is not None and str(raw_prefix).strip() != "":
+        try:
+            card_id_prefix = eos_config.validate_custom_card_id_prefix(str(raw_prefix))
+        except ValueError as exc:
+            raise StreamCrudError(str(exc), status=400, code="invalid_card_id_prefix") from exc
     repo_root = ctx.repo_root.resolve()
 
     with ctx.stream_mutation_lock:
@@ -3807,6 +3816,14 @@ def _create_custom_stream(
                 light=False,
                 scope=description or title,
             )
+            if card_id_prefix:
+                epic_md = resolved_epic_dir / "_eos" / "EPIC.md"
+                if epic_md.is_file():
+                    epic_text = epic_md.read_text(encoding="utf-8")
+                    _fm, _body, fm_lines = epic_mod.split_front_matter(epic_text)
+                    lines = epic_text.split("\n")
+                    epic_mod.set_front_matter(lines, fm_lines, {"card_id_prefix": card_id_prefix}, epic_md.name)
+                    epic_mod.atomic_write_text(epic_md, "\n".join(lines), encoding="utf-8")
         except epic_mod.EosError as exc:
             raise StreamCrudError(f"Failed to scaffold epic for stream {slug!r}: {exc}", status=400, code="epic_init_failed") from exc
 
@@ -3822,6 +3839,8 @@ def _create_custom_stream(
             "custom": True,
             "private": is_private,
         }
+        if card_id_prefix:
+            stream_entry["card_id_prefix"] = card_id_prefix
         raw_list = cfg_data.get("streams")
         pin_before = eos_privacy.verify_repo_privacy_pin(repo_root) if not is_private else {}
         streams_list = list(raw_list) if isinstance(raw_list, list) else []
@@ -4364,6 +4383,416 @@ def _delete_custom_stream(
             "snapshot_hash": str((fresh.get("meta") or {}).get("snapshot_hash") or ""),
             "snapshot": fresh,
         }
+
+
+def _resolve_stream_storage_rel_path(
+    repo_root: Path,
+    stream_id: str,
+    *,
+    is_priv: bool,
+    shared_rel: str,
+    default_local_rel: str,
+    base_config_path: Path | None = None,
+) -> str:
+    if not is_priv:
+        return shared_rel
+    for lf in eos_config._iter_local_stream_files(repo_root=repo_root, base_config_path=base_config_path):
+        if not lf.is_file() or lf.is_symlink():
+            continue
+        doc = eos_config._read_yaml_mapping_no_symlink(lf)
+        in_streams = any(
+            isinstance(s, dict) and str(s.get("id") or "").strip() == stream_id
+            for s in (doc.get("streams") or [])
+        )
+        in_ss = isinstance(doc.get("stream_settings"), dict) and stream_id in doc["stream_settings"]
+        if in_streams or in_ss:
+            try:
+                return lf.resolve().relative_to(repo_root.resolve()).as_posix()
+            except ValueError:
+                return lf.as_posix()
+    return default_local_rel
+
+
+def _read_master_skeptic_lock_state(repo_root: Path) -> dict[str, Any]:
+    if eos_orchestrator is None:
+        return {
+            "scope": "delivery_epics",
+            "global_auto_on_done": False,
+            "upstream_locked": False,
+            "lock_even_for_human": False,
+            "locked_keys": [],
+        }
+    try:
+        pol = eos_orchestrator.effective_policy(repo_root)
+    except Exception:
+        return {
+            "scope": "delivery_epics",
+            "global_auto_on_done": False,
+            "upstream_locked": False,
+            "lock_even_for_human": False,
+            "locked_keys": [],
+        }
+    sk_cfg = dict(pol.get("skeptic") or {})
+    upstream_locked_set = set(pol.get("upstream_locked_true") or ())
+    locked_keys = [
+        k for k in ("skeptic.auto_on_done", "skeptic.require_different_model_family") if k in upstream_locked_set
+    ]
+    global_auto = bool(sk_cfg.get("auto_on_done", False)) or bool(sk_cfg.get("require_different_model_family", False))
+    scope = str(sk_cfg.get("scope") or "delivery_epics").strip().lower()
+    if scope not in ("delivery_epics", "all", "code_cards"):
+        scope = "delivery_epics"
+    return {
+        "scope": scope,
+        "global_auto_on_done": global_auto,
+        "upstream_locked": bool(locked_keys),
+        "lock_even_for_human": bool(sk_cfg.get("lock_even_for_human", False)),
+        "locked_keys": locked_keys,
+    }
+
+
+def _collect_streams_settings_payload(ctx: "_RepoContext") -> dict[str, Any]:
+    repo_root = ctx.repo_root.resolve()
+    snap = ctx.get_snapshot(force=False, lite=True)
+    snap_streams = [s for s in (snap.get("streams") or []) if isinstance(s, dict) and s.get("id")]
+    snap_by_id = {str(s["id"]).strip(): s for s in snap_streams}
+    scfg = eos_config.load_streams_config(
+        base_config_path=ctx.config_path,
+        extra_config_path=ctx.extra_streams_path,
+        repo_root=repo_root,
+    )
+    raw_by_id = {
+        str(s.get("id") or "").strip(): s
+        for s in (scfg.get("streams") or [])
+        if isinstance(s, dict) and s.get("id")
+    }
+    all_settings = eos_config.load_all_stream_settings(
+        repo_root=repo_root,
+        base_config_path=ctx.config_path,
+        extra_config_path=ctx.extra_streams_path,
+    )
+    shared_cfg, _local_cfg = eos_config.resolve_streams_target_files(
+        base_config_path=ctx.config_path,
+        repo_root=repo_root,
+    )
+    try:
+        shared_rel = shared_cfg.resolve().relative_to(repo_root).as_posix()
+    except ValueError:
+        shared_rel = "eos/eos_repo_config.yaml"
+    default_local_rel = ".eos-local/eos_local_streams.yaml"
+
+    lock_info = _read_master_skeptic_lock_state(repo_root)
+    scope = lock_info["scope"]
+    global_auto = lock_info["global_auto_on_done"]
+    upstream_locked = lock_info["upstream_locked"]
+    lock_even_for_human = lock_info["lock_even_for_human"]
+
+    ordered_ids: list[str] = []
+    seen_sids: set[str] = set()
+    for s in snap_streams:
+        sid = str(s.get("id") or "").strip()
+        if sid and sid not in seen_sids:
+            seen_sids.add(sid)
+            ordered_ids.append(sid)
+    for sid in all_settings:
+        if sid and sid not in seen_sids:
+            seen_sids.add(sid)
+            ordered_ids.append(sid)
+
+    streams_out: list[dict[str, Any]] = []
+    for sid in ordered_ids:
+        snap_rec = snap_by_id.get(sid) or {}
+        raw_rec = raw_by_id.get(sid) or {}
+        sdata = all_settings.get(sid) or eos_config.resolve_stream_settings(
+            raw_rec or snap_rec or sid,
+            repo_root=repo_root,
+            base_config_path=ctx.config_path,
+            extra_config_path=ctx.extra_streams_path,
+        )
+        is_priv = bool(sdata.get("private", snap_rec.get("private", False)) or sdata.get("source_scope") == "local_private")
+        if ctx.exclude_private and is_priv:
+            continue
+        stream_kind = str(sdata.get("stream_kind") or snap_rec.get("stream_kind") or "delivery_epic").strip().lower()
+        raw_kind = str(raw_rec.get("kind") or snap_rec.get("kind") or "").strip().lower()
+        is_inbox = (sid.lower() == "inbox" or raw_kind == "triage_inbox")
+        if sid in eos_config.BUILTIN_STREAM_IDS or is_inbox or sid == "bugs":
+            origin = "built_in"
+        elif bool(raw_rec.get("custom") or snap_rec.get("custom")):
+            origin = "custom"
+        elif bool(raw_rec.get("module") or snap_rec.get("module")) or str(raw_rec.get("source") or "").lower() == "module":
+            origin = "module"
+        else:
+            origin = "configured"
+        locked_by_master = bool(upstream_locked and global_auto and (scope == "all" or stream_kind == "delivery_epic"))
+        storage_path = _resolve_stream_storage_rel_path(
+            repo_root,
+            sid,
+            is_priv=is_priv,
+            shared_rel=shared_rel,
+            default_local_rel=default_local_rel,
+            base_config_path=ctx.config_path,
+        )
+        streams_out.append({
+            "id": sid,
+            "title": str(snap_rec.get("title") or raw_rec.get("title") or sid.title()),
+            "color": str(snap_rec.get("color") or raw_rec.get("color") or "#64748b"),
+            "description": str(snap_rec.get("description") or raw_rec.get("description") or ""),
+            "kind": raw_kind or stream_kind,
+            "stream_kind": stream_kind,
+            "origin": origin,
+            "deletable": bool(snap_rec.get("deletable", bool(raw_rec.get("custom") and sid not in eos_config.BUILTIN_STREAM_IDS))),
+            "private": is_priv,
+            "source_scope": str(sdata.get("source_scope") or ("local_private" if is_priv else "tracked")),
+            "storage_path": storage_path,
+            "card_id_prefix": sdata.get("card_id_prefix"),
+            "skeptic_policy": str(sdata.get("skeptic_policy") or "inherit"),
+            "human_fast_trash": bool(sdata.get("human_fast_trash", False)),
+            "auto_dispatch": False if is_inbox else bool(sdata.get("auto_dispatch", True)),
+            "auto_dispatch_locked": is_inbox,
+            "locked_by_master_policy": locked_by_master,
+            "lock_even_for_human": lock_even_for_human,
+            "path": str(raw_rec.get("path") or snap_rec.get("path") or ""),
+        })
+
+    return {
+        "ok": True,
+        "exclude_private": bool(ctx.exclude_private),
+        "skeptic_scope": scope,
+        "global_auto_on_done": global_auto,
+        "upstream_locked": upstream_locked,
+        "lock_even_for_human": lock_even_for_human,
+        "streams": streams_out,
+    }
+
+
+def _save_streams_settings_request(ctx: "_RepoContext", body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    stream_id = str(body.get("stream_id") or body.get("id") or "").strip()
+    if not stream_id:
+        return 400, {"ok": False, "error": "missing_stream_id", "message": "stream_id is required."}
+
+    allowed_keys = ("card_id_prefix", "skeptic_policy", "skeptic", "human_fast_trash", "auto_dispatch")
+    if isinstance(body.get("updates"), dict):
+        updates = {k: v for k, v in body["updates"].items() if k in allowed_keys}
+    else:
+        updates = {k: body[k] for k in allowed_keys if k in body}
+    if not updates:
+        return 400, {"ok": False, "error": "missing_updates", "message": "At least one stream setting update is required."}
+
+    repo_root = ctx.repo_root.resolve()
+    with ctx.stream_mutation_lock:
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        snap_before = ctx.get_snapshot(force=True, lite=True)
+        snap_by_id = {
+            str(s.get("id") or "").strip(): s
+            for s in (snap_before.get("streams") or [])
+            if isinstance(s, dict) and s.get("id")
+        }
+        all_settings = eos_config.load_all_stream_settings(
+            repo_root=repo_root,
+            base_config_path=ctx.config_path,
+            extra_config_path=ctx.extra_streams_path,
+        )
+        known_ids = set(snap_by_id.keys()) | set(all_settings.keys()) | set(eos_config.BUILTIN_STREAM_IDS) | {"bugs"}
+        if stream_id not in known_ids:
+            return 404, {"ok": False, "error": "stream_not_found", "message": f"Unknown stream {stream_id!r}."}
+
+        existing_meta = all_settings.get(stream_id) or snap_by_id.get(stream_id) or {}
+        is_priv = bool(
+            existing_meta.get("private", False)
+            or existing_meta.get("source_scope") == "local_private"
+            or stream_id.lower() == "inbox"
+        )
+        if ctx.exclude_private and is_priv:
+            return 403, {
+                "ok": False,
+                "error": "forbidden_path",
+                "message": "Private stream settings are disabled when exclude_private is active.",
+            }
+
+        lock_info = _read_master_skeptic_lock_state(repo_root)
+        stream_kind = str(existing_meta.get("stream_kind") or ("standing_stream" if stream_id in eos_config.BUILTIN_STREAM_IDS and stream_id != "epics" else "delivery_epic")).strip().lower()
+        locked_by_master = bool(
+            lock_info["upstream_locked"]
+            and lock_info["global_auto_on_done"]
+            and (lock_info["scope"] == "all" or stream_kind == "delivery_epic")
+        )
+        raw_sk = updates.get("skeptic_policy", updates.get("skeptic"))
+        if locked_by_master and raw_sk is not None and str(raw_sk).strip().lower() in ("skip", "skip_non_code"):
+            return 403, {
+                "ok": False,
+                "error": "locked_by_master_policy",
+                "code": "locked_by_master_policy",
+                "message": f"Quality Check policy for stream {stream_id!r} is locked by Master Policy.",
+            }
+
+        pin_before = eos_privacy.verify_repo_privacy_pin(repo_root) if not is_priv else {}
+        try:
+            updated = eos_config.save_stream_settings(
+                repo_root,
+                stream_id,
+                updates,
+                base_config_path=ctx.config_path,
+                extra_config_path=ctx.extra_streams_path,
+                is_private=is_priv,
+            )
+        except (ValueError, eos_config.EosConfigError) as exc:
+            return 400, {"ok": False, "error": "invalid_stream_settings", "message": str(exc)}
+        except eos_privacy.PrivacyPolicyError as exc:
+            return 400, {"ok": False, "error": exc.decision or "privacy_policy_error", "message": str(exc)}
+
+        if updated.get("source_scope") == "tracked" and pin_before.get("pinned") and pin_before.get("valid"):
+            eos_privacy.pin_repo_privacy_posture(
+                repo_root,
+                str(pin_before.get("repo_posture") or "private_may_publish"),
+                by="dashboard_human",
+                update_config=False,
+            )
+
+        streams.clear_caches()
+        ctx.invalidate_cache()
+        fresh_snap = ctx.get_snapshot(force=True, lite=True)
+        return 200, {
+            "ok": True,
+            "stream_id": stream_id,
+            "settings": updated,
+            "streams_settings": _collect_streams_settings_payload(ctx),
+            "snapshot": fresh_snap,
+        }
+
+
+def _update_card_status_request(
+    ctx: "_RepoContext",
+    body: dict[str, Any],
+    *,
+    epic_mod: Any,
+    card_forbidden_fn: Any = None,
+    path_private_fn: Any = None,
+) -> tuple[int, dict[str, Any]]:
+    epic_id = str(body.get("epic_id") or body.get("epic") or "").strip()
+    card_id = str(body.get("card_id") or body.get("card") or "").strip()
+    if not epic_id or not card_id:
+        return 400, {"ok": False, "error": "missing_card_ref", "message": "epic_id and card_id are required."}
+
+    if callable(card_forbidden_fn):
+        priv_reason = card_forbidden_fn(ctx, epic_id, card_id)
+        if priv_reason:
+            return 403, {"ok": False, "error": "forbidden_path", "message": priv_reason}
+
+    snap = ctx.get_snapshot(force=False, lite=True)
+    try:
+        ep = eos_control._resolve_epic(ctx.repo_root, epic_id, epic_mod, snapshot=snap)
+    except eos_control.ControlError as exc:
+        return exc.status, {"ok": False, "error": exc.code, "message": str(exc), **exc.extra}
+
+    if ctx.exclude_private and (
+        eos_privacy.is_epic_in_private_stream(ctx.repo_root, ep.root)
+        or (callable(path_private_fn) and path_private_fn(ctx, ep.root.resolve()))
+    ):
+        return 403, {"ok": False, "error": "forbidden_path", "message": "Access to private stream card refused."}
+
+    target_status = str(body.get("status") or "done").strip().lower()
+    valid_statuses = tuple(getattr(epic_mod, "STATUSES", ("todo", "in_progress", "blocked", "done", "deferred", "dropped", "moved")))
+    if target_status not in valid_statuses:
+        return 400, {
+            "ok": False,
+            "error": "invalid_status",
+            "message": f"Invalid status {target_status!r}; expected one of {', '.join(valid_statuses)}.",
+        }
+
+    cpath = ep.work / f"{card_id}.md"
+    if not cpath.is_file():
+        return 404, {"ok": False, "error": "card_not_found", "message": f"Card {card_id!r} not found in {ep.name}."}
+    card_obj = epic_mod.parse_card(cpath)
+    if card_obj.error:
+        return 400, {"ok": False, "error": "invalid_card", "message": f"{cpath.name}: {card_obj.error}"}
+    if epic_mod.is_card_claimed(card_obj):
+        holder = epic_mod.claimed_by(card_obj) or card_obj.opt("agent") or "active agent"
+        return 409, {
+            "ok": False,
+            "error": "card_claimed_by_agent",
+            "code": "card_claimed_by_agent",
+            "message": f"Card {card_id} is currently claimed by {holder}.",
+            "claimed_by": holder,
+        }
+
+    raw_override = bool(body.get("override_skeptic"))
+    has_confirm_key = "confirm_override" in body
+    confirm_override = body.get("confirm_override") is True
+    if raw_override and has_confirm_key and not confirm_override:
+        return 400, {
+            "ok": False,
+            "error": "override_confirmation_required",
+            "code": "override_confirmation_required",
+            "message": "confirm_override must be true to override Quality Check.",
+        }
+    do_override = bool(raw_override or confirm_override)
+    override_reason = str(body.get("override_reason") or "").strip()
+    if do_override and not override_reason:
+        return 400, {
+            "ok": False,
+            "error": "override_reason_required",
+            "code": "deny_override_missing_reason",
+            "message": "A non-empty override_reason is required to override Quality Check.",
+        }
+
+    _, actor_handle = ctx.resolve_local_actor(body, keys=("by", "by_handle", "actor"))
+    note = str(body.get("note") or body.get("reason") or f"Marked {target_status} from EOS Dashboard").strip()
+
+    try:
+        epic_mod.set_status(
+            ep,
+            card_id,
+            target_status,
+            note,
+            override_skeptic=do_override,
+            override_reason=override_reason if do_override else None,
+            override_by=actor_handle or "human",
+            actor_kind="human",
+        )
+    except epic_mod.SkepticQaError as exc:
+        if eos_orchestrator is not None:
+            try:
+                eff_sk = eos_orchestrator.effective_skeptic_policy(ctx.repo_root, epic=ep, card=card_obj)
+            except Exception:
+                eff_sk = _read_master_skeptic_lock_state(ctx.repo_root)
+        else:
+            eff_sk = _read_master_skeptic_lock_state(ctx.repo_root)
+        lock_even = bool(eff_sk.get("lock_even_for_human", False))
+        upstream_locked = bool(eff_sk.get("upstream_locked", False))
+        reasons = [
+            str(d.get("message") or d.get("code") or "").strip()
+            for d in (exc.defects or [])
+            if str(d.get("message") or d.get("code") or "").strip()
+        ]
+        ctx.invalidate_cache()
+        return 409, {
+            "ok": False,
+            "error": "skeptic_qa_blocked",
+            "code": "skeptic_qa_blocked",
+            "message": reasons[0] if len(reasons) == 1 else ("; ".join(reasons) or str(exc)),
+            "epic_id": ep.name,
+            "card_id": card_id,
+            "defects": list(exc.defects or []),
+            "reasons": reasons,
+            "can_human_override": not lock_even,
+            "locked_by_master_policy": lock_even,
+            "upstream_locked": upstream_locked,
+            "locked_keys": list(eff_sk.get("locked_keys") or []),
+            "snapshot": ctx.get_snapshot(force=True, lite=True),
+        }
+    except epic_mod.EosError as exc:
+        return 400, {"ok": False, "error": "card_status_error", "message": str(exc)}
+
+    ctx.invalidate_cache()
+    fresh_snap = ctx.get_snapshot(force=True, lite=True)
+    return 200, {
+        "ok": True,
+        "epic_id": ep.name,
+        "card_id": card_id,
+        "status": target_status,
+        "override_applied": do_override,
+        "snapshot": fresh_snap,
+    }
 
 
 class _RepoContext:
@@ -6536,6 +6965,17 @@ def create_live_server(
                     self._send_json(exc.status, {"error": exc.code, "message": str(exc), **exc.extra}, head_only=head_only)
                     return
                 self._send_json(200, payload, head_only=head_only)
+                return
+            if route_path == "/api/streams/settings":
+                req_repo = (qs.get("repo") or [""])[0].strip()
+                target_ctx = ctx
+                if req_repo and not repo_scoped:
+                    found_ctx = repo_registry.get(req_repo)
+                    if found_ctx is None:
+                        self._send_json(404, {"error": "unknown_repo", "repo_id": req_repo}, head_only=head_only)
+                        return
+                    target_ctx = found_ctx
+                self._send_json(200, _collect_streams_settings_payload(target_ctx), head_only=head_only)
                 return
             if route_path == "/api/privacy/streams":
                 req_repo = (qs.get("repo") or [""])[0].strip()
@@ -8784,6 +9224,38 @@ def create_live_server(
                 )
                 return
 
+            if route_path == "/api/streams/settings":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update stream settings")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                st_code, payload = _save_streams_settings_request(ctx, body)
+                self._send_json(st_code, payload)
+                return
+
+            if route_path == "/api/card/status":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "update card status")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                st_code, payload = _update_card_status_request(
+                    ctx,
+                    body,
+                    epic_mod=epic_mod,
+                    card_forbidden_fn=_card_access_forbidden_reason,
+                    path_private_fn=_is_path_in_private_scope,
+                )
+                self._send_json(st_code, payload)
+                return
+
             if route_path == "/api/stream/create":
                 if not ctx.writable:
                     self._send_readonly_error(ctx, "create custom streams")
@@ -9666,6 +10138,9 @@ def create_live_server(
                     "/api/cards/restore": eos_card_lifecycle.restore_card,
                 }
                 lc_fn = fn_map[route_path]
+                extra_kwargs: dict[str, Any] = {}
+                if route_path == "/api/cards/trash":
+                    extra_kwargs["confirm_verified_delete"] = bool(body.get("confirm_verified_delete"))
                 try:
                     res = lc_fn(
                         ctx.repo_root,
@@ -9673,14 +10148,22 @@ def create_live_server(
                         lc_card,
                         actor=eff_actor,
                         reason=lc_reason,
+                        **extra_kwargs,
                     )
                 except eos_card_lifecycle.CardLifecycleNotFoundError as exc:
                     self._send_json(404, {"error": getattr(exc, "decision", "card_not_found"), "message": str(exc)})
                     return
                 except eos_card_lifecycle.CardLifecycleError as exc:
                     dec = str(getattr(exc, "decision", "card_lifecycle_error") or "card_lifecycle_error")
-                    status = 409 if dec == "deny_card_claimed" else (403 if dec.startswith("deny_private") or dec == "deny_purge_human_only" else 400)
-                    self._send_json(status, {"error": dec, "message": str(exc), **dict(getattr(exc, "details", {}) or {})})
+                    status = (
+                        409
+                        if dec in ("deny_card_claimed", "deny_verified_delete_requires_confirm")
+                        else (403 if dec.startswith("deny_private") or dec == "deny_purge_human_only" else 400)
+                    )
+                    err_extra = dict(getattr(exc, "details", {}) or {})
+                    if dec == "deny_verified_delete_requires_confirm":
+                        err_extra["requires_verified_delete_confirm"] = True
+                    self._send_json(status, {"error": dec, "code": dec, "message": str(exc), **err_extra})
                     return
                 ctx.invalidate_cache()
                 fresh_snap = ctx.get_snapshot(force=True, lite=True)

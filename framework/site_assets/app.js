@@ -531,6 +531,9 @@
       }
     })(),
     epicStreamKindFilter: "all", // "all" | "delivery_epic" | "standing_stream"
+    settingsActiveTab: "general", // "general" | "privacy" | "streams" | "models"
+    streamsSettingsData: null,
+    skepticBlockedByUid: {},
     collapsedPanes: (() => {
       try {
         const raw = localStorage.getItem("eos_collapsed_panes");
@@ -2156,7 +2159,7 @@
     });
   }
 
-  async function _applyControlResponse(data, epicIdFallback) {
+  async function _applyControlResponse(data, epicIdFallback, opts) {
     const result = data && data.result ? data.result : data;
     const targetEpic = (result && result.epic_id) || epicIdFallback;
     state.worktreesRepo = null;
@@ -2177,7 +2180,9 @@
     if (result && result.queue_rev && targetEpic) {
       state.epicQueueRevs[targetEpic] = result.queue_rev;
     }
-    showToast((result && result.message) || t("toast.updated_eos_state"), "ok");
+    if (!(opts && opts.skipToast)) {
+      showToast((result && result.message) || t("toast.updated_eos_state"), "ok");
+    }
     if (result && Array.isArray(result.overlap_warnings) && result.overlap_warnings.length) {
       showToast(result.overlap_warnings.join(" "), "warn");
     }
@@ -3498,6 +3503,7 @@
         } else {
           controlButtons = `
             ${RUNTIME.card_edit_api ? `<button type="button" class="btn btn-primary btn-sm" data-insp-form="edit">✏️ ${esc(t("inspector.btn_edit_card"))}</button>` : ""}
+            ${RUNTIME.card_status_api && !["done", "dropped", "moved"].includes(String(it.status || "").toLowerCase()) ? `<button type="button" class="btn btn-ok btn-sm" id="inspMarkDoneBtn" data-mark-done-card="${esc(it.uid)}">✅ ${esc(t("inspector.btn_mark_done"))}</button>` : ""}
             ${(it.human_wait_paused || it.awaiting_kind) && RUNTIME.cards_resume_human_api ? `<button type="button" class="btn btn-primary btn-sm" data-resume-human-card="${esc(it.id)}" data-resume-human-epic="${esc(it.epic_id)}">✅ ${esc(t("human_wait.grant_resume_btn"))}</button>` : ""}
             ${RUNTIME.board_post_api ? `<button type="button" class="btn btn-sm" data-insp-form="discuss_board">💬 ${esc(t("inspector.btn_discuss"))}</button>` : ""}
             ${RUNTIME.card_comment_api ? `<button type="button" class="btn btn-sm" data-insp-form="comment">📝 ${esc(t("inspector.btn_comment"))}</button>` : ""}
@@ -3518,6 +3524,40 @@
         controlButtons = `<span class="pill" title="${esc(t("inspector.readonly_title"))}">${esc(t("inspector.readonly_mode"))}</span>`;
       }
     }
+
+    const skepticBlocked = it.item_kind === "card" && String(it.status || "").toLowerCase() !== "done"
+      ? (state.skepticBlockedByUid[it.uid] || null)
+      : null;
+    const skepticBlockedReasons = skepticBlocked && Array.isArray(skepticBlocked.reasons) && skepticBlocked.reasons.length
+      ? skepticBlocked.reasons
+      : (skepticBlocked && skepticBlocked.message ? [skepticBlocked.message] : []);
+    const skepticBlockedHtml = skepticBlocked
+      ? `<div class="panel skeptic-blocked-panel" id="inspSkepticBlockedPanel" role="alert">
+          <div class="skeptic-blocked-head">
+            <strong>⚠ ${esc(t("inspector.skeptic_blocked_title"))}</strong>
+          </div>
+          ${skepticBlockedReasons.length ? `<div class="skeptic-blocked-summary">${esc(skepticBlockedReasons[0])}</div>` : ""}
+          ${
+            skepticBlockedReasons.length > 1
+              ? `<ul class="skeptic-blocked-list">${skepticBlockedReasons.slice(1).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`
+              : ""
+          }
+          ${
+            skepticBlocked.can_human_override
+              ? `<div class="skeptic-override-box">
+                  <label class="skeptic-override-label">
+                    <span>${esc(t("inspector.skeptic_override_reason_label"))}</span>
+                    <input type="text" id="inspOverrideReasonInput" placeholder="${esc(t("inspector.skeptic_override_reason_placeholder"))}">
+                  </label>
+                  <div id="inspOverrideError" class="sm-error-banner" role="alert" hidden></div>
+                  <div class="skeptic-override-actions">
+                    <button type="button" class="btn btn-sm btn-warn" id="inspOverrideDoneBtn">${esc(t("inspector.skeptic_override_btn"))}</button>
+                  </div>
+                </div>`
+              : `<div class="skeptic-locked-note">🔒 ${esc(t("inspector.skeptic_locked_master_policy"))}</div>`
+          }
+        </div>`
+      : "";
 
     let warningHtml = "";
     if (it.stale_evidence && it.stale_reasons && it.stale_reasons.length) {
@@ -3656,8 +3696,48 @@
     const readyScoreDetailsHtml = it.item_kind === "card" ? renderReadyScoreDetailsHtml(it) : "";
     const inboxTriageHtml = it.item_kind === "card" ? renderInboxTriagePanelHtml(it, SNAP) : "";
     const proofPanelHtml = it.item_kind === "card" ? renderProofReadinessCardPanelHtml(it, SNAP) : "";
-    const bodyHtml = `${claimedBannerHtml}${inboxTriageHtml}${actionsHtml}${formHtml}${warningHtml}${readyScoreDetailsHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
+    const bodyHtml = `${claimedBannerHtml}${inboxTriageHtml}${actionsHtml}${skepticBlockedHtml}${formHtml}${warningHtml}${readyScoreDetailsHtml}${proofPanelHtml}${dirtyDiffPanelHtml}${attemptsPanelHtml}<div class="meta-grid">${metaCells.join("")}</div>${commentsSectionHtml}${linkedBoardHtml}<div class="md-body" id="inspMdBody">${mdHtml}</div>`;
     openInspector({ title: it.title, badgesHtml: badges.join(""), bodyHtml });
+
+    const markDoneBtn = document.getElementById("inspMarkDoneBtn");
+    if (markDoneBtn && it.item_kind === "card") {
+      markDoneBtn.addEventListener("click", async () => {
+        markDoneBtn.disabled = true;
+        await markCardDoneRequest(it.epic_id, it.id, {});
+        if (document.getElementById("inspMarkDoneBtn") === markDoneBtn) {
+          markDoneBtn.disabled = false;
+        }
+      });
+    }
+    const overrideDoneBtn = document.getElementById("inspOverrideDoneBtn");
+    if (overrideDoneBtn && it.item_kind === "card") {
+      overrideDoneBtn.addEventListener("click", async () => {
+        const reasonEl = document.getElementById("inspOverrideReasonInput");
+        const errEl = document.getElementById("inspOverrideError");
+        const reasonVal = reasonEl ? String(reasonEl.value || "").trim() : "";
+        if (!reasonVal) {
+          if (errEl) {
+            errEl.textContent = t("inspector.skeptic_override_reason_required");
+            errEl.hidden = false;
+          }
+          if (reasonEl && typeof reasonEl.focus === "function") reasonEl.focus();
+          return;
+        }
+        if (errEl) {
+          errEl.textContent = "";
+          errEl.hidden = true;
+        }
+        overrideDoneBtn.disabled = true;
+        await markCardDoneRequest(it.epic_id, it.id, {
+          override_skeptic: true,
+          confirm_override: true,
+          override_reason: reasonVal,
+        });
+        if (document.getElementById("inspOverrideDoneBtn") === overrideDoneBtn) {
+          overrideDoneBtn.disabled = false;
+        }
+      });
+    }
 
     if (state.activeInspectorForm === "triage") {
       const triageHost = document.getElementById("inboxTriagePanel");
@@ -4558,6 +4638,15 @@
   // --- Custom Stream Manager (S2-03: + New Stream & Delete/Reassign Modals) ---
   const STREAM_SLUG_RE = /^[a-z][a-z0-9_-]{1,31}$/;
   const STREAM_HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+  const CUSTOM_CARD_ID_PREFIX_RE = /^[A-Z][A-Z0-9]{1,7}$/;
+  const RESERVED_CARD_ID_PREFIXES = new Set(["D", "OI", "EPIC", "MSG", "DEC", "X", "Z"]);
+  function isValidCustomCardIdPrefix(raw) {
+    const clean = String(raw || "").trim();
+    if (!CUSTOM_CARD_ID_PREFIX_RE.test(clean)) return false;
+    if (RESERVED_CARD_ID_PREFIXES.has(clean)) return false;
+    if (/^S[1-9][0-9]*$/.test(clean)) return false;
+    return true;
+  }
   const EPIC_BACKED_STREAM_KINDS = new Set(["epic_stream", "epics_dir", "epics_list", "eos_epics"]);
   const CUSTOM_STREAM_PALETTE = [
     "#2563eb",
@@ -4963,8 +5052,15 @@
           <div class="sm-field-head">
             <span class="meta-cell-label">${esc(t("kanban.stream_id_label"))}</span>
           </div>
-          <input type="text" id="smIdInput" name="id" maxlength="32" placeholder="${esc(t("kanban.stream_id_placeholder"))}">
+          <input type="text" id="smIdInput" name="id" maxlength="32" dir="ltr" placeholder="${esc(t("kanban.stream_id_placeholder"))}">
           <div class="sm-hint">${esc(t("kanban.stream_id_hint"))}</div>
+        </label>
+        <label>
+          <div class="sm-field-head">
+            <span class="meta-cell-label">${esc(t("kanban.stream_prefix_label"))}</span>
+          </div>
+          <input type="text" id="smPrefixInput" name="card_id_prefix" maxlength="8" dir="ltr" placeholder="${esc(t("kanban.stream_prefix_placeholder"))}">
+          <div class="sm-hint">${esc(t("kanban.stream_prefix_hint"))}</div>
         </label>
         <div>
           <div class="sm-field-head">
@@ -4993,7 +5089,7 @@
           <input type="checkbox" id="smPrivateChk" name="private">
           <div>
             <div class="sm-toggle-title">${esc(t("kanban.stream_private_title"))}</div>
-            <div class="sm-hint">${esc(t("kanban.stream_private_hint"))} <code>.eos-local/streams/</code></div>
+            <div class="sm-hint">${esc(t("kanban.stream_private_hint"))} <code dir="ltr">.eos-local/streams/</code></div>
           </div>
         </label>
         <div class="stream-modal-foot">
@@ -5089,6 +5185,8 @@
         showErr("");
         const titleVal = (titleInput ? titleInput.value : "").trim();
         const customIdVal = (idInput ? idInput.value : "").trim();
+        const prefixInput = document.getElementById("smPrefixInput");
+        const prefixVal = (prefixInput ? prefixInput.value : "").trim().toUpperCase();
         const colorVal = (colorHex ? colorHex.value : defaultColor).trim();
         const descVal = (document.getElementById("smDescInput") ? document.getElementById("smDescInput").value : "").trim();
         const isPrivate = Boolean(document.getElementById("smPrivateChk") && document.getElementById("smPrivateChk").checked);
@@ -5109,6 +5207,11 @@
           if (idInput) idInput.focus();
           return;
         }
+        if (prefixVal && !isValidCustomCardIdPrefix(prefixVal)) {
+          showErr(t("kanban.err_prefix_format"));
+          if (prefixInput) prefixInput.focus();
+          return;
+        }
         if (colorVal && !STREAM_HEX_COLOR_RE.test(colorVal)) {
           showErr(t("kanban.err_color_hex"));
           if (colorHex) colorHex.focus();
@@ -5122,6 +5225,7 @@
           private: isPrivate,
         };
         if (customIdVal) payload.id = customIdVal;
+        if (prefixVal) payload.card_id_prefix = prefixVal;
 
         if (submitBtn) {
           submitBtn.disabled = true;
@@ -5138,6 +5242,15 @@
             state.kanbanStream = "all";
           }
           await applyStreamMutationSnapshot(data);
+          if (state.activeInspectorUid === "__settings__") {
+            if (RUNTIME.streams_settings_api) {
+              await fetchStreamsSettings({ silent: true });
+            } else {
+              state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
+            }
+            const streamsHost = document.getElementById("settingsStreamsPanel");
+            if (streamsHost) renderStreamsSettingsSection(streamsHost);
+          }
           const createdTitle = (data && data.stream && data.stream.title) || titleVal;
           showToast(formatStreamCreateSuccessToast(createdTitle), "ok");
         } catch (err) {
@@ -13669,6 +13782,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         ? `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
             <button type="button" class="k-card-qbtn k-card-qbtn-triage" data-card-quick-action="triage" data-card-uid="${esc(cardUid)}">✨ ${esc(t("inbox.btn_triage"))}</button>
             ${RUNTIME.card_snooze_api ? `<button type="button" class="k-card-qbtn" data-snooze-card="${esc(cardUid)}">⏳ ${esc(t("inbox.btn_snooze"))}</button>` : ""}
+            ${!it.claimed && RUNTIME.cards_trash_api ? `<button type="button" class="k-card-qbtn" data-lifecycle-action="trash" data-card-epic="${esc(it.epic_id)}" data-card-id="${esc(it.id)}" title="${esc(t("lifecycle.btn_trash"))}" aria-label="${esc(t("lifecycle.btn_trash"))}">🗑</button>` : ""}
           </div>`
         : `<div class="k-card-actions" aria-label="${esc(t("kanban.quick_actions_aria"))}">
             ${
@@ -18840,9 +18954,392 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   }
 
   // --- Model & Provider Settings Modal ---
+  function getStreamsSettingsEndpoint() {
+    if (RUNTIME && typeof RUNTIME.streams_settings_api === "string" && RUNTIME.streams_settings_api) {
+      return RUNTIME.streams_settings_api;
+    }
+    return "";
+  }
+
+  function resolveStreamsSettingsFallbackFromSnapshot() {
+    const snapStreams = Array.isArray(SNAP && SNAP.streams) ? SNAP.streams : [];
+    const list = snapStreams
+      .filter((s) => s && s.id)
+      .map((s) => {
+        const sid = String(s.id).trim();
+        const isPriv = Boolean(s.private);
+        const isInbox = sid.toLowerCase() === "inbox" || String(s.kind || "").toLowerCase() === "triage_inbox";
+        const streamKind = String(s.stream_kind || (isInbox || ["ideas", "crm", "watchlist", "notes", "advisory", "marketing", "knowledge"].includes(sid) ? "standing_stream" : "delivery_epic"));
+        const origin = ["inbox", "epics", "ideas", "crm", "watchlist", "notes", "advisory", "marketing", "knowledge", "bugs"].includes(sid)
+          ? "built_in"
+          : s.custom
+          ? "custom"
+          : s.module
+          ? "module"
+          : "configured";
+        return {
+          id: sid,
+          title: String(s.title || s.name || sid),
+          color: String(s.color || "#64748b"),
+          description: String(s.description || ""),
+          kind: String(s.kind || streamKind),
+          stream_kind: streamKind,
+          origin,
+          deletable: Boolean(s.deletable),
+          private: isPriv,
+          source_scope: isPriv ? "local_private" : "tracked",
+          storage_path: isPriv ? ".eos-local/eos_local_streams.yaml" : "eos/eos_repo_config.yaml",
+          card_id_prefix: s.card_id_prefix || (s.settings && s.settings.card_id_prefix) || null,
+          skeptic_policy: String(s.skeptic_policy || (s.settings && s.settings.skeptic_policy) || (streamKind === "standing_stream" ? "skip_non_code" : "inherit")),
+          human_fast_trash: Boolean(s.human_fast_trash != null ? s.human_fast_trash : (s.settings && s.settings.human_fast_trash)),
+          auto_dispatch: isInbox ? false : Boolean(s.auto_dispatch != null ? s.auto_dispatch : (s.settings ? s.settings.auto_dispatch !== false : true)),
+          auto_dispatch_locked: isInbox,
+          locked_by_master_policy: false,
+          lock_even_for_human: false,
+          path: String(s.path || ""),
+        };
+      });
+    return { ok: true, exclude_private: false, streams: list };
+  }
+
+  async function fetchStreamsSettings(opts) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const url = getStreamsSettingsEndpoint();
+    if (!url) {
+      state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
+      return state.streamsSettingsData;
+    }
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      state.streamsSettingsData = await res.json();
+    } catch (_err) {
+      if (!options.silent) {
+        showToast(t("settings.server_unreachable"), "warn");
+      }
+      if (!state.streamsSettingsData) {
+        state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
+      }
+    }
+    return state.streamsSettingsData;
+  }
+
+  async function saveStreamSettingsRequest(streamId, updates, statusEl) {
+    const endpoint = getStreamsSettingsEndpoint();
+    if (!RUNTIME || !RUNTIME.writable || !endpoint) {
+      showToast(t("settings.streams_readonly_hint"), "warn");
+      return null;
+    }
+    try {
+      const { res, data } = await apiPostJson(endpoint, {
+        stream_id: streamId,
+        updates,
+      });
+      if (!res.ok || !data || data.ok === false) {
+        const errMsg = (data && (data.message || data.error)) || t("settings.streams_save_failed");
+        if (statusEl) setPrivacyStatusMsg(statusEl, errMsg, "error");
+        showToast(errMsg, "error");
+        return null;
+      }
+      if (data.streams_settings) {
+        state.streamsSettingsData = data.streams_settings;
+      }
+      if (data.snapshot) {
+        SNAP = data.snapshot;
+        rebuildSnapIndex(SNAP);
+        syncQueueRevsFromSnapshot(SNAP);
+        updateHeader();
+        renderActiveTab();
+      }
+      if (statusEl) setPrivacyStatusMsg(statusEl, "", "");
+      broadcastSyncEvent("data-mutated", { url: endpoint });
+      showToast(t("settings.streams_saved_toast", { stream: streamId }), "ok");
+      return data;
+    } catch (_err) {
+      const msg = t("settings.streams_save_failed");
+      if (statusEl) setPrivacyStatusMsg(statusEl, msg, "error");
+      showToast(msg, "error");
+      return null;
+    }
+  }
+
+  function renderStreamsSettingsSection(hostEl) {
+    if (!hostEl) return;
+    hostEl.innerHTML = "";
+
+    const data = state.streamsSettingsData || resolveStreamsSettingsFallbackFromSnapshot();
+    const list = Array.isArray(data && data.streams) ? data.streams : [];
+    const canMutate = Boolean(RUNTIME && RUNTIME.writable && getStreamsSettingsEndpoint() && !RUNTIME.untrusted_forced_readonly);
+    const canCreate = Boolean(RUNTIME && RUNTIME.writable && RUNTIME.stream_create_api && !RUNTIME.untrusted_forced_readonly);
+
+    const wrap = makePrivacyEl("div", "panel streams-settings-card");
+    const head = makePrivacyEl("div", "streams-settings-head");
+    const titleWrap = makePrivacyEl("div", "streams-settings-title-wrap");
+    const heading = makePrivacyEl("strong", "streams-settings-heading", t("settings.streams_title"));
+    const sub = makePrivacyEl("div", "streams-settings-sub", t("settings.streams_subtitle"));
+    titleWrap.appendChild(heading);
+    titleWrap.appendChild(sub);
+    head.appendChild(titleWrap);
+
+    if (canCreate) {
+      const newBtn = makePrivacyEl("button", "btn btn-sm btn-primary", t("settings.streams_new_btn"));
+      newBtn.type = "button";
+      newBtn.id = "settingsNewStreamBtn";
+      newBtn.addEventListener("click", () => openCreateStreamModal());
+      head.appendChild(newBtn);
+    }
+    wrap.appendChild(head);
+
+    if (!canMutate) {
+      const ro = makePrivacyEl("div", "privacy-readonly-hint", t("settings.streams_readonly_hint"));
+      ro.id = "streamsSettingsReadonlyHint";
+      wrap.appendChild(ro);
+    }
+
+    const statusBanner = makePrivacyEl("div", "privacy-status-msg");
+    statusBanner.id = "streamsSettingsStatusMsg";
+    statusBanner.hidden = true;
+    wrap.appendChild(statusBanner);
+
+    if (!list.length) {
+      const empty = makePrivacyEl("div", "empty-state", t("settings.streams_empty"));
+      wrap.appendChild(empty);
+      hostEl.appendChild(wrap);
+      return;
+    }
+
+    const rowsWrap = makePrivacyEl("div", "streams-settings-list");
+    rowsWrap.id = "streamsSettingsList";
+
+    const originLabel = (orig) => {
+      if (orig === "built_in") return t("settings.streams_origin_built_in");
+      if (orig === "module") return t("settings.streams_origin_module");
+      if (orig === "custom") return t("settings.streams_origin_custom");
+      return t("settings.streams_origin_configured");
+    };
+
+    list.forEach((st) => {
+      const sid = String(st.id || "");
+      const row = makePrivacyEl("div", "stream-settings-row");
+      row.dataset.streamSettingsRow = sid;
+
+      const top = makePrivacyEl("div", "stream-settings-row-head");
+      const ident = makePrivacyEl("div", "stream-settings-ident");
+      const dot = makePrivacyEl("span", "stream-color-dot");
+      dot.style.background = String(st.color || "#64748b");
+      const nameEl = makePrivacyEl("strong", "stream-settings-name", st.title || sid);
+      ident.appendChild(dot);
+      ident.appendChild(nameEl);
+
+      const badges = makePrivacyEl("div", "stream-settings-badges");
+      const originPill = makePrivacyEl("span", "pill", originLabel(st.origin));
+      badges.appendChild(originPill);
+
+      const visPill = makePrivacyEl(
+        "span",
+        st.private ? "pill pill-private" : "pill",
+        st.private ? `🔒 ${t("settings.streams_badge_private")}` : `🌐 ${t("settings.streams_badge_tracked")}`
+      );
+      badges.appendChild(visPill);
+
+      const pfx = st.card_id_prefix ? String(st.card_id_prefix) : "";
+      const prefixPill = setPrivacyLtrAttrs(
+        makePrivacyEl("span", "pill pill-mono stream-prefix-pill", pfx || t("settings.streams_prefix_none"))
+      );
+      prefixPill.dataset.streamPrefixPill = sid;
+      badges.appendChild(prefixPill);
+
+      if (st.locked_by_master_policy) {
+        const lockPill = makePrivacyEl("span", "pill pill-held stream-locked-pill", `🔒 ${t("settings.streams_locked_badge")}`);
+        lockPill.dataset.streamLockedPill = sid;
+        badges.appendChild(lockPill);
+      }
+      top.appendChild(ident);
+      top.appendChild(badges);
+      row.appendChild(top);
+
+      const controls = makePrivacyEl("div", "stream-settings-controls");
+
+      const skLabel = makePrivacyEl("label", "stream-settings-ctl");
+      const skText = makePrivacyEl("span", "stream-settings-ctl-label", t("settings.streams_skeptic_label"));
+      const skSelect = document.createElement("select");
+      skSelect.dataset.streamSkepticSelect = sid;
+      skSelect.disabled = !canMutate;
+      const skOptions = [
+        ["inherit", t("settings.streams_skeptic_inherit")],
+        ["require", t("settings.streams_skeptic_require")],
+        ["skip_non_code", t("settings.streams_skeptic_skip_non_code")],
+        ["skip", t("settings.streams_skeptic_skip")],
+      ];
+      const curSk = String(st.skeptic_policy || "inherit");
+      skOptions.forEach(([val, lbl]) => {
+        const opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = lbl;
+        if (val === curSk) opt.selected = true;
+        if (st.locked_by_master_policy && (val === "skip_non_code" || val === "skip")) {
+          opt.disabled = true;
+        }
+        skSelect.appendChild(opt);
+      });
+      skSelect.value = curSk;
+      skSelect.addEventListener("change", async () => {
+        const nextVal = skSelect.value;
+        skSelect.disabled = true;
+        const okRes = await saveStreamSettingsRequest(sid, { skeptic_policy: nextVal }, statusBanner);
+        if (okRes) {
+          renderStreamsSettingsSection(hostEl);
+        } else {
+          skSelect.value = curSk;
+          skSelect.disabled = !canMutate;
+        }
+      });
+      skLabel.appendChild(skText);
+      skLabel.appendChild(skSelect);
+      controls.appendChild(skLabel);
+
+      const ftLabel = makePrivacyEl("label", "checkbox-label stream-settings-toggle");
+      ftLabel.title = t("settings.streams_fast_trash_hint");
+      const ftChk = document.createElement("input");
+      ftChk.type = "checkbox";
+      ftChk.checked = Boolean(st.human_fast_trash);
+      ftChk.disabled = !canMutate;
+      ftChk.dataset.streamFastTrash = sid;
+      ftChk.addEventListener("change", async () => {
+        const nextBool = Boolean(ftChk.checked);
+        ftChk.disabled = true;
+        const okRes = await saveStreamSettingsRequest(sid, { human_fast_trash: nextBool }, statusBanner);
+        if (okRes) {
+          renderStreamsSettingsSection(hostEl);
+        } else {
+          ftChk.checked = Boolean(st.human_fast_trash);
+          ftChk.disabled = !canMutate;
+        }
+      });
+      const ftSpan = makePrivacyEl("span", "", t("settings.streams_fast_trash_label"));
+      ftLabel.appendChild(ftChk);
+      ftLabel.appendChild(ftSpan);
+      controls.appendChild(ftLabel);
+
+      const moreBtn = makePrivacyEl("button", "btn btn-sm btn-quiet stream-more-btn", `▸ ${t("settings.streams_more_btn")}`);
+      moreBtn.type = "button";
+      moreBtn.setAttribute("aria-expanded", "false");
+      moreBtn.dataset.streamMoreBtn = sid;
+      controls.appendChild(moreBtn);
+      row.appendChild(controls);
+
+      const drawer = makePrivacyEl("div", "stream-settings-more");
+      drawer.hidden = true;
+      drawer.dataset.streamMoreDrawer = sid;
+
+      const pfxRow = makePrivacyEl("div", "stream-more-grid");
+      const pfxField = makePrivacyEl("label", "stream-more-field");
+      pfxField.appendChild(makePrivacyEl("span", "stream-settings-ctl-label", t("settings.streams_prefix_label")));
+      const pfxInputRow = makePrivacyEl("div", "stream-prefix-input-row");
+      const pfxInput = setPrivacyLtrAttrs(document.createElement("input"));
+      pfxInput.type = "text";
+      pfxInput.maxLength = 8;
+      pfxInput.value = pfx;
+      pfxInput.placeholder = t("kanban.stream_prefix_placeholder");
+      pfxInput.disabled = !canMutate;
+      pfxInput.dataset.streamPrefixInput = sid;
+      const pfxSaveBtn = makePrivacyEl("button", "btn btn-sm", t("settings.streams_prefix_save"));
+      pfxSaveBtn.type = "button";
+      pfxSaveBtn.disabled = !canMutate;
+      pfxSaveBtn.dataset.streamPrefixSaveBtn = sid;
+      pfxSaveBtn.addEventListener("click", async () => {
+        const clean = String(pfxInput.value || "").trim().toUpperCase();
+        if (clean && !isValidCustomCardIdPrefix(clean)) {
+          setPrivacyStatusMsg(statusBanner, t("kanban.err_prefix_format"), "error");
+          return;
+        }
+        pfxSaveBtn.disabled = true;
+        const okRes = await saveStreamSettingsRequest(sid, { card_id_prefix: clean || null }, statusBanner);
+        if (okRes) {
+          renderStreamsSettingsSection(hostEl);
+        } else {
+          pfxSaveBtn.disabled = !canMutate;
+        }
+      });
+      pfxInputRow.appendChild(pfxInput);
+      pfxInputRow.appendChild(pfxSaveBtn);
+      pfxField.appendChild(pfxInputRow);
+      pfxRow.appendChild(pfxField);
+
+      const adField = makePrivacyEl("div", "stream-more-field");
+      const adLabel = makePrivacyEl("label", "checkbox-label stream-settings-toggle");
+      const adChk = document.createElement("input");
+      adChk.type = "checkbox";
+      adChk.checked = Boolean(st.auto_dispatch) && !st.auto_dispatch_locked;
+      adChk.disabled = !canMutate || Boolean(st.auto_dispatch_locked);
+      adChk.dataset.streamAutoDispatch = sid;
+      adChk.addEventListener("change", async () => {
+        const nextAd = Boolean(adChk.checked);
+        adChk.disabled = true;
+        const okRes = await saveStreamSettingsRequest(sid, { auto_dispatch: nextAd }, statusBanner);
+        if (okRes) {
+          renderStreamsSettingsSection(hostEl);
+        } else {
+          adChk.checked = Boolean(st.auto_dispatch);
+          adChk.disabled = !canMutate || Boolean(st.auto_dispatch_locked);
+        }
+      });
+      adLabel.appendChild(adChk);
+      adLabel.appendChild(makePrivacyEl("span", "", t("settings.streams_auto_dispatch_label")));
+      adField.appendChild(adLabel);
+      if (st.auto_dispatch_locked) {
+        adField.appendChild(makePrivacyEl("div", "sm-hint", t("settings.streams_auto_dispatch_inbox_locked")));
+      }
+      pfxRow.appendChild(adField);
+      drawer.appendChild(pfxRow);
+
+      const descLine = makePrivacyEl("div", "stream-more-meta");
+      descLine.appendChild(makePrivacyEl("strong", "", `${t("settings.streams_description_label")}: `));
+      descLine.appendChild(makePrivacyEl("span", "", st.description || t("settings.streams_no_description")));
+      drawer.appendChild(descLine);
+
+      const storLine = makePrivacyEl("div", "stream-more-meta");
+      storLine.appendChild(makePrivacyEl("strong", "", `${t("settings.streams_storage_label")}: `));
+      const storCode = setPrivacyLtrAttrs(makePrivacyEl("code", "privacy-ltr-code", st.storage_path || "eos/eos_repo_config.yaml"));
+      storCode.dataset.streamStoragePath = sid;
+      storLine.appendChild(storCode);
+      drawer.appendChild(storLine);
+
+      if (st.deletable && RUNTIME && RUNTIME.writable && RUNTIME.stream_delete_api) {
+        const delRow = makePrivacyEl("div", "stream-more-actions");
+        const delBtn = makePrivacyEl("button", "btn btn-sm btn-danger", t("settings.streams_delete_btn"));
+        delBtn.type = "button";
+        delBtn.dataset.streamDeleteSettingsBtn = sid;
+        delBtn.addEventListener("click", () => openDeleteStreamModal(sid));
+        delRow.appendChild(delBtn);
+        drawer.appendChild(delRow);
+      }
+
+      moreBtn.addEventListener("click", () => {
+        const isHidden = Boolean(drawer.hidden);
+        drawer.hidden = !isHidden;
+        moreBtn.setAttribute("aria-expanded", isHidden ? "true" : "false");
+        moreBtn.textContent = `${isHidden ? "▾" : "▸"} ${t("settings.streams_more_btn")}`;
+      });
+
+      row.appendChild(drawer);
+      rowsWrap.appendChild(row);
+    });
+
+    wrap.appendChild(rowsWrap);
+    hostEl.appendChild(wrap);
+  }
+
   async function openSettingsModal() {
     const rawOpts = arguments.length > 0 ? arguments[0] : undefined;
     const options = rawOpts && typeof rawOpts === "object" ? rawOpts : {};
+    if (options.tab && ["general", "privacy", "streams", "models"].includes(options.tab)) {
+      state.settingsActiveTab = options.tab;
+    } else if (!["general", "privacy", "streams", "models"].includes(state.settingsActiveTab)) {
+      state.settingsActiveTab = "general";
+    }
+    const activeTab = state.settingsActiveTab;
+
     let settingsFetchFailed = false;
     if (RUNTIME.settings_api) {
       if (!options.preserveOpen || !state.chatSettings) {
@@ -18864,6 +19361,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       }
     } else {
       state.privacyPosture = resolvePrivacyFallbackFromSnapshot();
+    }
+    if (getStreamsSettingsEndpoint()) {
+      if (!options.preserveOpen || !state.streamsSettingsData) {
+        await fetchStreamsSettings({ silent: Boolean(options.preserveOpen) });
+      }
+    } else {
+      state.streamsSettingsData = resolveStreamsSettingsFallbackFromSnapshot();
     }
 
     state.activeInspectorUid = "__settings__";
@@ -18894,7 +19398,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const aiSectionHtml = RUNTIME.settings_api && s
       ? `<div class="settings-note">
           <strong>${esc(t("settings.agnostic_title"))}</strong> ${esc(t("settings.agnostic_body_pre"))}
-          <code>eos/epic.py</code>.
+          <code dir="ltr">eos/epic.py</code>.
           ${esc(t("settings.agnostic_body_post"))}
         </div>
 
@@ -18936,11 +19440,11 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
           <div id="detectedModelsPills" class="detected-models-row"></div>
 
           <label style="font-size:12px;font-weight:600">${esc(t("settings.base_url_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.base_url_hint"))}</span>
-            <input type="text" name="base_url" id="settingsBaseUrlInput" value="${esc(s.base_url || "")}" placeholder="${esc(t("settings.base_url_placeholder"))}">
+            <input type="text" name="base_url" id="settingsBaseUrlInput" dir="ltr" value="${esc(s.base_url || "")}" placeholder="${esc(t("settings.base_url_placeholder"))}">
           </label>
 
           <label style="font-size:12px;font-weight:600">${esc(t("settings.api_key_env_label"))} <span style="font-weight:400;color:var(--text-muted)">${esc(t("settings.api_key_env_hint"))}</span>
-            <input type="text" name="api_key_env" id="settingsKeyEnvInput" value="${esc(s.api_key_env || "")}" placeholder="${esc(t("settings.api_key_env_placeholder"))}">
+            <input type="text" name="api_key_env" id="settingsKeyEnvInput" dir="ltr" value="${esc(s.api_key_env || "")}" placeholder="${esc(t("settings.api_key_env_placeholder"))}">
           </label>
           <div id="settingsKeyBadge" style="font-size:12px">
             ${
@@ -18980,92 +19484,138 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </form>
 
         <div style="font-size:11.5px;color:var(--text-muted);margin-top:8px">
-          ${esc(t("settings.storage_note_pre"))} <code>.eos-chat/sessions/</code>.
+          ${esc(t("settings.storage_note_pre"))} <code dir="ltr">.eos-chat/sessions/</code>.
           ${esc(t("settings.storage_note_post"))}
         </div>`
       : `<div class="settings-note">${esc(settingsFetchFailed ? t("settings.server_unreachable") : t("settings.ai_readonly_note"))}</div>`;
 
     document.getElementById("inspectorBody").innerHTML = `
-      <div class="panel" style="margin-bottom:14px;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <strong style="font-size:13.5px">🌐 ${esc(t("settings.language_section"))}</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.language_hint"))}</div>
-          </div>
-          <label style="display:flex;flex-direction:column;gap:4px;min-width:220px;font-size:12px;font-weight:600">
-            <span>${esc(t("settings.language_label"))}</span>
-            <select id="settingsLanguageSelect" aria-label="${esc(t("settings.language_label"))}">
-              ${localesMeta.map((m) => `<option value="${esc(m.code)}" ${m.code === curLocale ? "selected" : ""}>${esc(formatLangOption(m))}</option>`).join("")}
-            </select>
-          </label>
+      <div class="settings-tabs-bar">
+        <div class="segmented settings-tabs-segmented" role="tablist" aria-label="${esc(t("settings.tabs_aria"))}">
+          <button type="button" role="tab" id="settingsTabBtnGeneral" data-settings-tab="general" aria-selected="${activeTab === "general" ? "true" : "false"}" aria-pressed="${activeTab === "general" ? "true" : "false"}">${esc(t("settings.tab_general"))}</button>
+          <button type="button" role="tab" id="settingsTabBtnPrivacy" data-settings-tab="privacy" aria-selected="${activeTab === "privacy" ? "true" : "false"}" aria-pressed="${activeTab === "privacy" ? "true" : "false"}">${esc(t("settings.tab_privacy"))}</button>
+          <button type="button" role="tab" id="settingsTabBtnStreams" data-settings-tab="streams" aria-selected="${activeTab === "streams" ? "true" : "false"}" aria-pressed="${activeTab === "streams" ? "true" : "false"}">${esc(t("settings.tab_streams"))}</button>
+          <button type="button" role="tab" id="settingsTabBtnModels" data-settings-tab="models" aria-selected="${activeTab === "models" ? "true" : "false"}" aria-pressed="${activeTab === "models" ? "true" : "false"}">${esc(t("settings.tab_models"))}</button>
         </div>
       </div>
-      <div id="settingsPrivacyPanel" class="settings-privacy-panel"></div>
-      ${
-        hasBoardTab()
-          ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
-              <div>
-                <strong style="font-size:13.5px">👥 ${esc(t("settings.team_title"))}</strong>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.team_desc"))} · <button type="button" id="settingsOpenPolicySetupBtn" class="btn btn-sm btn-quiet" style="padding:2px 6px;font-size:11.5px">${esc(t("settings.team_open_policy"))}</button></div>
-              </div>
-              <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">${esc(t("settings.team_open"))}</button>
-            </div>`
-          : ""
-      }
-      ${
-        isDesktopAlertsSupported()
-          ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-              <div>
-                <strong style="font-size:13.5px">🔔 ${esc(t("settings.alerts_title"))}</strong>
-                <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.alerts_desc"))}</div>
-              </div>
-              <button type="button" id="settingsAlertsToggleBtn" class="btn btn-sm ${isDesktopAlertsActive() ? "btn-alerts-on" : ""}">${esc(isDesktopAlertsActive() ? t("settings.alerts_on") : t("settings.alerts_enable"))}</button>
-            </div>`
-          : ""
-      }
-      <div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-        <div>
-          <strong style="font-size:13.5px">💬 ${esc(t("settings.fab_title"))}</strong>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.fab_desc"))}</div>
-        </div>
-        <label class="checkbox-label">
-          <input type="checkbox" id="settingsShowChatFabChk" ${!isChatFabHidden() ? "checked" : ""}>
-          <span>${esc(t("settings.fab_show"))}</span>
-        </label>
-      </div>
-      <div class="panel" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <div>
-            <strong style="font-size:13.5px">🔄 ${esc(t("settings.updates_title"))}</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.updates_desc"))}</div>
+
+      <div id="settingsGeneralPanel" class="settings-tab-panel" ${activeTab === "general" ? "" : "hidden"}>
+        <div class="panel" style="margin-bottom:14px;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <strong style="font-size:13.5px">🌐 ${esc(t("settings.language_section"))}</strong>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.language_hint"))}</div>
+            </div>
+            <label style="display:flex;flex-direction:column;gap:4px;min-width:220px;font-size:12px;font-weight:600">
+              <span>${esc(t("settings.language_label"))}</span>
+              <select id="settingsLanguageSelect" aria-label="${esc(t("settings.language_label"))}">
+                ${localesMeta.map((m) => `<option value="${esc(m.code)}" ${m.code === curLocale ? "selected" : ""}>${esc(formatLangOption(m))}</option>`).join("")}
+              </select>
+            </label>
           </div>
-          <button type="button" id="settingsCheckUpdatesBtn" class="btn btn-sm" ${RUNTIME.check_updates_api ? "" : "disabled"}>${esc(t("settings.updates_check_btn"))}</button>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        ${
+          hasBoardTab()
+            ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-color:color-mix(in srgb, var(--accent) 45%, var(--border))">
+                <div>
+                  <strong style="font-size:13.5px">👥 ${esc(t("settings.team_title"))}</strong>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.team_desc"))} · <button type="button" id="settingsOpenPolicySetupBtn" class="btn btn-sm btn-quiet" style="padding:2px 6px;font-size:11.5px">${esc(t("settings.team_open_policy"))}</button></div>
+                </div>
+                <button type="button" id="settingsOpenGovBtn" class="btn btn-primary btn-sm">${esc(t("settings.team_open"))}</button>
+              </div>`
+            : ""
+        }
+        ${
+          isDesktopAlertsSupported()
+            ? `<div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                <div>
+                  <strong style="font-size:13.5px">🔔 ${esc(t("settings.alerts_title"))}</strong>
+                  <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.alerts_desc"))}</div>
+                </div>
+                <button type="button" id="settingsAlertsToggleBtn" class="btn btn-sm ${isDesktopAlertsActive() ? "btn-alerts-on" : ""}">${esc(isDesktopAlertsActive() ? t("settings.alerts_on") : t("settings.alerts_enable"))}</button>
+              </div>`
+            : ""
+        }
+        <div class="panel" style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <div>
+            <strong style="font-size:13.5px">💬 ${esc(t("settings.fab_title"))}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.fab_desc"))}</div>
+          </div>
           <label class="checkbox-label">
-            <input type="checkbox" id="settingsUpdatesOptInChk" ${isUpstreamUpdateOptIn() ? "checked" : ""}>
-            <span>${esc(t("settings.updates_opt_in_label"))}</span>
+            <input type="checkbox" id="settingsShowChatFabChk" ${!isChatFabHidden() ? "checked" : ""}>
+            <span>${esc(t("settings.fab_show"))}</span>
           </label>
-          <span id="settingsUpdatesStatus" style="font-size:12px;color:var(--text-secondary)">${
-            !RUNTIME.check_updates_api
-              ? esc(t("settings.updates_writable_hint"))
-              : state.upstreamUpdateResult
-              ? (state.upstreamUpdateResult.ok
-                  ? (state.upstreamUpdateResult.update_available
-                      ? esc(t("settings.updates_available_status", { version: state.upstreamUpdateResult.latest_version }))
-                      : esc(t("settings.updates_up_to_date", { version: state.upstreamUpdateResult.current_version || INITIAL_EOS_VERSION || "?" })))
-                  : esc(t("settings.updates_offline")))
-              : ""
-          }</span>
+        </div>
+        <div class="panel" style="margin-bottom:14px;display:flex;flex-direction:column;gap:10px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div>
+              <strong style="font-size:13.5px">🔄 ${esc(t("settings.updates_title"))}</strong>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">${esc(t("settings.updates_desc"))}</div>
+            </div>
+            <button type="button" id="settingsCheckUpdatesBtn" class="btn btn-sm" ${RUNTIME.check_updates_api ? "" : "disabled"}>${esc(t("settings.updates_check_btn"))}</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <label class="checkbox-label">
+              <input type="checkbox" id="settingsUpdatesOptInChk" ${isUpstreamUpdateOptIn() ? "checked" : ""}>
+              <span>${esc(t("settings.updates_opt_in_label"))}</span>
+            </label>
+            <span id="settingsUpdatesStatus" style="font-size:12px;color:var(--text-secondary)">${
+              !RUNTIME.check_updates_api
+                ? esc(t("settings.updates_writable_hint"))
+                : state.upstreamUpdateResult
+                ? (state.upstreamUpdateResult.ok
+                    ? (state.upstreamUpdateResult.update_available
+                        ? esc(t("settings.updates_available_status", { version: state.upstreamUpdateResult.latest_version }))
+                        : esc(t("settings.updates_up_to_date", { version: state.upstreamUpdateResult.current_version || INITIAL_EOS_VERSION || "?" })))
+                    : esc(t("settings.updates_offline")))
+                : ""
+            }</span>
+          </div>
         </div>
       </div>
-      ${aiSectionHtml}
+
+      <div id="settingsPrivacyPanel" class="settings-privacy-panel settings-tab-panel" ${activeTab === "privacy" ? "" : "hidden"}></div>
+      <div id="settingsStreamsPanel" class="settings-streams-panel settings-tab-panel" ${activeTab === "streams" ? "" : "hidden"}></div>
+      <div id="settingsModelsPanel" class="settings-models-panel settings-tab-panel" ${activeTab === "models" ? "" : "hidden"}>
+        ${aiSectionHtml}
+      </div>
     `;
+
+    const tabMap = [
+      ["general", "settingsTabBtnGeneral", "settingsGeneralPanel"],
+      ["privacy", "settingsTabBtnPrivacy", "settingsPrivacyPanel"],
+      ["streams", "settingsTabBtnStreams", "settingsStreamsPanel"],
+      ["models", "settingsTabBtnModels", "settingsModelsPanel"],
+    ];
+    const switchSettingsTab = (nextTab) => {
+      state.settingsActiveTab = nextTab;
+      tabMap.forEach(([key, btnId, panelId]) => {
+        const isAct = key === nextTab;
+        const btn = document.getElementById(btnId);
+        const pnl = document.getElementById(panelId);
+        if (btn) {
+          btn.setAttribute("aria-pressed", isAct ? "true" : "false");
+          btn.setAttribute("aria-selected", isAct ? "true" : "false");
+        }
+        if (pnl) pnl.hidden = !isAct;
+      });
+    };
+    tabMap.forEach(([key, btnId]) => {
+      const btn = document.getElementById(btnId);
+      if (btn) {
+        btn.addEventListener("click", () => switchSettingsTab(key));
+      }
+    });
+    switchSettingsTab(activeTab);
 
     const langSel = document.getElementById("settingsLanguageSelect");
     const privacyPanelHost = document.getElementById("settingsPrivacyPanel");
     if (privacyPanelHost) {
       renderPrivacySettingsSection(privacyPanelHost);
+    }
+    const streamsPanelHost = document.getElementById("settingsStreamsPanel");
+    if (streamsPanelHost) {
+      renderStreamsSettingsSection(streamsPanelHost);
     }
     if (langSel) {
       langSel.addEventListener("change", async () => {
@@ -22045,6 +22595,96 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     return state.lifecycleData;
   }
 
+  async function markCardDoneRequest(epicId, cardId, opts) {
+    const endpoint = RUNTIME && RUNTIME.card_status_api;
+    if (!RUNTIME || !RUNTIME.writable || !endpoint) {
+      showToast(t("inspector.readonly_mode"), "warn");
+      return null;
+    }
+    const options = opts && typeof opts === "object" ? opts : {};
+    const uid = `${epicId}/${cardId}`;
+    const payload = {
+      epic_id: epicId,
+      card_id: cardId,
+      status: "done",
+    };
+    if (options.override_skeptic) {
+      payload.override_skeptic = true;
+      payload.confirm_override = options.confirm_override !== false;
+      payload.override_reason = String(options.override_reason || "").trim();
+    }
+    try {
+      const { res, data } = await apiPostJson(endpoint, payload);
+      if (res.status === 409 && data && (data.code === "skeptic_qa_blocked" || data.error === "skeptic_qa_blocked")) {
+        state.skepticBlockedByUid[uid] = data;
+        if (data.snapshot) {
+          SNAP = data.snapshot;
+          rebuildSnapIndex(SNAP);
+          syncQueueRevsFromSnapshot(SNAP);
+          updateHeader();
+          renderActiveTab();
+        }
+        if (inspectorDialog && inspectorDialog.open && state.activeInspectorUid === uid) {
+          openItemInspector(uid);
+        }
+        return data;
+      }
+      if (!res.ok || !data || data.ok === false) {
+        showToast((data && (data.message || data.error)) || t("inspector.mark_done_failed"), "error");
+        return null;
+      }
+      delete state.skepticBlockedByUid[uid];
+      await _applyControlResponse(data, epicId, { skipToast: true });
+      showToast(
+        options.override_skeptic
+          ? t("inspector.skeptic_override_success_toast", { card: uid })
+          : t("inspector.mark_done_success_toast", { card: uid }),
+        "ok"
+      );
+      if (inspectorDialog && inspectorDialog.open && state.activeInspectorUid === uid) {
+        openItemInspector(uid);
+      }
+      return data;
+    } catch (_err) {
+      showToast(t("inspector.mark_done_failed"), "error");
+      return null;
+    }
+  }
+
+  function openVerifiedDeleteConfirmModal(epicId, cardId, opts, serverMessage) {
+    const uid = `${epicId}/${cardId}`;
+    const bodyHtml = `
+      <div class="stream-modal-form" id="verifiedDeleteModalBody">
+        <p class="trash-purge-summary">${esc(serverMessage || t("lifecycle.verified_delete_body", { card: uid }))}</p>
+        <div class="stream-modal-foot">
+          <button type="button" class="btn btn-sm" id="verifiedDeleteCancelBtn">${esc(t("common.cancel"))}</button>
+          <button type="button" class="btn btn-sm btn-danger" id="verifiedDeleteConfirmBtn">${esc(t("lifecycle.verified_delete_confirm_btn"))}</button>
+        </div>
+      </div>
+    `;
+    const dlg = openStreamManagerModal({
+      title: t("lifecycle.verified_delete_title"),
+      badgesHtml: `<span class="pill pill-mono">${esc(uid)}</span>`,
+      bodyHtml,
+    });
+    if (!dlg) return;
+    const cancelBtn = document.getElementById("verifiedDeleteCancelBtn");
+    const confirmBtn = document.getElementById("verifiedDeleteConfirmBtn");
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", () => dlg.close());
+    }
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", async () => {
+        confirmBtn.disabled = true;
+        dlg.close();
+        await cardLifecycleActionRequest("trash", epicId, cardId, {
+          ...(opts || {}),
+          confirmVerifiedDelete: true,
+        });
+      });
+    }
+  }
+
   async function cardLifecycleActionRequest(action, epicId, cardId, opts) {
     const endpointMap = {
       archive: RUNTIME.cards_archive_api,
@@ -22058,20 +22698,33 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       return null;
     }
     const silentToast = Boolean(opts && opts.silentToast);
+    const payload = {
+      epic_id: epicId,
+      card_id: cardId,
+      actor: "human",
+    };
+    if (action === "trash" && opts && opts.confirmVerifiedDelete) {
+      payload.confirm_verified_delete = true;
+    }
     try {
-      const { res, data } = await apiPostJson(endpoint, {
-        epic_id: epicId,
-        card_id: cardId,
-        actor: "human",
-      });
+      const { res, data } = await apiPostJson(endpoint, payload);
       if (!res.ok || !data || data.ok === false) {
+        if (
+          action === "trash"
+          && data
+          && (data.error === "deny_verified_delete_requires_confirm" || data.code === "deny_verified_delete_requires_confirm")
+          && !(opts && opts.confirmVerifiedDelete)
+        ) {
+          openVerifiedDeleteConfirmModal(epicId, cardId, opts, data.message || "");
+          return null;
+        }
         showToast((data && (data.message || data.error)) || t("lifecycle.action_failed"), "error");
         return null;
       }
       if (data.lifecycle) {
         state.lifecycleData = data.lifecycle;
       }
-      await _applyControlResponse(data, epicId);
+      await _applyControlResponse(data, epicId, { skipToast: true });
       if (!silentToast) {
         const cardRef = { card: `${epicId}/${cardId}` };
         const toastMsg =
@@ -22084,7 +22737,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                 : action === "restore"
                   ? t("lifecycle.restored_toast", cardRef)
                   : t("lifecycle.action_failed");
-        showToast(toastMsg, "ok");
+        if (action === "trash" || action === "archive") {
+          const undoAction = action === "trash" ? "restore" : "unarchive";
+          showToast(toastMsg, "ok", {
+            actionLabel: t("lifecycle.btn_undo"),
+            onAction: async () => {
+              await cardLifecycleActionRequest(undoAction, epicId, cardId);
+            },
+          });
+        } else {
+          showToast(toastMsg, "ok");
+        }
       }
       if ((action === "archive" || action === "trash") && inspectorDialog && inspectorDialog.open && state.activeInspectorUid === `${epicId}/${cardId}`) {
         inspectorDialog.close();
@@ -23403,6 +24066,13 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       loadLocaleCatalog,
       setLocale,
       openSettingsModal,
+      fetchStreamsSettings,
+      renderStreamsSettingsSection,
+      saveStreamSettingsRequest,
+      resolveStreamsSettingsFallbackFromSnapshot,
+      markCardDoneRequest,
+      cardLifecycleActionRequest,
+      isValidCustomCardIdPrefix,
       fetchPrivacyPosture,
       renderPrivacySettingsSection,
       savePrivacyPosture,

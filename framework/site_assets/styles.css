@@ -8210,5 +8210,296 @@ dialog.rewind-dialog {
   }
 }
 
+/* --- 4-Tab Settings Shell, Settings -> Streams & Skeptic Override Panel (v1.9.4 S3-01) --- */
+.settings-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-block-end: 14px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.settings-tabs-segmented {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
+
+.settings-tabs-segmented button {
+  white-space: nowrap;
+}
+
+.settings-tab-panel[hidden] {
+  display: none;
+}
+
+.streams-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.streams-settings-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.streams-settings-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 240px;
+  text-align: start;
+}
+
+.streams-settings-heading {
+  font-size: 13.5px;
+}
+
+.streams-settings-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.streams-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.stream-settings-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 10px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  min-width: 0;
+}
+
+.stream-settings-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.stream-settings-ident {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stream-color-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+}
+
+.stream-settings-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.stream-settings-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stream-prefix-pill {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.stream-settings-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.stream-settings-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 190px;
+  flex: 1 1 200px;
+  text-align: start;
+}
+
+.stream-settings-ctl-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.stream-settings-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  padding-block: 5px;
+}
+
+.stream-more-btn {
+  margin-inline-start: auto;
+}
+
+.stream-settings-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--border);
+  min-width: 0;
+}
+
+.stream-settings-more[hidden] {
+  display: none;
+}
+
+.stream-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.stream-more-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  text-align: start;
+}
+
+.stream-prefix-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stream-prefix-input-row input {
+  flex: 1 1 100px;
+  min-width: 0;
+}
+
+.stream-more-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.stream-more-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: 4px;
+}
+
+.btn-warn {
+  background: color-mix(in srgb, var(--warn) 16%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.btn-warn:hover {
+  background: color-mix(in srgb, var(--warn) 24%, var(--bg-surface));
+}
+
+.skeptic-blocked-panel {
+  border-color: color-mix(in srgb, var(--warn) 65%, var(--border));
+  background: color-mix(in srgb, var(--warn) 9%, var(--bg-surface));
+  margin-block-end: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: start;
+}
+
+.skeptic-blocked-head {
+  color: var(--warn);
+  font-size: 13px;
+}
+
+.skeptic-blocked-summary,
+.skeptic-blocked-list,
+.skeptic-locked-note {
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.skeptic-blocked-list {
+  margin-block: 0;
+  padding-inline-start: 18px;
+}
+
+.skeptic-override-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block-start: 6px;
+  border-block-start: 1px solid color-mix(in srgb, var(--warn) 30%, var(--border));
+}
+
+.skeptic-override-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.skeptic-override-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+[dir="rtl"] .streams-settings-title-wrap,
+[dir="rtl"] .stream-settings-name,
+[dir="rtl"] .stream-settings-ctl,
+[dir="rtl"] .stream-more-field,
+[dir="rtl"] .stream-more-meta,
+[dir="rtl"] .skeptic-blocked-panel {
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .stream-more-grid {
+    grid-template-columns: 1fr;
+  }
+  .stream-more-btn {
+    margin-inline-start: 0;
+  }
+  .settings-tabs-segmented button {
+    padding-inline: 8px;
+    font-size: 11.5px;
+  }
+}
+
 
 
