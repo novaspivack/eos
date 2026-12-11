@@ -12,7 +12,7 @@ Goal to plan: `$ARGUMENTS`
    python3 eos/epic.py init-epic --epic specs/EPIC_<EEE>_<XXX> --id EPIC_<EEE>_<XXX> --title "<title>" --scope "<1-line scope>"
    ```
    Author `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` and numbered child spec(s) `<EEE>_<NNN>_<XXX>_<NAME>.md`.
-3. **Create DAG-wired cards:** Add compact cards with `depends_on`, disjoint `owns_paths`, and explicit `## Acceptance` criteria (or apply a blueprint via `epic.py blueprint apply`):
+3. **Create DAG-wired cards:** Add compact cards with `depends_on`, disjoint `owns_paths`, and explicit `## Acceptance` criteria (or apply a blueprint via `epic.py blueprint apply`). First triage any `fast_filed: true` cards (**Fast-filed · Needs Triage**, listed by `epic.py backlog hygiene`) for root cause, Acceptance, and `owns_paths` (`epic.py triage <ID> --epic <EPIC_DIR> --acceptance "..."`) before locking them in:
    ```sh
    python3 eos/epic.py new <CARD_ID> --epic specs/EPIC_<EEE>_<XXX> --title "<title>" --stage <STAGE> --depends-on <IDS...> --owns-paths <PATHS...> --scope "<scope + acceptance>"
    ```

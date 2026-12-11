@@ -28,6 +28,8 @@ python3 eos/epic.py new <CARD_ID> --epic specs/EPIC_<EEE>_<XXX> --title "<title>
 ```
 Ensure every card has explicit `depends_on`, disjoint `owns_paths`, and testable `## Acceptance` criteria.
 
+Before locking cards into an Epic/Spec, check for `fast_filed: true` cards (**Fast-filed · Needs Triage**; list with `epic.py backlog hygiene`): give each a deeper root-cause/Acceptance/`owns_paths` triage pass, then `epic.py triage <ID> --epic <EPIC_DIR> --acceptance "..."` (or `epic.py promote`, which clears the stamp).
+
 ## 4. Render & Validate Strictly
 
 ```sh

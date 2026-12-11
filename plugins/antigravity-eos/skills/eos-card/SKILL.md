@@ -36,4 +36,13 @@ python3 eos/epic.py new --epic <EPIC_DIR> --auto-id --stage S1 --title "<concise
 python3 eos/epic.py new --private --auto-id --batch-json '[{"title":"Item A","scope":"..."},{"title":"Item B","scope":"..."}]' --json
 ```
 
+Cross-repo 1-liners (default `< 1s` fast-file on every stream; `--epic` optional, never auto-picks a `status: complete` epic):
+
+```sh
+eos card --repo <path> --title "..."
+eos bug --repo <path> --title "..." --severity P0 --scope "..."
+```
+
+Cards lacking `--acceptance`/`--spec` get `fast_filed: true` (+ `source_repo:` cross-repo) = **Fast-filed · Needs Triage**; clear it with `epic.py triage <ID> --epic <EPIC_DIR> --acceptance "..."` (or `--mark-triaged`) or `epic.py promote`.
+
 Return clickable `file://` links to created card path(s), assigned ID(s), visibility, and validation status.

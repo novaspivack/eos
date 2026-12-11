@@ -10,6 +10,15 @@ File a first-class `BUG-*` card, claim it, fix the root cause, sweep sibling sur
 
 ## 1. File & Claim `BUG-*` Card
 
+Fast-file in 1 `< 1s` call (auto `BUG-NN`, auto-render, auto-validate). `--epic` is optional: it auto-routes to an active epic (never a `status: complete` one) or the default private/triage stream. From any repo, file straight into another repo with one line:
+
+```sh
+eos bug --repo <path> --title "..." --severity P0 --scope "..."
+eos card --repo <path> --title "..."
+```
+
+Quick drops without `--acceptance`/`--spec` are stamped `fast_filed: true` (plus `source_repo:` when cross-repo) = **Fast-filed · Needs Triage**; finish with `epic.py triage <BUG_ID> --epic <EPIC_DIR> --acceptance "..."` (or `--mark-triaged`). Also supports `--private`, `--batch-json`, `--acceptance`, `--json`.
+
 ```sh
 python3 eos/epic.py bug --epic <EPIC_DIR> --title "<bug summary>" --severity <P0|P1|P2|P3> --owns-paths <paths...> --scope "<repro, expected vs actual>"
 python3 eos/epic.py claim <BUG_ID> --agent <agent-id> --epic <EPIC_DIR> --owns-paths <paths...>

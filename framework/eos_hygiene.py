@@ -323,6 +323,7 @@ def _analyze_partition(
             "gherkin_failures_count": 0,
             "broken_deps_count": 0,
             "missing_owns_paths_count": 0,
+            "fast_filed_count": 0,
             "readiness_score": 100,
         }
         per_epic_counts[ep.name] = ep_counts
@@ -398,6 +399,31 @@ def _analyze_partition(
                             f"{uid} has placeholder or missing {', '.join(missing_secs)} section(s)."
                         ),
                     })
+
+            # 3b. Fast-filed cards still awaiting a deeper triage pass (never affects readiness score)
+            if is_open and c.meta.get("fast_filed") is True:
+                ep_counts["fast_filed_count"] += 1
+                src_repo = c.opt("source_repo")
+                findings.append({
+                    "code": "fast_filed_needs_triage",
+                    "severity": "warning",
+                    "epic": ep.name,
+                    "card_id": c.id,
+                    "uid": uid,
+                    "path": rel_path,
+                    "title": c.title,
+                    "source_repo": src_repo,
+                    "summary": (
+                        f"{uid} is Fast-filed · Needs Triage"
+                        + (f" (filed from repo {src_repo})" if src_repo else "")
+                        + "."
+                    ),
+                    "recommendation": (
+                        f"Run a deeper triage pass on {uid} (root cause, Acceptance, owns_paths) before pulling it "
+                        f"into an Epic/Spec; then `epic.py triage {c.id} --epic <EPIC> --acceptance \"...\"` "
+                        "(or --mark-triaged) to clear the stamp."
+                    ),
+                })
 
             # 4. Optional Gherkin AC check
             card_tags_low = {t.strip().lower() for t in c.lst("tags")}
@@ -591,6 +617,7 @@ def _analyze_partition(
     gherkin_failures_count = sum(1 for f in findings if f["code"] == "gherkin_ac_invalid")
     broken_deps_count = sum(1 for f in findings if f["code"] == "broken_dependency")
     missing_owns_paths_count = sum(1 for f in findings if f["code"] == "missing_owns_paths")
+    fast_filed_count = sum(1 for f in findings if f["code"] == "fast_filed_needs_triage")
     error_findings_count = sum(1 for f in findings if f.get("severity") == "error")
     errors_count = error_findings_count + int(promotion_errors_count or 0)
 
@@ -616,6 +643,7 @@ def _analyze_partition(
             "gherkin_failures_count": gherkin_failures_count,
             "broken_deps_count": broken_deps_count,
             "missing_owns_paths_count": missing_owns_paths_count,
+            "fast_filed_count": fast_filed_count,
             "errors_count": errors_count,
             "readiness_score": readiness_score,
         },
@@ -853,6 +881,7 @@ def format_hygiene_markdown(report: dict[str, Any]) -> str:
         f"- **Gherkin AC failures:** {summary.get('gherkin_failures_count', 0)}",
         f"- **Broken dependencies:** {summary.get('broken_deps_count', 0)}",
         f"- **Missing owns_paths (advisory):** {summary.get('missing_owns_paths_count', 0)}",
+        f"- **Fast-filed · Needs Triage:** {summary.get('fast_filed_count', 0)}",
     ]
 
     promo = report.get("promotion_summary") or {}
@@ -888,6 +917,18 @@ def format_hygiene_markdown(report: dict[str, Any]) -> str:
             sev = str(item.get("severity") or "warning").upper()
             code = str(item.get("code") or "hygiene")
             lines.append(f"- **[{sev}] `{code}`:** {item.get('summary', '')}")
+
+    fast_filed_items = [f for f in findings if f.get("code") == "fast_filed_needs_triage"]
+    if fast_filed_items:
+        lines.extend([
+            "",
+            "## Fast-filed · Needs Triage",
+            "",
+            f"- {len(fast_filed_items)} quick-dropped card(s) lack full Acceptance/spec. "
+            "Do a deeper triage pass (root cause, Acceptance, owns_paths) before pulling them into an Epic/Spec.",
+        ])
+        for item in fast_filed_items:
+            lines.append(f"  - `{item.get('uid', '')}` — {item.get('title', '')}")
 
     if "private_findings" in report:
         priv_sum = report.get("private_summary") or {}

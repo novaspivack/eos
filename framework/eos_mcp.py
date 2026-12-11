@@ -3275,6 +3275,14 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
             "  Then <observable outcome>"
         )
 
+    extra_meta.update(
+        epic_mod._fast_file_stamps(
+            server.repo_root,
+            has_acceptance=False,
+            has_spec=bool(args.get("spec")),
+        )
+    )
+
     eff_related = list(args.get("related") or [])
     if bool(args.get("auto_link", False)):
         vis_val = str(args.get("visibility") or "").strip().lower()
@@ -3426,6 +3434,7 @@ def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
             related=args.get("related"),
             priority=args.get("priority"),
             insert_position=args.get("insert_position"),
+            extra_meta=epic_mod._fast_file_stamps(server.repo_root, has_acceptance=False, has_spec=False) or None,
             _locked=True,
             auto_approve_dangerous=False,
         )

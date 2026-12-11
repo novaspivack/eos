@@ -3317,6 +3317,12 @@
     if (it.item_kind === "card") badges.push(renderPrivacyBadgeHtml(Boolean(it.private), { short: false }));
     else if (it.private) badges.push(renderPrivacyBadgeHtml(true, { short: false }));
     if (it.stale_evidence) badges.push(`<span class="pill pill-danger">${esc(t("inspector.stale_evidence"))}</span>`);
+    if (it.item_kind === "card" && it.fast_filed) {
+      badges.push(`<span class="pill pill-held fast-filed-badge" title="${esc(t("inspector.fast_filed_hint"))}">⚡ ${esc(t("inspector.fast_filed_badge"))}</span>`);
+    }
+    if (it.item_kind === "card" && it.source_repo) {
+      badges.push(`<span class="pill pill-mono source-repo-chip">${esc(t("inspector.source_repo_chip", { repo: it.source_repo }))}</span>`);
+    }
     const cardProofRow = it.item_kind === "card" ? findCardProofReadiness(SNAP, it) : null;
     if (cardProofRow) {
       const prCls = classifyCardProofReadiness(cardProofRow, getProofReadinessData(SNAP).config);

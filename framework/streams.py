@@ -3200,6 +3200,8 @@ def _collect_repo_snapshot_impl(
                 "auto_dispatch": card_auto_dispatch,
                 "source_channel": card.opt("source_channel") or "",
                 "suggested_stream": card.opt("suggested_stream") or "",
+                "fast_filed": card.meta.get("fast_filed") is True,
+                "source_repo": card.opt("source_repo") or "",
                 "epic_id": ep.name,
                 "epic_title": epic_title,
                 "stream_id": stream_id,

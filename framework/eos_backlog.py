@@ -385,6 +385,12 @@ def _update_created_card_history(
     atomic_write_text(dest_path, updated, encoding="utf-8")
 
 
+_FAST_FILED_TRIAGE_REMINDER = (
+    "Source was Fast-filed · Needs Triage: confirm root cause, Acceptance, and owns_paths on the "
+    "promoted card (or run `epic.py triage <ID> --acceptance ...`) before claiming it."
+)
+
+
 def promote_card(
     repo_root: Path | str,
     *,
@@ -591,6 +597,8 @@ def promote_card(
             "external_refs": src_card.lst("external_refs") or None,
             "related": src_card.lst("related") or None,
             "created_by": src_card.opt("created_by"),
+            "fast_filed_source": src_card.meta.get("fast_filed") is True,
+            "source_repo": src_card.opt("source_repo"),
         }
         return src_card, src_path, target_id, dest_path, plan
 
@@ -617,6 +625,8 @@ def promote_card(
             "tags": plan["tags"],
             "visibility": plan["visibility"],
             "title": src_card.title,
+            "fast_filed_source": plan["fast_filed_source"],
+            "triage_reminder": _FAST_FILED_TRIAGE_REMINDER if plan["fast_filed_source"] else None,
             "lock_order": [str(e.root.resolve()) for e in lock_epics],
         }
 
@@ -654,7 +664,10 @@ def promote_card(
                 created_by=plan["created_by"],
                 acceptance=plan["acceptance"],
                 key_facts=plan["key_facts"],
-                extra_meta={"promoted_from": plan["src_uid"]},
+                extra_meta={
+                    "promoted_from": plan["src_uid"],
+                    **({"source_repo": plan["source_repo"]} if plan["source_repo"] else {}),
+                },
                 visibility=plan["visibility"],
                 allow_redirect=False,
                 _locked=True,
@@ -699,6 +712,14 @@ def promote_card(
                     moved_to=plan["dest_uid"],
                 )
 
+            if plan["fast_filed_source"]:
+                em._mutate_card_front_matter_unlocked(
+                    src_ep,
+                    src_card.id,
+                    {"fast_filed": None},
+                    "Cleared fast_filed on promotion (triage continues on the promoted card)",
+                    allow_if_claimed=True,
+                )
             dest_render_lines = em.render_epic(dest_ep)
             src_render_lines = em.render_epic(src_ep)
         except BaseException:
@@ -725,6 +746,9 @@ def promote_card(
         "tags": plan["tags"],
         "visibility": plan["visibility"],
         "title": src_card.title,
+        "fast_filed_source": plan["fast_filed_source"],
+        "fast_filed_cleared": plan["fast_filed_source"],
+        "triage_reminder": _FAST_FILED_TRIAGE_REMINDER if plan["fast_filed_source"] else None,
         "lock_order": [str(e.root.resolve()) for e in lock_epics],
         "rendered": {
             "dest": dest_render_lines,

@@ -134,6 +134,7 @@ CARD_ID_RE = eos_config.card_id_re(include_modules=False)
 _INB_CARD_ID_RE = re.compile(r"^INB-\d{8}-\d{3,}$")
 D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
+_NEUTRAL_REPO_NAME_RE = re.compile(r"^[^/\\:~\x00-\x1f][^/\\:\x00-\x1f]{0,127}$")
 
 REQUIRED_KEYS = (
     "id", "title", "stage", "lane", "gate", "status", "owner",
@@ -156,6 +157,7 @@ _BASE_OPTIONAL_KEYS = (
     "priority", "hold", "hold_reason", "wake_on",
     "quarantine", "auto_dispatch", "trust_tier", "human_promoted",
     "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
+    "fast_filed", "source_repo",
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget", "model_profile", "team",
@@ -175,7 +177,7 @@ NULLABLE_STR_KEYS = (
     "human_wait_started_at", "human_wait_resumed_at", "human_wait_reason",
     "archived_at", "archived_by", "archived_reason",
     "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
-    "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream",
+    "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "source_repo",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
     "model_profile", "team",
 )
@@ -186,6 +188,7 @@ BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
 _BASE_FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason", "wake_on",
     "quarantine", "auto_dispatch", "trust_tier", "human_promoted", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
+    "fast_filed", "source_repo",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
     "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
@@ -3622,9 +3625,12 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             )
     if "hold" in meta and meta["hold"] is not None and not isinstance(meta["hold"], bool):
         errs.append(f"{name}: 'hold' must be true, false, or null")
-    for bkey in ("quarantine", "auto_dispatch", "human_promoted", "human_wait_paused", "archived", "trashed"):
+    for bkey in ("quarantine", "auto_dispatch", "human_promoted", "human_wait_paused", "archived", "trashed", "fast_filed"):
         if bkey in meta and meta[bkey] is not None and not isinstance(meta[bkey], bool):
             errs.append(f"{name}: '{bkey}' must be true, false, or null")
+    if isinstance(meta.get("source_repo"), str) and meta["source_repo"].strip():
+        if not _NEUTRAL_REPO_NAME_RE.fullmatch(meta["source_repo"].strip()):
+            errs.append(f"{name}: 'source_repo' must be a neutral repository directory name (no path separators or absolute paths)")
     if "attachments" in meta and meta["attachments"] is not None:
         if not isinstance(meta["attachments"], list) or not all(isinstance(x, dict) for x in meta["attachments"]):
             errs.append(f"{name}: 'attachments' must be a list of metadata mappings or null")
@@ -11433,6 +11439,81 @@ def set_card_hold(epic: Epic, card_id: str, hold: bool, *, reason: str = "") -> 
     return _mutate_unclaimed_card_front_matter(epic, card_id, updates, desc)
 
 
+def triage_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    acceptance: str | None = None,
+    spec: list[str] | None = None,
+    owns_paths: list[str] | None = None,
+    mark_triaged: bool = False,
+    note: str = "",
+) -> dict[str, Any]:
+    """Complete triage of a fast-filed card: fill Acceptance/spec/owns_paths and clear ``fast_filed``.
+
+    ``fast_filed`` is cleared when ``mark_triaged`` is set or when Acceptance is explicitly supplied.
+    Refuses claimed cards (same guard as other card mutators).
+    """
+    clean_acc = str(acceptance).strip() if acceptance is not None else ""
+    spec_in = [str(x).strip() for x in (spec or []) if str(x).strip()]
+    owns_in = _normalize_owned_paths(owns_paths)
+    if not (clean_acc or spec_in or owns_in or mark_triaged):
+        raise EosError("triage needs --acceptance, --spec, --owns-paths, or --mark-triaged")
+    with epic_lock(epic):
+        path = _confined_card_path(epic, card_id, require_on_disk=True)
+        assert path is not None
+        card = parse_card(path)
+        if card.error:
+            raise EosError(f"{path.name}: {card.error}")
+        was_fast_filed = card.meta.get("fast_filed") is True
+        updates: dict[str, Any] = {}
+        parts: list[str] = []
+        if spec_in:
+            updates["spec"] = list(dict.fromkeys([*card.lst("spec"), *spec_in]))
+            parts.append("spec updated")
+        if owns_in:
+            updates["owns_paths"] = list(dict.fromkeys([*card.lst("owns_paths"), *owns_in]))
+            parts.append("owns_paths updated")
+        if clean_acc:
+            parts.append("acceptance filled")
+        cleared = bool(clean_acc or mark_triaged) and "fast_filed" in card.meta
+        if cleared:
+            updates["fast_filed"] = None
+            parts.append("fast_filed cleared")
+        desc = "triaged: " + (", ".join(parts) if parts else "marked triaged")
+        if note.strip():
+            desc += f". {note.strip()}"
+        _mutate_card_front_matter_unlocked(epic, card_id, updates, desc)
+        if clean_acc:
+            text = path.read_text(encoding="utf-8")
+            _fm, _b, fm_lines = split_front_matter(text)
+            lines = text.split("\n")
+            start: int | None = None
+            in_fence = False
+            for i in range(fm_lines, len(lines)):
+                if is_fence(lines[i]):
+                    in_fence = not in_fence
+                    continue
+                if not in_fence and re.match(r"^##\s+Acceptance\s*$", lines[i], re.IGNORECASE):
+                    start = i
+                    break
+            block = ["", *clean_acc.splitlines(), ""]
+            if start is None:
+                hist = next((i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), len(lines))
+                lines[hist:hist] = ["## Acceptance", *block]
+            else:
+                end = next((i for i in range(start + 1, len(lines)) if re.match(r"^##\s", lines[i])), len(lines))
+                lines[start + 1:end] = block
+            atomic_write_text(path, "\n".join(lines), encoding="utf-8")
+    return {
+        "card_id": card_id,
+        "path": epic.display(path),
+        "was_fast_filed": was_fast_filed,
+        "fast_filed_cleared": cleared,
+        "acceptance_filled": bool(clean_acc),
+    }
+
+
 def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str | None = None) -> tuple[Path, dict[str, Any]]:
     """Answer an ``awaiting`` question: records in OWNER_INBOX and clears awaiting/question if card is unclaimed."""
     clean = answer.strip()
@@ -16197,6 +16278,113 @@ def _resolve_new_command_repo_root(args: argparse.Namespace) -> Path:
     return _resolve_cli_repo_root(None)
 
 
+def _epic_declared_status(epic: Epic) -> str:
+    """Lower-cased ``status:`` from ``EPIC.md`` front matter ('' when missing or unreadable)."""
+    path = epic.eos / "EPIC.md"
+    if not path.is_file():
+        return ""
+    try:
+        fm_txt, _body, _n = split_front_matter(path.read_text(encoding="utf-8", errors="replace"))
+        meta = eos_config.yaml_safe_load(fm_txt or "") or {}
+    except Exception:  # noqa: BLE001 - unreadable front matter is never auto-routable
+        return ""
+    return str(meta.get("status") or "").strip().lower() if isinstance(meta, dict) else ""
+
+
+def _auto_route_active_epic(repo_root: Path) -> Epic | None:
+    """Pick the public epic a fast-filed card/bug lands in when ``--epic`` is omitted.
+
+    Only epics whose ``EPIC.md`` declares ``status: active`` qualify (never ``complete``,
+    ``superseded``, ``investigation-record``, or anything under a ``COMPLETE``/archive folder).
+    Triage/inbox-named epics win, then the most recently touched epic, then name order.
+    """
+    root = repo_root.resolve()
+    candidates: list[Epic] = []
+    for ep in _iter_repo_epics_for_board(root):
+        if _epic_declared_status(ep) != "active":
+            continue
+        try:
+            rel_parts = {part.lower() for part in ep.root.resolve().relative_to(root).parts}
+        except ValueError:
+            rel_parts = set()
+        if rel_parts & {"complete", "archive", "archived", "deferred"}:
+            continue
+        if _is_private_epic_context(ep, root):
+            continue
+        candidates.append(ep)
+    if not candidates:
+        return None
+
+    def _rank(ep: Epic) -> tuple[int, float, str]:
+        blob = f"{ep.name} {ep.root.name}".lower()
+        triage_first = 0 if ("inbox" in blob or "triage" in blob) else 1
+        mtimes = [0.0]
+        for probe in (ep.eos / "STATE.md", ep.work):
+            try:
+                mtimes.append(probe.stat().st_mtime)
+            except OSError:
+                continue
+        return (triage_first, -max(mtimes), ep.name)
+
+    return min(candidates, key=_rank)
+
+
+def _resolve_auto_routed_epic(repo_root: Path) -> tuple[Epic, str | None, bool]:
+    """Resolve ``(epic, stream, is_private)`` for a card/bug filed without ``--epic``/``--private``."""
+    active = _auto_route_active_epic(repo_root)
+    if active is not None:
+        return active, None, False
+    try:
+        priv_epic, priv_stream = _resolve_default_private_epic(repo_root)
+    except EosError as exc:
+        raise EosError(
+            "--epic was omitted and no active (status: active) epic or default private/triage stream exists "
+            f"in {repo_root} (completed epics are never auto-selected). Pass --epic <EPIC_DIR> or --private. "
+            f"Detail: {exc}"
+        ) from exc
+    return priv_epic, priv_stream, True
+
+
+def _cross_repo_source_name(target_repo_root: Path) -> str | None:
+    """Neutral basename of the invoking repo when a card is filed into a *different* repo, else None."""
+    src_root = find_repo_root(Path.cwd().resolve())
+    if src_root is None:
+        return None
+
+    def _primary(p: Path) -> Path:
+        try:
+            import eos_worktree as _eos_wt  # noqa: PLC0415
+
+            return Path(_eos_wt.resolve_primary_repo_root(p)).resolve()
+        except Exception:  # noqa: BLE001 - fall back to the literal root
+            return p.resolve()
+
+    if src_root.resolve() == target_repo_root.resolve() or _primary(src_root) == _primary(target_repo_root):
+        return None
+    name = re.sub(r"[\\/:\x00-\x1f]", "-", _primary(src_root).name).strip().lstrip("~")
+    return name if name and _NEUTRAL_REPO_NAME_RE.fullmatch(name) else None
+
+
+def _fast_file_stamps(
+    target_repo_root: Path,
+    *,
+    has_acceptance: bool,
+    has_spec: bool,
+    explicit_fast_filed: Any = None,
+) -> dict[str, Any]:
+    """Triage-stamp front matter for quick-dropped cards: ``fast_filed`` and cross-repo ``source_repo``."""
+    stamps: dict[str, Any] = {}
+    if explicit_fast_filed is not None:
+        if bool(explicit_fast_filed):
+            stamps["fast_filed"] = True
+    elif not has_acceptance and not has_spec:
+        stamps["fast_filed"] = True
+    src_name = _cross_repo_source_name(target_repo_root)
+    if src_name:
+        stamps["source_repo"] = src_name
+    return stamps
+
+
 def _handle_cli_new_command(args: argparse.Namespace) -> int:
     """Handle fast-path ``epic.py new`` / ``epic.py card`` (single or ``--batch-json``)."""
     import eos_board as _eos_board_new
@@ -16285,7 +16473,19 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         item_epic_arg = raw_item.get("epic") if raw_item.get("epic") is not None else batch_defaults.get("epic", getattr(args, "epic", None))
         item_stream = raw_item.get("stream") if raw_item.get("stream") is not None else batch_defaults.get("stream", getattr(args, "stream", None))
 
-        if item_private:
+        auto_routed = False
+        if not item_private and not item_epic_arg:
+            target_epic, auto_stream, item_private = _resolve_auto_routed_epic(repo_root)
+            auto_routed = True
+            if item_private:
+                if not item_stream and auto_stream:
+                    item_stream = auto_stream
+                eff_vis = raw_item.get("visibility") or cli_vis or priv_vis
+                if str(eff_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
+                    raise EosError(f"auto-routed private stream conflicts with non-private visibility {eff_vis!r}")
+            else:
+                eff_vis = raw_item.get("visibility") if raw_item.get("visibility") is not None else cli_vis
+        elif item_private:
             target_epic, default_priv_stream = _resolve_default_private_epic(
                 repo_root,
                 explicit_epic=str(item_epic_arg) if item_epic_arg else None,
@@ -16296,8 +16496,6 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             if str(eff_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
                 raise EosError(f"--private conflicts with non-private visibility {eff_vis!r}")
         else:
-            if not item_epic_arg:
-                raise EosError("--epic is required (or pass --private to auto-route to the default .gitignored private stream)")
             target_epic = load_epic(_resolve_epic_dir_for_new(repo_root, item_epic_arg))
             eff_vis = raw_item.get("visibility") if raw_item.get("visibility") is not None else cli_vis
 
@@ -16371,6 +16569,12 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         if not eff_scope and tpl_data:
             eff_scope = tpl_data["scope"]
         eff_acceptance = raw_item.get("acceptance") or getattr(args, "acceptance", "") or (tpl_data.get("acceptance") if tpl_data else None)
+        fast_stamps = _fast_file_stamps(
+            repo_root,
+            has_acceptance=bool(str(eff_acceptance or "").strip()),
+            has_spec=bool(list(raw_item.get("spec") or [])),
+            explicit_fast_filed=raw_item.get("fast_filed"),
+        )
         eff_key_facts = raw_item.get("key_facts") or (tpl_data.get("key_facts") if tpl_data else None)
         eff_tags = list(dict.fromkeys([*(tpl_data["tags"] if tpl_data else []), *list(raw_item.get("tags") or [])]))
         eff_kind = raw_item.get("kind") if raw_item.get("kind") is not None else (tpl_data["kind"] if tpl_data else None)
@@ -16464,6 +16668,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             eff_extra_meta["persona"] = str(eff_persona).strip()
         if eff_ac_format_clean:
             eff_extra_meta["ac_format"] = eff_ac_format_clean
+        eff_extra_meta.update(fast_stamps)
 
         path = new_card(
             target_epic,
@@ -16534,9 +16739,24 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 "related": eff_related,
                 "auto_linked": suggested_related,
                 "enrichment_hint": enrichment_hint,
+                "auto_routed": auto_routed,
+                "fast_filed": bool(fast_stamps.get("fast_filed")),
+                "source_repo": fast_stamps.get("source_repo"),
             }
         )
 
+    return _finish_fast_file(args, created_records, touched_epics, t_start)
+
+
+def _finish_fast_file(
+    args: argparse.Namespace,
+    created_records: list[dict[str, Any]],
+    touched_epics: dict[Path, Epic],
+    t_start: float,
+    *,
+    bug_mode: bool = False,
+) -> int:
+    """Auto-render + auto-validate touched epics and emit text/JSON results for fast-file commands."""
     rendered = False
     all_errors: list[str] = []
     all_warnings: list[str] = []
@@ -16578,11 +16798,213 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
     else:
         for rec in created_records:
             vis_tag = f" visibility={rec['visibility']}" if rec.get("visibility") else ""
-            print(f"created {rec['id']} -> {rec['path']}{vis_tag}")
+            ff_tag = " [fast-filed: needs triage]" if rec.get("fast_filed") else ""
+            route_tag = f" (auto-routed to {rec['epic']})" if rec.get("auto_routed") else ""
+            if bug_mode:
+                print(f"created bug {rec['id']} [{rec.get('severity')}] at {rec['path']}{vis_tag}{ff_tag}{route_tag}")
+            else:
+                print(f"created {rec['id']} -> {rec['path']}{vis_tag}{ff_tag}{route_tag}")
         if getattr(args, "render_validate", True):
             val_lbl = "ok" if validation_summary["ok"] else f"{len(all_errors)} error(s)"
             print(f"rendered={rendered} validate={val_lbl} ({elapsed_ms}ms)")
+        elif bug_mode:
+            print("run render when done editing")
     return 0
+
+
+def _handle_cli_bug_command(args: argparse.Namespace) -> int:
+    """Fast-path ``epic.py bug``: full parity with ``epic.py card`` (auto-route, --repo, --private, --batch-json, --json)."""
+    import eos_board as _eos_board_bug
+
+    t_start = time.monotonic()
+    repo_root = _resolve_new_command_repo_root(args)
+    as_private = bool(getattr(args, "as_private", False))
+    priv_vis = "local_private" if "local_private" in VALID_VISIBILITIES else "private"
+    cli_vis = getattr(args, "visibility", None)
+    if as_private and cli_vis and str(cli_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
+        raise EosError(f"--private cannot be combined with non-private --visibility {cli_vis!r}")
+
+    eff_cfg = _effective_repo_config(repo_root)
+    bug_ctrl = _eos_board_bug.get_control_state(repo_root)
+    if bug_ctrl.get("paused"):
+        bug_mu = eos_config.is_multi_user_mode(eff_cfg)
+        blocks_bug = (
+            (not bug_mu)
+            or _pause_blocks_local_claim(
+                bug_ctrl,
+                repo_root,
+                eff_cfg,
+                eos_config.resolve_local_identity(repo_root, eff_cfg),
+                local_policy=eos_config.load_local_policy(repo_root),
+            )
+        )
+        if blocks_bug:
+            try:
+                _eos_board_bug.ensure_not_paused(repo_root, action=f"create bug {args.id or 'BUG'}")
+            except _eos_board_bug.BoardPausedError as exc:
+                raise EosError(str(exc)) from exc
+
+    batch_raw = getattr(args, "batch_json", None)
+    if batch_raw is not None:
+        items, batch_defaults = _parse_batch_json_input(batch_raw)
+    else:
+        batch_defaults = {}
+        items = [
+            {
+                "id": args.id,
+                "title": args.title,
+                "severity": args.severity,
+                "stage": args.stage,
+                "status": args.status,
+                "owner": args.owner,
+                "depends_on": list(args.depends_on or []),
+                "related": list(args.related or []),
+                "owns_paths": list(args.owns_paths or []),
+                "tags": list(args.tags or []),
+                "spec": list(getattr(args, "spec", None) or []),
+                "priority": args.priority,
+                "insert_position": args.insert_position,
+                "handle_suffix": args.handle_suffix,
+                "scope": args.scope,
+                "acceptance": getattr(args, "acceptance", ""),
+                "visibility": cli_vis,
+            }
+        ]
+
+    created_records: list[dict[str, Any]] = []
+    touched_epics: dict[Path, Epic] = {}
+
+    for idx, raw_item in enumerate(items):
+        def _pick(key: str, default: Any = None) -> Any:
+            if raw_item.get(key) is not None:
+                return raw_item.get(key)
+            return batch_defaults.get(key, default)
+
+        item_private = bool(_pick("private", as_private))
+        item_epic_arg = _pick("epic", getattr(args, "epic", None))
+        item_stream = _pick("stream", None)
+        item_vis = _pick("visibility", cli_vis)
+
+        auto_routed = False
+        if not item_private and not item_epic_arg:
+            epic, auto_stream, item_private = _resolve_auto_routed_epic(repo_root)
+            auto_routed = True
+            if item_private and auto_stream and not item_stream:
+                item_stream = auto_stream
+        elif item_private:
+            epic, default_priv_stream = _resolve_default_private_epic(
+                repo_root,
+                explicit_epic=str(item_epic_arg) if item_epic_arg else None,
+            )
+            if default_priv_stream and not item_stream:
+                item_stream = default_priv_stream
+        else:
+            epic = load_epic(_resolve_epic_dir_for_new(repo_root, item_epic_arg))
+        if item_private:
+            item_vis = item_vis or priv_vis
+            if str(item_vis).strip().lower() not in ("private", "local_private", "local_private_gitignored"):
+                raise EosError(f"--private conflicts with non-private visibility {item_vis!r}")
+
+        eff_title = raw_item.get("title")
+        if not eff_title or not str(eff_title).strip():
+            raise EosError(f"--title is required (bug #{idx + 1})")
+        eff_severity = str(_pick("severity", "P1") or "P1")
+        eff_stage = str(_pick("stage", "BUG") or "BUG")
+        eff_status = str(_pick("status", "todo") or "todo")
+        eff_scope = str(_pick("scope", "") or "")
+        eff_acceptance = _pick("acceptance", "") or ""
+        eff_spec = list(_pick("spec", []) or [])
+        eff_tags = list(_pick("tags", []) or [])
+        raw_id = raw_item.get("id")
+        item_id = None if raw_id is None or str(raw_id).strip().lower() in ("", "auto") else str(raw_id).strip()
+
+        eff_suffix: str | bool | None = _pick("handle_suffix", None)
+        if eff_suffix is True:
+            eff_suffix = (
+                str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or True
+                if eos_config.is_multi_user_mode(eff_cfg)
+                else None
+            )
+        probe_tags = list(dict.fromkeys(str(t).strip() for t in eff_tags if t and str(t).strip()))
+        if not any(t.lower() == "bug" for t in probe_tags):
+            probe_tags.insert(0, "bug")
+        privacy_probe = eos_privacy.enforce_card_write_privacy(
+            repo_root,
+            epic_root=epic.root,
+            card_id=item_id or "BUG-00",
+            visibility=item_vis,
+            tags=probe_tags,
+        )
+        target_stream: str | None = item_stream
+        if privacy_probe.get("decision") == "redirect_to_private_stream" and privacy_probe.get("target_epic_dir"):
+            target_dir = Path(privacy_probe["target_epic_dir"]).resolve()
+            if target_dir != epic.root.resolve():
+                epic = load_epic(target_dir)
+                if privacy_probe.get("redirected_stream_id"):
+                    target_stream = str(privacy_probe["redirected_stream_id"])
+
+        fast_stamps = _fast_file_stamps(
+            repo_root,
+            has_acceptance=bool(str(eff_acceptance).strip()),
+            has_spec=bool(eff_spec),
+            explicit_fast_filed=raw_item.get("fast_filed"),
+        )
+        with epic_lock(epic):
+            bug_id = item_id
+            if not bug_id:
+                existing, _ = load_cards(epic)
+                sfx_str = eff_suffix if isinstance(eff_suffix, str) else None
+                bug_id = _next_card_id_unlocked(
+                    epic,
+                    "BUG",
+                    cards=existing,
+                    repo_root=repo_root,
+                    handle_suffix=sfx_str,
+                )
+                eff_suffix_pass: str | bool | None = None
+            else:
+                eff_suffix_pass = eff_suffix
+            path = new_card(
+                epic, bug_id, str(eff_title), eff_stage, target_stream, None, None, _pick("owner"),
+                list(_pick("depends_on", []) or []), [], eff_spec, [], eff_scope,
+                status=eff_status, tags=eff_tags, kind="bug", severity=eff_severity,
+                owns_paths=list(_pick("owns_paths", []) or []),
+                related=list(_pick("related", []) or []),
+                priority=_pick("priority"),
+                insert_position=_pick("insert_position"),
+                handle_suffix=eff_suffix_pass,
+                acceptance=str(eff_acceptance).strip() or None,
+                extra_meta=fast_stamps or None,
+                visibility=str(item_vis) if item_vis else None,
+                _locked=True,
+            )
+            actual_id = parse_card(path).id
+        actual_epic_root = path.parent.parent.parent.resolve()
+        actual_epic = touched_epics.get(actual_epic_root) or load_epic(actual_epic_root)
+        touched_epics[actual_epic_root] = actual_epic
+        try:
+            rel_path = path.resolve().relative_to(repo_root.resolve()).as_posix()
+        except ValueError:
+            rel_path = actual_epic.display(path)
+        created_records.append(
+            {
+                "id": actual_id,
+                "path": rel_path,
+                "abs_path": str(path.resolve()),
+                "epic": actual_epic.name,
+                "kind": "bug",
+                "severity": eff_severity.strip().upper(),
+                "visibility": str(item_vis) if item_vis else None,
+                "status": eff_status,
+                "stage": eff_stage,
+                "stream": target_stream,
+                "auto_routed": auto_routed,
+                "fast_filed": bool(fast_stamps.get("fast_filed")),
+                "source_repo": fast_stamps.get("source_repo"),
+            }
+        )
+
+    return _finish_fast_file(args, created_records, touched_epics, t_start, bug_mode=True)
 
 
 def _call_with_supported_kwargs(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -16839,7 +17261,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     n = sub.add_parser("new", aliases=["card"], help="create one or more cards (supports --auto-id, --private, --batch-json, --json)")
     n.add_argument("id", nargs="?", default=None, help="card ID (optional when --auto-id or --batch-json is set)")
-    n.add_argument("--epic", default=None, help="epic folder or ID (optional when --private is passed to auto-route)")
+    n.add_argument("--epic", default=None, help="epic folder or ID (optional: auto-routes to an active, never a complete, epic or the default private/triage stream)")
     n.add_argument("--repo", type=Path, default=None, help="optional repository root (defaults to owning repo or cwd)")
     n.add_argument("--auto-id", dest="auto_id", action="store_true", help="auto-assign next sequential card ID in the target epic")
     n.add_argument("--id-prefix", dest="id_prefix", default=None, help="optional stage/ID prefix for --auto-id (e.g. INB, S1, CRM)")
@@ -16887,21 +17309,40 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--no-render-validate", dest="render_validate", action="store_false", help="skip auto-render and validate after card creation")
     n.add_argument("--json", dest="as_json", action="store_true", help="emit structured JSON output")
 
-    bg = sub.add_parser("bug", parents=[common], help="create a first-class bug card (auto-generates BUG-NN if id omitted)")
+    bg = sub.add_parser("bug", help="fast-file a first-class bug card in 1 call (auto BUG-NN id, auto-route, auto-render, auto-validate; full parity with `card`)")
     bg.add_argument("id", nargs="?", default=None, help="optional bug card id (default: next BUG-NN)")
-    bg.add_argument("--title", required=True)
+    bg.add_argument("--epic", default=None, help="epic folder or ID (optional: auto-routes to an active, never a complete, epic or the default private/triage stream)")
+    bg.add_argument("--repo", type=Path, default=None, help="optional target repository root for cross-repo fast-filing (defaults to owning repo or cwd)")
+    bg.add_argument("--private", dest="as_private", action="store_true", help="auto-route to default .gitignored private stream and set private visibility")
+    bg.add_argument("--batch-json", dest="batch_json", default=None, help="path to JSON file or inline JSON array/object of bugs to create in 1 call")
+    bg.add_argument("--title", default=None, help="bug title (required unless --batch-json provides it)")
     bg.add_argument("--severity", default="P1", choices=SEVERITIES, help="bug severity P0 (blocker) .. P3 (low); default P1")
     bg.add_argument("--stage", default="BUG", help="stage (default: BUG)")
     bg.add_argument("--status", default="todo", choices=STATUSES)
+    bg.add_argument("--visibility", choices=VALID_VISIBILITIES, default=None, help="optional card visibility")
     bg.add_argument("--owner")
     bg.add_argument("--depends-on", nargs="*", default=[])
     bg.add_argument("--related", nargs="*", default=[])
+    bg.add_argument("--spec", nargs="*", default=[], help='optional spec refs, e.g. "SPEC_001_DEM §5" (omitting --spec and --acceptance stamps fast_filed: true)')
     bg.add_argument("--owns-paths", nargs="*", default=[], help="optional repo-relative files/dirs/globs this bug card owns")
     bg.add_argument("--tags", nargs="*", default=[])
     bg.add_argument("--priority", type=int, default=None, help="optional numeric priority (lower = higher priority; P0 defaults to top)")
     bg.add_argument("--insert-position", dest="insert_position", choices=("top", "bottom"), default=None, help="place bug at top or bottom of queue (P0 defaults to top)")
     bg.add_argument("--handle-suffix", dest="handle_suffix", nargs="?", const=True, default=None, help="append contributor handle suffix to bug ID")
     bg.add_argument("--scope", default="", help="repro steps, expected vs actual, and root cause notes")
+    bg.add_argument("--acceptance", default="", help="initial Acceptance text (omitting it and --spec stamps fast_filed: true)")
+    bg.add_argument("--render-validate", dest="render_validate", action="store_true", default=True, help="auto-render and validate the touched epic (default: on)")
+    bg.add_argument("--no-render-validate", dest="render_validate", action="store_false", help="skip auto-render and validate after bug creation")
+    bg.add_argument("--json", dest="as_json", action="store_true", help="emit structured JSON output")
+
+    tg = sub.add_parser("triage", parents=[common], help="finish triage of a fast-filed card: fill Acceptance/spec/owns_paths and clear its fast_filed stamp")
+    tg.add_argument("id")
+    tg.add_argument("--acceptance", default=None, help="Acceptance text (filling it clears fast_filed)")
+    tg.add_argument("--spec", nargs="*", default=[], help="spec refs to add to the card")
+    tg.add_argument("--owns-paths", nargs="*", default=[], help="repo-relative paths the card owns")
+    tg.add_argument("--mark-triaged", dest="mark_triaged", action="store_true", help="clear fast_filed without editing other fields")
+    tg.add_argument("--note", default="", help="optional History note")
+    tg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     s = sub.add_parser("status", parents=[common], help="set a card's status and append a history line")
     s.add_argument("id")
@@ -21306,6 +21747,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"{prefix}: {res['src_uid']} -> {res['dest_uid']} "
                     f"(promoted_from={res['promoted_from']}, moved_to={res['moved_to']}, path={res['dest_path']})"
                 )
+                if res.get("triage_reminder"):
+                    print(f"triage reminder: {res['triage_reminder']}")
             return 0
         if args.cmd == "sandbox":
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
@@ -24125,6 +24568,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if args.cmd in ("new", "card"):
             return _handle_cli_new_command(args)
+        if args.cmd == "bug":
+            return _handle_cli_bug_command(args)
         if args.cmd == "wait-card":
             wc_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
             raw_wc_id = str(args.id or "").strip()
@@ -24241,81 +24686,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             path, changed = update_state(shared_epic)
             print(f"{'wrote' if changed else 'unchanged'} {shared_epic.display(path)} (auto section)")
-            return 0
-        if args.cmd == "bug":
-            import eos_board as _eos_board_bug
-            repo_root = epic.repo_root or epic.root
-            eff_cfg = _effective_repo_config(repo_root)
-            bug_ctrl = _eos_board_bug.get_control_state(repo_root)
-            if bug_ctrl.get("paused"):
-                bug_mu = eos_config.is_multi_user_mode(eff_cfg)
-                blocks_bug = (
-                    (not bug_mu)
-                    or _pause_blocks_local_claim(
-                        bug_ctrl,
-                        repo_root,
-                        eff_cfg,
-                        eos_config.resolve_local_identity(repo_root, eff_cfg),
-                        local_policy=eos_config.load_local_policy(repo_root),
-                    )
-                )
-                if blocks_bug:
-                    try:
-                        _eos_board_bug.ensure_not_paused(repo_root, action=f"create bug {args.id or 'BUG'}")
-                    except _eos_board_bug.BoardPausedError as exc:
-                        raise EosError(str(exc)) from exc
-            eff_suffix: str | bool | None = args.handle_suffix
-            if eff_suffix is True:
-                eff_suffix = (
-                    str(eos_config.resolve_local_identity(repo_root, eff_cfg).get("handle") or "").strip() or True
-                    if eos_config.is_multi_user_mode(eff_cfg)
-                    else None
-                )
-            probe_tags = list(dict.fromkeys(str(t).strip() for t in (args.tags or []) if t and str(t).strip()))
-            if not any(t.lower() == "bug" for t in probe_tags):
-                probe_tags.insert(0, "bug")
-            privacy_probe = eos_privacy.enforce_card_write_privacy(
-                repo_root,
-                epic_root=epic.root,
-                card_id=args.id or "BUG-00",
-                visibility=getattr(args, "visibility", None),
-                tags=probe_tags,
-            )
-            target_stream: str | None = None
-            if privacy_probe.get("decision") == "redirect_to_private_stream" and privacy_probe.get("target_epic_dir"):
-                target_dir = Path(privacy_probe["target_epic_dir"]).resolve()
-                if target_dir != epic.root.resolve():
-                    epic = load_epic(target_dir)
-                    if privacy_probe.get("redirected_stream_id"):
-                        target_stream = str(privacy_probe["redirected_stream_id"])
-            with epic_lock(epic):
-                bug_id = args.id
-                if not bug_id:
-                    existing, _ = load_cards(epic)
-                    sfx_str = eff_suffix if isinstance(eff_suffix, str) else None
-                    bug_id = _next_card_id_unlocked(
-                        epic,
-                        "BUG",
-                        cards=existing,
-                        repo_root=repo_root,
-                        handle_suffix=sfx_str,
-                    )
-                    eff_suffix_pass: str | bool | None = None
-                else:
-                    eff_suffix_pass = eff_suffix
-                path = new_card(
-                    epic, bug_id, args.title, args.stage, target_stream, None, None, args.owner,
-                    args.depends_on, [], [], [], args.scope,
-                    status=args.status, tags=args.tags, kind="bug", severity=args.severity,
-                    owns_paths=args.owns_paths,
-                    related=args.related,
-                    priority=args.priority,
-                    insert_position=args.insert_position,
-                    handle_suffix=eff_suffix_pass,
-                    _locked=True,
-                )
-                actual_id = parse_card(path).id
-            print(f"created bug {actual_id} [{args.severity}] at {epic.display(path)}; run render when done editing")
             return 0
         if args.cmd == "claim":
             path = claim_card(
@@ -24482,6 +24852,22 @@ def main(argv: list[str] | None = None) -> int:
                               skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
                               rehash_evidence=bool(args.rehash_evidence))
             print(f"updated {epic.display(path)}; the orchestrator renders at checkpoints")
+            return 0
+        if args.cmd == "triage":
+            tres = triage_card(
+                shared_epic,
+                args.id,
+                acceptance=args.acceptance,
+                spec=args.spec,
+                owns_paths=args.owns_paths,
+                mark_triaged=bool(args.mark_triaged),
+                note=args.note,
+            )
+            if args.as_json:
+                print(json.dumps(tres, indent=2))
+            else:
+                cleared_lbl = "fast_filed cleared" if tres["fast_filed_cleared"] else "no fast_filed stamp to clear"
+                print(f"triaged {tres['card_id']} ({cleared_lbl}) at {tres['path']}")
             return 0
         if args.cmd == "comment":
             res = add_card_comment_epic(epic, args.id, author=args.by, message=args.message)
