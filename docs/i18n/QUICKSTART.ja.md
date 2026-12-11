@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 75c4770c51622cd2451636357c7166cba42261201ba721a7d6faf4d6a6efa850 -->
+<!-- eos-i18n-source-sha256: 54bf71f6282d568794079f3ee26fad875d473c4389ec49b490c27d01b52cb518 -->
 # EOS クイックスタート（2分で完了 — `v1.9.4`）
 
 > [!TIP]
@@ -285,11 +285,11 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP プロファイル | 工具数 / ツール数 | 機能と安全境界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `25` ツール | ステータス、着手可能キュー、カード読み取り、`O(N)` GraphRAG メモリ検索（`eos_recall_related`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` チェック（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル状態、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査、FinOps リーダーボード、ダーティ worktree 差分、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
-| **`owner_readonly`** | `25` ツール | 同じ `25` 個の読み取り専用ツールに加え、ループバック HTTP MCP（`eos mcp serve --transport http`）経由のリモート個人アシスタント向けオーナー承認済みプライベートストリーム読み取りアクセスを提供。 |
+| **`readonly`** | `27` ツール | ステータス、着手可能キュー、カード読み取り、`O(N)` GraphRAG メモリ検索（`eos_recall_related`）、モデルルーター＆スキルカタログ状態（`eos_models_status`、`eos_skills_catalog_search`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` チェック（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル状態、PR 証明ゲート（`eos_check_pr_proof`）、リンクされた worktree 検査、FinOps リーダーボード、ダーティ worktree 差分、検索、ボードスナップショット、トラスト／使用量チェック、ルール／センチネル／オーケストレーターティック、Webhook ステータス、PII 編集済み `eos_ops_due`、および `8` つのプライバシーフィルタ済み `eos://` リソース。 |
+| **`owner_readonly`** | `27` ツール | 同じ `27` 個の読み取り専用ツールに加え、ループバック HTTP MCP（`eos mcp serve --transport http`）経由のリモート個人アシスタント向けオーナー承認済みプライベートストリーム読み取りアクセスを提供。 |
 | **`inbox_only`** | `1` ツール | 書き込み専用ブラインド受信 `eos_intake_add`（`inbox_intake` 階層）。外部メールブリッジ、`support@epicos.dev` バックオフィス、Google Workspace Gemini、Slack/Discord ボット向けで、すべての `read`・`cos_write`・`execution_claim`・`resources/list` を拒否します。 |
-| **`cos`** *（デフォルト）* | `58` ツール | 隔離受信（`eos_intake_add`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、可逆カードアーカイブ／ゴミ箱（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` グローバルキルスイッチ（`eos_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト＆メールアクション、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
-| **`full`** | `60` ツール | `eos_claim` と `eos_release` を追加。型付き `effect_class`・`outcome_state` メタデータを備え、すべての安全・憲法・クオータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `5` プロファイルで拒否します。 |
+| **`cos`** *（デフォルト）* | `61` ツール | 隔離受信（`eos_intake_add`）、隔離された外部スキル提案（`eos_skills_propose_external`）、カード／バグ／コメント追加、アトミックなバックログ昇格（`eos_promote_card`）、worktree GC（`eos_worktree_gc`）、リセット前アーカイブによるリワインド（`eos_rewind_card`）、可逆カードアーカイブ／ゴミ箱（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` グローバルキルスイッチ（`eos_kill_switch_trigger`）、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト＆メールアクション、オーナー受信箱指示、ボード投稿、一時停止／再開、センチネル、競合裁定、スケプティック QA、チェックポイントを追加。 |
+| **`full`** | `63` ツール | `eos_claim` と `eos_release` を追加。型付き `effect_class`・`outcome_state` メタデータを備え、すべての安全・憲法・クオータゲートを強制し、`HUMAN_ONLY_ESCAPE_TOOLS` を全 `5` プロファイルで拒否します。 |
 
 - **厳格な非 Autopilot ゼロ税デフォルト + オプトイン・ガバナンス：** `/eos-govern` または `eos/mandates.yaml` で有効化するまで、EOS はガバナンス負荷や `DOC-19` 警告を一切発生させません（有効化後はエージェント不変の `Layer 0.5` デフォルト EOS AI 憲法、9 つのマンデートテンプレート、8 つの単調ダイヤル、因果意思決定ロールバックが保護します）。[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)をご覧ください。
 
@@ -306,7 +306,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 16 エピックの **Demo Project** を探索したり、組み込みカードテンプレートやループブループリントを確認したり、30 秒の **Collision Lab** でライブマルチ IDE 協調のストレステストを行ったり、EOS の静的 AST・形式的検証チェックをローカルで実行したりできます（[検証レポート](../../docs/VERIFICATION.md) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
 
 ```sh
-# 1. 16 エピックの Demo Project を体験し、23 個のカードテンプレート / 9 個のガバナンステンプレート / 14 個のループブループリントを確認
+# 1. 16 エピックの Demo Project を体験し、23 個のカードテンプレート / 9 個のガバナンステンプレート / 15 個のループブループリントを確認
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
@@ -321,7 +321,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**次のステップ：** [FAQ](../../docs/FAQ.md)（`87` 問）に目を通すか、[41 の運用ハンドブック](../../docs/handbooks/README.md)（[自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[バックグラウンドサービス & 自動起動](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[受信箱トリアージ & メールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[厳密設計（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反応ツリー、スキル & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[ハイブリッドリコール、`wake_on:` トリガー、ベイクオフ & Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM と業務運営](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)（プライベートサポート：`support@epicos.dev`）、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
+**次のステップ：** [FAQ](../../docs/FAQ.md)（`93` 問）に目を通すか、[42 の運用ハンドブック](../../docs/handbooks/README.md)（[モデルルーティング & API キー](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[バックグラウンドサービス & 自動起動](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[受信箱トリアージ & メールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[厳密設計（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反応ツリー、スキル & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[ハイブリッドリコール、`wake_on:` トリガー、ベイクオフ & Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR Proof Packets & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[クロスモデル検証 & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM と業務運営](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)、および[自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md) を含む）を探索し、[エージェントターミナル権限](../../docs/AGENT_PERMISSIONS.md)、[セキュリティモデル](../../SECURITY.md)（プライベートサポート：`support@epicos.dev`）、[アーキテクチャガイド](../../docs/ARCHITECTURE.md) をご覧ください。
 
 [↑ 目次へ戻る](#目次)
 

@@ -233,14 +233,14 @@ Model each workflow or department as its own stream or epic folder under `specs/
 
 **Least-Privilege MCP Profiles & Per-Bot Identities:**
 
-- **`readonly` (`25` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `eos_ops_due`).
-- **`owner_readonly` (`25` tools):** Remote personal assistants over authenticated loopback HTTP MCP (`eos mcp serve --transport http`) with owner-authorized private-stream read access and zero writes.
+- **`readonly` (`27` tools):** Observer bots, analytics/radar readers, and read-only briefings (includes PII-masked `eos_ops_due`).
+- **`owner_readonly` (`27` tools):** Remote personal assistants over authenticated loopback HTTP MCP (`eos mcp serve --transport http`) with owner-authorized private-stream read access and zero writes.
 - **`inbox_only` (`1` tool):** Blind external alert/triage intake (`eos_intake_add` only).
-- **`cos` (`58` tools, default):** Chief of Staff and orchestration hubs (**OpenClaw**, **Claude Cowork**, **Dot**, **Duet**, personal coordinators) that create cards/bugs, post board updates, add Owner Inbox directives, and trigger checkpoints or emergency pauses.
-- **`full` (`60` tools):** Reserved for execution bots authorized to call `eos_claim` and `eos_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
+- **`cos` (`61` tools, default):** Chief of Staff and orchestration hubs (**OpenClaw**, **Claude Cowork**, **Dot**, **Duet**, personal coordinators) that create cards/bugs, post board updates, add Owner Inbox directives, and trigger checkpoints or emergency pauses.
+- **`full` (`63` tools):** Reserved for execution bots authorized to call `eos_claim` and `eos_release` (all zero-trust sandbox, quota, and dangerous-card gates remain enforced).
 - **Per-bot identities & SSH signing keys:** Give every autonomous bot and scheduled job its own `--agent <bot-id>` handle (e.g., `cos-chief`, `gtm-prospector`, `radar-cron`, `sre-triage`). In `team.mode: multi_user`, enroll each bot in `team.members` with its own SSH key in `eos/allowed_signers` and isolated `refs/eos/users/<bot>` shard (`refs/eos/board` in `solo` mode; `refs/eos/control` for Leader) so compromised or misbehaving bots can be revoked instantly with `epic.py team kick <bot>`.
 
-See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 60-tool matrix, MCP resources, and built-in briefing prompts.
+See the [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) for the complete 63-tool matrix, MCP resources, and built-in briefing prompts.
 
 ### Connecting External Databases & SaaS (Postgres, MySQL, SQLite, Salesforce, Stripe)
 

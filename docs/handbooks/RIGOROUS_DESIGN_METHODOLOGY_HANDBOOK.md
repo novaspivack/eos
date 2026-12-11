@@ -199,7 +199,7 @@ Whenever a design touches user-facing UI (`has_ui="true"`):
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `23` templates, `14` blueprints, and `9` mandates.
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `23` templates, `15` blueprints, and `9` mandates.
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `14` native `/eos*` slash commands (`15` skills) across IDEs.
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
 

@@ -20,7 +20,7 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. Rather than re-prompting AI agents with long ad-hoc checklists in every epic, EOS ships four declarative building blocks:
 
 - **23 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, and `decision-gate` / Knowledge Factory cards.
-- **14 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic` and `rigorous-design-loop` to `knowledge-curator-loop`—under a single lock.
+- **15 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `rigorous-design-loop`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
 - **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
 - **Optional Zero-CDN UI Highlight Decks:** Single-file offline HTML visual evolution decks (`epic.py showcase build`) compiled strictly on demand for UI-facing epics.
 

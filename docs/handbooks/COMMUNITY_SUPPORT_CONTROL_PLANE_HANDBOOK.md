@@ -228,15 +228,15 @@ When connecting a remote personal assistant (such as an always-on Chief of Staff
 
 - **Strict Loopback Binding:** `is_loopback_bind_host()` unconditionally refuses `0.0.0.0`, `::`, LAN IPs, and non-loopback hosts — accepting only `127.0.0.1`, `::1`, or `localhost`.
 - **Hashed `0o600` Bearer Tokens & Audit Log:** Tokens are stored strictly as SHA-256 digests + 12-char fingerprints in `0o600` `.eos-local/mcp_http_tokens.json` (verified with `hmac.compare_digest` and `O_NOFOLLOW`), guarded by per-token rolling rate limiting (`60 req/min` default, `HTTP 429`) and an append-only `.eos-local/mcp_http_audit.jsonl` log.
-- **`owner_readonly` Profile (`25` tools):** Exposes all `25` read-tier tools plus authorized private-stream read access (`eos://` resources) for the authenticated owner — while **still enforcing zero writes and zero `HUMAN_ONLY_ESCAPE_TOOLS`**.
+- **`owner_readonly` Profile (`27` tools):** Exposes all `27` read-tier tools plus authorized private-stream read access (`eos://` resources) for the authenticated owner — while **still enforcing zero writes and zero `HUMAN_ONLY_ESCAPE_TOOLS`**.
 
 | MCP Profile | Tools | Private Streams | Intended Use |
 | :--- | :--- | :--- | :--- |
-| **`readonly`** | `25` (`read` tier) | Excluded (`exclude_private=True`) | Safe read-only dashboards, CI inspection, and public/shared assistants |
-| **`owner_readonly`** | `25` (`read` tier) | Allowed (owner opt-in) | Personal owner remote read-only CoS over loopback HTTP + Cloudflare Tunnel |
+| **`readonly`** | `27` (`read` tier) | Excluded (`exclude_private=True`) | Safe read-only dashboards, CI inspection, and public/shared assistants |
+| **`owner_readonly`** | `27` (`read` tier) | Allowed (owner opt-in) | Personal owner remote read-only CoS over loopback HTTP + Cloudflare Tunnel |
 | **`inbox_only`** | `1` (`eos_intake_add`) | Write-only quarantine | Blind external intake bots and email bridges |
-| **`cos`** *(default)* | `58` (`read` + `inbox_intake` + `cos_write`) | Allowed (owner opt-in) | Interactive Chief of Staff steering, carding, Pause/Resume, and rollback previews |
-| **`full`** | `60` (all non-escape tools) | Allowed (owner opt-in) | Trusted coding agents claiming and releasing cards (`HUMAN_ONLY_ESCAPE_TOOLS` still denied) |
+| **`cos`** *(default)* | `61` (`read` + `inbox_intake` + `cos_write`) | Allowed (owner opt-in) | Interactive Chief of Staff steering, carding, Pause/Resume, and rollback previews |
+| **`full`** | `63` (all non-escape tools) | Allowed (owner opt-in) | Trusted coding agents claiming and releasing cards (`HUMAN_ONLY_ESCAPE_TOOLS` still denied) |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -246,7 +246,7 @@ When connecting a remote personal assistant (such as an always-on Chief of Staff
 
 - [Inbox Triage & Dual Email Bridge Handbook](INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) — Stream #1 `Inbox` (`INB-*`), Gmail plus-addressing, and `$0` `--watch-inbox` polling
 - [Background Services & Auto-Start Handbook](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) — Cross-platform `eos service` (`launchd`, `systemd --user`, Windows Task Scheduler) and sleep/wake catch-up
-- [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) — All `60` MCP tools, `5` profiles, `8` `eos://` resources, and `16` client presets
+- [Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md) — All `63` MCP tools, `5` profiles, `8` `eos://` resources, and `16` client presets
 - [Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) — Layer `0.5` AI Constitution, Policy Studio, Autopilot v2, and Causal Decision Rollback
 - [Security Model](../../SECURITY.md) — `support@epicos.dev` vulnerability contact, `PRIV-05`, and HTTP MCP defenses
 

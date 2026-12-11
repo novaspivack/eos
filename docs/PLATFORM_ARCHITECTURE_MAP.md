@@ -45,7 +45,7 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.4
    - [7.3 Terminal Control Room (`eos top`) & Build Replays (`eos replay`)](#73-terminal-control-room-eos-top--build-replays-eos-replay)
    - [7.4 Empirical FinOps Ledger, OTLP Receiver & Cost-Per-Card Leaderboards](#74-empirical-finops-ledger-otlp-receiver--cost-per-card-leaderboards)
 8. [IDE, Protocol, Tracker & Automation Integrations](#8-ide-protocol-tracker--automation-integrations)
-   - [8.1 Native MCP Server (`60` Tools, `5` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-60-tools-5-profiles-loopback-http-mcp--16-presets)
+   - [8.1 Native MCP Server (`63` Tools, `5` Profiles, Loopback HTTP MCP & `16` Presets)](#81-native-mcp-server-63-tools-5-profiles-loopback-http-mcp--16-presets)
    - [8.2 Native Agent Client Protocol (`eos acp serve`)](#82-native-agent-client-protocol-eos-acp-serve)
    - [8.3 Official IDE Plugins & `14` Native `/eos*` Slash Commands (`/eos-govern`)](#83-official-ide-plugins--14-native-eos-slash-commands-eos-govern)
    - [8.4 GitHub Bridge, Selective Trackers, Observability Intake & Signed Webhooks](#84-github-bridge-selective-trackers-observability-intake--signed-webhooks)
@@ -57,7 +57,7 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.4
     - [10.1 Rigorous Design Methodology (`/eos-design`) & Adversarial Crucibles](#101-rigorous-design-methodology-eos-design--adversarial-crucibles)
     - [10.2 Hot-Path Profiling & Language-Agnostic Speedup Methodology](#102-hot-path-profiling--language-agnostic-speedup-methodology)
     - [10.3 Customizable Release Playbooks, Formal QA & SRE Incident Ops](#103-customizable-release-playbooks-formal-qa--sre-incident-ops)
-    - [10.4 `23` Card Templates, `9` Mandate Templates, `14` Blueprints & UI Highlight Decks](#104-23-card-templates-9-mandate-templates-14-blueprints--ui-highlight-decks)
+    - [10.4 `23` Card Templates, `9` Mandate Templates, `15` Blueprints & UI Highlight Decks](#104-23-card-templates-9-mandate-templates-15-blueprints--ui-highlight-decks)
 11. [Security, Zero-Trust Sandboxing, Privacy & Governance](#11-security-zero-trust-sandboxing-privacy--governance)
     - [11.1 Out-of-Repo Trusted Runtime (`~/.eos/trusted/`) & Supply-Chain Verification](#111-out-of-repo-trusted-runtime-eostrusted--supply-chain-verification)
     - [11.2 Asymmetric OCI Sandboxes, Cloud Workers & 24h Quotas](#112-asymmetric-oci-sandboxes-cloud-workers--24h-quotas)
@@ -318,9 +318,9 @@ The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local 
 
 EOS plugs directly into the coding agents, editors, issue trackers, and automation pipelines you already run.
 
-### 8.1 Native MCP Server (`60` Tools, `5` Profiles, Loopback HTTP MCP & `16` Presets)
+### 8.1 Native MCP Server (`63` Tools, `5` Profiles, Loopback HTTP MCP & `16` Presets)
 
-`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `eos mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **5 least-privilege profiles** (`readonly`: `25` tools, `owner_readonly`: `25` tools with owner private-stream access, `inbox_only`: `1` blind write-only tool, `cos`: `58` tools, `full`: `60` tools), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `5` profiles, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **16 `--client` presets** (adding `codex`).
+`epic.py mcp serve` runs a pure-stdlib local `stdio` JSON-RPC 2.0 MCP server (plus optional hardened loopback Streamable-HTTP via `eos mcp serve --transport http` with `0o600` hashed bearer tokens, `Mcp-Session-Id` + `2025-06-18` negotiation, SSE `GET /mcp`, and `60 req/min` rate limits) with **5 least-privilege profiles** (`readonly`: `27` tools, `owner_readonly`: `27` tools with owner private-stream access, `inbox_only`: `1` blind write-only tool, `cos`: `61` tools, `full`: `63` tools), `HUMAN_ONLY_ESCAPE_TOOLS` unconditionally denied across all `5` profiles, typed `effect_class` / 5-state `outcome_state` metadata, **8 privacy-filtered `eos://` resources**, and **16 `--client` presets** (adding `codex`).
 
 - **Learn more:** [Chief of Staff MCP Handbook](handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Agent Terminal Permissions](AGENT_PERMISSIONS.md)
 
@@ -404,9 +404,9 @@ Measure-first Tier 0/1/2 performance optimization loops across Python (`cProfile
 
 - **Learn more:** [Releases & Postmortems Handbook](handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [SRE & Incident Operations Handbook](handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)
 
-### 10.4 `23` Card Templates, `9` Mandate Templates, `14` Blueprints & UI Highlight Decks
+### 10.4 `23` Card Templates, `9` Mandate Templates, `15` Blueprints & UI Highlight Decks
 
-Instantiate **23 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`), **9 governance mandate templates** (`epic.py mandate templates`), **14 atomic multi-card loop blueprints** (`epic.py blueprint apply`: adding `knowledge-curator-loop`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
+Instantiate **23 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`), **9 governance mandate templates** (`epic.py mandate templates`), **15 atomic multi-card loop blueprints** (`epic.py blueprint apply`: adding `evaluator-optimizer`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
 
 - **Learn more:** [Templates, Blueprints & UI Highlight Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)
 

@@ -441,7 +441,7 @@ In EOS, **your epic structure and cards are the executable workflow** — you en
 - **Hardening & formal checks:** Add an `S2` card (`depends_on` the build wave) requiring AST ratchets, chaos fuzzing, Lean 4 proofs, or TLA+ verification.
 - **Cold-Eye & Align audit + Human Release Gate:** Add an `S3` audit card comparing implemented code against original specs and `DECISIONS.md`, then paging the owner for final sign-off.
 
-You can scaffold proven workflows in one command using **23 pure-YAML card templates** (`epic.py template list`), **9 governance mandate templates** (`epic.py mandate templates`), and **14 atomic multi-card loop blueprints** (including `hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`, `knowledge-curator-loop`, `rigorous-design-loop`, and `verified-release`) via `epic.py blueprint apply` or the Dashboard **`+ Quick Add`** menu ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
+You can scaffold proven workflows in one command using **23 pure-YAML card templates** (`epic.py template list`), **9 governance mandate templates** (`epic.py mandate templates`), and **15 atomic multi-card loop blueprints** (including `hardened-epic`, `nested-program`, `autoresearch`, `lean-proof-campaign`, `research-discovery`, `knowledge-curator-loop`, `rigorous-design-loop`, `evaluator-optimizer`, and `verified-release`) via `epic.py blueprint apply` or the Dashboard **`+ Quick Add`** menu ([Templates, Blueprints & Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)).
 
 ---
 
@@ -1321,7 +1321,7 @@ python3 eos/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 
 ### 89. How do opt-in External Skill Catalogs (`skills.trusted_catalogs`) and the `.claude/agents/*.md` persona importer stay zero-trust?
 
-- **External Skill Catalogs (`IDE-23`, OFF by default):** Only human-configured `L0` `skills.trusted_catalogs` pinned to immutable 40-char Git commit SHAs can be searched (`eos skills catalog search`) or fetched (`eos skills propose`, MCP `eos_skills_propose_external`). Bundles are inspected via SSRF-guarded Git Trees (`api.github.com`, Markdown-only default), verified against per-skill OSI `LICENSE*` files (overriding repo root), scanned for Unicode Variation-Selector smuggling and Constitution traps, and quarantined as `EXTPROP-*` proposals requiring human TOCTOU SHA-256 admission (`eos skills admit-external` or Dashboard **Audit → Governance**).
+- **External Skill Catalogs (OFF by default):** Only human-configured `L0` `skills.trusted_catalogs` pinned to immutable 40-char Git commit SHAs can be searched (`eos skills catalog search`) or fetched (`eos skills propose`, MCP `eos_skills_propose_external`). Bundles are inspected via SSRF-guarded Git Trees (`api.github.com`, Markdown-only default), verified against per-skill OSI `LICENSE*` files (overriding repo root), scanned for Unicode Variation-Selector smuggling and Constitution traps, and quarantined as `EXTPROP-*` proposals requiring human TOCTOU SHA-256 admission (`eos skills admit-external` or Dashboard **Audit → Governance**).
 - **`.claude/agents/*.md` Persona Importer (`eos personas import`):** Imports agent personas into `eos_repo_config.yaml` with trap scanning, hard rejection of `permissionMode: bypassPermissions`, read-only `Bash` warnings, and direct binding to `eos_llm_router` profiles.
 
 ---
@@ -1336,8 +1336,8 @@ python3 eos/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 
 ### 91. How do `$0` `wait-card` / `--wake-on-release` and the automatic Budget Reclaim lifecycle save tokens?
 
-- **`$0` Wake-on-Release (`D-20261210-06`):** `release`, `reclaim`, and unblocking `done` transitions append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separate from `board read --unread`). Parked agents run `$0` `os.stat()` polling via `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (exit `14`) instead of burning LLM tokens polling.
-- **Budget Reclaim Lifecycle (`IDE-33`):** Raising a paused card's budget and cleanly reclaiming it (`epic.py reclaim <ID>`) automatically resolves the deduplicated `[Budget Escalation]` entry in `_eos/OWNER_INBOX.md`.
+- **`$0` Wake-on-Release:** `release`, `reclaim`, and unblocking `done` transitions append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separate from `board read --unread`). Parked agents run `$0` `os.stat()` polling via `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (exit `14`) instead of burning LLM tokens polling.
+- **Budget Reclaim Lifecycle:** Raising a paused card's budget and cleanly reclaiming it (`epic.py reclaim <ID>`) automatically resolves the deduplicated `[Budget Escalation]` entry in `_eos/OWNER_INBOX.md`.
 
 ---
 
