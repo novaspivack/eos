@@ -68,3 +68,14 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **supersedes:** []
 - **standing:** true
 - **source:** IDE-23 Crucible & Project Owner approval (2026-12-10 22:33 ET).
+
+## D-20261210-06 — Add `$0` Wake-on-Release (`card_freed` / `card_unblocked` + `wait-card` / `board watch --wake-on-release`) to EOS v1.9.4 (`EPIC_033_GOV/S1-03`)
+
+- **date/time (ET):** 2026-12-10 22:40
+- **by:** Project Owner
+- **decision:** Add lightweight `$0`-token wake-on-release support to `EPIC_033_GOV/S1-03`: `epic.py release`, `epic.py reclaim`, and `done` transitions unblocking downstream `depends_on` cards append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separated from human/coordinator unread directives so `board read --unread` and pre-push checks are never polluted, and respecting `PRIV-06` privacy boundaries), paired with `$0` `epic.py wait-card <ID>` and `epic.py board watch --wake-on-release` so waiting agents wake immediately when a card frees up without manual handoff messages or LLM polling.
+- **verbatim:** Add wake on release.
+- **rationale:** Closes the waiting-agent wake gap surfaced by community discussion on refused claims without adding LLM polling burn or directive noise.
+- **supersedes:** []
+- **standing:** true
+- **source:** Project Owner directive (2026-12-10 22:40 ET).

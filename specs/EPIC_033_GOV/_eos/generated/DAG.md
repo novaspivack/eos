@@ -59,7 +59,7 @@ graph TD
   subgraph stage_S1 [S1]
     S1_01["S1-01 · PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schem…"]:::todo
     S1_02["S1-02 · Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --ove…"]:::todo
-    S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim Lifecycle (IDE-3…"]:::todo
+    S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Aut…"]:::todo
     S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::todo
     S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
     S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo

@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schema, L0 Local-Streams Lockdown & 12-Surface Bare-Regex Sweep | todo | — | prefix-stream-config | — | G1 | — |
 | [S1-02](../work/S1-02.md) | Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --override-skeptic, Honest Provenance & Fast-Delete Proof Hardening | todo | — | skeptic-lifecycle-proof | — | G1 | S1-01 |
-| [S1-03](../work/S1-03.md) | Per-Card Budget Breach -> Raise -> Reclaim Lifecycle (IDE-33) & No Auto-Push Policy Standard (IDE-34) | todo | — | budget-push-policy | — | G1 | S1-02 |
+| [S1-03](../work/S1-03.md) | Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) | todo | — | budget-push-policy | — | G1 | S1-02 |
 | [S1-04](../work/S1-04.md) | Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory | todo | — | llm-router | — | G1 | S1-03 |
 | [S1-05](../work/S1-05.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate | todo | — | external-skills | — | G1 | S1-04 |
 | [S1-06](../work/S1-06.md) | Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC_026_AUT Closeout, Evaluator-Optimizer Blueprint, $0 Contextual Recall, Rubric Grader, .claude/agents Importer & MCP 2025-06-18 | todo | — | ecosystem-interop | — | G1 | S1-05 |

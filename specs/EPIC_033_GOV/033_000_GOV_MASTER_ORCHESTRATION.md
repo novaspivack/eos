@@ -58,7 +58,8 @@
 ### Pillar 5 — `IDE-33` (Budget Reclaim Lifecycle), `IDE-34` (No Auto-Push Standard) & Discussion `#5` Polish
 1. **`IDE-33`:** Auto-resolve deduplicated `[Budget Escalation]` Owner Inbox entry upon clean reclaim after budget raise (`epic.py`), add optional orchestrator tick watchdog for unclaimed raised-budget/unblocked cards while Autopilot is off, and document both + empty-chat/zero-token watcher hygiene in `docs/handbooks/FINOPS_AND_DEVICE_QUOTAS_HANDBOOK.md`.
 2. **`IDE-34`:** Standardize 3-tier `push_policy` (`no_push` default, `push_on_release`, narrowed `push_on_complete`), fail closed on `push_on_release` in `eos_remote_transport.py` + `AutoPrGateMatrix.lean`, add `RL-10` contradiction linter in `eos_rules_lint.py`, add advisory `eos guard` warning on unapproved `git push`, and sync `instructions/EOS_AGENT_RULES.md` + `AGENTS.example.md` cleanly under CI context-budget ceilings.
-3. **Discussion `#5` Polish:** Add idempotent `<!-- eos-latest-release:start/end -->` marker refresh in `.github/workflows/release.yml` (non-fatal fallback on 403) + `tests/test_release_workflow.py` coverage.
+3. **`$0` Wake-on-Release (`D-20261210-06`):** On `release`, `reclaim`, and `done` unblocking downstream `depends_on` cards, append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separate from human/coordinator unread directives so `board read --unread` stays clean; `PRIV-06` privacy-safe) + `$0` `epic.py wait-card <ID>` and `epic.py board watch --wake-on-release` so parked agents wake instantaneously with zero LLM polling burn.
+4. **Discussion `#5` Polish:** Add idempotent `<!-- eos-latest-release:start/end -->` marker refresh in `.github/workflows/release.yml` (non-fatal fallback on 403) + `tests/test_release_workflow.py` coverage.
 
 ---
 
