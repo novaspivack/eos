@@ -3836,7 +3836,7 @@ def _create_custom_stream(
         if not is_private and pin_before.get("pinned") and pin_before.get("valid"):
             eos_privacy.pin_repo_privacy_posture(
                 repo_root,
-                str(pin_before.get("pinned_posture") or pin_before.get("actual_posture") or "private_may_publish"),
+                str(pin_before.get("repo_posture") or "private_may_publish"),
                 by="dashboard_human",
                 update_config=False,
             )
@@ -3984,7 +3984,7 @@ def _remove_stream_from_configs(
             if not is_priv_file and pin_before.get("pinned") and pin_before.get("valid"):
                 eos_privacy.pin_repo_privacy_posture(
                     repo_root,
-                    str(pin_before.get("pinned_posture") or pin_before.get("actual_posture") or "private_may_publish"),
+                    str(pin_before.get("repo_posture") or "private_may_publish"),
                     by="dashboard_human",
                     update_config=False,
                 )

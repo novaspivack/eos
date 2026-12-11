@@ -738,3 +738,47 @@ def test_privacy_posture_api_exclude_private_redacts_banner_and_paths(tmp_path: 
     assert "internal/private/" not in payload["banner"]
     assert "Active exceptions" not in payload["banner"]
     assert payload["banner"] == "EOS Privacy Posture: private_may_publish"
+
+
+def test_custom_stream_crud_preserves_pinned_public_posture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Delta Verifier P1 regression: creating & deleting a custom stream on a pinned public repo preserves repo_posture='public'."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("EOS_HOME", str(home))
+    repo = tmp_path / "pinned_pub_crud"
+    (repo / "eos").mkdir(parents=True)
+    (repo / "specs").mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_path.write_text("privacy:\n  repo_posture: public\nstreams:\n  - id: epics\n    kind: epics_dir\n    path: specs\n", encoding="utf-8")
+    eos_privacy.pin_repo_privacy_posture(repo, "public", update_config=False)
+    assert eos_privacy.verify_repo_privacy_pin(repo)["valid"] is True
+
+    ctx = eos_site._RepoContext(
+        repo_id="pinned_pub_crud",
+        raw_repo_id="pinned_pub_crud",
+        repo_name="pinned_pub_crud",
+        repo_root=repo,
+        config_path=cfg_path,
+        extra_streams_path=None,
+        exclude_private=False,
+        requested_writable=True,
+        forced_readonly=False,
+        trust_status="trusted",
+        trust_warnings=[],
+        csrf_token="test-csrf",
+        cache_ttl_seconds=1.0,
+        epic_mod=epic_mod,
+        is_multi_repo=False,
+    )
+    created = eos_site._create_custom_stream(ctx, {"title": "Docs Stream", "id": "docs-stream"}, epic_mod=epic_mod)
+    assert created["ok"] is True
+    pin_after_create = eos_privacy.verify_repo_privacy_pin(repo)
+    assert pin_after_create["valid"] is True, pin_after_create
+    assert pin_after_create["repo_posture"] == "public"
+
+    deleted = eos_site._delete_custom_stream(ctx, {"stream_id": "docs-stream", "confirm": True}, epic_mod=epic_mod)
+    assert deleted["ok"] is True
+    pin_after_delete = eos_privacy.verify_repo_privacy_pin(repo)
+    assert pin_after_delete["valid"] is True, pin_after_delete
+    assert pin_after_delete["repo_posture"] == "public"
