@@ -1,0 +1,22 @@
+---
+description: Preview and apply opt-in composable & bounded-recursive EOS workflows (combining objectives, teams, panels, blueprints, and loops).
+license: AGPL-3.0
+---
+
+# /eos-flow — Composable & Bounded-Recursive EOS Workflows
+
+Workflow slug, topic, or options (optional): `$ARGUMENTS`
+
+*(100% opt-in — never required in lightweight/simple EOS mode; substitute `framework/epic.py` inside the EOS source repo.)*
+
+1. **Discover & preview (`$0`, read-only):**
+   ```sh
+   python3 eos/epic.py workflow list
+   python3 eos/epic.py workflow plan <workflow-slug> --var topic="<topic>"
+   ```
+   Starter workflows: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`. Optional named teams (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`): `python3 eos/epic.py teams list`.
+2. **Apply atomically under `epic_lock` (cycle-checked, bounded depth/cards/loops):**
+   ```sh
+   python3 eos/epic.py workflow apply <workflow-slug> --epic <EPIC_DIR> --var topic="<topic>" --dry-run
+   python3 eos/epic.py workflow apply <workflow-slug> --epic <EPIC_DIR> --var topic="<topic>"
+   ```

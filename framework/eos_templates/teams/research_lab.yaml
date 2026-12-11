@@ -1,0 +1,11 @@
+name: research_lab
+title: "Research Lab Team"
+description: "Opt-in academic, theoretical, and empirical R&D team combining scientific rigor, on-demand research lookup, breakthrough discovery, and subject-matter expertise."
+lead: scientist
+members:
+  - scientist
+  - researcher
+  - breakthrough_strategist
+  - domain_expert
+default_workflow: research-to-spec
+tags: [team, research, science, discovery, breakthrough]

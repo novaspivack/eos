@@ -1,0 +1,12 @@
+name: core_delivery
+title: "Core Delivery Team"
+description: "Opt-in full-SDLC specialist team pairing architecture, requirements, decomposition, security auditing, and living-docs stewardship alongside coding workers."
+lead: solutions_architect
+members:
+  - solutions_architect
+  - requirements_analyst
+  - backlog_decomposer
+  - security_auditor
+  - technical_writer
+default_workflow: full-sdlc-delivery
+tags: [team, delivery, sdlc, engineering]

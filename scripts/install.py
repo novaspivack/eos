@@ -183,6 +183,8 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_templates/blueprints/",
     "eos_templates/cards/",
     "eos_templates/personas/",
+    "eos_templates/teams/",
+    "eos_templates/workflows/",
     "eos_templates/mandates/",
     "eos_templates/constitution/",
 )

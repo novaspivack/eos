@@ -1,0 +1,33 @@
+---
+name: eos-flow
+description: Preview and apply opt-in composable & bounded-recursive EOS workflows (combining objectives, teams, panels, blueprints, and loops).
+license: AGPL-3.0
+---
+
+# /eos-flow — Composable & Bounded-Recursive EOS Workflows
+
+Optional power tool for previewing and applying pure-YAML composable workflows (never required in lightweight/simple EOS mode).
+
+## 1. Discover & Preview a Workflow (`$0`, Read-Only)
+
+List built-in and repo-local composable workflows and blueprints (substitute `framework/epic.py` inside the EOS source repo):
+```sh
+python3 eos/epic.py workflow list
+python3 eos/epic.py workflow plan <workflow-slug> --var topic="<topic>"
+```
+
+## 2. Built-In Starter Workflows & Named Teams (100% Opt-In)
+
+- **`research-to-spec`:** Composes `breakthrough-discovery` -> `dialectical-panel` -> spec lock + `plan_gate`.
+- **`full-sdlc-delivery`:** Composes `product-onramp` -> `rigorous-design-loop` -> hardened delivery + `docs_sync` + `qa_gate`.
+- **`iterative-refinement-loop`:** Bounded `loop:` (`max_iterations: 3`, `evaluator-optimizer`, `on_stall: dialectical-panel`).
+- **Named Teams:** Optionally pair workflows or steps with reusable rosters (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`) via `python3 eos/epic.py teams list`.
+
+## 3. Apply Atomically Under `epic_lock`
+
+Dry-run first, then apply to materialize compliant DAG-wired cards:
+```sh
+python3 eos/epic.py workflow apply <workflow-slug> --epic <EPIC_DIR> --var topic="<topic>" --dry-run
+python3 eos/epic.py workflow apply <workflow-slug> --epic <EPIC_DIR> --var topic="<topic>"
+```
+Every nested `include_workflow:` is cycle-checked and bounded (`max_depth <= 6`, `<= 40` cards, `loop.max_iterations <= 10`).

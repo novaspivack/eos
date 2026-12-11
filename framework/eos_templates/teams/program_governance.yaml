@@ -1,0 +1,11 @@
+name: program_governance
+title: "Program Governance Team"
+description: "Opt-in cross-epic portfolio and release stewardship team coordinating multi-wave DAGs, security audits, backlog hygiene, bulk shifts, and living documentation."
+lead: program_manager
+members:
+  - program_manager
+  - security_auditor
+  - backlog_curator
+  - technical_writer
+default_workflow: nested-program
+tags: [team, program, governance, portfolio, release]

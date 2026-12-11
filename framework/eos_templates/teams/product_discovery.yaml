@@ -1,0 +1,11 @@
+name: product_discovery
+title: "Product Discovery Team"
+description: "Opt-in discovery and specification team turning open-ended goals into verified requirements, domain-grounded designs, and curated backlogs."
+lead: requirements_analyst
+members:
+  - requirements_analyst
+  - domain_expert
+  - solutions_architect
+  - backlog_curator
+default_workflow: product-onramp
+tags: [team, product, discovery, specs, backlog]
