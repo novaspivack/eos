@@ -1,21 +1,18 @@
-EOS v1.9.4 (EPIC_033_GOV) — Gate 2 Cold Cross-Model @verifier Audit Receipt
-Timestamp: 2026-12-11 02:23 ET
-Auditor: verifier (Gemini 4 Neon High, read-only)
-Audited HEAD: 88b392e64ec6a9b9b28b21f08714a06849f480bf
-
-Round 1:
-- Cross-Seam Bug Hunter (@hunter, Neon): 2 P0, 7 P1, 5 P2
-- Cold @verifier (@verifier, Neon): 2 P0, 4 P1, 3 P2
-- Remediated across commits c7a890c, b63f88f, 88b392e (all P0/P1/P2 fixed + regression tests added).
-
-Round 2 Delta Re-Audit on 88b392e64ec6a9b9b28b21f08714a06849f480bf:
-- scripts/check_eos_invariants.py: PASS
-- scripts/export_eos_tables_to_lean.py --check: PASS
-- epic.py check-rules --strict: PASS (0 error(s), 0 warning(s), 0 info)
-- epic.py check-privacy --strict: PASS (0 error(s), 0 warning(s))
-- epic.py stale --strict: PASS (0 stale evidence paths)
-- epic.py doctor --no-global --strict: PASS (0 error(s), 0 warning(s))
-- epic.py validate --strict (EPIC_001_DEM, EPIC_029_V18, EPIC_030_V19, EPIC_033_GOV): PASS
-- pytest (v1.9.4 + Wave-2 + README/QUICKSTART + Lean + Assistant): 141 passed
-
+EOS v1.10.0 Cold Cross-Model Verifier Receipt
+===============================================
+Auditor: verifier-r2 (Gemini 4 Neon High, read-only)
+Audited HEAD: 5b8e7a03be3db9a4e81752aedea33b42008c1a48
+Date (ET): 2026-12-11 08:23 AM ET
 VERDICT: PASS (0 P0, 0 P1, 0 P2)
+
+Verified:
+- All 16 prior Option C audit findings resolved (57a96d6, c06de99)
+- All 4 Round-2 Crucible Remediation cards resolved & verified (S1-16-01..S1-19-01: c5d188b, e220349, c152c78, 42f5865, c32f80e, 893baac)
+- All 4 Cold Verifier R2 findings resolved (P0-1, P1-1, P1-2, P1-3: 9c80780)
+- Gate 5 multi-user identity preservation & count sync resolved (5b8e7a0)
+- Full pytest suite: 2,593 passed, 1 skipped, 0 failed across 217 test files
+- Lean 4 (leanprover/lean4:v4.14.0): 63 modules / 550 public (462 decide) + 164 private = 714 theorems, 0 sorry, 0 axiom
+- TLA+ / TLC: 10 models / 20 Fixed+Buggy configs, 2,994,940 total states
+- scripts/check_eos_invariants.py: PASS (incl. 14 docs/i18n/ front-door parity & 14-locale 2,379-key Dashboard UI)
+- scripts/export_eos_tables_to_lean.py --check: PASS
+- epic.py check-rules --strict: 0/0/0; check-privacy --strict: 0/0; doctor --no-global --strict: 0/0; stale --strict: 0
