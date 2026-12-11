@@ -180,6 +180,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "site_assets/i18n/",
     "eos_templates/blueprints/",
     "eos_templates/cards/",
+    "eos_templates/personas/",
     "eos_templates/mandates/",
     "eos_templates/constitution/",
 )

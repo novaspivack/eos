@@ -1,0 +1,69 @@
+name: product-onramp
+title: "Product Onramp & Spec-to-Backlog Loop"
+description: "Repo Map (when has_existing_code=true) -> Requirements (Gherkin) -> Architecture -> Parallel Decompose + Security Precheck (when include_security_precheck=true) -> Backlog Curate -> Human Sign-Off."
+vars:
+  product: "Target Product"
+  has_existing_code: "true"
+  include_security_precheck: "true"
+cards:
+  - key: map
+    stage: S1
+    when: "has_existing_code=true"
+    persona: codebase_mapper
+    title: "Map Existing Codebase Architecture: {{product}}"
+    owns_paths:
+      - docs/REPO_MAP.md
+    tags: [onramp, mapping]
+    scope: "Inspect repository modules, entrypoints, data flows, and test suites for {{product}}, writing a concise subsystem map to docs/REPO_MAP.md."
+    acceptance: "docs/REPO_MAP.md accurately documents key modules, entrypoints, and test commands without editing source code."
+  - key: requirements
+    stage: S1
+    persona: requirements_analyst
+    ac_format: gherkin
+    title: "Capture Requirements & Gherkin Acceptance Criteria: {{product}}"
+    depends_on: [map]
+    tags: [onramp, requirements, gherkin]
+    scope: "Synthesize user journeys, constraints, non-goals, and Gherkin (Given/When/Then) acceptance criteria for {{product}} under specs/."
+    acceptance: |
+      Given approved product goals for {{product}}
+      When requirements are documented under specs/
+      Then every user story has testable Given/When/Then acceptance criteria and explicit non-goals.
+  - key: architecture
+    stage: S1
+    persona: solutions_architect
+    title: "Author Solutions Architecture & Seam Contracts: {{product}}"
+    depends_on: [requirements]
+    tags: [onramp, architecture]
+    scope: "Define subsystem boundaries, API/data contracts, failure modes, and security posture for {{product}} under specs/ and docs/."
+    acceptance: "Architecture specification covers interfaces, data invariants, cross-seam impacts, and rollback/migration considerations."
+  - key: decompose
+    stage: S2
+    persona: backlog_decomposer
+    title: "Decompose Architecture into Atomic DAG Cards: {{product}}"
+    depends_on: [architecture]
+    tags: [onramp, planning]
+    scope: "Decompose {{product}} stories into <= 5 atomic work cards per story under specs/**/_eos/work/*.md with wired depends_on and disjoint owns_paths."
+    acceptance: "All implementation cards have <= 5 atomic tasks per story, acyclic depends_on DAG, and disjoint owns_paths."
+  - key: security_precheck
+    stage: S2
+    when: "include_security_precheck=true"
+    persona: security_auditor
+    title: "Read-Only Security & Threat Pre-Check: {{product}}"
+    depends_on: [architecture]
+    tags: [onramp, security, audit]
+    scope: "Perform a strictly read-only security and trust-boundary pre-check of the proposed {{product}} architecture and dependencies."
+    acceptance: "All P0/P1 threat-model risks, containment boundaries, and privacy invariants are documented prior to build."
+  - key: curate
+    stage: S2
+    persona: backlog_curator
+    title: "Curate Backlog Hygiene & Recall Coherence: {{product}}"
+    depends_on: [decompose, security_precheck]
+    tags: [onramp, hygiene]
+    scope: "Run $0 `epic.py backlog hygiene` and `eos recall` across {{product}} cards to verify zero duplicates, broken dependencies, or missing acceptance criteria."
+    acceptance: "Backlog hygiene report confirms zero duplicate clusters, zero broken deps, and clean readiness score."
+  - key: signoff
+    template: human-gate
+    stage: S3
+    title: "Owner Onramp & Build Readiness Sign-Off: {{product}}"
+    depends_on: [curate]
+    question: "Approve {{product}} requirements, architecture, decomposed backlog DAG, and security pre-check to start implementation?"

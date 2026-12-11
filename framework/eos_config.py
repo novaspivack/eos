@@ -156,6 +156,8 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "superseded_by": "list[str]",
     "enriched_at": "str",
     "enrichment_status": "str",
+    "persona": "str",
+    "ac_format": "str",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
 
@@ -1229,6 +1231,16 @@ def evaluate_card_enrichment_policy(
     if mode not in VALID_STREAM_ENRICHMENT_MODES:
         mode = "off"
 
+    opt_persona = str(raw_enr.get("persona") or "").strip() or None
+    opt_ac_format = str(raw_enr.get("ac_format") or "").strip().lower() or None
+
+    def _with_enrichment_hints(payload: dict[str, Any]) -> dict[str, Any]:
+        if opt_persona is not None:
+            payload["persona"] = opt_persona
+        if opt_ac_format is not None:
+            payload["ac_format"] = opt_ac_format
+        return payload
+
     clean_status = str(enrichment_status or "").strip().lower()
     skip_if_spec = bool(raw_enr.get("skip_if_spec_exists", True))
     already_enriched = bool(
@@ -1238,31 +1250,31 @@ def evaluate_card_enrichment_policy(
     )
 
     if no_enrich:
-        return {
+        return _with_enrichment_hints({
             "mode": mode,
             "enrichment_needed": False,
             "already_enriched": already_enriched,
             "reason": "disabled_by_flag",
             "steps": [],
-        }
+        })
 
     if mode == "off" and not force_enrich:
-        return {
+        return _with_enrichment_hints({
             "mode": "off",
             "enrichment_needed": False,
             "already_enriched": already_enriched,
             "reason": "policy_off",
             "steps": [],
-        }
+        })
 
     if already_enriched and not force_enrich:
-        return {
+        return _with_enrichment_hints({
             "mode": mode,
             "enrichment_needed": False,
             "already_enriched": True,
             "reason": "already_enriched",
             "steps": [],
-        }
+        })
 
     eff_mode = mode if mode != "off" else "local_links"
     clean_creator = str(created_by or "owner").strip().lower()
@@ -1271,37 +1283,37 @@ def evaluate_card_enrichment_policy(
     if isinstance(raw_creators, (list, tuple)) and raw_creators and not force_enrich:
         allowed_creators = {str(c).strip().lower() for c in raw_creators if str(c).strip()}
         if clean_creator not in allowed_creators and creator_bucket not in allowed_creators:
-            return {
+            return _with_enrichment_hints({
                 "mode": eff_mode,
                 "enrichment_needed": False,
                 "already_enriched": already_enriched,
                 "reason": f"creator_{clean_creator}_excluded",
                 "steps": [],
-            }
+            })
 
     raw_stages = raw_enr.get("trigger_for_stages")
     if isinstance(raw_stages, (list, tuple)) and raw_stages and not force_enrich:
         allowed_stages = {str(s).strip().upper() for s in raw_stages if str(s).strip()}
         if str(stage or "").strip().upper() not in allowed_stages:
-            return {
+            return _with_enrichment_hints({
                 "mode": eff_mode,
                 "enrichment_needed": False,
                 "already_enriched": already_enriched,
                 "reason": f"stage_{stage or 'none'}_excluded",
                 "steps": [],
-            }
+            })
 
     raw_types = raw_enr.get("trigger_for_entity_types")
     if isinstance(raw_types, (list, tuple)) and raw_types and not force_enrich:
         allowed_types = {str(t).strip().lower() for t in raw_types if str(t).strip()}
         if str(entity_type or "").strip().lower() not in allowed_types:
-            return {
+            return _with_enrichment_hints({
                 "mode": eff_mode,
                 "enrichment_needed": False,
                 "already_enriched": already_enriched,
                 "reason": f"entity_type_{entity_type or 'none'}_excluded",
                 "steps": [],
-            }
+            })
 
     raw_steps = raw_enr.get("steps")
     if isinstance(raw_steps, (list, tuple)) and raw_steps:
@@ -1312,13 +1324,13 @@ def evaluate_card_enrichment_policy(
         has_url = any(str(u).strip().lower().startswith(("http://", "https://")) for u in (external_refs or ()))
         steps = ["local_related_links", "web_research_teardown" if has_url else "background_scope_enrich"]
 
-    return {
+    return _with_enrichment_hints({
         "mode": eff_mode,
         "enrichment_needed": True,
         "already_enriched": already_enriched,
         "reason": "forced_by_flag" if force_enrich else "matched_stream_enrichment_policy",
         "steps": steps,
-    }
+    })
 
 
 def resolve_stream_settings(
@@ -5199,7 +5211,13 @@ def validate_plan_gate_config(cfg: dict[str, Any] | None) -> list[str]:
         return ["plan_gate must be a mapping"]
 
     errors: list[str] = []
-    bool_keys = ("enabled", "require_spec", "require_plan_and_test_plan", "lock_even_for_human")
+    bool_keys = (
+        "enabled",
+        "require_spec",
+        "require_plan_and_test_plan",
+        "lock_even_for_human",
+        "require_gherkin_ac",
+    )
     list_keys = ("crucible_tags", "spec_checks", "compliance_policies")
     known = set(bool_keys) | set(list_keys) | {"require_crucible", "playbook_path", "playbook_paths"}
     unknown = sorted(str(k) for k in raw if str(k) not in known)
@@ -5291,4 +5309,73 @@ def validate_qa_gate_config(cfg: dict[str, Any] | None) -> list[str]:
         sr = raw["surface_rules"]
         if not isinstance(sr, list) or not all(isinstance(r, dict) for r in sr):
             errors.append("qa_gate.surface_rules must be a list of mappings")
+    return errors
+
+
+VALID_PERSONA_RESEARCH_ACCESS: tuple[str, ...] = ("local_only", "related_repos", "web_and_apis")
+_PERSONA_CONFIG_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def validate_personas_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``personas:`` mapping in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("personas")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["personas must be a mapping"]
+
+    errors: list[str] = []
+    for pname, pspec in raw.items():
+        if not isinstance(pname, str) or not pname.strip() or not _PERSONA_CONFIG_SLUG_RE.fullmatch(pname.strip()):
+            errors.append(
+                f"personas key {pname!r} must be a valid slug matching {_PERSONA_CONFIG_SLUG_RE.pattern}"
+            )
+            continue
+        slug = pname.strip()
+        if not isinstance(pspec, dict):
+            errors.append(f"personas.{slug} must be a mapping")
+            continue
+        if "role" in pspec and pspec["role"] is not None:
+            if not isinstance(pspec["role"], str) or not pspec["role"].strip():
+                errors.append(f"personas.{slug}.role must be a non-empty string")
+        if "can_edit_code" in pspec and pspec["can_edit_code"] is not None:
+            if not isinstance(pspec["can_edit_code"], bool):
+                errors.append(f"personas.{slug}.can_edit_code must be a boolean")
+        if "allowed_write_paths" in pspec and pspec["allowed_write_paths"] is not None:
+            awp = pspec["allowed_write_paths"]
+            if not isinstance(awp, list) or not all(isinstance(x, str) and x.strip() and "\x00" not in x for x in awp):
+                errors.append(f"personas.{slug}.allowed_write_paths must be a list of non-empty path strings")
+            else:
+                for pat in awp:
+                    norm_p = pat.strip().replace("\\", "/")
+                    while norm_p.startswith("./"):
+                        norm_p = norm_p[2:]
+                    parts = [seg for seg in norm_p.split("/") if seg]
+                    if (
+                        not parts
+                        or norm_p.startswith("/")
+                        or norm_p.startswith("~")
+                        or re.match(r"^[A-Za-z]:", norm_p)
+                        or ".." in Path(norm_p).parts
+                        or any(ch in "*?[" for ch in parts[0])
+                    ):
+                        errors.append(
+                            f"personas.{slug}.allowed_write_paths entry {pat!r} must be repo-relative with a literal top-level directory"
+                        )
+        if "research_access" in pspec and pspec["research_access"] is not None:
+            ra = pspec["research_access"]
+            if not isinstance(ra, str) or ra.strip().lower() not in VALID_PERSONA_RESEARCH_ACCESS:
+                errors.append(
+                    f"personas.{slug}.research_access must be one of {', '.join(VALID_PERSONA_RESEARCH_ACCESS)}"
+                )
+        for str_k in ("model_profile", "recommended_model_tier", "default_ac_format", "brief_guidance", "source_format", "template"):
+            if str_k in pspec and pspec[str_k] is not None and not isinstance(pspec[str_k], str):
+                errors.append(f"personas.{slug}.{str_k} must be a string")
+        if "composable_capability" in pspec and pspec["composable_capability"] is not None:
+            if not isinstance(pspec["composable_capability"], bool):
+                errors.append(f"personas.{slug}.composable_capability must be a boolean")
     return errors

@@ -20,7 +20,7 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Sequence
 
 try:
     from _atomic import atomic_write_text
@@ -79,6 +79,7 @@ _BIDI_AND_TAG_CHARS_RE = re.compile(
 # Closing tag breakout neutralization (case-insensitive)
 _UNTRUSTED_CLOSE_RE = re.compile(r"<\s*/\s*(untrusted_)", re.IGNORECASE)
 _SNAPSHOT_CLOSE_RE = re.compile(r"<\s*/\s*(eos_snapshot_data\b)", re.IGNORECASE)
+_REPO_MAP_CLOSE_RE = re.compile(r"<\s*/\s*(eos_repo_map_data\b)", re.IGNORECASE)
 
 _SAFE_KIND_RE = re.compile(r"[^a-zA-Z0-9_]")
 _SAFE_TIER_RE = re.compile(r"[^a-zA-Z0-9_-]")
@@ -198,6 +199,7 @@ def sanitize_untrusted_text(text: str | None) -> str:
     # Neutralize closing tag breakouts
     s = _UNTRUSTED_CLOSE_RE.sub(r"<\/\1", s)
     s = _SNAPSHOT_CLOSE_RE.sub(r"<\/\1", s)
+    s = _REPO_MAP_CLOSE_RE.sub(r"<\/\1", s)
     return s
 
 
@@ -457,9 +459,9 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
 
     Included fields: ``id``, ``title``, ``stage``, ``owns_paths`` (normalized sorted list),
     ``spec``, ``decisions``, ``depends_on``, ``resources``, ``wake_on`` (normalized excluding
-    ``snoozed_until``, included ONLY when non-empty), optional v1.9.0 execution-relevant fields
-    (``depends_on_decision``, ``depends_on_repo``, ``schedule``, ``source_visibility`` — included
-    ONLY when non-empty so legacy hashes stay backward-compatible), and
+    ``snoozed_until``, included ONLY when non-empty), optional v1.9.0+ execution-relevant fields
+    (``depends_on_decision``, ``depends_on_repo``, ``schedule``, ``source_visibility``,
+    ``persona`` — included ONLY when non-empty so legacy hashes stay backward-compatible), and
     ``strip_history_section(card_body).strip()``.
     Explicitly excludes ``priority``, ``hold``, ``hold_reason``, ``updated``, ``status``,
     ``agent``, ``claim_epoch``, ``session_id``, ``session_tool``, ``created_by``,
@@ -511,6 +513,10 @@ def canonical_card_execution_hash(card_fields: dict[str, Any], card_body: str) -
     src_vis = str(fields.get("source_visibility") or "").strip()
     if src_vis:
         payload["source_visibility"] = src_vis
+
+    persona_val = str(fields.get("persona") or "").strip()
+    if persona_val:
+        payload["persona"] = persona_val
 
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -874,19 +880,154 @@ class PersonaImportError(ValueError):
     """Raised when importing an external agent persona fails zero-trust security or schema checks."""
 
 
-def is_doc_or_spec_path(rel_path: str) -> bool:
-    """Return True iff ``rel_path`` is strictly inside ``docs/``, ``specs/``, ``*.md``, or ``*.txt``."""
-    norm = _normalize_rel_path(rel_path)
+_SAFE_DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".rst", ".adoc"})
+_FORBIDDEN_DOC_BASENAMES_LOWER: frozenset[str] = frozenset({"agents.md", "claude.md", "gemini.md"})
+_FORBIDDEN_DOC_EXACT_PATHS_LOWER: frozenset[str] = frozenset({
+    "docs/qa_playbook.md",
+    "docs/compliance_playbook.md",
+    "eos/qa_playbook.md",
+})
+MAX_REPO_MAP_BYTES: int = 128 * 1024
+
+
+def is_doc_or_spec_path(rel_path: str, repo_root: Path | str | None = None) -> bool:
+    """Return True iff ``rel_path`` is a safe doc/spec path (`.md`/`.rst`/`.adoc` under `docs/` or `specs/`)."""
+    if not isinstance(rel_path, str):
+        return False
+    raw = rel_path.strip()
+    if not raw or "\x00" in raw or raw.startswith("/") or raw.startswith("~") or re.match(r"^[A-Za-z]:", raw):
+        return False
+    if any(ch in _GLOB_META_CHARS for ch in raw):
+        return False
+    norm = _normalize_rel_path(raw)
     if not norm or norm in (".", "..") or norm.startswith("/"):
         return False
+    parts = PurePosixPath(norm).parts
+    if not parts or ".." in parts:
+        return False
+
     low = norm.lower()
-    if low == "docs" or low.startswith("docs/"):
-        return True
-    if low == "specs" or low.startswith("specs/"):
-        return True
-    if low.endswith(".md") or low.endswith(".txt"):
-        return True
-    return False
+    if low in _FORBIDDEN_DOC_EXACT_PATHS_LOWER:
+        return False
+    if parts[-1].lower() in _FORBIDDEN_DOC_BASENAMES_LOWER:
+        return False
+    for pat in DEFAULT_PROTECTED_PATHS:
+        if _matches_protected_pattern(norm, pat, case_insensitive=True):
+            return False
+
+    if not (low.startswith("docs/") or low.startswith("specs/")):
+        return False
+    if PurePosixPath(low).suffix not in _SAFE_DOC_EXTENSIONS:
+        return False
+
+    if repo_root is not None:
+        try:
+            rr = Path(repo_root).expanduser()
+            if os.path.islink(str(rr)) or rr.is_symlink():
+                return False
+            rr_resolved = rr.resolve()
+            cur = rr
+            for part in parts:
+                cur = cur / part
+                if os.path.islink(str(cur)) or cur.is_symlink():
+                    return False
+            cand_resolved = Path(os.path.realpath(str(rr / norm)))
+            if not cand_resolved.is_relative_to(rr_resolved):
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _glob_match_parts(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
+    """Match normalized path segments against pattern segments supporting ``**``."""
+    memo: dict[tuple[int, int], bool] = {}
+
+    def _dp(i: int, j: int) -> bool:
+        key = (i, j)
+        if key in memo:
+            return memo[key]
+        if j == len(pat_parts):
+            res = i == len(path_parts)
+        elif pat_parts[j] == "**":
+            res = _dp(i, j + 1) or (i < len(path_parts) and _dp(i + 1, j))
+        elif i < len(path_parts) and fnmatch.fnmatchcase(path_parts[i], pat_parts[j]):
+            res = _dp(i + 1, j + 1)
+        else:
+            res = False
+        memo[key] = res
+        return res
+
+    return _dp(0, 0)
+
+
+def _matches_allowed_write_path(rel_path: str, pattern: str) -> bool:
+    norm_path = _normalize_rel_path(rel_path)
+    norm_pat = _normalize_rel_path(pattern)
+    if not norm_path or not norm_pat:
+        return False
+    if norm_pat.startswith("/") or norm_pat.startswith("~") or ".." in PurePosixPath(norm_pat).parts:
+        return False
+    if is_broad_wildcard_pattern(norm_pat):
+        return False
+    p_parts = tuple(seg for seg in norm_path.split("/") if seg)
+    pat_parts = tuple(seg for seg in norm_pat.split("/") if seg)
+    if not p_parts or not pat_parts:
+        return False
+    return _glob_match_parts(p_parts, pat_parts)
+
+
+def _matches_any_allowed_write_path(rel_path: str, patterns: list[str] | tuple[str, ...]) -> bool:
+    if not patterns:
+        return False
+    return any(_matches_allowed_write_path(rel_path, pat) for pat in patterns)
+
+
+def _build_persona_record(pname: str, pspec: dict[str, Any]) -> dict[str, Any]:
+    out_p: dict[str, Any] = {
+        "name": pname,
+        "role": str(pspec.get("role") or pname).strip().lower(),
+        "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
+    }
+    if str(pspec.get("model_profile") or "").strip():
+        out_p["model_profile"] = str(pspec["model_profile"]).strip()
+    if "allowed_write_paths" in pspec and pspec["allowed_write_paths"] is not None:
+        raw_awp = pspec["allowed_write_paths"]
+        if isinstance(raw_awp, (list, tuple)):
+            out_p["allowed_write_paths"] = _normalize_str_list(raw_awp, as_paths=True)
+        elif isinstance(raw_awp, str):
+            out_p["allowed_write_paths"] = _normalize_str_list([raw_awp], as_paths=True)
+        else:
+            out_p["allowed_write_paths"] = []
+    if str(pspec.get("recommended_model_tier") or "").strip():
+        out_p["recommended_model_tier"] = str(pspec["recommended_model_tier"]).strip().lower()
+    if str(pspec.get("default_ac_format") or "").strip():
+        out_p["default_ac_format"] = str(pspec["default_ac_format"]).strip().lower()
+    if "composable_capability" in pspec and pspec["composable_capability"] is not None:
+        out_p["composable_capability"] = _coerce_bool_opt(pspec.get("composable_capability"), False)
+    if str(pspec.get("research_access") or "").strip():
+        out_p["research_access"] = str(pspec["research_access"]).strip().lower()
+    if str(pspec.get("brief_guidance") or "").strip():
+        out_p["brief_guidance"] = str(pspec["brief_guidance"]).strip()
+    return out_p
+
+
+def _lookup_exact_persona(slug: str | None, config: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(config, dict):
+        return None
+    raw_personas = config.get("personas")
+    if not isinstance(raw_personas, dict) or not raw_personas:
+        return None
+    clean_slug = str(slug or "").strip().lower()
+    if not clean_slug:
+        return None
+    for raw_name, raw_spec in raw_personas.items():
+        if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(raw_spec, dict):
+            continue
+        pname = raw_name.strip()
+        if pname.lower() == clean_slug:
+            return _build_persona_record(pname, raw_spec)
+    return None
 
 
 def resolve_agent_persona(
@@ -912,14 +1053,7 @@ def resolve_agent_persona(
 
     for p_low, pname, pspec in normalized_entries:
         if clean_agent == p_low:
-            out_p = {
-                "name": pname,
-                "role": str(pspec.get("role") or pname).strip().lower(),
-                "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
-            }
-            if str(pspec.get("model_profile") or "").strip():
-                out_p["model_profile"] = str(pspec["model_profile"]).strip()
-            return out_p
+            return _build_persona_record(pname, pspec)
 
     prefix_matches = [
         (len(p_low), pname, pspec)
@@ -929,14 +1063,7 @@ def resolve_agent_persona(
     if prefix_matches:
         prefix_matches.sort(key=lambda item: (-item[0], item[1]))
         _plen, pname, pspec = prefix_matches[0]
-        out_p = {
-            "name": pname,
-            "role": str(pspec.get("role") or pname).strip().lower(),
-            "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
-        }
-        if str(pspec.get("model_profile") or "").strip():
-            out_p["model_profile"] = str(pspec["model_profile"]).strip()
-        return out_p
+        return _build_persona_record(pname, pspec)
     return None
 
 
@@ -944,26 +1071,115 @@ def check_persona_claim_permission(
     agent_id: str | None,
     owns_paths: list[str] | tuple[str, ...] | None,
     config: dict[str, Any] | None,
+    *,
+    card_persona: str | None = None,
+    repo_root: Path | str | None = None,
+    enforce_empty_owns: bool = False,
 ) -> dict[str, Any]:
-    """Check whether ``agent_id`` may claim ``owns_paths`` under configured ``personas:``."""
-    persona = resolve_agent_persona(agent_id, config)
+    """Check whether ``agent_id`` and optional ``card_persona`` may claim ``owns_paths``."""
+    agent_persona = resolve_agent_persona(agent_id, config)
+    card_p_slug = str(card_persona or "").strip()
+    card_persona_obj: dict[str, Any] | None = None
+
+    if card_p_slug:
+        card_persona_obj = _lookup_exact_persona(card_p_slug, config)
+        if card_persona_obj is None:
+            return {
+                "allowed": False,
+                "code": "persona_not_enabled",
+                "persona": None,
+                "agent_persona": agent_persona,
+                "card_persona": None,
+                "code_paths": [],
+                "disallowed_paths": [],
+                "reason": (
+                    f"Persona '{card_p_slug}' is not enabled in eos/eos_repo_config.yaml; "
+                    f"run 'epic.py personas enable {card_p_slug}' first."
+                ),
+            }
+
+    active_personas = [p for p in (card_persona_obj, agent_persona) if p is not None]
     norm_owns = _normalize_str_list(owns_paths, as_paths=True)
-    code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p)]
-    if persona is not None and not persona["can_edit_code"] and code_paths:
+    if not active_personas:
+        code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p, repo_root=repo_root)]
         return {
-            "allowed": False,
-            "persona": persona,
+            "allowed": True,
+            "code": "ok",
+            "persona": None,
+            "agent_persona": None,
+            "card_persona": None,
             "code_paths": code_paths,
-            "reason": (
-                f"Agent {agent_id!r} matches read-only persona {persona['name']!r} "
-                f"(role={persona['role']}, can_edit_code=false) and cannot claim or edit code paths: "
-                f"{', '.join(code_paths)}"
-            ),
+            "disallowed_paths": [],
+            "reason": "",
         }
+
+    effective_can_edit_code = all(bool(p.get("can_edit_code", True)) for p in active_personas)
+    restrictive_persona = next((p for p in active_personas if not bool(p.get("can_edit_code", True))), active_personas[0])
+    declared_write_lists = [
+        list(p["allowed_write_paths"])
+        for p in active_personas
+        if "allowed_write_paths" in p and p["allowed_write_paths"] is not None
+    ]
+
+    code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p, repo_root=repo_root)]
+    if not effective_can_edit_code:
+        if enforce_empty_owns and not norm_owns:
+            return {
+                "allowed": False,
+                "code": "readonly_empty_owns_paths",
+                "persona": restrictive_persona,
+                "agent_persona": agent_persona,
+                "card_persona": card_persona_obj,
+                "code_paths": [],
+                "disallowed_paths": [],
+                "reason": (
+                    f"Read-only persona {restrictive_persona['name']!r} "
+                    f"(role={restrictive_persona['role']}, can_edit_code=false) "
+                    f"cannot claim empty owns_paths when enforce_empty_owns=True."
+                ),
+            }
+
+        out_of_scope_paths: list[str] = []
+        if declared_write_lists and norm_owns:
+            for p_item in norm_owns:
+                if not all(_matches_any_allowed_write_path(p_item, awp) for awp in declared_write_lists):
+                    out_of_scope_paths.append(p_item)
+
+        disallowed_paths = list(dict.fromkeys([*code_paths, *out_of_scope_paths]))
+        if disallowed_paths:
+            actor_desc = (
+                f"Agent {agent_id!r} / card persona {card_persona_obj['name']!r}"
+                if card_persona_obj is not None
+                else f"Agent {agent_id!r}"
+            )
+            detail = (
+                "outside allowed_write_paths / non-doc paths"
+                if out_of_scope_paths
+                else "code paths"
+            )
+            return {
+                "allowed": False,
+                "code": "persona_write_scope_denied" if out_of_scope_paths else "readonly_persona_code_path",
+                "persona": restrictive_persona,
+                "agent_persona": agent_persona,
+                "card_persona": card_persona_obj,
+                "code_paths": code_paths,
+                "disallowed_paths": disallowed_paths,
+                "reason": (
+                    f"{actor_desc} matches read-only persona {restrictive_persona['name']!r} "
+                    f"(role={restrictive_persona['role']}, can_edit_code=false) and cannot claim or edit "
+                    f"{detail}: {', '.join(disallowed_paths)}"
+                ),
+            }
+
     return {
         "allowed": True,
-        "persona": persona,
+        "code": "ok",
+        "persona": restrictive_persona,
+        "agent_persona": agent_persona,
+        "card_persona": card_persona_obj,
         "code_paths": code_paths,
+        "disallowed_paths": [],
         "reason": "",
     }
 
@@ -1329,6 +1545,213 @@ def map_claude_model_to_router_profile(
     }
 
 
+def resolve_model_tier_to_router_profile(
+    hint: Any,
+    repo_root: Path | str | None = None,
+) -> str:
+    """Resolve vendor-neutral tier hints (``zero|low|standard|frontier|inherit``) or profile names safely."""
+    try:
+        import eos_llm_router  # noqa: PLC0415
+    except ImportError:
+        from . import eos_llm_router  # type: ignore[no-redef]
+
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path.cwd().resolve()
+    cfg = eos_llm_router.load_effective_models_config(eff_root, surface="headless_worker")
+    profiles = dict(cfg.get("profiles") or {})
+    if "local_default" not in profiles:
+        profiles["local_default"] = {"provider": "local", "model": "eos-local", "cost_tier": "zero", "enabled": True}
+    enabled_profiles = {
+        pname: pcfg
+        for pname, pcfg in profiles.items()
+        if isinstance(pcfg, dict) and bool(pcfg.get("enabled", True))
+    } or {"local_default": profiles["local_default"]}
+
+    surfaces = cfg.get("surfaces") or {}
+    raw_hint = str(hint or "").strip()
+    hint_low = raw_hint.lower()
+
+    if not hint_low or hint_low == "inherit":
+        surf_prof = str(
+            (surfaces.get("headless_worker") or {}).get("profile")
+            or cfg.get("selected_profile")
+            or "local_default"
+        ).strip()
+        return surf_prof if surf_prof in enabled_profiles else "local_default"
+
+    for pname in enabled_profiles:
+        if pname.lower() == hint_low:
+            return pname
+
+    tier_preferences: dict[str, tuple[str, ...]] = {
+        "zero": ("zero",),
+        "low": ("low", "zero"),
+        "standard": ("standard", "low", "zero"),
+        "frontier": ("frontier", "standard", "low", "zero"),
+    }
+    prefs = tier_preferences.get(hint_low)
+    if prefs is not None:
+        for target_tier in prefs:
+            candidates = [
+                pname
+                for pname, pcfg in sorted(enabled_profiles.items())
+                if str(pcfg.get("cost_tier") or "").strip().lower() == target_tier and pname != "local_default"
+            ]
+            if candidates:
+                return candidates[0]
+        return "local_default"
+
+    return "local_default"
+
+
+def format_repo_map_brief_block(
+    repo_root: Path | str,
+    owns_paths: Sequence[str] | tuple[str, ...] = (),
+    max_chars: int = 3500,
+    max_lines: int = 80,
+    trust_tier: str = "local_self",
+) -> str:
+    """Safely read, sanitize, PRIV-06-filter, path-slice, and fence ``docs/REPO_MAP.md``."""
+    _ = trust_tier  # Always emits dedicated reference_only fence even in solo local_self mode.
+    try:
+        rr = Path(repo_root).expanduser()
+        if os.path.islink(str(rr)) or rr.is_symlink():
+            return ""
+        rr_resolved = rr.resolve()
+        docs_dir = rr / "docs"
+        if os.path.islink(str(docs_dir)) or docs_dir.is_symlink():
+            return ""
+        map_path = docs_dir / "REPO_MAP.md"
+        if os.path.islink(str(map_path)) or map_path.is_symlink() or not map_path.exists():
+            return ""
+        if not Path(os.path.realpath(str(map_path))).is_relative_to(rr_resolved):
+            return ""
+    except OSError:
+        return ""
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(map_path), flags)
+    except OSError:
+        return ""
+    fh = None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return ""
+        fh = os.fdopen(fd, "rb")
+        with fh:
+            raw_bytes = fh.read(MAX_REPO_MAP_BYTES + 1)
+    except OSError:
+        return ""
+    finally:
+        if fh is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+    truncated_bytes = len(raw_bytes) > MAX_REPO_MAP_BYTES
+    if truncated_bytes:
+        raw_bytes = raw_bytes[:MAX_REPO_MAP_BYTES]
+    raw_text = raw_bytes.decode("utf-8", errors="replace")
+    if not raw_text.strip():
+        return ""
+
+    cleaned = sanitize_untrusted_text(raw_text)
+    try:
+        import eos_secret_patterns  # noqa: PLC0415
+    except ImportError:
+        from . import eos_secret_patterns  # type: ignore[no-redef]
+    cleaned = eos_secret_patterns.redact_secrets(cleaned)
+
+    try:
+        import eos_privacy  # noqa: PLC0415
+    except ImportError:
+        from . import eos_privacy  # type: ignore[no-redef]
+
+    safe_lines: list[str] = []
+    for line in cleaned.split("\n"):
+        if scan_suspicious_content(line):
+            safe_lines.append("[REDACTED: suspicious content omitted]")
+            continue
+        if line.strip() and eos_privacy.check_priv06_references(rr_resolved, body=line):
+            safe_lines.append("[REDACTED: private reference omitted]")
+            continue
+        safe_lines.append(line)
+
+    whole_safe = "\n".join(safe_lines)
+    if whole_safe.strip() and eos_privacy.check_priv06_references(rr_resolved, body=whole_safe):
+        safe_lines = ["[REDACTED: private reference omitted]"]
+
+    eff_max_lines = max(1, int(max_lines))
+    eff_max_chars = max(0, int(max_chars))
+    norm_owns = _normalize_str_list(owns_paths, as_paths=True)
+    match_tokens: list[str] = []
+    for op in norm_owns:
+        op_low = op.lower()
+        match_tokens.append(op_low)
+        for part in PurePosixPath(op_low).parts:
+            if len(part) >= 3 and part not in ("src", "lib", "app", "docs", "specs", "tests"):
+                match_tokens.append(part)
+            stem = PurePosixPath(part).stem
+            if len(stem) >= 3 and stem not in ("init", "main", "index", "test"):
+                match_tokens.append(stem)
+    match_tokens = list(dict.fromkeys(match_tokens))
+
+    if match_tokens and len(safe_lines) > eff_max_lines:
+        sections: list[list[str]] = []
+        cur_sec: list[str] = []
+        for ln in safe_lines:
+            if re.match(r"^#{1,4}\s+", ln) and cur_sec:
+                sections.append(cur_sec)
+                cur_sec = [ln]
+            else:
+                cur_sec.append(ln)
+        if cur_sec:
+            sections.append(cur_sec)
+
+        intro_sec = sections[0] if sections else []
+        rest_secs = sections[1:] if len(sections) > 1 else []
+        matched_secs: list[list[str]] = []
+        other_secs: list[list[str]] = []
+        for sec in rest_secs:
+            sec_low = "\n".join(sec).lower()
+            if any(tok in sec_low for tok in match_tokens):
+                matched_secs.append(sec)
+            else:
+                other_secs.append(sec)
+        ordered_lines: list[str] = [*intro_sec]
+        for sec in matched_secs:
+            ordered_lines.extend(sec)
+        for sec in other_secs:
+            ordered_lines.extend(sec)
+    else:
+        ordered_lines = safe_lines
+
+    sliced_lines = ordered_lines[:eff_max_lines]
+    if truncated_bytes or len(ordered_lines) > eff_max_lines:
+        if len(sliced_lines) >= eff_max_lines:
+            sliced_lines = [*sliced_lines[: max(0, eff_max_lines - 1)], "... [truncated]"]
+        else:
+            sliced_lines.append("... [truncated]")
+
+    body = "\n".join(sliced_lines).strip()
+    open_tag = '<eos_repo_map_data source="docs/REPO_MAP.md" mode="reference_only">'
+    close_tag = "</eos_repo_map_data>"
+    wrapper_overhead = len(open_tag) + len(close_tag) + 2
+    if eff_max_chars > 0:
+        inner_budget = max(0, eff_max_chars - wrapper_overhead)
+        if len(body) > inner_budget:
+            suffix = "\n... [truncated]"
+            if inner_budget > len(suffix):
+                body = body[: inner_budget - len(suffix)].rstrip() + suffix
+            else:
+                body = body[:inner_budget]
+
+    body = sanitize_untrusted_text(body)
+    return f"{open_tag}\n{body}\n{close_tag}"
+
+
 def parse_claude_agent_persona(
     persona_path: Path | str,
     *,
@@ -1493,6 +1916,7 @@ __all__ = [
     "ConsentRequiredError",
     "DEFAULT_PROTECTED_PATHS",
     "MAX_PERSONA_FILE_BYTES",
+    "MAX_REPO_MAP_BYTES",
     "PersonaImportError",
     "PersonaPermissionError",
     "TRUST_TIERS",
@@ -1502,6 +1926,7 @@ __all__ = [
     "compute_trust_tier",
     "fence_untrusted",
     "find_modified_holdout_paths",
+    "format_repo_map_brief_block",
     "get_holdout_paths",
     "import_claude_agent_persona",
     "is_broad_wildcard_pattern",
@@ -1514,6 +1939,7 @@ __all__ = [
     "parse_claude_agent_persona",
     "record_card_approval",
     "resolve_agent_persona",
+    "resolve_model_tier_to_router_profile",
     "sanitize_untrusted_text",
     "scan_suspicious_content",
     "strip_history_section",

@@ -110,6 +110,8 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "superseded_by",
         "enriched_at",
         "enrichment_status",
+        "persona",
+        "ac_format",
     )
     for k in expected_keys:
         assert k in eos_config.V19_CARD_OPTIONAL_KEYS
@@ -138,6 +140,8 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "promoted_from": "INB-20261209-001",
         "public_ref": "EPIC_033_GOV",
         "superseded_by": ["KFL-002"],
+        "persona": "codebase_mapper",
+        "ac_format": "gherkin",
     }
     for k, val in valid_samples.items():
         assert eos_config.validate_typed_field(k, val, eos_config.V19_CARD_SCHEMA[k]) is None

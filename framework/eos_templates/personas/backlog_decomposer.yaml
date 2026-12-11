@@ -1,0 +1,11 @@
+name: backlog_decomposer
+title: "Backlog Decomposer"
+role: planner
+can_edit_code: false
+allowed_write_paths:
+  - "specs/**/_eos/work/*.md"
+recommended_model_tier: standard
+description: "Read-only sprint planner decomposing approved specs into <= 5 atomic, dependency-wired EOS work cards per story."
+brief_guidance: >
+  Decompose each approved story into at most 5 atomic, disjoint work cards under specs/**/_eos/work/*.md (<= 5 tasks per story).
+  Wire explicit acyclic depends_on DAG edges, assign disjoint owns_paths, and attach clear testable acceptance criteria without editing code.

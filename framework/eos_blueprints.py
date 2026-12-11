@@ -28,6 +28,18 @@ BUILTIN_TEMPLATES_ROOT = Path(__file__).resolve().parent / "eos_templates"
 SAFE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 VAR_PLACEHOLDER_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 _VALID_WHEN_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(=|==|!=)\s*(.+?)\s*$")
+_FORBIDDEN_TEMPLATE_EXEC_KEYS: frozenset[str] = frozenset({
+    "eval",
+    "exec",
+    "shell",
+    "command",
+    "regex",
+    "pattern",
+    "script",
+    "code",
+    "python",
+})
+MAX_PERSONA_BRIEF_GUIDANCE_CHARS: int = 600
 
 MANDATE_REQUIRED_DIALS: tuple[str, ...] = (
     "daily_cap_usd",
@@ -191,6 +203,213 @@ def load_blueprint(name: str, *, repo_root: Path | None = None) -> dict[str, Any
         avail = ", ".join(sorted(entries)) or "none"
         raise BlueprintError(f"Unknown blueprint {slug!r} (available: {avail})")
     return dict(entries[slug])
+
+
+def _assert_no_forbidden_exec_keys(obj: Any, *, context: str) -> None:
+    if isinstance(obj, dict):
+        bad = _FORBIDDEN_TEMPLATE_EXEC_KEYS & {str(k) for k in obj.keys()}
+        if bad:
+            raise BlueprintError(f"{context} contains forbidden executable key(s): {', '.join(sorted(bad))}")
+        for v in obj.values():
+            _assert_no_forbidden_exec_keys(v, context=context)
+    elif isinstance(obj, list):
+        for item in obj:
+            _assert_no_forbidden_exec_keys(item, context=context)
+
+
+def _validate_persona_template_data(slug: str, data: dict[str, Any]) -> None:
+    _assert_no_forbidden_exec_keys(data, context=f"Persona template {slug!r}")
+    if "can_edit_code" in data and not isinstance(data["can_edit_code"], bool):
+        raise BlueprintError(f"Persona template {slug!r} 'can_edit_code' must be a boolean")
+    if "allowed_write_paths" in data and data["allowed_write_paths"] is not None:
+        awp = data["allowed_write_paths"]
+        if not isinstance(awp, list) or not all(isinstance(x, str) and x.strip() for x in awp):
+            raise BlueprintError(f"Persona template {slug!r} 'allowed_write_paths' must be a list of non-empty strings")
+    if "research_access" in data and data["research_access"] is not None:
+        ra = str(data["research_access"]).strip().lower()
+        if ra not in eos_config.VALID_PERSONA_RESEARCH_ACCESS:
+            raise BlueprintError(
+                f"Persona template {slug!r} has invalid research_access {ra!r}"
+            )
+    guidance = data.get("brief_guidance")
+    if guidance is not None:
+        if not isinstance(guidance, str):
+            raise BlueprintError(f"Persona template {slug!r} 'brief_guidance' must be a string")
+        if len(guidance.strip()) > MAX_PERSONA_BRIEF_GUIDANCE_CHARS:
+            raise BlueprintError(
+                f"Persona template {slug!r} 'brief_guidance' exceeds {MAX_PERSONA_BRIEF_GUIDANCE_CHARS} chars"
+            )
+
+
+def list_persona_templates(repo_root: Path | str | None = None) -> list[dict[str, Any]]:
+    """Return metadata summaries for all available opt-in generic persona templates."""
+    rr = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    entries = _discover_entries("personas", repo_root=rr)
+    out: list[dict[str, Any]] = []
+    for slug in sorted(entries):
+        d = entries[slug]
+        _validate_persona_template_data(slug, d)
+        out.append({
+            "name": slug,
+            "title": str(d.get("title") or slug),
+            "role": str(d.get("role") or slug).strip().lower(),
+            "can_edit_code": bool(d.get("can_edit_code", False)),
+            "allowed_write_paths": list(d.get("allowed_write_paths") or []),
+            "recommended_model_tier": str(d.get("recommended_model_tier") or "standard").strip().lower(),
+            "default_ac_format": str(d.get("default_ac_format") or "").strip().lower() or None,
+            "composable_capability": bool(d.get("composable_capability", False)),
+            "research_access": str(d.get("research_access") or "").strip().lower() or None,
+            "description": str(d.get("description") or "").strip(),
+            "brief_guidance": str(d.get("brief_guidance") or "").strip(),
+            "source": str(d.get("_source") or "builtin"),
+        })
+    return out
+
+
+def load_persona_template(slug: str, repo_root: Path | str | None = None) -> dict[str, Any]:
+    """Load a single opt-in persona template by slug without mutating repository config."""
+    clean_slug = _validate_slug(slug, kind="persona template")
+    rr = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    entries = _discover_entries("personas", repo_root=rr)
+    if clean_slug not in entries:
+        avail = ", ".join(sorted(entries)) or "none"
+        raise BlueprintError(f"Unknown persona template {clean_slug!r} (available: {avail})")
+    data = dict(entries[clean_slug])
+    _validate_persona_template_data(clean_slug, data)
+    return data
+
+
+def enable_persona_template(
+    repo_root: Path | str,
+    slug_or_all: str,
+    *,
+    model_profile: str | None = None,
+    research_access: str | None = None,
+    dry_run: bool = False,
+    force: bool = False,
+) -> dict[str, Any]:
+    """Opt-in enable one built-in/local persona template (or ``all``) in ``eos/eos_repo_config.yaml``."""
+    try:
+        import eos_security  # noqa: PLC0415
+    except ImportError:
+        from . import eos_security  # type: ignore[no-redef]
+    try:
+        import eos_skills  # noqa: PLC0415
+    except ImportError:
+        from . import eos_skills  # type: ignore[no-redef]
+
+    rr = Path(repo_root).expanduser().resolve()
+    raw_target = str(slug_or_all or "").strip()
+    if not raw_target:
+        raise BlueprintError("Persona slug or 'all' is required")
+    if raw_target.lower() == "all":
+        target_slugs = [item["name"] for item in list_persona_templates(repo_root=rr)]
+        if not target_slugs:
+            raise BlueprintError("No persona templates found to enable")
+    else:
+        target_slugs = [_validate_slug(raw_target, kind="persona template")]
+
+    prepared: dict[str, dict[str, Any]] = {}
+    for slug in target_slugs:
+        tpl = load_persona_template(slug, repo_root=rr)
+        tpl_path = Path(str(tpl.get("_path") or ""))
+        if not tpl_path.is_file() or tpl_path.is_symlink():
+            raise BlueprintError(f"Refusing invalid or symlinked persona template path for {slug!r}")
+        raw_text = tpl_path.read_text(encoding="utf-8")
+        scan = eos_skills.scan_skill_content(raw_text, repo_root=rr)
+        if not scan.get("clean"):
+            findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
+            raise BlueprintError(f"Security scan rejected persona template {slug!r}: {findings}")
+
+        if model_profile is not None and str(model_profile).strip():
+            resolved_profile = eos_security.resolve_model_tier_to_router_profile(
+                str(model_profile).strip(), repo_root=rr
+            )
+        else:
+            resolved_profile = eos_security.resolve_model_tier_to_router_profile(
+                tpl.get("recommended_model_tier") or "standard", repo_root=rr
+            )
+
+        eff_ra: str | None = None
+        if research_access is not None and str(research_access).strip():
+            eff_ra = str(research_access).strip().lower()
+        elif tpl.get("research_access") is not None:
+            eff_ra = str(tpl["research_access"]).strip().lower()
+        elif tpl.get("composable_capability"):
+            eff_ra = "local_only"
+        if eff_ra is not None and eff_ra not in eos_config.VALID_PERSONA_RESEARCH_ACCESS:
+            raise BlueprintError(
+                f"Invalid research_access {eff_ra!r}; must be one of {', '.join(eos_config.VALID_PERSONA_RESEARCH_ACCESS)}"
+            )
+
+        entry: dict[str, Any] = {
+            "role": str(tpl.get("role") or slug).strip().lower(),
+            "can_edit_code": bool(tpl.get("can_edit_code", False)),
+            "allowed_write_paths": list(tpl.get("allowed_write_paths") or []),
+            "model_profile": resolved_profile,
+            "source_format": "eos_persona_template",
+            "template": slug,
+        }
+        if tpl.get("recommended_model_tier"):
+            entry["recommended_model_tier"] = str(tpl["recommended_model_tier"]).strip().lower()
+        if tpl.get("default_ac_format"):
+            entry["default_ac_format"] = str(tpl["default_ac_format"]).strip().lower()
+        if tpl.get("composable_capability"):
+            entry["composable_capability"] = True
+        if eff_ra is not None:
+            entry["research_access"] = eff_ra
+        if tpl.get("brief_guidance"):
+            entry["brief_guidance"] = str(tpl["brief_guidance"]).strip()
+        prepared[slug] = entry
+
+    eos_dir = rr / "eos"
+    cfg_path = eos_dir / "eos_repo_config.yaml"
+    if eos_dir.is_symlink():
+        raise BlueprintError(f"Refusing symlinked eos directory: {eos_dir}")
+    if cfg_path.is_symlink():
+        raise BlueprintError(f"Refusing symlinked repo config: {cfg_path}")
+
+    existing_cfg: dict[str, Any] = {}
+    if cfg_path.is_file():
+        loaded = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            existing_cfg = loaded
+    raw_personas = existing_cfg.get("personas")
+    personas_map: dict[str, Any] = dict(raw_personas) if isinstance(raw_personas, dict) else {}
+
+    added: list[str] = []
+    updated: list[str] = []
+    skipped: list[str] = []
+    for slug, entry in prepared.items():
+        if slug in personas_map and not force:
+            skipped.append(slug)
+            continue
+        if slug in personas_map:
+            updated.append(slug)
+        else:
+            added.append(slug)
+        personas_map[slug] = entry
+
+    existing_cfg["personas"] = personas_map
+    val_errs = eos_config.validate_personas_config(existing_cfg)
+    if val_errs:
+        raise BlueprintError(f"Invalid personas config: {'; '.join(val_errs)}")
+
+    if not dry_run and (added or updated):
+        eos_dir.mkdir(parents=True, exist_ok=True)
+        eos_config._atomic_write_yaml_mapping(cfg_path, existing_cfg)
+        eos_config._CONFIG = None
+
+    return {
+        "ok": True,
+        "dry_run": bool(dry_run),
+        "config_path": str(cfg_path),
+        "enabled": [*added, *updated],
+        "added": added,
+        "updated": updated,
+        "skipped": skipped,
+        "personas": {s: personas_map[s] for s in target_slugs if s in personas_map},
+    }
 
 
 def _resolve_builtin_templates_subdir(subdir: str) -> Path:
@@ -484,6 +703,10 @@ def render_card_from_template(
         raw_extra.setdefault("visibility", _substitute_value(tpl.get("visibility"), resolved_vars))
     if tpl.get("stream") is not None:
         raw_extra.setdefault("stream", _substitute_value(tpl.get("stream"), resolved_vars))
+    if tpl.get("persona") is not None:
+        raw_extra.setdefault("persona", _substitute_value(tpl.get("persona"), resolved_vars))
+    if tpl.get("ac_format") is not None:
+        raw_extra.setdefault("ac_format", _substitute_value(tpl.get("ac_format"), resolved_vars))
     try:
         mod_schema = eos_config.module_card_schema(repo_root=repo_root)
     except eos_config.EosConfigError:
@@ -578,6 +801,7 @@ def apply_blueprint(
     epic_mod: Any,
     variables: dict[str, str] | None = None,
     dry_run: bool = False,
+    enable_personas: bool = False,
 ) -> dict[str, Any]:
     """Validate and atomically apply a loop blueprint to ``epic`` under a single ``epic_lock``."""
     repo_root = epic.repo_root or epic.root
@@ -690,6 +914,10 @@ def apply_blueprint(
                 extra_meta["visibility"] = _substitute_value(entry.get("visibility"), resolved_vars)
             if entry.get("stream") is not None:
                 extra_meta["stream"] = _substitute_value(entry.get("stream"), resolved_vars)
+            if entry.get("persona") is not None:
+                extra_meta["persona"] = _substitute_value(entry.get("persona"), resolved_vars)
+            if entry.get("ac_format") is not None:
+                extra_meta["ac_format"] = _substitute_value(entry.get("ac_format"), resolved_vars)
 
             # Keep only extra_meta keys allowed by core or enabled modules, never lock/provenance keys
             forbidden_extra = getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", frozenset({
@@ -775,12 +1003,33 @@ def apply_blueprint(
                         "reasons": privacy_res.get("reasons") or [],
                     },
                 )
+        eff_cfg_dry = epic_mod._effective_repo_config(repo_root)
+        enabled_dry = {
+            str(k).strip().lower()
+            for k in (eff_cfg_dry.get("personas") or {}).keys()
+            if str(k).strip()
+        }
+        ref_personas_dry = sorted({
+            str((c.get("extra_meta") or {}).get("persona") or "").strip()
+            for c in plan
+            if str((c.get("extra_meta") or {}).get("persona") or "").strip()
+        })
+        missing_dry = [p for p in ref_personas_dry if p.lower() not in enabled_dry]
+        warnings_dry: list[str] = []
+        if missing_dry and not enable_personas:
+            for p_slug in missing_dry:
+                warnings_dry.append(
+                    f"Persona '{p_slug}' referenced in blueprint {blueprint_name!r} is not enabled in "
+                    f"eos/eos_repo_config.yaml; run 'epic.py personas enable {p_slug}' before claiming."
+                )
         return {
             "ok": True,
             "dry_run": True,
             "blueprint": blueprint_name,
             "epic": epic.name,
             "variables": resolved_vars,
+            "warnings": warnings_dry,
+            "personas_to_enable": missing_dry if enable_personas else [],
             "cards": [
                 {
                     "id": c["id"],
@@ -789,6 +1038,8 @@ def apply_blueprint(
                     "depends_on": c["depends_on"],
                     "tags": c["tags"],
                     "template": c["template"],
+                    **({"persona": (c.get("extra_meta") or {}).get("persona")} if (c.get("extra_meta") or {}).get("persona") else {}),
+                    **({"ac_format": (c.get("extra_meta") or {}).get("ac_format")} if (c.get("extra_meta") or {}).get("ac_format") else {}),
                 }
                 for c in plan
             ],
@@ -891,6 +1142,39 @@ def apply_blueprint(
                     pass
             raise
 
+    # Opt-in persona enablement or unenabled persona warnings (strictly outside epic_lock)
+    enabled_persona_keys = {
+        str(k).strip().lower()
+        for k in (eff_cfg.get("personas") or {}).keys()
+        if str(k).strip()
+    }
+    referenced_personas = sorted({
+        str((c.get("extra_meta") or {}).get("persona") or "").strip()
+        for _d, _t, c in staged
+        if str((c.get("extra_meta") or {}).get("persona") or "").strip()
+    })
+    missing_personas = [p for p in referenced_personas if p.lower() not in enabled_persona_keys]
+    enabled_personas_list: list[str] = []
+    warnings: list[str] = []
+    if missing_personas:
+        if enable_personas:
+            avail_templates = {item["name"] for item in list_persona_templates(repo_root=repo_root)}
+            for p_slug in missing_personas:
+                norm_slug = p_slug.lower()
+                if norm_slug in avail_templates:
+                    enable_persona_template(repo_root, norm_slug)
+                    enabled_personas_list.append(norm_slug)
+                else:
+                    warnings.append(
+                        f"Persona '{p_slug}' referenced in blueprint {blueprint_name!r} has no built-in/local template to auto-enable."
+                    )
+        else:
+            for p_slug in missing_personas:
+                warnings.append(
+                    f"Persona '{p_slug}' referenced in blueprint {blueprint_name!r} is not enabled in "
+                    f"eos/eos_repo_config.yaml; run 'epic.py personas enable {p_slug}' before claiming."
+                )
+
     # Refresh derived state cleanly outside lock
     try:
         epic_mod.render_epic(epic)
@@ -904,6 +1188,8 @@ def apply_blueprint(
         "epic": epic.name,
         "variables": resolved_vars,
         "created_ids": [c["id"] for _d, _t, c in staged],
+        "enabled_personas": enabled_personas_list,
+        "warnings": warnings,
         "cards": [
             {
                 "id": c["id"],
@@ -912,6 +1198,8 @@ def apply_blueprint(
                 "depends_on": c["depends_on"],
                 "tags": c["tags"],
                 "template": c["template"],
+                **({"persona": (c.get("extra_meta") or {}).get("persona")} if (c.get("extra_meta") or {}).get("persona") else {}),
+                **({"ac_format": (c.get("extra_meta") or {}).get("ac_format")} if (c.get("extra_meta") or {}).get("ac_format") else {}),
             }
             for _d, _t, c in staged
         ],

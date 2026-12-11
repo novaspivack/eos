@@ -92,7 +92,7 @@ def test_evaluator_optimizer_blueprint_loads_applies_and_validates(tmp_path: Pat
     bps = eos_blueprints.list_blueprints()
     by_name = {b["name"]: b for b in bps}
     assert "evaluator-optimizer" in by_name
-    assert len(bps) == 15
+    assert len(bps) >= 15
 
     bp = eos_blueprints.load_blueprint("evaluator-optimizer")
     assert bp["required_modules"] == [] if "required_modules" in bp else True

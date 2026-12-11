@@ -747,7 +747,8 @@ def test_holdout_scenarios_and_typed_agent_personas(tmp_path: Path) -> None:
     cfg = eos_config.load_repo_config(repo_root=repo)
     assert eos_security.check_persona_claim_permission("pm", ["src/app.py"], cfg)["allowed"] is False
     assert eos_security.check_persona_claim_permission("verifier-1", ["src/app.py"], cfg)["allowed"] is False
-    assert eos_security.check_persona_claim_permission("pm-lead", ["docs/SPEC.md", "specs/A.md", "NOTES.txt"], cfg)["allowed"] is True
+    assert eos_security.check_persona_claim_permission("pm-lead", ["docs/SPEC.md", "specs/A.md", "docs/NOTES.rst"], cfg)["allowed"] is True
+    assert eos_security.check_persona_claim_permission("pm-lead", ["NOTES.txt"], cfg)["allowed"] is False
     assert eos_security.check_persona_claim_permission("coder-1", ["src/app.py"], cfg)["allowed"] is True
 
     _make_clean_card(ep, "S1-01", owns_paths=["src/app.py"])
