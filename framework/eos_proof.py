@@ -116,6 +116,12 @@ _HOST_HOME_PATH_RE = re.compile(
 _EOS_LOCAL_PATH_RE = re.compile(r"(?:^|(?<=[\s`\"'=(]))(?:\./)?\.eos-local(?:/[^\s`\"'<>)]*)?")
 _SAFE_GIT_REF_RE = re.compile(r"^[A-Za-z0-9._/^{}~@:-]+$")
 _GIT_TIMEOUT_SECONDS: float = 15.0
+_MAX_BASE_CONFIG_BYTES: int = 1_048_576
+_BASE_REPO_CONFIG_CANDIDATES: tuple[str, ...] = (
+    "eos/eos_repo_config.yaml",
+    "framework/eos_repo_config.yaml",
+    "eos_repo_config.yaml",
+)
 _ACTOR_TIER_RANK: dict[str, int] = {
     "L0": 0,
     "L1": 1,
@@ -253,6 +259,18 @@ def _coerce_bool(val: Any, default: bool) -> bool:
     return bool(val)
 
 
+def _coerce_optional_nonneg_int(val: Any) -> int | None:
+    if val is None or isinstance(val, bool):
+        return None
+    if isinstance(val, str) and not val.strip():
+        return None
+    try:
+        parsed = int(val)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
 def load_pr_proof_config(
     cfg: dict[str, Any] | None,
     *,
@@ -261,12 +279,17 @@ def load_pr_proof_config(
     """Load ``pr_proof:`` policy configuration with safe fail-closed defaults."""
     defaults: dict[str, Any] = {
         "strict_scope": False,
+        "require_scope_within_owns_paths": False,
         "allowed_unowned_globs": list(DEFAULT_ALLOWED_UNOWNED_GLOBS),
         "require_cross_model": False,
         "require_head_match": True,
         "allow_unlinked_prs": False,
         "case_insensitive": False,
         "require_signed_commits": False,
+        "require_verified": True,
+        "require_acceptance_unchanged": True,
+        "max_changed_files": None,
+        "max_changed_lines": None,
     }
     if not isinstance(cfg, dict) and repo_root is None:
         return defaults
@@ -274,7 +297,7 @@ def load_pr_proof_config(
     if isinstance(cfg, dict):
         cfg_map = cfg
     elif repo_root is not None:
-        cfg_map = eos_config.load_repo_config(repo_root=Path(repo_root).expanduser().resolve())
+        cfg_map = _load_repo_config_with_fallback(Path(repo_root).expanduser().resolve())
     else:
         cfg_map = {}
     skeptic_cfg = eos_config.load_skeptic_config(cfg_map)
@@ -294,8 +317,19 @@ def load_pr_proof_config(
         raw = {}
 
     out = dict(defaults)
-    if "strict_scope" in raw and raw["strict_scope"] is not None:
-        out["strict_scope"] = _coerce_bool(raw["strict_scope"], False)
+    strict_val = (
+        _coerce_bool(raw["strict_scope"], False)
+        if "strict_scope" in raw and raw["strict_scope"] is not None
+        else False
+    )
+    scope_owns_val = (
+        _coerce_bool(raw["require_scope_within_owns_paths"], False)
+        if "require_scope_within_owns_paths" in raw and raw["require_scope_within_owns_paths"] is not None
+        else False
+    )
+    eff_strict = bool(strict_val or scope_owns_val)
+    out["strict_scope"] = eff_strict
+    out["require_scope_within_owns_paths"] = eff_strict
 
     if "allowed_unowned_globs" in raw and raw["allowed_unowned_globs"] is not None:
         raw_globs = raw["allowed_unowned_globs"]
@@ -319,6 +353,17 @@ def load_pr_proof_config(
 
     if "case_insensitive" in raw and raw["case_insensitive"] is not None:
         out["case_insensitive"] = _coerce_bool(raw["case_insensitive"], False)
+
+    if "require_verified" in raw and raw["require_verified"] is not None:
+        out["require_verified"] = _coerce_bool(raw["require_verified"], True)
+
+    if "require_acceptance_unchanged" in raw and raw["require_acceptance_unchanged"] is not None:
+        out["require_acceptance_unchanged"] = _coerce_bool(raw["require_acceptance_unchanged"], True)
+
+    if "max_changed_files" in raw:
+        out["max_changed_files"] = _coerce_optional_nonneg_int(raw["max_changed_files"])
+    if "max_changed_lines" in raw:
+        out["max_changed_lines"] = _coerce_optional_nonneg_int(raw["max_changed_lines"])
 
     sec_raw = cfg_map.get("security")
     if not isinstance(sec_raw, dict):
@@ -2246,6 +2291,17 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
     if verdict == "fail_scope_creep":
         _add_blocker("unowned files modified under strict_scope")
 
+    if rep.get("base_policy_error"):
+        _add_blocker(f"approved base policy error: {rep['base_policy_error']}")
+
+    if rep.get("blast_radius_ceiling_exceeded"):
+        ceil_reasons = list(rep.get("blast_radius_ceiling_reasons") or [])
+        _add_blocker(
+            ceil_reasons[0]
+            if ceil_reasons
+            else "blast radius exceeds configured max_changed_files/max_changed_lines ceiling"
+        )
+
     gate_denied = (
         passed_val is False
         or (bool(verdict) and verdict not in PASSING_VERDICTS)
@@ -2255,6 +2311,11 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
         _add_blocker(f"PR proof gate failed ({overall_status or verdict or 'denied'})")
 
     # --- MEDIUM (non-blocking advisories & blast-radius warnings) ---
+    if rep.get("base_policy_weakening_detected"):
+        w_findings = list(rep.get("base_policy_weakening_findings") or [])
+        _add_warning(
+            f"candidate branch attempted to weaken approved-base policy ({len(w_findings)} finding(s)); base policy enforced"
+        )
     mutated_n = int(receipts.get("mutated_in_pr") or 0)
     card_mutated = any(bool(c.get("receipt_mutated_in_pr")) for c in cards)
     if mutated_n > 0 or card_mutated:
@@ -2477,6 +2538,34 @@ def render_proof_packet_markdown(
             + ")"
         )
 
+    if result.get("base_policy_error"):
+        lines.append(
+            f"- **Approved Base Policy:** FAIL ({sanitize_public_text(str(result.get('base_policy_error') or 'invalid base policy'))})"
+        )
+
+    if result.get("blast_radius_ceiling_exceeded"):
+        ceil_reasons = [
+            sanitize_public_text(str(r))
+            for r in (result.get("blast_radius_ceiling_reasons") or [])
+            if str(r).strip()
+        ]
+        lines.append(
+            "- **Blast Radius Ceiling:** FAIL ("
+            + ("; ".join(ceil_reasons[:5]) if ceil_reasons else "exceeded configured ceiling")
+            + ")"
+        )
+
+    if result.get("base_policy_weakening_detected"):
+        w_findings = [
+            sanitize_public_text(str(f))
+            for f in (result.get("base_policy_weakening_findings") or [])
+            if str(f).strip()
+        ]
+        detail_str = "; ".join(w_findings[:5]) + (f" (+{len(w_findings) - 5} more)" if len(w_findings) > 5 else "")
+        lines.append(
+            f"- **Warning — Base Policy Weakening Attempted:** Enforced approved-base policy ({detail_str or 'weakening detected'})."
+        )
+
     if eff.get("usage_included") and isinstance(eff.get("usage_24h"), dict):
         u24 = eff["usage_24h"]
         lines.append(
@@ -2491,6 +2580,11 @@ def render_proof_packet_markdown(
         "<summary>Proof Packet Details (Receipts, Blast Radius & Remediation)</summary>",
         "",
     ])
+    if result.get("policy_source") == "approved_base_monotonic":
+        base_sha = str(result.get("approved_base_commit") or "")
+        short_sha = base_sha[:12] if base_sha else "unknown"
+        lines.append(f"- **Policy Source:** `approved_base_monotonic` (`{short_sha}`)")
+        lines.append("")
 
     if cards:
         lines.extend([
@@ -2794,6 +2888,298 @@ def _is_ordinary_user_doc_path(rel_path: str) -> bool:
     return norm in ("readme.md", "quickstart.md") or norm.startswith("docs/")
 
 
+def _load_repo_config_with_fallback(repo_root: Path) -> dict[str, Any]:
+    """Load repository ``eos_repo_config.yaml`` checking ``eos/``, ``framework/``, then repo root."""
+    cfg = eos_config.load_repo_config(repo_root=repo_root)
+    if cfg:
+        return cfg
+    root_cfg = repo_root / "eos_repo_config.yaml"
+    if root_cfg.is_file() and not root_cfg.is_symlink():
+        return eos_config.load_repo_config(path=root_cfg)
+    return {}
+
+
+def _extract_protected_paths(cfg_map: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """Return union of ``security.protected_paths`` (with defaults) and top-level ``protected_paths``."""
+    cfg_dict = dict(cfg_map) if isinstance(cfg_map, Mapping) else {}
+    sec_paths = eos_config.get_protected_paths(cfg_dict)
+    top_raw = cfg_dict.get("protected_paths")
+    top_cleaned = eos_config._normalize_str_list(top_raw) if top_raw is not None else []
+    return tuple(dict.fromkeys([*sec_paths, *top_cleaned]))
+
+
+def _has_explicit_empty_protected_paths(cfg_map: Mapping[str, Any] | None) -> bool:
+    """Return True if candidate config explicitly sets an empty ``protected_paths`` list."""
+    if not isinstance(cfg_map, Mapping):
+        return False
+    sec = cfg_map.get("security")
+    if isinstance(sec, Mapping) and "protected_paths" in sec and sec["protected_paths"] is not None:
+        if not eos_config._normalize_str_list(sec["protected_paths"]):
+            return True
+    if "protected_paths" in cfg_map and cfg_map["protected_paths"] is not None:
+        if not eos_config._normalize_str_list(cfg_map["protected_paths"]):
+            return True
+    return False
+
+
+def _parse_yaml_mapping_strict(raw_text: str, *, label: str) -> dict[str, Any]:
+    """Parse YAML config safely and fail closed on syntax errors or non-mapping roots."""
+    if not str(raw_text or "").strip():
+        return {}
+    try:
+        loaded = eos_config.yaml_safe_load(raw_text)
+    except Exception as exc:
+        raise ProofDiffError(
+            f"Malformed YAML in {label}: {sanitize_public_text(str(exc))}",
+            code="invalid_base_policy",
+        ) from exc
+    if loaded is None:
+        return {}
+    if not isinstance(loaded, dict):
+        raise ProofDiffError(
+            f"{label} must be a YAML mapping, got {type(loaded).__name__}",
+            code="invalid_base_policy",
+        )
+    return loaded
+
+
+def _resolve_approved_base_commit(
+    repo_root: Path,
+    base_ref: str,
+    head_ref: str = "HEAD",
+) -> str | None:
+    """Resolve ``merge-base(base_ref, head_ref)``, falling back to ``base_ref`` commit SHA."""
+    safe_base = _validate_git_ref(base_ref, label="base")
+    safe_head = _validate_git_ref(head_ref or "HEAD", label="head")
+    if not _is_git_repo(repo_root):
+        return None
+    try:
+        mb_proc = _run_git(repo_root, ["merge-base", safe_base, safe_head], timeout=10.0)
+        if mb_proc.returncode == 0:
+            mb_sha = mb_proc.stdout.decode("utf-8", errors="replace").strip()
+            if mb_sha:
+                return mb_sha
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        rev_proc = _run_git(repo_root, ["rev-parse", "--verify", "--quiet", f"{safe_base}^{{commit}}"], timeout=5.0)
+        if rev_proc.returncode == 0:
+            base_sha = rev_proc.stdout.decode("utf-8", errors="replace").strip()
+            if base_sha:
+                return base_sha
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _load_approved_base_config(
+    repo_root: Path,
+    base_commit: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Load ``eos_repo_config.yaml`` from ``base_commit`` via ``git show`` (size-capped, fail-closed)."""
+    safe_commit = _validate_git_ref(base_commit, label="approved_base_commit")
+    for rel_path in _BASE_REPO_CONFIG_CANDIDATES:
+        try:
+            ls_proc = _run_git(repo_root, ["ls-tree", "-z", safe_commit, "--", rel_path], timeout=5.0)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ProofDiffError(
+                f"Failed inspecting approved base config {rel_path!r}: {exc}",
+                code="invalid_base_policy",
+            ) from exc
+        if ls_proc.returncode != 0 or not ls_proc.stdout.strip():
+            continue
+        first_entry = ls_proc.stdout.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        meta_part, _, _ = first_entry.partition("\t")
+        meta_tokens = meta_part.split()
+        if len(meta_tokens) < 3:
+            continue
+        mode, obj_type, obj_sha = meta_tokens[0], meta_tokens[1], meta_tokens[2]
+        if mode == "120000":
+            raise ProofDiffError(
+                f"Refusing symlinked approved base config {rel_path!r} at {safe_commit[:12]}",
+                code="invalid_base_policy",
+            )
+        if obj_type != "blob":
+            continue
+        try:
+            size_proc = _run_git(repo_root, ["cat-file", "-s", obj_sha], timeout=5.0)
+            if size_proc.returncode == 0:
+                size_txt = size_proc.stdout.decode("utf-8", errors="replace").strip()
+                if size_txt.isdigit() and int(size_txt) > _MAX_BASE_CONFIG_BYTES:
+                    raise ProofDiffError(
+                        f"Approved base config {rel_path!r} exceeds {_MAX_BASE_CONFIG_BYTES} byte limit",
+                        code="invalid_base_policy",
+                    )
+            show_proc = _run_git(repo_root, ["show", f"{safe_commit}:{rel_path}"], timeout=10.0)
+        except ProofDiffError:
+            raise
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ProofDiffError(
+                f"Failed reading approved base config {rel_path!r}: {exc}",
+                code="invalid_base_policy",
+            ) from exc
+        if show_proc.returncode != 0:
+            err = show_proc.stderr.decode("utf-8", errors="replace").strip()
+            raise ProofDiffError(
+                f"Failed reading approved base config {rel_path!r} ({err or 'git show error'})",
+                code="invalid_base_policy",
+            )
+        if len(show_proc.stdout) > _MAX_BASE_CONFIG_BYTES:
+            raise ProofDiffError(
+                f"Approved base config {rel_path!r} exceeds {_MAX_BASE_CONFIG_BYTES} byte limit",
+                code="invalid_base_policy",
+            )
+        try:
+            raw_text = show_proc.stdout.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ProofDiffError(
+                f"Approved base config {rel_path!r} is not valid UTF-8: {exc}",
+                code="invalid_base_policy",
+            ) from exc
+        parsed = _parse_yaml_mapping_strict(raw_text, label=f"{rel_path}@{safe_commit[:12]}")
+        return parsed, rel_path
+    return None, None
+
+
+def _merge_approved_base_policy(
+    repo_root: Path,
+    *,
+    candidate_cfg: Mapping[str, Any],
+    cand_proof_cfg: Mapping[str, Any],
+    cand_sk_cfg: Mapping[str, Any],
+    base_cfg: dict[str, Any],
+) -> dict[str, Any]:
+    """Monotonically tighten PR proof, protected_paths, holdout.paths, and skeptic policy against approved base."""
+    base_proof_cfg = load_pr_proof_config(base_cfg, repo_root=repo_root)
+    base_sk_cfg = eos_config.load_skeptic_config(base_cfg)
+    try:
+        pol_base = _orchestrator_mod().effective_policy(repo_root, project_cfg=base_cfg)
+        if isinstance(pol_base, dict) and isinstance(pol_base.get("skeptic"), dict):
+            base_sk_cfg = pol_base["skeptic"]
+    except Exception:
+        pass
+
+    base_protected = _extract_protected_paths(base_cfg)
+    cand_protected = _extract_protected_paths(candidate_cfg)
+    base_holdout = eos_security.get_holdout_paths(base_cfg)
+    cand_holdout = eos_security.get_holdout_paths(dict(candidate_cfg))
+
+    eff_holdout = tuple(dict.fromkeys([*base_holdout, *cand_holdout]))
+    eff_protected = tuple(dict.fromkeys([*base_protected, *cand_protected, *base_holdout, *cand_holdout]))
+
+    findings: list[str] = []
+
+    cand_prot_set = set(cand_protected)
+    dropped_prot = [p for p in base_protected if p not in cand_prot_set]
+    if dropped_prot:
+        findings.append(
+            "Candidate config removed or omitted approved-base protected_paths: "
+            + ", ".join(dropped_prot[:10])
+        )
+    if _has_explicit_empty_protected_paths(candidate_cfg):
+        findings.append("Candidate config set empty protected_paths (enforcing approved-base protected_paths)")
+
+    cand_holdout_set = set(cand_holdout)
+    dropped_holdout = [p for p in base_holdout if p not in cand_holdout_set]
+    if dropped_holdout:
+        findings.append(
+            "Candidate config removed or omitted approved-base holdout.paths: "
+            + ", ".join(dropped_holdout[:10])
+        )
+
+    eff_proof_cfg = dict(cand_proof_cfg)
+    strict_true_keys = (
+        "require_verified",
+        "require_acceptance_unchanged",
+        "strict_scope",
+        "require_scope_within_owns_paths",
+        "require_cross_model",
+        "require_head_match",
+        "require_signed_commits",
+        "case_insensitive",
+    )
+    reported_scope_weakening = False
+    for bk in strict_true_keys:
+        b_val = bool(base_proof_cfg.get(bk, False))
+        c_val = bool(cand_proof_cfg.get(bk, False))
+        eff_proof_cfg[bk] = bool(b_val or c_val)
+        if b_val and not c_val:
+            if bk in ("strict_scope", "require_scope_within_owns_paths"):
+                if reported_scope_weakening:
+                    continue
+                reported_scope_weakening = True
+            findings.append(f"Candidate config weakened pr_proof.{bk} from True to False (enforcing approved base)")
+
+    b_unlinked = bool(base_proof_cfg.get("allow_unlinked_prs", False))
+    c_unlinked = bool(cand_proof_cfg.get("allow_unlinked_prs", False))
+    eff_proof_cfg["allow_unlinked_prs"] = bool(b_unlinked and c_unlinked)
+    if not b_unlinked and c_unlinked:
+        findings.append("Candidate config enabled pr_proof.allow_unlinked_prs (enforcing approved base=False)")
+
+    b_globs = list(base_proof_cfg.get("allowed_unowned_globs") or [])
+    c_globs = list(cand_proof_cfg.get("allowed_unowned_globs") or [])
+    b_glob_set = set(b_globs)
+    c_glob_set = set(c_globs)
+    added_globs = [g for g in c_globs if g not in b_glob_set]
+    if added_globs:
+        findings.append(
+            "Candidate config added pr_proof.allowed_unowned_globs outside approved base: "
+            + ", ".join(added_globs[:10])
+        )
+    eff_proof_cfg["allowed_unowned_globs"] = [g for g in b_globs if g in c_glob_set]
+
+    for nk in ("max_changed_files", "max_changed_lines"):
+        b_num = base_proof_cfg.get(nk)
+        c_num = cand_proof_cfg.get(nk)
+        if b_num is not None and c_num is not None:
+            eff_proof_cfg[nk] = min(int(b_num), int(c_num))
+            if int(c_num) > int(b_num):
+                findings.append(
+                    f"Candidate config raised pr_proof.{nk} ({c_num} > approved base {b_num}; enforcing {b_num})"
+                )
+        elif b_num is not None and c_num is None:
+            eff_proof_cfg[nk] = int(b_num)
+            findings.append(f"Candidate config removed pr_proof.{nk}={b_num} (enforcing approved base)")
+        else:
+            eff_proof_cfg[nk] = c_num
+
+    eff_sk_cfg = dict(cand_sk_cfg)
+    for sk_bool in (
+        "require_different_agent",
+        "require_different_model_family",
+        "require_fresh_evidence",
+        "enforce_cross_model_attestation",
+    ):
+        b_sv = bool(base_sk_cfg.get(sk_bool, False))
+        c_sv = bool(cand_sk_cfg.get(sk_bool, False))
+        eff_sk_cfg[sk_bool] = bool(b_sv or c_sv)
+        if b_sv and not c_sv:
+            findings.append(f"Candidate config weakened skeptic.{sk_bool} from True to False (enforcing approved base)")
+    b_amo = bool(base_sk_cfg.get("allow_mandated_orchestrator_override", False))
+    c_amo = bool(cand_sk_cfg.get("allow_mandated_orchestrator_override", False))
+    eff_sk_cfg["allow_mandated_orchestrator_override"] = bool(b_amo and c_amo)
+    if not b_amo and c_amo:
+        findings.append(
+            "Candidate config enabled skeptic.allow_mandated_orchestrator_override (enforcing approved base=False)"
+        )
+
+    sanitized_findings = list(
+        dict.fromkeys(
+            sanitize_public_text(msg, repo_root=repo_root)
+            for msg in findings
+            if str(msg).strip()
+        )
+    )
+    return {
+        "proof_cfg": eff_proof_cfg,
+        "effective_protected_paths": eff_protected,
+        "holdout_paths": eff_holdout,
+        "sk_cfg": eff_sk_cfg,
+        "weakening_detected": bool(sanitized_findings),
+        "weakening_findings": sanitized_findings,
+    }
+
+
 def run_pr_proof_check(
     repo_root: Path | str | None = None,
     *,
@@ -2826,9 +3212,9 @@ def run_pr_proof_check(
     else:
         eff_root = Path.cwd().resolve()
 
-    cfg = eos_config.load_repo_config(repo_root=eff_root)
+    cfg = _load_repo_config_with_fallback(eff_root)
     proof_cfg = load_pr_proof_config(cfg, repo_root=eff_root)
-    protected_paths = eos_config.get_protected_paths(cfg)
+    protected_paths = _extract_protected_paths(cfg)
     holdout_paths = eos_security.get_holdout_paths(cfg)
     effective_protected_paths = tuple(dict.fromkeys([*protected_paths, *holdout_paths]))
     sk_cfg = eos_config.load_skeptic_config(cfg)
@@ -2839,6 +3225,36 @@ def run_pr_proof_check(
     except Exception:
         pass
 
+    policy_source = "working_tree"
+    approved_base_commit: str | None = None
+    base_config_path: str | None = None
+    base_policy_weakening_detected = False
+    base_policy_weakening_findings: list[str] = []
+    base_policy_error: str | None = None
+
+    if base is not None and str(base).strip() and _is_git_repo(eff_root):
+        try:
+            approved_base_commit = _resolve_approved_base_commit(eff_root, str(base), head or "HEAD")
+            if approved_base_commit is not None:
+                base_cfg, base_config_path = _load_approved_base_config(eff_root, approved_base_commit)
+                if base_cfg is not None:
+                    merged_pol = _merge_approved_base_policy(
+                        eff_root,
+                        candidate_cfg=cfg,
+                        cand_proof_cfg=proof_cfg,
+                        cand_sk_cfg=sk_cfg,
+                        base_cfg=base_cfg,
+                    )
+                    policy_source = "approved_base_monotonic"
+                    proof_cfg = merged_pol["proof_cfg"]
+                    effective_protected_paths = merged_pol["effective_protected_paths"]
+                    holdout_paths = merged_pol["holdout_paths"]
+                    sk_cfg = merged_pol["sk_cfg"]
+                    base_policy_weakening_detected = bool(merged_pol["weakening_detected"])
+                    base_policy_weakening_findings = list(merged_pol["weakening_findings"])
+        except ProofDiffError as exc:
+            base_policy_error = sanitize_public_text(str(exc), repo_root=eff_root)
+
     eff_strict_scope = proof_cfg["strict_scope"] if strict_scope is None else bool(strict_scope)
     eff_require_cm = proof_cfg["require_cross_model"] if require_cross_model is None else bool(require_cross_model)
     eff_require_head = proof_cfg["require_head_match"] if require_head_match is None else bool(require_head_match)
@@ -2848,6 +3264,10 @@ def run_pr_proof_check(
         if require_signed_commits is None
         else bool(require_signed_commits)
     )
+    eff_require_verified = bool(proof_cfg.get("require_verified", True))
+    eff_require_acceptance_unchanged = bool(proof_cfg.get("require_acceptance_unchanged", True))
+    eff_max_changed_files = proof_cfg.get("max_changed_files")
+    eff_max_changed_lines = proof_cfg.get("max_changed_lines")
     case_insensitive = bool(proof_cfg.get("case_insensitive", False))
     allowed_unowned = list(proof_cfg.get("allowed_unowned_globs") or [])
 
@@ -3489,20 +3909,43 @@ def run_pr_proof_check(
                 f"Sign all PR commits with a trusted GPG/SSH key ({signed_commits.get('summary') or 'signed commit check failed'})."
             )
 
+    blast_radius_ceiling_reasons: list[str] = []
+    if eff_max_changed_files is not None:
+        br_total_files = int(blast_radius.get("total_files") or 0)
+        if br_total_files > int(eff_max_changed_files):
+            msg_cf = f"Changed files count ({br_total_files}) exceeds pr_proof.max_changed_files ({int(eff_max_changed_files)})."
+            blast_radius_ceiling_reasons.append(msg_cf)
+            remediation.append(msg_cf)
+    if eff_max_changed_lines is not None:
+        br_total_lines = blast_radius.get("total_lines")
+        if br_total_lines is not None and int(br_total_lines) > int(eff_max_changed_lines):
+            msg_cl = f"Changed lines count ({int(br_total_lines)}) exceeds pr_proof.max_changed_lines ({int(eff_max_changed_lines)})."
+            blast_radius_ceiling_reasons.append(msg_cl)
+            remediation.append(msg_cl)
+    blast_radius_ceiling_exceeded = bool(blast_radius_ceiling_reasons)
+
+    if base_policy_error:
+        remediation.append(base_policy_error)
+
     persona_violation_detected = bool(persona_violations)
     constitutional_violation_detected = bool(constitutional_violations)
     tier_locked_violation_detected = bool(tier_locked_violations)
     acceptance_tampered_detected = bool(acceptance_tampered_cards)
+    base_policy_error_detected = bool(base_policy_error)
     passed = (
         (verdict in PASSING_VERDICTS)
         and not diff_unavailable
+        and not base_policy_error_detected
+        and not blast_radius_ceiling_exceeded
         and not signed_commits_failed
         and not persona_violation_detected
         and not constitutional_violation_detected
         and not tier_locked_violation_detected
         and not acceptance_tampered_detected
     )
-    if constitutional_violation_detected:
+    if base_policy_error_detected:
+        overall_status = "fail_invalid_base_policy"
+    elif constitutional_violation_detected:
         overall_status = "fail_constitutional_immutable"
     elif acceptance_tampered_detected:
         overall_status = "fail_acceptance_tampered"
@@ -3512,6 +3955,8 @@ def run_pr_proof_check(
         overall_status = "fail_unsigned_commits"
     elif persona_violation_detected:
         overall_status = "fail_persona_violation"
+    elif blast_radius_ceiling_exceeded:
+        overall_status = "fail_blast_radius_ceiling"
     else:
         overall_status = verdict
     unlinked_docs_opt_out = (
@@ -3519,6 +3964,8 @@ def run_pr_proof_check(
         and eff_allow_unlinked
         and not strict
         and not diff_unavailable
+        and not base_policy_error_detected
+        and not blast_radius_ceiling_exceeded
         and not signed_commits_failed
         and not persona_violation_detected
         and not constitutional_violation_detected
@@ -3529,6 +3976,8 @@ def run_pr_proof_check(
     )
     if (
         diff_unavailable
+        or base_policy_error_detected
+        or blast_radius_ceiling_exceeded
         or signed_commits_failed
         or persona_violation_detected
         or constitutional_violation_detected
@@ -3570,6 +4019,14 @@ def run_pr_proof_check(
                 clean_rem = clean_rem.replace(priv_ep, "[REDACTED PRIVATE EPIC]")
         sanitized_remediation.append(clean_rem)
 
+    sanitized_weakening_findings: list[str] = []
+    for wf_item in base_policy_weakening_findings:
+        clean_wf = sanitize_public_text(wf_item, repo_root=eff_root)
+        for priv_ep in private_epic_names:
+            if priv_ep:
+                clean_wf = clean_wf.replace(priv_ep, "[REDACTED PRIVATE EPIC]")
+        sanitized_weakening_findings.append(clean_wf)
+
     out: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "marker": PR_COMMENT_MARKER,
@@ -3579,10 +4036,38 @@ def run_pr_proof_check(
         "exit_code": exit_code,
         "strict": bool(strict),
         "strict_scope": eff_strict_scope,
+        "require_scope_within_owns_paths": eff_strict_scope,
         "require_cross_model": eff_require_cm,
         "require_head_match": eff_require_head,
         "allow_unlinked_prs": eff_allow_unlinked,
         "require_signed_commits": eff_require_signed,
+        "require_verified": eff_require_verified,
+        "require_acceptance_unchanged": eff_require_acceptance_unchanged,
+        "max_changed_files": eff_max_changed_files,
+        "max_changed_lines": eff_max_changed_lines,
+        "blast_radius_ceiling_exceeded": blast_radius_ceiling_exceeded,
+        "blast_radius_ceiling_reasons": blast_radius_ceiling_reasons,
+        "policy_source": policy_source,
+        "approved_base_commit": approved_base_commit,
+        "base_config_path": base_config_path,
+        "base_policy_weakening_detected": base_policy_weakening_detected,
+        "base_policy_weakening_findings": sanitized_weakening_findings,
+        "base_policy_error": base_policy_error,
+        "effective_policy": {
+            "policy_source": policy_source,
+            "approved_base_commit": approved_base_commit,
+            "base_config_path": base_config_path,
+            "require_verified": eff_require_verified,
+            "require_acceptance_unchanged": eff_require_acceptance_unchanged,
+            "strict_scope": eff_strict_scope,
+            "require_scope_within_owns_paths": eff_strict_scope,
+            "require_cross_model": eff_require_cm,
+            "require_head_match": eff_require_head,
+            "allow_unlinked_prs": eff_allow_unlinked,
+            "require_signed_commits": eff_require_signed,
+            "max_changed_files": eff_max_changed_files,
+            "max_changed_lines": eff_max_changed_lines,
+        },
         "signed_commits": signed_commits,
         "persona_violation": persona_violation_detected,
         "persona_violations": persona_violations,
