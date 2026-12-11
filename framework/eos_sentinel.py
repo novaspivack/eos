@@ -43,6 +43,15 @@ SENTINELS_SUBDIR = "sentinels"
 VALID_SENTINEL_STATUSES: tuple[str, ...] = ("PENDING", "READY", "BLOCKED")
 SENTINEL_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 MAX_SENTINEL_BYTES = 128 * 1024
+ORIGIN_AUTO = "auto"
+ORIGIN_EXPLICIT = "explicit"
+VALID_SENTINEL_ORIGINS: tuple[str, ...] = (ORIGIN_AUTO, ORIGIN_EXPLICIT)
+# Standing / ledger / triage streams never terminate at ``done == total``; they
+# must not mint auto-sentinel bookmarks. Extended at runtime with
+# ``eos_config.NON_CODE_STANDING_STREAM_IDS`` and configured standing streams.
+_STANDING_STREAM_ID_FALLBACK: frozenset[str] = frozenset({
+    "crm", "ideas", "inbox", "roadmap", "watchlist", "advisory", "notes", "bugs",
+})
 
 
 class SentinelError(ValueError):
@@ -144,10 +153,19 @@ def set_sentinel(
     error_summary: str = "",
     notes: str = "",
     broadcast: bool = False,
+    origin: str = ORIGIN_EXPLICIT,
 ) -> dict[str, Any]:
-    """Atomically write a Swarm Chaining Sentinel JSON file under ``.eos-board/sentinels/``."""
+    """Atomically write a Swarm Chaining Sentinel JSON file under ``.eos-board/sentinels/``.
+
+    ``origin`` is ``"explicit"`` for operator/agent-authored sentinels (``sentinel set``,
+    chained ``next_series``) and ``"auto"`` for passive bookmarks maintained by
+    :func:`sync_epic_auto_sentinel`.
+    """
     clean_slug = validate_slug(slug)
     clean_status = validate_status(status)
+    clean_origin = str(origin or ORIGIN_EXPLICIT).strip().lower()
+    if clean_origin not in VALID_SENTINEL_ORIGINS:
+        raise SentinelError(f"origin must be one of {VALID_SENTINEL_ORIGINS}, got {origin!r}")
     resolved_head = str(head_sha).strip() if head_sha is not None and str(head_sha).strip() else _detect_git_head(repo_root)
 
     if clean_status == "BLOCKED" and not str(error_summary or "").strip():
@@ -167,6 +185,7 @@ def set_sentinel(
         "by_agent": str(by_agent or "coordinator").strip() or "coordinator",
         "error_summary": str(error_summary or "").strip(),
         "notes": str(notes or "").strip(),
+        "origin": clean_origin,
         "updated_at_utc": _utc_iso(),
     }
 
@@ -470,6 +489,100 @@ def _scan_epic_card_progress(repo_root: Path, epic_path: Path) -> tuple[str, int
     return epic_id, done_count, total_count, in_progress_count, blocked_count
 
 
+def _standing_stream_ids() -> frozenset[str]:
+    ids = set(_STANDING_STREAM_ID_FALLBACK)
+    if eos_config is not None:
+        ids |= {str(x).strip().lower() for x in getattr(eos_config, "NON_CODE_STANDING_STREAM_IDS", ()) if str(x).strip()}
+    return frozenset(ids)
+
+
+def _is_standing_stream_epic(repo_root: Path, epic_path: Path, epic_id: str) -> bool:
+    """True when ``epic_path`` belongs to a standing / ledger / triage stream.
+
+    Standing streams (CRM, Ideas, Inbox, Roadmap, Watchlist, Advisory, ...) are
+    perpetual ledgers that never reach ``done == total``; auto-sentinels for them
+    would sit ``PENDING`` forever. Detection order: explicit EPIC.md ``stream_kind``
+    / ``stream`` / ``category`` frontmatter, configured standing streams whose path
+    contains the epic, then well-known standing stream IDs in the epic id or in any
+    repo-relative path segment.
+    """
+    standing_ids = _standing_stream_ids()
+    meta: dict[str, Any] = {}
+    epic_md = epic_path / "_eos" / "EPIC.md"
+    if epic_md.is_file() and not epic_md.is_symlink():
+        try:
+            meta = _split_frontmatter_yaml(epic_md.read_text(encoding="utf-8"))
+        except OSError:
+            meta = {}
+    explicit_kind = str(meta.get("stream_kind") or "").strip().lower()
+    if explicit_kind == "standing_stream":
+        return True
+    if explicit_kind == "delivery_epic":
+        return False
+    for key in ("stream", "stream_id", "category"):
+        if str(meta.get(key) or "").strip().lower() in standing_ids:
+            return True
+
+    try:
+        rel_parts = [seg.lower() for seg in epic_path.relative_to(repo_root).parts]
+    except ValueError:
+        rel_parts = [epic_path.name.lower()]
+    rel_posix = "/".join(rel_parts)
+
+    if eos_config is not None:
+        try:
+            cfg = eos_config.load_streams_config(repo_root=repo_root)
+            infer = getattr(eos_config, "_infer_stream_kind", None)
+            norm_paths = getattr(eos_config, "_normalized_stream_rel_paths", None)
+            if callable(infer) and callable(norm_paths):
+                for stream in cfg.get("streams") or []:
+                    if not isinstance(stream, dict) or infer(stream) != "standing_stream":
+                        continue
+                    for sp in norm_paths(stream):
+                        sp_low = sp.lower()
+                        if rel_posix == sp_low or rel_posix.startswith(sp_low + "/"):
+                            return True
+        except Exception:  # noqa: BLE001 - malformed stream config must not break checkpoints
+            pass
+
+    if str(epic_id or "").strip().lower() in standing_ids:
+        return True
+    return any(seg in standing_ids for seg in rel_parts)
+
+
+def _resolve_auto_origin(
+    existing: dict[str, Any] | None,
+    *,
+    existing_status: str,
+    existing_ci_green: bool,
+    existing_next: str,
+    existing_notes: str,
+    existing_gates: list[str],
+    existing_ci_runs: dict[str, Any],
+) -> str:
+    """Origin to stamp when the auto-sync rewrites a sentinel.
+
+    Anything an operator touched (explicit origin, chained ``next_series``, BLOCKED /
+    CI-verified / gate-bearing records, or custom notes) stays ``explicit``.
+    """
+    if not existing:
+        return ORIGIN_AUTO
+    existing_origin = str(existing.get("origin") or "").strip().lower()
+    if existing_next.strip() or existing_origin == ORIGIN_EXPLICIT:
+        return ORIGIN_EXPLICIT
+    if existing_origin == ORIGIN_AUTO:
+        return ORIGIN_AUTO
+    if (
+        existing_status == "BLOCKED"
+        or existing_ci_green
+        or existing_gates
+        or existing_ci_runs
+        or (existing_notes and not existing_notes.startswith("auto-sentinel ("))
+    ):
+        return ORIGIN_EXPLICIT
+    return ORIGIN_AUTO
+
+
 def sync_epic_auto_sentinel(
     repo_root: Path | str,
     epic_dir: Path | str,
@@ -488,12 +601,21 @@ def sync_epic_auto_sentinel(
       leaving ``ci_verified_green: false`` until explicitly confirmed via
       ``epic.py sentinel set <slug> --status READY --ci-green``.
     - Fail-safe if ``.eos-board/`` is read-only: logs a warning to stderr and never crashes.
+    - Skips standing / ledger / triage streams (CRM, Ideas, Inbox, Roadmap, Watchlist,
+      Advisory, ...) and ledger-only epics with no delivery cards: they never reach
+      ``done == total`` so a bookmark would stay ``PENDING`` forever (returns
+      ``{"ok": True, "skipped": True, "reason": ...}`` without touching disk).
+    - Stamps ``origin: "auto"`` on passive bookmarks; operator-authored / chained
+      sentinels keep ``origin: "explicit"``.
     """
     resolved_root = Path(repo_root).expanduser().resolve()
     resolved_epic = Path(epic_dir).expanduser().resolve()
     epic_id, done_count, total_count, in_prog_count, blocked_count = _scan_epic_card_progress(
         resolved_root, resolved_epic
     )
+
+    if _is_standing_stream_epic(resolved_root, resolved_epic, epic_id):
+        return {"ok": True, "skipped": True, "reason": "standing_stream", "epic_id": epic_id}
 
     raw_slug = epic_id.lower()
     if SENTINEL_SLUG_RE.match(raw_slug) and ".." not in raw_slug:
@@ -529,6 +651,19 @@ def sync_epic_auto_sentinel(
     existing_ci_runs = dict(existing.get("ci_runs") or {}) if existing and isinstance(existing.get("ci_runs"), dict) else {}
     existing_next = str(existing.get("next_series") or "") if existing else ""
     existing_notes = str(existing.get("notes") or "") if existing else ""
+
+    if existing is None and total_count == 0:
+        return {"ok": True, "skipped": True, "reason": "no_delivery_cards", "slug": clean_slug, "epic_id": epic_id}
+
+    target_origin = _resolve_auto_origin(
+        existing,
+        existing_status=existing_status,
+        existing_ci_green=existing_ci_green,
+        existing_next=existing_next,
+        existing_notes=existing_notes,
+        existing_gates=existing_gates,
+        existing_ci_runs=existing_ci_runs,
+    )
 
     if existing_status == "BLOCKED":
         target_status = "BLOCKED"
@@ -572,6 +707,7 @@ def sync_epic_auto_sentinel(
             error_summary=target_error,
             notes=target_notes,
             broadcast=False,
+            origin=target_origin,
         )
         res["epic_id"] = epic_id
         res["trigger"] = trigger
@@ -588,6 +724,9 @@ def sync_epic_auto_sentinel(
 
 
 __all__ = [
+    "ORIGIN_AUTO",
+    "ORIGIN_EXPLICIT",
+    "VALID_SENTINEL_ORIGINS",
     "SENTINELS_SUBDIR",
     "SENTINEL_SLUG_RE",
     "SentinelError",

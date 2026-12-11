@@ -6827,6 +6827,34 @@
     };
   }
 
+  // <sentinel-alert-filter>
+  // Passive auto-sentinels (origin "auto", or legacy files whose notes start with
+  // "auto-sentinel") are bookmarks maintained by checkpoint/claim/release. They stay
+  // visible in Board & Swarms but never raise the Overview banner unless BLOCKED or
+  // their epic has a live swarm. Explicit / chained (next_series) sentinels always alert.
+  function isPassiveAutoSentinel(sn) {
+    if (!sn) return false;
+    if (String(sn.next_series || "").trim()) return false;
+    const origin = String(sn.origin || "").trim().toLowerCase();
+    if (origin === "explicit") return false;
+    if (origin === "auto") return true;
+    return /^auto-sentinel\b/i.test(String(sn.notes || "").trim());
+  }
+  function sentinelHasLiveSwarm(sn, presence) {
+    const slug = String((sn && sn.slug) || "").toLowerCase();
+    if (!slug || !Array.isArray(presence)) return false;
+    return presence.some((p) => p && p.is_active !== false && String(p.status || "active").toLowerCase() === "active" && String(p.epic || "").toLowerCase() === slug);
+  }
+  function selectAlertSentinels(sentinels, presence) {
+    return (Array.isArray(sentinels) ? sentinels : []).filter((sn) => {
+      const st = String((sn && sn.status) || "").toUpperCase();
+      if (st === "BLOCKED") return true;
+      if (st !== "PENDING") return false;
+      return !isPassiveAutoSentinel(sn) || sentinelHasLiveSwarm(sn, presence);
+    });
+  }
+  // </sentinel-alert-filter>
+
   function isStandingLedgerEpic(epicId, epicNodes, epicMeta) {
     const id = String(epicId || "");
     if (STANDING_LEDGER_SUFFIX_RE.test(id)) return true;
@@ -12246,6 +12274,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
                   <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
                     <strong style="font-size:13.5px">${esc(sn.slug || "sentinel")}</strong>
                     <span class="pill pill-sentinel-${esc(stLow)}">${esc(st)}</span>
+                    ${isPassiveAutoSentinel(sn) ? `<span class="pill" data-sentinel-passive="1" title="${esc(t("board.sentinel_auto_title"))}">${esc(t("board.sentinel_auto_badge"))}</span>` : ""}
                   </div>
                   <div style="display:flex;gap:5px;flex-wrap:wrap;font-size:11.5px">
                     <span class="pill ${sn.ci_verified_green ? "pill-ready" : "pill-held"}">${sn.ci_verified_green ? `✓ ${esc(t("board.sentinel_ci_green"))}` : esc(t("board.sentinel_ci_unverified"))}</span>
@@ -13370,17 +13399,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       .slice(0, 6);
 
     const repoTelText = formatTelemetrySummary(SNAP.telemetry);
-    const alertSentinels = (Array.isArray(SNAP.sentinels) ? SNAP.sentinels : []).filter((sn) => {
-      const st = String((sn && sn.status) || "").toUpperCase();
-      return st === "PENDING" || st === "BLOCKED";
-    });
+    const alertSentinels = selectAlertSentinels(SNAP.sentinels, SNAP.board && SNAP.board.presence);
+    const singleAlertSentinel = alertSentinels.length === 1 ? alertSentinels[0] : null;
+    const singleAlertNote = singleAlertSentinel ? (singleAlertSentinel.error_summary || singleAlertSentinel.notes) : "";
+    const alertSentinelSlugs = alertSentinels.map((s) => String(s.slug || "")).join(", ");
     const blockedSentinelsCount = alertSentinels.filter((sn) => String(sn.status || "").toUpperCase() === "BLOCKED").length;
     const overviewSentinelPillHtml = alertSentinels.length
-      ? `<button type="button" class="overview-sentinel-alert ${blockedSentinelsCount > 0 ? "is-blocked" : ""}" data-kpi-jump="board" title="${esc(t("overview.sentinel_pill_title"))}">
+      ? `<button type="button" class="overview-sentinel-alert ${blockedSentinelsCount > 0 ? "is-blocked" : ""}" data-kpi-jump="board" title="${esc(t("overview.sentinel_pill_title"))}${alertSentinels.length > 1 ? esc(` — ${alertSentinelSlugs}`) : ""}">
           <span>
             <span class="pill ${blockedSentinelsCount > 0 ? "pill-sentinel-blocked" : "pill-sentinel-pending"}">${blockedSentinelsCount > 0 ? esc(t("overview.sentinel_blocked")) : esc(t("overview.sentinel_pending"))}</span>
-            <strong>${alertSentinels.map((s) => esc(s.slug)).join(", ")}</strong>
-            ${alertSentinels[0] && (alertSentinels[0].error_summary || alertSentinels[0].notes) ? ` — ${esc(alertSentinels[0].error_summary || alertSentinels[0].notes)}` : ""}
+            ${singleAlertSentinel
+              ? `<strong>${esc(singleAlertSentinel.slug)}</strong>${singleAlertNote ? ` — ${esc(singleAlertNote)}` : ""}`
+              : `<strong>${esc(t("overview.sentinel_count_summary", { count: alertSentinels.length }))}</strong>`}
           </span>
           <span class="pill">${esc(t("overview.open_board_arrow"))}</span>
         </button>`
