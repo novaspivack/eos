@@ -4,7 +4,8 @@ title: "Per-Card Budget Breach -> Raise -> Reclaim Lifecycle (Auto-Resolve on Re
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_033_GOV/S1-03"
 owner: null
 depends_on: []
 decisions: []
@@ -33,6 +34,7 @@ Raising a card budget keeps the Owner Inbox [Budget Escalation] pending until cl
 ## History
 
 - 2026-12-10 21:31 ET — created (deferred).
+- 2026-12-10 22:01 ET — status deferred → moved. Promoted into EOS v1.9.4 Option A Governance & Ergonomics Patch (EPIC_033_GOV/S1-03 per D-20261210-01)
 
 ## Remaining
 

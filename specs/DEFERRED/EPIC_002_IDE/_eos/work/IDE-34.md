@@ -4,7 +4,8 @@ title: "No Auto-Push Policy Standard (push_on_release Mode, RL-10 Contradiction 
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_033_GOV/S1-03"
 owner: null
 depends_on: []
 decisions: []
@@ -33,6 +34,7 @@ eos_repo_config.yaml supports no_push (default), push_on_release, and narrowed p
 ## History
 
 - 2026-12-10 21:31 ET — created (deferred).
+- 2026-12-10 22:01 ET — status deferred → moved. Promoted into EOS v1.9.4 Option A Governance & Ergonomics Patch (EPIC_033_GOV/S1-03 per D-20261210-01)
 
 ## Remaining
 
