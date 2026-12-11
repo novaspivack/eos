@@ -136,6 +136,7 @@ REQUIRED_KEYS = (
 _BASE_OPTIONAL_KEYS = (
     "kind", "severity", "visibility",
     "stream", "moved_to", "promoted_from", "created_by", "agent", "completed_by", "skeptic_by", "reviewer_model",
+    "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch", "owns_paths", "started",
     "claimed_at", "claimed_session_id", "claim_epoch", "rewound_at_epoch", "owner_pid",
@@ -159,6 +160,7 @@ LIST_KEYS = ("depends_on", "decisions", "spec", "evidence", "owns_paths", "tags"
 NULLABLE_STR_KEYS = (
     "kind", "severity", "visibility",
     "lane", "gate", "owner", "created_by", "stream", "agent", "completed_by", "skeptic_by", "reviewer_model",
+    "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "worktree", "branch",
     "claimed_at", "claimed_session_id", "session_tool", "session_id", "chat_title",
@@ -177,6 +179,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "id", "title", "kind", "severity", "stage", "stream", "visibility", "lane", "gate", "status", "priority", "hold", "hold_reason", "wake_on",
     "quarantine", "auto_dispatch", "trust_tier", "human_promoted", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
     "moved_to", "promoted_from", "owner", "agent", "completed_by", "skeptic_by", "reviewer_model",
+    "skeptic_override_by", "skeptic_override_actor_kind", "skeptic_override_reason", "skeptic_override_at",
     "writer_model", "writer_model_family", "writer_tool", "auditor_model", "auditor_model_family", "auditor_tool", "cross_model_attestation",
     "session_tool", "session_id", "claimed_session_id", "chat_title", "worktree", "branch", "owns_paths",
     "started", "claimed_at", "claim_epoch", "rewound_at_epoch", "owner_pid", "awaiting", "awaiting_kind", "question",
@@ -1598,9 +1601,14 @@ def _is_valid_stage(stage: Any, eff_stages: tuple[str, ...]) -> bool:
     return stage in eff_stages or bool(_NUMERIC_STAGE_RE.match(stage))
 
 
-def _effective_stages(repo_root: Path | None = None) -> tuple[str, ...]:
+def _effective_stages(
+    repo_root: Path | None = None,
+    *,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> tuple[str, ...]:
     try:
-        return eos_config.all_stages(repo_root=repo_root)
+        return eos_config.all_stages(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return STAGES
 
@@ -1629,6 +1637,8 @@ def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, .
             rr_path / "eos_repo_config.yaml",
             rr_path / "eos" / "eos_repo_config.yaml",
             rr_path / ".eos-local" / "eos_repo_config.yaml",
+            rr_path / "eos" / "eos_local_streams.yaml",
+            rr_path / ".eos-local" / "eos_local_streams.yaml",
         ])
     else:
         cwd = Path.cwd().resolve()
@@ -1636,6 +1646,8 @@ def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, .
             cwd / "eos_repo_config.yaml",
             cwd / "eos" / "eos_repo_config.yaml",
             cwd / ".eos-local" / "eos_repo_config.yaml",
+            cwd / "eos" / "eos_local_streams.yaml",
+            cwd / ".eos-local" / "eos_local_streams.yaml",
         ])
     sig_parts: list[tuple[str, int, int] | None] = []
     for p in candidates:
@@ -1646,6 +1658,7 @@ def _repo_config_cache_key_and_sig(repo_root: Path | None) -> tuple[tuple[Any, .
             sig_parts.append(None)
     fn_sig = (
         id(eos_config.load_config),
+        id(eos_config.all_stages),
         id(eos_config.all_ledger_stages),
         id(eos_config.module_extra_ledger_stages),
     )
@@ -1668,16 +1681,49 @@ def _effective_ledger_stages(repo_root: Path | None = None) -> frozenset[str]:
     return stages
 
 
-def _effective_card_id_re(repo_root: Path | None = None) -> re.Pattern[str]:
+def _is_private_epic_context(
+    epic: "Epic | None",
+    repo_root: Path | None = None,
+    *,
+    stream: str | None = None,
+) -> bool:
+    rr = repo_root or (epic.repo_root if epic is not None else None) or (epic.root if epic is not None else None)
+    if epic is not None:
+        try:
+            if eos_config._is_private_epic_root(epic.root, repo_root=rr):
+                return True
+        except Exception:
+            pass
+    if stream and str(stream).strip():
+        try:
+            ss = eos_config.resolve_stream_settings(str(stream).strip(), repo_root=rr)
+            if bool(ss.get("private")):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _effective_card_id_re(
+    repo_root: Path | None = None,
+    *,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
     try:
-        return eos_config.card_id_re(repo_root=repo_root)
+        return eos_config.card_id_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return CARD_ID_RE
 
 
-def _effective_moved_to_re(repo_root: Path | None = None) -> re.Pattern[str]:
+def _effective_moved_to_re(
+    repo_root: Path | None = None,
+    *,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
     try:
-        return eos_config.moved_to_re(repo_root=repo_root)
+        return eos_config.moved_to_re(repo_root=repo_root, include_local=include_local, epic_root=epic_root)
     except Exception:
         return MOVED_TO_RE
 
@@ -2461,7 +2507,8 @@ def _next_card_id_unlocked(
         cards, _ = load_cards(epic)
     prefix = stage_prefix.upper()
     eff_root = repo_root or epic.repo_root or epic.root
-    if prefix not in _effective_stages(eff_root):
+    is_priv = _is_private_epic_context(epic, eff_root)
+    if prefix not in _effective_stages(eff_root, include_local=is_priv, epic_root=epic.root):
         prefix = "S1"
     used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic.name)
     max_num = 0
@@ -3354,7 +3401,9 @@ def resolve_moved_to(epic: Epic, moved_to: str | None, label: str, hops: int = 0
     """Resolve `moved_to`. A target epic without `_eos/` (or not found) is a warning; a missing card is an error."""
     if not moved_to:
         return MovedTarget(None, [f"{label}: status moved needs 'moved_to: <EPIC_ID>/<card id>'"])
-    m = _effective_moved_to_re(epic.repo_root or epic.root).match(moved_to)
+    rr = epic.repo_root or epic.root
+    is_priv = _is_private_epic_context(epic, rr)
+    m = _effective_moved_to_re(rr, include_local=is_priv, epic_root=epic.root).match(moved_to)
     if not m:
         return MovedTarget(None, [f"{label}: moved_to {moved_to!r} is not '<EPIC_ID>/<card id>' (for example EPIC_901_DPF/S2-04)"])
     target_epic, target_card = m.group(1), m.group(2)
@@ -3411,21 +3460,34 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
     if card.error:
         return [f"{name}: {card.error}"]
     meta = card.meta
-    eff_stages = _effective_stages(repo_root)
-    eff_cid_re = _effective_card_id_re(repo_root)
-    eff_moved_re = _effective_moved_to_re(repo_root)
+    ep_root = (
+        card.path.parent.parent.parent
+        if card.path.parent.parent.name == "_eos"
+        else None
+    )
+    is_priv = bool(ep_root is not None and eos_config._is_private_epic_root(ep_root, repo_root=repo_root))
+    pub_stages = _effective_stages(repo_root, include_local=False)
+    eff_stages = _effective_stages(repo_root, include_local=is_priv, epic_root=ep_root)
+    eff_cid_re = _effective_card_id_re(repo_root, include_local=is_priv, epic_root=ep_root)
+    eff_moved_re = _effective_moved_to_re(repo_root, include_local=is_priv, epic_root=ep_root)
     for k in REQUIRED_KEYS:
         if k not in meta:
             errs.append(f"{name}: missing front-matter key '{k}'")
     cid = str(meta.get("id", ""))
     if cid and cid != card.path.stem:
         errs.append(f"{name}: id {cid!r} does not match the file name")
-    if cid and (D_ID_RE.match(cid) or not eff_cid_re.match(cid)):
-        errs.append(f"{name}: id {cid!r} is not a card id (stage prefix {', '.join(eff_stages)}, then '-' and letters/digits)")
+    if cid and (
+        D_ID_RE.match(cid)
+        or (
+            not eff_cid_re.match(cid)
+            and not eos_config.is_safe_existing_card_id(cid, work_dir=card.path.parent, require_on_disk=True)
+        )
+    ):
+        errs.append(f"{name}: id {cid!r} is not a card id (stage prefix {', '.join(pub_stages)}, then '-' and letters/digits)")
     if "title" in meta and (not isinstance(meta["title"], str) or not meta["title"].strip()):
         errs.append(f"{name}: title must be a non-empty string")
     if "stage" in meta and not _is_valid_stage(meta["stage"], eff_stages):
-        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(eff_stages)} (or numeric S1..S99+)")
+        errs.append(f"{name}: stage {meta['stage']!r} not in {', '.join(pub_stages)} (or numeric S1..S99+)")
     if "status" in meta and meta["status"] not in STATUSES:
         errs.append(f"{name}: status {meta['status']!r} not in {', '.join(STATUSES)}")
     for k in LIST_KEYS:
@@ -3848,7 +3910,9 @@ def validate(
     if follow is None:
         follow = moved_follow(epic, cards)
 
-    eff_stages_for_val = _effective_stages(epic.repo_root or epic.root)
+    rr_val = epic.repo_root or epic.root
+    is_priv_val = _is_private_epic_context(epic, rr_val)
+    eff_stages_for_val = _effective_stages(rr_val, include_local=is_priv_val, epic_root=epic.root)
     for c in cards.values():
         rep.errors.extend(validate_card_schema(c, repo_root=epic.repo_root or epic.root))
         if (
@@ -3882,7 +3946,7 @@ def validate(
             )
             for ww in wo_warns:
                 rep.warnings.append(f"{c.id}: {ww}")
-        if c.status == "moved" and _effective_moved_to_re(epic.repo_root or epic.root).match(c.opt("moved_to") or ""):
+        if c.status == "moved" and _effective_moved_to_re(rr_val, include_local=is_priv_val, epic_root=epic.root).match(c.opt("moved_to") or ""):
             mt = resolve_moved_to(epic, c.opt("moved_to"), c.id)
             rep.errors.extend(mt.errors)
             rep.warnings.extend(mt.warnings)
@@ -4230,6 +4294,13 @@ def check_prose_dependencies(cards: dict[str, Card], epic: Epic | None = None) -
     and no `depends_on` edge, direct or transitive, matches it. Prose that is not an edge is invisible to ready/DAG."""
     warns: list[str] = []
     skip = _prose_dependency_skip_ids(epic) if epic is not None else set()
+    ep_rr = (epic.repo_root or epic.root) if epic is not None else None
+    ep_priv = _is_private_epic_context(epic, ep_rr) if epic is not None else False
+    eff_prose_re = _effective_card_id_re(
+        ep_rr,
+        include_local=ep_priv,
+        epic_root=epic.root if epic is not None else None,
+    )
     for c in cards.values():
         if c.error or not c.is_open or c.id in skip:
             continue
@@ -4245,7 +4316,7 @@ def check_prose_dependencies(cards: dict[str, Card], epic: Epic | None = None) -
                 phrase = f"{m.group(0).lower()} {tok}"
                 if phrase in missing or tok == c.id:
                     continue
-                if _effective_card_id_re().match(tok):
+                if tok in cards or eff_prose_re.match(tok):
                     target = cards.get(tok)
                     if target is None or target.status in _CLOSED or tok in up:
                         continue
@@ -4979,13 +5050,15 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
         if sfx and not card_id.lower().endswith(f"-{sfx}"):
             card_id = f"{card_id}-{sfx}"
 
-    eff_stages = _effective_stages(repo_root)
+    is_priv_ep = _is_private_epic_context(epic, repo_root, stream=stream)
+    pub_stages = _effective_stages(repo_root, include_local=False)
+    eff_stages = _effective_stages(repo_root, include_local=is_priv_ep, epic_root=epic.root)
     eff_ledger_stages = _effective_ledger_stages(repo_root)
-    eff_cid_re = _effective_card_id_re(repo_root)
+    eff_cid_re = _effective_card_id_re(repo_root, include_local=is_priv_ep, epic_root=epic.root)
     if D_ID_RE.match(card_id) or not eff_cid_re.match(card_id):
         raise EosError(f"{card_id!r} is not a valid card id (e.g. S3-10, BUG-01, X-60, Z-13, CRM-01, IDE-01, WCH-01, NOT-01)")
     if stage not in eff_stages:
-        raise EosError(f"stage {stage!r} not in {', '.join(eff_stages)}")
+        raise EosError(f"stage {stage!r} not in {', '.join(pub_stages)}")
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     clean_title = " ".join(str(title or "").splitlines()).strip()
@@ -5447,7 +5520,11 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                          rehash_evidence: bool = False,
                          clear_owner: bool = False,
                          clear_evidence_hashes: bool = False,
-                         rewound_at_epoch: int | None = None) -> Path:
+                         rewound_at_epoch: int | None = None,
+                         skeptic_override_by: str | None = None,
+                         skeptic_override_actor_kind: str | None = None,
+                         skeptic_override_reason: str | None = None,
+                         skeptic_override_at: str | None = None) -> Path:
     """Internal implementation of ``set_status`` — caller MUST hold ``epic_lock(epic)``."""
     if status not in STATUSES:
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
@@ -5492,7 +5569,9 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
                       file=sys.stderr)
     if status == "moved":
         target = moved_to or card.opt("moved_to")
-        if not target or not _effective_moved_to_re(epic.repo_root or epic.root).match(target):
+        rr_mv = epic.repo_root or epic.root
+        is_priv_mv = _is_private_epic_context(epic, rr_mv)
+        if not target or not _effective_moved_to_re(rr_mv, include_local=is_priv_mv, epic_root=epic.root).match(target):
             raise EosError("status moved needs --moved-to <EPIC_ID>/<card id> (for example EPIC_901_DPF/S2-04)")
         moved_to = target
     elif moved_to:
@@ -5608,7 +5687,15 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["auditor_model_family"] = str(auditor_model_family).strip()
         if auditor_tool and str(auditor_tool).strip():
             updates["auditor_tool"] = str(auditor_tool).strip()
-    elif old == "done" and status in ("todo", "in_progress"):
+        if skeptic_override_by and str(skeptic_override_by).strip():
+            updates["skeptic_override_by"] = str(skeptic_override_by).strip()
+        if skeptic_override_actor_kind and str(skeptic_override_actor_kind).strip():
+            updates["skeptic_override_actor_kind"] = str(skeptic_override_actor_kind).strip()
+        if skeptic_override_reason and str(skeptic_override_reason).strip():
+            updates["skeptic_override_reason"] = str(skeptic_override_reason).strip()
+        if skeptic_override_at and str(skeptic_override_at).strip():
+            updates["skeptic_override_at"] = str(skeptic_override_at).strip()
+    elif old == "done" and status in ("todo", "in_progress", "dropped"):
         if card.meta.get("evidence_hashes") is not None:
             updates["evidence_hashes"] = None
         if card.meta.get("completed_by") is not None:
@@ -5623,6 +5710,14 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
             updates["auditor_model_family"] = None
         if card.meta.get("auditor_tool") is not None:
             updates["auditor_tool"] = None
+        if card.meta.get("skeptic_override_by") is not None:
+            updates["skeptic_override_by"] = None
+        if card.meta.get("skeptic_override_actor_kind") is not None:
+            updates["skeptic_override_actor_kind"] = None
+        if card.meta.get("skeptic_override_reason") is not None:
+            updates["skeptic_override_reason"] = None
+        if card.meta.get("skeptic_override_at") is not None:
+            updates["skeptic_override_at"] = None
     if clear_evidence_hashes and card.meta.get("evidence_hashes") is not None:
         updates["evidence_hashes"] = None
     if writer_model and str(writer_model).strip():
@@ -5753,6 +5848,311 @@ def record_card_auditor_metadata(
     return path
 
 
+def _resolve_skeptic_actor_kind(
+    *,
+    explicit_actor_kind: str | None,
+    agent_arg: str | None,
+    policy: dict[str, Any],
+    override_explicit: bool,
+    override_reason_supplied: bool,
+) -> tuple[str, str]:
+    """Classify caller into ``human`` | ``mandated_orchestrator`` | ``worker_or_mcp`` (fail-closed)."""
+    if explicit_actor_kind is not None and str(explicit_actor_kind).strip():
+        norm = str(explicit_actor_kind).strip().lower()
+        if norm in ("human", "mandated_orchestrator", "worker_or_mcp"):
+            return norm, str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
+        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
+    if os.environ.get("EOS_MCP_CLIENT", "").strip().lower() in ("1", "true", "yes"):
+        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "mcp-client").strip()
+    env_kind = os.environ.get("EOS_ACTOR_KIND", "").strip().lower()
+    if env_kind in ("worker", "worker_or_mcp", "mcp", "agent"):
+        return "worker_or_mcp", str(agent_arg or os.environ.get("EOS_AGENT_ID") or "agent").strip()
+    cand_agent = str(agent_arg or os.environ.get("EOS_AGENT_ID") or "").strip()
+    if cand_agent:
+        leader_type = str(policy.get("leader_type") or "human").strip().lower()
+        leader_id = str(policy.get("leader_id") or "").strip()
+        if leader_type == "agent" and leader_id and cand_agent.lower() == leader_id.lower():
+            return "mandated_orchestrator", cand_agent
+        return "worker_or_mcp", cand_agent
+    is_tty = bool(sys.stdin is not None and callable(getattr(sys.stdin, "isatty", None)) and sys.stdin.isatty())
+    if override_explicit or override_reason_supplied:
+        return ("human" if is_tty else "worker_or_mcp"), ""
+    return "human", ""
+
+
+def _pre_mutation_skeptic_plan_for_done(
+    target_epic: Epic,
+    card: Card,
+    *,
+    note: str,
+    agent_arg: str | None = None,
+    completed_by: str | None = None,
+    skeptic_by: str | None = None,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_skeptic: bool = False,
+    skip_cross_model: bool = False,
+    override_skeptic: bool = False,
+    override_reason: str | None = None,
+    override_by: str | None = None,
+    actor_kind: str | None = None,
+    card_holder: str | None = None,
+    rehash_evidence: bool = False,
+    default_skeptic_by: str | None = None,
+) -> dict[str, Any]:
+    """Evaluate Stream-Scoped Skeptic Policy & 3-Tier Override Gate BEFORE writing ``status: done``."""
+    repo_root = target_epic.repo_root or target_epic.root
+    try:
+        import eos_orchestrator as _eos_orch
+        eff_sk = _eos_orch.effective_skeptic_policy(repo_root, epic=target_epic, card=card)
+    except Exception:
+        return {"proceed": True, "mode": "bypass_disabled"}
+
+    override_explicit = bool(override_skeptic)
+    if not eff_sk["effective_auto_on_done"] and not override_explicit:
+        return {"proceed": True, "mode": "bypass_disabled", "eff_sk": eff_sk}
+
+    pol = eff_sk["policy"]
+    skip_requested = bool(override_skeptic or skip_skeptic)
+    override_reason_supplied = override_reason is not None
+    eff_reason = str(override_reason).strip() if override_reason is not None else ""
+
+    if skip_requested:
+        eff_actor_kind, eff_actor_id = _resolve_skeptic_actor_kind(
+            explicit_actor_kind=actor_kind,
+            agent_arg=agent_arg,
+            policy=pol,
+            override_explicit=override_explicit,
+            override_reason_supplied=override_reason_supplied,
+        )
+        mandated_orch_ok = False
+        orch_failures: list[str] = []
+        if eff_actor_kind == "mandated_orchestrator":
+            orch_chk = _eos_orch.check_mandated_orchestrator_skeptic_override(
+                repo_root,
+                ep=target_epic,
+                card=card,
+                actor_id=eff_actor_id,
+                override_reason=eff_reason,
+                policy=pol,
+                card_holder=card_holder,
+            )
+            mandated_orch_ok = bool(orch_chk["allowed"])
+            orch_failures = list(orch_chk.get("failures") or [])
+
+        pre_gate = _eos_orch.evaluate_skeptic_done_gate(
+            True,
+            bool(eff_sk["upstream_locked"]),
+            True,
+            False,
+            bool(eff_sk["reopen_on_defect"]),
+            actor_kind=eff_actor_kind,
+            has_override_reason=bool(eff_reason),
+            lock_even_for_human=bool(eff_sk["lock_even_for_human"]),
+            mandated_orch_ok=mandated_orch_ok,
+            override_explicit=override_explicit,
+        )
+        if pre_gate.startswith("deny_"):
+            locked_keys = list(eff_sk.get("locked_keys") or [])
+            locked_desc = ", ".join(locked_keys) or "skeptic.auto_on_done"
+            cm_only_locked = (
+                "skeptic.require_different_model_family" in locked_keys
+                and "skeptic.auto_on_done" not in locked_keys
+            )
+            if pre_gate == "deny_skip_locked_reopen":
+                defect_code = "skip_cross_model_denied" if cm_only_locked else "skip_skeptic_denied"
+                msg = (
+                    f"Cannot bypass Skeptic QA on {card.id} via --skip-skeptic: "
+                    f"{locked_desc} is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
+                )
+            elif pre_gate == "deny_override_missing_reason":
+                defect_code = pre_gate
+                msg = f"Cannot override Skeptic QA on {card.id}: non-empty --override-reason is required ({pre_gate})."
+            elif pre_gate == "deny_override_locked_for_human":
+                defect_code = pre_gate
+                msg = (
+                    f"Cannot override Skeptic QA on {card.id}: skeptic.lock_even_for_human is true "
+                    f"in locked Master/Parent Policy ({pre_gate})."
+                )
+            else:
+                defect_code = pre_gate
+                extra_lock = (
+                    f"; {locked_desc} is locked by Master/Parent Policy"
+                    if eff_sk["upstream_locked"]
+                    else ""
+                )
+                extra_orch = (
+                    f" ({', '.join(orch_failures)})"
+                    if orch_failures
+                    else ""
+                )
+                msg = (
+                    f"Actor ({eff_actor_kind}: {eff_actor_id or 'non-interactive'}) is not authorized "
+                    f"to override Skeptic QA on {card.id} ({pre_gate}{extra_orch}{extra_lock})."
+                )
+            return {
+                "proceed": False,
+                "mode": "deny_override",
+                "gate": pre_gate,
+                "eff_sk": eff_sk,
+                "actor_kind": eff_actor_kind,
+                "actor_id": eff_actor_id,
+                "override_explicit": override_explicit,
+                "skip_skeptic": bool(skip_skeptic),
+                "defects": [{"code": defect_code, "severity": "high", "message": msg}],
+            }
+
+        resolved_by = (
+            str(override_by or "").strip()
+            or (eff_actor_id if eff_actor_kind == "mandated_orchestrator" else "")
+            or (str(skeptic_by or "").strip() if eff_actor_kind == "human" else "")
+            or (str(pol.get("root_human_handle") or "").strip() if eff_actor_kind == "human" else "")
+            or ("human" if eff_actor_kind == "human" else eff_actor_id or "orchestrator")
+        )
+        resolved_reason = eff_reason or (str(note or "").strip() if pre_gate == "allow_audited_skip" else "Human override")
+        ov_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {
+            "proceed": True,
+            "mode": "allow_override",
+            "gate": pre_gate,
+            "eff_sk": eff_sk,
+            "override_meta": {
+                "skeptic_override_by": resolved_by,
+                "skeptic_override_actor_kind": eff_actor_kind,
+                "skeptic_override_reason": resolved_reason,
+                "skeptic_override_at": ov_at,
+                "legacy_skip_skeptic": bool(skip_skeptic and not override_explicit),
+            },
+        }
+
+    # Normal Skeptic QA evaluation BEFORE writing status: done
+    ev_hashes = compute_card_evidence_hashes(target_epic, card.lst("evidence"), repo_root=target_epic.repo_root)
+    existing_hashes = card.evidence_hashes
+    if card.status == "done" and existing_hashes and not rehash_evidence:
+        eff_hashes = {**ev_hashes, **existing_hashes}
+    else:
+        eff_hashes = ev_hashes
+    eff_completed_by = (completed_by or agent_arg or card.opt("agent") or "").strip() or None
+    raw_af = str(auditor_model_family or "").strip() or None
+    norm_af = _normalize_model_field_value(auditor_model_family)
+    clean_at = str(auditor_tool or "").strip() or None
+    eff_sb = (skeptic_by or default_skeptic_by or "").strip() or None
+
+    proposed_meta: dict[str, Any] = {
+        "evidence_hashes": eff_hashes or None,
+        "completed_by": eff_completed_by,
+        "skeptic_by": eff_sb,
+        "auditor_model": raw_af,
+        "reviewer_model": raw_af,
+        "auditor_model_family": norm_af,
+        "auditor_tool": clean_at,
+    }
+    prev = _eos_orch.preview_card_skeptic_defects(
+        repo_root,
+        target_epic,
+        card,
+        proposed_meta=proposed_meta,
+        skeptic_by=eff_sb,
+        auditor_model_family=raw_af,
+        auditor_tool=clean_at,
+        skip_cross_model=skip_cross_model,
+        rehash_evidence=rehash_evidence,
+        policy=pol,
+    )
+    post_gate = _eos_orch.evaluate_skeptic_done_gate(
+        True,
+        bool(eff_sk["upstream_locked"]),
+        False,
+        bool(prev["has_defects"]),
+        bool(prev["reopen_on_defect"]),
+    )
+    if post_gate == "reopen_on_defect":
+        return {
+            "proceed": False,
+            "mode": "reopen_on_defect",
+            "gate": post_gate,
+            "eff_sk": eff_sk,
+            "defects": list(prev["defects"]),
+        }
+    return {
+        "proceed": True,
+        "mode": post_gate,
+        "gate": post_gate,
+        "eff_sk": eff_sk,
+        "defects": list(prev["defects"]),
+    }
+
+
+def _post_skeptic_plan_side_effects(
+    target_epic: Epic,
+    card_id: str,
+    plan: dict[str, Any],
+    *,
+    skeptic_by: str | None = None,
+    skip_cross_model: bool = False,
+) -> None:
+    """Run Comments, stderr warnings, and flight-recorder logging OUTSIDE ``epic_lock``."""
+    repo_root = target_epic.repo_root or target_epic.root
+    mode = plan.get("mode")
+    if mode == "allow_override":
+        ov = plan["override_meta"]
+        ov_by = ov["skeptic_override_by"]
+        ov_kind = ov["skeptic_override_actor_kind"]
+        ov_reason = ov["skeptic_override_reason"]
+        if ov.get("legacy_skip_skeptic") and plan.get("gate") == "allow_audited_skip":
+            msg = (
+                f"[SKEPTIC QA SKIPPED] Card marked done with --skip-skeptic ({ov_kind}: {ov_by}) "
+                f"while skeptic.auto_on_done is enabled; reason: {ov_reason}."
+            )
+            print(
+                f"WARN: Skeptic QA bypassed on {card_id} via --skip-skeptic (logged to card Comments for review).",
+                file=sys.stderr,
+            )
+        else:
+            msg = (
+                f"[SKEPTIC OVERRIDE] Card marked done via {plan.get('gate')} "
+                f"(actor={ov_by}, actor_kind={ov_kind}, reason={ov_reason}); not Skeptic-verified."
+            )
+            print(
+                f"WARN: Skeptic QA overridden on {card_id} by {ov_by} ({ov_kind}): {ov_reason}",
+                file=sys.stderr,
+            )
+        add_card_comment_epic(target_epic, card_id, author=ov_by, message=msg)
+        try:
+            import eos_mandates as _eos_mandates
+
+            _eos_mandates.append_flight_recorder(
+                repo_root,
+                event_type="skeptic_override",
+                summary=f"Skeptic override on {target_epic.name}/{card_id} by {ov_by} ({ov_kind}): {ov_reason}",
+                actor=ov_by,
+                card_id=card_id,
+                metadata={
+                    "epic": target_epic.name,
+                    "actor_kind": ov_kind,
+                    "reason": ov_reason,
+                    "gate_decision": plan.get("gate"),
+                    "legacy_skip_skeptic": bool(ov.get("legacy_skip_skeptic")),
+                },
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    elif mode == "warn_only":
+        defects = plan.get("defects") or []
+        summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in defects)
+        print(f"WARN: Skeptic QA flagged {card_id}: {summary}", file=sys.stderr)
+    elif mode == "pass_clean":
+        eff_sk = plan.get("eff_sk") or {}
+        if skip_cross_model and eff_sk.get("require_cross_model"):
+            actor_lbl = (skeptic_by or "").strip() or "local-cli"
+            add_card_comment_epic(
+                target_epic,
+                card_id,
+                author=actor_lbl,
+                message="[CROSS-MODEL AUDIT SKIPPED] Card passed with --skip-cross-model while require_different_model_family is enabled; requires cross-model review.",
+            )
+
+
 def _maybe_run_auto_skeptic_on_done(
     epic: Epic,
     card_id: str,
@@ -5762,8 +6162,12 @@ def _maybe_run_auto_skeptic_on_done(
     auditor_tool: str | None = None,
     skip_skeptic: bool = False,
     skip_cross_model: bool = False,
+    override_skeptic: bool = False,
+    override_reason: str | None = None,
+    override_by: str | None = None,
+    actor_kind: str | None = None,
 ) -> dict[str, Any] | None:
-    """Run opt-in Skeptic QA after a card transitions to ``done`` (runs outside ``epic_lock``)."""
+    """Run opt-in Skeptic QA on a ``done`` card respecting stream-scoped policy (runs outside ``epic_lock``)."""
     repo_root = epic.repo_root or epic.root
     try:
         repo_cfg = _effective_repo_config(repo_root)
@@ -5771,39 +6175,77 @@ def _maybe_run_auto_skeptic_on_done(
         return None
     import eos_orchestrator as _eos_orch
 
-    pol = _eos_orch.effective_policy(repo_root, project_cfg=repo_cfg)
-    sk_cfg = pol.get("skeptic") or eos_config.load_skeptic_config(repo_cfg)
-    require_cross_model = bool(sk_cfg.get("require_different_model_family", False))
-    auto_on_done = bool(sk_cfg.get("auto_on_done", False)) or require_cross_model
-    upstream_locked_set = set(pol.get("upstream_locked_true") or [])
-    locked_keys = [
-        k
-        for k in ("skeptic.auto_on_done", "skeptic.require_different_model_family")
-        if k in upstream_locked_set
-    ]
-    upstream_locked = bool(locked_keys)
-    reopen_cfg = bool(sk_cfg.get("reopen_on_defect", True))
+    card_path = epic.work / f"{card_id}.md"
+    card_obj = parse_card(card_path) if card_path.is_file() else None
+    eff_sk = _eos_orch.effective_skeptic_policy(
+        repo_root,
+        epic=epic,
+        card=card_obj if (card_obj is not None and not card_obj.error) else None,
+    )
+    if not eff_sk["effective_auto_on_done"]:
+        return None
+    pol = eff_sk["policy"]
+    sk_cfg = eff_sk["skeptic"]
+    require_cross_model = bool(eff_sk["require_cross_model"])
+    auto_on_done = True
+    upstream_locked = bool(eff_sk["upstream_locked"])
+    locked_keys = list(eff_sk["locked_keys"])
+    reopen_cfg = bool(eff_sk["reopen_on_defect"])
+
+    skip_req = bool(skip_skeptic or override_skeptic)
+    eff_actor_kind, eff_actor_id = _resolve_skeptic_actor_kind(
+        explicit_actor_kind=actor_kind,
+        agent_arg=None,
+        policy=pol,
+        override_explicit=bool(override_skeptic),
+        override_reason_supplied=(override_reason is not None),
+    )
+    eff_reason = str(override_reason).strip() if override_reason is not None else ""
+    mandated_orch_ok = False
+    if skip_req and eff_actor_kind == "mandated_orchestrator" and card_obj is not None and not card_obj.error:
+        mandated_orch_ok = bool(
+            _eos_orch.check_mandated_orchestrator_skeptic_override(
+                repo_root,
+                ep=epic,
+                card=card_obj,
+                actor_id=eff_actor_id,
+                override_reason=eff_reason,
+                policy=pol,
+            )["allowed"]
+        )
 
     pre_gate = _eos_orch.evaluate_skeptic_done_gate(
-        auto_on_done, upstream_locked, bool(skip_skeptic), False, reopen_cfg
+        auto_on_done,
+        upstream_locked,
+        skip_req,
+        False,
+        reopen_cfg,
+        actor_kind=eff_actor_kind,
+        has_override_reason=bool(eff_reason),
+        lock_even_for_human=bool(eff_sk["lock_even_for_human"]),
+        mandated_orch_ok=mandated_orch_ok,
+        override_explicit=bool(override_skeptic),
     )
     if pre_gate == "bypass_disabled":
         return None
 
-    if pre_gate == "deny_skip_locked_reopen":
-        # Master/Parent Policy locked auto_on_done or require_different_model_family: refuse silent bypass and reopen fail-closed.
+    if pre_gate.startswith("deny_"):
         locked_desc = ", ".join(locked_keys) or "skeptic.auto_on_done"
         cm_only_locked = (
             "skeptic.require_different_model_family" in locked_keys
             and "skeptic.auto_on_done" not in locked_keys
         )
-        defect_code = "skip_cross_model_denied" if cm_only_locked else "skip_skeptic_denied"
+        defect_code = (
+            "skip_cross_model_denied"
+            if (pre_gate == "deny_skip_locked_reopen" and cm_only_locked)
+            else ("skip_skeptic_denied" if pre_gate == "deny_skip_locked_reopen" else pre_gate)
+        )
         with epic_lock(epic):
             _set_status_unlocked(
                 epic,
                 card_id,
                 "todo",
-                note=f"[Skeptic QA refused --skip-skeptic: {locked_desc} is locked by Master/Parent Policy]",
+                note=f"[Skeptic QA refused override ({pre_gate}): {locked_desc}]",
                 clear_agent=True,
             )
         raise SkepticQaError(
@@ -5813,16 +6255,15 @@ def _maybe_run_auto_skeptic_on_done(
                     "code": defect_code,
                     "severity": "high",
                     "message": (
-                        f"Cannot bypass Skeptic QA on {card_id} via --skip-skeptic: "
+                        f"Cannot bypass Skeptic QA on {card_id} ({pre_gate}): "
                         f"{locked_desc} is locked by Master/Parent Policy (~/.eos/master_policy.yaml)."
                     ),
                 }
             ],
         )
 
-    if pre_gate == "allow_audited_skip":
-        # Repo-level opt-in: allow audited escape but NEVER silently — record a visible comment & stderr warning.
-        actor = (skeptic_by or "local-cli").strip() or "local-cli"
+    if pre_gate in ("allow_audited_skip", "allow_human_override", "allow_mandated_orchestrator_override"):
+        actor = (override_by or skeptic_by or "local-cli").strip() or "local-cli"
         add_card_comment_epic(
             epic,
             card_id,
@@ -5870,36 +6311,123 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
                skeptic_by: str | None = None, skip_skeptic: bool = False,
                auditor_model_family: str | None = None, auditor_tool: str | None = None,
                skip_cross_model: bool = False,
-               rehash_evidence: bool = False) -> Path:
+               rehash_evidence: bool = False,
+               override_skeptic: bool = False,
+               override_reason: str | None = None,
+               override_by: str | None = None,
+               actor_kind: str | None = None) -> Path:
     """Set a card's status under ``epic_lock`` and append a History line (routed to primary checkout if linked)."""
     target_epic = resolve_shared_epic_for_claim(epic)
     raw_af = str(auditor_model_family or "").strip() or None
     norm_af = _normalize_model_field_value(auditor_model_family)
     clean_at = str(auditor_tool or "").strip() or None
     clean_sb = str(skeptic_by or "").strip() or None
+    plan: dict[str, Any] = {"proceed": True, "mode": "bypass_disabled"}
+    updated_path: Path | None = None
     with epic_lock(target_epic):
-        updated_path = _set_status_unlocked(
-            target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
-            branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
-            started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
-            reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
-            session_id=session_id, chat_title=chat_title,
-            skeptic_by=clean_sb if status == "done" else None,
-            auditor_model=raw_af if status == "done" else None,
-            auditor_model_family=norm_af if status == "done" else None,
-            auditor_tool=clean_at if status == "done" else None,
-            rehash_evidence=rehash_evidence,
-        )
+        if status == "done":
+            cpath = target_epic.work / f"{card_id}.md"
+            if not cpath.exists():
+                raise EosError(f"no card {card_id} at {target_epic.display(cpath)}")
+            cur_card = parse_card(cpath)
+            if cur_card.error:
+                raise EosError(f"{cpath.name}: {cur_card.error}")
+            plan = _pre_mutation_skeptic_plan_for_done(
+                target_epic,
+                cur_card,
+                note=note,
+                agent_arg=agent,
+                skeptic_by=clean_sb,
+                auditor_model_family=raw_af,
+                auditor_tool=clean_at,
+                skip_skeptic=skip_skeptic,
+                skip_cross_model=skip_cross_model,
+                override_skeptic=override_skeptic,
+                override_reason=override_reason,
+                override_by=override_by,
+                actor_kind=actor_kind,
+                card_holder=None,
+                rehash_evidence=rehash_evidence,
+            )
+            if not plan["proceed"]:
+                if plan.get("mode") == "reopen_on_defect" and cur_card.status in ("in_progress", "done"):
+                    def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
+                    _set_status_unlocked(
+                        target_epic,
+                        card_id,
+                        "todo",
+                        note=f"[Skeptic QA reopened to todo: {def_summary}]",
+                        clear_agent=bool(cur_card.opt("agent")),
+                    )
+                elif (
+                    plan.get("mode") == "deny_override"
+                    and not plan.get("override_explicit")
+                    and plan.get("skip_skeptic")
+                    and (plan.get("eff_sk") or {}).get("upstream_locked")
+                    and cur_card.status in ("in_progress", "done")
+                ):
+                    _set_status_unlocked(
+                        target_epic,
+                        card_id,
+                        "todo",
+                        note="[Skeptic QA refused --skip-skeptic: locked by Master/Parent Policy]",
+                        clear_agent=True,
+                    )
+            else:
+                eff_note = note
+                ov = plan.get("override_meta") if plan.get("mode") == "allow_override" else None
+                if ov:
+                    eff_note = (
+                        f"{note.strip()} [SKEPTIC OVERRIDE by {ov['skeptic_override_by']} "
+                        f"({ov['skeptic_override_actor_kind']}): {ov['skeptic_override_reason']}]"
+                    )
+                updated_path = _set_status_unlocked(
+                    target_epic, card_id, status, eff_note, moved_to=moved_to, agent=agent, worktree=worktree,
+                    branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
+                    started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
+                    reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
+                    session_id=session_id, chat_title=chat_title,
+                    skeptic_by=None if ov else clean_sb,
+                    auditor_model=None if ov else raw_af,
+                    auditor_model_family=None if ov else norm_af,
+                    auditor_tool=None if ov else clean_at,
+                    rehash_evidence=rehash_evidence,
+                    skeptic_override_by=ov["skeptic_override_by"] if ov else None,
+                    skeptic_override_actor_kind=ov["skeptic_override_actor_kind"] if ov else None,
+                    skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
+                    skeptic_override_at=ov["skeptic_override_at"] if ov else None,
+                )
+        else:
+            updated_path = _set_status_unlocked(
+                target_epic, card_id, status, note, moved_to=moved_to, agent=agent, worktree=worktree,
+                branch=branch, awaiting=awaiting, question=question, clear_awaiting=clear_awaiting,
+                started=started, clear_agent=clear_agent, clear_worktree=clear_worktree,
+                reopen=reopen, accept_worktree=accept_worktree, session_tool=session_tool,
+                session_id=session_id, chat_title=chat_title,
+                rehash_evidence=rehash_evidence,
+            )
+    if not plan["proceed"]:
+        if plan.get("mode") == "reopen_on_defect":
+            def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
+            try:
+                add_card_comment_epic(
+                    target_epic,
+                    card_id,
+                    author="skeptic-auto",
+                    message=f"Skeptic QA blocked transition to done. Defects: {def_summary}",
+                )
+            except Exception:
+                pass
+        raise SkepticQaError(card_id, list(plan.get("defects") or []))
     if status == "done":
-        _maybe_run_auto_skeptic_on_done(
+        _post_skeptic_plan_side_effects(
             target_epic,
             card_id,
-            skeptic_by=skeptic_by,
-            auditor_model_family=raw_af,
-            auditor_tool=clean_at,
-            skip_skeptic=skip_skeptic,
+            plan,
+            skeptic_by=clean_sb,
             skip_cross_model=skip_cross_model,
         )
+    assert updated_path is not None
     return updated_path
 
 
@@ -7780,6 +8308,10 @@ def release_card(
     auditor_tool: str | None = None,
     skip_cross_model: bool = False,
     session_id: str | None = None,
+    override_skeptic: bool = False,
+    override_reason: str | None = None,
+    override_by: str | None = None,
+    actor_kind: str | None = None,
 ) -> Path:
     """Atomically release a claimed card (clearing ``agent`` and updating status under ``epic_lock``).
 
@@ -7896,22 +8428,112 @@ def release_card(
         norm_af = _normalize_model_field_value(auditor_model_family)
         clean_at = str(auditor_tool or "").strip() or None
         clean_sb = str(skeptic_by or "").strip() or None
+        plan: dict[str, Any] = {"proceed": True, "mode": "bypass_disabled"}
+        default_sb: str | None = None
         if status == "done":
             _check_review_contract_for_release(target_epic, card, board_root=board_root, note=eff_note)
-        updated_path = _set_status_unlocked(
-            target_epic,
-            card_id,
-            status,
-            eff_note,
-            clear_agent=True,
-            clear_worktree=clear_worktree,
-            accept_worktree=accept_worktree,
-            completed_by=rel_agent if status == "done" else None,
-            skeptic_by=clean_sb if status == "done" else None,
-            auditor_model=raw_af if status == "done" else None,
-            auditor_model_family=norm_af if status == "done" else None,
-            auditor_tool=clean_at if status == "done" else None,
-        )
+            if not (override_skeptic or skip_skeptic) and clean_sb is None:
+                try:
+                    import eos_orchestrator as _eos_orch_r
+
+                    pol_r = _eos_orch_r.effective_policy(board_root)
+                    sk_r = pol_r.get("skeptic") or {}
+                    if not sk_r.get("require_different_model_family", False) and not sk_r.get("require_different_agent", False):
+                        default_sb = rel_agent
+                except Exception:
+                    default_sb = rel_agent
+            plan = _pre_mutation_skeptic_plan_for_done(
+                target_epic,
+                card,
+                note=eff_note,
+                agent_arg=clean_agent or holder,
+                completed_by=rel_agent,
+                skeptic_by=clean_sb,
+                auditor_model_family=raw_af,
+                auditor_tool=clean_at,
+                skip_skeptic=skip_skeptic,
+                skip_cross_model=skip_cross_model,
+                override_skeptic=override_skeptic,
+                override_reason=override_reason,
+                override_by=override_by,
+                actor_kind=actor_kind,
+                card_holder=holder,
+                default_skeptic_by=default_sb,
+            )
+            if not plan["proceed"]:
+                if plan.get("mode") == "reopen_on_defect" and card.status in ("in_progress", "done"):
+                    def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
+                    _set_status_unlocked(
+                        target_epic,
+                        card_id,
+                        "todo",
+                        note=f"[Skeptic QA reopened to todo: {def_summary}]",
+                        clear_agent=True,
+                    )
+                elif (
+                    plan.get("mode") == "deny_override"
+                    and not plan.get("override_explicit")
+                    and plan.get("skip_skeptic")
+                    and (plan.get("eff_sk") or {}).get("upstream_locked")
+                    and card.status in ("in_progress", "done")
+                ):
+                    _set_status_unlocked(
+                        target_epic,
+                        card_id,
+                        "todo",
+                        note="[Skeptic QA refused --skip-skeptic: locked by Master/Parent Policy]",
+                        clear_agent=True,
+                    )
+            else:
+                ov = plan.get("override_meta") if plan.get("mode") == "allow_override" else None
+                final_note = eff_note
+                if ov:
+                    final_note = (
+                        f"{eff_note.strip()} [SKEPTIC OVERRIDE by {ov['skeptic_override_by']} "
+                        f"({ov['skeptic_override_actor_kind']}): {ov['skeptic_override_reason']}]"
+                    )
+                updated_path = _set_status_unlocked(
+                    target_epic,
+                    card_id,
+                    status,
+                    final_note,
+                    clear_agent=True,
+                    clear_worktree=clear_worktree,
+                    accept_worktree=accept_worktree,
+                    completed_by=rel_agent,
+                    skeptic_by=None if ov else clean_sb,
+                    auditor_model=None if ov else raw_af,
+                    auditor_model_family=None if ov else norm_af,
+                    auditor_tool=None if ov else clean_at,
+                    skeptic_override_by=ov["skeptic_override_by"] if ov else None,
+                    skeptic_override_actor_kind=ov["skeptic_override_actor_kind"] if ov else None,
+                    skeptic_override_reason=ov["skeptic_override_reason"] if ov else None,
+                    skeptic_override_at=ov["skeptic_override_at"] if ov else None,
+                )
+        else:
+            updated_path = _set_status_unlocked(
+                target_epic,
+                card_id,
+                status,
+                eff_note,
+                clear_agent=True,
+                clear_worktree=clear_worktree,
+                accept_worktree=accept_worktree,
+            )
+
+    if not plan["proceed"]:
+        if plan.get("mode") == "reopen_on_defect":
+            def_summary = "; ".join(str(d.get("message") or d.get("code") or "") for d in (plan.get("defects") or []))
+            try:
+                add_card_comment_epic(
+                    target_epic,
+                    card_id,
+                    author="skeptic-auto",
+                    message=f"Skeptic QA reopened card from release -> todo. Defects: {def_summary}",
+                )
+            except Exception:
+                pass
+        raise SkepticQaError(card_id, list(plan.get("defects") or []))
 
     # Zero-nested-lock invariant: release epic_lock before acquiring board_lock.
     if rel_agent:
@@ -7935,24 +8557,11 @@ def release_card(
         except Exception:  # noqa: BLE001
             pass
     if status == "done":
-        eff_skeptic_by: str | None = (skeptic_by or "").strip() or None
-        if eff_skeptic_by is None:
-            try:
-                import eos_orchestrator as _eos_orch
-
-                pol_r = _eos_orch.effective_policy(target_epic.repo_root or target_epic.root)
-                sk_r = pol_r.get("skeptic") or {}
-                if not sk_r.get("require_different_model_family", False) and not sk_r.get("require_different_agent", False):
-                    eff_skeptic_by = rel_agent
-            except Exception:
-                eff_skeptic_by = rel_agent
-        _maybe_run_auto_skeptic_on_done(
+        _post_skeptic_plan_side_effects(
             target_epic,
             card_id,
-            skeptic_by=eff_skeptic_by,
-            auditor_model_family=raw_af,
-            auditor_tool=clean_at,
-            skip_skeptic=skip_skeptic,
+            plan,
+            skeptic_by=clean_sb or default_sb,
             skip_cross_model=skip_cross_model,
         )
         _record_lifecycle_usage_marker(
@@ -10498,15 +11107,27 @@ def add_card_comment_epic(
     if not clean_msg:
         raise EosError("comment message (--message) must not be empty")
 
-    if not _effective_card_id_re(epic.repo_root or epic.root).match(str(card_id or "").strip()) or D_ID_RE.match(str(card_id or "").strip()):
-        raise EosError(f"invalid card id {card_id!r}")
+    clean_cid = str(card_id or "").strip()
     target_epic = resolve_shared_epic_for_claim(epic)
+    rr_comm = epic.repo_root or epic.root
+    is_priv_comm = _is_private_epic_context(target_epic, rr_comm)
+    safe_existing = eos_config.is_safe_existing_card_id(clean_cid, work_dir=target_epic.work, require_on_disk=True)
+    valid_syntax = (
+        bool(clean_cid)
+        and not D_ID_RE.match(clean_cid)
+        and bool(_effective_card_id_re(rr_comm, include_local=is_priv_comm, epic_root=target_epic.root).match(clean_cid))
+    )
+    if not safe_existing and not valid_syntax:
+        raise EosError(f"invalid card id {card_id!r}")
     with epic_lock(target_epic):
-        path = (target_epic.work / f"{card_id}.md").resolve()
+        raw_path = target_epic.work / f"{clean_cid}.md"
+        if raw_path.is_symlink():
+            raise EosError(f"refusing symlinked card path for {clean_cid!r}")
+        path = raw_path.resolve()
         if not path.is_relative_to(target_epic.work.resolve()):
-            raise EosError(f"card path for {card_id!r} resolves outside epic work directory")
+            raise EosError(f"card path for {clean_cid!r} resolves outside epic work directory")
         if not path.is_file():
-            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+            raise EosError(f"no card {clean_cid} at {target_epic.display(path)}")
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
@@ -11696,7 +12317,11 @@ def check_destination(epic: Epic, dest: str, cards: dict[str, Card], decision_id
     d = dest.strip()
     if D_ID_RE.match(d):
         return None if d in decision_ids else f"decision {d} not in DECISIONS.md"
-    if _effective_card_id_re(epic.repo_root or epic.root).match(d):
+    if _effective_card_id_re(
+        epic.repo_root or epic.root,
+        include_local=_is_private_epic_context(epic, epic.repo_root or epic.root),
+        epic_root=epic.root,
+    ).match(d) or eos_config.is_safe_existing_card_id(d, work_dir=epic.work, require_on_disk=True):
         return None if d in cards else f"card {d} not in work/"
     if d.startswith("spec:"):
         doc, sec = parse_spec_ref(d[5:])
@@ -12490,7 +13115,7 @@ def _resolve_epic_and_card_for_diff(
         epic_hint, card_id = raw.split("/", 1)
         epic_hint = epic_hint.strip()
         card_id = card_id.strip()
-    if not card_id or "/" in card_id or not CARD_ID_RE.match(card_id) or D_ID_RE.match(card_id):
+    if not card_id or "/" in card_id or not eos_config.is_safe_existing_card_id(card_id, require_on_disk=False):
         raise EosError(f"Invalid card ID {card_ref!r}")
 
     eff_epic = str(epic_arg or "").strip() or epic_hint or None
@@ -12533,8 +13158,8 @@ def _resolve_epic_and_card_for_diff(
 
     matches: list[tuple[Epic, Card]] = []
     for ep in target_epics:
-        cpath = ep.work / f"{card_id}.md"
-        if cpath.is_file():
+        if eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
+            cpath = ep.work / f"{card_id}.md"
             card = parse_card(cpath)
             if card.error:
                 raise EosError(f"{cpath.name}: {card.error}")
@@ -12544,6 +13169,8 @@ def _resolve_epic_and_card_for_diff(
     if len(matches) > 1:
         ep_names = ", ".join(ep.name for ep, _c in matches[:8])
         raise EosError(f"Multiple epics contain card {card_id!r}; specify --epic ({ep_names})")
+    if not _effective_card_id_re(repo_root, include_local=True).match(card_id):
+        raise EosError(f"Invalid card ID {card_ref!r}")
     raise EosError(f"Card {card_id!r} not found under {repo_root}")
 
 
@@ -13900,8 +14527,10 @@ def _next_auto_card_id(
 ) -> tuple[str, str]:
     """Compute next sequential zero-padded card ID and effective stage for ``epic``."""
     repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
-    eff_stages = _effective_stages(repo_root)
-    eff_cid_re = _effective_card_id_re(repo_root)
+    is_priv_auto = _is_private_epic_context(epic, repo_root)
+    pub_stages = _effective_stages(repo_root, include_local=False)
+    eff_stages = _effective_stages(repo_root, include_local=is_priv_auto, epic_root=epic.root)
+    eff_cid_re = _effective_card_id_re(repo_root, include_local=is_priv_auto, epic_root=epic.root)
 
     existing_stems: list[str] = []
     for folder in (epic.work, epic.eos / "archive", epic.eos / "trash"):
@@ -13939,7 +14568,7 @@ def _next_auto_card_id(
         eff_stage = prefix if prefix in eff_stages else "S1"
 
     if eff_stage not in eff_stages:
-        raise EosError(f"stage {eff_stage!r} not in {', '.join(eff_stages)}")
+        raise EosError(f"stage {eff_stage!r} not in {', '.join(pub_stages)}")
 
     max_num = 0
     pad_width = 3 if prefix == "INB" else 2
@@ -13961,7 +14590,7 @@ def _next_auto_card_id(
     if not eff_cid_re.match(cand):
         raise EosError(
             f"Auto-generated card ID {cand!r} is not accepted by repo stage rules "
-            f"(valid stage prefixes: {', '.join(eff_stages)})."
+            f"(valid stage prefixes: {', '.join(pub_stages)})."
         )
     return cand, eff_stage
 
@@ -14655,6 +15284,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                    help="auditor IDE/CLI tool name for cross-model provenance corroboration")
     s.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true",
                    help="bypass repo-level skeptic.auto_on_done (logged loudly to card Comments; denied if locked by Master Policy)")
+    s.add_argument("--override-skeptic", dest="override_skeptic", action="store_true",
+                   help="explicitly override Skeptic QA on done (requires --override-reason; human or mandated orchestrator only)")
+    s.add_argument("--override-reason", dest="override_reason", default=None,
+                   help="mandatory non-empty audit reason when passing --override-skeptic")
     s.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true",
                    help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
     s.add_argument("--rehash-evidence", dest="rehash_evidence", action="store_true",
@@ -14707,6 +15340,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rl.add_argument("--auditor-model-family", dest="auditor_model_family", default=None, help="auditor model or canonical model family for Cross-Model Writer != Auditor QA")
     rl.add_argument("--auditor-tool", dest="auditor_tool", default=None, help="auditor IDE/CLI tool name for cross-model provenance corroboration")
     rl.add_argument("--skip-skeptic", dest="skip_skeptic", action="store_true", help="skip opt-in skeptic.auto_on_done check for this release")
+    rl.add_argument("--override-skeptic", dest="override_skeptic", action="store_true", help="explicitly override Skeptic QA on release --status done (requires --override-reason; human or mandated orchestrator only)")
+    rl.add_argument("--override-reason", dest="override_reason", default=None, help="mandatory non-empty audit reason when passing --override-skeptic")
     rl.add_argument("--skip-cross-model", dest="skip_cross_model", action="store_true", help="bypass repo-level skeptic.require_different_model_family (denied if locked by Master Policy)")
 
     ib = sub.add_parser("inbox", help="list, append, approve, resolve, or acknowledge Owner Inbox directives (_eos/OWNER_INBOX.md)")
@@ -16078,6 +16713,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     trs_p.add_argument("id", help="card ID")
     trs_p.add_argument("--actor", default="human", help="actor handle (default: human)")
     trs_p.add_argument("--reason", default="", help="optional trash rationale")
+    trs_p.add_argument("--confirm-verified-delete", dest="confirm_verified_delete", action="store_true", help="explicitly confirm trashing a verified done card")
     trs_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     rst_p = sub.add_parser("restore", parents=[common], help="restore a soft-deleted card from _eos/trash/ back to _eos/work/")
@@ -20346,6 +20982,8 @@ def main(argv: list[str] | None = None) -> int:
                 expected_claim_epoch=args.expected_claim_epoch,
                 skeptic_by=args.skeptic_by,
                 skip_skeptic=bool(args.skip_skeptic),
+                override_skeptic=bool(getattr(args, "override_skeptic", False)),
+                override_reason=getattr(args, "override_reason", None),
                 auditor_model_family=getattr(args, "auditor_model_family", None),
                 auditor_tool=getattr(args, "auditor_tool", None),
                 skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
@@ -20390,6 +21028,8 @@ def main(argv: list[str] | None = None) -> int:
                               args.clear_agent, args.clear_worktree, args.reopen, args.accept_worktree,
                               session_tool=args.session_tool, session_id=args.session_id, chat_title=args.chat_title,
                               skeptic_by=args.skeptic_by, skip_skeptic=bool(args.skip_skeptic),
+                              override_skeptic=bool(getattr(args, "override_skeptic", False)),
+                              override_reason=getattr(args, "override_reason", None),
                               auditor_model_family=getattr(args, "auditor_model_family", None),
                               auditor_tool=getattr(args, "auditor_tool", None),
                               skip_cross_model=bool(getattr(args, "skip_cross_model", False)),
@@ -20787,7 +21427,14 @@ def main(argv: list[str] | None = None) -> int:
             elif args.cmd == "unarchive":
                 res = _eos_card_lifecycle.unarchive_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
             elif args.cmd == "trash":
-                res = _eos_card_lifecycle.trash_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
+                res = _eos_card_lifecycle.trash_card(
+                    lc_root,
+                    epic.root,
+                    args.id,
+                    actor=args.actor,
+                    reason=args.reason,
+                    confirm_verified_delete=bool(getattr(args, "confirm_verified_delete", False)),
+                )
             elif args.cmd == "restore":
                 res = _eos_card_lifecycle.restore_card(lc_root, epic.root, args.id, actor=args.actor, reason=args.reason)
             else:

@@ -74,6 +74,16 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_mandates
 
 try:
+    import eos_privacy
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_privacy
+
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
+
+try:
     import eos_worktree
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_worktree
@@ -159,9 +169,30 @@ DEFAULT_CIRCUIT_BREAKER: dict[str, Any] = {
     "auto_pause_on_trip": True,
 }
 
+VALID_SKEPTIC_SCOPES: tuple[str, ...] = ("delivery_epics", "all", "code_cards")
+_SKEPTIC_SCOPE_RANK: dict[str, int] = {
+    "code_cards": 0,
+    "delivery_epics": 1,
+    "all": 2,
+}
+VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS: tuple[str, ...] = (
+    "human",
+    "mandated_orchestrator",
+    "worker_or_mcp",
+)
+_SKEPTIC_ESCALATION_TAGS: frozenset[str] = frozenset({
+    "milestone",
+    "security",
+    "skeptic-required",
+    "holdout-gated",
+})
+
 DEFAULT_SKEPTIC_CONFIG: dict[str, Any] = {
     "enabled": False,
     "auto_on_done": False,
+    "scope": "delivery_epics",
+    "lock_even_for_human": False,
+    "allow_mandated_orchestrator_override": False,
     "require_different_agent": False,
     "require_different_model_family": False,
     "allow_unknown_model_family": False,
@@ -333,6 +364,15 @@ VALID_SKEPTIC_DONE_DECISIONS: tuple[str, ...] = (
     "reopen_on_defect",
 )
 
+SKEPTIC_DONE_GATE_DECISIONS_V194: tuple[str, ...] = (
+    *VALID_SKEPTIC_DONE_DECISIONS,
+    "allow_human_override",
+    "allow_mandated_orchestrator_override",
+    "deny_override_unauthorized",
+    "deny_override_missing_reason",
+    "deny_override_locked_for_human",
+)
+
 
 def evaluate_skeptic_done_gate(
     auto_on_done: bool,
@@ -340,14 +380,41 @@ def evaluate_skeptic_done_gate(
     skip_requested: bool,
     has_defects: bool,
     reopen_on_defect: bool,
+    *,
+    actor_kind: str = "human",
+    has_override_reason: bool = False,
+    lock_even_for_human: bool = False,
+    mandated_orch_ok: bool = False,
+    override_explicit: bool = False,
 ) -> str:
-    """Finite, formally verified Skeptic QA / anti-fake-done decision matrix.
+    """Finite, formally verified Skeptic QA / 3-tier override / anti-fake-done decision matrix.
 
-    Auto-exported into ``formal/lean/EOSFormal/SkepticDoneGateMatrix.lean`` (32 states).
+    Backward-compatible with the 32-state Lean 4 table when called with only the
+    5 positional booleans; when called with ``actor_kind`` / ``has_override_reason``
+    / ``lock_even_for_human`` / ``mandated_orch_ok`` / ``override_explicit``, enforces
+    the 3-tier pre-mutation override authorization gate (`D-20261210-03`).
     """
     if not auto_on_done:
         return "bypass_disabled"
     if skip_requested:
+        norm_actor = str(actor_kind or "").strip().lower()
+        if norm_actor not in VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS:
+            norm_actor = "worker_or_mcp"
+        if norm_actor == "worker_or_mcp":
+            return "deny_override_unauthorized"
+        if norm_actor == "mandated_orchestrator":
+            if bool(lock_even_for_human):
+                return "deny_override_locked_for_human"
+            if not bool(has_override_reason):
+                return "deny_override_missing_reason"
+            return "allow_mandated_orchestrator_override" if bool(mandated_orch_ok) else "deny_override_unauthorized"
+        # Explicit human actor
+        if bool(lock_even_for_human):
+            return "deny_override_locked_for_human"
+        if bool(has_override_reason):
+            return "allow_human_override"
+        if bool(override_explicit):
+            return "deny_override_missing_reason"
         return "deny_skip_locked_reopen" if upstream_locked else "allow_audited_skip"
     if not has_defects:
         return "pass_clean"
@@ -841,6 +908,7 @@ def _effective_policy_impl(
     _SKEPTIC_KEYS = (
         "enabled",
         "auto_on_done",
+        "lock_even_for_human",
         "require_different_agent",
         "require_different_model_family",
         "enforce_cross_model_attestation",
@@ -855,6 +923,7 @@ def _effective_policy_impl(
     _SKEPTIC_TOGGLE_KEYS = (
         "enabled",
         "auto_on_done",
+        "lock_even_for_human",
         "require_different_agent",
         "require_different_model_family",
         "enforce_cross_model_attestation",
@@ -864,6 +933,8 @@ def _effective_policy_impl(
         "require_consumer_e2e",
     )
     allow_unknown_locked_false = False
+    scope_locked_min = 0
+    allow_mandated_locked_false = False
 
     def _merge_skeptic_layer(
         layer_name: str,
@@ -872,10 +943,71 @@ def _effective_policy_impl(
         is_master: bool = False,
         meta_locked: set[str] | None = None,
         meta_allow_unknown_locked_false: bool = False,
+        meta_scope_locked_min: int | None = None,
+        meta_allow_mandated_locked_false: bool = False,
     ) -> None:
-        nonlocal allow_unknown_locked_false
+        nonlocal allow_unknown_locked_false, scope_locked_min, allow_mandated_locked_false
         if not isinstance(raw_sk, dict):
             raw_sk = {}
+        if "scope" in raw_sk and raw_sk["scope"] is not None:
+            req_scope = str(raw_sk["scope"]).strip().lower()
+            if req_scope in _SKEPTIC_SCOPE_RANK:
+                req_rank = _SKEPTIC_SCOPE_RANK[req_scope]
+                if is_master:
+                    skeptic["scope"] = req_scope
+                    scope_locked_min = max(scope_locked_min, req_rank)
+                elif req_rank < scope_locked_min:
+                    clamps.append(
+                        {
+                            "field": "skeptic.scope",
+                            "layer": layer_name,
+                            "requested": req_scope,
+                            "effective": skeptic["scope"],
+                            "reason": f"{layer_name} cannot relax skeptic.scope below {skeptic['scope']!r} set by Master or Parent",
+                        }
+                    )
+                else:
+                    skeptic["scope"] = req_scope
+                    scope_locked_min = max(scope_locked_min, req_rank)
+        if is_master and (
+            bool(eos_config._coerce_opt_bool(raw_sk.get("auto_on_done")))
+            or bool(eos_config._coerce_opt_bool(raw_sk.get("require_different_model_family")))
+        ):
+            scope_locked_min = max(scope_locked_min, _SKEPTIC_SCOPE_RANK.get(str(skeptic["scope"]), 1))
+        if meta_scope_locked_min is not None and meta_scope_locked_min > scope_locked_min:
+            scope_locked_min = meta_scope_locked_min
+            cur_rank = _SKEPTIC_SCOPE_RANK.get(str(skeptic["scope"]), 1)
+            if cur_rank < scope_locked_min:
+                for sc_name, sc_rk in _SKEPTIC_SCOPE_RANK.items():
+                    if sc_rk == scope_locked_min:
+                        skeptic["scope"] = sc_name
+                        break
+        if meta_allow_mandated_locked_false:
+            allow_mandated_locked_false = True
+            skeptic["allow_mandated_orchestrator_override"] = False
+        if "allow_mandated_orchestrator_override" in raw_sk and raw_sk["allow_mandated_orchestrator_override"] is not None:
+            amo_val = bool(eos_config._coerce_opt_bool(raw_sk["allow_mandated_orchestrator_override"]))
+            if is_master:
+                skeptic["allow_mandated_orchestrator_override"] = amo_val
+                if not amo_val:
+                    allow_mandated_locked_false = True
+            elif amo_val:
+                if allow_mandated_locked_false:
+                    clamps.append(
+                        {
+                            "field": "skeptic.allow_mandated_orchestrator_override",
+                            "layer": layer_name,
+                            "requested": True,
+                            "effective": False,
+                            "reason": f"{layer_name} cannot enable allow_mandated_orchestrator_override locked false by Master or Parent",
+                        }
+                    )
+                    skeptic["allow_mandated_orchestrator_override"] = False
+                else:
+                    skeptic["allow_mandated_orchestrator_override"] = True
+            else:
+                skeptic["allow_mandated_orchestrator_override"] = False
+                allow_mandated_locked_false = True
         if "preferred_model" in raw_sk and raw_sk["preferred_model"] is not None:
             pm = str(raw_sk["preferred_model"]).strip()
             if pm:
@@ -1006,11 +1138,25 @@ def _effective_policy_impl(
             parent_raw.get("skeptic"),
             meta_locked=set(parent_meta.get("locked_true", ())),
             meta_allow_unknown_locked_false=bool(parent_meta.get("allow_unknown_locked_false", False)),
+            meta_scope_locked_min=parent_meta.get("scope_locked_min"),
+            meta_allow_mandated_locked_false=bool(parent_meta.get("allow_mandated_locked_false", False)),
         )
     elif parent_raw:
         _merge_skeptic_layer("parent", parent_raw.get("skeptic"))
     upstream_locked_true = sorted(locked_true)
     _merge_skeptic_layer("project", proj_orch.get("skeptic"))
+    if skeptic.get("lock_even_for_human"):
+        if skeptic.get("allow_mandated_orchestrator_override"):
+            clamps.append(
+                {
+                    "field": "skeptic.allow_mandated_orchestrator_override",
+                    "layer": "effective",
+                    "requested": True,
+                    "effective": False,
+                    "reason": "lock_even_for_human=true disables allow_mandated_orchestrator_override",
+                }
+            )
+        skeptic["allow_mandated_orchestrator_override"] = False
 
     master_handle = str(master_raw.get("root_human_handle") or "").strip()
     parent_handle = str(
@@ -1083,6 +1229,8 @@ def _effective_policy_impl(
     meta = {
         "locked_true": locked_true,
         "allow_unknown_locked_false": allow_unknown_locked_false,
+        "scope_locked_min": scope_locked_min,
+        "allow_mandated_locked_false": allow_mandated_locked_false,
         "explicit_root_human_handle": explicit_root_human,
         "default_ceiling": eff_default_ceiling,
     }
@@ -2331,6 +2479,479 @@ def _audit_single_done_card(
     return defects
 
 
+def _resolve_card_stream_context(
+    repo_root: Path,
+    *,
+    ep: epic_mod.Epic | None = None,
+    card: epic_mod.Card | None = None,
+    stream_id: str | None = None,
+) -> dict[str, Any]:
+    """Resolve the owning stream entry and 4-layer ``eos_config.resolve_stream_settings`` for an epic/card."""
+    root = Path(repo_root).expanduser().resolve()
+    owning_stream: dict[str, Any] | None = None
+    try:
+        all_streams = eos_privacy._load_all_configured_streams(root)
+    except Exception:
+        all_streams = []
+
+    if ep is not None:
+        try:
+            owning_stream = eos_privacy._resolve_stream_for_epic(ep.root, root, all_streams)
+        except Exception:
+            owning_stream = None
+        if owning_stream is None:
+            try:
+                rel_ep = ep.root.resolve().relative_to(root).as_posix().strip("/")
+            except Exception:
+                rel_ep = ep.root.as_posix().strip("/")
+            rel_low = rel_ep.lower()
+            if (
+                ep.root.name.lower() == "inbox"
+                or "/.eos-local/private/inbox" in f"/{rel_low}"
+                or rel_low.startswith("internal/private/inbox")
+            ):
+                owning_stream = {"id": "inbox", "kind": "triage_inbox", "private": True}
+            elif rel_low.startswith("specs/streams/"):
+                parts = rel_low.split("/")
+                sid_guess = parts[2] if len(parts) >= 3 else "streams"
+                sk_guess = (
+                    "standing_stream"
+                    if sid_guess in eos_config.NON_CODE_STANDING_STREAM_IDS
+                    else "delivery_epic"
+                )
+                owning_stream = {"id": sid_guess, "kind": "epic_stream", "stream_kind": sk_guess}
+            elif rel_low.startswith("specs/") or rel_low == "specs" or ep.root.resolve() == root:
+                owning_stream = {"id": "epics", "kind": "epics_dir"}
+
+    # Allow card.stream only when epic did NOT resolve to a delivery_epic (anti-spoofing)
+    if owning_stream is None:
+        raw_sid = str(stream_id or (card.opt("stream") if card is not None else "") or "").strip()
+        if raw_sid:
+            for item in all_streams:
+                if isinstance(item, dict) and str(item.get("id") or "").strip().lower() == raw_sid.lower():
+                    owning_stream = dict(item)
+                    break
+            if owning_stream is None:
+                owning_stream = raw_sid  # type: ignore[assignment]
+
+    try:
+        resolved = eos_config.resolve_stream_settings(owning_stream or "epics", repo_root=root)
+    except Exception:
+        resolved = {
+            "stream_id": "epics",
+            "stream_kind": "delivery_epic",
+            "skeptic_policy": "inherit",
+            "card_id_prefix": None,
+            "human_fast_trash": False,
+            "auto_dispatch": True,
+            "private": False,
+            "source_scope": "tracked",
+        }
+    return {
+        "stream_entry": owning_stream if isinstance(owning_stream, dict) else None,
+        "stream_settings": resolved,
+    }
+
+
+def detect_card_code_touching(
+    repo_root: Path | str,
+    *,
+    ep: epic_mod.Epic | None = None,
+    card: epic_mod.Card | None = None,
+    stream_entry: dict[str, Any] | None = None,
+    check_git_diff: bool = True,
+) -> dict[str, Any]:
+    """Mechanical non-overridable guard detecting code-touching cards or non-`_eos/` git diffs."""
+    root = Path(repo_root).expanduser().resolve()
+    reasons: list[str] = []
+
+    norm_owns = eos_board.normalize_owned_paths(card.lst("owns_paths")) if card is not None else []
+    code_owns = [p for p in norm_owns if not eos_security.is_doc_or_spec_path(p)]
+    if code_owns:
+        reasons.append(f"non_empty_code_owns_paths:{','.join(code_owns[:3])}")
+
+    diff_outside_stream_eos: list[str] = []
+    if check_git_diff and eos_worktree.resolve_git_common_dir(root) is not None:
+        stream_eos_prefixes: list[str] = []
+        if ep is not None:
+            try:
+                ep_eos_res = ep.eos.resolve()
+                if ep_eos_res.is_relative_to(root):
+                    stream_eos_prefixes.append(ep_eos_res.relative_to(root).as_posix().strip("/"))
+            except Exception:
+                pass
+        if isinstance(stream_entry, dict):
+            for sp in eos_config._normalized_stream_rel_paths(stream_entry):
+                stream_eos_prefixes.append(f"{sp.strip('/')}/_eos")
+
+        def _is_ignored_or_stream_eos(rel_p: str) -> bool:
+            norm = eos_board.normalize_owned_path(rel_p)
+            if not norm:
+                return True
+            if norm.endswith("/.eos.lock") or norm == ".eos.lock":
+                return True
+            if any(
+                norm == d or norm.startswith(d + "/")
+                for d in (".eos-local", ".eos-board", ".eos-site", ".eos-chat", ".git")
+            ):
+                return True
+            if stream_eos_prefixes and any(norm == pfx or norm.startswith(pfx + "/") for pfx in stream_eos_prefixes):
+                return True
+            return "/_eos/" in f"/{norm}" or norm.startswith("_eos/")
+
+        wt_dir: Path = root
+        if card is not None and card.opt("worktree"):
+            resolved_wt = _validate_worktree_path(root, card.opt("worktree"))
+            if resolved_wt is not None:
+                wt_dir = resolved_wt
+        try:
+            st_proc = subprocess.run(
+                ["git", "-C", str(wt_dir), "status", "--porcelain"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+            if st_proc.returncode == 0:
+                for raw in st_proc.stdout.splitlines():
+                    if len(raw) < 4:
+                        continue
+                    entry = raw[3:].strip()
+                    if " -> " in entry:
+                        entry = entry.split(" -> ", 1)[1].strip()
+                    if entry.startswith('"') and entry.endswith('"'):
+                        entry = entry[1:-1]
+                    norm = eos_board.normalize_owned_path(entry)
+                    if norm and not _is_ignored_or_stream_eos(norm) and norm not in diff_outside_stream_eos:
+                        diff_outside_stream_eos.append(norm)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+        if card is not None and card.opt("branch"):
+            safe_br = _validate_git_ref(card.opt("branch"))
+            if safe_br is not None:
+                try:
+                    br_proc = subprocess.run(
+                        ["git", "-C", str(root), "diff", "--name-only", f"HEAD...{safe_br}", "--"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=5,
+                    )
+                    if br_proc.returncode == 0:
+                        for raw in br_proc.stdout.splitlines():
+                            norm = eos_board.normalize_owned_path(raw)
+                            if norm and not _is_ignored_or_stream_eos(norm) and norm not in diff_outside_stream_eos:
+                                diff_outside_stream_eos.append(norm)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+
+    if diff_outside_stream_eos:
+        reasons.append(f"git_diff_outside_stream_eos:{','.join(diff_outside_stream_eos[:3])}")
+
+    return {
+        "code_touching": bool(code_owns or diff_outside_stream_eos),
+        "code_owns": code_owns,
+        "diff_outside_stream_eos": diff_outside_stream_eos,
+        "reasons": reasons,
+    }
+
+
+def effective_skeptic_policy(
+    repo_root: Path | str,
+    *,
+    epic: epic_mod.Epic | Path | str | None = None,
+    card: epic_mod.Card | None = None,
+    stream_id: str | None = None,
+    policy: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+    check_git_diff: bool = True,
+) -> dict[str, Any]:
+    """Compute stream-scoped Skeptic QA policy with non-overridable code-touching & tag-escalation guards."""
+    root = Path(repo_root).expanduser().resolve()
+    pol = policy if policy is not None else effective_policy(root, master_policy_path=master_policy_path)
+    sk_cfg = dict(pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG)
+
+    ep_obj: epic_mod.Epic | None = None
+    if isinstance(epic, epic_mod.Epic):
+        ep_obj = epic
+    elif epic is not None:
+        try:
+            ep_obj = _resolve_target_epics(root, epic)[0]
+        except Exception:
+            ep_obj = None
+
+    s_ctx = _resolve_card_stream_context(root, ep=ep_obj, card=card, stream_id=stream_id)
+    s_settings = dict(s_ctx["stream_settings"])
+    s_entry = s_ctx["stream_entry"]
+
+    scope = str(sk_cfg.get("scope") or "delivery_epics").strip().lower()
+    if scope not in VALID_SKEPTIC_SCOPES:
+        scope = "delivery_epics"
+    stream_kind = str(s_settings.get("stream_kind") or "delivery_epic").strip().lower()
+    stream_skeptic_policy = str(s_settings.get("skeptic_policy") or "inherit").strip().lower()
+
+    is_ledger = bool(card is not None and epic_mod.is_ledger_card(card, repo_root=root))
+    ct = detect_card_code_touching(
+        root,
+        ep=ep_obj,
+        card=card,
+        stream_entry=s_entry,
+        check_git_diff=check_git_diff,
+    )
+    code_touching = bool(ct["code_touching"])
+
+    card_tags = {str(t).strip().lower() for t in card.lst("tags")} if card is not None else set()
+    escalation_tags = sorted(card_tags & _SKEPTIC_ESCALATION_TAGS)
+
+    require_cross_model = bool(sk_cfg.get("require_different_model_family", False))
+    global_auto_on_done = bool(sk_cfg.get("auto_on_done", False)) or require_cross_model
+    upstream_locked_set = set(pol.get("upstream_locked_true") or ())
+    locked_keys = [
+        k
+        for k in ("skeptic.auto_on_done", "skeptic.require_different_model_family")
+        if k in upstream_locked_set
+    ]
+    upstream_locked = bool(locked_keys)
+    lock_even_for_human = bool(sk_cfg.get("lock_even_for_human", False))
+    allow_mandated_orch = bool(sk_cfg.get("allow_mandated_orchestrator_override", False)) and not lock_even_for_human
+
+    # Note: card front-matter relaxation (e.g. kind: chore or tags: [skip-skeptic]) is strictly ignored;
+    # escalation tags (milestone, security, skeptic-required, holdout-gated) may only tighten rigor.
+    effective_auto_on_done = False
+    skip_reason: str | None = None
+
+    if stream_skeptic_policy == "require":
+        effective_auto_on_done = True
+    elif "skeptic-required" in escalation_tags:
+        effective_auto_on_done = True
+    elif not global_auto_on_done:
+        effective_auto_on_done = False
+        skip_reason = "global_disabled"
+    elif code_touching or escalation_tags:
+        effective_auto_on_done = True
+    elif scope == "all":
+        effective_auto_on_done = True
+    elif scope == "code_cards":
+        effective_auto_on_done = False
+        skip_reason = "scope_code_cards_non_code"
+    elif stream_kind == "delivery_epic":
+        # Non-overridable guard: delivery_epic streams never qualify for stream-skip or ledger-skip.
+        effective_auto_on_done = True
+    elif stream_skeptic_policy in ("skip_non_code", "skip"):
+        effective_auto_on_done = False
+        skip_reason = f"stream_policy:{stream_skeptic_policy}"
+    elif is_ledger:
+        effective_auto_on_done = False
+        skip_reason = "ledger_stage_non_code"
+    else:
+        effective_auto_on_done = True
+
+    return {
+        "effective_auto_on_done": effective_auto_on_done,
+        "global_auto_on_done": global_auto_on_done,
+        "require_cross_model": require_cross_model,
+        "scope": scope,
+        "stream_id": str(s_settings.get("stream_id") or ""),
+        "stream_kind": stream_kind,
+        "stream_skeptic_policy": stream_skeptic_policy,
+        "is_ledger_card": is_ledger,
+        "code_touching": code_touching,
+        "code_touching_reasons": list(ct["reasons"]),
+        "code_owns": list(ct["code_owns"]),
+        "diff_outside_stream_eos": list(ct["diff_outside_stream_eos"]),
+        "escalation_tags": escalation_tags,
+        "skip_reason": skip_reason,
+        "upstream_locked": upstream_locked,
+        "locked_keys": locked_keys,
+        "lock_even_for_human": lock_even_for_human,
+        "allow_mandated_orchestrator_override": allow_mandated_orch,
+        "reopen_on_defect": bool(sk_cfg.get("reopen_on_defect", True)),
+        "skeptic": sk_cfg,
+        "policy": pol,
+    }
+
+
+def check_mandated_orchestrator_skeptic_override(
+    repo_root: Path | str,
+    *,
+    ep: epic_mod.Epic,
+    card: epic_mod.Card,
+    actor_id: str,
+    override_reason: str | None,
+    policy: dict[str, Any] | None = None,
+    master_policy_path: Path | str | None = None,
+    card_holder: str | None = None,
+) -> dict[str, Any]:
+    """Verify all 4 mechanical proofs required for a Mandated Orchestrator ``skeptic_override``."""
+    root = Path(repo_root).expanduser().resolve()
+    pol = policy if policy is not None else effective_policy(root, master_policy_path=master_policy_path)
+    sk_cfg = dict(pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG)
+    clean_actor = str(actor_id or "").strip()
+    clean_reason = str(override_reason or "").strip()
+    leader_type = str(pol.get("leader_type") or "human").strip().lower()
+    leader_id = str(pol.get("leader_id") or "").strip()
+
+    failures: list[str] = []
+    # Proof 1: Repo/policy opt-in & not locked for human
+    if bool(sk_cfg.get("lock_even_for_human", False)):
+        failures.append("lock_even_for_human_true")
+    if not bool(sk_cfg.get("allow_mandated_orchestrator_override", False)):
+        failures.append("allow_mandated_orchestrator_override_false")
+
+    # Proof 2: Non-empty reason
+    if not clean_reason:
+        failures.append("missing_override_reason")
+
+    # Proof 3: Orchestrator != card writer / holder
+    writer_and_holders: list[str] = []
+    for cand in (
+        card_holder,
+        card.opt("agent"),
+        card.opt("completed_by"),
+        card.opt("writer_agent"),
+        *epic_mod.agent_ids_in_history(card),
+    ):
+        cw = str(cand or "").strip()
+        if cw and cw.lower() not in {x.lower() for x in writer_and_holders}:
+            writer_and_holders.append(cw)
+    if not clean_actor or any(clean_actor.lower() == wh.lower() for wh in writer_and_holders):
+        failures.append("orchestrator_is_card_writer_or_holder")
+
+    # Proof 4: Human-activated mandates.yaml allow rule for action=skeptic_override matching leader_id
+    if leader_type != "agent" or not leader_id or clean_actor.lower() != leader_id.lower():
+        failures.append("actor_not_configured_orchestrator_leader")
+    else:
+        mandates_file = root / "eos" / "mandates.yaml"
+        if not mandates_file.is_file() or mandates_file.is_symlink():
+            failures.append("missing_human_activated_mandates_yaml")
+        elif not eos_mandates.is_governance_configured(root):
+            failures.append("governance_not_configured")
+        else:
+            try:
+                gov = eos_mandates.load_effective_governance(root, master_policy_path=master_policy_path)
+                if gov.get("fail_closed") or gov.get("errors"):
+                    failures.append("governance_fail_closed")
+                elif gov.get("all_human"):
+                    failures.append("governance_all_human_active")
+                elif gov.get("shadow_mode"):
+                    failures.append("governance_shadow_mode")
+                else:
+                    ctx = {
+                        "action": "skeptic_override",
+                        "actor": clean_actor,
+                        "leader_id": leader_id,
+                        "epic": ep.name,
+                        "card_id": card.id,
+                        "stage": card.stage,
+                        "stream": str(card.opt("stream") or ""),
+                        "autonomous": True,
+                        "mutating": True,
+                        "human_approved": False,
+                        "cosign_present": False,
+                    }
+                    m_res = eos_mandates.evaluate_policy(root, ctx, master_policy_path=master_policy_path)
+                    matched_allow = any(
+                        str(mr.get("verdict") or "").lower() == "allow"
+                        for mr in (m_res.get("matched_rules") or [])
+                    )
+                    if (
+                        m_res.get("gate_decision") != "execute_allowed"
+                        or m_res.get("blocked")
+                        or m_res.get("constitutional_wall")
+                        or not matched_allow
+                    ):
+                        failures.append("no_matching_mandates_allow_rule")
+            except Exception:
+                failures.append("mandates_evaluation_error")
+
+    return {
+        "allowed": len(failures) == 0,
+        "failures": failures,
+        "leader_id": leader_id,
+        "actor": clean_actor,
+    }
+
+
+def preview_card_skeptic_defects(
+    repo_root: Path | str,
+    ep: epic_mod.Epic,
+    card: epic_mod.Card,
+    *,
+    proposed_meta: dict[str, Any],
+    skeptic_by: str | None = None,
+    auditor_model_family: str | None = None,
+    auditor_tool: str | None = None,
+    skip_cross_model: bool = False,
+    rehash_evidence: bool = False,
+    policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run ``_audit_single_done_card`` in memory BEFORE mutating card status to ``done``."""
+    root = Path(repo_root).expanduser().resolve()
+    pol = policy if policy is not None else effective_policy(root)
+    sk_cfg = dict(pol.get("skeptic") or DEFAULT_SKEPTIC_CONFIG)
+    cards, _ = epic_mod.load_cards(ep)
+
+    merged_meta = dict(card.meta)
+    for mk, mv in proposed_meta.items():
+        if mv is None:
+            merged_meta.pop(mk, None)
+        else:
+            merged_meta[mk] = mv
+    merged_meta["status"] = "done"
+    proposed_card = epic_mod.Card(
+        path=card.path,
+        meta=merged_meta,
+        body=card.body,
+        error=card.error,
+    )
+
+    try:
+        stale_items = streams_mod.scan_repo_stale_evidence(
+            root,
+            config_path=(root / "eos" / "eos_repo_config.yaml")
+            if (root / "eos" / "eos_repo_config.yaml").is_file()
+            else None,
+            epic_mod=epic_mod,
+        )
+    except Exception:
+        stale_items = []
+    stale_uids = {str(it.get("uid") or "") for it in stale_items if it.get("uid")}
+    uid = f"{ep.name}/{card.id}"
+    if rehash_evidence:
+        stale_uids.discard(uid)
+
+    clean_by = (skeptic_by or "").strip()
+    if not clean_by:
+        if sk_cfg.get("require_different_agent", False) or sk_cfg.get("require_different_model_family", False):
+            auditor = ""
+        else:
+            auditor = "skeptic-auto"
+    else:
+        auditor = clean_by
+
+    notices: list[dict[str, Any]] = []
+    defects = _audit_single_done_card(
+        ep,
+        proposed_card,
+        cards,
+        stale_uids,
+        pol,
+        skeptic_by=auditor,
+        auditor_model_family=auditor_model_family,
+        auditor_tool=auditor_tool,
+        skip_cross_model=skip_cross_model,
+        notices_out=notices,
+    )
+    return {
+        "defects": defects,
+        "has_defects": bool(defects),
+        "notices": notices,
+        "reopen_on_defect": bool(sk_cfg.get("reopen_on_defect", True)),
+        "open_bug_on_defect": bool(sk_cfg.get("open_bug_on_defect", True)),
+    }
+
+
 def skeptic_audit(
     repo_root: Path | str,
     *,
@@ -2406,7 +3027,21 @@ def skeptic_audit(
             if card_ids is not None and cid not in card_ids:
                 continue
             card = cards[cid]
-            if card.error or card.status != "done" or card.stage in ledger_stages:
+            if card.error or card.status != "done":
+                continue
+            eff_card_pol = effective_skeptic_policy(root, epic=ep, card=card, policy=pol)
+            if (
+                not eff_card_pol["code_touching"]
+                and not eff_card_pol["escalation_tags"]
+                and eff_card_pol["stream_skeptic_policy"] != "require"
+                and eff_card_pol["scope"] != "all"
+                and eff_card_pol["stream_kind"] != "delivery_epic"
+                and (
+                    eff_card_pol["is_ledger_card"]
+                    or card.stage in ledger_stages
+                    or eff_card_pol["stream_skeptic_policy"] in ("skip_non_code", "skip")
+                )
+            ):
                 continue
             audited_count += 1
             defects = _audit_single_done_card(
@@ -3460,18 +4095,27 @@ __all__ = [
     "DEFAULT_CIRCUIT_BREAKER",
     "DEFAULT_SKEPTIC_CONFIG",
     "MODEL_FAMILIES",
+    "SKEPTIC_DONE_GATE_DECISIONS_V194",
     "VALID_ORCHESTRATOR_GATE_DECISIONS",
     "VALID_ORCHESTRATOR_LEADER_TYPES",
+    "VALID_SKEPTIC_DONE_DECISIONS",
+    "VALID_SKEPTIC_OVERRIDE_ACTOR_KINDS",
+    "VALID_SKEPTIC_SCOPES",
     "action_authority",
     "adjudicate_conflict",
+    "check_mandated_orchestrator_skeptic_override",
+    "detect_card_code_touching",
     "effective_policy",
+    "effective_skeptic_policy",
     "evaluate_cross_model_audit_gate",
     "evaluate_orchestrator_authority_gate",
+    "evaluate_skeptic_done_gate",
     "is_root_human_escape",
     "min_authority",
     "normalize_model_family",
     "orchestrator_status",
     "orchestrator_tick",
+    "preview_card_skeptic_defects",
     "route_escalation",
     "skeptic_audit",
 ]

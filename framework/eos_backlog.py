@@ -18,6 +18,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from ._atomic import atomic_write_text
 
 try:
+    import eos_board
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_board
+
+try:
     import eos_config
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_config
@@ -26,6 +31,11 @@ try:
     import eos_privacy
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
+
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
 
 
 BACKLOG_PROMOTION_GATE_VERDICTS: tuple[str, ...] = (
@@ -528,6 +538,42 @@ def promote_card(
                     decision="PRIV-06",
                     details={"src_uid": src_uid, "dest_epic": dest_ep.name, "priv06": p6_hits},
                 )
+
+        src_owns_norm = eos_board.normalize_owned_paths(src_card.lst("owns_paths"))
+        src_code_owns = [p for p in src_owns_norm if not eos_security.is_doc_or_spec_path(p)]
+        if src_code_owns:
+            all_cfg_streams = eos_privacy._load_all_configured_streams(root)
+            dest_stream_hint: dict[str, Any] | str | None = eos_privacy._resolve_stream_for_epic(
+                dest_ep.root, root, all_cfg_streams
+            )
+            if dest_stream_hint is None:
+                try:
+                    rel_dest = dest_ep.root.resolve().relative_to(root).as_posix().strip("/").lower()
+                except Exception:
+                    rel_dest = ""
+                if dest_ep.root.name.lower() == "inbox" or "/.eos-local/private/inbox" in f"/{rel_dest}":
+                    dest_stream_hint = {"id": "inbox", "kind": "triage_inbox", "private": True}
+                elif rel_dest.startswith("specs/streams/"):
+                    parts = rel_dest.split("/")
+                    sid_g = parts[2] if len(parts) >= 3 else "streams"
+                    dest_stream_hint = {
+                        "id": sid_g,
+                        "kind": "epic_stream",
+                        "stream_kind": (
+                            "standing_stream"
+                            if sid_g in eos_config.NON_CODE_STANDING_STREAM_IDS
+                            else "delivery_epic"
+                        ),
+                    }
+            if dest_stream_hint is not None:
+                dest_ss = eos_config.resolve_stream_settings(dest_stream_hint, repo_root=root)
+                if dest_ss.get("skeptic_policy") in ("skip_non_code", "skip"):
+                    raise em.EosError(
+                        f"Cannot promote code-owning card {src_uid!r} "
+                        f"(code owns_paths: {', '.join(src_code_owns[:3])}) "
+                        f"into skip stream {dest_ep.name!r} "
+                        f"(skeptic_policy={dest_ss.get('skeptic_policy')})."
+                    )
 
         plan = {
             "src_uid": src_uid,

@@ -63,6 +63,12 @@ CARD_ARCHIVE_TRASH_GATE_DECISIONS: tuple[str, ...] = (
     "deny_purge_requires_confirm",
 )
 
+EXPANDED_CARD_ARCHIVE_TRASH_GATE_DECISIONS: tuple[str, ...] = (
+    *CARD_ARCHIVE_TRASH_GATE_DECISIONS,
+    "deny_agent_trash_protected_card",
+    "deny_verified_delete_requires_confirm",
+)
+
 HUMAN_LIFECYCLE_ACTORS: frozenset[str] = frozenset({"human", "owner", "human_triage"})
 
 _SAFE_CARD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -120,24 +126,20 @@ def evaluate_card_archive_trash_gate(
     card_in_trash: bool,
     confirm_purge: bool,
     preserves_private_boundary: bool,
+    *,
+    card_protected_from_agent_trash: bool = False,
+    card_is_done_verified: bool = False,
+    confirm_verified_delete: bool = True,
 ) -> str:
-    """Evaluate the 160-state finite gate for reversible card archive, trash, and human-only purge.
+    """Evaluate the finite gate for reversible card archive, trash, and human-only purge.
 
-    Finite domain (160 states):
-      - ``action`` in ``("archive", "unarchive", "trash", "restore", "purge")`` (5)
-      - ``actor_is_human`` in ``{False, True}`` (2)
-      - ``card_is_claimed`` in ``{False, True}`` (2)
-      - ``card_in_trash`` in ``{False, True}`` (2)
-      - ``confirm_purge`` in ``{False, True}`` (2)
-      - ``preserves_private_boundary`` in ``{False, True}`` (2)
-
-    Invariants enforced:
-      - Unknown actions fail closed to ``"deny_invalid_action"``.
-      - Any private-boundary violation fails closed to ``"deny_private_boundary_violation"``.
-      - ``purge`` is UNCONDITIONALLY human-only (``actor_is_human=True``), requires
-        ``card_in_trash=True``, requires ``confirm_purge=True``, and refuses claimed cards.
-      - ``archive`` and ``trash`` refuse claimed cards (``"deny_card_claimed"``).
-      - ``restore`` requires ``card_in_trash=True``.
+    Backward-compatible with the 160-state Lean 4 table when called with only the
+    6 positional booleans; when ``card_protected_from_agent_trash``,
+    ``card_is_done_verified``, or ``confirm_verified_delete`` are provided, enforces:
+      - Non-human actors CANNOT trash ``done``/verified/``BUG``/audit cards
+        (``"deny_agent_trash_protected_card"``).
+      - Humans trashing verified ``done`` cards must explicitly acknowledge
+        ``confirm_verified_delete=True`` (``"deny_verified_delete_requires_confirm"``).
     """
     if action not in VALID_CARD_LIFECYCLE_ACTIONS:
         return "deny_invalid_action"
@@ -163,6 +165,10 @@ def evaluate_card_archive_trash_gate(
     if action == "trash":
         if bool(card_is_claimed):
             return "deny_card_claimed"
+        if not bool(actor_is_human) and bool(card_protected_from_agent_trash):
+            return "deny_agent_trash_protected_card"
+        if bool(actor_is_human) and bool(card_is_done_verified) and not bool(confirm_verified_delete):
+            return "deny_verified_delete_requires_confirm"
         return "allow_trash"
 
     if action == "unarchive":
@@ -172,6 +178,78 @@ def evaluate_card_archive_trash_gate(
     if not bool(card_in_trash):
         return "deny_restore_not_in_trash"
     return "allow_restore"
+
+
+def _is_done_verified_card(card: Any) -> bool:
+    """Return True when ``card`` is ``status: done`` with verification/audit provenance."""
+    if getattr(card, "status", "") != "done":
+        return False
+    if getattr(card, "evidence_hashes", None):
+        return True
+    if callable(getattr(card, "lst", None)) and card.lst("evidence"):
+        return True
+    if callable(getattr(card, "opt", None)):
+        for key in ("skeptic_by", "auditor_model_family", "auditor_model", "skeptic_override_by"):
+            if card.opt(key):
+                return True
+    return False
+
+
+def _is_protected_from_agent_trash(card: Any) -> bool:
+    """Return True for ``done``, verified, ``BUG``, or audit cards restricted from non-human trash."""
+    if getattr(card, "status", "") == "done" or _is_done_verified_card(card):
+        return True
+    cid = str(getattr(card, "id", "") or "").strip().upper()
+    stage = str(getattr(card, "stage", "") or "").strip().upper()
+    if stage == "BUG" or cid.startswith("BUG-"):
+        return True
+    if callable(getattr(card, "opt", None)):
+        kind = str(card.opt("kind") or "").strip().lower()
+        if kind in ("bug", "audit"):
+            return True
+    if callable(getattr(card, "lst", None)):
+        tags = {str(t).strip().lower() for t in card.lst("tags")}
+        if tags & {"audit", "skeptic-qa", "security", "milestone"}:
+            return True
+        if card.lst("evidence"):
+            return True
+    if getattr(card, "evidence_hashes", None):
+        return True
+    return False
+
+
+def _append_lifecycle_flight_recorder(
+    repo_root: Path,
+    *,
+    event_type: str,
+    actor: str,
+    card_id: str,
+    summary: str,
+    metadata: dict[str, Any] | None = None,
+) -> None:
+    """Best-effort append to ``.eos-local/flight_recorder.jsonl`` (MUST run outside ``epic_lock``)."""
+    try:
+        try:
+            import eos_mandates as _eos_mandates  # type: ignore[import-not-found]
+        except ImportError:  # pragma: no cover - package-relative fallback
+            from . import eos_mandates as _eos_mandates  # type: ignore[no-redef]
+        _eos_mandates.append_flight_recorder(
+            repo_root,
+            event_type=event_type,
+            summary=summary,
+            actor=actor,
+            card_id=card_id,
+            metadata=metadata or {},
+        )
+    except Exception as exc:  # noqa: BLE001
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "flight_recorder append failed for %s (%s): %s",
+            card_id,
+            event_type,
+            exc,
+        )
 
 
 def _utc_iso() -> str:
@@ -696,6 +774,7 @@ def trash_card(
     actor: str = "human",
     reason: str = "",
     allow_broken_refs: bool = False,
+    confirm_verified_delete: bool = False,
 ) -> dict[str, Any]:
     """Soft-delete an unclaimed card into ``_eos/trash/`` preserving full metadata and history."""
     clean_id = _validate_card_id(card_id)
@@ -727,6 +806,8 @@ def trash_card(
             raise CardLifecycleValidationError(f"{src_path.name}: {card.error}")
 
         claimed = epic_mod.is_card_claimed(card)
+        is_protected = _is_protected_from_agent_trash(card)
+        is_done_verified = _is_done_verified_card(card)
         preserves_priv, is_priv, priv_reason = _check_private_boundary(root, ep_dir, dict(card.meta), dest_path)
         decision = evaluate_card_archive_trash_gate(
             action="trash",
@@ -735,13 +816,26 @@ def trash_card(
             card_in_trash=False,
             confirm_purge=False,
             preserves_private_boundary=preserves_priv,
+            card_protected_from_agent_trash=is_protected,
+            card_is_done_verified=is_done_verified,
+            confirm_verified_delete=bool(confirm_verified_delete),
         )
         if decision != "allow_trash":
-            msg = priv_reason or (
-                f"Card {clean_id!r} is currently claimed and cannot be trashed"
-                if decision == "deny_card_claimed"
-                else f"Trash blocked by gate ({decision})"
-            )
+            if decision == "deny_agent_trash_protected_card":
+                msg = (
+                    f"Non-human actor {clean_actor!r} cannot trash protected done/verified/BUG/audit card {clean_id!r}."
+                )
+            elif decision == "deny_verified_delete_requires_confirm":
+                msg = (
+                    f"Card {clean_id!r} is verified done; pass confirm_verified_delete=True "
+                    f"(or --confirm-verified-delete) to confirm moving it to trash."
+                )
+            else:
+                msg = priv_reason or (
+                    f"Card {clean_id!r} is currently claimed and cannot be trashed"
+                    if decision == "deny_card_claimed"
+                    else f"Trash blocked by gate ({decision})"
+                )
             raise CardLifecycleError(msg, decision=decision, details={"card_id": clean_id})
 
         ref_info = check_card_reference_integrity(root, ep_obj, card, epic_mod=epic_mod, src_bucket=src_bucket)
@@ -773,6 +867,21 @@ def trash_card(
         _atomic_move_card_text(src_path, dest_path, updated_text, is_private=is_priv)
         _maybe_render_epic(epic_mod, ep_obj)
 
+    _append_lifecycle_flight_recorder(
+        root,
+        event_type="card_trash",
+        actor=clean_actor,
+        card_id=clean_id,
+        summary=f"Trashed card {ep_obj.name}/{clean_id} from {src_bucket}{reason_suffix}",
+        metadata={
+            "epic": ep_obj.name,
+            "trashed_from": src_bucket,
+            "is_done_verified": is_done_verified,
+            "confirm_verified_delete": bool(confirm_verified_delete),
+            "reason": clean_reason,
+        },
+    )
+
     return {
         "ok": True,
         "action": "trash",
@@ -782,6 +891,7 @@ def trash_card(
         "reason": clean_reason,
         "trashed_from": src_bucket,
         "is_private": is_priv,
+        "is_done_verified": is_done_verified,
         "old_path": eos_privacy._rel_posix(src_path, root),
         "new_path": eos_privacy._rel_posix(dest_path, root),
         "trashed_at": now_iso,
@@ -1194,6 +1304,20 @@ def purge_trashed_cards(
                 purged_ids.append(cid)
                 purged_paths.append(eos_privacy._rel_posix(resolved_target, root))
 
+    if purged_ids:
+        _append_lifecycle_flight_recorder(
+            root,
+            event_type="card_purge",
+            actor=clean_actor,
+            card_id=purged_ids[0] if len(purged_ids) == 1 else f"{len(purged_ids)}_cards",
+            summary=f"Permanently purged {len(purged_ids)} trashed card(s) from {ep_obj.name}: {', '.join(purged_ids[:5])}",
+            metadata={
+                "epic": ep_obj.name,
+                "purged_ids": list(purged_ids),
+                "select_all": bool(select_all),
+            },
+        )
+
     return {
         "ok": True,
         "action": "purge",
@@ -1235,6 +1359,7 @@ __all__ = [
     "CardLifecycleError",
     "CardLifecycleNotFoundError",
     "CardLifecycleValidationError",
+    "EXPANDED_CARD_ARCHIVE_TRASH_GATE_DECISIONS",
     "HUMAN_LIFECYCLE_ACTORS",
     "VALID_CARD_LIFECYCLE_ACTIONS",
     "archive_card",

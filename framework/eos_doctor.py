@@ -4459,6 +4459,25 @@ def run_doctor(
                 recommendation="Install PyYAML or ensure `eos_yaml_fallback.py` is present alongside `eos_config.py`.",
                 details=dict(runtime_health),
             )
+        find_leaks_fn = getattr(eos_config, "find_tracked_private_stream_settings_leaks", None)
+        if callable(find_leaks_fn):
+            for sf in find_leaks_fn(root):
+                sf_cat = str(sf.get("category") or "stream_settings_hygiene")
+                sf_path = str(sf.get("path") or "eos/eos_repo_config.yaml")
+                sf_rec = (
+                    "Move private stream entries and settings into `.eos-local/eos_local_streams.yaml`."
+                    if "private_stream" in sf_cat
+                    else "Fix invalid `card_id_prefix` or `stream_settings` values in configuration."
+                )
+                _add(
+                    code="DOC-11",
+                    category=sf_cat,
+                    severity=str(sf.get("severity") or "error"),
+                    path=sf_path,
+                    summary=str(sf.get("summary") or "Invalid stream_settings or private stream leak detected."),
+                    recommendation=sf_rec,
+                    details=dict(sf.get("details") or sf),
+                )
     except Exception as exc:  # noqa: BLE001
         _add(
             code="DOC-11",

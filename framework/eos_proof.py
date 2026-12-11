@@ -997,10 +997,31 @@ def _extract_audit_attribution(
         else (cm["raw_auditor_model"] if (cm["allow_unknown"] and cm["raw_auditor_model"]) else "")
     )
 
+    ov_by = str(card.opt("skeptic_override_by") or "").strip() if callable(getattr(card, "opt", None)) else ""
+    ov_kind = str(card.opt("skeptic_override_actor_kind") or "").strip() if callable(getattr(card, "opt", None)) else ""
+    ov_reason = str(card.opt("skeptic_override_reason") or "").strip() if callable(getattr(card, "opt", None)) else ""
+    ov_at = str(card.opt("skeptic_override_at") or "").strip() if callable(getattr(card, "opt", None)) else ""
+    has_override = bool(ov_by or ov_reason)
+    skeptic_override_info: dict[str, Any] | None = (
+        {
+            "by": ov_by or None,
+            "actor_kind": ov_kind or None,
+            "reason": ov_reason or None,
+            "at": ov_at or None,
+        }
+        if has_override
+        else None
+    )
+
     if not auditor_agent and not cm["has_auditor_family"]:
         cross_model_distinct = False
-        same_model_self_audit = True
-        reason = "no independent auditor recorded"
+        same_model_self_audit = not has_override
+        if has_override:
+            ov_lbl = f"{ov_kind or 'human'}: {ov_by or 'unknown'}"
+            ov_rsn = f" — {ov_reason}" if ov_reason else ""
+            reason = f"Skeptic Override ({ov_lbl}{ov_rsn})"
+        else:
+            reason = "no independent auditor recorded"
     elif cm["same_agent"]:
         cross_model_distinct = False
         same_model_self_audit = True
@@ -1036,6 +1057,10 @@ def _extract_audit_attribution(
         if not cm["has_auditor_family"]:
             missing_parts.append("auditor_model_family")
         reason = f"missing/unknown {' & '.join(missing_parts)}"
+    elif has_override and not auditor_agent:
+        cross_model_distinct = False
+        same_model_self_audit = False
+        reason = f"Skeptic Override ({ov_kind or 'human'}: {ov_by or 'unknown'})"
     else:
         # Advisory mode (require_cross_model=False): distinct agent handles without model families
         cross_model_distinct = True
@@ -1049,6 +1074,7 @@ def _extract_audit_attribution(
         "auditor_model_family": auditor_family or None,
         "cross_model_distinct": cross_model_distinct,
         "same_model_self_audit": same_model_self_audit,
+        "skeptic_override": skeptic_override_info,
         "summary": reason,
     }
 
@@ -1967,17 +1993,46 @@ def _resolve_linked_cards(
     if pr_meta:
         pr_cids = _extract_pr_card_ids(pr_meta)
         for cand in pr_cids:
+            matched_cand = False
             if "/" in cand:
                 ep_name, sub_id = cand.split("/", 1)
                 for ep, cards in loaded:
                     if ep.name == ep_name and sub_id in cards and not getattr(cards[sub_id], "error", None):
                         _add(ep, cards[sub_id])
+                        matched_cand = True
+                if not matched_cand:
+                    for ep in epics:
+                        if ep.name == ep_name and eos_config.is_safe_existing_card_id(
+                            sub_id, work_dir=ep.eos / "trash", require_on_disk=True
+                        ):
+                            lbl = (
+                                "[REDACTED PRIVATE CARD] (trashed)"
+                                if _is_epic_private(repo_root, ep)
+                                else f"{cand} (trashed)"
+                            )
+                            if lbl not in missing_explicit:
+                                missing_explicit.append(lbl)
+                            break
             else:
                 for ep, cards in loaded:
                     if cand in cards and not getattr(cards[cand], "error", None):
                         _add(ep, cards[cand])
+                        matched_cand = True
+                if not matched_cand:
+                    for ep in epics:
+                        if eos_config.is_safe_existing_card_id(
+                            cand, work_dir=ep.eos / "trash", require_on_disk=True
+                        ):
+                            lbl = (
+                                "[REDACTED PRIVATE CARD] (trashed)"
+                                if _is_epic_private(repo_root, ep)
+                                else f"{cand} (trashed)"
+                            )
+                            if lbl not in missing_explicit:
+                                missing_explicit.append(lbl)
+                            break
 
-    if resolved:
+    if resolved or missing_explicit:
         return resolved, missing_explicit
 
     # 3. Auto-discover from diff card paths, commit messages, or owns_paths overlap
@@ -2130,11 +2185,14 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
         _add_blocker("no linked EOS cards")
 
     incomplete_card = any(
-        c.get("complete") is False
-        or (c.get("status") is not None and str(c.get("status")) not in ("done", "moved"))
-        or bool(c.get("open_deps"))
-        or int(c.get("unchecked_acceptance") or 0) > 0
-        or int(c.get("unchecked_remaining") or 0) > 0
+        not bool(c.get("dropped_non_code_exempt"))
+        and (
+            c.get("complete") is False
+            or (c.get("status") is not None and str(c.get("status")) not in ("done", "moved"))
+            or bool(c.get("open_deps"))
+            or int(c.get("unchecked_acceptance") or 0) > 0
+            or int(c.get("unchecked_remaining") or 0) > 0
+        )
         for c in cards
     )
     if verdict == "fail_incomplete_cards" or incomplete_card:
@@ -2156,18 +2214,22 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
         for r in (c.get("verify_receipts") or [])
         if isinstance(r, Mapping)
     )
+    all_cards_dropped_exempt = bool(cards) and all(bool(c.get("dropped_non_code_exempt")) for c in cards)
     missing_or_invalid_receipt = (
         verdict == "fail_stale_or_invalid_evidence"
         or invalid_count > 0
-        or (bool(cards) and "receipts" in rep and int(receipts.get("total") or 0) == 0)
+        or (bool(cards) and not all_cards_dropped_exempt and "receipts" in rep and int(receipts.get("total") or 0) == 0)
         or any(
-            c.get("receipts_valid") is False
-            or bool(c.get("missing_evidence"))
-            or ("verify_receipts" in c and not list(c.get("verify_receipts") or []))
-            or any(
-                r.get("valid") is False
-                for r in (c.get("verify_receipts") or [])
-                if isinstance(r, Mapping)
+            not bool(c.get("dropped_non_code_exempt"))
+            and (
+                c.get("receipts_valid") is False
+                or bool(c.get("missing_evidence"))
+                or ("verify_receipts" in c and not list(c.get("verify_receipts") or []))
+                or any(
+                    r.get("valid") is False
+                    for r in (c.get("verify_receipts") or [])
+                    if isinstance(r, Mapping)
+                )
             )
             for c in cards
         )
@@ -2230,8 +2292,17 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
     if total_lines > LARGE_BLAST_RADIUS_MAX_LINES:
         _add_warning(f"large blast radius ({total_lines} lines > {LARGE_BLAST_RADIUS_MAX_LINES})")
 
+    override_cards_count = sum(
+        1
+        for c in cards
+        if isinstance(c.get("cross_model"), Mapping) and bool(c["cross_model"].get("skeptic_override"))
+    )
+    if override_cards_count > 0:
+        _add_warning(f"skeptic QA overridden on {override_cards_count} card(s)")
+
     if not req_cm and (bool(cm.get("same_model_self_audit")) or cm.get("distinct") is False):
-        _add_warning("single-model or unattributed self-audit (advisory)")
+        if override_cards_count == 0:
+            _add_warning("single-model or unattributed self-audit (advisory)")
 
     if blockers:
         level = "LOW"
@@ -2306,7 +2377,13 @@ def render_proof_packet_markdown(
     elif cm.get("same_model_self_audit"):
         auditor_summary = "Same-Model Self-Audit (non-blocking)" if not cm.get("required") else "Same-Model Self-Audit (FAIL: cross-model required)"
     else:
-        auditor_summary = "unverified"
+        pairs = cm.get("pairs") or []
+        ov_pair = next((p for p in pairs if isinstance(p, Mapping) and p.get("skeptic_override")), None)
+        if ov_pair is not None:
+            raw_aud_sum = str(ov_pair.get("summary") or "Skeptic Override")
+            auditor_summary = " ".join(sanitize_public_text(raw_aud_sum).splitlines()).replace("`", "'").strip()
+        else:
+            auditor_summary = "unverified"
 
     lines: list[str] = [
         PR_COMMENT_MARKER,
@@ -2329,6 +2406,15 @@ def render_proof_packet_markdown(
         lines.append(
             "- **Notice — Same-Model Self-Audit:** Writer and auditor share the same model family "
             "or no independent cross-model auditor was recorded (non-blocking under current policy)."
+        )
+
+    ov_pairs = [
+        p for p in (cm.get("pairs") or []) if isinstance(p, Mapping) and bool(p.get("skeptic_override"))
+    ]
+    if ov_pairs:
+        lines.append(
+            f"- **Notice — Skeptic Override:** `{len(ov_pairs)}` card(s) bypassed Skeptic QA via explicit override "
+            "(not cross-model verified; see Auditor column)."
         )
 
     receipts_info = result.get("receipts") or {}
@@ -3053,6 +3139,10 @@ def run_pr_proof_check(
         and not _matches_any_pattern(p, coder_owned_patterns, case_insensitive=case_insensitive)
     ]
 
+    def _is_card_meta_only_path(rel_p: str) -> bool:
+        norm = eos_board.normalize_owned_path(rel_p)
+        return "/_eos/" in f"/{norm}" or norm.startswith("_eos/") or norm.startswith(".eos-local/")
+
     for ep, card in linked:
         is_ep_priv = _is_epic_private(eff_root, ep)
         is_priv = is_ep_priv or _is_card_or_epic_private(eff_root, ep, card)
@@ -3106,11 +3196,41 @@ def run_pr_proof_check(
                 remediation.append(
                     f"Restore original `## Acceptance` criteria on `{card.id}` (tampered relative to {acc_baseline_src or 'git base'})."
                 )
+        card_owns_norm_chk = eos_board.normalize_owned_paths(card.lst("owns_paths"))
+        is_dropped = card.status == "dropped"
+        dropped_code_hit = is_dropped and any(
+            not _is_card_meta_only_path(p)
+            and _matches_any_pattern(p, card_owns_norm_chk, case_insensitive=case_insensitive)
+            for p in resolved_diff
+        )
+        other_done_owns = (
+            [
+                pat
+                for _ep2, _c2 in linked
+                if _c2 is not card and _c2.status == "done"
+                for pat in eos_board.normalize_owned_paths(_c2.lst("owns_paths"))
+            ]
+            if is_dropped
+            else []
+        )
+        dropped_unowned_code_diff = is_dropped and any(
+            not _is_card_meta_only_path(p)
+            and not eos_security.is_doc_or_spec_path(p)
+            and not _matches_any_pattern(p, other_done_owns, case_insensitive=case_insensitive)
+            for p in resolved_diff
+        )
+        dropped_non_code_exempt = bool(
+            is_dropped and not dropped_code_hit and not dropped_unowned_code_diff and not card_acc_tampered
+        )
         card_complete = (
-            card.status == "done"
-            and not open_deps
-            and unchecked_acc == 0
-            and unchecked_rem == 0
+            True
+            if dropped_non_code_exempt
+            else (
+                card.status == "done"
+                and not open_deps
+                and unchecked_acc == 0
+                and unchecked_rem == 0
+            )
         )
         if not card_complete:
             all_cards_done = False
@@ -3206,12 +3326,15 @@ def run_pr_proof_check(
                     rec["drift_reason"] = "[redacted]"
             card_receipts.append(rec)
 
-        card_receipts_ok = (
-            bool(card_receipts)
-            and not missing_evidence_refs
-            and all(r["valid"] for r in card_receipts)
-            and not card_head_drifted
-        )
+        if dropped_non_code_exempt and not missing_evidence_refs and not card_receipts:
+            card_receipts_ok = True
+        else:
+            card_receipts_ok = (
+                bool(card_receipts)
+                and not missing_evidence_refs
+                and all(r["valid"] for r in card_receipts)
+                and not card_head_drifted
+            )
         if not card_receipts_ok:
             receipts_valid_and_fresh = False
             if is_priv:
@@ -3237,7 +3360,7 @@ def run_pr_proof_check(
             base_ref=base,
             has_git=has_git,
         )
-        if mutated_in_pr:
+        if mutated_in_pr and not dropped_non_code_exempt:
             mutated_receipts += 1
 
         cm_info = _extract_audit_attribution(
@@ -3246,10 +3369,11 @@ def run_pr_proof_check(
             require_cross_model=eff_require_cm,
             sk_cfg=sk_cfg,
         )
-        if not cm_info["cross_model_distinct"]:
-            all_cross_model_distinct = False
-        if cm_info["same_model_self_audit"]:
-            any_same_model_self_audit = True
+        if not dropped_non_code_exempt:
+            if not cm_info["cross_model_distinct"]:
+                all_cross_model_distinct = False
+            if cm_info["same_model_self_audit"]:
+                any_same_model_self_audit = True
         if is_priv:
             safe_cm_info: dict[str, Any] = {
                 "writer_agent": "[redacted]" if cm_info.get("writer_agent") else None,
@@ -3258,6 +3382,11 @@ def run_pr_proof_check(
                 "auditor_model_family": None,
                 "cross_model_distinct": cm_info["cross_model_distinct"],
                 "same_model_self_audit": cm_info["same_model_self_audit"],
+                "skeptic_override": (
+                    {"by": "[redacted]", "actor_kind": "[redacted]", "reason": "[redacted]", "at": None}
+                    if cm_info.get("skeptic_override")
+                    else None
+                ),
                 "summary": "[redacted]",
             }
         else:
@@ -3320,6 +3449,8 @@ def run_pr_proof_check(
             "baseline_acceptance_sha256": baseline_acc_sha,
             "acceptance_baseline_source": acc_baseline_src,
             "acceptance_tampered": card_acc_tampered,
+            "dropped_non_code_exempt": dropped_non_code_exempt,
+            "skeptic_override": safe_cm_info.get("skeptic_override"),
             "cross_model": safe_cm_info,
         })
 
@@ -3620,6 +3751,11 @@ def compute_proof_readiness_snapshot(repo_root: Path | str) -> dict[str, Any]:
                 "has_owns_paths": bool(owns),
                 "cross_model_distinct": bool(cm_info["cross_model_distinct"]),
                 "same_model_self_audit": bool(cm_info["same_model_self_audit"]),
+                "skeptic_override": (
+                    {"by": "[redacted]", "actor_kind": "[redacted]", "reason": "[redacted]", "at": None}
+                    if is_priv and cm_info.get("skeptic_override")
+                    else cm_info.get("skeptic_override")
+                ),
                 "issues": issues,
             })
 
