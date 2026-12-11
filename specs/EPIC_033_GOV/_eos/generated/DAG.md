@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S1-04](../work/S1-04.md) — Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory · gate G1
+- [S1-05](../work/S1-05.md) — Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate · gate G1
 - [S2-01](../work/S2-01.md) — Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish · gate G2
 
 ## Blocked
@@ -19,31 +19,31 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 6; open cards upstream of them: 0.
+Open cards on this gate: 2 of 6; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo)
+Longest open chain (2 cards): S1-05 (in_progress) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 2.
 
-Longest open chain (4 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
+Longest open chain (3 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 4; open cards upstream of them: 5.
+Open cards on this gate: 3 of 4; open cards upstream of them: 4.
 
-Longest open chain (6 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (5 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 8.
+Open cards on this gate: 3 of 3; open cards upstream of them: 7.
 
-Longest open chain (9 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (8 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-9 cards: S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+8 cards: S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -54,8 +54,7 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::in_progress
-    S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
+    S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::in_progress
     S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo
   end
   subgraph stage_S2 [S2]
@@ -72,13 +71,10 @@ graph TD
     S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
   end
-  S1_04 --> S1_05
   S1_05 --> S1_06
-  S1_04 --> S2_02
   S1_05 --> S2_02
   S1_06 --> S2_02
   S2_01 --> S2_02
-  S1_04 --> S3_02
   S1_05 --> S3_02
   S1_06 --> S3_03
   S2_01 --> S3_03
