@@ -848,69 +848,74 @@ def _specific_tags(tags: list[str]) -> set[str]:
     return {t.strip().lower() for t in tags if t and t.strip().lower() not in _GENERIC_TAGS}
 
 
-def _scan_shipped_backlog_overlap(
+def _is_epic_in_private_partition(
+    epic: Any,
     *,
-    epics: list[Any],
-    cards_by_epic: dict[str, dict[str, Any]],
-    epic_status_by_id: dict[str, str],
+    repo_root: Path | None,
+    policy: dict[str, Any] | None = None,
+    configured_streams: list[dict[str, Any]] | None = None,
+) -> bool:
+    """Return True if ``epic`` belongs to a private stream or storage root (fail-closed)."""
+    try:
+        ep_root = Path(epic.root).expanduser().resolve()
+        if repo_root is not None:
+            resolved_root = Path(repo_root).expanduser().resolve()
+            if eos_privacy.is_epic_in_private_stream(
+                resolved_root, ep_root, policy=policy, configured_streams=configured_streams
+            ):
+                return True
+            if ep_root.is_relative_to(resolved_root):
+                rel_posix = ep_root.relative_to(resolved_root).as_posix().lower()
+                if rel_posix.startswith((".eos-local/", "internal/private/", "internal/founder-private/")):
+                    return True
+                return any(part in (".eos-local", "founder-private") for part in ep_root.relative_to(resolved_root).parts)
+            return False
+        if eos_privacy.is_epic_meta_private(ep_root):
+            return True
+        return any(part in (".eos-local", "founder-private") for part in ep_root.parts)
+    except Exception:  # noqa: BLE001 - fail closed on privacy check errors
+        return True
+
+
+def _is_card_in_private_partition(
+    ep_is_private: bool,
+    card: Any,
+    *,
+    policy: dict[str, Any] | None = None,
+    repo_root: Path | None = None,
+) -> bool:
+    """Return True if ``card`` belongs to the private partition (fail-closed)."""
+    if ep_is_private:
+        return True
+    try:
+        vis = card.opt("visibility")
+        if vis and eos_privacy.is_private_visibility(vis, include_repo_private=True):
+            return True
+        return bool(
+            eos_privacy.card_matches_private_policy(
+                visibility=vis,
+                stream_id=card.opt("stream"),
+                tags=card.lst("tags"),
+                card_meta=card.meta,
+                policy=policy,
+                repo_root=repo_root,
+            )
+        )
+    except Exception:  # noqa: BLE001 - fail closed on privacy check errors
+        return True
+
+
+def _scan_overlap_partition(
+    *,
+    open_deferred: list[tuple[Any, Any, set[str], set[str]]],
+    complete_epics: list[Any],
+    complete_epic_prose: dict[str, str],
+    complete_done_cards: list[tuple[Any, Any, set[str], set[str]]],
     epic_mod: Any,
 ) -> list[dict[str, Any]]:
-    """Deterministic, zero-network scan of open deferred cards against completed epics."""
-    deferred_epics = [
-        ep
-        for ep in epics
-        if "DEFERRED" in ep.root.parts
-        or any(
-            not c.error and c.status == "deferred"
-            for c in (cards_by_epic.get(ep.name) or {}).values()
-        )
-    ]
-    complete_epics = [ep for ep in epics if epic_status_by_id.get(ep.name) == "complete"]
-    if not deferred_epics or not complete_epics:
+    """Run shipped-backlog overlap matching strictly within a single visibility partition."""
+    if not open_deferred or (not complete_epics and not complete_done_cards):
         return []
-
-    open_deferred: list[tuple[Any, Any, set[str], set[str]]] = []
-    seen_deferred_uids: set[str] = set()
-    for dep_ep in deferred_epics:
-        for c in (cards_by_epic.get(dep_ep.name) or {}).values():
-            if c.error or c.status != "deferred":
-                continue
-            uid = f"{dep_ep.name}/{c.id}"
-            if uid in seen_deferred_uids:
-                continue
-            seen_deferred_uids.add(uid)
-            open_deferred.append((
-                dep_ep,
-                c,
-                _significant_title_tokens(c.title),
-                _specific_tags(c.lst("tags")),
-            ))
-
-    if not open_deferred:
-        return []
-
-    # Pre-index completed epic texts (EPIC.md + done cards) for explicit ID citation matching
-    complete_epic_prose: dict[str, str] = {}
-    complete_done_cards: list[tuple[Any, Any, set[str], set[str]]] = []
-    for cep in complete_epics:
-        parts: list[str] = []
-        epic_md = cep.eos / "EPIC.md"
-        if epic_md.is_file():
-            try:
-                parts.append(epic_md.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                pass
-        for cc in (cards_by_epic.get(cep.name) or {}).values():
-            if cc.error or cc.status != "done":
-                continue
-            parts.append(f"{cc.title}\n{cc.body}")
-            complete_done_cards.append((
-                cep,
-                cc,
-                _significant_title_tokens(cc.title),
-                _specific_tags(cc.lst("tags")),
-            ))
-        complete_epic_prose[cep.name] = "\n".join(parts)
 
     findings: list[dict[str, Any]] = []
     for dep_ep, d_card, d_tokens, d_tags in open_deferred:
@@ -927,7 +932,7 @@ def _scan_shipped_backlog_overlap(
         matched_targets: list[str] = []
         match_reasons: list[str] = []
 
-        # 1. Explicit citation check inside completed epics
+        # 1. Explicit citation check inside completed epics in the same partition
         for cep in complete_epics:
             if cep.name == dep_ep.name:
                 continue
@@ -942,7 +947,7 @@ def _scan_shipped_backlog_overlap(
                 match_reasons.append(f"{cep.name} explicitly cites {cited_label}")
                 break
 
-        # 2. High-confidence deterministic tag + title-keyword overlap against done cards
+        # 2. High-confidence deterministic tag + title-keyword overlap against done cards in the same partition
         for cep, c_card, c_tokens, c_tags in complete_done_cards:
             c_uid = f"{cep.name}/{c_card.id}"
             shared_tokens = d_tokens & c_tokens
@@ -987,6 +992,160 @@ def _scan_shipped_backlog_overlap(
                 ),
             })
 
+    return findings
+
+
+def _scan_shipped_backlog_overlap(
+    *,
+    epics: list[Any],
+    cards_by_epic: dict[str, dict[str, Any]],
+    epic_status_by_id: dict[str, str],
+    epic_mod: Any,
+    repo_root: Path | None = None,
+    exclude_private: bool = False,
+) -> list[dict[str, Any]]:
+    """Deterministic, zero-network scan of open deferred cards against completed epics.
+
+    Enforces strict PRIV-01/PRIV-06 partitioning: public deferred cards are matched
+    exclusively against public completed epics/cards, and private deferred cards are
+    matched exclusively against private completed epics/cards (or skipped when
+    ``exclude_private=True``).
+    """
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    if eff_root is None and epics:
+        eff_root = _infer_repo_root(epics[0], epic_mod)
+
+    policy = eos_privacy.load_privacy_policy(eff_root) if eff_root is not None else None
+    configured_streams = eos_privacy._load_all_configured_streams(eff_root) if eff_root is not None else None
+
+    epic_priv_by_root: dict[Path, bool] = {}
+    for ep in epics:
+        ep_res = Path(ep.root).expanduser().resolve()
+        epic_priv_by_root[ep_res] = _is_epic_in_private_partition(
+            ep,
+            repo_root=eff_root,
+            policy=policy,
+            configured_streams=configured_streams,
+        )
+
+    deferred_epics = [
+        ep
+        for ep in epics
+        if "DEFERRED" in ep.root.parts
+        or any(
+            not c.error and c.status == "deferred"
+            for c in (cards_by_epic.get(ep.name) or {}).values()
+        )
+    ]
+    complete_epics = [ep for ep in epics if epic_status_by_id.get(ep.name) == "complete"]
+    if not deferred_epics or not complete_epics:
+        return []
+
+    pub_deferred: list[tuple[Any, Any, set[str], set[str]]] = []
+    priv_deferred: list[tuple[Any, Any, set[str], set[str]]] = []
+    seen_deferred_uids: set[str] = set()
+    for dep_ep in deferred_epics:
+        dep_is_priv = epic_priv_by_root.get(Path(dep_ep.root).expanduser().resolve(), True)
+        for c in (cards_by_epic.get(dep_ep.name) or {}).values():
+            if c.error or c.status != "deferred":
+                continue
+            uid = f"{dep_ep.name}/{c.id}"
+            if uid in seen_deferred_uids:
+                continue
+            seen_deferred_uids.add(uid)
+            c_is_priv = _is_card_in_private_partition(
+                dep_is_priv,
+                c,
+                policy=policy,
+                repo_root=eff_root,
+            )
+            entry = (
+                dep_ep,
+                c,
+                _significant_title_tokens(c.title),
+                _specific_tags(c.lst("tags")),
+            )
+            if c_is_priv:
+                if not exclude_private:
+                    priv_deferred.append(entry)
+            else:
+                pub_deferred.append(entry)
+
+    if not pub_deferred and not priv_deferred:
+        return []
+
+    pub_complete_epics: list[Any] = []
+    priv_complete_epics: list[Any] = []
+    pub_epic_prose: dict[str, str] = {}
+    priv_epic_prose: dict[str, str] = {}
+    pub_done_cards: list[tuple[Any, Any, set[str], set[str]]] = []
+    priv_done_cards: list[tuple[Any, Any, set[str], set[str]]] = []
+
+    for cep in complete_epics:
+        cep_is_priv = epic_priv_by_root.get(Path(cep.root).expanduser().resolve(), True)
+        epic_md_text = ""
+        epic_md = cep.eos / "EPIC.md"
+        if epic_md.is_file():
+            try:
+                epic_md_text = epic_md.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                epic_md_text = ""
+
+        pub_parts: list[str] = [] if cep_is_priv else ([epic_md_text] if epic_md_text else [])
+        priv_parts: list[str] = [epic_md_text] if (cep_is_priv and epic_md_text) else []
+
+        for cc in (cards_by_epic.get(cep.name) or {}).values():
+            if cc.error or cc.status != "done":
+                continue
+            cc_is_priv = _is_card_in_private_partition(
+                cep_is_priv,
+                cc,
+                policy=policy,
+                repo_root=eff_root,
+            )
+            card_entry = (
+                cep,
+                cc,
+                _significant_title_tokens(cc.title),
+                _specific_tags(cc.lst("tags")),
+            )
+            card_text_blob = f"{cc.title}\n{cc.body}"
+            if cc_is_priv:
+                if not exclude_private:
+                    priv_parts.append(card_text_blob)
+                    priv_done_cards.append(card_entry)
+            else:
+                pub_parts.append(card_text_blob)
+                pub_done_cards.append(card_entry)
+
+        if cep_is_priv:
+            if not exclude_private:
+                priv_complete_epics.append(cep)
+                priv_epic_prose[cep.name] = "\n".join(priv_parts)
+        else:
+            pub_complete_epics.append(cep)
+            pub_epic_prose[cep.name] = "\n".join(pub_parts)
+            if priv_parts and not exclude_private:
+                priv_complete_epics.append(cep)
+                priv_epic_prose[cep.name] = "\n".join(priv_parts)
+
+    findings = _scan_overlap_partition(
+        open_deferred=pub_deferred,
+        complete_epics=pub_complete_epics,
+        complete_epic_prose=pub_epic_prose,
+        complete_done_cards=pub_done_cards,
+        epic_mod=epic_mod,
+    )
+    if not exclude_private and priv_deferred:
+        findings.extend(
+            _scan_overlap_partition(
+                open_deferred=priv_deferred,
+                complete_epics=priv_complete_epics,
+                complete_epic_prose=priv_epic_prose,
+                complete_done_cards=priv_done_cards,
+                epic_mod=epic_mod,
+            )
+        )
     return findings
 
 
@@ -1099,29 +1258,51 @@ def audit_backlog_reconciliation(
     *,
     strict: bool = False,
     include_shipped_overlap: bool = True,
+    exclude_private: bool = False,
     epic_mod: Any | None = None,
 ) -> dict[str, Any]:
     """Run full cross-epic backlog promotion & reconciliation audit across ``repo_root``."""
     em = _resolve_epic_mod(epic_mod)
     root = Path(repo_root).expanduser().resolve()
     eff_moved_re = em._effective_moved_to_re(root)
+    policy = eos_privacy.load_privacy_policy(root)
+    configured_streams = eos_privacy._load_all_configured_streams(root)
 
-    epics = _discover_all_epics(root, em)
+    raw_epics = _discover_all_epics(root, em)
+    epics: list[Any] = []
     epic_status_by_id: dict[str, str] = {}
     cards_by_epic: dict[str, dict[str, Any]] = {}
     cards_by_uid: dict[str, tuple[Any, Any]] = {}
     cards_by_id: dict[str, list[tuple[Any, Any]]] = {}
 
-    for ep in epics:
+    for ep in raw_epics:
+        ep_is_priv = _is_epic_in_private_partition(
+            ep,
+            repo_root=root,
+            policy=policy,
+            configured_streams=configured_streams,
+        )
+        if exclude_private and ep_is_priv:
+            continue
+        epics.append(ep)
         epic_status_by_id[ep.name] = _read_epic_status(ep, em)
         cards, _ = em.load_cards(ep)
-        cards_by_epic[ep.name] = cards
-        for c in cards.values():
+        filtered_cards: dict[str, Any] = {}
+        for cid, c in cards.items():
+            if not c.error and exclude_private and _is_card_in_private_partition(
+                ep_is_priv,
+                c,
+                policy=policy,
+                repo_root=root,
+            ):
+                continue
+            filtered_cards[cid] = c
             if c.error:
                 continue
             uid = f"{ep.name}/{c.id}"
             cards_by_uid[uid] = (ep, c)
             cards_by_id.setdefault(c.id, []).append((ep, c))
+        cards_by_epic[ep.name] = filtered_cards
 
     hard_errors: list[dict[str, Any]] = []
 
@@ -1304,6 +1485,8 @@ def audit_backlog_reconciliation(
             cards_by_epic=cards_by_epic,
             epic_status_by_id=epic_status_by_id,
             epic_mod=em,
+            repo_root=root,
+            exclude_private=exclude_private,
         )
         if include_shipped_overlap
         else []
