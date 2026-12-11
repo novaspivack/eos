@@ -4166,6 +4166,24 @@ def validate(
             rep.errors.extend(eos_config.validate_plan_gate_config(repo_cfg))
         if "qa_gate" in repo_cfg and repo_cfg.get("qa_gate") is not None:
             rep.errors.extend(eos_config.validate_qa_gate_config(repo_cfg))
+        if strict:
+            import eos_cross_repo as _eos_cross_repo  # noqa: PLC0415
+
+            rr_root = epic.repo_root or find_repo_root(epic.root)
+            if rr_root is None:
+                for p_cand in (epic.root, *epic.root.parents):
+                    if (p_cand / "eos" / "eos_repo_config.yaml").is_file() or (p_cand / "framework" / "eos_repo_config.yaml").is_file():
+                        rr_root = p_cand
+                        break
+            if rr_root is None:
+                rr_root = epic.root
+            for rr_item in _eos_cross_repo.validate_related_repos_config(rr_root):
+                sev = str(rr_item.get("severity") or "error").lower()
+                msg = str(rr_item.get("message") or rr_item)
+                if sev == "warning":
+                    rep.warnings.append(msg)
+                else:
+                    rep.errors.append(msg)
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -15313,9 +15331,16 @@ def _next_auto_card_id(
     id_prefix: str | None = None,
     used_ids: set[str] | None = None,
     prefer_inbox: bool = False,
+    repo_root: Path | None = None,
 ) -> tuple[str, str]:
     """Compute next sequential zero-padded card ID and effective stage for ``epic``."""
-    repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
+    eff_repo_root = repo_root or epic.repo_root or find_repo_root(epic.root)
+    if eff_repo_root is None:
+        for p_cand in (epic.root, *epic.root.parents):
+            if (p_cand / "eos" / "eos_repo_config.yaml").is_file() or (p_cand / "framework" / "eos_repo_config.yaml").is_file():
+                eff_repo_root = p_cand
+                break
+    repo_root = eff_repo_root or epic.root
     is_priv_auto = _is_private_epic_context(epic, repo_root)
     pub_stages = _effective_stages(repo_root, include_local=False)
     eff_stages = _effective_stages(repo_root, include_local=is_priv_auto, epic_root=epic.root)
@@ -15332,8 +15357,31 @@ def _next_auto_card_id(
     eff_stage = str(stage).strip().upper() if stage and str(stage).strip() else None
     clean_prefix = str(id_prefix).strip().upper().rstrip("-") if id_prefix and str(id_prefix).strip() else None
 
+    configured_prefix: str | None = None
+    if not clean_prefix:
+        try:
+            ep_fm = eos_config._read_epic_front_matter(epic.root)
+            configured_prefix = eos_config._try_valid_prefix(ep_fm.get("card_id_prefix"))
+        except Exception:
+            configured_prefix = None
+        if not configured_prefix:
+            try:
+                configured_streams = eos_privacy._load_all_configured_streams(repo_root)
+                stream_obj = eos_privacy._resolve_stream_for_epic(epic.root, repo_root, configured_streams)
+                if stream_obj:
+                    ss = eos_config.resolve_stream_settings(stream_obj, repo_root=repo_root)
+                    spfx = str(ss.get("card_id_prefix") or "").strip().upper()
+                    if spfx:
+                        configured_prefix = spfx
+            except Exception:
+                configured_prefix = None
+
     if clean_prefix:
         prefix = clean_prefix
+        if not eff_stage:
+            eff_stage = prefix if prefix in eff_stages else "S1"
+    elif configured_prefix:
+        prefix = configured_prefix
         if not eff_stage:
             eff_stage = prefix if prefix in eff_stages else "S1"
     elif eff_stage:
@@ -15596,6 +15644,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 id_prefix=str(item_prefix) if item_prefix else None,
                 used_ids=used_set,
                 prefer_inbox=item_private,
+                repo_root=repo_root,
             )
         else:
             eff_cid = str(raw_cid).strip()
@@ -17679,8 +17728,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lse_acq.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
     lse_acq.add_argument("--epic", default=None, help="epic ID or path")
     lse_acq.add_argument("--holder", required=True, help="claiming holder/agent identifier")
-    lse_acq.add_argument("--ttl", dest="ttl_seconds", type=int, default=1800, help="lease TTL in seconds (60..86400; default: 1800)")
-    lse_acq.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_acq.add_argument("--ttl", dest="ttl_seconds", type=int, default=None, help="lease TTL in seconds (60..86400; default: configured leases.ttl_seconds or 1800)")
+    lse_acq.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_acq.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_acq.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -17689,8 +17738,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lse_ren.add_argument("--epic", default=None, help="epic ID or path")
     lse_ren.add_argument("--holder", required=True, help="lease holder identifier")
     lse_ren.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="current positive integer fencing token")
-    lse_ren.add_argument("--ttl", dest="ttl_seconds", type=int, default=1800, help="lease TTL in seconds (60..86400; default: 1800)")
-    lse_ren.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_ren.add_argument("--ttl", dest="ttl_seconds", type=int, default=None, help="lease TTL in seconds (60..86400; default: configured leases.ttl_seconds or 1800)")
+    lse_ren.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_ren.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_ren.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -17699,7 +17748,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lse_rel.add_argument("--epic", default=None, help="epic ID or path")
     lse_rel.add_argument("--holder", required=True, help="lease holder identifier")
     lse_rel.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="current positive integer fencing token")
-    lse_rel.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_rel.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_rel.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_rel.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -17709,14 +17758,14 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lse_rev.add_argument("--actor", default="human", help="revoking maintainer handle (default: human)")
     lse_rev.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "agent"), help="actor kind (human required)")
     lse_rev.add_argument("--reason", required=True, help="mandatory revocation rationale")
-    lse_rev.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_rev.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_rev.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     lse_st = lse_sub.add_parser("status", help="inspect remote CAS lease status (read-only)")
     lse_st.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
     lse_st.add_argument("--epic", default=None, help="epic ID or path")
-    lse_st.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_st.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_st.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -17725,7 +17774,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     lse_ver.add_argument("--epic", default=None, help="epic ID or path")
     lse_ver.add_argument("--holder", required=True, help="expected lease holder identifier")
     lse_ver.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="expected positive integer fencing token")
-    lse_ver.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_ver.add_argument("--remote", default=None, help="Git remote name (default: configured leases.remote or origin)")
     lse_ver.add_argument("--repo", type=Path, default=None, help="repository root")
     lse_ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
@@ -17749,7 +17798,24 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     pg_app.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
     pg_app.add_argument("--plan", dest="plans", action="append", default=[], help="optional PLAN.md / TEST_PLAN.md path")
     pg_app.add_argument("--actor", default="human", help="approving actor handle (default: human)")
-    pg_app.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "cross_model_verifier", "agent"), help="actor kind")
+    pg_app.add_argument(
+        "--actor-kind",
+        dest="actor_kind",
+        default="human",
+        choices=(
+            "human",
+            "owner",
+            "project_owner",
+            "maintainer",
+            "cross_model_verifier",
+            "mandated_agent",
+            "auditor",
+            "skeptic",
+            "verifier",
+            "agent",
+        ),
+        help="actor kind",
+    )
     pg_app.add_argument("--approver-model-family", dest="approver_model_family", default="", help="approver model family (for cross-model check)")
     pg_app.add_argument("--writer-model-family", dest="writer_model_family", default="", help="writer model family (for cross-model check)")
     pg_app.add_argument("--crucible-verdict", dest="crucible_verdict", default=None, choices=("pass", "fail"), help="optional Crucible verdict")
@@ -20944,9 +21010,21 @@ def main(argv: list[str] | None = None) -> int:
             epic_arg = getattr(args, "epic", None)
             card_arg = raw_id
             if "/" in raw_id and not epic_arg:
-                epic_arg, card_arg = raw_id.split("/", 1)
+                epic_arg, card_arg = raw_id.rsplit("/", 1)
             if not epic_arg:
                 raise EosError("--epic (or <EPIC_ID>/<CARD_ID>) is required for `epic.py lease`")
+            clean_epic_arg = str(epic_arg).strip().replace("\\", "/").rstrip("/")
+            if clean_epic_arg and not clean_epic_arg.startswith("~") and ".." not in clean_epic_arg.split("/"):
+                if "/" in clean_epic_arg:
+                    ep_path = Path(clean_epic_arg)
+                    clean_epic_arg = ep_path.parent.name if (ep_path.name == "_eos" and ep_path.parent.name) else ep_path.name
+            epic_arg = clean_epic_arg
+            opt_remote_kwargs: dict[str, Any] = {}
+            if getattr(args, "remote", None) is not None:
+                opt_remote_kwargs["remote"] = args.remote
+            opt_ttl_kwargs: dict[str, Any] = {}
+            if getattr(args, "ttl_seconds", None) is not None:
+                opt_ttl_kwargs["ttl_seconds"] = int(args.ttl_seconds)
             try:
                 if args.lease_cmd in ("acquire", "claim"):
                     res = _eos_leases.acquire_remote_lease(
@@ -20954,8 +21032,8 @@ def main(argv: list[str] | None = None) -> int:
                         epic_arg,
                         card_arg,
                         holder=args.holder,
-                        ttl_seconds=int(args.ttl_seconds),
-                        remote=args.remote,
+                        **opt_ttl_kwargs,
+                        **opt_remote_kwargs,
                     )
                 elif args.lease_cmd == "renew":
                     res = _eos_leases.renew_remote_lease(
@@ -20964,8 +21042,8 @@ def main(argv: list[str] | None = None) -> int:
                         card_arg,
                         holder=args.holder,
                         fencing_token=int(args.fencing_token),
-                        ttl_seconds=int(args.ttl_seconds),
-                        remote=args.remote,
+                        **opt_ttl_kwargs,
+                        **opt_remote_kwargs,
                     )
                 elif args.lease_cmd == "release":
                     res = _eos_leases.release_remote_lease(
@@ -20974,7 +21052,7 @@ def main(argv: list[str] | None = None) -> int:
                         card_arg,
                         holder=args.holder,
                         fencing_token=int(args.fencing_token),
-                        remote=args.remote,
+                        **opt_remote_kwargs,
                     )
                 elif args.lease_cmd == "revoke":
                     res = _eos_leases.revoke_remote_lease(
@@ -20984,14 +21062,14 @@ def main(argv: list[str] | None = None) -> int:
                         actor=args.actor,
                         actor_kind=args.actor_kind,
                         reason=args.reason,
-                        remote=args.remote,
+                        **opt_remote_kwargs,
                     )
                 elif args.lease_cmd == "status":
                     res = _eos_leases.inspect_remote_lease(
                         repo_root,
                         epic_arg,
                         card_arg,
-                        remote=args.remote,
+                        **opt_remote_kwargs,
                     )
                 elif args.lease_cmd == "verify":
                     res = _eos_leases.verify_fencing_token(
@@ -21000,7 +21078,7 @@ def main(argv: list[str] | None = None) -> int:
                         card_arg,
                         holder=args.holder,
                         fencing_token=int(args.fencing_token),
-                        remote=args.remote,
+                        **opt_remote_kwargs,
                     )
                 else:
                     return EXIT_POLICY_BLOCK
@@ -21210,10 +21288,12 @@ def main(argv: list[str] | None = None) -> int:
                         reg_fn = lambda eco, pkg: _rt.fetch_registry_latest_version(eco, pkg, repo_root=repo_root)
                     if bool(getattr(args, "check_advisories", False)):
                         adv_fn = lambda pkgs: _rt.fetch_osv_advisories(pkgs, repo_root=repo_root)
-                scan_paths = [repo_root] if bool(getattr(args, "scan_imports", False)) else None
+                want_scan_imports = bool(getattr(args, "scan_imports", False))
+                scan_paths = [repo_root] if want_scan_imports else None
                 rep = _eos_deps.check_repo_dependencies(
                     repo_root,
                     scan_paths=scan_paths,
+                    scan_imports=True if want_scan_imports else None,
                     registry_fetcher=reg_fn,
                     advisory_fetcher=adv_fn,
                 )

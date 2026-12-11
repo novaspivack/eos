@@ -3307,7 +3307,7 @@ def fetch_osv_advisories(
     """Opt-in SSRF-guarded OSV batch advisory lookup (``api.osv.dev``) for CVEs and ``MAL-*`` incidents."""
     queries: list[dict[str, Any]] = []
     meta_rows: list[tuple[str, str, str]] = []
-    for item in list(packages)[:100]:
+    for item in packages:
         if not isinstance(item, Mapping):
             continue
         eco_raw = str(item.get("ecosystem") or "").strip().lower()
@@ -3323,39 +3323,42 @@ def fetch_osv_advisories(
         meta_rows.append((eco_raw or osv_eco.lower(), name, ver))
     if not queries:
         return []
-    res = http_request(
-        "https://api.osv.dev/v1/querybatch",
-        method="POST",
-        json_body={"queries": queries},
-        allowed_hosts=("api.osv.dev",),
-        repo_root=repo_root,
-        timeout_seconds=timeout_seconds,
-        transport_fn=transport_fn,
-    )
-    data = res.get("json") if isinstance(res.get("json"), dict) else {}
-    results = data.get("results") if isinstance(data.get("results"), list) else []
     advisories: list[dict[str, Any]] = []
-    for idx, entry in enumerate(results):
-        if idx >= len(meta_rows) or not isinstance(entry, Mapping):
-            continue
-        eco, pkg_name, ver = meta_rows[idx]
-        for vuln in entry.get("vulns") or []:
-            if not isinstance(vuln, Mapping):
+    for start in range(0, len(queries), 100):
+        batch_queries = queries[start : start + 100]
+        batch_meta = meta_rows[start : start + 100]
+        res = http_request(
+            "https://api.osv.dev/v1/querybatch",
+            method="POST",
+            json_body={"queries": batch_queries},
+            allowed_hosts=("api.osv.dev",),
+            repo_root=repo_root,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+        )
+        data = res.get("json") if isinstance(res.get("json"), dict) else {}
+        results = data.get("results") if isinstance(data.get("results"), list) else []
+        for idx, entry in enumerate(results):
+            if idx >= len(batch_meta) or not isinstance(entry, Mapping):
                 continue
-            vid = str(vuln.get("id") or "").strip()
-            if not vid:
-                continue
-            sev = "critical" if vid.upper().startswith("MAL-") else "high"
-            advisories.append({
-                "id": vid,
-                "ecosystem": eco,
-                "package": pkg_name,
-                "version": ver,
-                "severity": str(vuln.get("severity") or sev).lower() if isinstance(vuln.get("severity"), str) else sev,
-                "summary": str(vuln.get("summary") or vuln.get("details") or f"OSV advisory {vid}")[:240],
-                "fixed_version": "",
-                "references": [f"https://osv.dev/vulnerability/{vid}"],
-            })
+            eco, pkg_name, ver = batch_meta[idx]
+            for vuln in entry.get("vulns") or []:
+                if not isinstance(vuln, Mapping):
+                    continue
+                vid = str(vuln.get("id") or "").strip()
+                if not vid:
+                    continue
+                sev = "critical" if vid.upper().startswith("MAL-") else "high"
+                advisories.append({
+                    "id": vid,
+                    "ecosystem": eco,
+                    "package": pkg_name,
+                    "version": ver,
+                    "severity": str(vuln.get("severity") or sev).lower() if isinstance(vuln.get("severity"), str) else sev,
+                    "summary": str(vuln.get("summary") or vuln.get("details") or f"OSV advisory {vid}")[:240],
+                    "fixed_version": "",
+                    "references": [f"https://osv.dev/vulnerability/{vid}"],
+                })
     return advisories
 
 

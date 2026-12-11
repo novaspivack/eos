@@ -727,3 +727,248 @@ def test_deps_opt_in_advisory_fetcher_and_symlink_guard(tmp_path: Path) -> None:
     )
     assert clean_rep["ok"] is True
     assert clean_rep["summary"]["advisories_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 4. Regression Tests for P1-5, P1-6, P2-4, P2-6, P1-1, P1-9
+# ---------------------------------------------------------------------------
+
+
+def test_deps_skip_dirs_on_repo_root_and_scan_imports_gating_p1_5(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import epic as epic_mod  # noqa: E402, PLC0415
+
+    repo = tmp_path / "scan_gate_repo"
+    repo.mkdir()
+    (repo / "eos").mkdir(parents=True, exist_ok=True)
+    (repo / "eos" / "eos_repo_config.yaml").write_text("repo_id: scan-gate\n", encoding="utf-8")
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname = "scan-gate"\nversion = "0.1.0"\ndependencies = ["pyyaml>=6.0"]\n',
+        encoding="utf-8",
+    )
+    (repo / "src").mkdir()
+    (repo / "src" / "app.py").write_text("import yaml\nimport httpx\n", encoding="utf-8")
+    (repo / "tests").mkdir()
+    (repo / "tests" / "test_helper.py").write_text("import tomli\n", encoding="utf-8")
+
+    # 1. Default check (no scan_imports, no scan_paths): AST import scanning is gated off
+    rep_default = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    assert rep_default["summary"]["undeclared_imports_count"] == 0
+
+    # 2. Explicit scan_paths=[repo] (like CLI --scan-imports) keeps _DEFAULT_SKIP_DIRS active (skips tests/),
+    #    while catching undeclared imports in src/
+    rep_root = eos_deps.check_repo_dependencies(
+        repo, check_installed_python=False, scan_paths=[repo], scan_imports=True
+    )
+    undecl_root = [f for f in rep_root["findings"] if f["kind"] == "undeclared_import"]
+    assert len(undecl_root) == 1
+    assert undecl_root[0]["package"] == "httpx"
+    assert undecl_root[0]["file"] == "src/app.py"
+
+    # 3. CLI `deps check` without `--scan-imports` vs with `--scan-imports`
+    monkeypatch.chdir(repo)
+    rc_off = epic_mod.main(["deps", "check", "--repo", str(repo), "--json"])
+    out_off = json.loads(capsys.readouterr().out)
+    assert rc_off == 0
+    assert out_off["summary"]["undeclared_imports_count"] == 0
+
+    rc_on = epic_mod.main(["deps", "check", "--repo", str(repo), "--scan-imports", "--json"])
+    out_on = json.loads(capsys.readouterr().out)
+    assert rc_on == epic_mod.EXIT_POLICY_BLOCK
+    assert out_on["summary"]["undeclared_imports_count"] == 1
+    assert out_on["findings"][0]["package"] == "httpx"
+
+
+def test_deps_requirements_sorting_and_include_dev_false_promotion_p1_6(tmp_path: Path) -> None:
+    repo = tmp_path / "req_order_repo"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("PyYAML>=6.0.0\nrequests>=2.32.0\n", encoding="utf-8")
+    (repo / "requirements-dev.txt").write_text("-r requirements.txt\npytest>=8.0.0\n", encoding="utf-8")
+    (repo / "requirements-test.txt").write_text("-r requirements-base.txt\nruff>=0.4.0\n", encoding="utf-8")
+    (repo / "requirements-base.txt").write_text("httpx>=0.27.0\n", encoding="utf-8")
+    (repo / "requirements-prod.txt").write_text("-r requirements-base.txt\n", encoding="utf-8")
+
+    rep = eos_deps.check_repo_dependencies(
+        repo,
+        check_installed_python=False,
+        policy={"include_dev": False},
+    )
+    names = {d["normalized_name"]: d for d in rep["dependencies"]}
+    assert "pyyaml" in names and names["pyyaml"]["is_dev"] is False
+    assert "requests" in names and names["requests"]["is_dev"] is False
+    assert "httpx" in names and names["httpx"]["is_dev"] is False
+    assert "pytest" not in names
+    assert "ruff" not in names
+
+
+def test_epic_validate_strict_rejects_bad_related_repos_p2_4(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import epic as epic_mod  # noqa: E402, PLC0415
+
+    repo = tmp_path / "val_rr_repo"
+    repo.mkdir()
+    ep_dir = repo / "specs" / "EPIC_001_TST"
+    epic_mod.init_epic(ep_dir, "EPIC_001_TST", "Related Repos Strict Test", light=True)
+    fake_abs_home = "/" + "Users" + "/dev/secret-repo"
+    _write_repo_config(
+        repo,
+        {
+            "repo_id": "val-rr",
+            "related_repos": [
+                {
+                    "slug": "bad-sib",
+                    "local_path": fake_abs_home,
+                    "access": "read_write",
+                    "purpose": "Invalid tracked config",
+                }
+            ],
+        },
+    )
+
+    monkeypatch.chdir(repo)
+    rc = epic_mod.main(["validate", "--strict", "--epic", str(ep_dir)])
+    captured = capsys.readouterr()
+    assert rc != 0
+    combined = (captured.out + "\n" + captured.err).lower()
+    assert "local_path" in combined or "read_write" in combined or "read_only" in combined
+
+
+def test_fetch_osv_advisories_chunks_batches_of_100_p2_6(tmp_path: Path) -> None:
+    import eos_remote_transport as rt  # noqa: E402, PLC0415
+
+    packages = [
+        {"ecosystem": "python", "name": f"pkg-{i}", "version": "1.0.0"}
+        for i in range(250)
+    ]
+    batch_sizes: list[int] = []
+
+    def _fake_transport(
+        url: str,
+        method: str,
+        headers: dict[str, str],
+        body: bytes | None = None,
+        json_body: Any = None,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        payload = json_body if isinstance(json_body, dict) else json.loads((body or b"{}").decode("utf-8"))
+        qs = payload.get("queries") or []
+        batch_sizes.append(len(qs))
+        results: list[dict[str, Any]] = []
+        for q in qs:
+            pname = q["package"]["name"]
+            if pname in ("pkg-0", "pkg-150", "pkg-249"):
+                results.append({"vulns": [{"id": f"CVE-{pname}", "summary": f"Vuln in {pname}"}]})
+            else:
+                results.append({})
+        return {"status": 200, "headers": {}, "body": json.dumps({"results": results}).encode("utf-8")}
+
+    advs = rt.fetch_osv_advisories(packages, repo_root=tmp_path, transport_fn=_fake_transport)
+    assert batch_sizes == [100, 100, 50]
+    found_ids = {a["id"] for a in advs}
+    assert found_ids == {"CVE-pkg-0", "CVE-pkg-150", "CVE-pkg-249"}
+
+
+def test_lease_cli_normalizes_epic_paths_p1_1(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import epic as epic_mod  # noqa: E402, PLC0415
+
+    repo = tmp_path / "lease_norm_repo"
+    repo.mkdir()
+    _write_repo_config(repo, {"repo_id": "lease-norm", "leases": {"remote_enabled": False}})
+    ep_dir = repo / "specs" / "EPIC_033_GOV"
+    epic_mod.init_epic(ep_dir, "EPIC_033_GOV", "Lease Norm Test", light=True)
+
+    monkeypatch.chdir(repo)
+    for epic_arg in (
+        "EPIC_033_GOV",
+        "specs/EPIC_033_GOV",
+        "specs/EPIC_033_GOV/",
+        "specs/EPIC_033_GOV/_eos",
+        str(ep_dir),
+        str(ep_dir / "_eos"),
+    ):
+        rc = epic_mod.main(["lease", "status", "S1-01", "--epic", epic_arg, "--json"])
+        out = json.loads(capsys.readouterr().out)
+        assert rc == 0, f"failed for {epic_arg!r}: {out}"
+        assert out["epic_id"] == "EPIC_033_GOV"
+        assert out["ref"] == "refs/eos/leases/EPIC_033_GOV/S1-01"
+
+    # Path traversal still fails closed with invalid_epic_id
+    rc_bad = epic_mod.main(["lease", "status", "S1-01", "--epic", "../EPIC_033_GOV", "--json"])
+    out_bad = json.loads(capsys.readouterr().out)
+    assert rc_bad != 0
+    assert out_bad["code"] == "invalid_epic_id"
+
+
+def test_auto_card_id_prefers_stream_card_id_prefix_over_stage_p1_9(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import epic as epic_mod  # noqa: E402, PLC0415
+
+    repo = tmp_path / "stream_pfx_repo"
+    repo.mkdir()
+    ep_dir = repo / "specs" / "STREAMS" / "company" / "EPIC_001_CMP"
+    epic_mod.init_epic(ep_dir, "EPIC_001_CMP", "Company Stream", light=True)
+    _write_repo_config(
+        repo,
+        {
+            "repo_id": "stream-pfx",
+            "streams": [
+                {
+                    "id": "company",
+                    "title": "Company",
+                    "kind": "epic_stream",
+                    "path": "specs/STREAMS/company/EPIC_001_CMP",
+                    "card_id_prefix": "CMP",
+                    "private": False,
+                }
+            ],
+        },
+    )
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(ep, "CMP-01", "Seed 1", "WCH")
+    epic_mod.new_card(ep, "CMP-02", "Seed 2", "WCH")
+
+    monkeypatch.chdir(repo)
+    rc = epic_mod.main(
+        [
+            "card",
+            "--repo",
+            str(repo),
+            "--epic",
+            str(ep_dir),
+            "--auto-id",
+            "--stage",
+            "WCH",
+            "--title",
+            "Watch item",
+            "--scope",
+            "Watch company stream",
+            "--acceptance",
+            "Created with CMP-03 and stage WCH",
+            "--json",
+        ]
+    )
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0, out
+    assert out["cards"][0]["id"] == "CMP-03"
+    assert out["cards"][0]["stage"] == "WCH"
+    card_txt = (ep_dir / "_eos" / "work" / "CMP-03.md").read_text(encoding="utf-8")
+    assert "id: CMP-03" in card_txt
+    assert "stage: WCH" in card_txt
+
+    # Explicit --id-prefix still overrides stream card_id_prefix
+    cid_override, stg_override = epic_mod._next_auto_card_id(ep, stage="WCH", id_prefix="WCH")
+    assert cid_override == "WCH-01"
+    assert stg_override == "WCH"

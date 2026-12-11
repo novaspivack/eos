@@ -181,6 +181,10 @@ PLAN_AND_QA_GATE_DECISIONS: tuple[str, ...] = (
 )
 
 _HUMAN_ACTOR_KINDS: frozenset[str] = frozenset({"human", "owner", "project_owner", "maintainer"})
+_PLAN_APPROVER_NON_HUMAN_KINDS: frozenset[str] = frozenset(
+    {"cross_model_verifier", "mandated_agent", "auditor", "skeptic", "verifier"}
+)
+_SURFACE_SKIP_DIRS: frozenset[str] = frozenset({".git", "__pycache__", ".venv", "node_modules"})
 _SAFE_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$")
 _GIT_TIMEOUT_SECONDS = 10.0
 
@@ -754,6 +758,8 @@ def detect_playbook_bundle(
     detected_paths: list[str] = []
     missing_explicit: list[str] = []
     merged_fm: dict[str, Any] = {
+        "qa_required": False,
+        "require_human_review_before_release": False,
         "required_planes": [],
         "harnesses": [],
         "methodologies": [],
@@ -779,6 +785,10 @@ def detect_playbook_bundle(
         detected_paths.append(rel)
         fm = _parse_markdown_front_matter(fp)
         if fm:
+            if _coerce_bool(fm.get("qa_required"), False):
+                merged_fm["qa_required"] = True
+            if _coerce_bool(fm.get("require_human_review_before_release"), False):
+                merged_fm["require_human_review_before_release"] = True
             _extend_unique("required_planes", fm.get("required_planes") or fm.get("qa_planes"), lower=True)
             _extend_unique("harnesses", fm.get("harnesses") or fm.get("qa_harnesses"))
             _extend_unique("methodologies", fm.get("methodologies") or fm.get("qa_methodologies"))
@@ -816,33 +826,113 @@ def _run_git_readonly(repo_root: Path, args: list[str]) -> tuple[int, str]:
         return 1, ""
 
 
+def _resolve_confined_repo_entry(repo_root: Path, rel_path: str) -> Path | None:
+    norm = _normalize_repo_rel(rel_path)
+    cand = repo_root
+    for part in norm.split("/"):
+        cand = cand / part
+        if cand.is_symlink():
+            raise PlanGateValidationError(
+                f"Refusing symlinked path component in {norm!r}",
+                code="symlink_path_refused",
+            )
+    try:
+        resolved = cand.resolve()
+    except OSError as exc:
+        raise PlanGateValidationError(f"Cannot resolve {norm!r}: {exc}", code="invalid_path") from exc
+    if not resolved.is_relative_to(repo_root):
+        raise PlanGateValidationError(
+            f"Path {rel_path!r} escapes repository root",
+            code="path_escape_refused",
+        )
+    if not resolved.exists():
+        return None
+    return resolved
+
+
+def _walk_confined_dir_files(repo_root: Path, dir_path: Path) -> list[tuple[str, Path]]:
+    collected: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(dir_path, followlinks=False):
+        cur = Path(dirpath)
+        dirnames[:] = [
+            d
+            for d in sorted(dirnames)
+            if d not in _SURFACE_SKIP_DIRS and not (cur / d).is_symlink()
+        ]
+        for fn in sorted(filenames):
+            fp = cur / fn
+            if fp.is_symlink() or not fp.is_file():
+                continue
+            try:
+                res_fp = fp.resolve()
+            except OSError:
+                continue
+            if not res_fp.is_relative_to(repo_root):
+                continue
+            collected.append((res_fp.relative_to(repo_root).as_posix(), res_fp))
+    collected.sort(key=lambda item: item[0])
+    return collected
+
+
+def _glob_matches_rel(rel: str, pattern: str) -> bool:
+    if fnmatch.fnmatchcase(rel, pattern):
+        return True
+    if "**/" in pattern:
+        return fnmatch.fnmatchcase(rel, pattern.replace("**/", ""))
+    return False
+
+
 def compute_git_head_and_surface_hash(
     repo_root: Path,
     surface_paths: Sequence[str] = (),
 ) -> dict[str, str]:
     """Return ``git_head`` and a deterministic ``surface_tree_sha256`` over touched/owned paths."""
-    rc, head_oid = _run_git_readonly(repo_root, ["rev-parse", "HEAD"])
+    base_root = repo_root.resolve()
+    rc, head_oid = _run_git_readonly(base_root, ["rev-parse", "HEAD"])
     git_head = head_oid if rc == 0 and re.fullmatch(r"[0-9a-fA-F]{40,64}", head_oid) else "NO_GIT_HEAD"
 
-    normalized_surface: list[str] = []
+    literal_paths: list[str] = []
+    glob_patterns: list[str] = []
     for raw_p in surface_paths:
         s = str(raw_p or "").strip().replace("\\", "/")
-        if not s or "*" in s or "?" in s or "[" in s:
+        if not s:
             continue
         try:
-            normalized_surface.append(_normalize_repo_rel(s, "surface_path"))
+            norm = _normalize_repo_rel(s, "surface_path")
         except PlanGateValidationError:
             continue
+        if any(ch in norm for ch in "*?["):
+            if norm not in glob_patterns:
+                glob_patterns.append(norm)
+        else:
+            literal_paths.append(norm)
 
-    surface_entries: list[dict[str, str]] = []
-    if normalized_surface:
-        for rel in sorted(set(normalized_surface)):
-            fp = _resolve_confined_repo_file(repo_root, rel, require_file=True)
-            surface_entries.append({"path": rel, "sha256": _sha256_file(fp) if fp is not None else "MISSING"})
-    else:
+    file_hashes: dict[str, str] = {}
+    for rel in sorted(set(literal_paths)):
+        entry = _resolve_confined_repo_entry(base_root, rel)
+        if entry is None:
+            file_hashes[rel] = "MISSING"
+        elif entry.is_dir():
+            for sub_rel, sub_fp in _walk_confined_dir_files(base_root, entry):
+                file_hashes[sub_rel] = _sha256_file(sub_fp)
+        elif entry.is_file():
+            file_hashes[rel] = _sha256_file(entry)
+        else:
+            file_hashes[rel] = "MISSING"
+
+    if glob_patterns:
+        for sub_rel, sub_fp in _walk_confined_dir_files(base_root, base_root):
+            if any(_glob_matches_rel(sub_rel, pat) for pat in glob_patterns):
+                file_hashes[sub_rel] = _sha256_file(sub_fp)
+
+    surface_entries: list[dict[str, str]] = [
+        {"path": rel, "sha256": file_hashes[rel]}
+        for rel in sorted(file_hashes)
+    ]
+    if not surface_entries:
         # Hash working-tree git status + diff so uncommitted code edits invalidate surface hash
-        rc_st, st_out = _run_git_readonly(repo_root, ["status", "--porcelain"])
-        rc_df, df_out = _run_git_readonly(repo_root, ["diff", "HEAD"])
+        rc_st, st_out = _run_git_readonly(base_root, ["status", "--porcelain"])
+        rc_df, df_out = _run_git_readonly(base_root, ["diff", "HEAD"])
         surface_entries.append(
             {
                 "git_head": git_head,
@@ -1290,9 +1380,20 @@ def approve_plan_gate(
             )
 
     if not is_human:
+        if clean_kind not in _PLAN_APPROVER_NON_HUMAN_KINDS:
+            raise PlanGatePermissionError(
+                f"Plain agent or unsupported actor_kind={actor_kind!r} cannot approve plan_gate; "
+                "must be human or an authorized cross-model verifier/mandated_agent/auditor/skeptic",
+                code="agent_plan_approval_denied",
+            )
         wf = str(writer_model_family or "").strip().lower()
         af = str(approver_model_family or "").strip().lower()
-        if wf and af and wf == af:
+        if not wf or not af:
+            raise PlanGatePermissionError(
+                "Cross-model plan approval requires non-empty approver_model_family and writer_model_family",
+                code="missing_model_family",
+            )
+        if wf == af:
             raise PlanGatePermissionError(
                 f"Cross-model plan approval requires a different model family from writer ({wf!r})",
                 code="same_model_family_denied",

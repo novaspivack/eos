@@ -1129,22 +1129,40 @@ def _parse_pep508_requirement(
     }
 
 
+def _is_dev_requirements_file(req_path: Path) -> bool:
+    return any(tok in req_path.stem.lower() for tok in ("dev", "test", "lint"))
+
+
 def _parse_requirements_file(
     req_path: Path,
     *,
     repo_root: Path,
-    visited: set[Path],
+    visited: dict[Path, bool] | set[Path],
     warnings: list[str],
     is_dev: bool,
+    non_dev_manifests: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     if not _is_symlink_free_within(req_path, repo_root) or not req_path.is_file():
         return []
     res_path = req_path.resolve()
-    if res_path in visited:
-        return []
-    visited.add(res_path)
-
     rel_manifest = res_path.relative_to(repo_root.resolve()).as_posix()
+    if not is_dev and non_dev_manifests is not None:
+        non_dev_manifests.add(rel_manifest)
+
+    revisit_promote_only = False
+    if isinstance(visited, dict):
+        if res_path in visited:
+            if is_dev or visited[res_path]:
+                return []
+            visited[res_path] = True
+            revisit_promote_only = True
+        else:
+            visited[res_path] = not is_dev
+    else:
+        if res_path in visited:
+            return []
+        visited.add(res_path)
+
     deps: list[dict[str, Any]] = []
     try:
         raw_lines = res_path.read_text(encoding="utf-8").splitlines()
@@ -1183,8 +1201,11 @@ def _parse_requirements_file(
                     visited=visited,
                     warnings=warnings,
                     is_dev=is_dev,
+                    non_dev_manifests=non_dev_manifests,
                 )
             )
+            continue
+        if revisit_promote_only:
             continue
         if entry.startswith(("-e ", "--editable ")):
             target = entry.split(None, 1)[1].strip()
@@ -1674,12 +1695,15 @@ def _scan_python_imports(
                 scan_roots.append(cand.parent)
             elif cand.is_dir():
                 scan_roots.append(cand)
+                is_repo_root_scan = cand.resolve() == root_res
+                skip_dirs = _DEFAULT_SKIP_DIRS if is_repo_root_scan else {".git", "__pycache__", ".venv", "venv", "node_modules"}
                 for dirpath, dirnames, filenames in os.walk(cand, followlinks=False):
                     cur = Path(dirpath)
                     dirnames[:] = [
                         d
                         for d in sorted(dirnames)
-                        if d not in {".git", "__pycache__", ".venv", "venv", "node_modules"}
+                        if d not in skip_dirs
+                        and (not is_repo_root_scan or not d.endswith(".egg-info"))
                         and not (cur / d).is_symlink()
                     ]
                     for fn in sorted(filenames):
@@ -2158,6 +2182,7 @@ def _build_effective_policy(
         "fail_on_all_advisories": False,
         "fail_on_advisory_fetch_error": False,
         "include_dev": True,
+        "scan_imports": False,
         "banned_packages": {},
         "preferred_replacements": dict(DEFAULT_PREFERRED_REPLACEMENTS),
         "blocked_versions": {},
@@ -2174,6 +2199,7 @@ def _build_effective_policy(
             "fail_on_all_advisories",
             "fail_on_advisory_fetch_error",
             "include_dev",
+            "scan_imports",
         ):
             if k in layer and layer[k] is not None:
                 merged[k] = bool(layer[k])
@@ -2253,6 +2279,7 @@ def check_repo_dependencies(
     registry_fetcher: Callable[[str, str], str | None] | None = None,
     advisory_fetcher: Callable[[list[dict[str, str]]], list[dict[str, Any]]] | None = None,
     scan_paths: Sequence[str | Path] | None = None,
+    scan_imports: bool | None = None,
     installed_distributions: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Audit repository dependency manifests, lockfiles, pins, policy, advisories, and imports offline-first.
@@ -2267,6 +2294,8 @@ def check_repo_dependencies(
         advisory_fetcher: Optional ``(packages) -> list[advisory_dict]`` callback for opt-in
             online OSV / security-incident advisory checks. ``None`` keeps execution 100% offline.
         scan_paths: Optional paths to scan for undeclared Python AST imports.
+        scan_imports: Explicitly enable or disable Python AST import scanning when ``scan_paths``
+            is not given (defaults to policy ``scan_imports``, which is False).
         installed_distributions: Optional mapping of installed Python package versions for
             deterministic offline testing (defaults to ``importlib.metadata.distributions()``).
     """
@@ -2313,13 +2342,15 @@ def check_repo_dependencies(
     root_res = root.resolve()
     eff_policy = _build_effective_policy(root_res, policy)
     eff_scan_paths = scan_paths if scan_paths is not None else eff_policy.get("scan_paths")
+    eff_scan_imports = bool(scan_imports) if scan_imports is not None else bool(eff_policy.get("scan_imports", False))
     include_dev = bool(eff_policy.get("include_dev", True))
 
     warnings: list[str] = []
     manifests: list[str] = []
     dependencies: list[dict[str, Any]] = []
     local_pkg_names: set[str] = set()
-    visited_req_files: set[Path] = set()
+    visited_req_files: dict[Path, bool] = {}
+    non_dev_req_manifests: set[str] = set()
 
     # 1. Discover & parse manifests
     pyproject_path = root_res / "pyproject.toml"
@@ -2339,11 +2370,19 @@ def check_repo_dependencies(
             if cand.is_file() and _is_symlink_free_within(cand, root_res):
                 req_candidates.append(cand)
 
+    req_candidates.sort(
+        key=lambda p: (
+            1 if _is_dev_requirements_file(p) else 0,
+            0 if p.name.lower() == "requirements.txt" else 1,
+            p.resolve().relative_to(root_res).as_posix(),
+        )
+    )
+
     for req_p in req_candidates:
         rel_req = req_p.resolve().relative_to(root_res).as_posix()
         if rel_req not in manifests:
             manifests.append(rel_req)
-        is_dev_req = any(tok in req_p.stem.lower() for tok in ("dev", "test", "lint"))
+        is_dev_req = _is_dev_requirements_file(req_p)
         dependencies.extend(
             _parse_requirements_file(
                 req_p,
@@ -2351,8 +2390,14 @@ def check_repo_dependencies(
                 visited=visited_req_files,
                 warnings=warnings,
                 is_dev=is_dev_req,
+                non_dev_manifests=non_dev_req_manifests,
             )
         )
+
+    if non_dev_req_manifests:
+        for dep_item in dependencies:
+            if dep_item.get("manifest") in non_dev_req_manifests:
+                dep_item["is_dev"] = False
 
     pkg_json_path = root_res / "package.json"
     if pkg_json_path.exists() and _is_symlink_free_within(pkg_json_path, root_res):
@@ -2535,7 +2580,7 @@ def check_repo_dependencies(
                     )
 
     # 4. Undeclared Python import detection (AST scan)
-    if "python" in ecosystems or eff_scan_paths is not None:
+    if eff_scan_imports or eff_scan_paths is not None:
         imports_found, auto_local_mods = _scan_python_imports(
             root_res, scan_paths=eff_scan_paths, warnings=warnings
         )
