@@ -21,6 +21,7 @@ Provides:
 from __future__ import annotations
 
 import fnmatch
+import contextlib
 import hashlib
 import inspect
 import json
@@ -30,6 +31,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import threading
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -869,8 +871,44 @@ def _infer_epic_category(epic_id: str, rel_path: str) -> str:
     return "epics"
 
 
+_SCAN_SCOPE = threading.local()
+
+
+@contextlib.contextmanager
+def repo_scan_scope() -> Any:
+    """Memoize repo-wide derived data (streams, stream paths, PRIV-06 epic scope) for one audit pass.
+
+    Scanning N epics otherwise re-derives the same repo-wide tables once per card or
+    epic (O(N^2)). The cache is thread-local, re-entrant (only the outermost scope owns
+    it), and discarded on exit, so it never serves stale data across separate calls.
+    """
+    owner = getattr(_SCAN_SCOPE, "cache", None) is None
+    if owner:
+        _SCAN_SCOPE.cache = {}
+    try:
+        yield
+    finally:
+        if owner:
+            _SCAN_SCOPE.cache = None
+
+
+def _scan_cache() -> dict[Any, Any] | None:
+    return getattr(_SCAN_SCOPE, "cache", None)
+
+
 def _load_all_configured_streams(root: Path) -> list[dict[str, Any]]:
     """Load streams from repo config, ``eos/eos_local_streams.yaml``, and ``.eos-local/eos_local_streams.yaml``."""
+    cache = _scan_cache()
+    if cache is not None:
+        ckey = ("streams", str(root))
+        if ckey in cache:
+            return cache[ckey]
+        cache[ckey] = _load_all_configured_streams_uncached(root)
+        return cache[ckey]
+    return _load_all_configured_streams_uncached(root)
+
+
+def _load_all_configured_streams_uncached(root: Path) -> list[dict[str, Any]]:
     streams_by_id: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
@@ -917,6 +955,19 @@ def _load_all_configured_streams(root: Path) -> list[dict[str, Any]]:
 
 
 def _stream_paths(raw_stream: dict[str, Any], root: Path) -> list[str]:
+    cache = _scan_cache()
+    if cache is None:
+        return _stream_paths_uncached(raw_stream, root)
+    ckey = ("stream_paths", id(raw_stream), str(root))
+    hit = cache.get(ckey)
+    # Hold a reference to ``raw_stream`` so its ``id`` cannot be recycled within the scope.
+    if hit is None or hit[0] is not raw_stream:
+        hit = (raw_stream, _stream_paths_uncached(raw_stream, root))
+        cache[ckey] = hit
+    return list(hit[1])
+
+
+def _stream_paths_uncached(raw_stream: dict[str, Any], root: Path) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     raw_candidates: list[str] = []
@@ -970,15 +1021,37 @@ def _resolve_stream_for_epic(
     resolved_root = root.resolve()
     best_stream: dict[str, Any] | None = None
     best_key: tuple[int, int] = (-1, -1)
-    for s in configured_streams:
-        for rel_p in _stream_paths(s, resolved_root):
-            target = (resolved_root / rel_p).resolve()
-            if resolved_ep == target or resolved_ep.is_relative_to(target):
-                cand_key = (len(target.parts), 1 if bool(s.get("private", False)) else 0)
-                if cand_key > best_key:
-                    best_key = cand_key
-                    best_stream = s
+    for s, target in _stream_targets(configured_streams, resolved_root):
+        if resolved_ep == target or resolved_ep.is_relative_to(target):
+            cand_key = (len(target.parts), 1 if bool(s.get("private", False)) else 0)
+            if cand_key > best_key:
+                best_key = cand_key
+                best_stream = s
     return best_stream
+
+
+def _stream_targets(
+    configured_streams: list[dict[str, Any]],
+    resolved_root: Path,
+) -> list[tuple[dict[str, Any], Path]]:
+    """Resolved ``(stream, absolute target)`` pairs; memoized inside :func:`repo_scan_scope`."""
+
+    def _compute() -> list[tuple[dict[str, Any], Path]]:
+        return [
+            (s, (resolved_root / rel_p).resolve())
+            for s in configured_streams
+            for rel_p in _stream_paths(s, resolved_root)
+        ]
+
+    cache = _scan_cache()
+    if cache is None:
+        return _compute()
+    ckey = ("stream_targets", id(configured_streams), str(resolved_root))
+    hit = cache.get(ckey)
+    if hit is None or hit[0] is not configured_streams:
+        hit = (configured_streams, _compute())
+        cache[ckey] = hit
+    return hit[1]
 
 
 def is_epic_meta_private(epic_root: Path | str) -> bool:
@@ -2575,6 +2648,59 @@ def classify_content_privacy(
     }
 
 
+def _priv06_epic_scope(
+    root: Path,
+    configured_streams: list[dict[str, Any]],
+    eff_policy: dict[str, Any],
+) -> tuple[set[str], Any, Any]:
+    """Repo-wide private epic IDs and private-exclusive card-ID regexes for PRIV-06.
+
+    Identical for every card in a repo, so it is memoized inside :func:`repo_scan_scope`
+    instead of being rebuilt per card (which made full audits O(cards x epics)).
+    """
+    cache = _scan_cache()
+    ckey = ("priv06_epic_scope", str(root))
+    if cache is not None and ckey in cache:
+        return cache[ckey]
+    private_epic_ids: set[str] = set()
+    private_prefixes_raw: set[str] = set(eos_config.private_exclusive_prefixes(repo_root=root))
+    public_prefixes_set: set[str] = set(eos_config.all_stages(repo_root=root, include_local=False))
+    for ep_dir in _discover_epic_dirs_for_privacy(root, configured_streams, eff_policy):
+        is_priv_ep = is_epic_in_private_stream(root, ep_dir, policy=eff_policy, configured_streams=configured_streams)
+        ep_prefixes = eos_config.custom_card_id_prefixes(
+            repo_root=root,
+            include_local=is_priv_ep,
+            epic_root=ep_dir,
+        )
+        if is_priv_ep:
+            m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", ep_dir.name)
+            if m:
+                private_epic_ids.add(ep_dir.name)
+                private_epic_ids.add(m.group(1))
+            private_prefixes_raw.update(ep_prefixes)
+        else:
+            public_prefixes_set.update(ep_prefixes)
+    private_exclusive_prefixes = sorted(private_prefixes_raw - public_prefixes_set)
+    priv_pfx_id_re = (
+        re.compile(
+            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b"
+        )
+        if private_exclusive_prefixes
+        else None
+    )
+    priv_pfx_num_re = (
+        re.compile(
+            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-\d+(?:-[A-Za-z0-9]+)*\b"
+        )
+        if private_exclusive_prefixes
+        else None
+    )
+    result = (private_epic_ids, priv_pfx_id_re, priv_pfx_num_re)
+    if cache is not None:
+        cache[ckey] = result
+    return result
+
+
 def check_priv06_references(
     repo_root: Path | str,
     *,
@@ -2643,39 +2769,7 @@ def check_priv06_references(
                 if rp_clean and f"{rp_clean}/" not in private_prefixes:
                     private_prefixes.append(f"{rp_clean}/")
 
-    private_epic_ids: set[str] = set()
-    private_prefixes_raw: set[str] = set(eos_config.private_exclusive_prefixes(repo_root=root))
-    public_prefixes_set: set[str] = set(eos_config.all_stages(repo_root=root, include_local=False))
-    for ep_dir in _discover_epic_dirs_for_privacy(root, configured_streams, eff_policy):
-        is_priv_ep = is_epic_in_private_stream(root, ep_dir, policy=eff_policy, configured_streams=configured_streams)
-        ep_prefixes = eos_config.custom_card_id_prefixes(
-            repo_root=root,
-            include_local=is_priv_ep,
-            epic_root=ep_dir,
-        )
-        if is_priv_ep:
-            m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", ep_dir.name)
-            if m:
-                private_epic_ids.add(ep_dir.name)
-                private_epic_ids.add(m.group(1))
-            private_prefixes_raw.update(ep_prefixes)
-        else:
-            public_prefixes_set.update(ep_prefixes)
-    private_exclusive_prefixes = sorted(private_prefixes_raw - public_prefixes_set)
-    priv_pfx_id_re = (
-        re.compile(
-            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b"
-        )
-        if private_exclusive_prefixes
-        else None
-    )
-    priv_pfx_num_re = (
-        re.compile(
-            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-\d+(?:-[A-Za-z0-9]+)*\b"
-        )
-        if private_exclusive_prefixes
-        else None
-    )
+    private_epic_ids, priv_pfx_id_re, priv_pfx_num_re = _priv06_epic_scope(root, configured_streams, eff_policy)
 
     hits: list[str] = []
 
@@ -2783,6 +2877,11 @@ def check_priv06_references(
 
 def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
     """Audit all private streams and private-policy cards against ``.gitignore`` and Git index/HEAD."""
+    with repo_scan_scope():
+        return _check_privacy_impl(repo_root, strict=strict)
+
+
+def _check_privacy_impl(repo_root: Path | str, strict: bool = False) -> dict[str, Any]:
     root = Path(repo_root).expanduser().resolve()
     findings: list[dict[str, Any]] = []
 

@@ -1124,7 +1124,7 @@ def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
     assert cc_card["hookSpecificOutput"]["permissionDecision"] == "deny"
     assert "epic.py new" in cc_card["hookSpecificOutput"]["permissionDecisionReason"]
 
-    # 7. Targeted edit_file on existing card -> allowed ({})
+    # 7. Targeted edit_file on existing card -> explicit Antigravity allow
     assert (
         _run_guard(
             {
@@ -1136,10 +1136,10 @@ def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
                 },
             }
         )
-        == {}
+        == {"decision": "allow"}
     )
 
-    # 8. Non-EOS files and tmp/tests fixture paths -> allowed ({})
+    # 8. Non-EOS files and tmp/tests fixture paths -> explicit Antigravity allow
     assert (
         _run_guard(
             {
@@ -1151,7 +1151,7 @@ def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
                 },
             }
         )
-        == {}
+        == {"decision": "allow"}
     )
     assert (
         _run_guard(
@@ -1164,7 +1164,7 @@ def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
                 },
             }
         )
-        == {}
+        == {"decision": "allow"}
     )
     assert (
         _run_guard(
@@ -1177,5 +1177,5 @@ def test_antigravity_pretooluse_card_creation_guard(tmp_path: Path):
                 },
             }
         )
-        == {}
+        == {"decision": "allow"}
     )

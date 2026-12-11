@@ -2438,8 +2438,14 @@ def collect_repo_snapshot(
     epic_mod: Any | None = None,
     today: date | None = None,
     lite: bool = False,
+    include_post_upgrade_notice: bool = True,
 ) -> dict[str, Any]:
-    """Scan all configured or auto-discovered EOS streams and return a unified snapshot."""
+    """Scan all configured or auto-discovered EOS streams and return a unified snapshot.
+
+    ``include_post_upgrade_notice=False`` skips the (potentially slow) synchronous
+    post-upgrade hygiene scan; long-lived servers such as ``site serve`` compute it
+    off the request path and expose it via ``GET /api/doctor/notice``.
+    """
     if epic_mod is None:
         import epic as epic_mod  # local import avoids circular startup import
 
@@ -2453,6 +2459,7 @@ def collect_repo_snapshot(
             epic_mod=epic_mod,
             today=today,
             lite=lite,
+            include_post_upgrade_notice=include_post_upgrade_notice,
         )
 
 
@@ -2466,6 +2473,7 @@ def _collect_repo_snapshot_impl(
     epic_mod: Any,
     today: date | None = None,
     lite: bool = False,
+    include_post_upgrade_notice: bool = True,
 ) -> dict[str, Any]:
 
     root = Path(repo_root).expanduser().resolve()
@@ -4284,12 +4292,13 @@ def _collect_repo_snapshot_impl(
     snapshot_hash = hashlib.sha256(digest_payload).hexdigest()[:12]
 
     post_upgrade_notice = None
-    try:
-        import eos_doctor as _eos_doctor
+    if include_post_upgrade_notice:
+        try:
+            import eos_doctor as _eos_doctor
 
-        post_upgrade_notice = _eos_doctor.check_post_upgrade_notice(root, auto_ack_if_clean=False)
-    except Exception:  # noqa: BLE001
-        post_upgrade_notice = None
+            post_upgrade_notice = _eos_doctor.check_post_upgrade_notice(root, auto_ack_if_clean=False)
+        except Exception:  # noqa: BLE001
+            post_upgrade_notice = None
 
     _placeholder_rids = {"example-project", "your-repo", "my-repo"}
     _cfg_rid = str(cfg.get("repo_id") or "").strip()
@@ -4321,6 +4330,7 @@ def _collect_repo_snapshot_impl(
             "approval_authority": cfg.get("approval_authority") or "Project Owner",
             "repo_root": str(root),
             "post_upgrade_notice": post_upgrade_notice,
+            "post_upgrade_notice_deferred": not include_post_upgrade_notice,
             "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
             "exclude_private": exclude_private,
             "private_streams_omitted": private_streams_omitted,

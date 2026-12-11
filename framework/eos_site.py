@@ -1219,6 +1219,7 @@ def site_snapshot(
     epic_mod: Any | None = None,
     lite: bool = True,
     include_worktree_paths: bool = False,
+    include_post_upgrade_notice: bool = True,
 ) -> dict[str, Any]:
     """Collect a Dashboard snapshot enriched with sanitized ``proof_readiness`` and execution timestamps."""
     snapshot = streams.collect_repo_snapshot(
@@ -1228,6 +1229,7 @@ def site_snapshot(
         exclude_private=exclude_private,
         epic_mod=epic_mod,
         lite=lite,
+        include_post_upgrade_notice=include_post_upgrade_notice,
     )
     snapshot = _sanitize_module_snapshots_for_privacy(snapshot, exclude_private=exclude_private)
     snapshot = _attach_proof_readiness(snapshot, repo_root, exclude_private=exclude_private)
@@ -1825,6 +1827,7 @@ def export_public_progress(
         exclude_private=True,
         epic_mod=epic_mod,
         lite=True,
+        include_post_upgrade_notice=False,
     )
     snapshot = _sanitize_module_snapshots_for_privacy(snapshot, exclude_private=True)
 
@@ -5146,6 +5149,8 @@ class _RepoContext:
         self.is_multi_repo = is_multi_repo
         self.lock = threading.Lock()
         self.build_lock = threading.Lock()
+        self._notice_lock = threading.Lock()
+        self._notice_entry: dict[str, Any] | None = None
         self.stream_mutation_lock = threading.Lock()
         self.cache: dict[str, dict[str, Any]] = {
             "lite": {"ts": 0.0, "snapshot": None, "json_bytes": b"", "etag": ""},
@@ -5160,6 +5165,64 @@ class _RepoContext:
             self.board_seed_file = (_scfg.get("board") or {}).get("seed_file")
         except Exception:  # noqa: BLE001
             self.board_seed_file = None
+
+    _NOTICE_TTL_SECONDS = 300.0
+
+    def post_upgrade_notice_state(self) -> dict[str, Any]:
+        """Return the post-upgrade notice without ever running the doctor scan inline.
+
+        Cheap watermark comparison answers immediately when no upgrade is pending;
+        otherwise the hygiene scan runs once in a daemon thread and the endpoint
+        reports ``status: "pending"`` until it completes (never blocks a request).
+        """
+        import eos_doctor as _eos_doctor
+
+        try:
+            installed = _eos_doctor.detect_installed_eos_version(self.repo_root)
+            seen = str(_eos_doctor.load_seen_version(self.repo_root).get("seen_version") or "").strip()
+            vendored = (self.repo_root / "eos" / "epic.py").is_file()
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "error", "notice": None, "error": f"{type(exc).__name__}: {exc}"}
+        if not vendored or seen == installed:
+            return {"status": "ready", "notice": None, "installed_version": installed}
+        key = (installed, seen)
+        now = time.monotonic()
+        with self._notice_lock:
+            entry = self._notice_entry
+            fresh = (
+                entry is not None
+                and entry["key"] == key
+                and (entry["done"] is False or (now - entry["ts"]) < self._NOTICE_TTL_SECONDS)
+            )
+            if not fresh:
+                entry = {"key": key, "done": False, "notice": None, "error": None, "ts": now}
+                self._notice_entry = entry
+                threading.Thread(
+                    target=self._compute_post_upgrade_notice,
+                    args=(entry,),
+                    name="eos-post-upgrade-notice",
+                    daemon=True,
+                ).start()
+            if not entry["done"]:
+                return {"status": "pending", "notice": None, "installed_version": installed}
+            if entry["error"]:
+                return {"status": "error", "notice": None, "error": entry["error"], "installed_version": installed}
+            return {"status": "ready", "notice": entry["notice"], "installed_version": installed}
+
+    def _compute_post_upgrade_notice(self, entry: dict[str, Any]) -> None:
+        notice: Any = None
+        error: str | None = None
+        try:
+            import eos_doctor as _eos_doctor
+
+            notice = _eos_doctor.check_post_upgrade_notice(self.repo_root, auto_ack_if_clean=False)
+        except Exception as exc:  # noqa: BLE001
+            error = f"{type(exc).__name__}: {exc}"
+        with self._notice_lock:
+            entry["notice"] = notice
+            entry["error"] = error
+            entry["ts"] = time.monotonic()
+            entry["done"] = True
 
     def enrich_board_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         enriched = dict(payload)
@@ -5387,6 +5450,7 @@ class _RepoContext:
                 epic_mod=self.epic_mod,
                 lite=lite,
                 include_worktree_paths=True,
+                include_post_upgrade_notice=False,
             )
             snap_meta = snap.setdefault("meta", {})
             if self.is_multi_repo:
@@ -6132,6 +6196,7 @@ def create_live_server(
                     exclude_private=False,
                     epic_mod=epic_mod,
                     lite=True,
+                    include_post_upgrade_notice=False,
                 )
                 priv_items = [
                     it for it in (full_snap.get("items") or [])
@@ -7716,6 +7781,9 @@ def create_live_server(
                     },
                     head_only=head_only,
                 )
+                return
+            if route_path == "/api/doctor/notice":
+                self._send_json(200, ctx.post_upgrade_notice_state(), head_only=head_only)
                 return
             if route_path == "/api/cards/lifecycle":
                 if eos_card_lifecycle is None:

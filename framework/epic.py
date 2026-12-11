@@ -19515,6 +19515,21 @@ def main(argv: list[str] | None = None) -> int:
             import eos_doctor as _eos_doctor
 
             repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if (
+                args.ack
+                and not args.fix_gitignore
+                and not args.clean_junk
+                and not getattr(args, "fix_stale_locks", False)
+                and not getattr(args, "from_version", None)
+                and not args.strict
+            ):
+                # Plain `doctor --ack` only stamps the watermark; skip the full hygiene scan.
+                report = _eos_doctor.fast_ack_report(repo_root, reason="cli_ack")
+                if args.as_json:
+                    print(json.dumps(report, indent=2))
+                else:
+                    print(f"Acknowledged EOS v{report['installed_version']} -> {report['watermark_path']}")
+                return 0
             report = _eos_doctor.run_doctor(
                 repo_root,
                 include_global=not bool(args.no_global),

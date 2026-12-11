@@ -616,7 +616,7 @@ def test_eos_card_guard_does_not_exempt_repo_under_test_parent_dir(tmp_path: Pat
             },
         }
     )
-    assert allowed_rel_test == {}
+    assert allowed_rel_test == {"decision": "allow"}
 
     # Explicit OS temp dir prefix (/tmp/, /var/folders/) IS exempted
     allowed_tmp = _run_guard(
@@ -629,4 +629,4 @@ def test_eos_card_guard_does_not_exempt_repo_under_test_parent_dir(tmp_path: Pat
             },
         }
     )
-    assert allowed_tmp == {}
+    assert allowed_tmp == {"decision": "allow"}

@@ -6,8 +6,10 @@ Supports both Antigravity (`toolCall.name` + `toolCall.args` -> protojson
 (`tool_name` + `tool_input` -> `hookSpecificOutput.permissionDecision`).
 
 Pure Python 3 stdlib only (zero network, zero PyYAML, zero subprocesses).
-Always fails open (`{}` and exit `0`) on malformed input, non-EOS files,
-edit tools on existing cards, or temporary/test fixture directories.
+Always fails open (exit `0`) on malformed input, non-EOS files, edit tools on
+existing cards, or temporary/test fixture directories. Antigravity payloads
+allow with `{"decision": "allow"}` (an empty object is read as DENY by
+Antigravity); Claude Code / Cursor and malformed input allow with `{}`.
 """
 
 from __future__ import annotations
@@ -149,6 +151,12 @@ def _deny_reason(norm_path: str) -> str:
     )
 
 
+def _allow(is_antigravity: bool) -> dict[str, Any]:
+    """Allow response. Antigravity's protojson contract requires an explicit decision;
+    an empty object is treated as a denial. Claude Code / Cursor allow with `{}`."""
+    return {"decision": "allow"} if is_antigravity else {}
+
+
 def evaluate_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate a PreToolUse hook JSON dict and return an IDE-appropriate response dict."""
     if not isinstance(payload, dict):
@@ -168,19 +176,19 @@ def evaluate_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
         return {}
 
     if tool_name not in _BLOCKED_WRITE_TOOLS:
-        return {}
+        return _allow(is_antigravity)
 
     raw_path = _extract_target_path(args)
     if not raw_path:
-        return {}
+        return _allow(is_antigravity)
 
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
     norm_path = _normalize_posix(raw_path, cwd=cwd)
     if not norm_path or _is_temp_or_test_path(norm_path, cwd=cwd):
-        return {}
+        return _allow(is_antigravity)
 
     if not _EOS_CARD_OR_EPIC_RE.search(norm_path):
-        return {}
+        return _allow(is_antigravity)
 
     reason = _deny_reason(norm_path)
     if is_antigravity:

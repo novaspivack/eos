@@ -226,6 +226,30 @@ def ack_doctor_version(
     return record
 
 
+def fast_ack_report(repo_root: Path | str, *, reason: str = "cli_ack") -> dict[str, Any]:
+    """Stamp the per-machine watermark without running the full ``run_doctor()`` scan.
+
+    Acknowledging only records the installed version, so it never needs the O(repo)
+    hygiene scan. The returned dict carries the subset of ``run_doctor`` report keys
+    the ``doctor --ack`` CLI output needs.
+    """
+    root = Path(repo_root).expanduser().resolve()
+    rec = ack_doctor_version(root, reason=reason)
+    return {
+        "ok": True,
+        "clean": True,
+        "fast_ack": True,
+        "repo_root": str(root),
+        "installed_version": rec["seen_version"],
+        "watermark_path": str(watermark_path(root)),
+        "acknowledged": rec,
+        "findings": [],
+        "applied_fixes": [],
+        "missing_gitignore": [],
+        "counts": {"errors": 0, "warnings": 0, "actionable": 0, "applied_fixes": 0},
+    }
+
+
 def _norm_gitignore_line(raw: str) -> str:
     line = raw.strip()
     if not line or line.startswith("#"):
@@ -4816,6 +4840,7 @@ __all__ = [
     "WATERMARK_FILENAME",
     "ack_doctor_version",
     "check_post_upgrade_notice",
+    "fast_ack_report",
     "detect_installed_eos_version",
     "evaluate_stale_lock_gate",
     "format_doctor_report",
