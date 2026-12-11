@@ -438,9 +438,13 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
 python3 eos/epic.py doctor --ack
 
-# Strict epic validation, PR Proof Gate, receipts, evidence freshness, backlog reconciliation, privacy checks & rule linter
+# Strict epic validation, PR Proof Gate, opt-in Plan/QA gates, receipts, evidence freshness, backlog reconciliation, privacy checks, dependency hygiene & rule linter
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
+python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py deps check --scan-imports
+python3 eos/epic.py digest --weekly --days 7
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
 python3 eos/epic.py sim-lab --json
 python3 eos/eos_sim.py --suite extended --json
@@ -478,6 +482,8 @@ python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
 python3 eos/epic.py usage leaderboard --share-card
 python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
+python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
 
 # Multi-user invites, contributor applications, and member management
 python3 eos/epic.py team invite --github bob --handle bob --role member
@@ -516,6 +522,7 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
 python3 eos/epic.py gh check-pr --strict
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
 python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json

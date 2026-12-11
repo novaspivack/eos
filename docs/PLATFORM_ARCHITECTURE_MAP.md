@@ -209,8 +209,8 @@ EOS's core security and concurrency invariants are verified across four stacked 
 | :--- | :--- | :--- |
 | **1. Static CI Ratchets** | `scripts/check_eos_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, constitution & anchor ratchets |
 | **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + eval suites | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, and deterministic Eval Regression Gates |
-| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **60 modules / 524 public theorems** (`446` `decide`, `678` total) exported directly from live Python |
-| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **9 models / 18 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,987,770` Fixed / `2,990,150` total states) |
+| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **63 modules / 550 public theorems** (`462` `decide`, `714` total) exported directly from live Python |
+| **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **10 models / 20 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,992,338` Fixed / `2,994,940` total states) |
 
 - **Learn more:** [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](VERIFICATION.md)
 

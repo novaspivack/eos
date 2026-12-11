@@ -244,7 +244,41 @@ Starting in `v1.5.1`, the same fail-closed **Verified by EOS** Proof Gate covers
 | **Live `README.md` Badge** | `eos init` (`build_verified_badge_snippet`) | Copy-ready Markdown badge wired to your repo's live `eos-pr-proof.yml` workflow status—turns red automatically if any PR or direct push breaks verification |
 
 - **Two-Stage Fork-PR `workflow_run` Model:** Stage 1 runs unprivileged on `pull_request`, evaluates the PR Proof Gate, and uploads only the sanitized `eos-proof-packet` JSON/Markdown artifact. Stage 2 (`eos-pr-proof-fork-comment.yml`) runs via `workflow_run` on the trusted default branch with **zero code checkout**, verifies `workflow_run.head_sha` against the live open PR via the GitHub API, strips active HTML/ANSI/BiDi characters, and upserts `<!-- eos-pr-summary -->`.
+- **Approved-Base Monotonic PR Proof Policy (`approved_base_monotonic`):** `framework/eos_proof.py` resolves `merge-base(base, head)` (`approved_base_commit`) and loads `eos_repo_config.yaml` directly from that approved base commit via `git show` (with symlink and byte-limit checks). Branch edits can tighten `pr_proof`, `security.protected_paths`, `holdout.paths`, or `skeptic` rules, but can never weaken gates established on the approved base.
+- **Signed Build Provenance & Attestation Verification (`.github/workflows/publish-pypi.yml`):** Official PyPI wheel and source distribution builds are attested by SHA-pinned `actions/attest-build-provenance` (`v4.2.2`). Verify downloaded release artifacts locally before installing:
+
+```sh
+# Verify SLSA build provenance against novaspivack/eos before installing
+gh attestation verify dist/*.whl --repo novaspivack/eos
+```
+
+- **Read-Only Reviewer Sandbox (`epic.py sandbox reviewer`):** Review or run read-only verification checks inside a network-denied, read-only reviewer sandbox (`auto`, `oci`, or `macos` backend presets) without exposing host credentials:
+
+```sh
+# Preview or execute a read-only check inside the network-denied reviewer sandbox
+python3 eos/epic.py sandbox reviewer --dry-run
+python3 eos/epic.py sandbox reviewer -- python3 -m pytest -q tests/test_auth.py
+```
+
 - **`DOC-13` Workflow Audit:** `epic.py doctor --no-global --strict` inspects `.github/workflows/` for PwnRequest (`pull_request_target` head-checkout) traps, inline `${{ github.event.* }}` shell injection, missing `fetch-depth: 0`, and unresolved `@v1` action tags. On `push` events, `actions/eos-proof-check/action.yml` binds `github.event_name`, `github.event.before`, and `github.sha` strictly via `env:` variables and verifies the exact `before..sha` range with `fetch-depth: 0`.
+
+### Opt-In Plan-First & Pre-Ship QA / Compliance / Human-Review Gates (`eos plan-gate`, `eos qa-gate`)
+
+Both `plan_gate` and `qa_gate` (`framework/eos_plan_gate.py`, proved across `256` states in `PlanAndQaGateMatrix.lean`) are **`100%` OFF globally by default** for zero solo friction. Repositories or individual specs/cards can opt in monotonically—specs and cards can **only escalate** requirements, never relax repository, playbook, or Master Policy rules:
+
+- **Plan-First Gate (`epic.py plan-gate`):** Binds spec/plan approvals and spec-stage checks (`coding_standards`, `compliance`, `reuse_and_integration`) to exact `spec_sha256` and `playbook_sha256` digests (`docs/CODING_STANDARDS.md`, `docs/QA_PLAYBOOK.md`, `docs/COMPLIANCE_PLAYBOOK.md`).
+- **Pre-Ship QA / Safety / Compliance Gate (`epic.py qa-gate`):** Binds QA receipts (`plane`, `methodology`, `harness`, `compliance`, `test_plan`, `simulation_plan`) to `(git_head, surface_tree_sha256, playbook_sha256, harness_id)` with **zero untrusted script auto-execution** from playbooks. Built-in methodologies include `visual_qa`, `e2e_holdout`, `perf_speedup`, `lean_proof_audit`, `security_verifier`, `safety_eval`, and `compliance_eval`.
+- **Human-Only Default `human_review` Sign-Off:** The `human_review` plane requires a human actor by default (`--actor-kind human`), allowing `mandated_agent` delegation only when `qa_gate.allow_mandated_agent_human_review: true` is explicitly paired with an active human-approved `eos/mandates.yaml` `human_review_signoff` rule (never when `strict_human_only` locks it). Any edit to linked specs, playbooks, `git HEAD`, or touched files invalidates affected receipts (`exit 4` `EXIT_AWAITING_APPROVAL`; `exit 3` `EXIT_AWAITING_HUMAN`; `exit 5` `EXIT_GOVERNANCE_BLOCKED`).
+
+```sh
+# Check or approve a digest-bound spec/plan gate
+python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md
+python3 eos/epic.py plan-gate approve S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md --actor owner --actor-kind human
+
+# Record and enforce a HEAD + playbook-bound pre-ship QA check
+python3 eos/epic.py qa-gate record S1-01 --epic specs/EPIC_001_APP --check plane:e2e_holdout --pass --actor owner --actor-kind human
+python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+```
 
 ### Configuration Reference (`eos/eos_repo_config.yaml`)
 

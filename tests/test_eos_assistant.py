@@ -40,7 +40,20 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "60 Lean 4 modules with `524` public theorems",
+        "63 Lean 4 modules with `550` public theorems",
+        "RemoteCasLeaseGateMatrix.lean",
+        "ForkContributorClaimGateMatrix.lean",
+        "PlanAndQaGateMatrix.lean",
+        "EOSRemoteCasLease.tla",
+        "framework/eos_remote_leases.py",
+        "framework/eos_plan_gate.py",
+        "framework/eos_digest.py",
+        "framework/eos_deps.py",
+        "epic.py plan-gate",
+        "epic.py qa-gate",
+        "epic.py deps check",
+        "epic.py lease",
+        "related_repos",
         "VisibilityExceptionGateMatrix.lean",
         "ModelRoutingBudgetGateMatrix.lean",
         "ExternalSkillAdmissionGateMatrix.lean",
@@ -227,9 +240,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py promote",
         "DOC-01`..`DOC-19",
         "`27` readonly / `27` owner_readonly / `1` inbox_only / `61` cos / `63` full",
-        "60 Lean 4",
-        "524",
-        "9 TLA+",
+        "63 Lean 4",
+        "550",
+        "10 TLA+",
         "16` `--client` presets",
         "8` `eos://` resources",
         "eos_recall_related",
@@ -408,3 +421,14 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     assert "eos_local_streams.yaml" in res_sp["reply"]
     assert "wait-card" in res_sp["reply"]
     assert "no_push" in res_sp["reply"]
+
+    res_opt_c = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do plan_gate, qa_gate, deps check, related_repos, and eos lease work?",
+        writable=False,
+    )
+    assert "PlanAndQaGateMatrix.lean" in res_opt_c["reply"]
+    assert "deps check" in res_opt_c["reply"]
+    assert "related_repos" in res_opt_c["reply"]
+    assert "epic.py lease" in res_opt_c["reply"]

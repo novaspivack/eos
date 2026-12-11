@@ -189,9 +189,13 @@ python3 eos/epic.py gh sync-plan --epic specs/EPIC_001_APP --from-file issues.js
 # Local Proof Gate (core check-pr works even without github_bridge enabled)
 python3 eos/epic.py check-pr --strict
 python3 eos/epic.py gh check-pr --epic specs/EPIC_001_APP --cards S1-01 --strict
+
+# Turnkey issue-to-card + worktree + Draft PR Proof Packet (add --fork for outside contributors)
+python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --worktree auto --dry-run --json
+python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --contributor octocat --json
 ```
 
-### Step 5: Add the GitHub Actions Bridge & Proof Workflows
+### Step 5: Add the GitHub Actions Bridge, Fork Coordinator & Proof Workflows
 
 Wire `epic.py gh` directly into GitHub Actions using the shipped copy-ready template [examples/ci/eos-github-bridge.yml](../../examples/ci/eos-github-bridge.yml):
 
@@ -203,7 +207,12 @@ git commit -m "ci: enable EOS GitHub Issues and PR verification bridge"
 git push origin main
 ```
 
-Pair it with the 5-line `Verified by EOS` reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml)) and optional safe fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)).
+Pair it with the 5-line `Verified by EOS` reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml)), the safe fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)), and the outside-contributor coordinator template ([examples/ci/eos-fork-coordinator.yml](../../examples/ci/eos-fork-coordinator.yml)):
+
+```sh
+# Optional: enable safe outside-contributor fork coordination (0 pull_request_target head checkout)
+cp /path/to/eos/examples/ci/eos-fork-coordinator.yml .github/workflows/eos-fork-coordinator.yml
+```
 
 [↑ Back to Top](#table-of-contents)
 
@@ -319,12 +328,26 @@ Enabling `github_bridge` copies [modules/github_bridge/](../../modules/github_br
 3. **`epic.py gh sync-plan` — Read-Only Drift Diff:** Compares a JSON array of GitHub Issues (or `{"issues": [...]}`) against existing epic cards without modifying any files, grouping issues into `to_create`, `already_linked`, `closed_in_eos_open_in_gh`, `closed_in_gh_open_in_eos`, and `skipped_closed_unlinked`.
 4. **`epic.py check-pr` / `gh check-pr` & 5-Line `Verified by EOS` GitHub Proof Gate (PRs & Direct Pushes):** Verify every PR and direct push to `main` against linked EOS cards, `owns_paths` vs. non-bypassable `security.protected_paths`, SHA-256 `verify-*.log` receipts, post-verify `Git HEAD` drift, optional commit signatures (`require_signed_commits`), and optional `Writer != Auditor` sign-off (`framework/eos_proof.py`). In GitHub Actions, drop in the 5-line reusable workflow ([examples/ci/eos-pr-proof.yml](../../examples/ci/eos-pr-proof.yml) covering both `pull_request` and direct `push` to `main`, calling `novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1` and `actions/eos-proof-check/action.yml`) plus the safe two-stage `workflow_run` fork-PR commenter ([examples/ci/eos-pr-proof-fork-comment.yml](../../examples/ci/eos-pr-proof-fork-comment.yml)). `eos init` also prints a copy-ready live `README.md` `Verified by EOS` badge wired to your `eos-pr-proof.yml` workflow status. Doctor `DOC-13` audits `.github/workflows/*.yml` for shallow checkouts (`fetch-depth: 0` missing), unsafe `pull_request_target` + head checkouts, unresolved self-referenced tags, and inline `${{ github.event.* }}` shell interpolation.
 
+5. **`epic.py gh work-issue` & Outside-Contributor Fork Mode (`examples/ci/eos-fork-coordinator.yml`, `ForkContributorClaimGateMatrix.lean`):** Turnkey command `epic.py gh work-issue <N>` imports an issue (from `--issue-json` or live GitHub API when `--owner-repo` is passed), claims the generated card with optional `--worktree`, and emits a ready-to-paste Draft PR Proof Packet body (`--draft-pr-body-out`). Passing `--fork` enforces `evaluate_fork_contributor_claim_gate()` (proved across `128` states in `ForkContributorClaimGateMatrix.lean`): requiring maintainer approval labels (`eos:approved`/`eos:ready`), capping active claims per contributor (`--max-claims`), and blocking protected-path claims from untrusted forks. The accompanying [`eos-fork-coordinator.yml`](../../examples/ci/eos-fork-coordinator.yml) template runs Stage 1b `pull_request_target` strictly on the trusted default branch—never checking out `pull_request.head`—and relies on `workflow_run` for sanitized fork PR comments.
+6. **Optional Remote Git CAS Leases (`framework/eos_remote_leases.py`, `epic.py lease`, `RemoteCasLeaseGateMatrix.lean`, `EOSRemoteCasLease.tla`):** Disabled by default (`leases.remote_enabled: false`) so local-first workflows need zero remote pushes. Multi-machine teams that opt in can coordinate exclusive card leases under `refs/eos/leases/<epic>/<card>` via atomic `git push --force-with-lease` with strictly monotonic positive `fencing_token` counters, holder+token validation on `renew`/`release`/`verify`, and human-only `revoke` (`--actor-kind human --reason "..."`).
+
+```sh
+# Acquire, verify, renew, release, or human-revoke an optional remote Git CAS lease
+python3 eos/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder worker-mac-1 --ttl 1800
+python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py lease verify S1-01 --epic specs/EPIC_001_APP --holder worker-mac-1 --fencing-token 1
+python3 eos/epic.py lease release S1-01 --epic specs/EPIC_001_APP --holder worker-mac-1 --fencing-token 1
+python3 eos/epic.py lease revoke S1-01 --epic specs/EPIC_001_APP --actor owner --actor-kind human --reason "Stale remote worker"
+```
+
 | Subcommand | Input Flags | Optional Flags | Mutates Disk? |
 | :--- | :--- | :--- | :---: |
 | `epic.py gh import-issue` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--stage <STAGE>`, `--dry-run`, `--json` | Yes *(unless `--dry-run`)* |
+| `epic.py gh work-issue` | `<ISSUE_NUM>` | `--epic <DIR>`, `--fork`, `--contributor`, `--worktree`, `--issue-json`, `--owner-repo`, `--draft-pr-body-out`, `--dry-run`, `--json` | Yes *(unless `--dry-run`)* |
 | `epic.py gh format-pr-comment` | `--epic <DIR>`, `--cards <ID1,ID2,...>` | `--json` | No |
 | `epic.py gh sync-plan` | `--epic <DIR>`, (`--from-file <JSON>` \| `--stdin`) | `--json` | No |
 | `epic.py gh check-pr` *(or core `epic.py check-pr`)* | `--base <REF>`, `--head <REF>` *(or `--diff-file` / `--stdin`)* | `--cards`, `--auto-discover`, `--strict`, `--strict-scope`, `--require-cross-model`, `--format md\|json\|check-run`, `--json-out` | No |
+| `epic.py lease` (`acquire`\|`renew`\|`release`\|`revoke`\|`status`\|`verify`) | `<CARD_ID>` | `--epic <DIR>`, `--holder`, `--fencing-token`, `--ttl`, `--remote`, `--actor`, `--actor-kind`, `--reason`, `--json` | Remote ref only |
 
 ### Two-Way GitHub Actions Workflow Jobs, Security & Concurrency
 

@@ -341,6 +341,28 @@ Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Int
                                                                  [S7-01 Cold-Eye & Align]
 ```
 
+#### Reuse-Before-Write, Related Repos Catalog & Offline-First Dependency Hygiene
+
+Before writing a new helper, wrapper, or third-party integration, verify whether an existing sibling utility or approved related repository already solves it (`framework/eos_cross_repo.py`, `framework/eos_deps.py`):
+
+- **No-Handwritten-Cards & Reuse-Before-Write:** Always create or update cards through `epic.py new`, `epic.py bug`, `epic.py claim`, and `epic.py release` (never hand-write `_eos/work/*.md` files, which skips atomic IDs, privacy routing, and DAG updates). Check existing repo utilities and `related_repos` before introducing duplicate logic.
+- **Related Repos Catalog (`related_repos` + `.eos-local/related_repos.yaml`):** Declare read-only reusable sibling projects in `eos/eos_repo_config.yaml` (strictly public-safe slug, `purpose`, `access: read_only`, credential-free `https://` `repo_url`, `package`, `reuse_entrypoints`) or keep private sibling catalogs in gitignored `.eos-local/related_repos.yaml`. `epic.py brief` automatically embeds a compact summary of matching entries, and `epic.py deps list` prints the catalog.
+- **Offline-First Dependency & OSV Supply-Chain Checker (`epic.py deps check`):** Runs `100%` offline by default to audit dependency manifests, lockfiles (`uv.lock`, `poetry.lock`, `package-lock.json`, `Cargo.lock`, `go.sum`), unpinned/drifting dependencies, deprecated SDKs (e.g., `google-generativeai` -> `google-genai`), and `blocked_versions`. Pass `--scan-imports` to AST-scan Python imports for undeclared dependencies, or opt into online `--check-latest` / `--check-advisories` (OSV CVE lookup routed through `eos_remote_transport.py`).
+- **`$0` Weekly Maintainer Digest & Standardized Exit Codes (`epic.py digest`, `3/4/5`):** Run `epic.py digest [--weekly|--lessons]` for an offline, `PRIV-06`-safe weekly summary and merged-PR/rewind negative-memory lessons (opt-in `--summarize` uses `eos_llm_router` if configured). Automation pipelines can rely on standardized EOS gate exit codes: `3` (`EXIT_AWAITING_HUMAN`), `4` (`EXIT_AWAITING_APPROVAL` — pending or drifted `plan-gate`/`qa-gate`), and `5` (`EXIT_GOVERNANCE_BLOCKED`).
+
+```sh
+# List related external repos (use --exclude-private for public-safe output)
+python3 eos/epic.py deps list
+
+# Run offline-first dependency hygiene (+ AST import scan and opt-in OSV advisories)
+python3 eos/epic.py deps check --scan-imports
+python3 eos/epic.py deps check --check-latest --check-advisories
+
+# Generate a $0 offline weekly maintainer digest and merged-PR lessons report
+python3 eos/epic.py digest --weekly --days 7
+python3 eos/epic.py digest --lessons --days 30
+```
+
 #### Parallel Swarm Execution Rules
 
 - **Pre-dispatch claim and single `_eos/` coordinator:** Coordinators must run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or linked `git worktree`s (and release as `done` on merge) so live locks, board presence, and Dashboard Subway Map trains reflect active work in real time. Inside a single swarm, only `@coordinator` edits `_eos/` or runs `checkpoint` and merges worker branches—implementation workers stay strictly inside their `owns_paths:` files and never touch `_eos/**` or `eos/**`.

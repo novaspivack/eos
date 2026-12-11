@@ -301,11 +301,11 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (524 public zero-sorry, zero-axiom theorems across 60 modules)
+# 3. Lean 4 formal proof sync & build (550 public zero-sorry, zero-axiom theorems across 63 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
-# 4. TLA+ / TLC concurrency model checker (9 models / 18 configs: 9 Fixed PASS + 9 Buggy FAIL)
+# 4. TLA+ / TLC concurrency model checker (10 models / 20 configs: 10 Fixed PASS + 10 Buggy FAIL)
 python3 scripts/run_tlc.py --require-tlc --jar /path/to/tla2tools.jar --workers auto
 
 # 5. 6-process OS Metaswarm collision simulator + 50-epic / 1,500-card scale benchmark
