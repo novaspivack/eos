@@ -17,6 +17,7 @@ Assemble **at least 3** distinct panelists (default **5**, or as many as desired
 - **Management Team:** Department heads (Engineering, Product, Security, Finance/FinOps, Legal/Compliance, Marketing, Operations).
 - **Board of Directors:** Strategic and fiduciary oversight board reviewing long-term strategy, governance, and major risks.
 - **Expert Panel:** Domain, regulatory, economic, or architectural advisors.
+- **Hybrid Seat Sourcing (Catalog + Ad-Hoc):** Each seat can use an opt-in EOS catalog persona (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`), an ad-hoc/bespoke persona (simulated users, executives, board seats, historical thinker lenses), or mix both in one panel—without pre-registering ad-hoc panelists in repository config (all seats stay read-only during deliberation).
 
 ## 2. Select `panel_format` & Moderator Rules
 

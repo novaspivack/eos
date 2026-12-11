@@ -26,6 +26,7 @@ cards:
       - `management_team`: heads of departments (e.g., Engineering, Product, Security, Finance/FinOps, Legal/Compliance, Growth/Marketing, Operations) reviewing execution, cross-functional tradeoffs, budgets, or launches.
       - `board_of_directors`: fiduciary/strategic oversight board reviewing long-term strategy, governance, major risks, and capital allocation.
       - `expert_panel`: regulatory, economic, architectural, or domain advisors.
+      **Hybrid Seat Sourcing (Both Supported):** Each seat may draw from EOS's opt-in persona catalog (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`, `technical_writer`), define an ad-hoc/bespoke panelist on the fly (simulated users, executives, board members, or simulated historical thinker lenses), or mix both in the same panel—without pre-registering ad-hoc panelists in repository config (all seats remain read-only during deliberation).
       Give each panelist a distinct lens and non-overlapping mandate; the **Moderator** introduces the panel, sets the goal, tracks open questions/threads so no balls are dropped, ensures deep exploration, and makes the binding synthesis/ruling if full consensus cannot be achieved.
     acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses, and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
   - key: dialectical_rounds
