@@ -341,16 +341,23 @@ Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Int
                                                                  [S7-01 Cold-Eye & Align]
 ```
 
-#### Reuse-Before-Write, Related Repos Catalog & Offline-First Dependency Hygiene
+#### Reuse-Before-Write, Related Repos Catalog, Specialist Personas, Backlog Hygiene & Bulk Ops
 
-Before writing a new helper, wrapper, or third-party integration, verify whether an existing sibling utility or approved related repository already solves it (`framework/eos_cross_repo.py`, `framework/eos_deps.py`):
+Before writing a new helper, wrapper, or third-party integration, verify whether an existing sibling utility or approved related repository already solves it (`framework/eos_cross_repo.py`, `framework/eos_deps.py`, `framework/eos_hygiene.py`, `framework/eos_bulk.py`):
 
-- **No-Handwritten-Cards & Reuse-Before-Write:** Always create or update cards through `epic.py new`, `epic.py bug`, `epic.py claim`, and `epic.py release` (never hand-write `_eos/work/*.md` files, which skips atomic IDs, privacy routing, and DAG updates). Check existing repo utilities and `related_repos` before introducing duplicate logic.
+- **Mechanical `PreToolUse` Card Guard, Instant-Card-First & Idempotent Enrichment:** Always create or update cards through `epic.py new`, `epic.py bug`, `epic.py claim`, and `epic.py release`. The pure-stdlib `PreToolUse` hook (`plugins/antigravity-eos/hooks/eos_card_guard.py`) blocks raw blind file creation under `_eos/EPIC.md` and `_eos/work/*.md` while allowing targeted edits. Streams can enable `stream_settings.<stream>.enrichment` for idempotent background enrichment (`enriched_at`/`enrichment_status`), and passing `--auto-link` on `epic.py new` attaches up to `3` `PRIV-06`-safe `related:` "see also" links at `$0` via offline recall.
+- **`9` Optional Generic Specialist Personas & Bounded `docs/REPO_MAP.md`:** Inspect or enable opt-in SDLC personas (`codebase_mapper`, `requirements_analyst`, `solutions_architect`, `backlog_decomposer`, `backlog_curator`, `security_auditor`, composable `researcher` with `research_access`, `technical_writer`, `breakthrough_strategist`) with `epic.py personas catalog|enable`. Read-only personas enforce strict containment across `claim`, `release`, PR Proof, and Autopilot, while `epic.py brief` automatically injects a bounded `docs/REPO_MAP.md` subsystem excerpt (opt out with `--no-repo-map`).
+- **`$0` Offline Backlog Hygiene & Safe Dry-Run Bulk Ops:** Run `epic.py backlog hygiene` (`--stale-days`, `--duplicate-threshold`, `--check-gherkin`, `--include-private`, `--strict`) to detect stale, duplicate, broken-dependency, or non-Gherkin cards at `$0` with strict `PRIV-06` disjoint `private_findings` partitioning. Use `epic.py bulk` (dry-run by default; requires `--apply` to write) for filtered tag, field, `related:`, decision, or non-History text updates while preserving `## History` and `evidence_hashes` and blocking Skeptic-unsafe `done`/`moved` transitions.
 - **Related Repos Catalog (`related_repos` + `.eos-local/related_repos.yaml`):** Declare read-only reusable sibling projects in `eos/eos_repo_config.yaml` (strictly public-safe slug, `purpose`, `access: read_only`, credential-free `https://` `repo_url`, `package`, `reuse_entrypoints`) or keep private sibling catalogs in gitignored `.eos-local/related_repos.yaml`. `epic.py brief` automatically embeds a compact summary of matching entries, and `epic.py deps list` prints the catalog.
 - **Offline-First Dependency & OSV Supply-Chain Checker (`epic.py deps check`):** Runs `100%` offline by default to audit dependency manifests, lockfiles (`uv.lock`, `poetry.lock`, `package-lock.json`, `Cargo.lock`, `go.sum`), unpinned/drifting dependencies, deprecated SDKs (e.g., `google-generativeai` -> `google-genai`), and `blocked_versions`. Pass `--scan-imports` to AST-scan Python imports for undeclared dependencies, or opt into online `--check-latest` / `--check-advisories` (OSV CVE lookup routed through `eos_remote_transport.py`).
 - **`$0` Weekly Maintainer Digest & Standardized Exit Codes (`epic.py digest`, `3/4/5`):** Run `epic.py digest [--weekly|--lessons]` for an offline, `PRIV-06`-safe weekly summary and merged-PR/rewind negative-memory lessons (opt-in `--summarize` uses `eos_llm_router` if configured). Automation pipelines can rely on standardized EOS gate exit codes: `3` (`EXIT_AWAITING_HUMAN`), `4` (`EXIT_AWAITING_APPROVAL` — pending or drifted `plan-gate`/`qa-gate`), and `5` (`EXIT_GOVERNANCE_BLOCKED`).
 
 ```sh
+# Browse and enable optional specialist personas (or run offline backlog hygiene & dry-run bulk ops)
+python3 eos/epic.py personas catalog
+python3 eos/epic.py backlog hygiene --strict
+python3 eos/epic.py bulk --all-epics --tag legacy --add-tag needs-review
+
 # List related external repos (use --exclude-private for public-safe output)
 python3 eos/epic.py deps list
 

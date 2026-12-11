@@ -201,7 +201,7 @@ Prevent performance regressions from creeping back in after optimization:
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full list of all `23` templates, `15` loop blueprints, and `9` mandate presets.
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full list of all `25` templates, `18` loop blueprints, `9` optional specialist personas, and `9` mandate presets.
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — Mechanical-oracle beam/greedy optimization loops (`--with-module experiments`).
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** · **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)**
 

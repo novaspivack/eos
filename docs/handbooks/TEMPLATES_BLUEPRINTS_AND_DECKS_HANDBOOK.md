@@ -19,8 +19,9 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 
 EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. Rather than re-prompting AI agents with long ad-hoc checklists in every epic, EOS ships four declarative building blocks:
 
-- **23 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, and `decision-gate` / Knowledge Factory cards.
-- **15 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `rigorous-design-loop`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
+- **25 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, and `decision-gate` / Knowledge Factory cards.
+- **18 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
+- **9 Built-In Optional Specialist Personas:** Opt-in SDLC and discovery personas (`epic.py personas catalog|enable`: `codebase_mapper`, `requirements_analyst`, `solutions_architect`, `backlog_decomposer`, `backlog_curator`, `security_auditor`, composable `researcher`, `technical_writer`, `breakthrough_strategist`) with read-only containment where appropriate.
 - **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
 - **Optional Zero-CDN UI Highlight Decks:** Single-file offline HTML visual evolution decks (`epic.py showcase build`) compiled strictly on demand for UI-facing epics.
 
@@ -165,7 +166,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 
 ## 5. Full Technical Specification & Reference Details
 
-### All 23 Built-In Card Templates
+### All 25 Built-In Card Templates
 
 | Template | Default Stage | Module Requirement | Variables (with Defaults) | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
@@ -192,8 +193,10 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `decision-gate` | `DEC` | *(none)* | `decision_id="DEC-PENDING"`, `decision_subject="Policy / Architecture Tradeoff"`, `decision_domain="governance"` | Blocking `DEC-*` adjudication gate pinning `awaiting_decision` and `decision_domains` |
 | `knowledge-card` | `KFL` | *(none)* | `topic="Knowledge Topic"`, `knowledge_kind="domain_knowledge"`, `valid_until="2027-12-31"`, `ttl_days="90"` | Git-native Knowledge Factory card (`skill`, `domain_knowledge`, or private `data_access`) with `governs` & `supersedes` |
 | `knowledge-flag` | `KFL` | *(none)* | `flag_subject="Stale or Candidate Knowledge"`, `knowledge_kind="domain_knowledge"`, `ttl_days="30"` | Review flag for `ttl_expired()`, `stale_governance()`, or candidate Knowledge Factory curation |
+| `breakthrough-spike` | `S1` | *(none)* | `problem="Stalled Problem or Open Question"` | Single-card multi-strategy breakthrough cycle for stalled engineering problems, theoretical roadblocks, or repeated `eos rewind` loops |
+| `dialectical-panel` | `S1` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | `3–10` round multi-persona dialectical panel (`>= 3` members, default `5`) with Moderator chair and preserved Panel Notes |
 
-### All 15 Built-In Loop Blueprints
+### All 18 Built-In Loop Blueprints
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
 | :--- | :--- | :--- | :--- |
@@ -212,6 +215,25 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `hygiene-and-docs-sweep` | *(none)* | `scope_label="Repository Hygiene"` | Dependency/CVE audit → dead-code & stale flags → stale evidence check → living-docs & Assistant Knowledge audit → `human-gate` |
 | `knowledge-curator-loop` | *(none)* | `scope_label="Knowledge Factory"`, `schedule="0 9 * * 1"`, `decision_id="DEC-KNOWLEDGE-CURATION"` | Scheduled TTL & stale-governance scan → `knowledge-flag` triage → `knowledge-card` curation & supersession → `decision-gate` |
 | `evaluator-optimizer` | *(none)* | `artifact="Target Artifact"`, `rubric="evals/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`eos_bakeoff` / `eos_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
+| `product-onramp` | *(none)* | `product="Target Product"`, **`has_existing_code="true"`**, **`include_security_precheck="true"`** | Conditional `codebase_mapper` (`docs/REPO_MAP.md`) → `requirements_analyst` (Gherkin AC) → `solutions_architect` → parallel `backlog_decomposer` + `security_auditor` → `backlog_curator` → `human-gate` |
+| `breakthrough-discovery` | *(none)* | `problem="Hard Problem or Open Research Question"`, `strategy="first_principles_and_blind_generators"`, `blind_workers="3"` | Foundations, Hole & Assumption Ledger → blind parallel `GENERATE` → pre-registered cheap kill tests → ruthless `JUDGE` & `cold-eye-align` → `human-gate` |
+| `dialectical-panel` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | Compose `>= 3` member panel (`default 5`, `genius_team`/`tiger_team`/`user_panel`/`expert_panel`) → `3–10` numbered dialectical rounds → preserve Panel Notes, consensus & dissents → `human-gate` |
+
+### Optional Generic Specialist Personas (`9` Built-In Roles)
+
+Browse and enable built-in SDLC and discovery personas with `epic.py personas catalog` and `epic.py personas enable <slug>` (each persona supports optional per-card assignment via `--persona <slug>` and composable `researcher` `research_access`):
+
+| Persona Slug | Write Authority | Default Role / Purpose |
+| :--- | :--- | :--- |
+| `codebase_mapper` | `docs/REPO_MAP.md` only | Read-only repository cartographer documenting modules, entrypoints, and test suites |
+| `requirements_analyst` | Docs / specs only | Synthesizes user journeys, constraints, non-goals, and Gherkin (`Given/When/Then`) acceptance criteria |
+| `solutions_architect` | Docs / specs only | Authors subsystem boundaries, API/data contracts, failure modes, and security posture |
+| `backlog_decomposer` | Cards / specs only | Decomposes stories into `<= 5` atomic DAG cards with wired `depends_on` and disjoint `owns_paths` |
+| `backlog_curator` | Backlog hygiene / metadata | Runs `$0` `epic.py backlog hygiene` and `eos recall` to resolve duplicates, broken deps, and stale cards |
+| `security_auditor` | Strictly read-only (`0` code diff) | Threat-model and trust-boundary audit with zero-diff verification receipt support |
+| `researcher` | Docs / research notes (`research_access`) | Composable prior-art, literature, and external-evidence research capability |
+| `technical_writer` | Docs / handbooks / release notes | Updates living documentation, handbooks, `README.md`, and `CHANGELOG.md` within doc paths |
+| `breakthrough_strategist` | Discovery / spikes | Runs multi-strategy roadblock-breaking, assumption ledgers, and dialectical panel synthesis |
 
 **Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 

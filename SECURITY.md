@@ -44,10 +44,11 @@ Only active release lines receive security fixes and manifest updates.
 
 | Version | Supported | Notes |
 | :--- | :--- | :--- |
-| `1.9.x` | Yes | Current active release line (`v1.9.4`) |
+| `1.10.x` | Yes | Current active release line (`v1.10.0`) |
+| `1.9.x` | Yes | Security fixes backported while `1.9.x` is active |
 | `1.8.x` | Yes | Security fixes backported while `1.8.x` is active |
-| `1.7.x` | No | Upgrade to `1.9.x` |
-| `<= 1.6.x` | No | Please upgrade to `1.9.x` |
+| `1.7.x` | No | Upgrade to `1.10.x` |
+| `<= 1.6.x` | No | Please upgrade to `1.10.x` |
 
 [↑ Back to Top](#table-of-contents)
 

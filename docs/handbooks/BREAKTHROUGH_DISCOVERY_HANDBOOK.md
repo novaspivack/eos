@@ -91,3 +91,12 @@ python3 eos/epic.py methodology recommend "blocked after 2 rewinds on distribute
 3. **Pre-register kill criteria before testing:** A post-hoc observation is only a lead until it passes a test committed in advance.
 4. **Independent cold review:** Have a fresh reviewer who did not generate the candidate verify the evidence before claiming a result.
 5. **Failed cycles that sharpen the Hole are wins:** Record the eliminated class in the Assumption Ledger and `eos recall` so future agents never repeat the same dead end.
+
+---
+
+## Related Documentation
+
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `25` card templates, `18` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), and `9` optional specialist personas.
+- **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, dependency waves, Cold-Eye & Align audits, and backlog hygiene.
+- **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Negative Memory archives that feed `breakthrough-discovery` Dead Lists.
+- **[Hybrid Recall, `wake_on:` Triggers & Bake-Off Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Searching past lessons via `eos recall` and comparing candidate approaches via `eos bakeoff`.

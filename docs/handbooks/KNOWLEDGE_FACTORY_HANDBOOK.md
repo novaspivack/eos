@@ -227,7 +227,7 @@ Multi-repo teams can express explicit cross-repository card dependencies (`cross
 - **[Knowledge Base & Non-Code Handbook](KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md)** — Running EOS on zero-code repos, Deferred Ideas, and Knowledge Graphs.
 - **[Hybrid Recall, `wake_on:` Triggers & Bake-Off Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Core dual-table FTS5 recall and conditional triggers.
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — `DEC-*` blocking decisions, `L0..L4` envelope, and Policy Studio.
-- **[Templates, Blueprints & Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `23` card templates and `15` loop blueprints.
+- **[Templates, Blueprints & Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `25` card templates and `18` loop blueprints.
 - **[CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Custom streams, partner/investor CRM, and private stream isolation.
 
 [↑ Back to Top](#table-of-contents)

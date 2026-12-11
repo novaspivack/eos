@@ -234,9 +234,15 @@ Autopilot v2 (`framework/eos_autopilot_kernel.py` + optional `modules/autopilot/
 Every dispatched run writes atomically to `0o600` `.eos-local/autopilot_journal.json`. A runner returning exit code `0` **never** marks a card `done` directly:
 
 1. `CLAIMED` → `RUNNING`: Budget reservation (`DEFAULT_RUN_RESERVATION_USD = $0.50` per slot) and worktree lock verified before spawning.
-2. `RUNNING` → `VERIFYING_LOCAL`: Runner exits cleanly (`0`) and must produce a non-empty in-scope diff within `max_card_files` / `max_card_loc`.
-3. `VERIFYING_LOCAL` → `CROSS_MODEL_AUDITING`: Fresh `HEAD`-pinned verification receipt is checked, followed by Cross-Model `@verifier` audit (`max_verifier_rounds = 2`).
+2. `RUNNING` → `VERIFYING_LOCAL`: Runner exits cleanly (`0`) and must produce a non-empty in-scope diff within `max_card_files` / `max_card_loc` — **except** for strictly read-only specialist personas (`can_edit_code: false`, such as `security_auditor`, `codebase_mapper`, or `researcher`), which support **zero-diff read-only audits** (`0` code mutations) with verified receipt logs.
+3. `VERIFYING_LOCAL` → `CROSS_MODEL_AUDITING`: Fresh `HEAD`-pinned verification receipt is checked, followed by Cross-Model `@verifier` audit (`max_verifier_rounds = 2`) enforcing `writer_model_family` separation (`Writer != Auditor`).
 4. `PR_OPENED` / `DONE` (or `REWOUND_TODO` / `HELD`): Terminal transition only after all gates pass; otherwise `eos rewind` archives the patch and restores the worktree cleanly.
+
+#### Persona & Model Routing, Consult-Before-Reject & Gherkin / `docs_sync` Gates
+
+- **Per-Card Persona & Model Routing (`resolve_headless_worker_model_route()`):** Autopilot resolves each card's specialist `persona:` and model tier into concrete runner environment variables (`EOS_MODEL_PROFILE`, `EOS_MODEL_PROVIDER`, `EOS_MODEL_ID`, `EOS_MODEL_FAMILY`) via `eos_llm_router.py` while stamping `writer_model_family` onto the claim so Cross-Model verification never uses the same vendor family as writer and auditor.
+- **Loop-Safe Bounded Consult-Before-Reject (`--kind consult`):** When `consult_before_reject: true` is configured (bounded by `consult_wait_seconds` and `max_consult_rounds`), Autopilot posts a thread-scoped `--kind consult` message (`consult:<epic>:<card>:e<epoch>`) on `.eos-board/` to resolve ambiguity with peer sessions or coordinators before rejecting or rewinding — preventing infinite ping-pong loops.
+- **Optional Gherkin AC & `docs_sync` Living-Docs QA:** Cards or specs can opt into structured `Given/When/Then` acceptance criteria (`epic.py new --ac-format gherkin` or monotonic `plan_gate.require_gherkin_ac` / `gherkin-ac-required`) and living-documentation verification (`qa_gate` `docs_sync` / `docs-required` tag) without adding overhead to repos that keep those gates off.
 
 ### Blocking Decisions (`DEC-*`), Causal Rollback Sagas & Human-Commit Guard
 

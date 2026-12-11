@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.4 capabilities."""
-    assert EOS_VERSION == "1.9.4"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.0 capabilities."""
+    assert EOS_VERSION == "1.10.0"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -70,6 +70,21 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "2,379",
         "93` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
+        "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
+        "personas catalog",
+        "backlog hygiene",
+        "epic.py bulk",
+        "dialectical-panel",
+        "breakthrough-discovery",
+        "product-onramp",
+        "eos_card_guard.py",
+        "docs_sync",
+        "ac-format gherkin",
+        "--kind consult",
+        "docs/REPO_MAP.md",
+        "25` card templates",
+        "18` loop blueprints",
+        "9` optional specialist personas",
         "evaluator-optimizer",
         "eos_models_status",
         "eos_skills_catalog_search",
@@ -175,7 +190,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "42` step-by-step operational handbooks",
+        "43` step-by-step operational handbooks",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -253,11 +268,18 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "42 operational handbooks",
+        "43 operational handbooks",
         "eos guard",
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
+        "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
+        "personas catalog",
+        "backlog hygiene",
+        "epic.py bulk",
+        "dialectical-panel",
+        "breakthrough-discovery",
+        "product-onramp",
         "codex",
         "Agentic Nervous System Positioning",
         "Standard 5-Part Handbook Architecture",
@@ -268,7 +290,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos_yaml_fallback.py",
         "2,379",
         "93 FAQs",
-        "15` blueprints",
+        "18` blueprints",
+        "25` card templates",
+        "9` optional specialist personas",
         "wait-card",
         "push_policy",
     ):
@@ -432,3 +456,14 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     assert "deps check" in res_opt_c["reply"]
     assert "related_repos" in res_opt_c["reply"]
     assert "epic.py lease" in res_opt_c["reply"]
+
+    # 13. v1.10.0 Personas, Backlog Hygiene, Bulk Ops, Breakthrough Discovery & Dialectical Panels
+    for prompt, expected_tokens in (
+        ("How do personas catalog, personas enable, and product-onramp work?", ["personas catalog", "product-onramp", "codebase_mapper"]),
+        ("How do epic.py backlog hygiene and epic.py bulk work?", ["backlog hygiene", "eos_bulk.py", "PRIV-06"]),
+        ("How do breakthrough-discovery and dialectical-panel work?", ["breakthrough-discovery", "dialectical-panel", "BREAKTHROUGH_DISCOVERY_HANDBOOK.md"]),
+    ):
+        r_v110 = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
+        assert "EOS_ASSISTANT_KNOWLEDGE.md" in r_v110["reply"]
+        for tok in expected_tokens:
+            assert tok.lower() in r_v110["reply"].lower(), f"Missing {tok!r} for {prompt!r}: {r_v110['reply']}"
