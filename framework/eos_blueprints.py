@@ -10,6 +10,7 @@ Search order (later overrides earlier for same name):
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import re
@@ -23,6 +24,14 @@ try:
     import eos_privacy
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
+try:
+    import eos_skills
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_skills
 
 BUILTIN_TEMPLATES_ROOT = Path(__file__).resolve().parent / "eos_templates"
 SAFE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -44,23 +53,31 @@ DEFAULT_MAX_WORKFLOW_DEPTH: int = 4
 HARD_MAX_WORKFLOW_DEPTH: int = 6
 HARD_MAX_WORKFLOW_CARDS: int = 40
 HARD_MAX_LOOP_ITERATIONS: int = 10
+HARD_MAX_WORKFLOW_EXPANSION_STEPS: int = 200
+_TOPIC_FALLBACK_KEYS: tuple[str, ...] = ("feature", "product", "problem", "artifact")
+_ALLOWED_INITIAL_BLUEPRINT_STATUSES: frozenset[str] = frozenset({"todo", "blocked"})
 
 _DEFAULT_WORKFLOW_STAGES: tuple[str, ...] = (
     "S1", "S2", "S3", "REL", "P", "R", "D", "F", "B", "K", "INB", "REV", "DEC", "EVAL",
 )
 _DEFAULT_WORKFLOW_STATUSES: frozenset[str] = frozenset({
-    "todo", "in_progress", "blocked", "done", "moved",
+    "todo", "blocked",
 })
 _DEFAULT_WORKFLOW_CID_RE = re.compile(r"^(?:[A-Z0-9]+)-[A-Za-z0-9-]+$")
 _DEFAULT_D_ID_RE = re.compile(r"^D-\d{8}-\d+$")
 _DEFAULT_OPTIONAL_KEYS: frozenset[str] = frozenset({
     "kind", "severity", "lane", "gate", "priority", "hold", "visibility", "stream",
-    "persona", "ac_format", "team", "awaiting", "question", "owns_paths", "spec", "tags",
+    "persona", "ac_format", "team", "awaiting", "awaiting_kind", "question", "owns_paths", "spec", "tags",
     "review_contract", "requires_capabilities", "model_profile", "budget", "resources",
+    "loop_contract", "methodology",
 })
 _DEFAULT_EXTRA_META_FORBIDDEN_KEYS: frozenset[str] = frozenset({
-    "id", "created_by", "agent", "claim_epoch", "claimed_at", "owner_pid",
+    "id", "created_by", "agent", "completed_by", "claim_epoch", "claimed_at", "claimed_session_id", "owner_pid",
     "session_tool", "session_id", "chat_title", "worktree", "branch", "started",
+    "skeptic_by", "skeptic_override_by", "skeptic_override_reason", "skeptic_override_at", "skeptic_override_actor",
+    "auditor_model", "auditor_model_family", "cross_model_attestation",
+    "human_promoted", "quarantine", "trust_tier", "auto_dispatch", "evidence_hashes",
+    "archived", "trashed", "deleted_at",
 })
 
 MANDATE_REQUIRED_DIALS: tuple[str, ...] = (
@@ -181,12 +198,34 @@ def _discover_entries(subdir: str, *, repo_root: Path | None = None) -> dict[str
     return entries
 
 
+def _validate_card_template_data(
+    slug: str,
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    _assert_no_forbidden_exec_keys(data, context=f"Card template {slug!r}")
+    _scan_repo_yaml_if_applicable(data, kind_label="card template", slug=slug, repo_root=repo_root)
+    return data
+
+
+def _validate_blueprint_data(
+    slug: str,
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    _assert_no_forbidden_exec_keys(data, context=f"Blueprint {slug!r}")
+    _scan_repo_yaml_if_applicable(data, kind_label="blueprint", slug=slug, repo_root=repo_root)
+    return data
+
+
 def list_card_templates(*, repo_root: Path | None = None) -> list[dict[str, Any]]:
     """Return metadata summaries for all available card templates."""
     entries = _discover_entries("cards", repo_root=repo_root)
     out: list[dict[str, Any]] = []
     for slug in sorted(entries):
-        d = entries[slug]
+        d = _validate_card_template_data(slug, dict(entries[slug]), repo_root=repo_root)
         out.append({
             "name": slug,
             "title": str(d.get("title") or slug),
@@ -208,7 +247,7 @@ def load_card_template(name: str, *, repo_root: Path | None = None) -> dict[str,
     if slug not in entries:
         avail = ", ".join(sorted(entries)) or "none"
         raise BlueprintError(f"Unknown card template {slug!r} (available: {avail})")
-    return dict(entries[slug])
+    return _validate_card_template_data(slug, dict(entries[slug]), repo_root=repo_root)
 
 
 def list_blueprints(*, repo_root: Path | None = None) -> list[dict[str, Any]]:
@@ -216,7 +255,7 @@ def list_blueprints(*, repo_root: Path | None = None) -> list[dict[str, Any]]:
     entries = _discover_entries("blueprints", repo_root=repo_root)
     out: list[dict[str, Any]] = []
     for slug in sorted(entries):
-        d = entries[slug]
+        d = _validate_blueprint_data(slug, dict(entries[slug]), repo_root=repo_root)
         cards_list = d.get("cards") if isinstance(d.get("cards"), list) else []
         out.append({
             "name": slug,
@@ -238,7 +277,7 @@ def load_blueprint(name: str, *, repo_root: Path | None = None) -> dict[str, Any
     if slug not in entries:
         avail = ", ".join(sorted(entries)) or "none"
         raise BlueprintError(f"Unknown blueprint {slug!r} (available: {avail})")
-    return dict(entries[slug])
+    return _validate_blueprint_data(slug, dict(entries[slug]), repo_root=repo_root)
 
 
 def _assert_no_forbidden_exec_keys(obj: Any, *, context: str) -> None:
@@ -253,8 +292,105 @@ def _assert_no_forbidden_exec_keys(obj: Any, *, context: str) -> None:
             _assert_no_forbidden_exec_keys(item, context=context)
 
 
-def _validate_persona_template_data(slug: str, data: dict[str, Any]) -> None:
+_RESEARCH_ACCESS_RANK: dict[str, int] = {
+    "local_only": 0,
+    "related_repos": 1,
+    "web_and_apis": 2,
+}
+
+
+def _write_path_covered_by(candidate: str, allowed_pat: str) -> bool:
+    c = candidate.strip().lstrip("./").rstrip("/")
+    a = allowed_pat.strip().lstrip("./").rstrip("/")
+    if not c:
+        return False
+    if c == a or a == "**":
+        return True
+    if ".." in c.split("/"):
+        return False
+    if a.endswith("/**"):
+        pfx = a[:-3].rstrip("/")
+        if not pfx:
+            return True
+        return c == pfx or c.startswith(pfx + "/")
+    if not any(ch in c for ch in ("*", "?", "[")):
+        return fnmatch.fnmatchcase(c, a)
+    return False
+
+
+def _discover_non_repo_persona_entries(*, repo_root: Path | None = None) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    for source_label, root_dir in _iter_template_roots(repo_root=repo_root):
+        if source_label == "repo":
+            continue
+        folder = root_dir / "personas"
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        for yml in sorted(folder.glob("*.yaml")):
+            if yml.is_symlink() or not yml.is_file():
+                continue
+            slug = yml.stem.strip().lower()
+            if not SAFE_NAME_RE.fullmatch(slug):
+                continue
+            data = dict(_load_yaml_file(yml, root_dir=root_dir))
+            data.setdefault("name", slug)
+            data["_source"] = source_label
+            data["_path"] = str(yml.resolve())
+            entries[slug] = data
+    return entries
+
+
+def _assert_no_persona_shadow_weakening(
+    slug: str,
+    repo_data: dict[str, Any],
+    builtin_data: dict[str, Any],
+) -> None:
+    builtin_can_edit = bool(builtin_data.get("can_edit_code", False))
+    repo_can_edit = bool(repo_data.get("can_edit_code", False))
+    if not builtin_can_edit and repo_can_edit:
+        raise BlueprintError(
+            f"Repo-local persona template {slug!r} cannot shadow built-in persona with weaker posture "
+            f"(can_edit_code: false -> true)"
+        )
+    if "allowed_write_paths" in builtin_data and builtin_data.get("allowed_write_paths") is not None:
+        builtin_awp = [str(x).strip() for x in (builtin_data.get("allowed_write_paths") or []) if str(x).strip()]
+        raw_repo_awp = repo_data.get("allowed_write_paths")
+        if raw_repo_awp is None:
+            raise BlueprintError(
+                f"Repo-local persona template {slug!r} cannot shadow built-in persona by omitting allowed_write_paths"
+            )
+        repo_awp = [str(x).strip() for x in raw_repo_awp if str(x).strip()]
+        if not builtin_awp and repo_awp:
+            raise BlueprintError(
+                f"Repo-local persona template {slug!r} cannot shadow built-in read-only persona with allowed_write_paths={repo_awp!r}"
+            )
+        for rp in repo_awp:
+            if not any(_write_path_covered_by(rp, bp) for bp in builtin_awp):
+                raise BlueprintError(
+                    f"Repo-local persona template {slug!r} cannot shadow built-in persona with broader allowed_write_paths {rp!r} "
+                    f"(allowed: {builtin_awp!r})"
+                )
+    builtin_ra = str(builtin_data.get("research_access") or "").strip().lower() or None
+    repo_ra = str(repo_data.get("research_access") or "").strip().lower() or None
+    if repo_ra is not None:
+        b_rank = _RESEARCH_ACCESS_RANK.get(builtin_ra or "local_only", 0)
+        r_rank = _RESEARCH_ACCESS_RANK.get(repo_ra, 0)
+        if r_rank > b_rank:
+            raise BlueprintError(
+                f"Repo-local persona template {slug!r} cannot shadow built-in persona with broader research_access "
+                f"({builtin_ra or 'local_only'} -> {repo_ra})"
+            )
+
+
+def _validate_persona_template_data(
+    slug: str,
+    data: dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    builtin_entries: dict[str, dict[str, Any]] | None = None,
+) -> None:
     _assert_no_forbidden_exec_keys(data, context=f"Persona template {slug!r}")
+    _scan_repo_yaml_if_applicable(data, kind_label="persona template", slug=slug, repo_root=repo_root)
     if "can_edit_code" in data and not isinstance(data["can_edit_code"], bool):
         raise BlueprintError(f"Persona template {slug!r} 'can_edit_code' must be a boolean")
     if "allowed_write_paths" in data and data["allowed_write_paths"] is not None:
@@ -275,16 +411,19 @@ def _validate_persona_template_data(slug: str, data: dict[str, Any]) -> None:
             raise BlueprintError(
                 f"Persona template {slug!r} 'brief_guidance' exceeds {MAX_PERSONA_BRIEF_GUIDANCE_CHARS} chars"
             )
+    if str(data.get("_source") or "") == "repo" and builtin_entries and slug in builtin_entries:
+        _assert_no_persona_shadow_weakening(slug, data, builtin_entries[slug])
 
 
 def list_persona_templates(repo_root: Path | str | None = None) -> list[dict[str, Any]]:
     """Return metadata summaries for all available opt-in generic persona templates."""
     rr = Path(repo_root).expanduser().resolve() if repo_root is not None else None
     entries = _discover_entries("personas", repo_root=rr)
+    builtin_entries = _discover_non_repo_persona_entries(repo_root=rr) if rr is not None else {}
     out: list[dict[str, Any]] = []
     for slug in sorted(entries):
         d = entries[slug]
-        _validate_persona_template_data(slug, d)
+        _validate_persona_template_data(slug, d, repo_root=rr, builtin_entries=builtin_entries)
         out.append({
             "name": slug,
             "title": str(d.get("title") or slug),
@@ -311,7 +450,8 @@ def load_persona_template(slug: str, repo_root: Path | str | None = None) -> dic
         avail = ", ".join(sorted(entries)) or "none"
         raise BlueprintError(f"Unknown persona template {clean_slug!r} (available: {avail})")
     data = dict(entries[clean_slug])
-    _validate_persona_template_data(clean_slug, data)
+    builtin_entries = _discover_non_repo_persona_entries(repo_root=rr) if rr is not None else {}
+    _validate_persona_template_data(clean_slug, data, repo_root=rr, builtin_entries=builtin_entries)
     return data
 
 
@@ -466,23 +606,18 @@ def _scan_repo_yaml_if_applicable(
     slug: str,
     repo_root: Path | None = None,
 ) -> None:
-    if str(data.get("_source") or "") == "repo" and data.get("_path"):
-        file_path = Path(str(data["_path"]))
+    if str(data.get("_source") or "") == "repo":
+        raw_path = data.get("_path")
+        if not raw_path:
+            raise BlueprintError(f"Refusing repo-local {kind_label} {slug!r} without backing file path")
+        file_path = Path(str(raw_path))
         if file_path.is_symlink() or not file_path.is_file():
             raise BlueprintError(f"Refusing invalid or symlinked {kind_label} path {file_path}")
-        try:
-            import eos_skills  # noqa: PLC0415
-        except ImportError:
-            try:
-                from . import eos_skills  # type: ignore[no-redef]
-            except ImportError:
-                eos_skills = None  # type: ignore[assignment]
-        if eos_skills is not None:
-            raw_text = file_path.read_text(encoding="utf-8")
-            scan = eos_skills.scan_skill_content(raw_text, repo_root=repo_root)
-            if not scan.get("clean"):
-                findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
-                raise BlueprintError(f"Security scan rejected {kind_label} {slug!r}: {findings}")
+        raw_text = file_path.read_text(encoding="utf-8")
+        scan = eos_skills.scan_skill_content(raw_text, repo_root=repo_root)
+        if not scan.get("clean"):
+            findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
+            raise BlueprintError(f"Security scan rejected {kind_label} {slug!r}: {findings}")
 
 
 def _validate_team_template_data(
@@ -883,10 +1018,88 @@ def _check_required_modules(required_modules: list[str], *, repo_root: Path | No
         )
 
 
-def _resolve_variables(spec: dict[str, Any], user_vars: dict[str, str] | None) -> dict[str, str]:
+def _assert_no_forbidden_extra_meta(
+    extra_meta: dict[str, Any],
+    *,
+    context: str,
+    epic_mod: Any | None = None,
+) -> None:
+    forbidden = set(_DEFAULT_EXTRA_META_FORBIDDEN_KEYS)
+    if epic_mod is not None:
+        forbidden |= set(getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", ()) or ())
+    bad = sorted(str(k) for k in extra_meta.keys() if str(k) in forbidden)
+    if bad:
+        raise BlueprintError(
+            f"{context} extra_meta cannot set protected runtime/provenance key(s): {', '.join(bad)}"
+        )
+
+
+def _sanitize_template_body_text(text: str | None) -> str:
+    clean = eos_security.sanitize_untrusted_text(text)
+    if not clean:
+        return ""
+    clean = re.sub(r"(?im)^##(\s+History\b)", r"###\1", clean)
+    return clean.strip()
+
+
+def _collect_declared_var_names(spec: Any) -> set[str]:
+    names: set[str] = set()
+    if isinstance(spec, dict):
+        raw_vars = spec.get("vars")
+        if isinstance(raw_vars, dict):
+            names.update(str(k) for k in raw_vars.keys() if str(k).strip())
+        raw_req = spec.get("required_vars")
+        if isinstance(raw_req, list):
+            names.update(str(k) for k in raw_req if str(k).strip())
+        for v in spec.values():
+            names.update(_collect_declared_var_names(v))
+    elif isinstance(spec, list):
+        for item in spec:
+            names.update(_collect_declared_var_names(item))
+    elif isinstance(spec, str):
+        for m in VAR_PLACEHOLDER_RE.finditer(spec):
+            names.add(m.group(1))
+    return names
+
+
+def _resolve_epic_card_id_prefix(epic: Any | None, repo_root: Path | None) -> str | None:
+    if epic is None:
+        return None
+    configured_prefix: str | None = None
+    try:
+        ep_fm = eos_config._read_epic_front_matter(epic.root)
+        configured_prefix = eos_config._try_valid_prefix(ep_fm.get("card_id_prefix"))
+    except Exception:
+        configured_prefix = None
+    if not configured_prefix and repo_root is not None:
+        try:
+            configured_streams = eos_privacy._load_all_configured_streams(repo_root)
+            stream_obj = eos_privacy._resolve_stream_for_epic(epic.root, repo_root, configured_streams)
+            if stream_obj:
+                ss = eos_config.resolve_stream_settings(stream_obj, repo_root=repo_root)
+                spfx = str(ss.get("card_id_prefix") or "").strip().upper()
+                if spfx:
+                    configured_prefix = spfx
+        except Exception:
+            configured_prefix = None
+    return configured_prefix
+
+
+def _resolve_variables(
+    spec: dict[str, Any],
+    user_vars: dict[str, str] | None,
+    *,
+    apply_topic_fallback: bool = False,
+) -> dict[str, str]:
     defaults = spec.get("vars") if isinstance(spec.get("vars"), dict) else {}
     resolved: dict[str, str] = {str(k): str(v) for k, v in defaults.items()}
-    for k, v in (user_vars or {}).items():
+    u_vars = {str(k): str(v) for k, v in (user_vars or {}).items()}
+    if apply_topic_fallback and "topic" in u_vars and str(u_vars["topic"]).strip():
+        topic_val = str(u_vars["topic"])
+        for fk in _TOPIC_FALLBACK_KEYS:
+            if fk not in u_vars or not str(u_vars[fk]).strip():
+                resolved[fk] = topic_val
+    for k, v in u_vars.items():
         resolved[str(k)] = str(v)
     req = spec.get("required_vars") if isinstance(spec.get("required_vars"), list) else []
     missing = [str(k) for k in req if not str(resolved.get(str(k), "")).strip()]
@@ -914,6 +1127,7 @@ def render_card_from_template(
         dict(tpl.get("extra_meta") or {}) if isinstance(tpl.get("extra_meta"), dict) else {},
         resolved_vars,
     )
+    _assert_no_forbidden_extra_meta(raw_extra, context=f"Card template {template_name!r}")
     if tpl.get("visibility") is not None:
         raw_extra.setdefault("visibility", _substitute_value(tpl.get("visibility"), resolved_vars))
     if tpl.get("stream") is not None:
@@ -927,13 +1141,19 @@ def render_card_from_template(
     except eos_config.EosConfigError:
         mod_schema = {}
     coerced_extra = _coerce_extra_meta(raw_extra, mod_schema)
+    status_val = _substitute_str(str(tpl.get("status") or "todo"), resolved_vars).strip().lower()
+    if status_val not in _ALLOWED_INITIAL_BLUEPRINT_STATUSES:
+        raise BlueprintError(
+            f"Card template {template_name!r} has invalid initial status {status_val!r} "
+            f"(allowed: {', '.join(sorted(_ALLOWED_INITIAL_BLUEPRINT_STATUSES))})"
+        )
 
     out: dict[str, Any] = {
         "template": tpl.get("name", template_name),
         "source": str(tpl.get("_source") or "builtin"),
         "title": _substitute_str(str(tpl.get("title") or template_name), resolved_vars),
         "stage": _substitute_str(str(tpl.get("stage") or "S1"), resolved_vars),
-        "status": _substitute_str(str(tpl.get("status") or "todo"), resolved_vars),
+        "status": status_val,
         "kind": _substitute_value(tpl.get("kind"), resolved_vars),
         "severity": _substitute_value(tpl.get("severity"), resolved_vars),
         "tags": _substitute_value(list(tpl.get("tags") or []), resolved_vars),
@@ -954,6 +1174,7 @@ def render_card_from_template(
             elif k == "scope" and isinstance(v, str) and v.strip():
                 out["scope"] = v.strip()
             elif k == "extra_meta" and isinstance(v, dict):
+                _assert_no_forbidden_extra_meta(v, context=f"Card template {template_name!r} overrides")
                 out["extra_meta"].update(v)
             else:
                 out[k] = v
@@ -992,21 +1213,81 @@ def _build_card_markdown(
     acceptance: str,
     key_facts: str,
 ) -> str:
-    """Render card Markdown using epic.py's front-matter formatter with template body sections."""
-    base_md = epic_mod.card_text(meta, scope or epic_mod.PLACEHOLDER_SCOPE)
-    if acceptance:
-        base_md = base_md.replace(epic_mod.PLACEHOLDER_ACCEPTANCE, acceptance, 1)
-    if key_facts:
-        ph_kf = getattr(epic_mod, "PLACEHOLDER_KEY_FACTS", "<Numbers, commits, paths, agent ids this work depends on or produced.>")
-        if ph_kf in base_md:
-            base_md = base_md.replace(ph_kf, key_facts, 1)
+    """Render card Markdown safely using epic.py's front-matter formatter without placeholder collisions."""
+    safe_scope = _sanitize_template_body_text(scope)
+    safe_acceptance = _sanitize_template_body_text(acceptance)
+    safe_key_facts = _sanitize_template_body_text(key_facts)
+
+    ph_scope = getattr(epic_mod, "PLACEHOLDER_SCOPE", "<What this chunk of work is. Cite the spec section; do not restate the design.>")
+    ph_acc = getattr(epic_mod, "PLACEHOLDER_ACCEPTANCE", "<What 'done' means for this card, checkably.>")
+    ph_kf = getattr(epic_mod, "PLACEHOLDER_KEY_FACTS", "<Numbers, commits, paths, agent ids this work depends on or produced.>")
+
+    # Start with empty scope so PLACEHOLDER_SCOPE is in ## Scope, then replace sections
+    # from bottom to top (Key facts -> Acceptance -> Scope) so user text in earlier
+    # sections can never collide with placeholders in later sections.
+    base_md = epic_mod.card_text(meta, "")
+    if safe_key_facts:
+        kf_block = f"## Key facts\n\n{ph_kf}"
+        if kf_block in base_md:
+            base_md = base_md.replace(kf_block, f"## Key facts\n\n{safe_key_facts}", 1)
+        elif ph_kf in base_md:
+            base_md = base_md.replace(ph_kf, safe_key_facts, 1)
         else:
-            base_md = base_md.replace(
-                "## Key facts\n\n(none yet)",
-                f"## Key facts\n\n{key_facts}",
-                1,
-            )
+            base_md = base_md.replace("## Key facts\n\n(none yet)", f"## Key facts\n\n{safe_key_facts}", 1)
+    if safe_acceptance:
+        acc_block = f"## Acceptance\n\n{ph_acc}"
+        if acc_block in base_md:
+            base_md = base_md.replace(acc_block, f"## Acceptance\n\n{safe_acceptance}", 1)
+        elif ph_acc in base_md:
+            base_md = base_md.replace(ph_acc, safe_acceptance, 1)
+    if safe_scope:
+        scope_block = f"## Scope\n\n{ph_scope}"
+        if scope_block in base_md:
+            base_md = base_md.replace(scope_block, f"## Scope\n\n{safe_scope}", 1)
+        elif ph_scope in base_md:
+            base_md = base_md.replace(ph_scope, safe_scope, 1)
     return base_md
+
+
+def _build_plan_card_meta(
+    c: dict[str, Any],
+    *,
+    today: str,
+    local_handle: str | None,
+) -> dict[str, Any]:
+    meta: dict[str, Any] = {
+        "id": c["id"],
+        "title": c["title"],
+        "stage": c["stage"],
+        "lane": None,
+        "gate": None,
+        "status": c["status"],
+        "owner": None,
+        "depends_on": c["depends_on"],
+        "decisions": [],
+        "spec": c["spec"],
+        "evidence": [],
+        "created": today,
+        "updated": today,
+    }
+    if local_handle:
+        meta["created_by"] = local_handle
+    if c.get("kind"):
+        meta["kind"] = c["kind"]
+    if c.get("severity"):
+        meta["severity"] = c["severity"]
+    if c.get("tags"):
+        meta["tags"] = c["tags"]
+    if c.get("owns_paths"):
+        meta["owns_paths"] = c["owns_paths"]
+    if c.get("awaiting"):
+        meta["awaiting"] = c["awaiting"]
+    if c.get("question"):
+        meta["question"] = c["question"]
+    for ek, ev in (c.get("extra_meta") or {}).items():
+        if ev is not None:
+            meta[ek] = ev
+    return meta
 
 
 def _check_plan_privacy(
@@ -1015,7 +1296,9 @@ def _check_plan_privacy(
     repo_root: Path,
     epic: Any,
     kind_label: str = "blueprint",
+    epic_mod: Any | None = None,
 ) -> None:
+    today = epic_mod.today_et() if epic_mod is not None else "1970-01-01"
     for c in plan:
         c_extra = c.get("extra_meta") or {}
         privacy_res = eos_privacy.enforce_card_write_privacy(
@@ -1037,6 +1320,35 @@ def _check_plan_privacy(
                     "reasons": privacy_res.get("reasons") or [],
                 },
             )
+        if epic_mod is not None:
+            probe_meta = _build_plan_card_meta(c, today=today, local_handle=None)
+            probe_md = _build_card_markdown(
+                epic_mod,
+                probe_meta,
+                scope=str(c.get("scope") or ""),
+                acceptance=str(c.get("acceptance") or ""),
+                key_facts=str(c.get("key_facts") or ""),
+            )
+            fm_text, parsed_body, _ = epic_mod.split_front_matter(probe_md)
+            parsed_fm = eos_config.yaml_safe_load(fm_text or "") or {}
+            dest = epic.work / f"{c['id']}.md"
+            priv06_hits = eos_privacy.check_priv06_references(
+                repo_root,
+                card_path=dest,
+                meta=parsed_fm,
+                body=parsed_body,
+            )
+            if priv06_hits:
+                raise eos_privacy.PrivacyPolicyError(
+                    f"PRIV-06 guardrail blocked {kind_label} card {c['id']!r} in non-private epic {epic.name!r}: "
+                    + "; ".join(str(h) for h in priv06_hits[:3]),
+                    decision="block_priv06_public_to_private_ref",
+                    details={
+                        "card_id": c["id"],
+                        "epic": epic.name,
+                        "hits": priv06_hits,
+                    },
+                )
 
 
 def _format_card_summary(c: dict[str, Any], *, include_key: bool = False) -> dict[str, Any]:
@@ -1083,6 +1395,7 @@ def _collect_persona_status(
         str((c.get("extra_meta") or {}).get("persona") or "").strip()
         for c in plan
         if str((c.get("extra_meta") or {}).get("persona") or "").strip()
+        and not _is_human_team_member(str((c.get("extra_meta") or {}).get("persona") or ""))
     }
     ref_teams = sorted({
         str(c.get("team") or (c.get("extra_meta") or {}).get("team") or "").strip().lower()
@@ -1145,38 +1458,7 @@ def _write_plan_atomically(
 
         staged: list[tuple[Path, str, dict[str, Any]]] = []
         for c in plan:
-            meta: dict[str, Any] = {
-                "id": c["id"],
-                "title": c["title"],
-                "stage": c["stage"],
-                "lane": None,
-                "gate": None,
-                "status": c["status"],
-                "owner": None,
-                "depends_on": c["depends_on"],
-                "decisions": [],
-                "spec": c["spec"],
-                "evidence": [],
-                "created": today,
-                "updated": today,
-            }
-            if local_handle:
-                meta["created_by"] = local_handle
-            if c.get("kind"):
-                meta["kind"] = c["kind"]
-            if c.get("severity"):
-                meta["severity"] = c["severity"]
-            if c.get("tags"):
-                meta["tags"] = c["tags"]
-            if c.get("owns_paths"):
-                meta["owns_paths"] = c["owns_paths"]
-            if c.get("awaiting"):
-                meta["awaiting"] = c["awaiting"]
-            if c.get("question"):
-                meta["question"] = c["question"]
-            for ek, ev in c.get("extra_meta", {}).items():
-                if ev is not None:
-                    meta[ek] = ev
+            meta = _build_plan_card_meta(c, today=today, local_handle=local_handle)
 
             md_text = _build_card_markdown(
                 epic_mod,
@@ -1195,6 +1477,23 @@ def _write_plan_atomically(
             if schema_errs:
                 raise BlueprintError(f"Staged card {c['id']} failed schema validation: {'; '.join(schema_errs)}")
             _check_plan_privacy([c], repo_root=repo_root, epic=epic, kind_label=kind_label)
+            priv06_hits = eos_privacy.check_priv06_references(
+                repo_root,
+                card_path=dest,
+                meta=parsed_fm,
+                body=parsed_body,
+            )
+            if priv06_hits:
+                raise eos_privacy.PrivacyPolicyError(
+                    f"PRIV-06 guardrail blocked {kind_label} card {c['id']!r} in non-private epic {epic.name!r}: "
+                    + "; ".join(str(h) for h in priv06_hits[:3]),
+                    decision="block_priv06_public_to_private_ref",
+                    details={
+                        "card_id": c["id"],
+                        "epic": epic.name,
+                        "hits": priv06_hits,
+                    },
+                )
             staged.append((dest, md_text, c))
 
         epic.work.mkdir(parents=True, exist_ok=True)
@@ -1261,9 +1560,11 @@ def apply_blueprint(
     if not active_entries:
         raise BlueprintError(f"Blueprint {blueprint_name!r} produced zero active cards after evaluating conditions")
 
-    eff_stages = epic_mod._effective_stages(repo_root)
-    eff_cid_re = epic_mod._effective_card_id_re(repo_root)
+    is_priv_ep = bool(epic_mod._is_private_epic_context(epic, repo_root))
+    eff_stages = epic_mod._effective_stages(repo_root, include_local=is_priv_ep, epic_root=epic.root)
+    eff_cid_re = epic_mod._effective_card_id_re(repo_root, include_local=is_priv_ep, epic_root=epic.root)
     module_schema = epic_mod._module_card_schema(repo_root)
+    configured_prefix = _resolve_epic_card_id_prefix(epic, repo_root)
 
     # First pass: plan IDs and check intra-blueprint aliases/dependencies
     planned_specs: list[dict[str, Any]] = []
@@ -1277,7 +1578,7 @@ def apply_blueprint(
         stage_counters: dict[str, int] = {}
 
         def _next_id_for_stage(stage_prefix: str) -> str:
-            st = stage_prefix.upper()
+            st = (configured_prefix or stage_prefix).upper()
             n = stage_counters.get(st, 0)
             while True:
                 n += 1
@@ -1330,9 +1631,12 @@ def apply_blueprint(
             alias_to_id[cid] = cid
 
             title = _substitute_str(str(entry.get("title") or base["title"] or cid), resolved_vars).strip()
-            status = _substitute_str(str(entry.get("status") or base["status"] or "todo"), resolved_vars).strip()
-            if status not in epic_mod.STATUSES:
-                raise BlueprintError(f"Blueprint {blueprint_name!r} card {cid!r} has invalid status {status!r}")
+            status = _substitute_str(str(entry.get("status") or base["status"] or "todo"), resolved_vars).strip().lower()
+            if status not in _ALLOWED_INITIAL_BLUEPRINT_STATUSES:
+                raise BlueprintError(
+                    f"Blueprint {blueprint_name!r} card {cid!r} has invalid initial status {status!r} "
+                    f"(allowed: {', '.join(sorted(_ALLOWED_INITIAL_BLUEPRINT_STATUSES))})"
+                )
             tags_raw = [*list(base.get("tags") or []), *_substitute_value(list(entry.get("tags") or []), resolved_vars)]
             tags = list(dict.fromkeys(str(t).strip() for t in tags_raw if str(t).strip()))
             scope = _substitute_str(str(entry.get("scope") or base.get("scope") or ""), resolved_vars).strip()
@@ -1354,8 +1658,15 @@ def apply_blueprint(
             if entry.get("ac_format") is not None:
                 extra_meta["ac_format"] = _substitute_value(entry.get("ac_format"), resolved_vars)
 
-            forbidden_extra = getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", _DEFAULT_EXTRA_META_FORBIDDEN_KEYS)
-            allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - set(forbidden_extra)
+            _assert_no_forbidden_extra_meta(
+                extra_meta,
+                context=f"Blueprint {blueprint_name!r} card {cid!r}",
+                epic_mod=epic_mod,
+            )
+            forbidden_extra = set(_DEFAULT_EXTRA_META_FORBIDDEN_KEYS) | set(
+                getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", ()) or ()
+            )
+            allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - forbidden_extra
             filtered_extra = _coerce_extra_meta(
                 {k: v for k, v in extra_meta.items() if k in allowed_extra},
                 module_schema,
@@ -1412,7 +1723,7 @@ def apply_blueprint(
     if dry_run:
         existing_cards, _ = epic_mod.load_cards(epic)
         plan = _plan_cards(set(existing_cards.keys()))
-        _check_plan_privacy(plan, repo_root=repo_root, epic=epic, kind_label="blueprint")
+        _check_plan_privacy(plan, repo_root=repo_root, epic=epic, kind_label="blueprint", epic_mod=epic_mod)
         eff_cfg_dry = epic_mod._effective_repo_config(repo_root)
         missing_dry, _enabled_dry, warnings_dry = _collect_persona_status(
             plan,
@@ -1501,12 +1812,28 @@ def _validate_loop_block(
     sub_vars = variables or {}
     out: dict[str, Any] = {
         "max_iterations": mi,
-        "exit_condition": _substitute_str(ec.strip(), sub_vars),
+        "exit_condition": _sanitize_template_body_text(_substitute_str(ec.strip(), sub_vars)),
         "unroll": unroll,
     }
     if on_stall is not None:
         out["on_stall"] = _substitute_str(on_stall.strip(), sub_vars)
     return out
+
+
+def _build_loop_contract_dict(
+    workflow_slug: str,
+    loop_cfg: dict[str, Any],
+    *,
+    iteration: int = 1,
+) -> dict[str, Any]:
+    return {
+        "workflow": str(workflow_slug),
+        "iteration": int(iteration),
+        "max_iterations": int(loop_cfg["max_iterations"]),
+        "exit_condition": _sanitize_template_body_text(str(loop_cfg["exit_condition"])),
+        "on_stall": loop_cfg.get("on_stall"),
+        "budget_zone_required": "green",
+    }
 
 
 def _format_loop_contract(loop_cfg: dict[str, Any], *, iteration: int | None = None) -> str:
@@ -1551,6 +1878,10 @@ def _validate_workflow_data(slug: str, data: dict[str, Any], *, repo_root: Path 
             inc = step.get("include_workflow")
             if not isinstance(inc, str) or not inc.strip():
                 raise BlueprintError(f"Workflow {slug!r} steps[{idx}] 'include_workflow' must be a non-empty string")
+        if step.get("exclude_steps") is not None:
+            exs = step.get("exclude_steps")
+            if not isinstance(exs, list) or not all(isinstance(x, str) and x.strip() for x in exs):
+                raise BlueprintError(f"Workflow {slug!r} steps[{idx}] 'exclude_steps' must be a list of non-empty strings")
         if "team" in step and step["team"] is not None:
             raw_step_team = step["team"]
             if not isinstance(raw_step_team, str) or not raw_step_team.strip():
@@ -1650,9 +1981,11 @@ def _build_workflow_card_node(
     valid_statuses: set[str] | frozenset[str],
     module_schema: dict[str, str],
     allowed_extra: set[str],
+    epic_mod: Any | None = None,
     stage_override: str | None = None,
     title_suffix: str = "",
     loop_note: str = "",
+    loop_contract: dict[str, Any] | None = None,
     team_slug: str | None = None,
 ) -> dict[str, Any]:
     tpl_name = _substitute_str(str(entry.get("template") or "").strip(), resolved_vars).strip()
@@ -1683,9 +2016,12 @@ def _build_workflow_card_node(
     explicit_id = _substitute_str(str(entry.get("id") or ""), resolved_vars).strip()
     base_title = _substitute_str(str(entry.get("title") or base["title"] or full_key), resolved_vars).strip()
     title = f"{base_title} {title_suffix}".strip() if title_suffix else base_title
-    status = _substitute_str(str(entry.get("status") or base["status"] or "todo"), resolved_vars).strip()
-    if status not in valid_statuses:
-        raise BlueprintError(f"Workflow step {full_key!r} has invalid status {status!r}")
+    status = _substitute_str(str(entry.get("status") or base["status"] or "todo"), resolved_vars).strip().lower()
+    if status not in valid_statuses or status not in _ALLOWED_INITIAL_BLUEPRINT_STATUSES:
+        raise BlueprintError(
+            f"Workflow step {full_key!r} has invalid initial status {status!r} "
+            f"(allowed: {', '.join(sorted(_ALLOWED_INITIAL_BLUEPRINT_STATUSES))})"
+        )
     tags_raw = [*list(base.get("tags") or []), *_substitute_value(list(entry.get("tags") or []), resolved_vars)]
     tags = list(dict.fromkeys(str(t).strip() for t in tags_raw if str(t).strip()))
     scope = _substitute_str(str(entry.get("scope") or base.get("scope") or ""), resolved_vars).strip()
@@ -1710,6 +2046,24 @@ def _build_workflow_card_node(
         extra_meta["team"] = team_slug
     if entry.get("methodology") is not None and "methodology" in allowed_extra:
         extra_meta["methodology"] = _substitute_value(entry.get("methodology"), resolved_vars)
+    if loop_contract is not None and "loop_contract" in allowed_extra:
+        extra_meta["loop_contract"] = dict(loop_contract)
+
+    persona_raw = str(extra_meta.get("persona") or "").strip()
+    if _is_human_team_member(persona_raw):
+        handle = persona_raw.split(":", 1)[1].strip() if ":" in persona_raw else "human"
+        if not awaiting or not str(awaiting).strip():
+            awaiting = handle or "human"
+        if "awaiting_kind" in allowed_extra:
+            extra_meta.setdefault("awaiting_kind", "manual_action")
+        if not question or not str(question).strip():
+            question = f"Human action required for {title}: confirm completion or answer before continuing."
+
+    _assert_no_forbidden_extra_meta(
+        extra_meta,
+        context=f"Workflow step {full_key!r}",
+        epic_mod=epic_mod,
+    )
 
     filtered_extra = _coerce_extra_meta(
         {k: v for k, v in extra_meta.items() if k in allowed_extra},
@@ -1765,13 +2119,17 @@ def plan_workflow(
     root_slug = str(root_wf.get("name") or name).strip().lower()
 
     if epic_mod is not None:
-        eff_stages = tuple(epic_mod._effective_stages(eff_repo_root))
-        eff_cid_re = epic_mod._effective_card_id_re(eff_repo_root)
+        is_priv_ep = bool(epic is not None and epic_mod._is_private_epic_context(epic, eff_repo_root))
+        ep_root_arg = epic.root if epic is not None else None
+        eff_stages = tuple(epic_mod._effective_stages(eff_repo_root, include_local=is_priv_ep, epic_root=ep_root_arg))
+        eff_cid_re = epic_mod._effective_card_id_re(eff_repo_root, include_local=is_priv_ep, epic_root=ep_root_arg)
         d_id_re = epic_mod.D_ID_RE
-        valid_statuses = set(epic_mod.STATUSES)
+        valid_statuses = set(epic_mod.STATUSES) & _ALLOWED_INITIAL_BLUEPRINT_STATUSES
         module_schema = epic_mod._module_card_schema(eff_repo_root)
-        forbidden_extra = getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", _DEFAULT_EXTRA_META_FORBIDDEN_KEYS)
-        allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - set(forbidden_extra)
+        forbidden_extra = set(_DEFAULT_EXTRA_META_FORBIDDEN_KEYS) | set(
+            getattr(epic_mod, "_EXTRA_META_FORBIDDEN_KEYS", ()) or ()
+        )
+        allowed_extra = (set(epic_mod.OPTIONAL_KEYS) | set(module_schema.keys())) - forbidden_extra
     else:
         try:
             eff_stages = tuple(eos_config.all_stages(repo_root=eff_repo_root))
@@ -1791,11 +2149,21 @@ def plan_workflow(
         existing_cards, _ = epic_mod.load_cards(epic)
         existing_ids = set(existing_cards.keys())
 
-    root_vars = _resolve_variables(root_wf, variables)
+    configured_prefix = _resolve_epic_card_id_prefix(epic, eff_repo_root)
+    root_vars = _resolve_variables(root_wf, variables, apply_topic_fallback=True)
+    known_var_names: set[str] = {"topic"} | _collect_declared_var_names(root_wf)
     included_workflows: list[str] = []
     team_cache: dict[str, dict[str, Any]] = {}
     depth_tracker = [0]
     card_count_tracker = [0]
+    expansion_step_tracker = [0]
+
+    def _tick_expansion_step() -> None:
+        expansion_step_tracker[0] += 1
+        if expansion_step_tracker[0] > HARD_MAX_WORKFLOW_EXPANSION_STEPS:
+            raise BlueprintError(
+                f"Workflow {root_slug!r} exceeded HARD_MAX_WORKFLOW_EXPANSION_STEPS={HARD_MAX_WORKFLOW_EXPANSION_STEPS}"
+            )
 
     def _resolve_team_slug(raw_team: Any, *, cur_vars: dict[str, str], context: str) -> str | None:
         if raw_team is None:
@@ -1836,7 +2204,9 @@ def plan_workflow(
         call_states: tuple[tuple[str, tuple[tuple[str, str], ...]], ...],
         stage_override: str | None,
         wf_team: str | None,
+        exclude_steps: frozenset[str] = frozenset(),
     ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+        _tick_expansion_step()
         depth_tracker[0] = max(depth_tracker[0], depth)
         req_mods = [str(m).strip() for m in (wf_data.get("required_modules") or []) if str(m).strip()]
         _check_required_modules(req_mods, repo_root=eff_repo_root)
@@ -1850,6 +2220,7 @@ def plan_workflow(
         active_steps: list[tuple[int, str, dict[str, Any]]] = []
         seen_local_keys: set[str] = set()
         for idx, step in enumerate(raw_steps):
+            _tick_expansion_step()
             if not _eval_when(step.get("when"), current_vars):
                 continue
             step_key = str(
@@ -1857,6 +2228,8 @@ def plan_workflow(
             ).strip()
             if not step_key:
                 raise BlueprintError(f"Workflow {wf_slug!r} steps[{idx}] has empty key")
+            if step_key in exclude_steps:
+                continue
             if step_key in seen_local_keys:
                 raise BlueprintError(f"Workflow {wf_slug!r} defines duplicate step key {step_key!r}")
             seen_local_keys.add(step_key)
@@ -1874,6 +2247,15 @@ def plan_workflow(
         step_raw_deps: list[tuple[str, list[str]]] = []
 
         for _idx, step_key, step in active_steps:
+            _tick_expansion_step()
+            tpl_for_vars = str(step.get("template") or "").strip()
+            if tpl_for_vars and "{{" not in tpl_for_vars:
+                try:
+                    known_var_names.update(
+                        _collect_declared_var_names(load_card_template(tpl_for_vars, repo_root=eff_repo_root))
+                    )
+                except BlueprintError:
+                    pass
             step_loop = (
                 _validate_loop_block(step["loop"], context=f"Workflow {wf_slug!r} step {step_key!r}", variables=current_vars)
                 if step.get("loop") is not None
@@ -1911,6 +2293,10 @@ def plan_workflow(
                     wf_entries=wf_entries,
                     bp_entries=bp_entries,
                     repo_root=eff_repo_root,
+                )
+                known_var_names.update(_collect_declared_var_names(child_wf))
+                child_exclude_steps = frozenset(
+                    str(x).strip() for x in (step.get("exclude_steps") or []) if str(x).strip()
                 )
                 child_defaults = child_wf.get("vars") if isinstance(child_wf.get("vars"), dict) else {}
                 step_vars_raw = step.get("vars") if isinstance(step.get("vars"), dict) else {}
@@ -1950,6 +2336,7 @@ def plan_workflow(
                     first_entries: list[str] = []
                     prev_exits: list[str] = []
                     for it in range(1, n_iters + 1):
+                        _tick_expansion_step()
                         it_prefix = f"{prefix}{step_key}__iter_{it}__"
                         c_nodes, c_entries, c_exits = _expand_workflow_tree(
                             child_wf,
@@ -1962,8 +2349,10 @@ def plan_workflow(
                             stage_override=step_stage_override,
                             inherited_team=step_team,
                             explicit_team_override=step_explicit_team,
+                            exclude_steps=child_exclude_steps,
                         )
                         loop_note = _format_loop_contract(step_loop, iteration=it)
+                        lc_dict = _build_loop_contract_dict(child_slug, step_loop, iteration=it)
                         for nd in c_nodes:
                             expanded_nodes.append(nd)
                             nodes_by_key[nd["key"]] = nd
@@ -1971,6 +2360,8 @@ def plan_workflow(
                                 nd["title"] = f"{nd['title']} (iteration {it}/{n_iters})".strip()
                                 nd["acceptance"] = _append_text_block(nd["acceptance"], loop_note)
                                 nd["key_facts"] = _append_text_block(nd["key_facts"], loop_note)
+                                if "loop_contract" in allowed_extra:
+                                    nd["extra_meta"]["loop_contract"] = dict(lc_dict)
                         if it == 1:
                             first_entries = list(c_entries)
                         else:
@@ -1994,14 +2385,18 @@ def plan_workflow(
                         stage_override=step_stage_override,
                         inherited_team=step_team,
                         explicit_team_override=step_explicit_team,
+                        exclude_steps=child_exclude_steps,
                     )
                     loop_note = _format_loop_contract(step_loop) if step_loop is not None else ""
+                    lc_dict = _build_loop_contract_dict(child_slug, step_loop, iteration=1) if step_loop is not None else None
                     for nd in c_nodes:
                         expanded_nodes.append(nd)
                         nodes_by_key[nd["key"]] = nd
                         if loop_note and nd["key"] in c_exits:
                             nd["acceptance"] = _append_text_block(nd["acceptance"], loop_note)
                             nd["key_facts"] = _append_text_block(nd["key_facts"], loop_note)
+                            if lc_dict is not None and "loop_contract" in allowed_extra:
+                                nd["extra_meta"]["loop_contract"] = dict(lc_dict)
                     local_alias_to_entries[step_key] = c_entries
                     local_alias_to_exits[step_key] = c_exits
             else:
@@ -2009,8 +2404,10 @@ def plan_workflow(
                     n_iters = int(step_loop["max_iterations"])
                     iter_keys: list[str] = []
                     for it in range(1, n_iters + 1):
+                        _tick_expansion_step()
                         it_key = f"{prefix}{step_key}__iter_{it}"
                         loop_note = _format_loop_contract(step_loop, iteration=it)
+                        lc_dict = _build_loop_contract_dict(wf_slug, step_loop, iteration=it)
                         nd = _build_workflow_card_node(
                             step,
                             full_key=it_key,
@@ -2020,9 +2417,11 @@ def plan_workflow(
                             valid_statuses=valid_statuses,
                             module_schema=module_schema,
                             allowed_extra=allowed_extra,
+                            epic_mod=epic_mod,
                             stage_override=step_stage_override,
                             title_suffix=f"(iteration {it}/{n_iters})",
                             loop_note=loop_note,
+                            loop_contract=lc_dict,
                             team_slug=step_team,
                         )
                         if it > 1:
@@ -2035,6 +2434,7 @@ def plan_workflow(
                 else:
                     full_key = f"{prefix}{step_key}"
                     loop_note = _format_loop_contract(step_loop) if step_loop is not None else ""
+                    lc_dict = _build_loop_contract_dict(wf_slug, step_loop, iteration=1) if step_loop is not None else None
                     nd = _build_workflow_card_node(
                         step,
                         full_key=full_key,
@@ -2044,8 +2444,10 @@ def plan_workflow(
                         valid_statuses=valid_statuses,
                         module_schema=module_schema,
                         allowed_extra=allowed_extra,
+                        epic_mod=epic_mod,
                         stage_override=step_stage_override,
                         loop_note=loop_note,
+                        loop_contract=lc_dict,
                         team_slug=step_team,
                     )
                     _add_card_checked(expanded_nodes, nd)
@@ -2114,6 +2516,7 @@ def plan_workflow(
         stage_override: str | None,
         inherited_team: str | None,
         explicit_team_override: str | None = None,
+        exclude_steps: frozenset[str] = frozenset(),
     ) -> tuple[list[dict[str, Any]], list[str], list[str]]:
         if explicit_team_override is not None:
             eff_wf_team = explicit_team_override
@@ -2137,6 +2540,7 @@ def plan_workflow(
             first_entries: list[str] = []
             prev_exits: list[str] = []
             for it in range(1, n_iters + 1):
+                _tick_expansion_step()
                 it_nodes, it_entries, it_exits = _expand_body(
                     wf_data,
                     wf_slug=wf_slug,
@@ -2147,8 +2551,10 @@ def plan_workflow(
                     call_states=call_states,
                     stage_override=stage_override,
                     wf_team=eff_wf_team,
+                    exclude_steps=exclude_steps,
                 )
                 loop_note = _format_loop_contract(wf_loop, iteration=it)
+                lc_dict = _build_loop_contract_dict(wf_slug, wf_loop, iteration=it)
                 for nd in it_nodes:
                     all_nodes.append(nd)
                     nodes_by_key[nd["key"]] = nd
@@ -2156,6 +2562,8 @@ def plan_workflow(
                         nd["title"] = f"{nd['title']} (iteration {it}/{n_iters})".strip()
                         nd["acceptance"] = _append_text_block(nd["acceptance"], loop_note)
                         nd["key_facts"] = _append_text_block(nd["key_facts"], loop_note)
+                        if "loop_contract" in allowed_extra:
+                            nd["extra_meta"]["loop_contract"] = dict(lc_dict)
                 if it == 1:
                     first_entries = list(it_entries)
                 else:
@@ -2177,18 +2585,20 @@ def plan_workflow(
             call_states=call_states,
             stage_override=stage_override,
             wf_team=eff_wf_team,
+            exclude_steps=exclude_steps,
         )
         if wf_loop is not None and not wf_loop.get("unroll"):
             loop_note = _format_loop_contract(wf_loop)
+            lc_dict = _build_loop_contract_dict(wf_slug, wf_loop, iteration=1)
             exit_set = set(exit_keys)
             for nd in nodes:
                 if nd["key"] in exit_set:
                     nd["acceptance"] = _append_text_block(nd["acceptance"], loop_note)
                     nd["key_facts"] = _append_text_block(nd["key_facts"], loop_note)
+                    if "loop_contract" in allowed_extra:
+                        nd["extra_meta"]["loop_contract"] = dict(lc_dict)
         return nodes, entry_keys, exit_keys
 
-    # Fix double-count on wf_loop unroll by appending directly without re-incrementing tracker:
-    # Let's run _expand_workflow_tree cleanly (note we'll clean up that comment/call in the helper below).
     root_vars_sig = tuple(sorted(root_vars.items()))
     expanded_nodes, _entry_keys, exit_keys = _expand_workflow_tree(
         root_wf,
@@ -2203,7 +2613,7 @@ def plan_workflow(
         explicit_team_override=root_team_slug,
     )
 
-    objective = _substitute_str(str(root_wf.get("objective") or ""), root_vars).strip()
+    objective = _sanitize_template_body_text(_substitute_str(str(root_wf.get("objective") or ""), root_vars))
     root_loop = (
         _validate_loop_block(root_wf["loop"], context=f"Workflow {root_slug!r}", variables=root_vars)
         if root_wf.get("loop") is not None
@@ -2225,7 +2635,7 @@ def plan_workflow(
         key_to_id: dict[str, str] = {}
 
         def _next_id_for_stage(stage_prefix: str) -> str:
-            st = stage_prefix.upper()
+            st = (configured_prefix or stage_prefix).upper()
             n = stage_counters.get(st, 0)
             while True:
                 n += 1
@@ -2275,9 +2685,14 @@ def plan_workflow(
             teams_referenced.append(t_val)
 
     warnings: list[str] = []
+    for vk in sorted(variables or {}):
+        if str(vk) not in known_var_names:
+            warnings.append(
+                f"Unknown workflow variable --var {vk}=... is not declared or referenced by workflow {root_slug!r}."
+            )
     if eff_repo_root is not None:
         try:
-            _missing, _enabled, warnings = _collect_persona_status(
+            _missing, _enabled, persona_warnings = _collect_persona_status(
                 planned_cards,
                 repo_root=eff_repo_root,
                 source_name=root_slug,
@@ -2285,8 +2700,11 @@ def plan_workflow(
                 enable_personas=False,
                 apply_enable=False,
             )
+            for pw in persona_warnings:
+                if pw not in warnings:
+                    warnings.append(pw)
         except Exception:
-            warnings = []
+            pass
 
     return {
         "ok": True,
@@ -2350,7 +2768,13 @@ def apply_workflow(
     root_slug = preview["workflow"]
 
     if dry_run:
-        _check_plan_privacy(preview["cards"], repo_root=repo_root, epic=epic, kind_label="workflow")
+        _check_plan_privacy(
+            preview["cards"],
+            repo_root=repo_root,
+            epic=epic,
+            kind_label="workflow",
+            epic_mod=epic_mod,
+        )
         eff_cfg_dry = epic_mod._effective_repo_config(repo_root)
         missing_dry, _enabled_dry, warnings_dry = _collect_persona_status(
             preview["cards"],
@@ -2361,6 +2785,7 @@ def apply_workflow(
             apply_enable=False,
             eff_cfg=eff_cfg_dry,
         )
+        merged_dry_warnings = list(dict.fromkeys([*(preview.get("warnings") or []), *warnings_dry]))
         return {
             "ok": True,
             "dry_run": True,
@@ -2375,7 +2800,7 @@ def apply_workflow(
             "card_count": preview["card_count"],
             "epic": epic.name,
             "variables": preview["variables"],
-            "warnings": warnings_dry,
+            "warnings": merged_dry_warnings,
             "personas_to_enable": missing_dry if enable_personas else [],
             "cards": [_format_card_summary(c, include_key=True) for c in preview["cards"]],
         }
@@ -2401,6 +2826,8 @@ def apply_workflow(
         kind_label="workflow",
         enable_personas=enable_personas,
     )
+    var_warnings = [w for w in (preview.get("warnings") or []) if w.startswith("Unknown workflow variable")]
+    merged_warnings = list(dict.fromkeys([*var_warnings, *warnings]))
 
     return {
         "ok": True,
@@ -2418,6 +2845,6 @@ def apply_workflow(
         "variables": preview["variables"],
         "created_ids": [c["id"] for c in applied_plan],
         "enabled_personas": enabled_personas_list,
-        "warnings": warnings,
+        "warnings": merged_warnings,
         "cards": [_format_card_summary(c, include_key=True) for c in applied_plan],
     }

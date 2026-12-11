@@ -188,17 +188,17 @@ def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     assert "Latency Spike" in r2s_by_key["discovery__foundations_and_hole"]["title"]
     assert "Quantum Cache" in r2s_by_key["panel__compose_panel"]["title"]
 
-    # full-sdlc-delivery (<= 25 cards, full & conditional pruned)
+    # full-sdlc-delivery (<= 25 cards, streamlined single final human gate, conditional pruned)
     sdlc_full = eos_blueprints.plan_workflow(
         "full-sdlc-delivery",
         variables={"product": "EOS", "feature": "Workflows", "surface": "CLI"},
     )
     assert sdlc_full["card_count"] <= 25
-    assert sdlc_full["card_count"] == 16
+    assert sdlc_full["card_count"] == 14
     assert sdlc_full["included_workflows"] == ["product-onramp", "rigorous-design-loop"]
     sdlc_by_key = {c["key"]: c for c in sdlc_full["cards"]}
-    assert sdlc_by_key["design__brief"]["depends_on"] == [sdlc_by_key["onramp__signoff"]["id"]]
-    assert sdlc_by_key["harden_and_verify"]["depends_on"] == [sdlc_by_key["design__signoff"]["id"]]
+    assert sdlc_by_key["design__brief"]["depends_on"] == [sdlc_by_key["onramp__curate"]["id"]]
+    assert sdlc_by_key["harden_and_verify"]["depends_on"] == [sdlc_by_key["design__cold_eye"]["id"]]
     assert sdlc_by_key["docs_sync"]["depends_on"] == [sdlc_by_key["harden_and_verify"]["id"]]
     assert sdlc_by_key["qa_gate"]["depends_on"] == [sdlc_by_key["docs_sync"]["id"]]
     assert sdlc_full["objective"] in sdlc_by_key["qa_gate"]["key_facts"]
@@ -226,12 +226,14 @@ def test_plan_workflow_nested_expansion_and_entry_exit_wiring() -> None:
     }
     assert irl["included_workflows"] == ["evaluator-optimizer"]
     irl_by_key = {c["key"]: c for c in irl["cards"]}
-    terminal = irl_by_key["stall_escalation_check"]
-    assert terminal["depends_on"] == [irl_by_key["optimize__monotonic_exit"]["id"]]
-    assert "max_iterations=3" in terminal["acceptance"]
-    assert "evaluator_pass == true and zero_p0_p1 == true" in terminal["acceptance"]
-    assert "on_stall=dialectical-panel" in terminal["acceptance"]
-    assert "Green" in terminal["acceptance"]
+    stall_chk = irl_by_key["stall_escalation_check"]
+    terminal = irl_by_key["monotonic_exit"]
+    assert stall_chk["depends_on"] == [irl_by_key["optimize__refine_or_rewind"]["id"]]
+    assert terminal["depends_on"] == [stall_chk["id"]]
+    assert "max_iterations=3" in stall_chk["acceptance"]
+    assert "evaluator_pass == true and zero_p0_p1 == true" in stall_chk["acceptance"]
+    assert "on_stall=dialectical-panel" in stall_chk["acceptance"]
+    assert "Green" in stall_chk["acceptance"]
     assert "max_iterations=3" in terminal["key_facts"]
     assert irl["objective"] in terminal["key_facts"]
 
@@ -570,7 +572,7 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
         capture_output=True, text=True, check=True,
     )
     plan_json = json.loads(p_plan.stdout)
-    assert plan_json["card_count"] == 16
+    assert plan_json["card_count"] == 14
     assert plan_json["depth_reached"] == 1
 
     p_apply = subprocess.run(
@@ -582,7 +584,7 @@ def test_apply_workflow_dry_run_real_apply_and_cli_roundtrip(tmp_path: Path) -> 
     )
     apply_json = json.loads(p_apply.stdout)
     assert apply_json["ok"] is True
-    assert len(apply_json["created_ids"]) == 16
+    assert len(apply_json["created_ids"]) == 14
     assert "codebase_mapper" in apply_json["enabled_personas"]
 
     p_val = subprocess.run(

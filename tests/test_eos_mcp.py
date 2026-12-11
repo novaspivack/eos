@@ -58,6 +58,12 @@ READ_TOOLS = {
     "eos_models_status",
     "eos_cross_repo_status",
     "eos_mandate_check_change",
+    "eos_workflows_list",
+    "eos_workflow_plan",
+    "eos_teams_list",
+    "eos_personas_catalog",
+    "eos_backlog_hygiene",
+    "eos_bulk_preview",
 }
 
 COS_WRITE_TOOLS = {
@@ -372,7 +378,7 @@ def test_stdio_subprocess_line_delimited_full_protocol_and_zero_stdout_pollution
     assert init_res["serverInfo"] == {"name": "eos-mcp", "version": EOS_VERSION}
 
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 61
+    assert len(by_id[3]["result"]["tools"]) == 67
 
     ov_payload = _parse_tool_payload(by_id[4]["result"])
     assert ov_payload["profile"] == "cos"
@@ -449,7 +455,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
     assert by_id[1]["result"]["protocolVersion"] == "2024-11-05"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 61
+    assert len(by_id[3]["result"]["tools"]) == 67
     ov_cl = _parse_tool_payload(by_id[4]["result"])
     assert ov_cl.get("repo_name", Path(ov_cl.get("repo_root", "stdio_cl")).name) == "stdio_cl"
     assert ov_cl["counts"]["cards"] == 3
@@ -473,7 +479,7 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 27
+    assert len(tools) == 33
     assert names == READ_TOOLS
 
     # Every read tool executes cleanly
@@ -505,6 +511,12 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("eos_models_status", {}),
         ("eos_cross_repo_status", {}),
         ("eos_mandate_check_change", {"paths": ["app/core.py"]}),
+        ("eos_workflows_list", {}),
+        ("eos_workflow_plan", {"name": "research-to-spec"}),
+        ("eos_teams_list", {}),
+        ("eos_personas_catalog", {}),
+        ("eos_backlog_hygiene", {}),
+        ("eos_bulk_preview", {"all_epics": True}),
     ]
     for idx, (tool_name, args) in enumerate(read_calls, start=10):
         is_err, payload = _call_tool(server, tool_name, args, req_id=idx)
@@ -564,7 +576,7 @@ def test_cos_profile_lists_25_tools_executes_all_cos_writes_and_blocks_claims(tm
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 61
+    assert len(tools) == 67
     assert names == (READ_TOOLS | COS_WRITE_TOOLS | INBOX_INTAKE_TOOLS)
 
     # 1. eos_new_card
@@ -652,7 +664,7 @@ def test_full_profile_solo_claim_release_and_multi_user_zero_trust_gates(
     solo_srv = eos_mcp.EosMcpServer(solo_repo, profile="full", agent="solo-worker")
 
     tools = solo_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 63
+    assert len(tools) == 69
     assert {t["name"] for t in tools} == (READ_TOOLS | COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS | INBOX_INTAKE_TOOLS)
 
     is_err, claim_res = _call_tool(solo_srv, "eos_claim", {"card_id": "S1-01"})
@@ -1663,9 +1675,9 @@ def test_mcp_tool_effect_class_annotations_and_outcome_states(
     ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="bob-ro")
 
     # 1. Every one of the 63 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
-    assert len(eos_mcp.TOOL_REGISTRY) == 63
+    assert len(eos_mcp.TOOL_REGISTRY) == 69
     listed = full_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(listed) == 63
+    assert len(listed) == 69
     for item in listed:
         spec = eos_mcp.TOOL_REGISTRY[item["name"]]
         assert spec.effect_class in eos_mcp.VALID_MCP_EFFECT_CLASSES

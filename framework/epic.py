@@ -159,6 +159,7 @@ _BASE_OPTIONAL_KEYS = (
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "papers", "change_status", "audit_papers", "paper_status", "resources", "budget", "model_profile", "team",
+    "loop_contract", "methodology",
 )
 OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
@@ -198,6 +199,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
     "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget", "model_profile", "team",
+    "loop_contract", "methodology",
 )
 FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 
@@ -3301,13 +3303,16 @@ def ready_cards(
     fit_local: bool = False,
     device_profile: dict[str, Any] | None = None,
     repo_root: Path | None = None,
+    include_awaiting: bool = False,
 ) -> list[Card]:
-    """Todo cards whose dependencies are all done, not held, not decision-blocked, and not quarantined; sorted by unified queue comparator."""
+    """Todo cards whose dependencies are all done, not held, not awaiting, not decision-blocked, and not quarantined; sorted by unified queue comparator."""
     out: list[Card] = []
     loaded_profile = device_profile
     epic_cache: dict[str, tuple[dict[str, Any], bool, bool]] = {}
     for c in cards.values():
         if c.status != "todo" or is_ledger_card(c) or is_card_held(c):
+            continue
+        if not include_awaiting and c.opt("awaiting"):
             continue
         q_decision, _q_info = _evaluate_card_quarantine_for_worker(
             c,
@@ -3656,6 +3661,10 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             terr = eos_config.validate_typed_field(k, meta[k], type_spec)
             if terr:
                 errs.append(f"{name}: {terr}")
+    if "ac_format" in meta and meta["ac_format"] is not None:
+        acf_val = meta["ac_format"]
+        if not isinstance(acf_val, str) or acf_val.strip().lower() not in ("freeform", "gherkin"):
+            errs.append(f"{name}: 'ac_format' {acf_val!r} must be 'freeform' or 'gherkin' or null")
     if "model_profile" in meta and meta["model_profile"] is not None:
         mp_val = meta["model_profile"]
         if not isinstance(mp_val, str):
@@ -6761,6 +6770,80 @@ def _same_working_tree(wt_a: str | None, wt_b: str | None, repo_root: Path | Non
     return ra == rb
 
 
+def _git_branch_committed_files(
+    checkout_dir: Path | None,
+    *,
+    branch: str | None = None,
+) -> list[str]:
+    """Return repo-relative paths committed between ``merge-base(base, HEAD)`` and ``HEAD`` (best-effort)."""
+    if checkout_dir is None or not checkout_dir.is_dir():
+        return []
+    try:
+        head_proc = subprocess.run(
+            ["git", "-C", str(checkout_dir), "rev-parse", "--verify", "--quiet", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        head_sha = head_proc.stdout.strip() if head_proc.returncode == 0 else ""
+        if not head_sha:
+            return []
+        target_rev = "HEAD"
+        if branch and str(branch).strip():
+            br_proc = subprocess.run(
+                ["git", "-C", str(checkout_dir), "rev-parse", "--verify", "--quiet", str(branch).strip()],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if br_proc.returncode == 0 and br_proc.stdout.strip():
+                target_rev = br_proc.stdout.strip()
+        changed: list[str] = []
+        seen: set[str] = set()
+        for cand_ref in ("origin/main", "main", "origin/master", "master"):
+            mb = subprocess.run(
+                ["git", "-C", str(checkout_dir), "merge-base", cand_ref, target_rev],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if mb.returncode == 0 and mb.stdout.strip():
+                mb_sha = mb.stdout.strip()
+                if mb_sha != target_rev and mb_sha != head_sha:
+                    dp = subprocess.run(
+                        [
+                            "git",
+                            "-C",
+                            str(checkout_dir),
+                            "-c",
+                            "core.quotepath=false",
+                            "diff",
+                            "--no-renames",
+                            "--name-only",
+                            "-z",
+                            f"{mb_sha}..{target_rev}",
+                        ],
+                        capture_output=True,
+                        timeout=10,
+                        check=False,
+                    )
+                    if dp.returncode == 0 and dp.stdout:
+                        for chunk in dp.stdout.split(b"\x00"):
+                            if not chunk:
+                                continue
+                            norm = _normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+                            if norm and not norm.endswith("/.eos.lock") and "/_eos/" not in f"/{norm}" and norm not in seen:
+                                seen.add(norm)
+                                changed.append(norm)
+                break
+        return changed
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
 def _git_modified_files(checkout_dir: Path | None) -> list[str]:
     """Return repo-relative modified/untracked file paths in ``checkout_dir`` (best-effort)."""
     if checkout_dir is None or not checkout_dir.is_dir():
@@ -7258,6 +7341,7 @@ def claim_card(
     stream: str | None = None,
     explicit_reclaim: bool = False,
     autonomous: bool = False,
+    force: bool = False,
 ) -> Path:
     """Atomically claim a card across concurrent IDEs/agents (CAS under POSIX ``flock``).
 
@@ -7480,6 +7564,14 @@ def claim_card(
                     raise _eos_human_wait.HumanWaitStateError(
                         f"Cannot claim {card_id}: card is waiting_for_human "
                         f"({card.opt('awaiting_kind') or 'manual_action'}); resume via `epic.py resume-human {card_id}` first."
+                    )
+                awaiting_val = card.opt("awaiting")
+                if awaiting_val and not (force or explicit_reclaim):
+                    raise EosError(
+                        f"Cannot claim {card_id}: card is awaiting {awaiting_val!r} "
+                        f"({card.opt('awaiting_kind') or 'question'}). "
+                        f"Resolve via `epic.py answer {card_id} --answer ...` or `epic.py resume-human {card_id}` first "
+                        f"(or pass --force to override)."
                     )
                 try:
                     fast_dec_blockers = _card_blocking_decisions_safe(
@@ -8615,10 +8707,12 @@ def release_card(
                         file=sys.stderr,
                     )
         rel_agent = clean_agent or holder
-        if modified:
+        committed_branch_files = _git_branch_committed_files(check_dir, branch=card.opt("branch"))
+        persona_modified = sorted(set(modified) | set(committed_branch_files))
+        if persona_modified:
             rel_persona_chk = eos_security.check_persona_claim_permission(
                 rel_agent,
-                modified,
+                persona_modified,
                 repo_cfg,
                 card_persona=card.opt("persona"),
                 repo_root=check_dir or board_root,
@@ -11541,6 +11635,409 @@ def resume_human_card(
     }
 
 
+def _resolve_loop_budget_zone(repo_root: Path, repo_cfg: dict[str, Any]) -> str:
+    try:
+        band_info = eos_device.get_current_budget_band(repo_root, repo_config=repo_cfg)
+        if isinstance(band_info, dict):
+            if bool(band_info.get("kill_switch_active")) or bool(band_info.get("hard_cap_breached")):
+                return "red"
+            raw_band = str(band_info.get("spend_band") or "").strip().lower()
+            if raw_band:
+                return raw_band
+    except Exception:  # noqa: BLE001
+        pass
+    return "green"
+
+
+def evaluate_loop_card(
+    epic: Epic,
+    card_id: str,
+    *,
+    passed: bool,
+    reason: str = "",
+    actor: str = "coordinator",
+    force: bool = False,
+) -> dict[str, Any]:
+    """Deterministically evaluate a loop gate card carrying ``loop_contract`` metadata."""
+    import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+    target_epic = resolve_shared_epic(epic)
+    board_root = target_epic.repo_root or target_epic.root
+    repo_cfg = _effective_repo_config(board_root)
+    card_path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert card_path is not None
+    card = parse_card(card_path)
+    if card.error:
+        raise EosError(f"{card_path.name}: {card.error}")
+    raw_lc = card.meta.get("loop_contract")
+    if not isinstance(raw_lc, dict) or not raw_lc:
+        raise EosError(f"Card {card_id} has no structured loop_contract metadata to evaluate")
+
+    lc = dict(raw_lc)
+    workflow_name = str(lc.get("workflow") or "").strip()
+    iteration = int(lc.get("iteration") or 1)
+    max_iterations = int(lc.get("max_iterations") or 1)
+    exit_condition = str(lc.get("exit_condition") or "").strip()
+    on_stall = str(lc.get("on_stall") or "").strip() or None
+    on_stall_spawned = bool(lc.get("on_stall_spawned", False))
+    budget_zone_required = str(lc.get("budget_zone_required") or "green").strip().lower()
+    budget_zone = _resolve_loop_budget_zone(board_root, repo_cfg)
+    clean_reason = str(reason or "").strip()
+    clean_actor = str(actor or "coordinator").strip() or "coordinator"
+    evaluated_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    ev_dir = (target_epic.root / "evidence").resolve()
+    ev_dir.mkdir(parents=True, exist_ok=True)
+    receipt_path = (ev_dir / f"loop-{card_id}-iter-{iteration}.json").resolve()
+    if not receipt_path.is_relative_to(ev_dir):
+        raise PathContainmentError(f"Loop receipt escapes evidence directory: {receipt_path}")
+    outcome_str = "passed" if passed else "stalled"
+    receipt_payload = {
+        "card_id": card_id,
+        "epic": target_epic.name,
+        "workflow": workflow_name,
+        "iteration": iteration,
+        "max_iterations": max_iterations,
+        "exit_condition": exit_condition,
+        "on_stall": on_stall,
+        "budget_zone": budget_zone,
+        "budget_zone_required": budget_zone_required,
+        "outcome": outcome_str,
+        "reason": clean_reason,
+        "evaluated_by": clean_actor,
+        "evaluated_at": evaluated_at,
+    }
+    atomic_write_json(receipt_path, receipt_payload)
+    receipt_ref = target_epic.display(receipt_path)
+    new_evidence = list(dict.fromkeys([*card.lst("evidence"), receipt_ref]))
+    ev_hashes = compute_card_evidence_hashes(target_epic, new_evidence, repo_root=board_root)
+
+    if passed:
+        lc_done = {**lc, "outcome": "passed", "evaluated_at": evaluated_at}
+        if clean_reason:
+            lc_done["reason"] = clean_reason
+        updates: dict[str, Any] = {
+            "status": "done",
+            "agent": None,
+            "started": None,
+            "owner_pid": None,
+            "claimed_session_id": None,
+            "evidence": new_evidence,
+            "loop_contract": lc_done,
+        }
+        if ev_hashes:
+            updates["evidence_hashes"] = ev_hashes
+        note_tail = f": {clean_reason}" if clean_reason else ""
+        _mutate_unclaimed_card_front_matter(
+            target_epic,
+            card_id,
+            updates,
+            f"loop evaluate PASSED (iter {iteration}/{max_iterations}, {clean_actor}){note_tail}",
+            allow_if_claimed=True,
+        )
+        return {
+            "ok": True,
+            "action": "completed",
+            "outcome": "passed",
+            "card_id": card_id,
+            "epic": target_epic.name,
+            "workflow": workflow_name,
+            "iteration": iteration,
+            "max_iterations": max_iterations,
+            "budget_zone": budget_zone,
+            "receipt_path": receipt_ref,
+        }
+
+    # --stalled path
+    can_iterate = (iteration < max_iterations) and (budget_zone == budget_zone_required or force)
+    if can_iterate:
+        next_iter = iteration + 1
+        lc_stalled = {**lc, "outcome": "stalled", "evaluated_at": evaluated_at}
+        if clean_reason:
+            lc_stalled["reason"] = clean_reason
+        updates_cur: dict[str, Any] = {
+            "status": "done",
+            "agent": None,
+            "started": None,
+            "owner_pid": None,
+            "claimed_session_id": None,
+            "evidence": new_evidence,
+            "loop_contract": lc_stalled,
+        }
+        if ev_hashes:
+            updates_cur["evidence_hashes"] = ev_hashes
+        note_tail = f": {clean_reason}" if clean_reason else ""
+        _mutate_unclaimed_card_front_matter(
+            target_epic,
+            card_id,
+            updates_cur,
+            f"loop evaluate STALLED (iter {iteration}/{max_iterations} -> {next_iter}/{max_iterations}){note_tail}",
+            allow_if_claimed=True,
+        )
+
+        # Create next acyclic DAG iteration card
+        all_cards, _ = load_cards(target_epic)
+        next_cid, next_stage = _next_auto_card_id(
+            target_epic,
+            stage=card.stage,
+            used_ids=set(all_cards.keys()),
+            repo_root=board_root,
+        )
+        base_title = re.sub(r"\s*\(iteration\s+\d+/\d+\)\s*$", "", card.title).strip()
+        next_title = f"{base_title} (iteration {next_iter}/{max_iterations})"
+        next_lc = {
+            "workflow": workflow_name,
+            "iteration": next_iter,
+            "max_iterations": max_iterations,
+            "exit_condition": exit_condition,
+            "on_stall": on_stall,
+            "budget_zone_required": budget_zone_required,
+        }
+        if on_stall_spawned:
+            next_lc["on_stall_spawned"] = True
+        next_extra: dict[str, Any] = {"loop_contract": next_lc}
+        for ek in ("persona", "ac_format", "team", "methodology", "visibility", "stream"):
+            ev = card.opt(ek)
+            if ev:
+                next_extra[ek] = ev
+
+        scope_sec = section_text(card.body, "Scope") or f"Continue bounded loop {workflow_name or card_id} (iteration {next_iter}/{max_iterations})."
+        acc_sec = section_text(card.body, "Acceptance") or exit_condition
+        kf_sec = section_text(card.body, "Key facts") or ""
+        kf_sec = re.sub(r"iteration=\d+/\d+", f"iteration={next_iter}/{max_iterations}", kf_sec)
+        if f"iteration={next_iter}/{max_iterations}" not in kf_sec:
+            kf_sec = (kf_sec.strip() + f"\nPrevious stalled iteration: {card_id} (iteration={next_iter}/{max_iterations}).").strip()
+
+        new_card(
+            target_epic,
+            next_cid,
+            next_title,
+            next_stage,
+            card.opt("stream"),
+            card.opt("lane"),
+            card.opt("gate"),
+            None,
+            [card_id],
+            card.lst("decisions"),
+            card.lst("spec"),
+            [],
+            scope_sec,
+            status="todo",
+            tags=card.lst("tags"),
+            kind=card.opt("kind"),
+            severity=card.opt("severity"),
+            owns_paths=card.lst("owns_paths"),
+            related=card.lst("related"),
+            acceptance=acc_sec,
+            key_facts=kf_sec,
+            extra_meta=next_extra,
+            visibility=card.opt("visibility"),
+            auto_approve_dangerous=True,
+        )
+
+        # Rewire open downstream cards that depended on card_id so they wait on next_cid instead
+        rewired_downstream: list[str] = []
+        refreshed_cards, _ = load_cards(target_epic)
+        for other_id, other in sorted(refreshed_cards.items()):
+            if other.error or other_id in (card_id, next_cid) or not other.is_open:
+                continue
+            if card_id in other.deps:
+                new_deps = [next_cid if d == card_id else d for d in other.deps]
+                new_deps = list(dict.fromkeys(new_deps))
+                _mutate_unclaimed_card_front_matter(
+                    target_epic,
+                    other_id,
+                    {"depends_on": new_deps},
+                    f"rewired loop dependency {card_id} -> {next_cid} (iteration {next_iter}/{max_iterations})",
+                    allow_if_claimed=True,
+                )
+                rewired_downstream.append(other_id)
+
+        return {
+            "ok": True,
+            "action": "next_iteration",
+            "outcome": "stalled",
+            "card_id": card_id,
+            "epic": target_epic.name,
+            "workflow": workflow_name,
+            "iteration": iteration,
+            "next_card_id": next_cid,
+            "next_iteration": next_iter,
+            "max_iterations": max_iterations,
+            "rewired_downstream": rewired_downstream,
+            "budget_zone": budget_zone,
+            "receipt_path": receipt_ref,
+        }
+
+    # Reached max_iterations or non-Green budget zone
+    can_spawn_on_stall = (
+        bool(on_stall)
+        and not on_stall_spawned
+        and on_stall.lower() not in ("human", "escalate_human")
+        and (budget_zone == budget_zone_required or force)
+    )
+    if can_spawn_on_stall:
+        assert on_stall is not None
+        try:
+            _eos_bp.load_workflow(on_stall, repo_root=board_root)
+            wf_exists = True
+        except _eos_bp.BlueprintError:
+            wf_exists = False
+        if wf_exists:
+            lc_esc = {
+                **lc,
+                "outcome": "stalled_escalated",
+                "on_stall_spawned": True,
+                "evaluated_at": evaluated_at,
+            }
+            if clean_reason:
+                lc_esc["reason"] = clean_reason
+            updates_esc: dict[str, Any] = {
+                "status": "done",
+                "agent": None,
+                "started": None,
+                "owner_pid": None,
+                "claimed_session_id": None,
+                "evidence": new_evidence,
+                "loop_contract": lc_esc,
+            }
+            if ev_hashes:
+                updates_esc["evidence_hashes"] = ev_hashes
+            _mutate_unclaimed_card_front_matter(
+                target_epic,
+                card_id,
+                updates_esc,
+                f"loop evaluate STALLED at {iteration}/{max_iterations}; spawning on_stall={on_stall}",
+                allow_if_claimed=True,
+            )
+            spawn_res = _eos_bp.apply_workflow(
+                target_epic,
+                on_stall,
+                epic_mod=sys.modules[__name__],
+                variables={"topic": f"Stall Escalation ({card_id}): {card.title}"},
+            )
+            spawned_ids = list(spawn_res.get("created_ids") or [])
+            spawned_cards_map, _ = load_cards(target_epic)
+            entry_spawned: list[str] = []
+            exit_spawned: list[str] = []
+            depended_by_spawned: set[str] = set()
+            for sid in spawned_ids:
+                sc = spawned_cards_map.get(sid)
+                if sc is not None and not sc.error:
+                    depended_by_spawned.update(sc.deps)
+            for sid in spawned_ids:
+                sc = spawned_cards_map.get(sid)
+                if sc is None or sc.error:
+                    continue
+                if not sc.deps:
+                    entry_spawned.append(sid)
+                if sid not in depended_by_spawned:
+                    exit_spawned.append(sid)
+            for sid in spawned_ids:
+                sc = spawned_cards_map.get(sid)
+                if sc is None or sc.error:
+                    continue
+                patch: dict[str, Any] = {}
+                if sid in entry_spawned:
+                    patch["depends_on"] = [card_id]
+                sc_lc = sc.meta.get("loop_contract")
+                if isinstance(sc_lc, dict):
+                    patch["loop_contract"] = {**sc_lc, "on_stall_spawned": True}
+                if patch:
+                    _mutate_unclaimed_card_front_matter(
+                        target_epic,
+                        sid,
+                        patch,
+                        f"linked on_stall escalation from {card_id} (on_stall_spawned=true)",
+                        allow_if_claimed=True,
+                    )
+            if exit_spawned:
+                refreshed_after_spawn, _ = load_cards(target_epic)
+                spawn_set = set(spawned_ids)
+                for other_id, other in sorted(refreshed_after_spawn.items()):
+                    if other.error or other_id == card_id or other_id in spawn_set or not other.is_open:
+                        continue
+                    if card_id in other.deps:
+                        new_deps = []
+                        for d in other.deps:
+                            if d == card_id:
+                                new_deps.extend(exit_spawned)
+                            else:
+                                new_deps.append(d)
+                        new_deps = list(dict.fromkeys(new_deps))
+                        _mutate_unclaimed_card_front_matter(
+                            target_epic,
+                            other_id,
+                            {"depends_on": new_deps},
+                            f"rewired loop escalation dependency {card_id} -> {', '.join(exit_spawned)}",
+                            allow_if_claimed=True,
+                        )
+            return {
+                "ok": True,
+                "action": "spawned_on_stall",
+                "outcome": "stalled",
+                "card_id": card_id,
+                "epic": target_epic.name,
+                "workflow": workflow_name,
+                "iteration": iteration,
+                "max_iterations": max_iterations,
+                "on_stall": on_stall,
+                "on_stall_spawned": True,
+                "spawned_ids": spawned_ids,
+                "budget_zone": budget_zone,
+                "receipt_path": receipt_ref,
+            }
+
+    # Fallback: park on awaiting: human
+    why_park = (
+        f"budget zone is {budget_zone} (requires {budget_zone_required})"
+        if budget_zone != budget_zone_required and not force
+        else (
+            f"on_stall already spawned once"
+            if on_stall_spawned
+            else f"max_iterations ({iteration}/{max_iterations}) reached"
+        )
+    )
+    lc_parked = {**lc, "outcome": "parked_awaiting_human", "evaluated_at": evaluated_at}
+    if clean_reason:
+        lc_parked["reason"] = clean_reason
+    park_question = (
+        f"Loop gate {card_id} stalled ({why_park}"
+        + (f"; reason: {clean_reason}" if clean_reason else "")
+        + "). Resolve or approve next action before continuing."
+    )
+    park_updates: dict[str, Any] = {
+        "status": "blocked",
+        "awaiting": "human",
+        "awaiting_kind": "manual_action",
+        "question": park_question,
+        "evidence": new_evidence,
+        "loop_contract": lc_parked,
+    }
+    _mutate_unclaimed_card_front_matter(
+        target_epic,
+        card_id,
+        park_updates,
+        f"loop evaluate STALLED ({why_park}); parked on awaiting: human",
+        allow_if_claimed=True,
+    )
+    return {
+        "ok": True,
+        "action": "parked_awaiting_human",
+        "outcome": "stalled",
+        "card_id": card_id,
+        "epic": target_epic.name,
+        "workflow": workflow_name,
+        "iteration": iteration,
+        "max_iterations": max_iterations,
+        "awaiting": "human",
+        "awaiting_kind": "manual_action",
+        "question": park_question,
+        "budget_zone": budget_zone,
+        "receipt_path": receipt_ref,
+    }
+
+
 CARD_COMMENT_RE = re.compile(
     r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?(?:\s+ET)?)\s*\(@?([^)]+?)\):\s*(.+?)\s*$"
 )
@@ -11936,7 +12433,14 @@ def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
         return []
 
 
-def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False, no_repo_map: bool = False) -> str:
+def build_brief(
+    epic: Epic,
+    card_id: str,
+    *,
+    no_recall: bool = False,
+    no_repo_map: bool = False,
+    include_user_homes: bool | None = None,
+) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
         raise EosError(f"no card {card_id} in {epic.display(epic.work)}")
@@ -12161,11 +12665,66 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False, no_repo_ma
             continue
         cell_val = eos_security.sanitize_untrusted_text(str(val)) if (card_tier != "local_self" and val not in (None, "")) else val
         out.append(f"| {k} | {md_cell(cell_val if cell_val not in (None, '') else '—')} |")
+    for k in ("persona", "ac_format", "team", "methodology"):
+        val = card.meta.get(k)
+        if val in (None, ""):
+            continue
+        cell_val = eos_security.sanitize_untrusted_text(str(val)) if card_tier != "local_self" else val
+        out.append(f"| {k} | {md_cell(cell_val)} |")
     for k in ("spec", "evidence"):
         joined = "; ".join(card.lst(k)) or "—"
         if card_tier != "local_self":
             joined = eos_security.sanitize_untrusted_text(joined)
         out.append(f"| {k} | {md_cell(joined)} |")
+    if card.lst("related"):
+        rel_joined = "; ".join(card.lst("related"))
+        if card_tier != "local_self":
+            rel_joined = eos_security.sanitize_untrusted_text(rel_joined)
+        out.append(f"| related | {md_cell(rel_joined)} |")
+    lc_meta = card.meta.get("loop_contract")
+    if isinstance(lc_meta, dict) and lc_meta:
+        lc_txt = json.dumps(lc_meta, sort_keys=True, ensure_ascii=False)
+        if card_tier != "local_self":
+            lc_txt = eos_security.sanitize_untrusted_text(lc_txt)
+        out.append(f"| loop_contract | {md_cell(lc_txt)} |")
+
+    persona_slug = str(card.opt("persona") or "").strip()
+    if persona_slug:
+        persona_cfg: dict[str, Any] | None = None
+        raw_personas = eff_cfg.get("personas")
+        if isinstance(raw_personas, dict):
+            for pk, pv in raw_personas.items():
+                if str(pk).strip().lower() == persona_slug.lower() and isinstance(pv, dict):
+                    persona_cfg = dict(pv)
+                    break
+        if persona_cfg is None:
+            try:
+                import eos_blueprints as _eos_bp_brief  # noqa: PLC0415
+
+                if not _eos_bp_brief._is_human_team_member(persona_slug):
+                    persona_cfg = _eos_bp_brief.load_persona_template(persona_slug, repo_root=repo_root)
+            except Exception:  # noqa: BLE001
+                persona_cfg = None
+        if persona_cfg is not None:
+            role_val = eos_security.sanitize_untrusted_text(str(persona_cfg.get("role") or persona_slug))
+            can_edit = bool(persona_cfg.get("can_edit_code", False))
+            awp = [
+                eos_security.sanitize_untrusted_text(str(x))
+                for x in (persona_cfg.get("allowed_write_paths") or [])
+                if str(x).strip()
+            ]
+            awp_str = ", ".join(f"`{p}`" for p in awp) if awp else "none (strictly read-only)"
+            raw_guidance = str(persona_cfg.get("brief_guidance") or "").strip()
+            bounded_guidance = eos_security.sanitize_untrusted_text(raw_guidance)[:600].strip()
+            out += [
+                "",
+                "## Persona Mandate & Write Scope",
+                "",
+                f"- Persona: `{eos_security.sanitize_untrusted_text(persona_slug)}` (role: `{role_val}`, `can_edit_code={str(can_edit).lower()}`)",
+                f"- Allowed write paths: {awp_str}",
+            ]
+            if bounded_guidance:
+                out.append(f"- Mandate: {bounded_guidance}")
     out += ["", "## Dependencies", ""]
     if not card.deps:
         out.append("None.")
@@ -12273,12 +12832,15 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False, no_repo_ma
     try:
         import eos_methodologies as _eos_methodologies  # noqa: PLC0415
 
+        sp_cfg = eff_cfg.get("skill_policy") if isinstance(eff_cfg.get("skill_policy"), dict) else {}
+        cfg_include_homes = bool(sp_cfg.get("include_user_homes", False))
+        eff_include_homes = bool(include_user_homes) if include_user_homes is not None else cfg_include_homes
         meth_recs = _eos_methodologies.recommend_methodologies(
             repo_root,
             f"{card.id} {card.title}",
             card_meta=card.meta,
             limit=3,
-            include_user_homes=None,
+            include_user_homes=eff_include_homes,
         )
         meth_footer = _eos_methodologies.format_methodology_recommendations(meth_recs)
         if meth_footer:
@@ -12489,7 +13051,7 @@ def render_state_auto(
             out.append(f"- +{len(cs) - AUTO_LIST_CAP} more awaiting {who.title()}: grep the cards for `awaiting: {who}`.")
         out.append("")
 
-    ready = ready_cards(valid, follow=follow)
+    ready = ready_cards(valid, follow=follow, include_awaiting=True)
     held_cards = [c for c in valid.values() if c.status == "todo" and is_card_held(c)]
     if held_cards:
         out += [f"### On hold ({len(held_cards)})", ""]
@@ -15228,9 +15790,10 @@ class _EosArgumentParser(argparse.ArgumentParser):
 
 
 _EOS_CLI_EPILOG = """Workflow Groups:
-  Core Epics & Cards   init, init-epic, status, brief, claim, verify, release, dashboard, site
-  Governance & Rules   govern (mandate + decide), mandate, decide, policy, intake, doctor, check-rules, check-privacy
-  Memory & Swarms      recall, board, orchestrator, reflex, autopilot, worktrees, rewind, stale
+  Core Epics & Cards   init, init-epic, status, brief, claim, verify, release, site, loop
+  Governance & Rules   govern (mandate + decide), mandate, decide, intake, doctor, check-rules, check-privacy
+  Workflows & Panels   workflow, blueprint, template, panel, methodology, personas, teams, backlog, bulk
+  Memory & Swarms      recall, board, orchestrator, reflex, autopilot, worktree, rewind, stale
   Optional Modules     theory, lean, experiments, ops, releases
 
 Common Examples:
@@ -15819,7 +16382,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             )
         ):
             q_parts = [str(eff_title or ""), str(eff_scope or ""), " ".join(eff_tags)]
-            suggested_related = _suggest_related_card_ids(
+            raw_suggested_related = _suggest_related_card_ids(
                 eff_root,
                 target_epic,
                 query_text=" ".join(p for p in q_parts if p).strip(),
@@ -15827,6 +16390,20 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 is_private=is_priv_card,
                 limit=3,
             )
+            if not is_priv_card and raw_suggested_related:
+                probe_dest = target_epic.work / f"{eff_cid}.md"
+                suggested_related = [
+                    rel_ref
+                    for rel_ref in raw_suggested_related
+                    if not eos_privacy.check_priv06_references(
+                        eff_root,
+                        card_path=probe_dest,
+                        meta={"related": [rel_ref]},
+                        body="",
+                    )
+                ]
+            else:
+                suggested_related = raw_suggested_related
         eff_related = list(dict.fromkeys([*list(raw_item.get("related") or []), *suggested_related]))
         eff_persona = raw_item.get("persona") if raw_item.get("persona") is not None else (getattr(args, "persona", None) or (tpl_data.get("persona") if tpl_data else None))
         eff_ac_format = raw_item.get("ac_format") if raw_item.get("ac_format") is not None else (getattr(args, "ac_format", None) or (tpl_data.get("ac_format") if tpl_data else None))
@@ -16363,6 +16940,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     cl.add_argument("--owner-pid", dest="owner_pid", type=int, default=None, help="optional local PID for 4-signal stall detection")
     cl.add_argument("--lane", default=None, help="restrict precedence comparison to this lane")
     cl.add_argument("--stream", default=None, help="restrict precedence comparison to this stream")
+    cl.add_argument("--force", action="store_true", help="override awaiting: shield on cards waiting for human input")
 
     rl = sub.add_parser("release", parents=[common], help="atomically release a claimed card (sets status and clears active agent)")
     rl.add_argument("id")
@@ -16697,6 +17275,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     b.add_argument("--out", help="write the brief to this file instead of stdout")
     b.add_argument("--no-recall", dest="no_recall", action="store_true", help="omit the automatic Related Memory recall footer")
     b.add_argument("--no-repo-map", dest="no_repo_map", action="store_true", help="omit automatic docs/REPO_MAP.md reference excerpt")
+    b.add_argument("--include-user-homes", dest="include_user_homes", action="store_true", default=None, help="opt-in include personal ~/.gemini/~/.claude skills in methodology recommendations")
 
     i = sub.add_parser("inventory", parents=[common], help="write _eos/migration/SOURCE_INVENTORY.json")
     i.add_argument("--sources", nargs="+", required=True)
@@ -16886,7 +17465,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     pr.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     pr.add_argument("--repo", type=Path, default=None, help="repository root")
 
-    tm = sub.add_parser("team", help="serverless team invites, join, and leader kick/revoke")
+    tm = sub.add_parser("team", help="multi-user human SSH access: team invites, join, and leader kick/revoke")
     tm_sub = tm.add_subparsers(dest="team_cmd", required=True)
     tm_inv = tm_sub.add_parser("invite", help="leader-only: issue a single-use 10-min invite URI")
     tm_inv.add_argument("--github", required=True, help="invitee GitHub username")
@@ -17192,6 +17771,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     wf_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     wf_plan = wf_sub.add_parser("plan", help="expand and preview a composable workflow DAG without modifying an epic")
     wf_plan.add_argument("name", help="workflow slug")
+    wf_plan.add_argument("--epic", default=None, help="optional epic path or ID (respects card_id_prefix and existing IDs)")
     wf_plan.add_argument("--repo", type=Path, default=None, help="repository root")
     wf_plan.add_argument("--var", dest="wf_vars", action="append", default=[], help="workflow variable KEY=VALUE (repeatable)")
     wf_plan.add_argument("--max-depth", dest="max_depth", type=int, default=4, help="maximum nested workflow expansion depth (<= 6)")
@@ -17935,7 +18515,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     prs = sub.add_parser(
         "personas",
-        help="zero-trust persona import and inspection (.claude/agents/*.md -> eos_repo_config.yaml personas:)",
+        help="manage opt-in 12-persona specialist catalog (catalog, show, enable, disable, list) and zero-trust .claude/agents/*.md import",
+        description="Manage EOS's 12-persona opt-in specialist catalog (catalog, show, enable, disable, list) alongside zero-trust .claude/agents/*.md import.",
     )
     prs_sub = prs.add_subparsers(dest="personas_cmd", required=True)
     prs_imp = prs_sub.add_parser(
@@ -17954,6 +18535,10 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_cat = prs_sub.add_parser("catalog", help="list built-in and repo-local optional specialist personas")
     prs_cat.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_cat.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    prs_sh = prs_sub.add_parser("show", help="inspect a specialist persona template and enabled configuration")
+    prs_sh.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer)")
+    prs_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     prs_en = prs_sub.add_parser("enable", help="enable one or all optional specialist personas in eos/eos_repo_config.yaml")
     prs_en.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, breakthrough_strategist) or 'all'")
     prs_en.add_argument("--model-profile", dest="model_profile", default=None, help="optional explicit model router profile override")
@@ -17962,10 +18547,15 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_en.add_argument("--force", action="store_true", help="overwrite an existing configured persona entry")
     prs_en.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_en.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    prs_dis = prs_sub.add_parser("disable", help="disable an enabled persona in eos/eos_repo_config.yaml")
+    prs_dis.add_argument("name", help="persona slug to remove from eos/eos_repo_config.yaml")
+    prs_dis.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview removal without writing eos_repo_config.yaml")
+    prs_dis.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_dis.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     tms = sub.add_parser(
         "teams",
-        help="list, inspect, or opt-in enable Named Agent Teams (pure-YAML specialist rosters)",
+        help="list, inspect, or opt-in enable Named Agent Teams (agent + human rosters)",
     )
     tms_sub = tms.add_subparsers(dest="teams_cmd", required=True)
     tms_ls = tms_sub.add_parser("list", help="list available built-in and repo-local Named Agent Teams")
@@ -18159,7 +18749,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     qg_rec.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
     qg_rec.add_argument("--epic", default=None, help="optional epic ID or path")
     qg_rec.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
-    qg_rec.add_argument("--check", dest="check_id", required=True, help="QA check ID (plane, methodology, harness, compliance, test_plan, simulation_plan)")
+    qg_rec.add_argument("--check", dest="check_id", required=True, help="QA check ID (plane, methodology, harness, compliance, test_plan, simulation_plan, docs_sync)")
     qg_rec.add_argument("--pass", dest="passed", action="store_true", default=True, help="mark QA check passed (default)")
     qg_rec.add_argument("--fail", dest="passed", action="store_false", help="mark QA check failed")
     qg_rec.add_argument("--harness", dest="harness_id", default="", help="optional QA harness identifier")
@@ -18192,6 +18782,57 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     deps_chk.add_argument("--check-latest", dest="check_latest", action="store_true", help="opt-in online PyPI/npm latest-version staleness check")
     deps_chk.add_argument("--check-advisories", dest="check_advisories", action="store_true", help="opt-in online OSV security incident/CVE advisory check")
     deps_chk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pnl = sub.add_parser("panel", help="dialectical panel shortcut (formats, plan, apply around dialectical-panel)")
+    pnl_sub = pnl.add_subparsers(dest="panel_cmd", required=True)
+    pnl_fmt = pnl_sub.add_parser("formats", help="list supported dialectical panel types, formats, human roles, and turn modes")
+    pnl_fmt.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    for pcmd, phelp in (
+        ("plan", "preview a dialectical-panel workflow DAG"),
+        ("apply", "atomically apply a dialectical-panel workflow DAG to an epic"),
+    ):
+        sp_p = pnl_sub.add_parser(pcmd, help=phelp)
+        sp_p.add_argument("--topic", required=True, help="panel topic or motivating question")
+        sp_p.add_argument("--type", dest="panel_type", default="genius_team", help="panel archetype (genius_team, tiger_team, user_panel, management_team, board_of_directors, expert_panel)")
+        sp_p.add_argument("--format", dest="panel_format", default="open_dialectic", help="panel format (open_dialectic, roundtable, formal_debate, standardized_questionnaire, advisory_review, management_team, board_of_directors)")
+        sp_p.add_argument("--human-role", dest="human_role", default="moderator", help="human participation role (moderator, participant, observer)")
+        sp_p.add_argument("--turn-mode", dest="turn_mode", default="moderated", help="turn-taking mode (moderated, round_robin, free_form)")
+        sp_p.add_argument("--rounds", default=None, help="round bound (e.g. 5 or 3-8)")
+        if pcmd == "apply":
+            sp_p.add_argument("--epic", required=True, help="target epic folder or ID")
+            sp_p.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview expanded cards without writing files")
+            sp_p.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable referenced catalog personas")
+        else:
+            sp_p.add_argument("--epic", default=None, help="optional epic folder or ID")
+        sp_p.add_argument("--team", default=None, help="optional named agent team slug")
+        sp_p.add_argument("--repo", type=Path, default=None, help="repository root")
+        sp_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mth = sub.add_parser("methodology", help="$0 offline methodology, workflow, blueprint, handbook & skill router")
+    mth_sub = mth.add_subparsers(dest="methodology_cmd", required=True)
+    mth_ls = mth_sub.add_parser("list", help="list indexed handbooks, templates, blueprints, composable workflows & skills ($0)")
+    mth_ls.add_argument("--kind", default=None, help="optional kind filter (e.g. composable_workflow, blueprint, handbook, skill)")
+    mth_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    mth_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    mth_rec = mth_sub.add_parser("recommend", help="recommend $0 sandbox-adjudicated methodologies for a query or card")
+    mth_rec.add_argument("query", nargs="?", default="", help="free-text query describing task or roadblock")
+    mth_rec.add_argument("--epic", default=None, help="optional epic folder or ID when scoring a specific card")
+    mth_rec.add_argument("--card", dest="card_id", default=None, help="optional card ID to include card metadata in scoring")
+    mth_rec.add_argument("--limit", type=int, default=3, help="max recommendations (1..3, default: 3)")
+    mth_rec.add_argument("--repo", type=Path, default=None, help="repository root")
+    mth_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lp = sub.add_parser("loop", help="deterministic bounded workflow loop transitions and evaluation")
+    lp_sub = lp.add_subparsers(dest="loop_cmd", required=True)
+    lp_ev = lp_sub.add_parser("evaluate", parents=[common], help="record loop outcome (--passed or --stalled) and advance bounded DAG")
+    lp_ev.add_argument("id", help="loop gate card ID carrying loop_contract metadata")
+    lp_grp = lp_ev.add_mutually_exclusive_group(required=True)
+    lp_grp.add_argument("--passed", action="store_true", help="mark loop exit contract as passed and complete card")
+    lp_grp.add_argument("--stalled", action="store_true", help="mark iteration stalled and iterate, escalate, or park")
+    lp_ev.add_argument("--reason", default="", help="concise evaluation rationale")
+    lp_ev.add_argument("--actor", default="coordinator", help="evaluating actor handle")
+    lp_ev.add_argument("--force", action="store_true", help="human override allowing iteration in non-Green budget zone")
+    lp_ev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -18652,8 +19293,12 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"workflows": wfs}, indent=2))
                     else:
-                        print("Composable Workflows:")
-                        for w in wfs:
+                        starters = [w for w in wfs if w.get("kind") == "workflow"]
+                        blueprints = [w for w in wfs if w.get("kind") != "workflow"]
+                        print("Starter Composable Workflows:")
+                        if not starters:
+                            print("  (none)")
+                        for w in starters:
                             flags: list[str] = [w["kind"]]
                             if w.get("has_includes"):
                                 flags.append("includes")
@@ -18662,6 +19307,17 @@ def main(argv: list[str] | None = None) -> int:
                             mods = f" [requires: {', '.join(w['required_modules'])}]" if w.get("required_modules") else ""
                             summary = w.get("objective") or w.get("description") or ""
                             print(f"  - {w['name']} ({', '.join(flags)}, {w['step_count']} steps){mods}: {summary}")
+                        if blueprints:
+                            print("\nSingle-Loop Blueprints:")
+                            for w in blueprints:
+                                flags = [w["kind"]]
+                                if w.get("has_includes"):
+                                    flags.append("includes")
+                                if w.get("has_loop"):
+                                    flags.append("loop")
+                                mods = f" [requires: {', '.join(w['required_modules'])}]" if w.get("required_modules") else ""
+                                summary = w.get("objective") or w.get("description") or ""
+                                print(f"  - {w['name']} ({', '.join(flags)}, {w['step_count']} steps){mods}: {summary}")
                     return 0
                 if args.workflow_cmd == "show":
                     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
@@ -18678,9 +19334,10 @@ def main(argv: list[str] | None = None) -> int:
                             print(f"  {wf_data['description']}")
                         if isinstance(wf_data.get("loop"), dict):
                             lp = wf_data["loop"]
+                            on_stall_str = f", on_stall={lp.get('on_stall')!r}" if lp.get("on_stall") else ""
                             print(
                                 f"  loop: max_iterations={lp.get('max_iterations')}, "
-                                f"exit_condition={lp.get('exit_condition')!r}, unroll={lp.get('unroll', False)}"
+                                f"exit_condition={lp.get('exit_condition')!r}{on_stall_str}, unroll={lp.get('unroll', False)}"
                             )
                         steps = wf_data.get("steps") if wf_data.get("steps") is not None else (wf_data.get("cards") or [])
                         for s in steps:
@@ -18698,12 +19355,19 @@ def main(argv: list[str] | None = None) -> int:
                     return 0
                 if args.workflow_cmd == "plan":
                     repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    ep_for_plan = (
+                        load_epic(_resolve_epic_dir_for_new(repo_root, args.epic))
+                        if getattr(args, "epic", None)
+                        else None
+                    )
                     wf_vars = _eos_bp.parse_var_assignments(args.wf_vars)
                     res = _eos_bp.plan_workflow(
                         args.name,
                         repo_root=repo_root,
                         variables=wf_vars,
                         max_depth=int(args.max_depth),
+                        epic=ep_for_plan,
+                        epic_mod=sys.modules[__name__] if ep_for_plan is not None else None,
                         team=getattr(args, "team", None),
                     )
                     if args.as_json:
@@ -21451,6 +22115,49 @@ def main(argv: list[str] | None = None) -> int:
                         flag = "ENABLED" if it["enabled"] else "optional"
                         print(f"  {it['name']} [{flag}] ({it['role']}, can_edit_code={it['can_edit_code']}): {it['description']}")
                 return 0
+            if args.personas_cmd == "show":
+                import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+                clean_slug = str(args.name or "").strip().lower()
+                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                enabled_map = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
+                active_cfg = enabled_map.get(clean_slug) if isinstance(enabled_map.get(clean_slug), dict) else None
+                tpl_data: dict[str, Any] | None = None
+                try:
+                    tpl_data = {
+                        k: v
+                        for k, v in _eos_bp.load_persona_template(clean_slug, repo_root=repo_root).items()
+                        if not k.startswith("_")
+                    }
+                except _eos_bp.BlueprintError:
+                    if active_cfg is None:
+                        msg = f"Unknown persona {args.name!r}"
+                        if args.as_json:
+                            print(json.dumps({"ok": False, "error": msg}, indent=2))
+                            return 2
+                        raise EosError(msg)
+                payload = {
+                    "ok": True,
+                    "name": clean_slug,
+                    "enabled": active_cfg is not None,
+                    "template": tpl_data,
+                    "configured": active_cfg,
+                }
+                if args.as_json:
+                    print(json.dumps(payload, indent=2))
+                else:
+                    info = tpl_data or active_cfg or {}
+                    status_lbl = "ENABLED" if active_cfg is not None else "optional"
+                    print(f"{clean_slug} [{status_lbl}] (role={info.get('role', '?')}, can_edit_code={bool(info.get('can_edit_code', False))})")
+                    if info.get("description"):
+                        print(f"  description: {info['description']}")
+                    awp = info.get("allowed_write_paths") or []
+                    print(f"  allowed_write_paths: {', '.join(awp) if awp else 'none (read-only)'}")
+                    if info.get("research_access"):
+                        print(f"  research_access: {info['research_access']}")
+                    if info.get("brief_guidance"):
+                        print(f"  brief_guidance: {str(info['brief_guidance']).strip()}")
+                return 0
             if args.personas_cmd == "enable":
                 import eos_blueprints as _eos_bp  # noqa: PLC0415
 
@@ -21474,6 +22181,211 @@ def main(argv: list[str] | None = None) -> int:
                     mode_lbl = "dry-run" if res.get("dry_run") else "enabled"
                     names = ", ".join(res.get("enabled") or []) or "none"
                     print(f"personas enable ({mode_lbl}): {names}")
+                return 0
+            if args.personas_cmd == "disable":
+                clean_slug = str(args.name or "").strip().lower()
+                eos_dir = repo_root / "eos"
+                cfg_path = eos_dir / "eos_repo_config.yaml"
+                if eos_dir.is_symlink() or cfg_path.is_symlink():
+                    raise EosError("Refusing symlinked eos directory or eos_repo_config.yaml")
+                existing_cfg: dict[str, Any] = {}
+                if cfg_path.is_file():
+                    loaded = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+                    if isinstance(loaded, dict):
+                        existing_cfg = loaded
+                raw_personas = existing_cfg.get("personas")
+                personas_map: dict[str, Any] = dict(raw_personas) if isinstance(raw_personas, dict) else {}
+                matched_key = next((k for k in personas_map if str(k).strip().lower() == clean_slug), None)
+                if matched_key is None:
+                    msg = f"Persona {clean_slug!r} is not currently enabled in eos/eos_repo_config.yaml"
+                    if args.as_json:
+                        print(json.dumps({"ok": False, "error": msg}, indent=2))
+                        return 2
+                    raise EosError(msg)
+                dry_run = bool(getattr(args, "dry_run", False))
+                if not dry_run:
+                    personas_map.pop(matched_key, None)
+                    if personas_map:
+                        existing_cfg["personas"] = personas_map
+                    else:
+                        existing_cfg.pop("personas", None)
+                    eos_dir.mkdir(parents=True, exist_ok=True)
+                    eos_config._atomic_write_yaml_mapping(cfg_path, existing_cfg)
+                    eos_config._CONFIG = None
+                res_dis = {
+                    "ok": True,
+                    "dry_run": dry_run,
+                    "disabled": matched_key,
+                    "config_path": str(cfg_path),
+                }
+                if args.as_json:
+                    print(json.dumps(res_dis, indent=2))
+                else:
+                    mode_lbl = "dry-run" if dry_run else "disabled"
+                    print(f"personas disable ({mode_lbl}): {matched_key}")
+                return 0
+            return 2
+        if args.cmd == "panel":
+            import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+            panel_formats = (
+                "open_dialectic",
+                "roundtable",
+                "formal_debate",
+                "standardized_questionnaire",
+                "advisory_review",
+                "management_team",
+                "board_of_directors",
+            )
+            panel_types = (
+                "genius_team",
+                "tiger_team",
+                "user_panel",
+                "management_team",
+                "board_of_directors",
+                "expert_panel",
+            )
+            human_roles = ("moderator", "participant", "observer")
+            turn_modes = ("moderated", "round_robin", "free_form")
+            if args.panel_cmd == "formats":
+                fmt_payload = {
+                    "ok": True,
+                    "formats": list(panel_formats),
+                    "types": list(panel_types),
+                    "human_roles": list(human_roles),
+                    "turn_modes": list(turn_modes),
+                }
+                if args.as_json:
+                    print(json.dumps(fmt_payload, indent=2))
+                else:
+                    print("Dialectical Panel Formats: " + ", ".join(panel_formats))
+                    print("Panel Archetypes (--type): " + ", ".join(panel_types))
+                    print("Human Roles (--human-role): " + ", ".join(human_roles))
+                    print("Turn Modes (--turn-mode): " + ", ".join(turn_modes))
+                return 0
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            p_vars: dict[str, str] = {
+                "topic": str(args.topic),
+                "panel_type": str(args.panel_type),
+                "panel_format": str(args.panel_format),
+            }
+            if getattr(args, "rounds", None) is not None:
+                raw_r = str(args.rounds).strip()
+                if "-" in raw_r:
+                    r_a, r_b = raw_r.split("-", 1)
+                    try:
+                        min_r = max(1, int(r_a.strip()))
+                        max_r = max(min_r, int(r_b.strip()))
+                    except ValueError as exc:
+                        raise EosError(f"Invalid --rounds {raw_r!r}: expected N or MIN-MAX") from exc
+                    p_vars["min_rounds"] = str(min_r)
+                    p_vars["max_rounds"] = str(max_r)
+                else:
+                    try:
+                        max_r = max(1, int(raw_r))
+                    except ValueError as exc:
+                        raise EosError(f"Invalid --rounds {raw_r!r}: expected integer or MIN-MAX") from exc
+                    p_vars["min_rounds"] = str(min(3, max_r))
+                    p_vars["max_rounds"] = str(max_r)
+
+            try:
+                if args.panel_cmd == "plan":
+                    ep_p = (
+                        load_epic(_resolve_epic_dir_for_new(repo_root, args.epic))
+                        if getattr(args, "epic", None)
+                        else None
+                    )
+                    res = _eos_bp.plan_workflow(
+                        "dialectical-panel",
+                        repo_root=repo_root,
+                        variables=p_vars,
+                        epic=ep_p,
+                        epic_mod=sys.modules[__name__] if ep_p is not None else None,
+                        team=getattr(args, "team", None),
+                    )
+                elif args.panel_cmd == "apply":
+                    ep_p = load_epic(_resolve_epic_dir_for_new(repo_root, args.epic))
+                    res = _eos_bp.apply_workflow(
+                        ep_p,
+                        "dialectical-panel",
+                        epic_mod=sys.modules[__name__],
+                        variables=p_vars,
+                        dry_run=bool(getattr(args, "dry_run", False)),
+                        enable_personas=bool(getattr(args, "enable_personas", False)),
+                        team=getattr(args, "team", None),
+                    )
+                else:
+                    return 2
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+
+            res["panel_type"] = str(args.panel_type)
+            res["panel_format"] = str(args.panel_format)
+            res["human_role"] = str(args.human_role)
+            res["turn_mode"] = str(args.turn_mode)
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                mode_lbl = "PLAN" if args.panel_cmd == "plan" else ("DRY RUN" if res.get("dry_run") else "APPLIED")
+                print(
+                    f"panel {mode_lbl} ({res['panel_type']}, format={res['panel_format']}, "
+                    f"human_role={res['human_role']}, turn_mode={res['turn_mode']}): {res['card_count']} cards"
+                )
+                for c in res.get("cards") or []:
+                    deps = ", ".join(c.get("depends_on") or []) or "none"
+                    print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+            return 0
+        if args.cmd == "methodology":
+            import eos_methodologies as _eos_methodologies  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.methodology_cmd == "list":
+                items = _eos_methodologies.index_available_methodologies(
+                    repo_root,
+                    include_user_homes=False,
+                    max_items=500,
+                )
+                kind_f = str(getattr(args, "kind", None) or "").strip().lower()
+                if kind_f:
+                    items = [it for it in items if str(it.get("kind") or "").strip().lower() == kind_f]
+                if args.as_json:
+                    print(json.dumps({"ok": True, "count": len(items), "methodologies": items}, indent=2))
+                else:
+                    if not items:
+                        print("methodologies: none indexed")
+                    else:
+                        for it in items:
+                            print(f"  {it['id']}\t[{it['kind']}]\t{it.get('description', '')}")
+                return 0
+            if args.methodology_cmd == "recommend":
+                query_str = str(getattr(args, "query", "") or "").strip()
+                card_meta: dict[str, Any] | None = None
+                if getattr(args, "card_id", None):
+                    if not getattr(args, "epic", None):
+                        raise EosError("--epic is required when passing --card to methodology recommend")
+                    ep_m = load_epic(_resolve_epic_dir_for_new(repo_root, args.epic))
+                    cards_m, _ = load_cards(ep_m)
+                    if args.card_id not in cards_m:
+                        raise EosError(f"Card {args.card_id!r} not found in {ep_m.name}")
+                    c_obj = cards_m[args.card_id]
+                    card_meta = dict(c_obj.meta)
+                    if not query_str:
+                        query_str = f"{c_obj.id} {c_obj.title}"
+                elif not query_str:
+                    raise EosError("Provide a <query> string or --epic + --card")
+                recs = _eos_methodologies.recommend_methodologies(
+                    repo_root,
+                    query_str,
+                    card_meta=card_meta,
+                    limit=max(1, min(3, int(getattr(args, "limit", 3)))),
+                    include_user_homes=False,
+                )
+                if args.as_json:
+                    print(json.dumps({"ok": True, "query": query_str, "recommendations": recs}, indent=2))
+                else:
+                    txt = _eos_methodologies.format_methodology_recommendations(recs)
+                    print(txt if txt else "(no matching methodologies)")
                 return 0
             return 2
         if args.cmd == "teams":
@@ -23366,6 +24278,7 @@ def main(argv: list[str] | None = None) -> int:
                 owner_pid=args.owner_pid,
                 lane=args.lane,
                 stream=args.stream,
+                force=bool(getattr(args, "force", False)),
             )
             print(f"claimed {args.id} for {args.agent} ({shared_epic.display(path)})")
             for cline in _format_claim_comments_lines(shared_epic, path):
@@ -23840,17 +24753,37 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "brief":
             text = build_brief(
-            epic,
-            args.id,
-            no_recall=bool(getattr(args, "no_recall", False)),
-            no_repo_map=bool(getattr(args, "no_repo_map", False)),
-        )
+                epic,
+                args.id,
+                no_recall=bool(getattr(args, "no_recall", False)),
+                no_repo_map=bool(getattr(args, "no_repo_map", False)),
+                include_user_homes=getattr(args, "include_user_homes", None),
+            )
             if args.out:
                 atomic_write_text(Path(args.out), text, encoding="utf-8")
                 print(f"wrote {args.out}")
             else:
                 sys.stdout.write(text)
             return 0
+        if args.cmd == "loop":
+            if args.loop_cmd == "evaluate":
+                res = evaluate_loop_card(
+                    epic,
+                    args.id,
+                    passed=bool(getattr(args, "passed", False)),
+                    reason=str(getattr(args, "reason", "") or ""),
+                    actor=str(getattr(args, "actor", "coordinator") or "coordinator"),
+                    force=bool(getattr(args, "force", False)),
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"loop evaluate {res['card_id']}: outcome={res['outcome']} action={res['action']} "
+                        f"iter={res['iteration']}/{res['max_iterations']} receipt={res['receipt_path']}"
+                    )
+                return 0
+            return 2
         if args.cmd == "inventory":
             path, count = write_inventory(epic, args.sources)
             print(f"wrote {epic.display(path)}: {count} items from {len(args.sources)} sources")

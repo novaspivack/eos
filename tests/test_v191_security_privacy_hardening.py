@@ -773,7 +773,7 @@ def test_res01_mcp_card_lifecycle_email_cos_and_protocol_version(tmp_path: Path)
     assert init_res["protocolVersion"] == "2025-06-18"
 
     tools_cos = cos_srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert len(tools_cos) == 61
+    assert len(tools_cos) == 67
     cos_names = {t["name"] for t in tools_cos}
     for expected_tool in (
         "eos_card_archive",

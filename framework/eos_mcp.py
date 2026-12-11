@@ -3249,6 +3249,66 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
             epic_hint=ep.display(ep.root),
             card_id=card_id,
         )
+
+    extra_meta: dict[str, Any] = {}
+    raw_persona = args.get("persona")
+    if raw_persona is not None:
+        clean_persona = str(raw_persona).strip()
+        if not clean_persona:
+            raise ValueError("persona must be a non-empty string when provided")
+        extra_meta["persona"] = clean_persona
+
+    raw_acf = args.get("ac_format")
+    eff_acf: str | None = None
+    if raw_acf is not None:
+        eff_acf = str(raw_acf).strip().lower()
+        if eff_acf not in ("freeform", "gherkin"):
+            raise ValueError(f"ac_format must be 'freeform' or 'gherkin', got {raw_acf!r}")
+        extra_meta["ac_format"] = eff_acf
+
+    eff_acceptance: str | None = None
+    if eff_acf == "gherkin":
+        eff_acceptance = (
+            f"Scenario: {str(args['title']).strip()}\n"
+            "  Given <precondition>\n"
+            "  When <action>\n"
+            "  Then <observable outcome>"
+        )
+
+    eff_related = list(args.get("related") or [])
+    if bool(args.get("auto_link", False)):
+        vis_val = str(args.get("visibility") or "").strip().lower()
+        is_priv_card = bool(
+            vis_val in ("private", "local_private", "local_private_gitignored")
+            or epic_mod._is_private_epic_context(ep, server.repo_root)
+        )
+        q_parts = [
+            str(args["title"] or ""),
+            str(args.get("scope") or ""),
+            " ".join(str(t) for t in (args.get("tags") or [])),
+        ]
+        raw_suggested = epic_mod._suggest_related_card_ids(
+            server.repo_root,
+            ep,
+            query_text=" ".join(p for p in q_parts if p).strip(),
+            self_id=card_id,
+            is_private=is_priv_card,
+            limit=3,
+        )
+        if not is_priv_card and raw_suggested:
+            probe_dest = ep.work / f"{card_id}.md"
+            raw_suggested = [
+                rel_ref
+                for rel_ref in raw_suggested
+                if not eos_privacy.check_priv06_references(
+                    server.repo_root,
+                    card_path=probe_dest,
+                    meta={"related": [rel_ref]},
+                    body="",
+                )
+            ]
+        eff_related = list(dict.fromkeys([*eff_related, *raw_suggested]))
+
     path = epic_mod.new_card(
         ep,
         card_id,
@@ -3268,20 +3328,29 @@ def _tool_new_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, An
         kind=args.get("kind"),
         severity=args.get("severity"),
         owns_paths=safe_owns,
-        related=args.get("related"),
+        related=eff_related or None,
         priority=args.get("priority"),
         insert_position=args.get("insert_position"),
+        acceptance=eff_acceptance,
+        extra_meta=extra_meta or None,
         visibility=args.get("visibility"),
         auto_approve_dangerous=False,
     )
     created_ep_dir = path.parent.parent.parent.resolve()
     actual_ep = ep if created_ep_dir == ep.root.resolve() else epic_mod.load_epic(created_ep_dir)
-    return {
+    out: dict[str, Any] = {
         "ok": True,
         "epic": actual_ep.name,
         "card_id": card_id,
         "path": actual_ep.display(path),
     }
+    if "persona" in extra_meta:
+        out["persona"] = extra_meta["persona"]
+    if eff_acf:
+        out["ac_format"] = eff_acf
+    if eff_related:
+        out["related"] = eff_related
+    return out
 
 
 def _tool_bug(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -7385,6 +7454,149 @@ def _tool_email_process_owner(server: "EosMcpServer", args: dict[str, Any]) -> d
     return out
 
 
+def _tool_workflows_list(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+    include_blueprints = bool(args.get("include_blueprints", True))
+    if bool(args.get("workflows_only", False)):
+        include_blueprints = False
+    wfs = _eos_bp.list_workflows(repo_root=server.repo_root, include_blueprints=include_blueprints)
+    return _scrub_host_paths_obj({"ok": True, "count": len(wfs), "workflows": wfs}, server.repo_root)
+
+
+def _tool_workflow_plan(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    ep = None
+    if args.get("epic"):
+        ep, _ = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=None)
+        if exclude_private and ep is not None and eos_privacy.is_epic_in_private_stream(server.repo_root, ep.root):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private epic {ep.name!r} is blocked under MCP profile={server.profile!r}."
+            )
+    raw_vars = args.get("variables")
+    variables: dict[str, str] | None = None
+    if raw_vars is not None:
+        if not isinstance(raw_vars, dict):
+            raise ValueError("variables must be an object mapping variable names to strings")
+        variables = {str(k): str(v) for k, v in raw_vars.items()}
+    max_depth = int(args.get("max_depth", _eos_bp.DEFAULT_MAX_WORKFLOW_DEPTH))
+    team = str(args["team"]).strip() if args.get("team") else None
+    res = _eos_bp.plan_workflow(
+        str(args["name"]),
+        repo_root=server.repo_root,
+        variables=variables,
+        max_depth=max_depth,
+        epic=ep,
+        epic_mod=epic_mod if ep is not None else None,
+        team=team,
+    )
+    return _scrub_host_paths_obj(res, server.repo_root)
+
+
+def _tool_teams_list(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str, Any]:
+    import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+    teams = _eos_bp.list_teams(repo_root=server.repo_root)
+    return _scrub_host_paths_obj({"ok": True, "count": len(teams), "teams": teams}, server.repo_root)
+
+
+def _tool_personas_catalog(server: "EosMcpServer", _args: dict[str, Any]) -> dict[str, Any]:
+    import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+    items = _eos_bp.list_persona_templates(repo_root=server.repo_root)
+    cfg = eos_config.load_repo_config(repo_root=server.repo_root)
+    enabled_map = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
+    enriched = [{**it, "enabled": it["name"] in enabled_map} for it in items]
+    return _scrub_host_paths_obj({"ok": True, "count": len(enriched), "catalog": enriched}, server.repo_root)
+
+
+def _tool_backlog_hygiene(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_hygiene as _eos_hygiene  # noqa: PLC0415
+
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    epic_filter = str(args.get("epic") or "").strip() or None
+    if exclude_private and epic_filter:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        if _is_private_path_or_epic_ref(epic_filter, priv_ids, priv_rels):
+            raise eos_privacy.PrivacyPolicyError(
+                f"Access to private epic {epic_filter!r} is blocked under MCP profile={server.profile!r}."
+            )
+    rep = _eos_hygiene.audit_backlog_hygiene(
+        server.repo_root,
+        epic_filter=epic_filter,
+        stale_days=int(args.get("stale_days", 90)),
+        duplicate_threshold=float(args.get("duplicate_threshold", 0.55)),
+        check_gherkin=bool(args.get("check_gherkin", False)),
+        exclude_private=exclude_private,
+        include_private=bool(args.get("include_private", False)) and (not exclude_private),
+        epic_mod=epic_mod,
+    )
+    out = _scrub_host_paths_obj(dict(rep), server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
+def _tool_bulk_preview(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    import eos_bulk as _eos_bulk  # noqa: PLC0415
+
+    exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
+    epic_arg = args.get("epic")
+    epic_paths: list[str] | None = None
+    if isinstance(epic_arg, str) and epic_arg.strip():
+        if exclude_private:
+            priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+            if _is_private_path_or_epic_ref(epic_arg.strip(), priv_ids, priv_rels):
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Access to private epic {epic_arg!r} is blocked under MCP profile={server.profile!r}."
+                )
+            ep_chk, _ = _resolve_epic_and_card(server.repo_root, epic_arg.strip(), card_id=None)
+            if ep_chk is not None and eos_privacy.is_epic_in_private_stream(server.repo_root, ep_chk.root):
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Access to private epic {ep_chk.name!r} is blocked under MCP profile={server.profile!r}."
+                )
+        epic_paths = [epic_arg.strip()]
+    res = _eos_bulk.run_bulk_card_operation(
+        server.repo_root,
+        epic_paths=epic_paths,
+        all_epics=bool(args.get("all_epics", False)),
+        include_private=bool(args.get("include_private", False)) and (not exclude_private),
+        ids=list(args.get("ids") or []),
+        status_filter=args.get("status"),
+        stage_filter=args.get("stage"),
+        tag_filter=args.get("tag"),
+        lane_filter=args.get("lane"),
+        owner_filter=args.get("owner"),
+        persona_filter=args.get("persona"),
+        match_text=args.get("match"),
+        add_tags=list(args.get("add_tags") or []),
+        remove_tags=list(args.get("remove_tags") or []),
+        set_status=args.get("set_status"),
+        set_owner=args.get("set_owner"),
+        set_lane=args.get("set_lane"),
+        set_stage=args.get("set_stage"),
+        set_priority=args.get("set_priority"),
+        set_persona=args.get("set_persona"),
+        set_ac_format=args.get("set_ac_format"),
+        add_related=list(args.get("add_related") or []),
+        remove_related=list(args.get("remove_related") or []),
+        add_decisions=list(args.get("add_decisions") or []),
+        note=str(args.get("note") or ""),
+        apply=False,
+        epic_mod=epic_mod,
+    )
+    out = _scrub_host_paths_obj(dict(res), server.repo_root)
+    if exclude_private:
+        priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
+        out = _scrub_private_obj_recursive(out, server.repo_root, priv_ids, priv_rels)
+    out["exclude_private"] = exclude_private
+    return out
+
+
 def _build_tool_registry() -> dict[str, McpToolSpec]:
     specs: tuple[McpToolSpec, ...] = (
         # ---- Tier: read (25 tools) ----
@@ -7822,6 +8034,106 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             ),
             handler=_tool_mandate_check_change,
         ),
+        McpToolSpec(
+            name="eos_workflows_list",
+            tier="read",
+            effect_class="read",
+            description="List available composable YAML workflows and loop blueprint fallbacks (strictly read-only).",
+            input_schema=_schema(
+                {
+                    "include_blueprints": {"type": "boolean", "description": "Include single-loop blueprints alongside composable workflows (default: true)."},
+                    "workflows_only": {"type": "boolean", "description": "Return only starter/repo composable workflows (default: false)."},
+                }
+            ),
+            handler=_tool_workflows_list,
+        ),
+        McpToolSpec(
+            name="eos_workflow_plan",
+            tier="read",
+            effect_class="read",
+            description="Expand and preview a composable YAML workflow DAG without modifying any files (strictly read-only).",
+            input_schema=_schema(
+                {
+                    "name": {"type": "string", "description": "Workflow or blueprint slug."},
+                    "variables": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Optional KEY=VALUE variable substitutions."},
+                    "max_depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Maximum nested workflow expansion depth (default: 4, max: 6)."},
+                    "team": {"type": "string", "description": "Optional Named Agent Team slug override."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path (respects card_id_prefix and existing IDs)."},
+                    "exclude_private": {"type": "boolean", "description": "Block inspecting private epics (enforced true in readonly and multi_user modes)."},
+                },
+                required=["name"],
+            ),
+            handler=_tool_workflow_plan,
+        ),
+        McpToolSpec(
+            name="eos_teams_list",
+            tier="read",
+            effect_class="read",
+            description="List available opt-in Named Agent Teams (pure-YAML agent/human rosters, strictly read-only).",
+            input_schema=_schema({}),
+            handler=_tool_teams_list,
+        ),
+        McpToolSpec(
+            name="eos_personas_catalog",
+            tier="read",
+            effect_class="read",
+            description="List the 12-persona opt-in specialist catalog and enabled status in eos_repo_config.yaml (strictly read-only).",
+            input_schema=_schema({}),
+            handler=_tool_personas_catalog,
+        ),
+        McpToolSpec(
+            name="eos_backlog_hygiene",
+            tier="read",
+            effect_class="read",
+            description="Run $0 offline backlog hygiene audit (duplicates, staleness, placeholders, broken DAGs, readiness score).",
+            input_schema=_schema(
+                {
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path filter."},
+                    "stale_days": {"type": "integer", "minimum": 0, "maximum": 3650, "description": "Flag untouched todo/blocked cards older than N days (default: 90)."},
+                    "duplicate_threshold": {"type": "number", "minimum": 0.0, "maximum": 1.0, "description": "Token-Jaccard similarity threshold (default: 0.55)."},
+                    "check_gherkin": {"type": "boolean", "description": "Check scanned cards for Given/When/Then acceptance criteria (default: false)."},
+                    "include_private": {"type": "boolean", "description": "Include private stream partition when allowed by MCP profile (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Omit private streams (enforced true in readonly and multi_user modes)."},
+                }
+            ),
+            handler=_tool_backlog_hygiene,
+        ),
+        McpToolSpec(
+            name="eos_bulk_preview",
+            tier="read",
+            effect_class="read",
+            description="Dry-run preview of bulk card filters and planned changes across epics (strictly read-only; never mutates).",
+            input_schema=_schema(
+                {
+                    "epic": {"type": "string", "description": "Optional target epic ID or repo-relative path."},
+                    "all_epics": {"type": "boolean", "description": "Scan across all repo epics (default: false)."},
+                    "include_private": {"type": "boolean", "description": "Include private streams when allowed by MCP profile (default: false)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams (enforced true in readonly and multi_user modes)."},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Filter to explicit card IDs."},
+                    "status": {"type": "string", "description": "Filter by current card status."},
+                    "stage": {"type": "string", "description": "Filter by current card stage."},
+                    "tag": {"type": "string", "description": "Filter to cards carrying this tag."},
+                    "lane": {"type": "string", "description": "Filter by current lane."},
+                    "owner": {"type": "string", "description": "Filter by current owner."},
+                    "persona": {"type": "string", "description": "Filter by current persona."},
+                    "match": {"type": "string", "description": "Filter to cards matching substring in title/scope/body."},
+                    "add_tags": {"type": "array", "items": {"type": "string"}, "description": "Tags to preview adding."},
+                    "remove_tags": {"type": "array", "items": {"type": "string"}, "description": "Tags to preview removing."},
+                    "set_status": {"type": "string", "description": "Preview status change."},
+                    "set_owner": {"type": "string", "description": "Preview owner change."},
+                    "set_lane": {"type": "string", "description": "Preview lane change."},
+                    "set_stage": {"type": "string", "description": "Preview stage change."},
+                    "set_priority": {"type": "integer", "description": "Preview priority change."},
+                    "set_persona": {"type": "string", "description": "Preview persona change."},
+                    "set_ac_format": {"type": "string", "enum": ["freeform", "gherkin"], "description": "Preview ac_format change."},
+                    "add_related": {"type": "array", "items": {"type": "string"}, "description": "Preview adding related links."},
+                    "remove_related": {"type": "array", "items": {"type": "string"}, "description": "Preview removing related links."},
+                    "add_decisions": {"type": "array", "items": {"type": "string"}, "description": "Preview adding decision links."},
+                    "note": {"type": "string", "description": "Optional preview history note."},
+                }
+            ),
+            handler=_tool_bulk_preview,
+        ),
         # ---- Tier: inbox_intake (1 blind write-only tool) ----
         McpToolSpec(
             name="eos_intake_add",
@@ -7877,6 +8189,13 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "owns_paths": {"type": "array", "items": {"type": "string"}},
                     "tags": {"type": "array", "items": {"type": "string"}},
                     "related": {"type": "array", "items": {"type": "string"}},
+                    "auto_link": {"type": "boolean", "description": "Auto-populate up to 3 'see also' related: links via $0 offline recall (PRIV-06 safe)."},
+                    "persona": {"type": "string", "description": "Optional specialist persona slug for this card."},
+                    "ac_format": {
+                        "type": "string",
+                        "enum": ["freeform", "gherkin"],
+                        "description": "Optional acceptance criteria format ('freeform' or 'gherkin').",
+                    },
                     "priority": {"type": "integer"},
                     "insert_position": {"type": "string", "enum": ["top", "bottom"]},
                     "scope": {"type": "string", "description": "Initial Scope text."},

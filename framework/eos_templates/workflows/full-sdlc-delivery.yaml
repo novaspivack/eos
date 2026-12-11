@@ -14,12 +14,14 @@ vars:
 steps:
   - key: onramp
     include_workflow: product-onramp
+    exclude_steps: [signoff]
     vars:
       product: "{{product}}"
       has_existing_code: "{{has_existing_code}}"
       include_security_precheck: "{{include_security_precheck}}"
   - key: design
     include_workflow: rigorous-design-loop
+    exclude_steps: [signoff]
     depends_on: [onramp]
     vars:
       feature: "{{feature}}"

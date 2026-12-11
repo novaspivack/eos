@@ -15,6 +15,7 @@ vars:
 steps:
   - key: optimize
     include_workflow: evaluator-optimizer
+    exclude_steps: [monotonic_exit]
     vars:
       artifact: "{{artifact}}"
       rubric_path: "{{rubric_path}}"
@@ -25,10 +26,22 @@ steps:
     depends_on: [optimize]
     tags: [bounded-loop, evaluator-optimizer, stall-escalation]
     title: "Verify Exit Contract or Escalate Stall: {{artifact}}"
+    loop:
+      max_iterations: 3
+      exit_condition: "evaluator_pass == true and zero_p0_p1 == true"
+      on_stall: "dialectical-panel"
+      unroll: false
     scope: |
       Check whether {{artifact}} satisfied `evaluator_pass == true and zero_p0_p1 == true` within
-      `max_iterations=3` under a Green Autopilot budget zone. If stalled or regressed after the bounded
+      `max_iterations={{max_iterations}}` under a Green Autopilot budget zone. If stalled or regressed after the bounded
       budget, escalate to `dialectical-panel` before any further refinement attempt.
     acceptance: |
       Exit contract `evaluator_pass == true and zero_p0_p1 == true` verified with zero P0/P1 findings,
       or bounded stall escalation to `dialectical-panel` recorded cleanly.
+  - key: monotonic_exit
+    template: human-gate
+    stage: S3
+    depends_on: [stall_escalation_check]
+    tags: [evaluator-optimizer, signoff]
+    title: "Approve Monotonic Evaluator-Optimizer Exit: {{artifact}}"
+    question: "Approve monotonic exit for {{artifact}} after bounded evaluator-optimizer loop and stall check (max_iterations={{max_iterations}}, min_score={{min_score}})?"

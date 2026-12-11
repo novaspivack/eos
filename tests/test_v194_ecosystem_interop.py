@@ -424,7 +424,7 @@ def test_mcp_2025_06_18_annotations_and_structured_content(tmp_path: Path) -> No
     assert init_res["result"]["protocolVersion"] == "2025-06-18"
 
     tools_res = srv.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert len(tools_res) == 63
+    assert len(tools_res) == 69
     outbound_expected = {
         "eos_skills_catalog_search",
         "eos_skills_propose_external",
