@@ -547,5 +547,183 @@ def test_deps_opt_in_registry_fetcher_major_and_minor_staleness(tmp_path: Path) 
     assert "urllib3" not in by_pkg
 
     md = eos_deps.format_dependency_check_report(online_rep)
-    assert "online-latest-check" in md
+    assert "online-checks" in md
     assert "stale_dependency" in md
+
+
+def test_deps_blocked_versions_and_local_osv_advisories(tmp_path: Path) -> None:
+    repo = tmp_path / "supply-chain-repo"
+    repo.mkdir()
+    (repo / "package.json").write_text(
+        json.dumps(
+            {
+                "name": "web-ui",
+                "dependencies": {
+                    "chalk": "^5.3.0",
+                    "lodash": "4.17.20",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repo / "requirements.txt").write_text("example-pkg==1.2.3\n", encoding="utf-8")
+    _write_repo_config(
+        repo,
+        {
+            "repo_id": "supply-chain-repo",
+            "dependency_policy": {
+                "blocked_versions": {
+                    "npm:chalk": ["<=5.3.0"],
+                    "pypi:example-pkg": ["==1.2.3"],
+                }
+            },
+        },
+    )
+
+    # Local OSV advisories in eos/advisories.json + .eos-local/advisories.json
+    (repo / "eos" / "advisories.json").write_text(
+        json.dumps(
+            {
+                "vulns": [
+                    {
+                        "id": "MAL-2025-4242",
+                        "summary": "Compromised chalk release with credential exfiltration",
+                        "affected": [
+                            {
+                                "package": {"ecosystem": "npm", "name": "chalk"},
+                                "versions": ["5.3.0"],
+                                "ranges": [
+                                    {"type": "SEMVER", "events": [{"introduced": "5.3.0"}, {"fixed": "5.3.1"}]}
+                                ],
+                            }
+                        ],
+                        "references": [{"type": "ADVISORY", "url": "https://osv.dev/vulnerability/MAL-2025-4242"}],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".eos-local" / "advisories.json").write_text(
+        json.dumps(
+            [
+                {
+                    "id": "CVE-2021-23337",
+                    "ecosystem": "npm",
+                    "package": "lodash",
+                    "affected_versions": ["<4.17.21"],
+                    "severity": "moderate",
+                    "fixed_version": "4.17.21",
+                    "summary": "Command injection in lodash template",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    assert rep["offline"] is True
+    assert rep["ok"] is False
+    advs = [f for f in rep["findings"] if f.get("code") == "vulnerable_or_compromised_dependency"]
+    assert rep["summary"]["advisories_count"] == len(advs)
+
+    by_id = {(f["package"], f["advisory_id"]): f for f in advs}
+    assert ("chalk", "BLOCKED-POLICY") in by_id
+    assert by_id[("chalk", "BLOCKED-POLICY")]["severity"] == "error"
+    assert ("example-pkg", "BLOCKED-POLICY") in by_id
+    assert ("chalk", "MAL-2025-4242") in by_id
+    assert by_id[("chalk", "MAL-2025-4242")]["severity"] == "error"
+    assert by_id[("chalk", "MAL-2025-4242")]["advisory_severity"] == "critical"
+    assert by_id[("chalk", "MAL-2025-4242")]["fixed_version"] == "5.3.1"
+    assert ("lodash", "CVE-2021-23337") in by_id
+    assert by_id[("lodash", "CVE-2021-23337")]["severity"] == "warning"
+
+    # Upgrading past all blocked/affected versions yields a clean PASS
+    (repo / "package.json").write_text(
+        json.dumps({"name": "web-ui", "dependencies": {"chalk": "^5.3.1", "lodash": "4.17.21"}}),
+        encoding="utf-8",
+    )
+    (repo / "requirements.txt").write_text("example-pkg==1.2.4\n", encoding="utf-8")
+    clean_rep = eos_deps.check_repo_dependencies(repo, check_installed_python=False)
+    assert clean_rep["ok"] is True
+    assert clean_rep["summary"]["advisories_count"] == 0
+
+
+def test_deps_opt_in_advisory_fetcher_and_symlink_guard(tmp_path: Path) -> None:
+    repo = tmp_path / "online-adv-repo"
+    repo.mkdir()
+    (repo / "package.json").write_text(
+        json.dumps({"name": "svc", "dependencies": {"ansi-styles": "6.2.1"}}),
+        encoding="utf-8",
+    )
+    (repo / "requirements.txt").write_text("httpx==0.27.0\n", encoding="utf-8")
+
+    # Symlinked .eos-local/advisories.json must be refused safely
+    outside_adv = tmp_path / "outside.json"
+    outside_adv.write_text("[]", encoding="utf-8")
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    os.symlink(outside_adv, repo / ".eos-local" / "advisories.json")
+
+    captured_queries: list[dict[str, str]] = []
+
+    def _mock_advisory_fetcher(packages: list[dict[str, str]]) -> list[dict[str, Any]]:
+        captured_queries.extend(packages)
+        return [
+            {
+                "id": "GHSA-9999-xxxx-1111",
+                "summary": "High-severity parser flaw in httpx",
+                "database_specific": {"severity": "HIGH"},
+                "affected": [
+                    {
+                        "package": {"ecosystem": "PyPI", "name": "httpx"},
+                        "ranges": [
+                            {"type": "ECOSYSTEM", "events": [{"introduced": "0.26.0"}, {"fixed": "0.27.2"}]}
+                        ],
+                    }
+                ],
+                "references": [{"type": "ADVISORY", "url": "https://github.com/advisories/GHSA-9999-xxxx-1111"}],
+            },
+            {
+                "id": "MAL-2025-8888",
+                "ecosystem": "npm",
+                "package": "ansi-styles",
+                "versions": ["6.2.1"],
+                "fixed_version": "6.2.2",
+                "summary": "Malicious tarball published on npm",
+                "references": ["https://osv.dev/vulnerability/MAL-2025-8888"],
+            },
+        ]
+
+    rep = eos_deps.check_repo_dependencies(
+        repo,
+        check_installed_python=False,
+        advisory_fetcher=_mock_advisory_fetcher,
+    )
+    assert rep["offline"] is False
+    assert any("symlinked advisory file" in w for w in rep["warnings"])
+    assert any(q["osv_ecosystem"] == "PyPI" and q["name"] == "httpx" for q in captured_queries)
+    assert any(q["osv_ecosystem"] == "npm" and q["name"] == "ansi-styles" for q in captured_queries)
+
+    assert rep["ok"] is False
+    advs = [f for f in rep["findings"] if f.get("code") == "vulnerable_or_compromised_dependency"]
+    assert len(advs) == 2
+    by_id = {f["advisory_id"]: f for f in advs}
+    assert by_id["GHSA-9999-xxxx-1111"]["severity"] == "error"
+    assert by_id["GHSA-9999-xxxx-1111"]["fixed_version"] == "0.27.2"
+    assert by_id["MAL-2025-8888"]["severity"] == "error"
+    assert by_id["MAL-2025-8888"]["advisory_severity"] == "critical"
+
+    md = eos_deps.format_dependency_check_report(rep)
+    assert "FAIL" in md
+    assert "MAL-2025-8888" in md
+    assert "0.27.2" in md
+
+    # Clean pass when advisory_fetcher returns no matching advisories
+    clean_rep = eos_deps.check_repo_dependencies(
+        repo,
+        check_installed_python=False,
+        advisory_fetcher=lambda _pkgs: [],
+    )
+    assert clean_rep["ok"] is True
+    assert clean_rep["summary"]["advisories_count"] == 0

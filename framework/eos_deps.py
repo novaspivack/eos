@@ -385,16 +385,27 @@ def _stdlib_modules() -> frozenset[str]:
 
 
 def _is_symlink_free_within(path: Path, root: Path) -> bool:
-    """Return True if ``path`` and its ancestors up to ``root`` have no symlinks and stay inside ``root``."""
+    """Return True if ``path`` stays inside ``root`` and has no symlinks from ``root`` downwards."""
     try:
         root_res = root.resolve()
-        cur = path
-        while True:
+        # Check relative components from root -> path without falsely tripping on /var or /tmp
+        try:
+            rel_parts = path.relative_to(root).parts
+            cur = root
             if os.path.islink(str(cur)) or cur.is_symlink():
                 return False
-            if cur == root_res or cur == cur.parent:
-                break
-            cur = cur.parent
+            for part in rel_parts:
+                cur = cur / part
+                if os.path.islink(str(cur)) or cur.is_symlink():
+                    return False
+        except ValueError:
+            cur = path
+            while True:
+                if os.path.islink(str(cur)) or cur.is_symlink():
+                    return False
+                if cur == root_res or cur == root or cur == cur.parent:
+                    break
+                cur = cur.parent
         return path.resolve().is_relative_to(root_res)
     except OSError:
         return False
@@ -772,6 +783,17 @@ def _parse_yaml_scalar(raw: str) -> Any:
     return s
 
 
+def _split_yaml_kv(line: str) -> tuple[str, str] | None:
+    """Split a YAML mapping line on ': ' or trailing ':' (preserving colons inside keys like 'npm:chalk')."""
+    s = line.strip()
+    if ": " in s:
+        k, v = s.split(": ", 1)
+        return k.strip(), v.strip()
+    if s.endswith(":"):
+        return s[:-1].strip(), ""
+    return None
+
+
 def _load_dependency_policy_from_repo_config(repo_root: Path) -> dict[str, Any]:
     """Read optional ``dependency_policy:`` section from tracked repo config using pure stdlib."""
     cfg_path: Path | None = None
@@ -817,14 +839,16 @@ def _load_dependency_policy_from_repo_config(repo_root: Path) -> dict[str, Any]:
 
     result: dict[str, Any] = {}
     cur_key: str | None = None
+    cur_subkey: str | None = None
     for rel_indent, content in sec_lines:
         if rel_indent == 0:
+            cur_subkey = None
             if content.startswith("- "):
                 continue
-            if ":" in content:
-                k_part, v_part = content.split(":", 1)
+            kv = _split_yaml_kv(content)
+            if kv is not None:
+                k_part, val_s = kv
                 key = str(_parse_yaml_scalar(k_part))
-                val_s = v_part.strip()
                 if val_s:
                     result[key] = _parse_yaml_scalar(val_s)
                     cur_key = None
@@ -832,19 +856,36 @@ def _load_dependency_policy_from_repo_config(repo_root: Path) -> dict[str, Any]:
                     result[key] = None
                     cur_key = key
         elif cur_key is not None:
-            if content.startswith("- "):
+            if content.startswith("- ") and cur_subkey is not None:
+                sub_map = result.get(cur_key)
+                if isinstance(sub_map, dict):
+                    arr = sub_map.get(cur_subkey)
+                    if not isinstance(arr, list):
+                        arr = []
+                        sub_map[cur_subkey] = arr
+                    arr.append(_parse_yaml_scalar(content[2:]))
+            elif content.startswith("- "):
+                cur_subkey = None
                 existing = result.get(cur_key)
                 if not isinstance(existing, list):
                     existing = []
                     result[cur_key] = existing
                 existing.append(_parse_yaml_scalar(content[2:]))
-            elif ":" in content:
-                existing = result.get(cur_key)
-                if not isinstance(existing, dict):
-                    existing = {}
-                    result[cur_key] = existing
-                sk, sv = content.split(":", 1)
-                existing[str(_parse_yaml_scalar(sk))] = _parse_yaml_scalar(sv)
+            else:
+                kv = _split_yaml_kv(content)
+                if kv is not None:
+                    existing = result.get(cur_key)
+                    if not isinstance(existing, dict):
+                        existing = {}
+                        result[cur_key] = existing
+                    sk, sv_s = kv
+                    subk = str(_parse_yaml_scalar(sk))
+                    if sv_s:
+                        existing[subk] = _parse_yaml_scalar(sv_s)
+                        cur_subkey = None
+                    else:
+                        existing[subk] = None
+                        cur_subkey = subk
     return result
 
 
@@ -1739,6 +1780,320 @@ def _resolve_import_candidate_packages(
 # ---------------------------------------------------------------------------
 
 
+MAX_ADVISORY_FILE_BYTES: int = 4 * 1024 * 1024
+
+_ECOSYSTEM_ALIASES: dict[str, str] = {
+    "pypi": "python",
+    "py": "python",
+    "python": "python",
+    "npm": "node",
+    "node": "node",
+    "js": "node",
+    "ts": "node",
+    "go": "go",
+    "golang": "go",
+    "crates.io": "rust",
+    "cargo": "rust",
+    "rust": "rust",
+}
+_OSV_ECOSYSTEM_MAP: dict[str, str] = {
+    "python": "PyPI",
+    "node": "npm",
+    "go": "Go",
+    "rust": "crates.io",
+}
+
+
+def _normalize_ecosystem(raw: str) -> str:
+    clean = (raw or "").strip().lower()
+    return _ECOSYSTEM_ALIASES.get(clean, clean)
+
+
+def _normalize_pkg_for_ecosystem(eco: str, pkg: str) -> str:
+    if eco == "python":
+        return normalize_package_name(pkg)
+    if eco == "rust":
+        return (pkg or "").strip().lower().replace("_", "-")
+    return (pkg or "").strip().lower()
+
+
+def _to_osv_ecosystem(eco: str) -> str:
+    return _OSV_ECOSYSTEM_MAP.get(eco, eco)
+
+
+def _extract_candidate_version_for_dep(
+    dep: Mapping[str, Any],
+    installed_py: Mapping[str, str],
+) -> list[str]:
+    """Return concrete version strings (installed and/or declared lower-bound) for advisory matching."""
+    versions: list[str] = []
+    eco = dep["ecosystem"]
+    norm = dep["normalized_name"]
+    if eco == "python" and norm in installed_py:
+        iv = str(installed_py[norm]).strip()
+        if iv and iv not in versions:
+            versions.append(iv)
+    spec = str(dep.get("spec") or "").strip()
+    if spec and not dep.get("is_wildcard") and not dep.get("is_direct_url"):
+        clean_spec = spec.lstrip("vV^~=").strip()
+        # Extract first explicit version token (e.g. from "==1.2.3", ">=1.0,<2.0", "^5.3.0")
+        m_full = re.search(r"(?:^|[^0-9A-Za-z])v?(\d+(?:\.\d+)+(?:[-_.a-zA-Z0-9]+)?)", spec)
+        if m_full:
+            tok = m_full.group(1).strip()
+            if tok and tok not in versions:
+                versions.append(tok)
+        else:
+            tup = _extract_semver_tuple(clean_spec)
+            if tup is not None:
+                s_tup = ".".join(str(x) for x in tup)
+                if s_tup not in versions:
+                    versions.append(s_tup)
+    return versions
+
+
+def _version_matches_constraint_list(version_str: str, specs: Sequence[str]) -> bool:
+    """Return True if ``version_str`` matches ANY constraint expression in ``specs``."""
+    v_clean = (version_str or "").strip().lstrip("vV")
+    if not v_clean:
+        return False
+    for raw_spec in specs:
+        sp = str(raw_spec or "").strip()
+        if not sp:
+            continue
+        if sp in ("*", "all"):
+            return True
+        # Bare exact version like "5.3.0"
+        if not sp.startswith(("==", "===", "!=", ">=", "<=", "~=", ">", "<")):
+            sp = f"=={sp.lstrip('vV')}"
+        if version_satisfies_spec(v_clean, sp):
+            return True
+    return False
+
+
+def _normalize_advisory_severity(raw_sev: Any, adv_id: str) -> str:
+    aid = (adv_id or "").strip().upper()
+    if aid.startswith(("MAL-", "YANKED-")):
+        return "critical"
+    if isinstance(raw_sev, str):
+        low = raw_sev.strip().lower()
+        if low in ("critical", "crit"):
+            return "critical"
+        if low == "high":
+            return "high"
+        if low in ("moderate", "medium", "med"):
+            return "moderate"
+        if low == "low":
+            return "low"
+        try:
+            score = float(low)
+            if score >= 9.0:
+                return "critical"
+            if score >= 7.0:
+                return "high"
+            if score >= 4.0:
+                return "moderate"
+            return "low"
+        except ValueError:
+            pass
+    if isinstance(raw_sev, (int, float)):
+        score = float(raw_sev)
+        if score >= 9.0:
+            return "critical"
+        if score >= 7.0:
+            return "high"
+        if score >= 4.0:
+            return "moderate"
+        return "low"
+    if isinstance(raw_sev, list):
+        for item in raw_sev:
+            if isinstance(item, Mapping):
+                s = _normalize_advisory_severity(item.get("score") or item.get("severity"), adv_id)
+                if s in ("critical", "high", "moderate", "low"):
+                    return s
+    return "high"
+
+
+def _extract_osv_ranges_and_fixed(
+    affected_entry: Mapping[str, Any],
+) -> tuple[list[str], list[str], str | None]:
+    exact_versions = [
+        str(v).strip()
+        for v in (affected_entry.get("versions") or [])
+        if str(v).strip()
+    ]
+    range_specs: list[str] = []
+    fixed_ver: str | None = None
+
+    db_spec = affected_entry.get("database_specific")
+    if isinstance(db_spec, Mapping):
+        lk = db_spec.get("last_known_affected_version_range")
+        if isinstance(lk, str) and lk.strip():
+            range_specs.append(lk.strip())
+
+    for rng in affected_entry.get("ranges") or []:
+        if not isinstance(rng, Mapping):
+            continue
+        events = rng.get("events")
+        if not isinstance(events, list):
+            continue
+        introduced: str | None = None
+        for ev in events:
+            if not isinstance(ev, Mapping):
+                continue
+            if "introduced" in ev:
+                introduced = str(ev["introduced"] or "0").strip()
+            elif "fixed" in ev:
+                fix_s = str(ev["fixed"] or "").strip()
+                if fix_s:
+                    if fixed_ver is None:
+                        fixed_ver = fix_s
+                    if introduced and introduced != "0":
+                        range_specs.append(f">={introduced},<{fix_s}")
+                    else:
+                        range_specs.append(f"<{fix_s}")
+                    introduced = None
+            elif "last_affected" in ev:
+                la_s = str(ev["last_affected"] or "").strip()
+                if la_s:
+                    if introduced and introduced != "0":
+                        range_specs.append(f">={introduced},<={la_s}")
+                    else:
+                        range_specs.append(f"<={la_s}")
+                    introduced = None
+        if introduced is not None:
+            if introduced == "0":
+                range_specs.append("*")
+            else:
+                range_specs.append(f">={introduced}")
+
+    return exact_versions, range_specs, fixed_ver
+
+
+def _parse_advisory_records(
+    raw_items: Any,
+    *,
+    source_label: str,
+) -> list[dict[str, Any]]:
+    """Normalize OSV-format or compact advisory records into flat matchable targets."""
+    if isinstance(raw_items, Mapping):
+        records = raw_items.get("vulns") or raw_items.get("advisories") or []
+    elif isinstance(raw_items, list):
+        records = raw_items
+    else:
+        return []
+
+    parsed_targets: list[dict[str, Any]] = []
+    for rec in records:
+        if not isinstance(rec, Mapping):
+            continue
+        adv_id = str(rec.get("id") or "ADVISORY-UNKNOWN").strip()
+        summary = str(rec.get("summary") or rec.get("details") or "").strip()
+        db_sev = (
+            rec.get("database_specific", {}).get("severity")
+            if isinstance(rec.get("database_specific"), Mapping)
+            else None
+        )
+        sev = _normalize_advisory_severity(rec.get("severity") or db_sev, adv_id)
+        refs: list[str] = []
+        for r in rec.get("references") or []:
+            if isinstance(r, str) and r.strip():
+                refs.append(r.strip())
+            elif isinstance(r, Mapping) and isinstance(r.get("url"), str) and r["url"].strip():
+                refs.append(r["url"].strip())
+        top_fixed = str(rec.get("fixed_version") or "").strip() or None
+
+        affected = rec.get("affected")
+        if isinstance(affected, list) and affected:
+            for aff in affected:
+                if not isinstance(aff, Mapping):
+                    continue
+                pkg_obj = aff.get("package")
+                if isinstance(pkg_obj, Mapping):
+                    eco_raw = str(pkg_obj.get("ecosystem") or rec.get("ecosystem") or "")
+                    pkg_raw = str(pkg_obj.get("name") or rec.get("package") or "")
+                else:
+                    eco_raw = str(aff.get("ecosystem") or rec.get("ecosystem") or "")
+                    pkg_raw = str(aff.get("package") or rec.get("package") or "")
+                eco = _normalize_ecosystem(eco_raw)
+                norm_pkg = _normalize_pkg_for_ecosystem(eco, pkg_raw)
+                if not eco or not norm_pkg:
+                    continue
+                exact_vs, range_specs, aff_fixed = _extract_osv_ranges_and_fixed(aff)
+                extra_specs = aff.get("affected_versions") or rec.get("affected_versions") or []
+                if isinstance(extra_specs, str):
+                    extra_specs = [extra_specs]
+                all_specs = [f"=={v}" for v in exact_vs] + range_specs + [str(s) for s in extra_specs]
+                parsed_targets.append(
+                    {
+                        "id": adv_id,
+                        "ecosystem": eco,
+                        "package": pkg_raw,
+                        "normalized_name": norm_pkg,
+                        "specs": all_specs,
+                        "severity": sev,
+                        "summary": summary,
+                        "fixed_version": top_fixed or aff_fixed,
+                        "references": refs,
+                        "source": source_label,
+                    }
+                )
+        else:
+            eco = _normalize_ecosystem(str(rec.get("ecosystem") or ""))
+            pkg_raw = str(rec.get("package") or rec.get("name") or "")
+            norm_pkg = _normalize_pkg_for_ecosystem(eco, pkg_raw)
+            if not eco or not norm_pkg:
+                continue
+            exact_vs = [str(v).strip() for v in (rec.get("versions") or []) if str(v).strip()]
+            aff_specs = rec.get("affected_versions") or []
+            if isinstance(aff_specs, str):
+                aff_specs = [aff_specs]
+            if not exact_vs and not aff_specs and isinstance(rec.get("version"), str) and rec["version"].strip():
+                exact_vs = [rec["version"].strip()]
+            all_specs = [f"=={v}" for v in exact_vs] + [str(s) for s in aff_specs]
+            parsed_targets.append(
+                {
+                    "id": adv_id,
+                    "ecosystem": eco,
+                    "package": pkg_raw,
+                    "normalized_name": norm_pkg,
+                    "specs": all_specs,
+                    "severity": sev,
+                    "summary": summary,
+                    "fixed_version": top_fixed,
+                    "references": refs,
+                    "source": source_label,
+                }
+            )
+    return parsed_targets
+
+
+def _load_local_advisory_targets(
+    repo_root: Path,
+    warnings: list[str],
+) -> list[dict[str, Any]]:
+    targets: list[dict[str, Any]] = []
+    for rel_path in ("eos/advisories.json", ".eos-local/advisories.json"):
+        cand = repo_root / rel_path
+        if not cand.exists() and not cand.is_symlink():
+            continue
+        if not _is_symlink_free_within(cand, repo_root) or not cand.is_file():
+            warnings.append(f"Refusing unsafe or symlinked advisory file {rel_path}")
+            continue
+        try:
+            st = cand.stat()
+            if st.st_size > MAX_ADVISORY_FILE_BYTES:
+                warnings.append(
+                    f"Skipping {rel_path}: exceeds {MAX_ADVISORY_FILE_BYTES} byte size cap"
+                )
+                continue
+            raw_obj = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            warnings.append(f"Failed to read advisory file {rel_path}: {exc}")
+            continue
+        targets.extend(_parse_advisory_records(raw_obj, source_label=rel_path))
+    return targets
+
+
 def _build_effective_policy(
     repo_root: Path,
     explicit_policy: Mapping[str, Any] | None,
@@ -1748,15 +2103,27 @@ def _build_effective_policy(
         "require_version_pins": False,
         "require_lockfile": False,
         "fail_on_stale": False,
+        "fail_on_moderate_advisories": False,
+        "fail_on_all_advisories": False,
+        "fail_on_advisory_fetch_error": False,
         "include_dev": True,
         "banned_packages": {},
         "preferred_replacements": dict(DEFAULT_PREFERRED_REPLACEMENTS),
+        "blocked_versions": {},
         "scan_paths": None,
         "ignore_undeclared_imports": [],
     }
 
     def _merge_layer(layer: Mapping[str, Any]) -> None:
-        for k in ("require_version_pins", "require_lockfile", "fail_on_stale", "include_dev"):
+        for k in (
+            "require_version_pins",
+            "require_lockfile",
+            "fail_on_stale",
+            "fail_on_moderate_advisories",
+            "fail_on_all_advisories",
+            "fail_on_advisory_fetch_error",
+            "include_dev",
+        ):
             if k in layer and layer[k] is not None:
                 merged[k] = bool(layer[k])
         if "scan_paths" in layer and layer["scan_paths"] is not None:
@@ -1796,6 +2163,30 @@ def _build_effective_policy(
                         "reason": f"{old_pkg} is deprecated/replaced; prefer {rep_s}.",
                     }
 
+        raw_blocked = layer.get("blocked_versions")
+        if isinstance(raw_blocked, Mapping):
+            for key_raw, specs_val in raw_blocked.items():
+                key_s = str(key_raw).strip()
+                if ":" in key_s:
+                    eco_part, pkg_part = key_s.split(":", 1)
+                    eco_norm = _normalize_ecosystem(eco_part)
+                    pkg_norm = _normalize_pkg_for_ecosystem(eco_norm, pkg_part)
+                    canon_key = f"{eco_norm}:{pkg_norm}"
+                else:
+                    pkg_norm = normalize_package_name(key_s)
+                    canon_key = pkg_norm
+                if isinstance(specs_val, str):
+                    spec_list = [specs_val.strip()] if specs_val.strip() else []
+                elif isinstance(specs_val, (list, tuple, set)):
+                    spec_list = [str(x).strip() for x in specs_val if str(x).strip()]
+                else:
+                    spec_list = []
+                if spec_list:
+                    existing_list = merged["blocked_versions"].setdefault(canon_key, [])
+                    for sp_item in spec_list:
+                        if sp_item not in existing_list:
+                            existing_list.append(sp_item)
+
     if repo_cfg_policy:
         _merge_layer(repo_cfg_policy)
     if explicit_policy:
@@ -1809,10 +2200,11 @@ def check_repo_dependencies(
     check_installed_python: bool = True,
     policy: Mapping[str, Any] | None = None,
     registry_fetcher: Callable[[str, str], str | None] | None = None,
+    advisory_fetcher: Callable[[list[dict[str, str]]], list[dict[str, Any]]] | None = None,
     scan_paths: Sequence[str | Path] | None = None,
     installed_distributions: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Audit repository dependency manifests, lockfiles, pins, policy, and imports offline-first.
+    """Audit repository dependency manifests, lockfiles, pins, policy, advisories, and imports offline-first.
 
     Args:
         repo_root: Target repository root path.
@@ -1821,16 +2213,19 @@ def check_repo_dependencies(
         policy: Optional ``dependency_policy`` mapping overriding/extending repo config.
         registry_fetcher: Optional ``(ecosystem, package_name) -> latest_version | None``
             callback for opt-in online latest-version checks. ``None`` keeps execution 100% offline.
+        advisory_fetcher: Optional ``(packages) -> list[advisory_dict]`` callback for opt-in
+            online OSV / security-incident advisory checks. ``None`` keeps execution 100% offline.
         scan_paths: Optional paths to scan for undeclared Python AST imports.
         installed_distributions: Optional mapping of installed Python package versions for
             deterministic offline testing (defaults to ``importlib.metadata.distributions()``).
     """
     root = Path(repo_root).expanduser()
+    is_offline = (registry_fetcher is None) and (advisory_fetcher is None)
     if not root.exists() or not root.is_dir():
         return {
             "ok": False,
             "repo_root": str(root),
-            "offline": registry_fetcher is None,
+            "offline": is_offline,
             "manifests": [],
             "lockfiles": [],
             "ecosystems": [],
@@ -1838,6 +2233,7 @@ def check_repo_dependencies(
             "findings": [
                 {
                     "severity": "error",
+                    "code": "invalid_repo_root",
                     "kind": "invalid_repo_root",
                     "ecosystem": "eos",
                     "package": None,
@@ -1857,6 +2253,7 @@ def check_repo_dependencies(
                 "undeclared_imports_count": 0,
                 "missing_lockfiles_count": 0,
                 "stale_count": 0,
+                "advisories_count": 0,
             },
             "policy": {},
             "warnings": [],
@@ -2177,7 +2574,160 @@ def check_repo_dependencies(
                 }
             )
 
-    # 5. Opt-in online latest-version staleness check
+    # 5. Offline blocked_versions + local OSV advisories + opt-in online advisory_fetcher
+    blocked_versions_map: dict[str, list[str]] = eff_policy.get("blocked_versions") or {}
+    advisory_targets = _load_local_advisory_targets(root_res, warnings)
+
+    if advisory_fetcher is not None:
+        query_pkgs: list[dict[str, str]] = []
+        seen_query_keys: set[tuple[str, str, str]] = set()
+        for dep in dependencies:
+            eco = dep["ecosystem"]
+            pkg = dep["name"]
+            c_vers = _extract_candidate_version_for_dep(dep, installed_py)
+            if not c_vers:
+                c_vers = [""]
+            for cv in c_vers:
+                qk = (eco, _normalize_pkg_for_ecosystem(eco, pkg), cv)
+                if qk in seen_query_keys:
+                    continue
+                seen_query_keys.add(qk)
+                query_pkgs.append(
+                    {
+                        "ecosystem": eco,
+                        "osv_ecosystem": _to_osv_ecosystem(eco),
+                        "name": pkg,
+                        "package": pkg,
+                        "version": cv,
+                    }
+                )
+        if query_pkgs:
+            try:
+                fetched_advs = advisory_fetcher(query_pkgs)
+                advisory_targets.extend(
+                    _parse_advisory_records(fetched_advs, source_label="online_advisory_fetcher")
+                )
+            except Exception as exc:  # noqa: BLE001
+                msg = f"advisory_fetcher failed: {exc}"
+                if eff_policy.get("fail_on_advisory_fetch_error"):
+                    findings.append(
+                        {
+                            "severity": "error",
+                            "code": "advisory_fetch_error",
+                            "kind": "advisory_fetch_error",
+                            "ecosystem": "eos",
+                            "package": None,
+                            "message": msg,
+                        }
+                    )
+                else:
+                    warnings.append(msg)
+
+    seen_advisory_hits: set[tuple[str, str, str, str]] = set()
+    for dep in dependencies:
+        eco = dep["ecosystem"]
+        pkg = dep["name"]
+        pkg_eco_norm = _normalize_pkg_for_ecosystem(eco, pkg)
+        cand_versions = _extract_candidate_version_for_dep(dep, installed_py)
+
+        # 5a. dependency_policy.blocked_versions
+        blocked_specs: list[str] = []
+        for bkey in (f"{eco}:{pkg_eco_norm}", pkg_eco_norm):
+            if bkey in blocked_versions_map:
+                blocked_specs.extend(blocked_versions_map[bkey])
+        if blocked_specs:
+            matched_ver: str | None = None
+            for cv in cand_versions:
+                if _version_matches_constraint_list(cv, blocked_specs):
+                    matched_ver = cv
+                    break
+            if matched_ver is not None:
+                hit_key = (eco, pkg_eco_norm, "BLOCKED-POLICY", matched_ver)
+                if hit_key not in seen_advisory_hits:
+                    seen_advisory_hits.add(hit_key)
+                    repl_info = repl_map.get(pkg_eco_norm)
+                    repl_hint = (
+                        f" Switch to {repl_info['replacement']!r}."
+                        if repl_info and repl_info.get("replacement")
+                        else ""
+                    )
+                    findings.append(
+                        {
+                            "severity": "error",
+                            "code": "vulnerable_or_compromised_dependency",
+                            "kind": "vulnerable_or_compromised_dependency",
+                            "ecosystem": eco,
+                            "package": pkg,
+                            "normalized_name": pkg_eco_norm,
+                            "version": matched_ver,
+                            "blocked_specs": list(blocked_specs),
+                            "advisory_id": "BLOCKED-POLICY",
+                            "advisory_severity": "critical",
+                            "fixed_version": None,
+                            "references": [],
+                            "source": "dependency_policy.blocked_versions",
+                            "manifest": dep["manifest"],
+                            "message": (
+                                f"{dep['manifest']}: {pkg} ({eco}) version {matched_ver} matches blocked "
+                                f"policy {blocked_specs!r}; upgrade outside the blocked range.{repl_hint}"
+                            ),
+                        }
+                    )
+
+        # 5b. Local & online OSV advisory matching
+        for adv in advisory_targets:
+            if adv["ecosystem"] != eco or adv["normalized_name"] != pkg_eco_norm:
+                continue
+            matched_ver = None
+            for cv in cand_versions:
+                if _version_matches_constraint_list(cv, adv["specs"]):
+                    matched_ver = cv
+                    break
+            if matched_ver is None:
+                continue
+            hit_key = (eco, pkg_eco_norm, adv["id"], matched_ver)
+            if hit_key in seen_advisory_hits:
+                continue
+            seen_advisory_hits.add(hit_key)
+
+            adv_sev = adv["severity"]
+            is_blocking = (
+                adv_sev in ("critical", "high")
+                or adv["id"].upper().startswith(("MAL-", "YANKED-"))
+                or bool(eff_policy.get("fail_on_all_advisories"))
+                or (adv_sev == "moderate" and bool(eff_policy.get("fail_on_moderate_advisories")))
+            )
+            fixed_ver = adv.get("fixed_version")
+            guidance = (
+                f"Upgrade to >= {fixed_ver}."
+                if fixed_ver
+                else "Remove or replace this compromised/vulnerable dependency immediately."
+            )
+            summary_txt = adv.get("summary") or "Known security or compromised-package advisory"
+            findings.append(
+                {
+                    "severity": "error" if is_blocking else "warning",
+                    "code": "vulnerable_or_compromised_dependency",
+                    "kind": "vulnerable_or_compromised_dependency",
+                    "ecosystem": eco,
+                    "package": pkg,
+                    "normalized_name": pkg_eco_norm,
+                    "version": matched_ver,
+                    "advisory_id": adv["id"],
+                    "advisory_severity": adv_sev,
+                    "summary": summary_txt,
+                    "fixed_version": fixed_ver,
+                    "references": list(adv.get("references") or []),
+                    "source": adv["source"],
+                    "manifest": dep["manifest"],
+                    "message": (
+                        f"{dep['manifest']}: {pkg}=={matched_ver} ({eco}) affected by "
+                        f"{adv['id']} [{adv_sev.upper()}]: {summary_txt} {guidance}"
+                    ),
+                }
+            )
+
+    # 6. Opt-in online latest-version staleness check
     if registry_fetcher is not None:
         checked_remote: set[tuple[str, str]] = set()
         for dep in dependencies:
@@ -2252,12 +2802,15 @@ def check_repo_dependencies(
         "undeclared_imports_count": sum(1 for f in findings if f.get("kind") == "undeclared_import"),
         "missing_lockfiles_count": sum(1 for f in findings if f.get("kind") == "missing_lockfile"),
         "stale_count": sum(1 for f in findings if f.get("kind") == "stale_dependency"),
+        "advisories_count": sum(
+            1 for f in findings if f.get("kind") == "vulnerable_or_compromised_dependency"
+        ),
     }
 
     return {
         "ok": errors_count == 0,
         "repo_root": str(root_res),
-        "offline": registry_fetcher is None,
+        "offline": is_offline,
         "manifests": manifests,
         "lockfiles": lockfiles,
         "ecosystems": ecosystems,
@@ -2280,7 +2833,7 @@ def format_dependency_check_report(report: Mapping[str, Any]) -> str:
     warnings = report.get("warnings") or []
 
     status_label = "PASS" if ok else "FAIL"
-    mode_label = "offline" if offline else "online-latest-check"
+    mode_label = "offline" if offline else "online-checks"
     lines: list[str] = [
         f"## Dependency Hygiene Check — **{status_label}** ({mode_label})",
         "",
@@ -2295,7 +2848,8 @@ def format_dependency_check_report(report: Mapping[str, Any]) -> str:
         (
             f"- **Dependencies:** {summary.get('total_dependencies', 0)} · "
             f"**Errors:** {summary.get('errors_count', 0)} · "
-            f"**Warnings:** {summary.get('warnings_count', 0)}"
+            f"**Warnings:** {summary.get('warnings_count', 0)} · "
+            f"**Advisories:** {summary.get('advisories_count', 0)}"
         ),
     ]
 
@@ -2307,9 +2861,13 @@ def format_dependency_check_report(report: Mapping[str, Any]) -> str:
             kind = str(f.get("kind") or "issue")
             eco = str(f.get("ecosystem") or "unknown")
             msg = str(f.get("message") or "")
-            repl = f.get("replacement")
-            hint = f" (replacement: `{repl}`)" if repl else ""
-            lines.append(f"- **[{sev}]** `{eco}` `{kind}`: {msg}{hint}")
+            hints: list[str] = []
+            if f.get("replacement"):
+                hints.append(f"replacement: `{f['replacement']}`")
+            if f.get("fixed_version"):
+                hints.append(f"fixed: `{f['fixed_version']}`")
+            hint_str = f" ({'; '.join(hints)})" if hints else ""
+            lines.append(f"- **[{sev}]** `{eco}` `{kind}`: {msg}{hint_str}")
 
     if warnings:
         lines.append("")
@@ -2324,6 +2882,7 @@ __all__ = [
     "DEFAULT_PREFERRED_REPLACEMENTS",
     "IMPORT_TO_PACKAGE_MAP",
     "LOCKFILES_BY_ECOSYSTEM",
+    "MAX_ADVISORY_FILE_BYTES",
     "check_repo_dependencies",
     "format_dependency_check_report",
     "normalize_package_name",
