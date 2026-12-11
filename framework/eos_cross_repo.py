@@ -41,10 +41,11 @@ import yaml
 try:
     import eos_config
     import eos_privacy
+    import eos_secret_patterns
     import eos_security
     import eos_trust
 except ImportError:  # pragma: no cover - package-relative fallback
-    from . import eos_config, eos_privacy, eos_security, eos_trust
+    from . import eos_config, eos_privacy, eos_secret_patterns, eos_security, eos_trust
 
 
 ET_ZONE = ZoneInfo("America/New_York")
@@ -1470,7 +1471,759 @@ def evaluate_repo_cross_links(
     }
 
 
+ALLOWED_RELATED_REPO_ACCESS_MODES: frozenset[str] = frozenset(
+    {"read_only", "read_only_reference"}
+)
+_DISALLOWED_PUBLIC_RELATED_REPO_KEYS: frozenset[str] = frozenset(
+    {"local_path", "path", "repo_root", "root", "checkout_path", "fs_path"}
+)
+_WINDOWS_DRIVE_PATH_RE = re.compile(r"(?:^|\s)[A-Za-z]:[/\\]")
+_TILDE_PATH_RE = re.compile(r"(?:^|\s)~(?:[/\\]|$)")
+_PARENT_TRAVERSAL_RE = re.compile(r"(?:^|[/\\])\.\.(?:[/\\]|$)")
+_HTTPS_URL_RE = re.compile(r"^https://[^\s@/?#]+(?:/[^\s]*)?$", re.IGNORECASE)
+
+
+def _detect_raw_local_path_reason(value: str, *, strict_path_like: bool = False) -> str | None:
+    """Detect raw local filesystem paths, traversal, tilde, or file:// URIs in config values."""
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s:
+        return None
+    if "\x00" in s:
+        return "NUL byte disallowed"
+    if eos_secret_patterns.LOCAL_HOME_PATH_PATTERN.search(s):
+        return "local user home path disallowed (use slug resolved via ~/.eos/repos.json)"
+    if "file://" in s.lower():
+        return "file:// URI disallowed"
+    if _WINDOWS_DRIVE_PATH_RE.search(s):
+        return "Windows drive path disallowed"
+    if _TILDE_PATH_RE.search(s):
+        return "tilde home path (~) disallowed"
+    if s == ".." or _PARENT_TRAVERSAL_RE.search(s) or ".." in Path(s).parts:
+        return "parent-directory traversal (..) disallowed"
+    if strict_path_like:
+        if s.startswith(("/", "\\")):
+            return "absolute filesystem path disallowed"
+        if "\\" in s:
+            return "backslash filesystem path disallowed"
+    return None
+
+
+def _find_tracked_repo_config_path(repo_root: Path) -> Path | None:
+    for rel in ("eos/eos_repo_config.yaml", "framework/eos_repo_config.yaml"):
+        cand = repo_root / rel
+        if cand.is_symlink() or cand.exists():
+            return cand
+    return None
+
+
+def _coerce_related_repo_items(raw_section: Any) -> tuple[list[tuple[str | None, Any]], str | None]:
+    """Normalize ``related_repos`` list or mapping into ``[(slug_hint, entry)]``."""
+    if raw_section is None:
+        return [], None
+    if isinstance(raw_section, list):
+        return [(None, item) for item in raw_section], None
+    if isinstance(raw_section, Mapping):
+        items: list[tuple[str | None, Any]] = []
+        for k, v in raw_section.items():
+            items.append((str(k).strip(), v))
+        return items, None
+    return [], f"related_repos must be a list or mapping, got {type(raw_section).__name__}"
+
+
+def _read_yaml_mapping_or_list_readonly(
+    path: Path,
+    *,
+    repo_root: Path,
+) -> tuple[Any, str | None]:
+    """Read YAML safely without following symlinks or escaping ``repo_root``."""
+    if os.path.islink(str(path)) or path.is_symlink():
+        return None, f"Refusing symlinked config file {path}"
+    sym_err = _validate_symlink_free(path)
+    if sym_err:
+        return None, f"{path}: {sym_err}"
+    try:
+        resolved = path.resolve()
+        root_resolved = repo_root.resolve()
+    except OSError as exc:
+        return None, f"Unable to resolve {path}: {exc}"
+    if not resolved.is_relative_to(root_resolved):
+        return None, f"Refusing config path outside repository root: {path}"
+    if not resolved.is_file():
+        return None, None
+    try:
+        raw_text = resolved.read_text(encoding="utf-8")
+    except OSError as exc:
+        return None, f"Failed to read {path}: {exc}"
+    if not raw_text.strip():
+        return {}, None
+    try:
+        loaded = eos_config.yaml_safe_load(raw_text)
+    except yaml.YAMLError as exc:
+        return None, f"Invalid YAML in {path}: {exc}"
+    return loaded, None
+
+
+def _normalize_and_validate_related_entry(
+    raw_entry: Any,
+    *,
+    slug_hint: str | None,
+    source_kind: str,
+    source_rel: str,
+    is_public: bool,
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    """Validate one related_repos entry and return ``(normalized_entry, findings)``."""
+    findings: list[dict[str, Any]] = []
+
+    def _add_finding(
+        severity: str,
+        code: str,
+        field: str,
+        message: str,
+        *,
+        slug_val: str = "",
+        privacy: bool = False,
+    ) -> None:
+        findings.append(
+            {
+                "severity": severity,
+                "code": code,
+                "field": field,
+                "slug": slug_val or None,
+                "source": source_rel,
+                "privacy": privacy,
+                "message": message,
+            }
+        )
+
+    if not isinstance(raw_entry, Mapping):
+        _add_finding(
+            "error",
+            "invalid_entry_type",
+            "related_repos",
+            f"related_repos entry in {source_rel} must be a mapping, got {type(raw_entry).__name__}",
+        )
+        return None, findings
+
+    raw_slug = raw_entry.get("slug")
+    if raw_slug is None and slug_hint is not None:
+        raw_slug = slug_hint
+    slug_str = str(raw_slug).strip() if isinstance(raw_slug, str) else ""
+
+    if is_public:
+        for bad_key in sorted(_DISALLOWED_PUBLIC_RELATED_REPO_KEYS):
+            if bad_key in raw_entry and raw_entry.get(bad_key) not in (None, ""):
+                _add_finding(
+                    "error",
+                    "raw_local_path_forbidden",
+                    bad_key,
+                    f"Public config {source_rel} must not contain local path field {bad_key!r} (PRIV-06); resolve via slug in ~/.eos/repos.json",
+                    slug_val=slug_str,
+                    privacy=True,
+                )
+
+    slug_valid = True
+    if not slug_str:
+        slug_valid = False
+        _add_finding(
+            "error",
+            "missing_slug",
+            "slug",
+            f"related_repos entry in {source_rel} is missing required 'slug'",
+        )
+    else:
+        path_reason = _detect_raw_local_path_reason(slug_str, strict_path_like=True)
+        if path_reason:
+            slug_valid = False
+            _add_finding(
+                "error",
+                "raw_local_path_in_slug",
+                "slug",
+                f"Invalid slug {slug_str!r} in {source_rel}: {path_reason}",
+                slug_val=slug_str,
+                privacy=is_public,
+            )
+        elif (
+            _has_control_or_whitespace(slug_str)
+            or not REPO_SLUG_RE.fullmatch(slug_str)
+            or ".." in slug_str
+            or slug_str.endswith(".")
+        ):
+            slug_valid = False
+            _add_finding(
+                "error",
+                "invalid_slug",
+                "slug",
+                f"Invalid repository slug {slug_str!r} in {source_rel} (expected {REPO_SLUG_RE.pattern})",
+                slug_val=slug_str,
+            )
+
+    raw_purpose = raw_entry.get("purpose")
+    purpose_str = raw_purpose.strip() if isinstance(raw_purpose, str) else ""
+    if not purpose_str:
+        _add_finding(
+            "error",
+            "missing_purpose",
+            "purpose",
+            f"related_repos[{slug_str or '?'}] in {source_rel} is missing required plain-English 'purpose'",
+            slug_val=slug_str,
+        )
+    elif is_public:
+        p_reason = _detect_raw_local_path_reason(purpose_str, strict_path_like=False)
+        if p_reason:
+            _add_finding(
+                "error",
+                "raw_local_path_in_purpose",
+                "purpose",
+                f"related_repos[{slug_str or '?'}].purpose in {source_rel}: {p_reason}",
+                slug_val=slug_str,
+                privacy=True,
+            )
+
+    raw_access = raw_entry.get("access")
+    if raw_access is None or (isinstance(raw_access, str) and not raw_access.strip()):
+        access_str = "read_only"
+    elif isinstance(raw_access, str):
+        access_str = raw_access.strip()
+    else:
+        access_str = str(raw_access).strip()
+
+    if access_str not in ALLOWED_RELATED_REPO_ACCESS_MODES:
+        _add_finding(
+            "error",
+            "disallowed_access_mode",
+            "access",
+            (
+                f"related_repos[{slug_str or '?'}].access={access_str!r} in {source_rel} is disallowed; "
+                f"only {sorted(ALLOWED_RELATED_REPO_ACCESS_MODES)} allowed (no-changes-outside-your-repo)"
+            ),
+            slug_val=slug_str,
+        )
+
+    raw_url = raw_entry.get("repo_url")
+    repo_url: str | None = None
+    if raw_url not in (None, ""):
+        if not isinstance(raw_url, str):
+            _add_finding(
+                "error",
+                "invalid_repo_url",
+                "repo_url",
+                f"related_repos[{slug_str or '?'}].repo_url must be a string",
+                slug_val=slug_str,
+            )
+        else:
+            url_cand = raw_url.strip()
+            url_path_reason = _detect_raw_local_path_reason(url_cand, strict_path_like=True)
+            if url_path_reason:
+                _add_finding(
+                    "error",
+                    "raw_local_path_in_repo_url",
+                    "repo_url",
+                    f"related_repos[{slug_str or '?'}].repo_url in {source_rel}: {url_path_reason}",
+                    slug_val=slug_str,
+                    privacy=is_public,
+                )
+            elif not _HTTPS_URL_RE.fullmatch(url_cand) or "@" in url_cand.split("://", 1)[-1].split("/", 1)[0]:
+                _add_finding(
+                    "error",
+                    "unsafe_repo_url",
+                    "repo_url",
+                    f"related_repos[{slug_str or '?'}].repo_url must be a credential-free https:// URL (got {url_cand!r})",
+                    slug_val=slug_str,
+                )
+            else:
+                repo_url = url_cand
+
+    raw_pkg = raw_entry.get("package")
+    package: str | None = None
+    if raw_pkg not in (None, ""):
+        if isinstance(raw_pkg, str):
+            pkg_s = raw_pkg.strip()
+            pkg_reason = _detect_raw_local_path_reason(pkg_s, strict_path_like=True)
+            if pkg_reason and is_public:
+                _add_finding(
+                    "error",
+                    "raw_local_path_in_package",
+                    "package",
+                    f"related_repos[{slug_str or '?'}].package in {source_rel}: {pkg_reason}",
+                    slug_val=slug_str,
+                    privacy=True,
+                )
+            else:
+                package = pkg_s
+        else:
+            _add_finding(
+                "error",
+                "invalid_package",
+                "package",
+                f"related_repos[{slug_str or '?'}].package must be a string",
+                slug_val=slug_str,
+            )
+
+    raw_entrypoints = raw_entry.get("reuse_entrypoints")
+    reuse_entrypoints: list[str] = []
+    if raw_entrypoints is not None:
+        if isinstance(raw_entrypoints, str):
+            ep_items: list[Any] = [raw_entrypoints]
+        elif isinstance(raw_entrypoints, (list, tuple)):
+            ep_items = list(raw_entrypoints)
+        else:
+            ep_items = []
+            _add_finding(
+                "error",
+                "invalid_reuse_entrypoints",
+                "reuse_entrypoints",
+                f"related_repos[{slug_str or '?'}].reuse_entrypoints must be a list of strings",
+                slug_val=slug_str,
+            )
+        for ep_item in ep_items:
+            if not isinstance(ep_item, str) or not ep_item.strip():
+                _add_finding(
+                    "error",
+                    "invalid_reuse_entrypoint_item",
+                    "reuse_entrypoints",
+                    f"related_repos[{slug_str or '?'}].reuse_entrypoints items must be non-empty strings",
+                    slug_val=slug_str,
+                )
+                continue
+            ep_s = ep_item.strip()
+            ep_reason = _detect_raw_local_path_reason(ep_s, strict_path_like=True)
+            if ep_reason:
+                _add_finding(
+                    "error",
+                    "raw_local_path_in_entrypoint",
+                    "reuse_entrypoints",
+                    f"related_repos[{slug_str or '?'}].reuse_entrypoints item {ep_s!r} in {source_rel}: {ep_reason}",
+                    slug_val=slug_str,
+                    privacy=is_public,
+                )
+                continue
+            reuse_entrypoints.append(eos_security.sanitize_untrusted_text(ep_s))
+
+    raw_notes = raw_entry.get("integration_notes")
+    integration_notes: str | None = None
+    if raw_notes not in (None, ""):
+        if isinstance(raw_notes, str):
+            notes_s = raw_notes.strip()
+            if is_public:
+                n_reason = _detect_raw_local_path_reason(notes_s, strict_path_like=False)
+                if n_reason:
+                    _add_finding(
+                        "error",
+                        "raw_local_path_in_notes",
+                        "integration_notes",
+                        f"related_repos[{slug_str or '?'}].integration_notes in {source_rel}: {n_reason}",
+                        slug_val=slug_str,
+                        privacy=True,
+                    )
+            integration_notes = eos_security.sanitize_untrusted_text(notes_s)
+        else:
+            _add_finding(
+                "error",
+                "invalid_integration_notes",
+                "integration_notes",
+                f"related_repos[{slug_str or '?'}].integration_notes must be a string",
+                slug_val=slug_str,
+            )
+
+    def _opt_str_field(key: str) -> str | None:
+        val = raw_entry.get(key)
+        if val in (None, ""):
+            return None
+        return eos_security.sanitize_untrusted_text(str(val).strip())
+
+    has_errors = any(f["severity"] == "error" for f in findings)
+    entry_out = {
+        "slug": slug_str,
+        "slug_valid": slug_valid,
+        "valid": not has_errors,
+        "source": source_kind,
+        "source_path": source_rel,
+        "private": not is_public,
+        "repo_url": repo_url,
+        "package": package,
+        "purpose": eos_security.sanitize_untrusted_text(purpose_str) if purpose_str else "",
+        "access": access_str,
+        "reuse_entrypoints": reuse_entrypoints,
+        "integration_notes": integration_notes,
+        "version_pin": _opt_str_field("version_pin"),
+        "min_version": _opt_str_field("min_version"),
+        "local_checkout_available": False,
+        "local_path": None,
+        "security_verified": None,
+        "security_detail": None,
+        "warnings": [],
+        "errors": [f["message"] for f in findings if f["severity"] == "error"],
+    }
+    return entry_out, findings
+
+
+def validate_related_repos_config(repo_root: Path | str) -> list[dict[str, Any]]:
+    """Validate tracked ``eos/eos_repo_config.yaml`` ``related_repos`` entries for PRIV-06 & schema safety.
+
+    Flags raw local home/filesystem paths, ``..``, ``~``, Windows paths, ``file://`` URIs,
+    invalid slugs, missing ``purpose``, and non-read-only ``access`` modes.
+    """
+    root = Path(repo_root).expanduser()
+    sym_err = _validate_symlink_free(root)
+    if sym_err:
+        return [
+            {
+                "severity": "error",
+                "code": "symlink_repo_root",
+                "field": "repo_root",
+                "slug": None,
+                "source": str(root),
+                "privacy": True,
+                "message": sym_err,
+            }
+        ]
+    root_res = root.resolve()
+    cfg_path = _find_tracked_repo_config_path(root_res)
+    if cfg_path is None:
+        return []
+    try:
+        rel_cfg = cfg_path.relative_to(root_res).as_posix()
+    except ValueError:
+        rel_cfg = str(cfg_path)
+
+    loaded, read_err = _read_yaml_mapping_or_list_readonly(cfg_path, repo_root=root_res)
+    if read_err:
+        return [
+            {
+                "severity": "error",
+                "code": "config_read_error",
+                "field": "related_repos",
+                "slug": None,
+                "source": rel_cfg,
+                "privacy": False,
+                "message": read_err,
+            }
+        ]
+    if not isinstance(loaded, Mapping) or "related_repos" not in loaded:
+        return []
+
+    items, container_err = _coerce_related_repo_items(loaded.get("related_repos"))
+    if container_err:
+        return [
+            {
+                "severity": "error",
+                "code": "invalid_related_repos_container",
+                "field": "related_repos",
+                "slug": None,
+                "source": rel_cfg,
+                "privacy": False,
+                "message": container_err,
+            }
+        ]
+
+    findings: list[dict[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for slug_hint, raw_item in items:
+        entry_out, entry_findings = _normalize_and_validate_related_entry(
+            raw_item,
+            slug_hint=slug_hint,
+            source_kind="tracked",
+            source_rel=rel_cfg,
+            is_public=True,
+        )
+        findings.extend(entry_findings)
+        if entry_out and entry_out["slug"]:
+            s_val = entry_out["slug"]
+            if s_val in seen_slugs:
+                findings.append(
+                    {
+                        "severity": "warning",
+                        "code": "duplicate_slug",
+                        "field": "slug",
+                        "slug": s_val,
+                        "source": rel_cfg,
+                        "privacy": False,
+                        "message": f"Duplicate related_repos slug {s_val!r} in {rel_cfg}",
+                    }
+                )
+            seen_slugs.add(s_val)
+    return findings
+
+
+def load_related_repos_catalog(
+    repo_root: Path | str,
+    *,
+    include_local: bool = True,
+    exclude_private: bool = False,
+    registry: Mapping[str, Any] | Path | str | None = None,
+    global_home: Path | None = None,
+    verify_trust: bool = True,
+) -> dict[str, Any]:
+    """Load and safely resolve tracked + optional private ``related_repos`` catalog.
+
+    - Tracked entries come from ``eos/eos_repo_config.yaml`` (or ``framework/eos_repo_config.yaml``).
+    - Private sibling entries come from gitignored ``.eos-local/related_repos.yaml`` ONLY when
+      ``include_local=True`` and ``exclude_private=False``.
+    - Slugs resolve locally via ``~/.eos/repos.json`` / ``~/.eos/portfolio.yaml`` and verify
+      target integrity via ``eos_trust.verify_repo_security()``.
+    - ``local_path`` is strictly ``None`` whenever ``exclude_private=True`` or security fails.
+    """
+    root = Path(repo_root).expanduser()
+    sym_err = _validate_symlink_free(root)
+    if sym_err:
+        return {
+            "ok": False,
+            "entries": [],
+            "privacy_warnings": [sym_err],
+            "errors": [sym_err],
+            "warnings": [],
+            "sources": [],
+            "registry_sources": [],
+        }
+    root_res = root.resolve()
+
+    entries: list[dict[str, Any]] = []
+    privacy_warnings: list[str] = []
+    errors: list[str] = []
+    warnings: list[str] = []
+    sources: list[str] = []
+
+    def _collect_from_items(
+        items: list[tuple[str | None, Any]],
+        *,
+        source_kind: str,
+        source_rel: str,
+        is_public: bool,
+    ) -> None:
+        for slug_hint, raw_item in items:
+            entry_out, item_findings = _normalize_and_validate_related_entry(
+                raw_item,
+                slug_hint=slug_hint,
+                source_kind=source_kind,
+                source_rel=source_rel,
+                is_public=is_public,
+            )
+            for f in item_findings:
+                msg = f["message"]
+                if f.get("privacy"):
+                    privacy_warnings.append(msg)
+                if f["severity"] == "error":
+                    errors.append(msg)
+                else:
+                    warnings.append(msg)
+            if entry_out is not None:
+                entries.append(entry_out)
+
+    cfg_path = _find_tracked_repo_config_path(root_res)
+    if cfg_path is not None:
+        try:
+            rel_cfg = cfg_path.relative_to(root_res).as_posix()
+        except ValueError:
+            rel_cfg = str(cfg_path)
+        loaded_cfg, cfg_err = _read_yaml_mapping_or_list_readonly(cfg_path, repo_root=root_res)
+        if cfg_err:
+            errors.append(cfg_err)
+        elif isinstance(loaded_cfg, Mapping) and loaded_cfg.get("related_repos") is not None:
+            sources.append(rel_cfg)
+            items, container_err = _coerce_related_repo_items(loaded_cfg.get("related_repos"))
+            if container_err:
+                errors.append(f"{rel_cfg}: {container_err}")
+            else:
+                _collect_from_items(
+                    items,
+                    source_kind="tracked",
+                    source_rel=rel_cfg,
+                    is_public=True,
+                )
+
+    if include_local and not exclude_private:
+        for rel_local in (".eos-local/related_repos.yaml", ".eos-local/related_repos.yml"):
+            local_path_file = root_res / rel_local
+            if not (local_path_file.is_symlink() or local_path_file.exists()):
+                continue
+            loaded_local, local_err = _read_yaml_mapping_or_list_readonly(
+                local_path_file, repo_root=root_res
+            )
+            if local_err:
+                errors.append(local_err)
+                break
+            sources.append(rel_local)
+            raw_local_section = (
+                loaded_local.get("related_repos")
+                if isinstance(loaded_local, Mapping) and "related_repos" in loaded_local
+                else loaded_local
+            )
+            if raw_local_section is not None:
+                items, container_err = _coerce_related_repo_items(raw_local_section)
+                if container_err:
+                    errors.append(f"{rel_local}: {container_err}")
+                else:
+                    _collect_from_items(
+                        items,
+                        source_kind="local_private",
+                        source_rel=rel_local,
+                        is_public=False,
+                    )
+            break
+
+    reg_info = _coerce_registry_input(registry, global_home=global_home)
+    if not exclude_private:
+        for w in reg_info.get("warnings") or []:
+            warnings.append(str(w))
+    for e in reg_info.get("errors") or []:
+        errors.append(str(e))
+
+    repos_map = reg_info.get("repos") or {}
+    rejected_map = reg_info.get("rejected") or {}
+    trust_cache: dict[Path, tuple[bool, str]] = {}
+
+    for entry in entries:
+        slug = entry["slug"]
+        if not entry["slug_valid"] or not slug:
+            continue
+        if slug in rejected_map:
+            reason = str(rejected_map[slug])
+            entry["security_verified"] = False
+            entry["security_detail"] = reason
+            entry["warnings"].append(reason)
+            warnings.append(reason)
+            continue
+        if slug not in repos_map:
+            continue
+
+        target_root = Path(repos_map[slug])
+        t_sym_err = _validate_symlink_free(target_root)
+        if t_sym_err or not target_root.is_dir():
+            detail = t_sym_err or f"{slug}: checkout directory does not exist"
+            entry["security_verified"] = False
+            entry["security_detail"] = detail
+            entry["warnings"].append(detail)
+            warnings.append(detail)
+            continue
+
+        entry["local_checkout_available"] = True
+        if verify_trust:
+            if target_root in trust_cache:
+                t_ok, t_detail = trust_cache[target_root]
+            else:
+                t_ok, t_detail = _verify_target_repo_trust(target_root)
+                trust_cache[target_root] = (t_ok, t_detail)
+            entry["security_verified"] = t_ok
+            if not t_ok:
+                clean_detail = eos_security.sanitize_untrusted_text(t_detail) if t_detail else "security check failed"
+                entry["security_detail"] = clean_detail
+                msg = f"Related repo {slug!r} failed security verification: {clean_detail}"
+                entry["errors"].append(msg)
+                entry["valid"] = False
+                errors.append(msg)
+                continue
+
+        if not exclude_private:
+            entry["local_path"] = str(target_root)
+
+    return {
+        "ok": len(errors) == 0,
+        "entries": entries,
+        "privacy_warnings": privacy_warnings,
+        "errors": errors,
+        "warnings": warnings,
+        "sources": sources,
+        "registry_sources": [] if exclude_private else list(reg_info.get("sources") or []),
+    }
+
+
+def format_related_repos_brief_section(
+    repo_root: Path | str,
+    *,
+    include_local: bool = True,
+    exclude_private: bool = False,
+    registry: Mapping[str, Any] | Path | str | None = None,
+    global_home: Path | None = None,
+    verify_trust: bool = True,
+) -> str:
+    """Format a compact Markdown section of ``related_repos`` for embedding in ``epic.py brief``."""
+    catalog = load_related_repos_catalog(
+        repo_root,
+        include_local=include_local and not exclude_private,
+        exclude_private=exclude_private,
+        registry=registry,
+        global_home=global_home,
+        verify_trust=verify_trust,
+    )
+    entries = catalog.get("entries") or []
+    priv_warnings = catalog.get("privacy_warnings") or []
+    errors = catalog.get("errors") or []
+    if not entries and not priv_warnings and not errors:
+        return ""
+
+    def _redact(txt: str) -> str:
+        if exclude_private:
+            return eos_secret_patterns.LOCAL_HOME_PATH_PATTERN.sub("[REDACTED_HOME]/", txt)
+        return txt
+
+    lines: list[str] = ["## Related Repos & External Code (Read-Only Reference)", ""]
+    for entry in entries:
+        raw_slug = entry.get("slug") or "<invalid-slug>"
+        slug = _redact(str(raw_slug))
+        access = entry.get("access") or "read_only"
+        badges: list[str] = [f"`{access}`"]
+        if entry.get("private"):
+            badges.append("`private-local`")
+        if not entry.get("valid", True):
+            badges.append("`INVALID`")
+        meta_bits: list[str] = []
+        if entry.get("package"):
+            meta_bits.append(f"package: `{_redact(str(entry['package']))}`")
+        if entry.get("version_pin"):
+            meta_bits.append(f"pin: `{entry['version_pin']}`")
+        elif entry.get("min_version"):
+            meta_bits.append(f"min: `{entry['min_version']}`")
+        if entry.get("repo_url"):
+            meta_bits.append(f"url: {_redact(str(entry['repo_url']))}")
+
+        purpose = _redact(str(entry.get("purpose") or "(missing purpose)"))
+        header = f"- **`{slug}`** ({', '.join(badges)}): {purpose}"
+        if meta_bits:
+            header += f" [{'; '.join(meta_bits)}]"
+        lines.append(header)
+
+        entrypoints = entry.get("reuse_entrypoints") or []
+        if entrypoints:
+            ep_str = ", ".join(f"`{_redact(str(ep))}`" for ep in entrypoints)
+            lines.append(f"  - Reuse entrypoints: {ep_str}")
+        if entry.get("integration_notes"):
+            lines.append(f"  - Integration notes: {_redact(str(entry['integration_notes']))}")
+        if entry.get("local_checkout_available"):
+            sec_tag = (
+                "security verified"
+                if entry.get("security_verified") is True
+                else "security FAILED"
+                if entry.get("security_verified") is False
+                else "trust unchecked"
+            )
+            if not exclude_private and entry.get("local_path"):
+                lines.append(f"  - Local checkout ({sec_tag}): `{entry['local_path']}`")
+            else:
+                lines.append(f"  - Local checkout: available ({sec_tag})")
+        else:
+            lines.append("  - Local checkout: not registered in local `~/.eos/repos.json`")
+
+    if priv_warnings or errors:
+        lines.append("")
+        for pw in priv_warnings:
+            clean_pw = eos_security.sanitize_untrusted_text(str(pw))
+            if exclude_private:
+                clean_pw = eos_secret_patterns.LOCAL_HOME_PATH_PATTERN.sub("[REDACTED_HOME]/", clean_pw)
+            lines.append(f"- **Privacy warning:** {clean_pw}")
+        for err in errors:
+            if err not in priv_warnings:
+                clean_err = eos_security.sanitize_untrusted_text(str(err))
+                if exclude_private:
+                    clean_err = eos_secret_patterns.LOCAL_HOME_PATH_PATTERN.sub("[REDACTED_HOME]/", clean_err)
+                lines.append(f"- **Error:** {clean_err}")
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 __all__ = [
+    "ALLOWED_RELATED_REPO_ACCESS_MODES",
     "CLOSED_LOCAL_CARD_STATUSES",
     "CLOSED_SATISFIED_STATUSES",
     "CROSS_REPO_REF_RE",
@@ -1480,7 +2233,10 @@ __all__ = [
     "REPO_SLUG_RE",
     "detect_cross_repo_cycles",
     "evaluate_repo_cross_links",
+    "format_related_repos_brief_section",
+    "load_related_repos_catalog",
     "load_user_repo_registry",
     "parse_cross_repo_ref",
     "resolve_cross_repo_dependency",
+    "validate_related_repos_config",
 ]
