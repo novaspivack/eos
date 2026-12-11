@@ -40,180 +40,18 @@ except ImportError:  # pragma: no cover - Windows fallback
 
 from _atomic import atomic_write_text
 
+try:
+    import eos_llm_router
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_llm_router  # type: ignore[no-redef]
+
 SAFE_PHASE_ID_RE = re.compile(r"^phase-\d{3,6}$")
-SAFE_ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+SAFE_ENV_VAR_RE = eos_llm_router.SAFE_ENV_VAR_RE
+LOOPBACK_HOSTS = eos_llm_router.LOOPBACK_HOSTS
 
-PROVIDER_CATALOG: list[dict[str, Any]] = [
-    {
-        "id": "local",
-        "label": "Built-In Commands Only ($0, No AI)",
-        "kind": "local",
-        "default_base_url": "",
-        "default_model": "eos-local",
-        "default_api_key_env": "",
-        "requires_key": False,
-        "local_detect": False,
-        "supports_reasoning": False,
-        "supports_streaming": False,
-        "notes": "Zero API keys, zero AI inference: explicit /commands and structured repo lookup only. Choose Ollama/LM Studio ($0 local LLM) or a cloud provider for natural-language reasoning and prose drafting.",
-    },
-    {
-        "id": "ollama",
-        "label": "Ollama (Local Models, $0)",
-        "kind": "openai_compat",
-        "default_base_url": "http://127.0.0.1:11434/v1",
-        "default_model": "qwen2.5:14b",
-        "default_api_key_env": "",
-        "requires_key": False,
-        "local_detect": True,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Connects to local Ollama OpenAI-compatible server on 127.0.0.1:11434.",
-    },
-    {
-        "id": "lmstudio",
-        "label": "LM Studio (Local Models, $0)",
-        "kind": "openai_compat",
-        "default_base_url": "http://127.0.0.1:1234/v1",
-        "default_model": "local-model",
-        "default_api_key_env": "",
-        "requires_key": False,
-        "local_detect": True,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Connects to local LM Studio OpenAI-compatible server on 127.0.0.1:1234.",
-    },
-    {
-        "id": "openrouter",
-        "label": "OpenRouter (Any Model)",
-        "kind": "openai_compat",
-        "default_base_url": "https://openrouter.ai/api/v1",
-        "default_model": "openai/gpt-4.1-mini",
-        "default_api_key_env": "OPENROUTER_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Route to any OpenRouter model slug (e.g. anthropic/claude-sonnet-4, google/gemini-2.5-flash, openai/gpt-4.1-mini).",
-    },
-    {
-        "id": "openai",
-        "label": "OpenAI",
-        "kind": "openai_compat",
-        "default_base_url": "https://api.openai.com/v1",
-        "default_model": "gpt-4.1-mini",
-        "default_api_key_env": "OPENAI_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Standard OpenAI Chat Completions API.",
-    },
-    {
-        "id": "anthropic",
-        "label": "Anthropic Claude",
-        "kind": "anthropic",
-        "default_base_url": "https://api.anthropic.com/v1",
-        "default_model": "claude-sonnet-4-20250514",
-        "default_api_key_env": "ANTHROPIC_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Anthropic Messages API.",
-    },
-    {
-        "id": "gemini",
-        "label": "Google Gemini API",
-        "kind": "gemini",
-        "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "gemini-2.5-flash",
-        "default_api_key_env": "GEMINI_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Google Gemini REST API (Paid Tier recommended).",
-    },
-    {
-        "id": "deepseek",
-        "label": "DeepSeek",
-        "kind": "openai_compat",
-        "default_base_url": "https://api.deepseek.com/v1",
-        "default_model": "deepseek-chat",
-        "default_api_key_env": "DEEPSEEK_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "DeepSeek OpenAI-compatible API (deepseek-chat, deepseek-reasoner).",
-    },
-    {
-        "id": "xai",
-        "label": "xAI / Grok",
-        "kind": "openai_compat",
-        "default_base_url": "https://api.x.ai/v1",
-        "default_model": "grok-3-mini",
-        "default_api_key_env": "XAI_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "xAI Grok OpenAI-compatible API (grok-3-mini, grok-3).",
-    },
-    {
-        "id": "groq",
-        "label": "Groq",
-        "kind": "openai_compat",
-        "default_base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
-        "default_api_key_env": "GROQ_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Groq fast inference OpenAI-compatible API (llama-3.3-70b-versatile).",
-    },
-    {
-        "id": "mistral",
-        "label": "Mistral",
-        "kind": "openai_compat",
-        "default_base_url": "https://api.mistral.ai/v1",
-        "default_model": "mistral-small-latest",
-        "default_api_key_env": "MISTRAL_API_KEY",
-        "requires_key": True,
-        "local_detect": False,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Mistral AI OpenAI-compatible API (mistral-small-latest, mistral-large-latest).",
-    },
-    {
-        "id": "openai_compat",
-        "label": "Custom OpenAI-Compatible",
-        "kind": "openai_compat",
-        "default_base_url": "http://127.0.0.1:8000/v1",
-        "default_model": "custom-model",
-        "default_api_key_env": "EOS_CUSTOM_API_KEY",
-        "requires_key": False,
-        "local_detect": True,
-        "supports_reasoning": True,
-        "supports_streaming": True,
-        "notes": "Any vLLM, LiteLLM, Together, Fireworks, or self-hosted /v1/chat/completions server.",
-    },
-]
-
-PROVIDER_MAP: dict[str, dict[str, Any]] = {p["id"]: p for p in PROVIDER_CATALOG}
-
-DEFAULT_SETTINGS: dict[str, Any] = {
-    "provider": "local",
-    "model": "eos-local",
-    "base_url": "",
-    "api_key_env": "",
-    "context_budget_tokens": 16000,
-    "auto_rollover_ratio": 0.80,
-    "local_slash_fast_path": True,
-}
+PROVIDER_CATALOG: list[dict[str, Any]] = eos_llm_router.PROVIDER_CATALOG
+PROVIDER_MAP: dict[str, dict[str, Any]] = eos_llm_router.PROVIDER_MAP
+DEFAULT_SETTINGS: dict[str, Any] = dict(eos_llm_router.DEFAULT_SETTINGS)
 
 # Approximate token cost of the compact grounded EOS snapshot + system prompt per turn
 BASELINE_CONTEXT_TOKENS = 1800
@@ -465,11 +303,11 @@ def detect_local_models(base_url: str) -> dict[str, Any]:
         raise ValueError("Model auto-detection only allows local loopback URLs (127.0.0.1 / localhost).")
     endpoint = f"{url_str}/models"
     req = urllib.request.Request(endpoint, headers={"Accept": "application/json"}, method="GET")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), eos_llm_router._NoRedirectHandler())
     try:
         with opener.open(req, timeout=2.5) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+            data = json.loads(eos_llm_router._read_bounded_response(resp).decode("utf-8"))
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, eos_llm_router.LlmRouterError) as exc:
         return {"ok": False, "base_url": url_str, "models": [], "error": f"Could not reach {endpoint}: {exc}"}
 
     raw_models = data.get("data") if isinstance(data, dict) else None

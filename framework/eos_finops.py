@@ -152,6 +152,60 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_read_per_1m": 0.075,
             "billing_mode": "api",
         },
+        "gpt-4.1": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 8.0,
+            "cache_read_per_1m": 0.50,
+            "billing_mode": "api",
+        },
+        "gpt-4.1-mini": {
+            "input_per_1m": 0.40,
+            "output_per_1m": 1.60,
+            "cache_read_per_1m": 0.10,
+            "billing_mode": "api",
+        },
+        "deepseek-chat": {
+            "input_per_1m": 0.27,
+            "output_per_1m": 1.10,
+            "cache_read_per_1m": 0.07,
+            "billing_mode": "api",
+        },
+        "deepseek-reasoner": {
+            "input_per_1m": 0.55,
+            "output_per_1m": 2.19,
+            "cache_read_per_1m": 0.14,
+            "billing_mode": "api",
+        },
+        "grok-3": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.75,
+            "billing_mode": "api",
+        },
+        "grok-3-mini": {
+            "input_per_1m": 0.30,
+            "output_per_1m": 0.50,
+            "cache_read_per_1m": 0.075,
+            "billing_mode": "api",
+        },
+        "llama-3.3-70b-versatile": {
+            "input_per_1m": 0.59,
+            "output_per_1m": 0.79,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
+        "mistral-small-latest": {
+            "input_per_1m": 0.10,
+            "output_per_1m": 0.30,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
+        "mistral-large-latest": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 6.0,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
         "ollama": {
             "input_per_1m": 0.0,
             "output_per_1m": 0.0,
@@ -326,50 +380,17 @@ def _parse_iso_epoch(raw: Any) -> float | None:
         return None
 
 
+def resolve_model_family(raw_model_or_tool: Any, *, provider: str = "") -> str:
+    """Resolve raw model, OpenRouter slug, or tool name to canonical family."""
+    try:
+        import eos_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_llm_router
+    return eos_llm_router.resolve_model_family(raw_model_or_tool, provider=provider, include_devin=True)
+
+
 def _normalize_model_family(raw_model_or_tool: Any) -> str:
-    clean = str(raw_model_or_tool or "").strip().lower()
-    if not clean:
-        return "unknown"
-    canonical = {
-        "anthropic_claude",
-        "google_gemini",
-        "openai",
-        "xai_grok",
-        "open_weights",
-        "devin",
-    }
-    if clean in canonical:
-        return clean
-    tokens = [tok for tok in re.split(r"[/:\s._-]+", clean) if tok]
-    if not tokens:
-        return "unknown"
-    if "antigravity" in tokens and any(t in ("neon", "hydrogen", "carbon") for t in tokens):
-        return "google_gemini"
-    for tok in tokens:
-        if tok.startswith("claude") or tok.startswith("anthropic"):
-            return "anthropic_claude"
-    for tok in tokens:
-        if tok.startswith("gemini") or tok.startswith("google"):
-            return "google_gemini"
-    for tok in tokens:
-        if tok.startswith("gpt") or tok.startswith("codex") or tok.startswith("openai") or tok in ("o1", "o3", "o4"):
-            return "openai"
-    for tok in tokens:
-        if tok.startswith("grok") or tok.startswith("xai"):
-            return "xai_grok"
-    for tok in tokens:
-        if tok.startswith("devin"):
-            return "devin"
-    for tok in tokens:
-        if (
-            tok.startswith("deepseek")
-            or tok.startswith("qwen")
-            or tok.startswith("llama")
-            or tok.startswith("mistral")
-            or tok.startswith("ollama")
-        ):
-            return "open_weights"
-    return "unknown"
+    return resolve_model_family(raw_model_or_tool)
 
 
 def _normalize_pricing_model_entry(raw: Any, *, origin: str) -> dict[str, Any]:
@@ -586,14 +607,25 @@ def _match_pricing_model(
     if clean_model:
         if clean_model in models:
             return clean_model, models[clean_model]
-        # Strip provider prefix like "anthropic/claude-sonnet-4-5"
+        # Strip provider prefix like "anthropic/claude-sonnet-4-5" or "openrouter:openai/gpt-4.1-mini:free"
+        bare_slug = clean_model.rsplit("/", 1)[-1]
+        if ":" in bare_slug:
+            bare_slug = bare_slug.split(":", 1)[0]
         if "/" in clean_model:
             short = clean_model.split("/", 1)[-1]
             if short in models:
                 return short, models[short]
+        if bare_slug in models:
+            return bare_slug, models[bare_slug]
         # Longest prefix match (e.g. "claude-sonnet-4-5-20250929" -> "claude-sonnet-4-5")
         candidates = sorted(
-            (k for k in models if clean_model.startswith(k) or ("/" in clean_model and clean_model.split("/", 1)[-1].startswith(k))),
+            (
+                k
+                for k in models
+                if clean_model.startswith(k)
+                or ("/" in clean_model and clean_model.split("/", 1)[-1].startswith(k))
+                or bare_slug.startswith(k)
+            ),
             key=len,
             reverse=True,
         )
@@ -1895,4 +1927,5 @@ __all__ = [
     "load_pricing_table",
     "local_pricing_path",
     "record_explicit_usage",
+    "resolve_model_family",
 ]

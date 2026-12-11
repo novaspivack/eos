@@ -443,43 +443,18 @@ CROSS_MODEL_AUDIT_GATE_VERDICTS: tuple[str, ...] = (
 CROSS_MODEL_AUDIT_DECISIONS: tuple[str, ...] = CROSS_MODEL_AUDIT_GATE_VERDICTS
 
 
+def resolve_model_family(raw_model_or_tool: Any, *, provider: str = "") -> str:
+    """Resolve a raw model name, OpenRouter slug, or tool name to a canonical family."""
+    try:
+        import eos_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_llm_router
+    return eos_llm_router.resolve_model_family(raw_model_or_tool, provider=provider)
+
+
 def normalize_model_family(raw_model_or_tool: Any) -> str:
     """Normalize a raw model name, provider/model slug, or single-model CLI tool to a canonical family."""
-    clean = str(raw_model_or_tool or "").strip().lower()
-    if not clean:
-        return "unknown"
-    if clean in MODEL_FAMILIES:
-        return clean
-
-    tokens = [tok for tok in re.split(r"[/:\s._-]+", clean) if tok]
-    if not tokens:
-        return "unknown"
-
-    if "antigravity" in tokens and any(t in ("neon", "hydrogen", "carbon") for t in tokens):
-        return "google_gemini"
-
-    for tok in tokens:
-        if tok.startswith("claude") or tok.startswith("anthropic"):
-            return "anthropic_claude"
-    for tok in tokens:
-        if tok.startswith("gemini") or tok.startswith("google"):
-            return "google_gemini"
-    for tok in tokens:
-        if tok.startswith("gpt") or tok.startswith("codex") or tok.startswith("openai") or tok in ("o1", "o3", "o4"):
-            return "openai"
-    for tok in tokens:
-        if tok.startswith("grok") or tok.startswith("xai"):
-            return "xai_grok"
-    for tok in tokens:
-        if (
-            tok.startswith("deepseek")
-            or tok.startswith("qwen")
-            or tok.startswith("llama")
-            or tok.startswith("mistral")
-            or tok.startswith("ollama")
-        ):
-            return "open_weights"
-    return "unknown"
+    return resolve_model_family(raw_model_or_tool)
 
 
 def _tool_expected_model_family(raw_tool: Any) -> str | None:
@@ -4213,6 +4188,7 @@ __all__ = [
     "orchestrator_status",
     "orchestrator_tick",
     "preview_card_skeptic_defects",
+    "resolve_model_family",
     "route_escalation",
     "skeptic_audit",
 ]

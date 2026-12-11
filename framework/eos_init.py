@@ -83,6 +83,10 @@ MAX_TODO_ITEMS = 25
 MAX_TODO_FILE_BYTES = 256 * 1024
 MAX_TODO_LINE_CHARS = 120
 MAX_INIT_RULE_BLOCK_CHARS = 1500
+AUTOPILOT_COST_ADVISORY = (
+    "Tip: Running unattended Autopilot loops? Set a Policy Studio daily USD cap "
+    "and consider cheaper/local models via `eos models status` to avoid runaway token burn."
+)
 
 REQUIRED_GITIGNORE_ENTRIES: tuple[str, ...] = (
     ".eos-site/",
@@ -1498,6 +1502,7 @@ def run_repo_init(
             "posture_banner": preview_banner,
             "install_services": bool(install_services),
             "service_preview": svc_preview,
+            "autopilot_advisory": AUTOPILOT_COST_ADVISORY,
             "message": f"Dry run preview complete for {resolved_root.name}: zero files modified.",
         }
 
@@ -1768,6 +1773,7 @@ def run_repo_init(
         "verification": verify_res,
         "dashboard_opened": bool(should_open),
         "verified_badge_markdown": badge_md,
+        "autopilot_advisory": AUTOPILOT_COST_ADVISORY,
         "next_steps": next_steps,
         "message": (
             f"Initialized EOS trial copy at {target_root} (original repo untouched)."
@@ -1885,10 +1891,14 @@ def format_init_summary(result: dict[str, Any]) -> str:
         lines.append("    1. Launch live UI:   eos site serve --writable --port 8766")
         lines.append(f"    2. View ready cards: eos ready --epic {epic_dir}")
         lines.append("    3. Wire IDE / MCP:   eos mcp config --client <claude|cursor|codex|antigravity>")
+    advisory = str(result.get("autopilot_advisory") or AUTOPILOT_COST_ADVISORY).strip()
+    if advisory:
+        lines.append(f"  Cost guardrail: {advisory}")
     return "\n".join(lines)
 
 
 __all__ = [
+    "AUTOPILOT_COST_ADVISORY",
     "EOS_INIT_RULE_BLOCK_BODY",
     "MAX_INIT_RULE_BLOCK_CHARS",
     "MAX_TODO_FILE_BYTES",

@@ -13,8 +13,20 @@ from typing import Any
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
+        "OpenRouter API key",
+        re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}\b"),
+    ),
+    (
         "OpenAI/Anthropic API key",
         re.compile(r"\bsk-(?:proj-|ant-(?:api\d+-)?|live-|test-)?[A-Za-z0-9_-]{20,}\b"),
+    ),
+    (
+        "Groq API key",
+        re.compile(r"\bgsk_[A-Za-z0-9]{20,}\b"),
+    ),
+    (
+        "xAI API key",
+        re.compile(r"\bxai-[A-Za-z0-9_-]{20,}\b"),
     ),
     (
         "GitHub personal access token",
@@ -119,7 +131,10 @@ _SYNTHETIC_EXACT_PATHS: frozenset[str] = frozenset(
 )
 
 _SECRET_KIND_BY_LABEL: dict[str, str] = {
+    "OpenRouter API key": "openrouter_api_key",
     "OpenAI/Anthropic API key": "api_key",
+    "Groq API key": "groq_api_key",
+    "xAI API key": "xai_api_key",
     "GitHub personal access token": "github_token",
     "Google API key": "google_api_key",
     "AWS access key ID": "aws_access_key",

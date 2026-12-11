@@ -4719,6 +4719,35 @@ def record_autopilot_pr(repo_root: Path | str, pr_record: Mapping[str, Any]) -> 
     return entry
 
 
+def resolve_headless_worker_model_route(
+    repo_root: Path | str,
+    *,
+    card_meta: Mapping[str, Any] | None = None,
+    is_quarantined: bool = False,
+    surface: str = "headless_worker",
+) -> dict[str, Any]:
+    """Resolve optional per-task model router config for Autopilot ``headless_worker`` / ``cross_model_verifier``."""
+    try:
+        import eos_llm_router as _eos_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_llm_router as _eos_llm_router
+
+    eff_surface = surface if surface in _eos_llm_router.TASK_SURFACES else "headless_worker"
+    cfg = _eos_llm_router.load_effective_models_config(
+        repo_root,
+        surface=eff_surface,
+        card_meta=card_meta,
+        is_quarantined=is_quarantined,
+    )
+    return {
+        "surface": eff_surface,
+        "selected_profile": cfg["selected_profile"],
+        "selected_profile_config": cfg["selected_profile_config"],
+        "card_override": cfg["card_override"],
+        "caps": cfg["caps"],
+    }
+
+
 __all__ = [
     "AUTOPILOT_CAPABILITY_GATE_DECISIONS",
     "AUTOPILOT_DISPATCH_GATE_DECISIONS",
@@ -4802,6 +4831,7 @@ __all__ = [
     "record_wave_history_event",
     "reserve_dispatch_slots",
     "resolve_effective_autopilot_limits",
+    "resolve_headless_worker_model_route",
     "results_ledger_lock",
     "results_ledger_lock_path",
     "results_ledger_path",

@@ -152,7 +152,7 @@ _BASE_OPTIONAL_KEYS = (
     "source_channel", "routed_from", "sender", "source_ref", "suggested_stream", "attachments",
     "evidence_hashes",
     "related", "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "papers", "change_status", "audit_papers", "paper_status", "resources", "budget",
+    "papers", "change_status", "audit_papers", "paper_status", "resources", "budget", "model_profile",
 )
 OPTIONAL_KEYS = tuple(dict.fromkeys((*_BASE_OPTIONAL_KEYS, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 KNOWN_CARD_FIELDS: frozenset[str] = frozenset(REQUIRED_KEYS) | frozenset(OPTIONAL_KEYS)
@@ -170,6 +170,7 @@ NULLABLE_STR_KEYS = (
     "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "trust_tier", "source_channel", "routed_from", "sender", "source_ref", "suggested_stream",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due",
+    "model_profile",
 )
 VALID_CROSS_MODEL_ATTESTATIONS = ("dispatcher_observed", "transcript_corroborated", "self_reported")
 BODY_SECTIONS = ("Scope", "Acceptance", "Key facts", "History", "Remaining")
@@ -190,7 +191,7 @@ _BASE_FRONT_MATTER_ORDER = (
     "trashed", "trashed_at", "trashed_by", "trashed_reason", "trashed_from",
     "depends_on", "decisions", "spec", "evidence", "evidence_hashes", "tags", "related",
     "entity_type", "contact", "org", "account", "pipeline_stage", "last_touch", "next_due", "external_refs",
-    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget",
+    "issue", "papers", "change_status", "audit_papers", "paper_status", "created", "created_by", "updated", "resources", "budget", "model_profile",
 )
 FRONT_MATTER_ORDER = tuple(dict.fromkeys((*_BASE_FRONT_MATTER_ORDER, *eos_config.V19_CARD_OPTIONAL_KEYS)))
 
@@ -3629,6 +3630,17 @@ def validate_card_schema(card: Card, *, repo_root: Path | None = None) -> list[s
             terr = eos_config.validate_typed_field(k, meta[k], type_spec)
             if terr:
                 errs.append(f"{name}: {terr}")
+    if "model_profile" in meta and meta["model_profile"] is not None:
+        mp_val = meta["model_profile"]
+        if not isinstance(mp_val, str):
+            errs.append(f"{name}: 'model_profile' must be a string or null")
+        elif mp_val.strip():
+            import eos_llm_router as _eos_llm_router  # noqa: PLC0415
+
+            if not _eos_llm_router.SAFE_PROFILE_NAME_RE.fullmatch(mp_val.strip()):
+                errs.append(
+                    f"{name}: invalid 'model_profile' {mp_val!r} (must match {_eos_llm_router.SAFE_PROFILE_NAME_RE.pattern})"
+                )
     if "schedule" in meta and meta["schedule"] is not None and isinstance(meta["schedule"], str):
         sched_raw = meta["schedule"].strip()
         if sched_raw:
@@ -17241,6 +17253,44 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     gd_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     gd_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    mdl_p = sub.add_parser("models", help="inspect, test, or configure optional per-task LLM router (.eos-local/models.json)")
+    mdl_sub = mdl_p.add_subparsers(dest="models_cmd", required=True)
+    mdl_st = mdl_sub.add_parser("status", help="show effective per-task model routing profiles, surfaces, and FinOps caps")
+    mdl_st.add_argument("--surface", default="", help="optional task surface to highlight")
+    mdl_st.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mdl_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mdl_tst = mdl_sub.add_parser("test", help="test connection/auth/SSRF for a model profile without echoing raw keys")
+    mdl_tst.add_argument("--profile", default="", help="profile name to test (defaults to surface profile)")
+    mdl_tst.add_argument("--surface", default="", help="task surface to resolve profile from")
+    mdl_tst.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mdl_tst.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mdl_set = mdl_sub.add_parser("set", help="bind a task surface to a profile + fallbacks or apply a preset")
+    mdl_set.add_argument("--surface", default="", help="task surface (e.g. dashboard_chat, email_cos, cross_model_verifier)")
+    mdl_set.add_argument("--profile", default="", help="profile name to bind to --surface")
+    mdl_set.add_argument("--fallbacks", default="", help="comma-separated fallback profile names (max 4)")
+    mdl_set.add_argument("--preset", default="", choices=("local_only", "local_first_3_tier"), help="apply built-in routing preset")
+    mdl_set.add_argument("--allow-escalation", dest="allow_escalation", action="store_true", default=None, help="allow higher-cost-tier fallback hops explicitly listed in --fallbacks")
+    mdl_set.add_argument("--no-allow-escalation", dest="allow_escalation", action="store_false", help="deny higher-cost-tier fallback hops")
+    mdl_set.add_argument("--max-usd-per-day", dest="max_usd_per_day", type=float, default=None, help="optional daily USD cap")
+    mdl_set.add_argument("--max-usd-per-card", dest="max_usd_per_card", type=float, default=None, help="optional per-card USD cap")
+    mdl_set.add_argument("--max-tokens-per-call", dest="max_tokens_per_call", type=int, default=None, help="optional max tokens per call cap")
+    mdl_set.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mdl_set.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    mdl_prof = mdl_sub.add_parser("profile", help="create or update a named model profile in .eos-local/models.json (env-var refs only)")
+    mdl_prof.add_argument("name", help="profile name (e.g. fast_or, local_ollama, claude_std)")
+    mdl_prof.add_argument("--provider", default="", help="provider id (local, ollama, lmstudio, openrouter, openai, anthropic, gemini, deepseek, xai, groq, mistral, openai_compat)")
+    mdl_prof.add_argument("--model", default="", help="model identifier or OpenRouter slug")
+    mdl_prof.add_argument("--base-url", dest="base_url", default=None, help="optional endpoint base URL")
+    mdl_prof.add_argument("--api-key-env", dest="api_key_env", default=None, help="environment variable name (never a raw key)")
+    mdl_prof.add_argument("--cost-tier", dest="cost_tier", default=None, choices=("zero", "low", "standard", "frontier"), help="cost tier")
+    mdl_prof.add_argument("--allow-card-override", dest="allow_card_override", default=None, choices=("true", "false"), help="whether trusted cards may select this profile via model_profile:")
+    mdl_prof.add_argument("--data-collection", dest="data_collection", default=None, choices=("deny", "allow"), help="OpenRouter data_collection preference")
+    mdl_prof.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    mdl_prof.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -20045,6 +20095,118 @@ def main(argv: list[str] | None = None) -> int:
                         print("guard freeze: INACTIVE")
                 return 0
             return 2
+        if args.cmd == "models":
+            import eos_llm_router as _eos_llm_router
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.models_cmd == "status":
+                surf = str(getattr(args, "surface", "") or "").strip() or None
+                if surf and surf not in _eos_llm_router.ALL_TASK_SURFACES:
+                    raise EosError(f"Unknown surface {surf!r}")
+                res = _eos_llm_router.summarize_models_status(repo_root, surface=surf)
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(
+                        f"models status: preset={res['active_preset']} source={res['source']} "
+                        f"selected={res['selected_surface']}->{res['selected_profile']}"
+                    )
+                    for sname, scfg in res["surfaces"].items():
+                        fb_str = f" fallbacks={','.join(scfg['fallbacks'])}" if scfg.get("fallbacks") else ""
+                        print(f"  {sname}: {scfg['profile']}{fb_str}")
+                return 0
+            if args.models_cmd == "test":
+                prof_arg = str(getattr(args, "profile", "") or "").strip() or None
+                surf_arg = str(getattr(args, "surface", "") or "").strip() or None
+                res = _eos_llm_router.test_model_connection(
+                    repo_root,
+                    profile_name=prof_arg,
+                    surface=surf_arg,
+                )
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    status_lbl = "OK" if res["ok"] else f"FAIL ({res['error']})"
+                    print(
+                        f"models test [{res.get('profile')}]: {res.get('provider')}:{res.get('model')} -> "
+                        f"{status_lbl} ({res.get('latency_ms')}ms)"
+                    )
+                return 0 if res["ok"] else 1
+            if args.models_cmd == "set":
+                payload: dict[str, Any] = {}
+                if getattr(args, "preset", ""):
+                    payload["preset"] = args.preset
+                if getattr(args, "allow_escalation", None) is not None:
+                    payload["allow_fallback_cost_escalation"] = bool(args.allow_escalation)
+                surf_arg = str(getattr(args, "surface", "") or "").strip()
+                prof_arg = str(getattr(args, "profile", "") or "").strip()
+                if surf_arg or prof_arg:
+                    if not surf_arg or not prof_arg:
+                        raise EosError("Provide both --surface and --profile when binding a surface")
+                    fbs = [x.strip() for x in str(getattr(args, "fallbacks", "") or "").split(",") if x.strip()]
+                    payload["surfaces"] = {surf_arg: {"profile": prof_arg, "fallbacks": fbs}}
+                caps_update: dict[str, Any] = {}
+                if getattr(args, "max_usd_per_day", None) is not None:
+                    caps_update["max_usd_per_day"] = args.max_usd_per_day
+                if getattr(args, "max_usd_per_card", None) is not None:
+                    caps_update["max_usd_per_card"] = args.max_usd_per_card
+                if getattr(args, "max_tokens_per_call", None) is not None:
+                    caps_update["max_tokens_per_call"] = args.max_tokens_per_call
+                if caps_update:
+                    cur_cfg = _eos_llm_router.load_effective_models_config(repo_root)
+                    merged_caps = dict(cur_cfg["caps"])
+                    merged_caps.update(caps_update)
+                    payload["caps"] = merged_caps
+                if not payload:
+                    raise EosError("Specify --preset, --surface/--profile, --allow-escalation, or cap flags")
+                res = _eos_llm_router.save_models_config(repo_root, payload)
+                if args.as_json:
+                    print(
+                        json.dumps(
+                            {
+                                "ok": True,
+                                "active_preset": res["active_preset"],
+                                "surfaces": res["surfaces"],
+                                "caps": res["caps"],
+                            },
+                            indent=2,
+                        )
+                    )
+                else:
+                    print(f"models set: saved to {res['models_config_path']} (preset={res['active_preset']})")
+                return 0
+            if args.models_cmd == "profile":
+                cur_cfg = _eos_llm_router.load_effective_models_config(repo_root)
+                existing_prof = dict(cur_cfg["profiles"].get(args.name) or {})
+                prof_data: dict[str, Any] = {
+                    "provider": args.provider or existing_prof.get("provider") or "local",
+                    "model": args.model or existing_prof.get("model") or "",
+                }
+                if args.base_url is not None:
+                    prof_data["base_url"] = args.base_url
+                elif "base_url" in existing_prof and not args.provider:
+                    prof_data["base_url"] = existing_prof["base_url"]
+                if args.api_key_env is not None:
+                    prof_data["api_key_env"] = args.api_key_env
+                elif "api_key_env" in existing_prof and not args.provider:
+                    prof_data["api_key_env"] = existing_prof["api_key_env"]
+                if args.cost_tier is not None:
+                    prof_data["cost_tier"] = args.cost_tier
+                if args.allow_card_override is not None:
+                    prof_data["allow_card_override"] = args.allow_card_override == "true"
+                if args.data_collection is not None:
+                    prof_data["data_collection"] = args.data_collection
+                res = _eos_llm_router.save_models_config(repo_root, {"profiles": {args.name: prof_data}})
+                saved_prof = res["profiles"][args.name]
+                if args.as_json:
+                    print(json.dumps({"ok": True, "profile": saved_prof}, indent=2))
+                else:
+                    print(
+                        f"models profile [{args.name}]: {saved_prof['provider']}:{saved_prof['model']} "
+                        f"tier={saved_prof['cost_tier']} family={saved_prof['model_family']}"
+                    )
+                return 0
+            return 2
         if args.cmd == "kill-switch":
             import eos_board as _eos_board
 
@@ -22056,6 +22218,9 @@ def main(argv: list[str] | None = None) -> int:
             "GuardError",
             "GuardStorageError",
             "GuardBlockedError",
+            "LlmRouterError",
+            "LlmRouterConfigError",
+            "LlmRouterSSRFError",
         ):
             print(f"ERROR: {exc}", file=sys.stderr)
             return 1

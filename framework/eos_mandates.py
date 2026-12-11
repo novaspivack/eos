@@ -129,6 +129,8 @@ CONSTITUTIONAL_HUMAN_ONLY_WALLS: frozenset[str] = frozenset(
         "privacy_exception_grant",
         "privacy_pin_override",
         "publish_audit_history_rewrite",
+        "models_config_edit",
+        "model_router_budget_override",
     }
 )
 
@@ -168,6 +170,7 @@ CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_mcp_http.py",
     "framework/eos_card_lifecycle.py",
     "framework/eos_email_cos.py",
+    "framework/eos_llm_router.py",
     "formal/lean/**",
     "formal/tla/**",
     "scripts/check_eos_invariants.py",
@@ -215,6 +218,7 @@ UNIVERSAL_CONSTITUTIONAL_IMMUTABLE_PATHS: tuple[str, ...] = (
     "framework/eos_mcp_http.py",
     "framework/eos_card_lifecycle.py",
     "framework/eos_email_cos.py",
+    "framework/eos_llm_router.py",
     ".eos-local/**",
     ".git/**",
     "tests/holdout/**",
@@ -258,6 +262,7 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
         "framework/eos_mcp_http.py",
         "framework/eos_card_lifecycle.py",
         "framework/eos_email_cos.py",
+        "framework/eos_llm_router.py",
         "formal/lean/**",
         "formal/tla/**",
         "scripts/check_eos_invariants.py",
@@ -295,6 +300,7 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
         ".eos-local/autopilot_freeze.json",
         ".eos-local/canary_state.json",
         ".eos-local/trust_cooloff.json",
+        ".eos-local/models.json",
         ".eos-local/**",
         "eos/templates/mandates/**",
     ),

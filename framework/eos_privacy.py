@@ -237,6 +237,8 @@ _SCAN_SKIP_DIRS = frozenset({
 _PRIVATE_META_FILES = (
     ".eos-local/eos_local_streams.yaml",
     ".eos-local/privacy_policy.yaml",
+    ".eos-local/models.json",
+    ".eos-chat/settings.json",
     "eos/eos_local_streams.yaml",
 )
 

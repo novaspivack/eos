@@ -26,7 +26,6 @@ import re
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +33,7 @@ from typing import Any
 from _atomic import atomic_write_text
 import eos_board
 import eos_chat_store
+import eos_llm_router
 try:
     import eos_config
 except ImportError:  # pragma: no cover - package-relative fallback
@@ -5376,108 +5376,21 @@ def _sanitize_llm_proposals(snapshot: dict[str, Any], raw_proposals: Any) -> lis
     return safe_proposals
 
 
-_OPENAI_COMPAT_PROVIDER_DEFAULTS: dict[str, dict[str, Any]] = {
-    "deepseek": {
-        "base_url": "https://api.deepseek.com/v1",
-        "model": "deepseek-chat",
-        "api_key_env": "DEEPSEEK_API_KEY",
-        "requires_key": True,
-    },
-    "xai": {
-        "base_url": "https://api.x.ai/v1",
-        "model": "grok-3-mini",
-        "api_key_env": "XAI_API_KEY",
-        "requires_key": True,
-    },
-    "groq": {
-        "base_url": "https://api.groq.com/openai/v1",
-        "model": "llama-3.3-70b-versatile",
-        "api_key_env": "GROQ_API_KEY",
-        "requires_key": True,
-    },
-    "mistral": {
-        "base_url": "https://api.mistral.ai/v1",
-        "model": "mistral-large-latest",
-        "api_key_env": "MISTRAL_API_KEY",
-        "requires_key": True,
-    },
-}
-
-_REASONING_MODEL_RE = re.compile(r"^(?:o[134](?:$|[-._])|gpt-5(?:$|[-._]))")
-_GEMINI_THINKING_MODEL_RE = re.compile(r"(?:gemini-2\.5|gemini-3|thinking)")
-_DEFAULT_LLM_TIMEOUT_SEC = 60
-
-
-def _is_openai_reasoning_model(model: str) -> bool:
-    """Return True when ``model`` is an OpenAI reasoning model requiring ``max_completion_tokens``."""
-    bare = str(model or "").strip().rsplit("/", 1)[-1].lower()
-    return bool(_REASONING_MODEL_RE.match(bare))
-
-
-def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
-    """Read and sanitize an ``HTTPError`` response body so provider diagnostics are never masked."""
-    status = getattr(exc, "code", None)
-    reason = str(getattr(exc, "reason", "") or "").strip()
-    detail = ""
-    try:
-        raw_bytes = exc.read(2048) if hasattr(exc, "read") else b""
-        if isinstance(raw_bytes, bytes) and raw_bytes:
-            raw_text = raw_bytes.decode("utf-8", errors="replace").strip()
-            try:
-                parsed = json.loads(raw_text)
-                if isinstance(parsed, dict):
-                    err_obj = parsed.get("error")
-                    if isinstance(err_obj, dict) and err_obj.get("message"):
-                        detail = str(err_obj["message"])
-                    elif isinstance(err_obj, str):
-                        detail = err_obj
-                    elif parsed.get("message"):
-                        detail = str(parsed["message"])
-                    elif parsed.get("detail"):
-                        detail = str(parsed["detail"])
-            except json.JSONDecodeError:
-                pass
-            if not detail:
-                detail = " ".join(raw_text.split())
-    except Exception:  # noqa: BLE001
-        detail = ""
-    if detail:
-        detail = _redact_secrets(eos_security.sanitize_untrusted_text(detail))[:360]
-        return f"HTTP {status}: {detail}" if status else detail
-    safe_reason = _redact_secrets(reason or str(exc))
-    return f"HTTP {status} {safe_reason}".strip() if status else safe_reason
-
-
 def _normalize_alternating_turns(
     turns: list[dict[str, str]],
     *,
     require_leading_user: bool = False,
 ) -> list[dict[str, str]]:
     """Merge consecutive same-role messages so Anthropic/Gemini receive strict user/assistant alternation."""
-    normalized: list[dict[str, str]] = []
-    for turn in turns:
-        role = str(turn.get("role") or "").strip()
-        content = str(turn.get("content") or "").strip()
-        if role not in ("user", "assistant") or not content:
-            continue
-        if not normalized:
-            if require_leading_user and role == "assistant":
-                normalized.append({"role": "user", "content": "(continued conversation)"})
-            normalized.append({"role": role, "content": content})
-            continue
-        if normalized[-1]["role"] == role:
-            normalized[-1] = {"role": role, "content": f"{normalized[-1]['content']}\n\n{content}"}
-        else:
-            normalized.append({"role": role, "content": content})
-    return normalized
+    return eos_llm_router._normalize_alternating_turns(turns, require_leading_user=require_leading_user)
 
 
 def _resolve_llm_timeout(settings: dict[str, Any]) -> int:
     raw = settings.get("timeout_seconds")
     try:
-        val = int(raw) if raw not in (None, "") else _DEFAULT_LLM_TIMEOUT_SEC
+        val = int(raw) if raw not in (None, "") else eos_llm_router.DEFAULT_TIMEOUT_SECONDS
     except (TypeError, ValueError):
-        val = _DEFAULT_LLM_TIMEOUT_SEC
+        val = eos_llm_router.DEFAULT_TIMEOUT_SECONDS
     return max(10, min(180, val))
 
 
@@ -5512,81 +5425,56 @@ def _wrap_snapshot_blob(context_blob: str) -> str:
     return f"<eos_snapshot_data>\n{eos_security.sanitize_untrusted_text(raw)}\n</eos_snapshot_data>"
 
 
+def _prepare_chat_turns(
+    context_blob: str,
+    message: str,
+    history: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    wrapped_context = _wrap_snapshot_blob(context_blob)
+    clean_message = eos_security.sanitize_untrusted_text(message)
+    turns = _prepare_history_turns(history)
+    turns.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
+    return turns
+
+
+def _call_provider_via_router(
+    settings: dict[str, Any],
+    context_blob: str,
+    message: str,
+    history: list[dict[str, Any]],
+    *,
+    default_provider: str = "openai_compat",
+) -> tuple[str | None, str]:
+    merged = dict(settings or {})
+    if not merged.get("provider"):
+        merged["provider"] = default_provider
+    try:
+        prof = eos_llm_router.sanitize_profile("chat_direct", merged)
+    except eos_llm_router.LlmRouterError as exc:
+        return None, str(exc)
+    turns = _prepare_chat_turns(context_blob, message, history)
+    out = eos_llm_router._dispatch_provider_http(
+        prof,
+        system_prompt=_SYSTEM_PROMPT,
+        turns=turns,
+        max_tokens=16384 if prof["provider_kind"] == "gemini" else 4096,
+        temperature=0.2,
+        response_format_json=True,
+        timeout_seconds=_resolve_llm_timeout(merged),
+    )
+    if out.get("ok"):
+        return str(out.get("text") or ""), ""
+    return None, str(out.get("error") or "Provider call failed")
+
+
 def _call_openai_compat_provider(
     settings: dict[str, Any],
     context_blob: str,
     message: str,
     history: list[dict[str, Any]],
 ) -> tuple[str | None, str]:
-    """Call Ollama, LM Studio, OpenRouter, OpenAI, DeepSeek, xAI, Groq, Mistral, or custom endpoints."""
-    provider_id = str(settings.get("provider") or "openai_compat").strip().lower()
-    fallback = _OPENAI_COMPAT_PROVIDER_DEFAULTS.get(provider_id, {})
-    base_url = str(settings.get("base_url") or fallback.get("base_url") or "").rstrip("/")
-    model = str(settings.get("model") or fallback.get("model") or "").strip()
-    env_var = str(settings.get("api_key_env") or fallback.get("api_key_env") or "").strip()
-    requires_key = settings.get("requires_key") if "requires_key" in settings else fallback.get("requires_key", False)
-    api_key = os.environ.get(env_var, "").strip() if env_var else ""
-    if requires_key and not api_key:
-        return None, f"Environment variable `{env_var}` is not set"
-    if not base_url:
-        return None, "No base_url configured"
-
-    wrapped_context = _wrap_snapshot_blob(context_blob)
-    clean_message = eos_security.sanitize_untrusted_text(message)
-    messages: list[dict[str, str]] = [{"role": "system", "content": _SYSTEM_PROMPT}]
-    messages.extend(_prepare_history_turns(history))
-    messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
-
-    payload: dict[str, Any] = {
-        "model": model,
-        "messages": messages,
-    }
-    if _is_openai_reasoning_model(model):
-        payload["max_completion_tokens"] = 8192
-    else:
-        payload["temperature"] = 0.2
-        payload["max_tokens"] = 4096
-
-    if provider_id in ("openrouter", "openai") and not _is_openai_reasoning_model(model):
-        payload["response_format"] = {"type": "json_object"}
-
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": f"EOS/{EOS_VERSION}",
-    }
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-    if provider_id == "openrouter":
-        headers["HTTP-Referer"] = "http://127.0.0.1"
-        headers["X-Title"] = "EOS Dashboard"
-
-    url = f"{base_url}/chat/completions"
-    req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-    parsed_u = urllib.parse.urlsplit(url)
-    opener = (
-        urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        if parsed_u.hostname in eos_chat_store.LOOPBACK_HOSTS
-        else urllib.request.build_opener()
-    )
-    timeout_s = _resolve_llm_timeout(settings)
-    try:
-        with opener.open(req, timeout=timeout_s) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        return None, f"{provider_id or 'provider'} error ({_extract_http_error_detail(exc)})"
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        return None, f"Could not reach {provider_id or settings.get('provider', 'provider')} ({exc})"
-
-    choices = data.get("choices") or []
-    if not choices or not isinstance(choices[0], dict):
-        return None, f"Empty response from {provider_id}"
-    if choices[0].get("finish_reason") == "length":
-        return None, f"Response truncated (max_tokens) from {provider_id}"
-    content = (choices[0].get("message") or {}).get("content")
-    if not isinstance(content, str) or not content.strip():
-        return None, f"No text returned by {provider_id}"
-    return content, ""
+    """Call Ollama, LM Studio, OpenRouter, OpenAI, DeepSeek, xAI, Groq, Mistral, or custom endpoints via ``eos_llm_router``."""
+    return _call_provider_via_router(settings, context_blob, message, history, default_provider="openai_compat")
 
 
 def _call_anthropic_provider(
@@ -5595,51 +5483,8 @@ def _call_anthropic_provider(
     message: str,
     history: list[dict[str, Any]],
 ) -> tuple[str | None, str]:
-    """Call Anthropic Messages API (/v1/messages)."""
-    base_url = str(settings.get("base_url") or "https://api.anthropic.com/v1").rstrip("/")
-    model = str(settings.get("model") or "claude-sonnet-4-20250514").strip()
-    env_var = str(settings.get("api_key_env") or "ANTHROPIC_API_KEY").strip()
-    api_key = os.environ.get(env_var, "").strip()
-    if not api_key:
-        return None, f"Environment variable `{env_var}` is not set"
-
-    wrapped_context = _wrap_snapshot_blob(context_blob)
-    clean_message = eos_security.sanitize_untrusted_text(message)
-    raw_messages: list[dict[str, str]] = _prepare_history_turns(history)
-    raw_messages.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
-    messages = _normalize_alternating_turns(raw_messages, require_leading_user=True)
-
-    body = json.dumps({
-        "model": model,
-        "system": _SYSTEM_PROMPT,
-        "messages": messages,
-        "max_tokens": 4096,
-        "temperature": 0.2,
-    }).encode("utf-8")
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": f"EOS/{EOS_VERSION}",
-        "x-api-key": api_key,
-        "anthropic-version": "2023-06-01",
-    }
-    req = urllib.request.Request(f"{base_url}/messages", data=body, headers=headers, method="POST")
-    timeout_s = _resolve_llm_timeout(settings)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        return None, f"Anthropic error ({_extract_http_error_detail(exc)})"
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        return None, f"Could not reach Anthropic ({exc})"
-
-    if data.get("stop_reason") == "max_tokens":
-        return None, "Anthropic response truncated (max_tokens)"
-    parts = [p.get("text", "") for p in (data.get("content") or []) if isinstance(p, dict) and p.get("type") == "text"]
-    raw_text = "".join(parts).strip()
-    if not raw_text:
-        return None, "Empty response from Anthropic"
-    return raw_text, ""
+    """Call Anthropic Messages API (/v1/messages) via ``eos_llm_router``."""
+    return _call_provider_via_router(settings, context_blob, message, history, default_provider="anthropic")
 
 
 def _call_gemini_provider(
@@ -5648,69 +5493,8 @@ def _call_gemini_provider(
     message: str,
     history: list[dict[str, Any]],
 ) -> tuple[str | None, str]:
-    """Call Google Gemini REST API using x-goog-api-key header."""
-    base_url = str(settings.get("base_url") or "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
-    model = str(settings.get("model") or DEFAULT_GEMINI_MODEL).strip()
-    env_var = str(settings.get("api_key_env") or "GEMINI_API_KEY").strip()
-    api_key = os.environ.get(env_var, "").strip()
-    if not api_key:
-        return None, f"Environment variable `{env_var}` is not set"
-
-    wrapped_context = _wrap_snapshot_blob(context_blob)
-    clean_message = eos_security.sanitize_untrusted_text(message)
-    raw_turns = _prepare_history_turns(history)
-    raw_turns.append({"role": "user", "content": f"LIVE_EOS_CONTEXT:\n{wrapped_context}\n\nUSER_REQUEST:\n{clean_message}"})
-    alt_turns = _normalize_alternating_turns(raw_turns)
-    contents = [
-        {
-            "role": "model" if turn["role"] == "assistant" else "user",
-            "parts": [{"text": turn["content"]}],
-        }
-        for turn in alt_turns
-    ]
-
-    gen_cfg: dict[str, Any] = {
-        "responseMimeType": "application/json",
-        "maxOutputTokens": 16384,
-        "temperature": 0.2,
-    }
-    if _GEMINI_THINKING_MODEL_RE.search(model.lower()):
-        gen_cfg["thinkingConfig"] = {"thinkingBudget": 2048}
-
-    body = json.dumps({
-        "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
-        "contents": contents,
-        "generationConfig": gen_cfg,
-    }).encode("utf-8")
-
-    quoted_model = urllib.parse.quote(model, safe="")
-    url = f"{base_url}/models/{quoted_model}:generateContent"
-    headers = {
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-        "User-Agent": f"EOS/{EOS_VERSION}",
-        "x-goog-api-key": api_key,
-    }
-    req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    timeout_s = _resolve_llm_timeout(settings)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        return None, f"Gemini error ({_extract_http_error_detail(exc)})"
-    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
-        return None, f"Could not reach Gemini ({exc})"
-
-    candidates = data.get("candidates") or []
-    if not candidates:
-        return None, "No candidates returned by Gemini"
-    cand = candidates[0]
-    if cand.get("finishReason") == "MAX_TOKENS":
-        return None, "Gemini response truncated (MAX_TOKENS)"
-    raw_text = "".join(p.get("text", "") for p in ((cand.get("content") or {}).get("parts") or []))
-    if not raw_text.strip():
-        return None, "Empty response from Gemini"
-    return raw_text, ""
+    """Call Google Gemini REST API via ``eos_llm_router``."""
+    return _call_provider_via_router(settings, context_blob, message, history, default_provider="gemini")
 
 
 def _dispatch_llm_chat(
@@ -5724,13 +5508,12 @@ def _dispatch_llm_chat(
     board_hits: list[dict[str, Any]] | None = None,
     writable: bool = False,
     pre_extracted: dict[str, Any] | None = None,
+    repo_root: Path | str | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Invoke the user-selected LLM provider (never forces Gemini) and validate proposals."""
+    """Invoke the configured LLM router/provider (never forces Gemini) and validate proposals."""
     if os.environ.get("EOS_CHAT_ENABLED", "1").strip() == "0":
         return None, ""
     provider = str(settings.get("provider") or "local").strip().lower()
-    if provider == "local":
-        return None, ""
 
     eff_pre = pre_extracted if pre_extracted is not None else _pre_extract_chat_context(snapshot, message)
     context_bundle = _build_relevant_context(
@@ -5742,17 +5525,39 @@ def _dispatch_llm_chat(
         pre_extracted=eff_pre,
     )
     context_blob = _wrap_snapshot_blob(json.dumps(context_bundle, ensure_ascii=False))
-    kind = str(settings.get("provider_kind") or "openai_compat")
 
-    if kind == "gemini":
-        raw_text, err = _call_gemini_provider(settings, context_blob, message, history)
-    elif kind == "anthropic":
-        raw_text, err = _call_anthropic_provider(settings, context_blob, message, history)
+    if repo_root is not None:
+        turns = _prepare_chat_turns(context_blob, message, history)
+        res = eos_llm_router.route_llm_call(
+            repo_root,
+            surface="dashboard_chat",
+            system_prompt=_SYSTEM_PROMPT,
+            turns=turns,
+            temperature=0.2,
+            response_format_json=True,
+            timeout_seconds=_resolve_llm_timeout(settings),
+        )
+        if res.status == "local_deterministic":
+            return None, ""
+        if not res.ok:
+            return None, res.error or res.status
+        raw_text = res.text
+        eff_provider = res.provider
+        eff_model = res.model
     else:
-        raw_text, err = _call_openai_compat_provider(settings, context_blob, message, history)
-
-    if not raw_text:
-        return None, err
+        if provider == "local":
+            return None, ""
+        kind = str(settings.get("provider_kind") or "openai_compat")
+        if kind == "gemini":
+            raw_text, err = _call_gemini_provider(settings, context_blob, message, history)
+        elif kind == "anthropic":
+            raw_text, err = _call_anthropic_provider(settings, context_blob, message, history)
+        else:
+            raw_text, err = _call_openai_compat_provider(settings, context_blob, message, history)
+        if not raw_text:
+            return None, err
+        eff_provider = provider
+        eff_model = str(settings.get("model") or "")
 
     parsed = _extract_json_object(raw_text)
     if parsed and isinstance(parsed.get("reply"), str):
@@ -5764,7 +5569,8 @@ def _dispatch_llm_chat(
         proposals = []
 
     return {
-        "provider": f"{provider}:{settings.get('model') or ''}",
+        "provider": f"{eff_provider}:{eff_model}",
+        "model": eff_model,
         "reply": reply_text,
         "proposals": proposals,
         "writable": writable,
@@ -5832,6 +5638,7 @@ def handle_chat_message(
             board_hits=board_hits,
             writable=writable,
             pre_extracted=pre_extracted,
+            repo_root=repo_root,
         )
         if llm_res is not None:
             result = llm_res

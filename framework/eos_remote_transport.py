@@ -916,7 +916,7 @@ class _SSRFGuardedRedirectHandler(urllib.request.HTTPRedirectHandler):
             new_host = (urllib.parse.urlsplit(newurl).hostname or "").lower()
             if orig_host != new_host:
                 for hdr_key in list(next_req.headers.keys()):
-                    if hdr_key.lower() in ("authorization", "x-api-key", "cookie"):
+                    if hdr_key.lower() in ("authorization", "x-api-key", "x-goog-api-key", "cookie"):
                         next_req.remove_header(hdr_key)
         return next_req
 

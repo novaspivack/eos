@@ -151,6 +151,7 @@ REQUIRED_PACKAGED_RUNTIME_ASSETS: tuple[str, ...] = (
     "eos_webhooks.py",
     "eos_control.py",
     "eos_chat_store.py",
+    "eos_llm_router.py",
     "eos_mcp.py",
     "eos_version.py",
     "eos_site.py",

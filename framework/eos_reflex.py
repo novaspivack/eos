@@ -3948,6 +3948,45 @@ def get_reflex_status(
     }
 
 
+def evaluate_reflex_llm_hook(
+    repo_root: Path | str,
+    *,
+    prompt: str = "",
+    card_meta: Mapping[str, Any] | None = None,
+    card_uid: str = "",
+    is_quarantined: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Optional ``autopilot_reflex`` hook routed via ``eos_llm_router`` ($0 local default)."""
+    try:
+        import eos_llm_router as _eos_llm_router
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_llm_router as _eos_llm_router
+
+    res = _eos_llm_router.route_llm_call(
+        repo_root,
+        surface="autopilot_reflex",
+        system_prompt="Evaluate the EOS reflex trigger concisely without mutating policy or bypassing gates.",
+        prompt=prompt or "Summarize current reflex wake state.",
+        card_meta=card_meta,
+        card_uid=card_uid,
+        is_quarantined=is_quarantined,
+        dry_run=dry_run,
+        actor="eos-reflex",
+        stage="autopilot_reflex",
+    )
+    return {
+        "ok": res.ok,
+        "status": res.status,
+        "text": res.text,
+        "provider": res.provider,
+        "model": res.model,
+        "gate_decision": res.gate_decision,
+        "downgraded_to_zero_cost": res.downgraded_to_zero_cost,
+        "cost_usd": res.cost_usd,
+    }
+
+
 __all__ = [
     "ALL_BUDGET_BANDS",
     "ALLOWING_BUDGET_BANDS",
@@ -3987,6 +4026,7 @@ __all__ = [
     "canonical_card_hop_key",
     "compute_inbox_drop_suggestion",
     "evaluate_reflex_dispatch_gate",
+    "evaluate_reflex_llm_hook",
     "evaluate_reflexes",
     "get_reflex_status",
     "list_reflex_rules",

@@ -90,6 +90,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_proof
 
 try:
+    import eos_llm_router
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_llm_router
+
+try:
     import eos_rewind
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_rewind
@@ -6026,6 +6031,24 @@ def _tool_reflex_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
     return _scrub_host_paths_obj(payload, server.repo_root)
 
 
+def _tool_models_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    surface_arg = str(args.get("surface") or "").strip() or None
+    if surface_arg and surface_arg not in eos_llm_router.ALL_TASK_SURFACES:
+        raise ValueError(
+            f"Invalid surface {surface_arg!r}; expected one of {', '.join(eos_llm_router.ALL_TASK_SURFACES)}"
+        )
+    status = eos_llm_router.summarize_models_status(server.repo_root, surface=surface_arg)
+    payload: dict[str, Any] = {
+        **status,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "privacy_gate_verdict": gate_verdict,
+        "multi_user": sec_ctx["multi_user"],
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
 def _tool_skills_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
     limit = int(args.get("limit") or 20)
@@ -7558,6 +7581,29 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_reflex_status,
+        ),
+        McpToolSpec(
+            name="eos_models_status",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Inspect configured per-task LLM router profiles, surfaces, fallback chains, "
+                "FinOps USD/token caps, and circuit-breaker state without echoing raw API keys."
+            ),
+            input_schema=_schema(
+                {
+                    "surface": {
+                        "type": "string",
+                        "enum": list(eos_llm_router.ALL_TASK_SURFACES),
+                        "description": "Optional task surface to inspect (e.g. dashboard_chat, email_cos, cross_model_verifier).",
+                    },
+                    "exclude_private": {
+                        "type": "boolean",
+                        "description": "Redact host paths (enforced true in readonly and multi_user modes).",
+                    },
+                }
+            ),
+            handler=_tool_models_status,
         ),
         McpToolSpec(
             name="eos_skills_status",
