@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 54bf71f6282d568794079f3ee26fad875d473c4389ec49b490c27d01b52cb518 -->
+<!-- eos-i18n-source-sha256: 78d17eb8b9a12685faa3b8a1f2c0c73f8463890e4370372339547806e03d1a7a -->
 
 # Démarrage rapide EOS (2 minutes — `v1.9.4`)
 
@@ -443,9 +443,13 @@ python3 eos/epic.py doctor
 python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
 python3 eos/epic.py doctor --ack
 
-# Validation stricte d'epic, porte de preuve PR, reçus, fraîcheur des preuves, réconciliation du backlog, contrôles de confidentialité et linter de règles
+# Validation stricte d'epic, porte de preuve PR, portes opt-in Plan/QA, reçus, fraîcheur des preuves, réconciliation du backlog, contrôles de confidentialité, hygiène des dépendances et linter de règles
 python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
 python3 eos/epic.py check-pr --strict
+python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 eos/epic.py deps check --scan-imports
+python3 eos/epic.py digest --weekly --days 7
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
 python3 eos/epic.py recall "auth timeout"
@@ -485,6 +489,8 @@ python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
 python3 eos/epic.py usage leaderboard --share-card
 python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
 ~/.eos/bin/eos sandbox status --repo /path/to/external-repo
+~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
+python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
 
 # Invitations multi-utilisateurs, candidatures de contributeurs et gestion des membres
 python3 eos/epic.py team invite --github bob --handle bob --role member
@@ -520,6 +526,7 @@ python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
 python3 eos/epic.py notify status
 python3 eos/epic.py notify test --dry-run
 python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
 python3 eos/epic.py gh check-pr --strict
 python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
 python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
