@@ -7,6 +7,8 @@ tags: [panel, dialectical, genius-team, tiger-team, user-panel, debate, consensu
 vars:
   topic: "Target Problem, Design, Spec, UI, or Release"
   panel_type: "genius_team"
+  panel_format: "open_dialectic"
+  standardized_questions: ""
   moderator: "Moderator (Panel Chair)"
   panelists: "Domain Expert A, Domain Expert B, Systems/Theory Specialist, Critical Skeptic, Practical Builder"
   min_rounds: "3"
@@ -14,7 +16,8 @@ vars:
 scope: |
   Convene an optional multi-persona dialectical panel (>= 3 members, default 5, or as many as desired; {{panel_type}}) on {{topic}}, chaired by {{moderator}}, with roster: {{panelists}}.
   - **Archetypes:** Genius Team (domain leaders or simulated historical/iconic thinkers' published reasoning frameworks, clearly marked as simulated lenses), Tiger Team (engineering/safety/crisis specialists), Simulated User/Consumer Panel (mock beginner, power user, skeptical buyer, accessibility/mobile user), or Domain Expert Panel.
-  - **Moderator Role:** Introduces the panel, drives rounds toward the goal, maintains a healthy and well-reasoned dialectic where **every member gets a turn to present ideas and ask questions**, verifies **all questions are answered and responded to** (zero dropped threads), ensures every angle is considered, and finally brings the panel to a conclusion (consensus, or binding Moderator ruling with minority dissents recorded), summarizes the results, and ensures they are durably documented.
+  - **Panel Format (`{{panel_format}}`):** Supports `open_dialectic`, `roundtable`, `formal_debate` (structured positions, cross-examination & rebuttals), `standardized_questionnaire` (fixed list of standardized questions—ideal for consumer/opinion/brand/feature panels—that the Moderator walks **every** panelist through to completion before comparative follow-up), `advisory_review`, or a custom agenda. Optional `standardized_questions`: {{standardized_questions}}.
+  - **Moderator Role:** Locks the chosen format, introduces the panel, drives every panelist through the full format to completion, maintains a healthy and well-reasoned dialectic where **every member gets a turn to present ideas and ask questions**, verifies **all questions are answered and responded to** (zero dropped threads), ensures every angle is considered, and finally brings the panel to a conclusion (consensus, or binding Moderator ruling with minority dissents recorded), summarizes the results, and ensures they are durably documented.
   - **Protocol:** Run {{min_rounds}} to {{max_rounds}} consecutively numbered rounds (`Round 1` .. `Round N`). Every panelist presents, asks questions, responds to all questions directed to them, proposes ideas (including deeper unification & higher abstraction), challenges, rebuts, and defends — never stopping after Round 1.
   - **Reasoning Preservation:** Record round-by-round moves, Q&A responses, ruled-out options with failure modes, inline reproducible commands/checks (if run), Moderator summary & conclusion/ruling, minority dissents, and recommended follow-on cards or `DEC-*` entries.
 acceptance: |

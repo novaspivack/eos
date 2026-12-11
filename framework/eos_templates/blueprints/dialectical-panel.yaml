@@ -4,6 +4,8 @@ description: "Compose tailored domain/expert/simulated-user/historical-thinker p
 vars:
   topic: "Target Problem, Spec, Design, UI, or Release"
   panel_type: "genius_team"
+  panel_format: "open_dialectic"
+  standardized_questions: ""
   moderator: "Moderator (Panel Chair)"
   panelists: "Domain Scientist, Systems Architect, Information Theorist, Critical Skeptic, Practical Builder"
   min_members: "3"
@@ -16,7 +18,7 @@ cards:
     title: "Compose Dialectical Panel & Frame Motivating Question ({{panel_type}}): {{topic}}"
     tags: [panel, dialectical, breakthrough, planning]
     scope: |
-      Frame the motivating question, constraints, and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
+      Frame the motivating question, constraints, panel format (`panel_format`: `open_dialectic`, `roundtable`, `formal_debate`, `standardized_questionnaire` [for consumer/opinion panels], `advisory_review`, or custom agenda; optional `standardized_questions`: {{standardized_questions}}), and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
       Supported archetypes:
       - `genius_team`: multidisciplinary domain leaders (optionally modeled on historical or iconic thinkers' published reasoning frameworks — clearly labeled as simulated analytical lenses, never fabricated endorsements).
       - `tiger_team`: high-stakes engineering/safety/security/crisis specialists.
@@ -30,8 +32,9 @@ cards:
     depends_on: [compose_panel]
     tags: [panel, dialectical, debate, brainstorm, consensus]
     scope: |
-      Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
+      Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} following format `{{panel_format}}` — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
       In every round:
+      - If `panel_format` is `standardized_questionnaire` (or `standardized_questions` are provided), the **Moderator** walks **every panelist** systematically through every standardized question until the full response matrix is complete, followed by cross-reaction/probing rounds.
       - **Every panelist gets a turn** to present their ideas/thoughts and to ask questions of other panelists.
       - **Every question MUST be answered and responded to** (zero ignored questions or dropped threads).
       - Panelists cross-examine, challenge, rebut, defend assumptions, propose deeper-level unifications and higher-level abstractions, and request concrete code/tests/probes for empirical claims.
