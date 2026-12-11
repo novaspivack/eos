@@ -12,6 +12,8 @@ vars:
   default_members: "5"
   min_rounds: "3"
   max_rounds: "10"
+  human_role: "observer"
+  turn_mode: "interactive"
 cards:
   - key: compose_panel
     stage: S1
@@ -26,19 +28,21 @@ cards:
       - `management_team`: heads of departments (e.g., Engineering, Product, Security, Finance/FinOps, Legal/Compliance, Growth/Marketing, Operations) reviewing execution, cross-functional tradeoffs, budgets, or launches.
       - `board_of_directors`: fiduciary/strategic oversight board reviewing long-term strategy, governance, major risks, and capital allocation.
       - `expert_panel`: regulatory, economic, architectural, or domain advisors.
-      **Hybrid Seat Sourcing (Both Supported):** Each seat may draw from EOS's opt-in persona catalog (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`, `technical_writer`), define an ad-hoc/bespoke panelist on the fly (simulated users, executives, board members, or simulated historical thinker lenses), or mix both in the same panel—without pre-registering ad-hoc panelists in repository config (all seats remain read-only during deliberation).
+      **3 Seat Sources (Hybrid + Live Human):** Each seat may draw from (1) EOS's opt-in persona catalog (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`, `technical_writer`), (2) an ad-hoc/bespoke panelist defined on the fly (simulated users, executives, board members, or simulated historical thinker lenses), or (3) a **Live Human Participant** (`human` / `human:<handle>`) serving as Panelist, Co-Chair, or Moderator—or mix all three in the same panel without pre-registering ad-hoc panelists in repository config (AI seats remain read-only during deliberation).
+      **Live Human Seat Controls (`human_role` & `turn_mode`):** `human_role` (`observer` | `member` | `moderator`, current: `{{human_role}}`, default `observer`) and `turn_mode` (`interactive` | `autonomous`, current: `{{turn_mode}}`, default `interactive`). When `human_role != observer`, register the human seat explicitly in the roster and never simulate or answer on behalf of `human` / `human:<handle>`.
       Give each panelist a distinct lens and non-overlapping mandate; the **Moderator** introduces the panel, sets the goal, tracks open questions/threads so no balls are dropped, ensures deep exploration, and makes the binding synthesis/ruling if full consensus cannot be achieved.
-    acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses, and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
+    acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses (including any live `human`/`human:<handle>` seat, `human_role`, and `turn_mode`), and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
   - key: dialectical_rounds
     stage: S1
     title: "Run {{min_rounds}}-{{max_rounds}} Consecutively Numbered Dialectical Rounds: {{topic}}"
     depends_on: [compose_panel]
     tags: [panel, dialectical, debate, brainstorm, consensus]
     scope: |
-      Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} following format `{{panel_format}}` — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
+      Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} following format `{{panel_format}}` (`human_role={{human_role}}`, `turn_mode={{turn_mode}}`) — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
       In every round:
       - If `panel_format` is `standardized_questionnaire` (or `standardized_questions` are provided), the **Moderator** walks **every panelist** systematically through every standardized question until the full response matrix is complete, followed by cross-reaction/probing rounds.
       - **Every panelist gets a turn** to present their ideas/thoughts and to ask questions of other panelists.
+      - **Live Human Participant Turn (`human` / `human:<handle>` when `human_role != observer`):** Never auto-speak or fabricate answers for the live human seat. In interactive chat (`turn_mode=interactive`), **pause on the human's turn in each round** so the user can present ideas, ask/answer questions, or (when `human_role=moderator` or Co-Chair) issue Moderator rulings before Round `N+1`. In headless/Autopilot runs, park cleanly via `awaiting: human` (with `question:` summarizing pending questions/prompts) until the user responds.
       - **Every question MUST be answered and responded to** (zero ignored questions or dropped threads).
       - Panelists cross-examine, challenge, rebut, defend assumptions, propose deeper-level unifications and higher-level abstractions, and request concrete code/tests/probes for empirical claims.
       - The **Moderator** keeps the dialectic healthy, well-reasoned, and inclusive (ensuring every member participates and every angle is genuinely considered), tracks all open questions, and brings the panel to a clear conclusion — issuing the binding synthesis/ruling if full consensus cannot be achieved by Round {{max_rounds}} (preserving minority dissents), summarizing the results, and ensuring durable documentation.

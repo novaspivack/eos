@@ -17,12 +17,17 @@ Assemble **at least 3** distinct panelists (default **5**, or as many as desired
 - **Management Team:** Department heads (Engineering, Product, Security, Finance/FinOps, Legal/Compliance, Marketing, Operations).
 - **Board of Directors:** Strategic and fiduciary oversight board reviewing long-term strategy, governance, and major risks.
 - **Expert Panel:** Domain, regulatory, economic, or architectural advisors.
-- **Hybrid Seat Sourcing (Catalog + Ad-Hoc):** Each seat can use an opt-in EOS catalog persona (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`), an ad-hoc/bespoke persona (simulated users, executives, board seats, historical thinker lenses), or mix both in one panel—without pre-registering ad-hoc panelists in repository config (all seats stay read-only during deliberation).
+- **3 Seat Sources (Catalog + Ad-Hoc + Live Human):** Each seat can use (1) an opt-in EOS catalog persona (e.g., `security_auditor`, `solutions_architect`, `scientist`, `domain_expert`, `program_manager`, `breakthrough_strategist`), (2) an ad-hoc/bespoke persona (simulated users, executives, board seats, historical thinker lenses), or (3) a **Live Human Participant (`human` / `human:<handle>`)** as Panelist, Co-Chair, or Moderator—or mix all three in one panel without pre-registering ad-hoc panelists in repository config (AI seats stay read-only during deliberation).
 
-## 2. Select `panel_format` & Moderator Rules
+## 2. Select `panel_format`, Human Seat Mode & Moderator Rules
 
 Supported `panel_format` options:
 - `open_dialectic` (default) · `roundtable` · `formal_debate` · `standardized_questionnaire` (with `standardized_questions` walked systematically for every panelist) · `advisory_review` · `management_team` · `board_of_directors` · `custom`
+
+**Live Human Participant Seat Protocol:**
+- `human_role: observer | member | moderator` (default `observer`) · `turn_mode: interactive | autonomous` (default `interactive`).
+- When `human_role` is `observer`, AI seats run all rounds visibly in chat while the user watches or interjects freely.
+- When `human_role != observer` (`member` or `moderator`), **pause on the human's turn in each round** in chat (or park via `awaiting: human` in headless/Autopilot runs) so the user can present ideas, ask/answer questions, or issue Moderator rulings before Round `N+1` — never simulate or fabricate answers for `human` / `human:<handle>`.
 
 The **Moderator** chair enforces:
 1. **Equal turn-taking:** Every panelist gets a turn to present ideas and ask questions in every round.

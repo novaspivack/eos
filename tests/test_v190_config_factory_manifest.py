@@ -112,6 +112,9 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "enrichment_status",
         "persona",
         "ac_format",
+        "loop_contract",
+        "methodology",
+        "team",
     )
     for k in expected_keys:
         assert k in eos_config.V19_CARD_OPTIONAL_KEYS
@@ -142,12 +145,16 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "superseded_by": ["KFL-002"],
         "persona": "codebase_mapper",
         "ac_format": "gherkin",
+        "loop_contract": {"workflow": "iterative-refinement-loop", "iteration": 1, "max_iterations": 3},
+        "methodology": "dialectical-panel",
+        "team": "core_engineering",
     }
     for k, val in valid_samples.items():
         assert eos_config.validate_typed_field(k, val, eos_config.V19_CARD_SCHEMA[k]) is None
         assert eos_config.validate_typed_field(k, None, eos_config.V19_CARD_SCHEMA[k]) is None
 
     # Invalid typed values fail loudly
+    assert eos_config.validate_typed_field("loop_contract", "not-a-dict", eos_config.V19_CARD_SCHEMA["loop_contract"]) is not None
     assert eos_config.validate_typed_field("ttl_days", "30", eos_config.V19_CARD_SCHEMA["ttl_days"]) is not None
     assert eos_config.validate_typed_field("ttl_days", True, eos_config.V19_CARD_SCHEMA["ttl_days"]) is not None
     assert eos_config.validate_typed_field("ship_notify_pending", "yes", eos_config.V19_CARD_SCHEMA["ship_notify_pending"]) is not None

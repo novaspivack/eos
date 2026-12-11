@@ -2282,6 +2282,96 @@ def _is_private_record(
     return False
 
 
+def _is_private_text_hint(
+    hint_text: str,
+    *,
+    private_epic_ids: Sequence[str] | set[str] | frozenset[str] = (),
+    private_card_uids: Sequence[str] | set[str] | frozenset[str] = (),
+    repo_root: Path | None = None,
+) -> bool:
+    """Return True when plain-text recall/ref content leaks private paths, epic IDs, card UIDs, or PRIV-06 refs."""
+    if not hint_text:
+        return False
+    low = hint_text.lower()
+    if (
+        ".eos-local" in low
+        or "/private/" in low
+        or "internal/private" in low
+        or "internal/founder-private" in low
+    ):
+        return True
+    for ep_id in private_epic_ids:
+        clean_ep = str(ep_id or "").strip()
+        if clean_ep and re.search(rf"(?<![A-Za-z0-9_]){re.escape(clean_ep)}(?![A-Za-z0-9_])", hint_text):
+            return True
+    for uid in private_card_uids:
+        clean_uid = str(uid or "").strip()
+        if clean_uid and re.search(rf"(?<![A-Za-z0-9_]){re.escape(clean_uid)}(?![A-Za-z0-9_])", hint_text):
+            return True
+    if eos_privacy is not None and repo_root is not None:
+        try:
+            if eos_privacy.check_priv06_references(repo_root, body=hint_text):
+                return True
+        except Exception:  # noqa: BLE001
+            return True
+    return False
+
+
+def _count_cognitive_cards_on_disk(repo_root: Path, epic_dir_val: Any) -> tuple[int, int, int]:
+    """Count panel, breakthrough, and design-loop cards in ``<epic_dir>/_eos/work/*.md``."""
+    raw_ep = str(epic_dir_val or "").strip()
+    if not raw_ep or raw_ep == "[redacted]":
+        return (0, 0, 0)
+    try:
+        cand = Path(raw_ep).expanduser()
+        ep_path = cand if cand.is_absolute() else (repo_root / cand)
+        if ep_path.is_symlink() or not ep_path.is_dir():
+            return (0, 0, 0)
+        work_dir = ep_path / "_eos" / "work"
+        if work_dir.is_symlink() or not work_dir.is_dir():
+            return (0, 0, 0)
+        files = sorted(work_dir.glob("*.md"))
+    except OSError:
+        return (0, 0, 0)
+
+    panels = 0
+    bts = 0
+    designs = 0
+    for cpath in files:
+        if cpath.is_symlink() or not cpath.is_file():
+            continue
+        try:
+            raw = cpath.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not raw.startswith("---"):
+            continue
+        parts = raw.split("---", 2)
+        if len(parts) < 3:
+            continue
+        try:
+            meta = _safe_yaml_load(parts[1], source_label=str(cpath))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(meta, Mapping) or bool(meta.get("trashed")):
+            continue
+        raw_tags = meta.get("tags") or ()
+        if isinstance(raw_tags, str):
+            tset = {t.strip().lower() for t in raw_tags.split(",") if t.strip()}
+        elif isinstance(raw_tags, (list, tuple, set)):
+            tset = {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+        else:
+            tset = set()
+        meth = str(meta.get("methodology") or "").strip().lower()
+        if (tset & {"panel", "dialectical"}) or meth == "dialectical-panel":
+            panels += 1
+        if (tset & {"breakthrough", "discovery"}) or meth == "breakthrough-discovery":
+            bts += 1
+        if (tset & {"design-loop", "rigorous-design"}) or meth == "rigorous-design-loop":
+            designs += 1
+    return (panels, bts, designs)
+
+
 class StartupContextMiddleware:
     """Strictly decouples short-term active card context from bounded,
     ``<untrusted_*>``-fenced, ``exclude_private``-filtered long-term memory hints.
@@ -2342,16 +2432,34 @@ class StartupContextMiddleware:
                     "is_private": True,
                 }
             else:
-                for k in ("id", "uid", "card_id", "card_uid", "epic_id", "title", "status", "stage", "lane"):
+                for k in ("id", "uid", "card_id", "card_uid", "epic_id", "title", "status", "stage", "lane", "kind", "ac_format"):
                     if k in active_card and active_card[k] is not None:
-                        short_card[k] = scrub_secrets(str(active_card[k]))[:200]
-                for lk in ("owns_paths", "depends_on", "spec"):
+                        val_str = str(active_card[k])
+                        if k == "title":
+                            val_str = _sanitize_untrusted(val_str)
+                        short_card[k] = scrub_secrets(val_str)[:200]
+                for lk in ("owns_paths", "depends_on", "spec", "related"):
                     raw_list = active_card.get(lk)
                     if isinstance(raw_list, (list, tuple)):
-                        short_card[lk] = [scrub_secrets(str(x))[:160] for x in raw_list[:24]]
+                        cleaned_list: list[str] = []
+                        for x in raw_list[:24]:
+                            item_str = scrub_secrets(_sanitize_untrusted(str(x)))[:160]
+                            if (
+                                eff_exclude_private
+                                and lk == "related"
+                                and _is_private_text_hint(
+                                    item_str,
+                                    private_epic_ids=priv_epics,
+                                    private_card_uids=priv_card_uids,
+                                    repo_root=self.repo_root,
+                                )
+                            ):
+                                continue
+                            cleaned_list.append(item_str)
+                        short_card[lk] = cleaned_list
                 for bk in ("scope", "acceptance"):
                     if active_card.get(bk):
-                        short_card[bk] = scrub_secrets(str(active_card[bk]))[:1000]
+                        short_card[bk] = scrub_secrets(_sanitize_untrusted(str(active_card[bk])))[:1000]
                 p_slug = str(active_card.get("persona") or "").strip()
                 if p_slug:
                     short_card["persona"] = scrub_secrets(p_slug)[:80]
@@ -2376,7 +2484,7 @@ class StartupContextMiddleware:
                         short_card["persona_can_edit_code"] = p_can_edit
                     if p_guidance:
                         short_card["persona_guidance"] = scrub_secrets(
-                            re.sub(r"\s+", " ", p_guidance)
+                            re.sub(r"\s+", " ", _sanitize_untrusted(p_guidance))
                         ).strip()[:MAX_PERSONA_GUIDANCE_CHARS]
 
         short_epic: dict[str, Any] = {}
@@ -2391,7 +2499,10 @@ class StartupContextMiddleware:
             else:
                 for k in ("id", "epic_id", "title", "status", "gate"):
                     if k in active_epic and active_epic[k] is not None:
-                        short_epic[k] = scrub_secrets(str(active_epic[k]))[:200]
+                        val_str = str(active_epic[k])
+                        if k == "title":
+                            val_str = _sanitize_untrusted(val_str)
+                        short_epic[k] = scrub_secrets(val_str)[:200]
 
         short_term = {"card": short_card, "epic": short_epic}
         short_json = json.dumps(short_term, ensure_ascii=False, sort_keys=True)
@@ -2463,9 +2574,14 @@ class StartupContextMiddleware:
                 hint_author = str(raw_hint.get("author") or raw_hint.get("doc_id") or "eos_recall")
             else:
                 hint_text = str(raw_hint or "")
-                if eff_exclude_private and ".eos-local" in hint_text:
-                    continue
                 hint_author = "eos_recall"
+            if eff_exclude_private and _is_private_text_hint(
+                hint_text,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_card_uids,
+                repo_root=self.repo_root,
+            ):
+                continue
             clean_hint = scrub_secrets(hint_text).strip()
             if not clean_hint:
                 continue
@@ -2489,6 +2605,8 @@ class StartupContextMiddleware:
             lines.append(f"- Card: {short_card.get('uid') or short_card.get('id') or ''} ({short_card.get('status') or ''}) — {short_card.get('title') or ''}")
             if short_card.get("owns_paths"):
                 lines.append(f"- Owns: {', '.join(short_card['owns_paths'])}")
+            if short_card.get("related"):
+                lines.append(f"- Related: {', '.join(short_card['related'])}")
             if short_card.get("scope"):
                 lines.append(f"- Scope: {short_card['scope']}")
             if short_card.get("acceptance"):
@@ -2635,12 +2753,13 @@ class StartupContextMiddleware:
                 if detected_zone is not None:
                     eff_budget_zone = detected_zone
                 elif cm_mode == "auto_spawn":
-                    eff_budget_zone = "yellow"
+                    eff_budget_zone = "red"
                 else:
                     eff_budget_zone = "green"
 
-                existing_panels = 0
-                existing_bts = 0
+                existing_panels: int | None = None
+                existing_bts: int | None = None
+                existing_designs: int | None = None
                 if isinstance(active_epic, Mapping):
                     for pk in ("existing_panels_in_epic", "panel_count", "panels_count"):
                         pv = active_epic.get(pk)
@@ -2652,6 +2771,24 @@ class StartupContextMiddleware:
                         if isinstance(bv, int) and not isinstance(bv, bool) and bv >= 0:
                             existing_bts = bv
                             break
+                    for dk in ("existing_designs_in_epic", "design_count", "designs_count"):
+                        dv = active_epic.get(dk)
+                        if isinstance(dv, int) and not isinstance(dv, bool) and dv >= 0:
+                            existing_designs = dv
+                            break
+                    if existing_panels is None or existing_bts is None or existing_designs is None:
+                        ep_dir_val = active_epic.get("epic_dir") or active_epic.get("path")
+                        if ep_dir_val:
+                            disk_p, disk_b, disk_d = _count_cognitive_cards_on_disk(self.repo_root, ep_dir_val)
+                            if existing_panels is None:
+                                existing_panels = disk_p
+                            if existing_bts is None:
+                                existing_bts = disk_b
+                            if existing_designs is None:
+                                existing_designs = disk_d
+                existing_panels = 0 if existing_panels is None else existing_panels
+                existing_bts = 0 if existing_bts is None else existing_bts
+                existing_designs = 0 if existing_designs is None else existing_designs
 
                 cog_trigger = _eos_config_mod.evaluate_cognitive_methodology_trigger(
                     self.repo_root,
@@ -2660,6 +2797,7 @@ class StartupContextMiddleware:
                     budget_zone=eff_budget_zone,
                     existing_panels_in_epic=existing_panels,
                     existing_breakthroughs_in_epic=existing_bts,
+                    existing_designs_in_epic=existing_designs,
                     config=rc_for_trig,
                 )
                 if (
@@ -2668,11 +2806,30 @@ class StartupContextMiddleware:
                 ):
                     bp_slug = str(cog_trigger.get("recommended_blueprint") or "").strip()
                     if bp_slug:
-                        raw_ep_id = str(short_epic.get("id") or short_epic.get("epic_id") or "").strip()
-                        if raw_ep_id and raw_ep_id != "[redacted]":
-                            epic_arg = raw_ep_id if raw_ep_id.startswith("specs/") else f"specs/{raw_ep_id}"
-                        else:
-                            epic_arg = "<EPIC_DIR>"
+                        raw_ep_path = str(
+                            (active_epic.get("path") or active_epic.get("epic_dir") or "")
+                            if isinstance(active_epic, Mapping)
+                            else ""
+                        ).strip()
+                        epic_arg = ""
+                        if raw_ep_path and raw_ep_path != "[redacted]":
+                            try:
+                                ep_p = Path(raw_ep_path).expanduser()
+                                if ep_p.is_absolute():
+                                    try:
+                                        epic_arg = ep_p.resolve().relative_to(self.repo_root).as_posix()
+                                    except ValueError:
+                                        epic_arg = ep_p.as_posix()
+                                else:
+                                    epic_arg = ep_p.as_posix().lstrip("./")
+                            except Exception:  # noqa: BLE001
+                                epic_arg = raw_ep_path
+                        if not epic_arg:
+                            raw_ep_id = str(short_epic.get("id") or short_epic.get("epic_id") or "").strip()
+                            if raw_ep_id and raw_ep_id != "[redacted]":
+                                epic_arg = raw_ep_id if "/" in raw_ep_id else f"specs/{raw_ep_id}"
+                            else:
+                                epic_arg = "<EPIC_DIR>"
                         action_lbl = "auto_spawn" if cog_trigger.get("should_auto_spawn") else "recommend_only"
                         reasons_txt = ", ".join(
                             str(r) for r in (cog_trigger.get("trigger_reasons") or ()) if str(r).strip()
@@ -2695,6 +2852,23 @@ class StartupContextMiddleware:
         else:
             cog_trigger["blocked_reason"] = "private_card_redacted"
 
+        repo_map_block = ""
+        if eos_security is not None and not (eff_exclude_private and short_card.get("is_private")):
+            try:
+                repo_map_block = eos_security.format_repo_map_brief_block(
+                    self.repo_root,
+                    owns_paths=short_card.get("owns_paths") or (),
+                    max_chars=min(1500, max(300, self.max_total_chars // 4)),
+                    max_lines=40,
+                    trust_tier="local_self",
+                )
+            except Exception:  # noqa: BLE001
+                repo_map_block = ""
+            if repo_map_block:
+                lines.append("")
+                lines.append("## Repository Map (Reference Only)")
+                lines.append(repo_map_block)
+
         rendered = "\n".join(lines)
         if len(rendered) > self.max_total_chars:
             rendered = rendered[: max(0, self.max_total_chars - 15)] + "\n...[truncated]"
@@ -2709,6 +2883,7 @@ class StartupContextMiddleware:
             },
             "methodology_recommendations": meth_recs[:3],
             "cognitive_methodology_trigger": cog_trigger,
+            "repo_map": repo_map_block,
             "rendered_prompt": rendered,
             "exclude_private": eff_exclude_private,
             "decoupled": True,

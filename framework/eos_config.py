@@ -159,6 +159,9 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "enrichment_status": "str",
     "persona": "str",
     "ac_format": "str",
+    "loop_contract": "dict",
+    "methodology": "str",
+    "team": "str",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
 
@@ -2058,6 +2061,12 @@ def validate_typed_field(key: str, value: Any, type_spec: str) -> str | None:
         if not isinstance(value, bool):
             return f"'{key}' must be true, false, or null"
         return None
+    if spec == "dict":
+        if not isinstance(value, dict):
+            return f"'{key}' must be a mapping (dict) or null"
+        return None
+    if spec == "any":
+        return None
     if spec == "date":
         if not (isinstance(value, str) and _TYPED_DATE_RE.match(value)):
             return f"'{key}' must be 'YYYY-MM-DD' (optionally ' HH:MM') or null"
@@ -3444,6 +3453,7 @@ DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES: dict[str, Any] = {
     "min_rewinds_before_breakthrough": 2,
     "max_panels_per_epic": 2,
     "max_breakthroughs_per_epic": 2,
+    "max_designs_per_epic": 2,
     "allowed_methodologies": [
         "breakthrough-discovery",
         "dialectical-panel",
@@ -3752,6 +3762,12 @@ def _load_cognitive_methodologies_config(
         minimum=0,
         maximum=10,
     )
+    max_designs = _clamp_int_bound(
+        cm.get("max_designs_per_epic"),
+        default=int(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["max_designs_per_epic"]),
+        minimum=0,
+        maximum=10,
+    )
 
     allowed_methodologies = list(DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES["allowed_methodologies"])
     if "allowed_methodologies" in cm and cm["allowed_methodologies"] is not None:
@@ -3808,6 +3824,15 @@ def _load_cognitive_methodologies_config(
             )
             max_breakthroughs = min(max_breakthroughs, mp_mb)
 
+        if "max_designs_per_epic" in mp_cm and mp_cm["max_designs_per_epic"] is not None:
+            mp_md = _clamp_int_bound(
+                mp_cm["max_designs_per_epic"],
+                default=max_designs,
+                minimum=0,
+                maximum=10,
+            )
+            max_designs = min(max_designs, mp_md)
+
         if "allowed_methodologies" in mp_cm and mp_cm["allowed_methodologies"] is not None:
             mp_am_raw = mp_cm["allowed_methodologies"]
             if isinstance(mp_am_raw, (list, tuple, set, str)):
@@ -3823,6 +3848,7 @@ def _load_cognitive_methodologies_config(
         "min_rewinds_before_breakthrough": min_rewinds,
         "max_panels_per_epic": max_panels,
         "max_breakthroughs_per_epic": max_breakthroughs,
+        "max_designs_per_epic": max_designs,
         "allowed_methodologies": allowed_methodologies,
     }
 
@@ -3835,6 +3861,7 @@ def evaluate_cognitive_methodology_trigger(
     budget_zone: str = "green",
     existing_panels_in_epic: int = 0,
     existing_breakthroughs_in_epic: int = 0,
+    existing_designs_in_epic: int = 0,
     config: dict[str, Any] | None = None,
     master_policy: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -3859,6 +3886,7 @@ def evaluate_cognitive_methodology_trigger(
                 "min_rewinds_before_breakthrough",
                 "max_panels_per_epic",
                 "max_breakthroughs_per_epic",
+                "max_designs_per_epic",
                 "allowed_methodologies",
             )
         ):
@@ -3877,6 +3905,7 @@ def evaluate_cognitive_methodology_trigger(
     min_rewinds = int(cm["min_rewinds_before_breakthrough"])
     max_panels = int(cm["max_panels_per_epic"])
     max_breakthroughs = int(cm["max_breakthroughs_per_epic"])
+    max_designs = int(cm["max_designs_per_epic"])
     allowed_set = {str(m).strip().lower() for m in (cm.get("allowed_methodologies") or ()) if str(m).strip()}
 
     if mode == "off":
@@ -3995,12 +4024,20 @@ def evaluate_cognitive_methodology_trigger(
         )
     except (TypeError, ValueError):
         bt_count = 0
+    try:
+        designs_count = (
+            0 if isinstance(existing_designs_in_epic, bool) else max(0, int(existing_designs_in_epic or 0))
+        )
+    except (TypeError, ValueError):
+        designs_count = 0
 
     cap_blocked: str | None = None
     if chosen_bp == "dialectical-panel" and panels_count >= max_panels:
         cap_blocked = f"max_panels_per_epic_reached:{panels_count}>={max_panels}"
     elif chosen_bp == "breakthrough-discovery" and bt_count >= max_breakthroughs:
         cap_blocked = f"max_breakthroughs_per_epic_reached:{bt_count}>={max_breakthroughs}"
+    elif chosen_bp == "rigorous-design-loop" and designs_count >= max_designs:
+        cap_blocked = f"max_designs_per_epic_reached:{designs_count}>={max_designs}"
 
     norm_zone = str(budget_zone or "").strip().lower()
     req_rank = _COGNITIVE_BUDGET_ZONE_RANK.get(req_bz, 0)
@@ -4015,6 +4052,9 @@ def evaluate_cognitive_methodology_trigger(
     if mode == "recommend_only":
         should_auto_spawn = False
         blocked_reason = cap_blocked
+    elif not ap_cfg.get("enabled", False):
+        should_auto_spawn = False
+        blocked_reason = "autopilot_disabled"
     else:
         if cap_blocked is not None:
             should_auto_spawn = False
@@ -4091,6 +4131,7 @@ def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
                 ("min_rewinds_before_breakthrough", 1, 10),
                 ("max_panels_per_epic", 0, 10),
                 ("max_breakthroughs_per_epic", 0, 10),
+                ("max_designs_per_epic", 0, 10),
             ):
                 if ik in cm_raw and cm_raw[ik] is not None:
                     iv = cm_raw[ik]
