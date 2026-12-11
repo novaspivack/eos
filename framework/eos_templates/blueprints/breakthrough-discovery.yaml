@@ -1,0 +1,55 @@
+name: breakthrough-discovery
+title: "Multi-Strategy Breakthrough Discovery & Roadblock-Breaking Loop"
+description: "Foundations, Hole & Assumption Ledger -> Blind Divergent GENERATE (5 Strategies, No Judging) -> Pre-Register Cheap Kill Tests -> Ruthless JUDGE & Cold Review -> Update Hole or Promote Winner."
+vars:
+  problem: "Hard Problem or Open Research Question"
+  strategy: "first_principles_and_blind_generators"
+  blind_workers: "3"
+cards:
+  - key: foundations_and_hole
+    stage: S1
+    title: "Strip to First Principles, Shape of the Hole & Assumption Ledger: {{problem}}"
+    tags: [breakthrough, discovery, first-principles, roadblock]
+    scope: |
+      Strip {{problem}} down to established foundations before generating ideas:
+      1. Sort relied-on statements into 4 bins: (a) measured facts with uncertainties, (b) mathematical/logical consequences, (c) regime-tested theory, (d) convention/analogy/habit (move all of (d) to the Assumption Ledger).
+      2. Define the "Shape of the Hole" with explicit numeric or structural constraints the solution must satisfy.
+      3. Record the Dead List from prior `eos rewind` Negative Memory and `eos recall` so eliminated classes are not repeated.
+    acceptance: "Foundations (bins a-c), Assumption Ledger (tagged tested/untested/inherited), Shape of the Hole, and Dead List written cleanly without suggestive hints."
+  - key: blind_generate
+    stage: S1
+    title: "Blind Parallel Divergent GENERATE (No Judging, {{blind_workers}} Workers): {{problem}}"
+    depends_on: [foundations_and_hole]
+    tags: [breakthrough, discovery, generate, divergent]
+    scope: |
+      Keep GENERATE strictly separated from JUDGE. Dispatch {{blind_workers}} context-isolated workers from one hint-free brief using complementary strategies ({{strategy}}):
+      - First-principles lateral moves (flip an assumption, change variables/object, invert the question, go to limits, combine dead+live ideas).
+      - Inversion & contradiction breaking (TRIZ / "what would make this trivial?").
+      - Morphological matrix & cross-domain mechanism transfer (3-5 distant fields with explicit structural mappings).
+      - Anomaly-first / minimal counterexample derivation.
+      Produce >= 12 distinct candidates (tag familiar ones "known", non-predictive ones "restatement"), then merge and cross-pollinate pairs.
+    acceptance: "At least 12 distinct candidates recorded with zero premature filtering, plus merged cross-bred combinations and explicit differences from known approaches."
+  - key: preregister_tests
+    stage: S2
+    title: "Select Top 3 Candidates & Pre-Register Cheap Kill Criteria: {{problem}}"
+    depends_on: [blind_generate]
+    tags: [breakthrough, discovery, falsification, experiments]
+    scope: |
+      Select 3 candidates to pursue: (1) highest odds, (2) strangest surviving idea developed 3 steps further, and (3) cheapest/fastest to test.
+      For each, write down the cheapest fair test that could kill it and commit the kill criterion before executing.
+    acceptance: "Three candidates selected with pre-registered executable kill tests and falsification thresholds committed before running."
+  - key: ruthless_judge
+    stage: S2
+    template: cold-eye-align
+    title: "Execute Kill Tests, Ruthless JUDGE & Independent Cold Review: {{problem}}"
+    depends_on: [preregister_tests]
+    tags: [breakthrough, discovery, judge, verifier]
+    scope: |
+      Execute the pre-registered tests with sourced inputs, record survivors and deaths (naming the whole class of ideas each death eliminates), check against scrambled/null baselines where applicable, and run an independent cold reviewer who did not generate the ideas.
+    acceptance: "All 3 pre-registered tests executed with reproducible evidence, cold-reviewer verdict recorded, and honest odds stated without over-claiming."
+  - key: update_or_promote
+    stage: S3
+    template: human-gate
+    title: "Update Hole/Ledger or Promote Surviving Breakthrough: {{problem}}"
+    depends_on: [ruthless_judge]
+    question: "Approve promoting the surviving breakthrough for {{problem}} (or iterate another discovery cycle with the sharpened Hole and Assumption Ledger)?"

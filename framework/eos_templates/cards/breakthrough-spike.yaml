@@ -1,0 +1,21 @@
+name: breakthrough-spike
+title: "Breakthrough Roadblock-Breaking Spike: {{problem}}"
+description: "Single-card multi-strategy breakthrough cycle for stalled engineering problems, theoretical roadblocks, or repeated eos rewind loops."
+stage: S1
+kind: spike
+tags: [breakthrough, discovery, roadblock, spike, research]
+vars:
+  problem: "Stalled Problem or Open Question"
+scope: |
+  Break through a hard roadblock on {{problem}} instead of retrying familiar doors:
+  1. **Foundations, Hole & Assumption Ledger:** Separate verified facts/proofs from conventions/habits; state exact constraints ("the hole") and prior dead approaches from `eos rewind` / `eos recall`.
+  2. **Pick >= 2 Breakthrough Strategies (strictly separate GENERATE from JUDGE):**
+     - *First-Principles Discovery Cycle:* flip assumptions, change variables/object, push quantities to 0 or infinity, combine dead + live ideas.
+     - *Blind Parallel Generators:* spawn 2-3 fresh context-isolated workers on one hint-free brief so they do not converge, then merge and cross ideas.
+     - *Inversion & Contradiction Breaking (TRIZ):* invert "impossible because X", ask "what would make this trivial?", and resolve the core contradiction.
+     - *Morphological Matrix & Cross-Domain Transfer:* decompose into independent axes and map proven mechanisms from 3-5 distant domains.
+     - *Anomaly-First / Minimal Counterexample:* shrink the failing case to its minimal core and derive the required structural invariant.
+  3. **Pre-Register & Run Cheap Kill Tests:** Pick best-odds, strangest, and cheapest-to-test candidates; write kill criteria before running; record survivors, deaths, and what class each death rules out.
+acceptance: |
+  Assumption Ledger, Shape of the Hole, >= 6 distinct candidates (with known/restatement tags), pre-registered cheap kill-test results, and an independent cold-review summary are recorded cleanly with a concrete recommendation.
+key_facts: "Template: breakthrough-spike (multi-strategy roadblock breaker)"

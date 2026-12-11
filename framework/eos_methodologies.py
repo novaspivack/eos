@@ -2280,11 +2280,27 @@ def recommend_methodologies(
     card_parts.extend(card_tag_list)
     card_tags = set(card_tag_list)
     card_stage = str(cm.get("stage") or "").strip().upper()
+    card_status = str(cm.get("status") or "").strip().lower()
+    card_kind = str(cm.get("kind") or "").strip().lower()
+    rewind_count = 0
+    for rkey in ("rewind_count", "negative_memory_count", "reclaim_count"):
+        raw_rc = cm.get(rkey)
+        if isinstance(raw_rc, int) and raw_rc > rewind_count:
+            rewind_count = raw_rc
+    stuck_or_breakthrough = bool(
+        card_status == "blocked"
+        or card_kind == "spike"
+        or rewind_count >= 2
+        or bool(
+            card_tags
+            & {"stuck", "roadblock", "breakthrough", "discovery", "invention", "hard-problem", "research"}
+        )
+    )
 
     combined_query = " ".join(p for p in card_parts if p).strip()
     query_tokens = _extract_tokens(combined_query)
     query_lower = _clean_single_line(query_text, max_len=160).lower()
-    if not query_tokens and not card_tags:
+    if not query_tokens and not card_tags and not stuck_or_breakthrough:
         return []
 
     catalog = index_available_methodologies(
@@ -2296,6 +2312,16 @@ def recommend_methodologies(
     scored: list[tuple[int, int, str, str, dict[str, Any]]] = []
     for entry in catalog:
         score = _score_entry(entry, query_tokens, query_lower, card_tags, card_stage)
+        if stuck_or_breakthrough:
+            ename = str(entry.get("name") or "").strip().lower()
+            eid = str(entry.get("id") or "").strip().lower()
+            if (
+                "breakthrough-spike" in eid
+                or "breakthrough-discovery" in eid
+                or "breakthrough_discovery_handbook" in eid
+                or ename in ("breakthrough-spike", "breakthrough-discovery")
+            ):
+                score += 6
         if score <= 0:
             continue
         kind_rank = _KIND_ORDER.get(str(entry.get("kind") or "skill"), 9)
