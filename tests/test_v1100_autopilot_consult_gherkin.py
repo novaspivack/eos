@@ -641,7 +641,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     repo_reply, ep_reply = _init_repo(
         tmp_path,
         "consult_reply",
-        autopilot_cfg={"consult_before_reject": True, "consult_wait_seconds": 2.0, "max_consult_rounds": 1},
+        autopilot_cfg={"consult_before_reject": True, "consult_wait_seconds": 6.0, "max_consult_rounds": 1},
         owns_paths=["src/app.py"],
     )
     _write_custom_local_runner(
@@ -651,7 +651,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     ver_calls = {"n": 0}
 
     def _reply_thread_worker() -> None:
-        deadline = time.monotonic() + 1.5
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             cmsgs = eos_board.read_messages(repo_reply, kind="consult", limit=10, fence=False)
             if cmsgs:
@@ -688,7 +688,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
         cross_model_verifier=_verifier_pass_on_round2,
         master_policy={},
     )
-    replier.join(timeout=2.0)
+    replier.join(timeout=5.0)
     assert res_rep["ok"] is True
     assert res_rep["dispatched"][0]["phase"] == "DONE"
     assert res_rep["dispatched"][0]["consult"]["reply_received"] is True

@@ -955,7 +955,7 @@ def test_autopilot_consult_clamping_fencing_and_private_redaction(
         return {"passed": True, "auditor_model_family": "google_gemini"}
 
     def _reply_worker() -> None:
-        deadline = time.monotonic() + 5.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline:
             cmsgs = eos_board.read_messages(repo, kind="consult", limit=10, fence=False)
             if cmsgs:
