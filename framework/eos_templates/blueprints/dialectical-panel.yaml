@@ -18,11 +18,13 @@ cards:
     title: "Compose Dialectical Panel & Frame Motivating Question ({{panel_type}}): {{topic}}"
     tags: [panel, dialectical, breakthrough, planning]
     scope: |
-      Frame the motivating question, constraints, panel format (`panel_format`: `open_dialectic`, `roundtable`, `formal_debate`, `standardized_questionnaire` [for consumer/opinion panels], `advisory_review`, or custom agenda; optional `standardized_questions`: {{standardized_questions}}), and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
+      Frame the motivating question, constraints, panel format (`panel_format`: `open_dialectic`, `roundtable`, `formal_debate`, `standardized_questionnaire` [for consumer/opinion panels], `advisory_review`, `management_team` [department heads], `board_of_directors` [governance/oversight], or custom agenda; optional `standardized_questions`: {{standardized_questions}}), and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
       Supported archetypes:
       - `genius_team`: multidisciplinary domain leaders (optionally modeled on historical or iconic thinkers' published reasoning frameworks — clearly labeled as simulated analytical lenses, never fabricated endorsements).
       - `tiger_team`: high-stakes engineering/safety/security/crisis specialists.
       - `user_panel`: simulated mock users/consumers (first-time user, power user, skeptical buyer/admin, accessibility/mobile user) for UI, onboarding, spec, or release feedback.
+      - `management_team`: heads of departments (e.g., Engineering, Product, Security, Finance/FinOps, Legal/Compliance, Growth/Marketing, Operations) reviewing execution, cross-functional tradeoffs, budgets, or launches.
+      - `board_of_directors`: fiduciary/strategic oversight board reviewing long-term strategy, governance, major risks, and capital allocation.
       - `expert_panel`: regulatory, economic, architectural, or domain advisors.
       Give each panelist a distinct lens and non-overlapping mandate; the **Moderator** introduces the panel, sets the goal, tracks open questions/threads so no balls are dropped, ensures deep exploration, and makes the binding synthesis/ruling if full consensus cannot be achieved.
     acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses, and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
