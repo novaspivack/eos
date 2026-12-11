@@ -1,0 +1,548 @@
+# EOS Outside-Contributor Fork Coordinator Workflow (Copy-Pasteable Template)
+#
+# Copy this file into your project at:
+#   .github/workflows/eos-fork-coordinator.yml
+#
+# Enables safe outside-contributor fork workflows with ZERO upstream secret
+# exposure to untrusted fork code:
+# - Stage 1a (`issues` / `issue_comment`): validates maintainer `eos:approved` /
+#   `eos:ready` label, enforces per-contributor active claim cap, refuses
+#   protected-path claims from untrusted forks, and creates/claims an EOS card
+#   via `epic.py gh work-issue <N> --fork` using `github-actions[bot]`.
+# - Stage 1b (`pull_request_target`): checks out ONLY the trusted default
+#   branch (NEVER the untrusted fork PR head!), fetches changed file paths and
+#   PR metadata via GitHub API, refuses protected-path modifications from
+#   untrusted forks, checks contributor claim caps, and runs `epic.py gh check-pr`
+#   verifying `Verified by EOS` Proof Packets.
+# - Stage 2 (`workflow_run`): zero-checkout artifact commenter that downloads
+#   `eos-proof-packet` from `"Verified by EOS"`, verifies PR head SHA binding,
+#   sanitizes Markdown, and upserts `<!-- eos-pr-summary -->` on fork PRs.
+#
+# Security & Concurrency Invariants:
+# - Never checks out `github.event.pull_request.head` inside `pull_request_target`
+#   (prevents fork PR RCE / secret exfiltration).
+# - All `github.event.*` inputs pass strictly via `env:` (`toJson(...)`),
+#   never inline `${{ github.event.* }}` inside `run:` scripts.
+# - Third-party Actions pinned strictly to 40-char commit SHAs.
+name: EOS Fork Coordinator
+
+on:
+  issues:
+    types: [labeled, opened]
+  issue_comment:
+    types: [created]
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["Verified by EOS"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  fork-issue-claim:
+    name: Validate & claim approved issue for fork contributor
+    if: github.event_name == 'issues' || (github.event_name == 'issue_comment' && !github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-fork-coordinator-issues-${{ github.ref }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_EVENT_NAME: ${{ github.event_name }}
+      GH_EVENT_ACTION: ${{ github.event.action }}
+      GH_ACTOR: ${{ github.actor }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_ISSUE_JSON: ${{ toJson(github.event.issue) }}
+      GH_COMMENT_JSON: ${{ toJson(github.event.comment) }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      EOS_APPROVAL_LABELS: "eos:approved,eos:ready"
+      EOS_MAX_CLAIMS_PER_CONTRIBUTOR: "2"
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
+
+      - name: Enforce fork-contributor claim gate and run gh work-issue
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import urllib.request
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          if eos_cli is None:
+              print("ERROR: Could not locate eos/epic.py or framework/epic.py", file=sys.stderr)
+              sys.exit(1)
+
+          gh_bridge_dir = next(
+              (p for p in (repo_root / "modules" / "github_bridge", repo_root / "eos" / "modules" / "github_bridge") if (p / "bridge.py").is_file()),
+              None,
+          )
+          if gh_bridge_dir is None:
+              print("ERROR: Could not locate modules/github_bridge/bridge.py", file=sys.stderr)
+              sys.exit(1)
+
+          sys.path.insert(0, str(eos_cli.parent))
+          sys.path.insert(0, str(gh_bridge_dir))
+          import bridge as gh_bridge  # noqa: E402
+          import eos_config  # noqa: E402
+          import epic as epic_mod  # noqa: E402
+
+          event_name = os.environ.get("GH_EVENT_NAME", "").strip()
+          comment_obj = json.loads(os.environ.get("GH_COMMENT_JSON") or "null")
+          issue_obj = json.loads(os.environ.get("GH_ISSUE_JSON") or "{}")
+          if not isinstance(issue_obj, dict) or not issue_obj.get("number"):
+              print("No issue payload found; skipping.")
+              sys.exit(0)
+
+          # On issue_comment, react strictly to explicit `/eos claim` or `/work` commands
+          if event_name == "issue_comment":
+              body = str((comment_obj or {}).get("body") or "").strip()
+              if not re.match(r"^/(?:eos\s+claim|work)\b", body, re.IGNORECASE):
+                  print("Issue comment is not an explicit /eos claim command; skipping.")
+                  sys.exit(0)
+
+          epics = sorted(
+              p.parent.parent
+              for p in repo_root.rglob("_eos/EPIC.md")
+              if ".git" not in p.parts and "examples" not in p.parts
+          )
+          if not epics:
+              print("No active EOS epic found; skipping.")
+              sys.exit(0)
+          epic_dir = epics[0]
+          ep = epic_mod.load_epic(epic_dir)
+          repo_cfg = eos_config.load_repo_config(repo_root=repo_root)
+          gh_cfg = repo_cfg.get("github_bridge") if isinstance(repo_cfg.get("github_bridge"), dict) else {}
+
+          approval_labels = [
+              s.strip()
+              for s in os.environ.get("EOS_APPROVAL_LABELS", "eos:approved,eos:ready").split(",")
+              if s.strip()
+          ]
+          protected_paths = eos_config.get_protected_paths(repo_cfg)
+          parsed = gh_bridge.parse_issue_workunit(
+              issue_obj,
+              approval_labels=approval_labels,
+              require_approval=False,
+              protected_paths=protected_paths,
+          )
+
+          contributor = (
+              str(((comment_obj or {}).get("user") or {}).get("login") or "").strip()
+              or os.environ.get("GH_ACTOR", "").strip()
+              or parsed["author"]
+          ).lstrip("@").lower()
+          blocked = {
+              str(x).strip().lstrip("@").lower()
+              for x in (gh_cfg.get("blocked_contributors") or ())
+              if str(x).strip()
+          }
+          max_claims = int(gh_cfg.get("max_claims_per_contributor") or os.environ.get("EOS_MAX_CLAIMS_PER_CONTRIBUTOR", "2"))
+          active_claims = gh_bridge.count_active_contributor_claims(ep, contributor, repo_root=repo_root)
+
+          cards, _ = epic_mod.load_cards(ep)
+          existing = gh_bridge._find_card_by_external_url(cards, parsed["html_url"]) if parsed.get("html_url") else None
+          collision_free = not (existing is not None and epic_mod.is_card_claimed(existing))
+
+          decision = gh_bridge.evaluate_fork_contributor_claim_gate(
+              fork_mode_enabled=bool(gh_cfg.get("fork_mode_enabled", True)),
+              issue_maintainer_approved=bool(parsed["approved"]),
+              contributor_not_blocked=bool(contributor) and (contributor not in blocked),
+              within_contributor_claim_cap=(max_claims > 0 and active_claims < max_claims),
+              no_active_claim_collision=collision_free,
+              pr_targets_allowed_branch=True,
+              no_protected_path_in_contract=not bool(parsed["has_protected_path"]),
+          )
+          if decision != "allow_fork_claim":
+              msg = (
+                  f"EOS Fork Coordinator denied claim for `@{contributor}` on issue #{parsed['number']}: "
+                  f"`{decision}` (approved={parsed['approved']}, active_claims={active_claims}/{max_claims}, "
+                  f"protected_hits={parsed['protected_path_hits']})."
+              )
+              print(msg, file=sys.stderr)
+              token = os.environ.get("GH_TOKEN", "").strip()
+              gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+              if token and gh_repo and event_name == "issue_comment":
+                  req = urllib.request.Request(
+                      f"https://api.github.com/repos/{gh_repo}/issues/{parsed['number']}/comments",
+                      data=json.dumps({"body": msg}).encode("utf-8"),
+                      headers={
+                          "Authorization": f"Bearer {token}",
+                          "Accept": "application/vnd.github+json",
+                          "Content-Type": "application/json",
+                      },
+                      method="POST",
+                  )
+                  urllib.request.urlopen(req, timeout=15).close()
+              sys.exit(0 if event_name == "issues" else 1)
+
+          with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as tf:
+              json.dump(issue_obj, tf)
+              issue_tmp = tf.name
+          try:
+              cmd = [
+                  sys.executable,
+                  str(eos_cli),
+                  "gh",
+                  "work-issue",
+                  str(parsed["number"]),
+                  "--epic",
+                  str(epic_dir),
+                  "--fork",
+                  "--contributor",
+                  contributor,
+                  "--issue-json",
+                  issue_tmp,
+                  "--json",
+              ]
+              proc = subprocess.run(cmd, check=True, capture_output=True, text=True)
+              print(proc.stdout)
+          finally:
+              Path(issue_tmp).unlink(missing_ok=True)
+          PY
+
+      - name: Commit and push claimed fork card
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No EOS card changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          [ -d specs ] && git add -- specs/
+          [ -d _eos ] && git add -- _eos/
+          if git diff --cached --quiet; then
+            echo "No staged EOS changes to commit."
+            exit 0
+          fi
+          git commit -m "eos(fork-coordinator): claim approved issue for fork contributor"
+          for attempt in 1 2 3; do
+            if git push; then
+              exit 0
+            fi
+            git pull --rebase
+          done
+          echo "ERROR: git push failed after 3 attempts" >&2
+          exit 1
+
+  fork-pr-verify:
+    name: Verify fork PR Proof Packet & protected-path boundary (no fork checkout)
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-fork-pr-verify-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_PR_JSON: ${{ toJson(github.event.pull_request) }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      EOS_MAX_CLAIMS_PER_CONTRIBUTOR: "2"
+    steps:
+      - name: Checkout trusted base branch ONLY (never untrusted fork PR head)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Install PyYAML (only runtime dependency)
+        run: python -m pip install --upgrade "PyYAML>=6.0.4,<7"
+
+      - name: Verify fork PR files, claim caps, protected paths, and EOS Proof Packet
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+          import urllib.request
+          from pathlib import Path
+
+          repo_root = Path(".").resolve()
+          eos_cli = next(
+              (p for p in (repo_root / "eos" / "epic.py", repo_root / "framework" / "epic.py") if p.is_file()),
+              None,
+          )
+          gh_bridge_dir = next(
+              (p for p in (repo_root / "modules" / "github_bridge", repo_root / "eos" / "modules" / "github_bridge") if (p / "bridge.py").is_file()),
+              None,
+          )
+          if eos_cli is None or gh_bridge_dir is None:
+              print("ERROR: Could not locate EOS framework or github_bridge module", file=sys.stderr)
+              sys.exit(1)
+
+          sys.path.insert(0, str(eos_cli.parent))
+          sys.path.insert(0, str(gh_bridge_dir))
+          import bridge as gh_bridge  # noqa: E402
+          import eos_config  # noqa: E402
+          import eos_security  # noqa: E402
+          import epic as epic_mod  # noqa: E402
+
+          pr_obj = json.loads(os.environ.get("GH_PR_JSON") or "{}")
+          pr_num = int(pr_obj.get("number") or 0)
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          token = os.environ.get("GH_TOKEN", "").strip()
+          if not pr_num or not gh_repo or not token:
+              print("ERROR: Missing PR number, repository, or GITHUB_TOKEN", file=sys.stderr)
+              sys.exit(1)
+
+          head_repo = ((pr_obj.get("head") or {}).get("repo") or {}).get("full_name") or ""
+          is_fork_pr = bool(((pr_obj.get("head") or {}).get("repo") or {}).get("fork")) or (head_repo != gh_repo)
+          pr_author = str(((pr_obj.get("user") or {}).get("login")) or "").strip().lstrip("@").lower()
+          base_ref = str(((pr_obj.get("base") or {}).get("ref")) or "main").strip()
+          pr_body = str(pr_obj.get("body") or "")
+
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "eos-fork-coordinator",
+          }
+          changed_paths: list[str] = []
+          page = 1
+          while page <= 10:
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{gh_repo}/pulls/{pr_num}/files?per_page=100&page={page}",
+                  headers=headers,
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  batch = json.loads(resp.read().decode("utf-8"))
+              if not isinstance(batch, list) or not batch:
+                  break
+              for f_item in batch:
+                  fn = str(f_item.get("filename") or "").strip()
+                  if fn:
+                      changed_paths.append(fn)
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          repo_cfg = eos_config.load_repo_config(repo_root=repo_root)
+          gh_cfg = repo_cfg.get("github_bridge") if isinstance(repo_cfg.get("github_bridge"), dict) else {}
+          protected_paths = eos_config.get_protected_paths(repo_cfg)
+          protected_hits = [
+              p for p in changed_paths
+              if any(eos_security._matches_protected_pattern(p, pat, case_insensitive=True) for pat in protected_paths)
+          ]
+          if is_fork_pr and protected_hits:
+              print(f"DENIED: Fork PR #{pr_num} modifies protected path(s): {protected_hits}", file=sys.stderr)
+              sys.exit(1)
+
+          if is_fork_pr:
+              allowed_branches = tuple(
+                  str(b).strip()
+                  for b in (gh_cfg.get("allowed_target_branches") or ("main", "master"))
+                  if str(b).strip()
+              )
+              blocked = {
+                  str(x).strip().lstrip("@").lower()
+                  for x in (gh_cfg.get("blocked_contributors") or ())
+                  if str(x).strip()
+              }
+              max_claims = int(gh_cfg.get("max_claims_per_contributor") or os.environ.get("EOS_MAX_CLAIMS_PER_CONTRIBUTOR", "2"))
+              active_claims = gh_bridge.count_active_contributor_claims(repo_root, pr_author, repo_root=repo_root)
+              gate_dec = gh_bridge.evaluate_fork_contributor_claim_gate(
+                  fork_mode_enabled=bool(gh_cfg.get("fork_mode_enabled", True)),
+                  issue_maintainer_approved=True,
+                  contributor_not_blocked=bool(pr_author) and (pr_author not in blocked),
+                  within_contributor_claim_cap=(max_claims > 0 and active_claims <= max_claims),
+                  no_active_claim_collision=True,
+                  pr_targets_allowed_branch=(base_ref in allowed_branches),
+                  no_protected_path_in_contract=not bool(protected_hits),
+              )
+              if gate_dec != "allow_fork_claim":
+                  print(f"DENIED: Fork PR #{pr_num} refused by fork gate ({gate_dec})", file=sys.stderr)
+                  sys.exit(1)
+
+              if "Verified by EOS" not in pr_body and "<!-- eos-pr-summary -->" not in pr_body:
+                  print(f"DENIED: Fork PR #{pr_num} missing Verified by EOS Proof Packet in PR body", file=sys.stderr)
+                  sys.exit(1)
+
+          with tempfile.TemporaryDirectory() as td:
+              diff_file = Path(td) / "changed_paths.txt"
+              meta_file = Path(td) / "pr_meta.json"
+              diff_file.write_text("\n".join(changed_paths) + ("\n" if changed_paths else ""), encoding="utf-8")
+              meta_file.write_text(
+                  json.dumps({"number": pr_num, "title": pr_obj.get("title") or "", "body": pr_body}),
+                  encoding="utf-8",
+              )
+              chk_cmd = [
+                  sys.executable,
+                  str(eos_cli),
+                  "gh",
+                  "check-pr",
+                  "--repo",
+                  str(repo_root),
+                  "--pr-meta-file",
+                  str(meta_file),
+                  "--diff-file",
+                  str(diff_file),
+                  "--auto-discover",
+                  "--strict",
+                  "--format",
+                  "json",
+              ]
+              proc = subprocess.run(chk_cmd, capture_output=True, text=True)
+              print(proc.stdout)
+              if proc.returncode != 0:
+                  print(proc.stderr, file=sys.stderr)
+                  sys.exit(proc.returncode)
+          PY
+
+  fork-proof-comment:
+    name: Post sanitized Proof Packet comment on fork PR (Stage 2 workflow_run)
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.head_repository.fork == true || github.event.workflow_run.head_repository.full_name != github.repository)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: eos-fork-proof-comment-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      pull-requests: write
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      GH_RUN_ID: ${{ github.event.workflow_run.id }}
+      GH_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      GH_PULL_REQUESTS_JSON: ${{ toJson(github.event.workflow_run.pull_requests) }}
+      GH_REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - name: Download sanitized Proof Packet artifact and upsert PR comment
+        run: |
+          python - <<'PY'
+          import io
+          import json
+          import os
+          import re
+          import sys
+          import urllib.request
+          import zipfile
+
+          MAX_COMMENT_CHARS = 65000
+          MAX_ZIP_BYTES = 10_000_000
+          MAX_ENTRY_BYTES = 2_000_000
+          MARKER = "<!-- eos-pr-summary -->"
+
+          run_id = os.environ.get("GH_RUN_ID", "").strip()
+          gh_head_sha = os.environ.get("GH_HEAD_SHA", "").strip()
+          raw_prs_json = os.environ.get("GH_PULL_REQUESTS_JSON", "").strip()
+          gh_repo = os.environ.get("GH_REPOSITORY", "").strip()
+          token = os.environ.get("GH_TOKEN", "").strip()
+          if not run_id or not gh_head_sha or not gh_repo or not token:
+              print("Missing required workflow_run environment; skipping.")
+              sys.exit(0)
+
+          wf_prs = json.loads(raw_prs_json) if raw_prs_json and raw_prs_json != "null" else []
+          api_base = f"https://api.github.com/repos/{gh_repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "eos-fork-coordinator",
+          }
+
+          req = urllib.request.Request(f"{api_base}/actions/runs/{run_id}/artifacts?per_page=100", headers=headers)
+          with urllib.request.urlopen(req, timeout=20) as resp:
+              artifacts = (json.loads(resp.read().decode("utf-8")) or {}).get("artifacts") or []
+          target = next((a for a in artifacts if a.get("name") == "eos-proof-packet" and not a.get("expired")), None)
+          if target is None:
+              print("No eos-proof-packet artifact found; skipping.")
+              sys.exit(0)
+
+          dl_req = urllib.request.Request(target["archive_download_url"], headers=headers)
+          with urllib.request.urlopen(dl_req, timeout=30) as resp:
+              zip_bytes = resp.read(MAX_ZIP_BYTES + 1)
+          if len(zip_bytes) > MAX_ZIP_BYTES:
+              print("Artifact zip exceeds max size; refusing.", file=sys.stderr)
+              sys.exit(1)
+
+          packet = None
+          md_raw = ""
+          with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+              for info in zf.infolist():
+                  name = os.path.basename(info.filename)
+                  if ".." in info.filename or info.file_size > MAX_ENTRY_BYTES:
+                      continue
+                  if name == "eos-proof-packet.json":
+                      with zf.open(info) as fh:
+                          packet = json.loads(fh.read(MAX_ENTRY_BYTES + 1).decode("utf-8"))
+                  elif name == "eos-proof-packet.md":
+                      with zf.open(info) as fh:
+                          md_raw = fh.read(MAX_ENTRY_BYTES + 1).decode("utf-8")
+
+          if not isinstance(packet, dict) or packet.get("schema_version") != 1:
+              print("Invalid eos-proof-packet.json schema; refusing.", file=sys.stderr)
+              sys.exit(1)
+
+          cand_pr = packet.get("pr_number")
+          matched = [
+              pr for pr in (wf_prs if isinstance(wf_prs, list) else [])
+              if isinstance(pr, dict) and ((pr.get("head") or {}).get("sha") or "").strip() == gh_head_sha
+          ]
+          if cand_pr is not None:
+              if not any(pr.get("number") == cand_pr for pr in matched):
+                  print(f"Artifact pr_number #{cand_pr} does not match head SHA {gh_head_sha[:12]}; refusing.", file=sys.stderr)
+                  sys.exit(1)
+          elif matched:
+              cand_pr = matched[0].get("number")
+          if not cand_pr:
+              print("No verified pr_number for workflow_run; skipping.")
+              sys.exit(0)
+
+          text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(md_raw or packet.get("markdown") or ""))
+          text = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]", "", text)
+          text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL).lstrip()
+          body = f"{MARKER}\n{text}".strip()[:MAX_COMMENT_CHARS] + "\n"
+
+          comments_req = urllib.request.Request(f"{api_base}/issues/{cand_pr}/comments?per_page=100", headers=headers)
+          with urllib.request.urlopen(comments_req, timeout=20) as resp:
+              comments = json.loads(resp.read().decode("utf-8")) or []
+          existing_id = next(
+              (c.get("id") for c in comments if MARKER in str(c.get("body") or "") and str((c.get("user") or {}).get("login") or "").endswith("[bot]")),
+              None,
+          )
+          payload = json.dumps({"body": body}).encode("utf-8")
+          url = f"{api_base}/issues/comments/{existing_id}" if existing_id is not None else f"{api_base}/issues/{cand_pr}/comments"
+          method = "PATCH" if existing_id is not None else "POST"
+          post_req = urllib.request.Request(url, data=payload, headers={**headers, "Content-Type": "application/json"}, method=method)
+          with urllib.request.urlopen(post_req, timeout=15) as resp:
+              print(f"Upserted fork PR Proof Packet comment (HTTP {resp.status})")
+          PY

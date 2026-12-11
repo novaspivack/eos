@@ -30,6 +30,11 @@ build_github_reply_payload = bridge.build_github_reply_payload
 send_github_community_reply = bridge.send_github_community_reply
 build_autopilot_pr_payload = bridge.build_autopilot_pr_payload
 create_autopilot_draft_pr = bridge.create_autopilot_draft_pr
+FORK_CONTRIBUTOR_CLAIM_GATE_DECISIONS = bridge.FORK_CONTRIBUTOR_CLAIM_GATE_DECISIONS
+evaluate_fork_contributor_claim_gate = bridge.evaluate_fork_contributor_claim_gate
+parse_issue_workunit = bridge.parse_issue_workunit
+count_active_contributor_claims = bridge.count_active_contributor_claims
+work_issue = bridge.work_issue
 
 
 def _handle_gh_check_pr(args: argparse.Namespace, _epic_mod: Any) -> int:
