@@ -27,10 +27,12 @@ if str(SCRIPTS_DIR) not in sys.path:
 import eos_board  # noqa: E402
 import eos_community  # noqa: E402
 import eos_config  # noqa: E402
+import eos_llm_router  # noqa: E402
 import eos_mcp  # noqa: E402
 import eos_orchestrator  # noqa: E402
 import eos_privacy  # noqa: E402
 import eos_site  # noqa: E402
+import eos_skills  # noqa: E402
 import eos_trust  # noqa: E402
 import eos_webhooks  # noqa: E402
 import epic  # noqa: E402
@@ -787,8 +789,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 58
-    assert len(exporter.generate_lean_files()) == 58
+    assert len(all_mods) == 60
+    assert len(exporter.generate_lean_files()) == 60
     assert re.search(r"^import\s+EOSFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "EOSFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")
@@ -841,3 +843,90 @@ def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> N
 
     with pytest.raises(ValueError):
         eos_privacy.evaluate_visibility_exception_gate("bogus", "public_safe", "git_tracked", True, False, False)
+
+
+def test_model_routing_budget_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+EOSFormal\.ModelRoutingBudgetGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "EOSFormal" / "ModelRoutingBudgetGateMatrix.lean").read_text(encoding="utf-8")
+    required_theorems = (
+        "table_matches_model",
+        "unconfigured_never_spends",
+        "cap_breach_downgrades_to_zero_cost",
+        "verifier_same_family_denied",
+        "unapproved_fallback_escalation_denied",
+        "max_tokens_never_silent_success",
+        "untrusted_card_override_denied",
+        "allow_paid_call_iff",
+        "gate_exhaustive_coverage",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    table_block = txt.split("def evaluateModelRoutingBudgetGate", 1)[1].split("private theorem", 1)[0]
+    arms = re.findall(
+        r"^\s*\|\s*(true|false),\s*(true|false),\s*(true|false),\s*(true|false),\s*"
+        r"(true|false),\s*(true|false),\s*(true|false),\s*(true|false)\s*=>\s*"
+        r"ModelRoutingBudgetDecision\.(\w+)\s*$",
+        table_block,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == 256
+    parsed = {tuple(x == "true" for x in row[:8]): row[8] for row in arms}
+    for pc in (False, True):
+        for ip in (False, True):
+            for wb in (False, True):
+                for co in (False, True):
+                    for vf in (False, True):
+                        for ft in (False, True):
+                            for cb in (False, True):
+                                for nt in (False, True):
+                                    expected = eos_llm_router.evaluate_model_routing_budget_gate(
+                                        pc, ip, wb, co, vf, ft, cb, nt
+                                    )
+                                    assert parsed[(pc, ip, wb, co, vf, ft, cb, nt)] == expected
+
+
+def test_external_skill_admission_gate_matrix_theorems_and_live_python_parity() -> None:
+    root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
+    assert re.search(r"^import\s+EOSFormal\.ExternalSkillAdmissionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
+
+    txt = (LEAN_DIR / "EOSFormal" / "ExternalSkillAdmissionGateMatrix.lean").read_text(encoding="utf-8")
+    required_theorems = (
+        "table_matches_model",
+        "trap_or_constitution_violation_always_denied",
+        "unallowlisted_source_always_denied",
+        "unpinned_ref_always_denied",
+        "non_osi_license_always_denied",
+        "unapproved_agent_never_admits",
+        "mandated_agent_never_admits_direct",
+        "mandated_agent_without_mandate_never_admits",
+        "gate_exhaustive_coverage",
+    )
+    for thm in required_theorems:
+        assert re.search(rf"\btheorem\s+{re.escape(thm)}\b", txt), f"Missing theorem {thm}"
+
+    table_block = txt.split("def evaluateExternalSkillAdmissionGate", 1)[1].split("private theorem", 1)[0]
+    arms = re.findall(
+        r"^\s*\|\s*ExternalSkillActorKind\.(\w+),\s*(true|false),\s*(true|false),\s*(true|false),\s*"
+        r"(true|false),\s*(true|false),\s*(true|false)\s*=>\s*ExternalSkillAdmissionDecision\.(\w+)\s*$",
+        table_block,
+        flags=re.MULTILINE,
+    )
+    assert len(arms) == len(eos_skills.EXTERNAL_SKILL_ACTOR_KINDS) * (2 ** 6) == 192
+    parsed = {
+        (ak, sa == "true", pv == "true", ol == "true", tc == "true", mo == "true", rc == "true"): dec
+        for ak, sa, pv, ol, tc, mo, rc, dec in arms
+    }
+    for ak in eos_skills.EXTERNAL_SKILL_ACTOR_KINDS:
+        for sa in (False, True):
+            for pv in (False, True):
+                for ol in (False, True):
+                    for tc in (False, True):
+                        for mo in (False, True):
+                            for rc in (False, True):
+                                expected = eos_skills.evaluate_external_skill_admission_gate(
+                                    ak, sa, pv, ol, tc, mo, rc
+                                )
+                                assert parsed[(ak, sa, pv, ol, tc, mo, rc)] == expected

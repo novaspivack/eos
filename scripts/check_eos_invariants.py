@@ -3509,6 +3509,7 @@ _V190_SANCTIONED_NETWORK_FILES: frozenset[str] = frozenset({
     "framework/eos_finops.py",
     "framework/eos_finops_parsers.py",
     "framework/eos_chat_store.py",
+    "framework/eos_llm_router.py",
     "framework/epic.py",
 })
 _V190_HOSTNAME_ONLY_SOCKET_FILES: frozenset[str] = frozenset({
@@ -3542,6 +3543,7 @@ _V190_REQUIRED_CONSTITUTION_IMMUTABLE: tuple[str, ...] = (
     "framework/eos_mcp_http.py",
     "framework/eos_card_lifecycle.py",
     "framework/eos_email_cos.py",
+    "framework/eos_llm_router.py",
 )
 _V190_REQUIRED_LAYER1_IMMUTABLE: tuple[str, ...] = (
     "EOS_AI_CONSTITUTION.md",
@@ -3576,6 +3578,7 @@ _V190_REQUIRED_CORE_MODULES: tuple[str, ...] = (
     "eos_mcp_http.py",
     "eos_card_lifecycle.py",
     "eos_email_cos.py",
+    "eos_llm_router.py",
 )
 _V190_MCP_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
     "eos_policy_activate",
@@ -3586,6 +3589,11 @@ _V190_MCP_HUMAN_ONLY_TOOLS: tuple[str, ...] = (
     "eos_github_reply_send",
     "eos_email_send",
     "eos_trash_purge",
+    "eos_override_skeptic",
+    "eos_skip_skeptic",
+    "eos_skill_admit_external",
+    "eos_skill_trusted_catalog_edit",
+    "eos_skill_waiver_decide_human",
 )
 _V190_REQUIRED_MCP_PROFILES: tuple[str, ...] = (
     "readonly",
@@ -3643,6 +3651,9 @@ _V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
     "mcp_http_tokens.json",
     "mcp_http_audit.jsonl",
     "owner_cos_dedup.json",
+    "external_skill_proposals.json",
+    "skill_catalog_cache.json",
+    "models.json",
 })
 
 
@@ -4573,6 +4584,15 @@ _V194_REQUIRED_LOCAL_STREAMS_L0_PATHS: tuple[str, ...] = (
 _V194_REQUIRED_POST_ROUTES: tuple[str, ...] = (
     "/api/streams/settings",
     "/api/card/status",
+    "/api/models/config",
+    "/api/settings/test-connection",
+    "/api/governance/external-skills/decide",
+)
+_V194_STRICTLY_OFFLINE_FILES: tuple[str, ...] = (
+    "framework/eos_skills.py",
+    "framework/eos_methodologies.py",
+    "framework/eos_email_cos.py",
+    "framework/eos_init.py",
 )
 
 
@@ -4808,6 +4828,29 @@ def check_v194_governance_and_prefix_ratchets(
         for req_route in _V194_REQUIRED_POST_ROUTES:
             if req_route not in seen_v194_routes:
                 errors.append(f"v1.9.4 POST-guard violation: missing POST route {req_route!r} in {s_rel}")
+
+    # 5. Strictly offline core modules stay excluded from network allowlists and network imports
+    for offline_rel in _V194_STRICTLY_OFFLINE_FILES:
+        if offline_rel in _V190_SANCTIONED_NETWORK_FILES or offline_rel in _V190_HOSTNAME_ONLY_SOCKET_FILES:
+            errors.append(
+                f"v1.9.4 offline-isolation violation: {offline_rel} must NEVER appear in network allowlists"
+            )
+        offline_path = repo_root / offline_rel
+        if offline_path.is_file():
+            o_tree = _parsed_ast(offline_path, ast_cache)
+            for node in ast.walk(o_tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if _is_v190_banned_network_import(alias.name, None, allow_socket=False):
+                            errors.append(
+                                f"v1.9.4 offline-isolation violation: {offline_rel}:{node.lineno} imports {alias.name!r}"
+                            )
+                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                    imp_names = [a.name for a in node.names]
+                    if _is_v190_banned_network_import(node.module, imp_names, allow_socket=False):
+                        errors.append(
+                            f"v1.9.4 offline-isolation violation: {offline_rel}:{node.lineno} imports {node.module!r}"
+                        )
 
 
 def main() -> int:
