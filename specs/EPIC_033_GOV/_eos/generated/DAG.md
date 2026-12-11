@@ -8,9 +8,6 @@
 
 #### Stream (no stream)
 
-- [S1-16-01](../work/S1-16-01.md) — Crucible Security, Privacy & Read-Only Containment Hardening
-- [S1-17-01](../work/S1-17-01.md) — Crucible Loop Runtime, Human-Seat Safety & Autopilot Cognitive Wiring
-- [S1-18-01](../work/S1-18-01.md) — Crucible Workflow Ergonomics, CLI Shortcuts & MCP Parity
 - [S1-19-01](../work/S1-19-01.md) — Crucible Docs, Plugin Menus, Vocabulary, Assistant & Rule Budget Sync
 
 ## In progress
@@ -56,11 +53,6 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_16_01["S1-16-01 · Crucible Security, Privacy & Read-Only Containment Hardening"]:::todo
-    S1_17_01["S1-17-01 · Crucible Loop Runtime, Human-Seat Safety & Autopilot Cognit…"]:::todo
-    S1_18_01["S1-18-01 · Crucible Workflow Ergonomics, CLI Shortcuts & MCP Parity"]:::todo
-  end
   subgraph stage_S3 [S3]
     S1_19_01["S1-19-01 · Crucible Docs, Plugin Menus, Vocabulary, Assistant & Rule B…"]:::todo
     S3_06["S3-06 · Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, As…"]:::in_progress

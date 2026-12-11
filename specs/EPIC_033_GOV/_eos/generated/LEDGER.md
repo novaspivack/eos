@@ -8,11 +8,11 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 15 | 0 | 0 | 0 | 18 |
+| S1 | 0 | 0 | 0 | 18 | 0 | 0 | 0 | 18 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S3 | 1 | 1 | 0 | 5 | 0 | 0 | 0 | 7 |
 | S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **4** | **2** | **0** | **25** | **0** | **0** | **0** | **31** |
+| **Total** | **1** | **2** | **0** | **28** | **0** | **0** | **0** | **31** |
 
 ## Spec coverage
 
@@ -41,9 +41,9 @@
 | [S1-13](../work/S1-13.md) | Autopilot Persona & Model Routing, Bounded Consult-Before-Reject (--kind consult) & Opt-In Gherkin AC (plan_gate) | done | — | autopilot-consult-gherkin | — | G1 | — |
 | [S1-14](../work/S1-14.md) | Pure-Stdlib $0 Offline Backlog Hygiene (framework/eos_hygiene.py) & PRIV-06 Partitioning Fix in eos_backlog.py | done | — | backlog-hygiene | — | G1 | — |
 | [S1-15](../work/S1-15.md) | Safe Bulk Card Operations Engine (framework/eos_bulk.py + epic.py bulk) | done | — | bulk-ops | — | G1 | — |
-| [S1-16-01](../work/S1-16-01.md) | Crucible Security, Privacy & Read-Only Containment Hardening | todo | — | — | — | — | — |
-| [S1-17-01](../work/S1-17-01.md) | Crucible Loop Runtime, Human-Seat Safety & Autopilot Cognitive Wiring | todo | — | — | — | — | — |
-| [S1-18-01](../work/S1-18-01.md) | Crucible Workflow Ergonomics, CLI Shortcuts & MCP Parity | todo | — | — | — | — | — |
+| [S1-16-01](../work/S1-16-01.md) | Crucible Security, Privacy & Read-Only Containment Hardening | done | — | — | — | — | — |
+| [S1-17-01](../work/S1-17-01.md) | Crucible Loop Runtime, Human-Seat Safety & Autopilot Cognitive Wiring | done | — | — | — | — | — |
+| [S1-18-01](../work/S1-18-01.md) | Crucible Workflow Ergonomics, CLI Shortcuts & MCP Parity | done | — | — | — | — | — |
 
 ### S2
 
