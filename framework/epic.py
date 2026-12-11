@@ -8818,6 +8818,35 @@ def _local_transcript_candidates(
                 candidates.append(codex_dir / f"{sid}.ndjson")
         except OSError:
             pass
+    tool_low = (session_tool or "").strip().lower()
+    if tool_low in ("", "opencode"):
+        candidates.extend([
+            home / ".local" / "share" / "opencode" / "sessions" / f"{sid}.jsonl",
+            home / ".local" / "share" / "opencode" / "sessions" / f"{sid}.ndjson",
+            home / ".config" / "opencode" / "sessions" / f"{sid}.jsonl",
+        ])
+    if tool_low in ("", "openhands"):
+        candidates.extend([
+            home / ".openhands" / "sessions" / f"{sid}.jsonl",
+            home / ".openhands" / "trajectories" / f"{sid}.jsonl",
+        ])
+    if tool_low in ("", "cline"):
+        candidates.extend([
+            home / ".cline" / "tasks" / sid / "api_conversation_history.jsonl",
+            home / ".cline" / "tasks" / sid / "ui_messages.jsonl",
+            home / ".cline" / "sessions" / f"{sid}.jsonl",
+        ])
+    if tool_low in ("", "roo", "roocode", "roo-code"):
+        candidates.extend([
+            home / ".roo-code" / "tasks" / sid / "api_conversation_history.jsonl",
+            home / ".roo-code" / "tasks" / sid / "ui_messages.jsonl",
+            home / ".roo" / "sessions" / f"{sid}.jsonl",
+        ])
+    if tool_low in ("", "goose"):
+        candidates.extend([
+            home / ".config" / "goose" / "sessions" / f"{sid}.jsonl",
+            home / ".local" / "share" / "goose" / "sessions" / f"{sid}.jsonl",
+        ])
     return candidates
 
 
@@ -8881,12 +8910,28 @@ _RETRY_PREFIXED_ID_RE = re.compile(r"\b(?:toolu|call|req|pid)_[A-Za-z0-9_-]+\b")
 _RETRY_PID_SPACE_RE = re.compile(r"\b(?:pid|ppid|request|req)\s+#?\d+\b", re.IGNORECASE)
 _RETRY_DURATION_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s)\b")
 _RETRY_LARGE_NUM_RE = re.compile(r"\b\d{4,}\b")
-_RETRY_EXIT_TEXT_RE = re.compile(r"Command exited with code [1-9]\d*")
+_RETRY_EXIT_TEXT_RE = re.compile(
+    r"(?:Command\s+exited\s+with\s+code\s+[1-9]\d*|"
+    r"\bExited\s+with\s+(?:exit\s+)?code\s+[1-9]\d*|"
+    r"\bexit(?:_|\s+)code\s*[:=]\s*[1-9]\d*)",
+    re.IGNORECASE,
+)
 _RETRY_TRACEBACK_RE = re.compile(r"Traceback \(most recent call last\)")
 
-_RETRY_FAIL_STATUSES = frozenset({"error", "failed", "failure"})
-_RETRY_OK_STATUSES = frozenset({"ok", "success", "succeeded", "completed"})
-_RETRY_CALL_TYPES = frozenset({"tool_use", "tool_call", "function_call", "custom_tool_call"})
+_RETRY_FAIL_STATUSES = frozenset({"error", "errored", "failed", "failure", "fail", "rejected", "timeout", "timed_out", "cancelled", "canceled"})
+_RETRY_OK_STATUSES = frozenset({"ok", "success", "succeeded", "completed", "done", "passed"})
+_RETRY_IN_PROGRESS_STATUSES = frozenset({"running", "pending", "in_progress", "queued", "started"})
+_RETRY_CALL_TYPES = frozenset({
+    "tool_use",
+    "tool_call",
+    "function_call",
+    "custom_tool_call",
+    "toolrequest",
+    "tool_request",
+    "action",
+    "actionevent",
+    "tool_call_start",
+})
 _RETRY_RESULT_TYPES = frozenset({
     "tool_result",
     "function_call_output",
@@ -8895,6 +8940,13 @@ _RETRY_RESULT_TYPES = frozenset({
     "exec_command_end",
     "tool_output",
     "function_response",
+    "toolresponse",
+    "tool_response",
+    "observation",
+    "observationevent",
+    "command_output",
+    "diff_error",
+    "roo_ignore_error",
 })
 
 
@@ -8974,8 +9026,12 @@ def _extract_transcript_target(args: Any, container: dict[str, Any] | None = Non
         "Path",
         "path",
         "file_path",
+        "filePath",
         "TargetFile",
         "target",
+        "target_file",
+        "filename",
+        "filepath",
         "url",
         "Url",
         "Query",
@@ -8984,7 +9040,13 @@ def _extract_transcript_target(args: Any, container: dict[str, Any] | None = Non
         "SearchPath",
         "script",
     )
-    for source in (parsed_args, container):
+    sources: list[Any] = [parsed_args, container]
+    if isinstance(container, dict):
+        for sub_key in ("state", "extras", "metadata", "params", "input", "args", "arguments", "parameters"):
+            sub_val = container.get(sub_key)
+            if isinstance(sub_val, dict):
+                sources.append(sub_val)
+    for source in sources:
         if not isinstance(source, dict):
             continue
         for key in target_keys:
@@ -9012,19 +9074,26 @@ def _extract_transcript_target(args: Any, container: dict[str, Any] | None = Non
 
 
 def _parse_transcript_exit_code(rec: dict[str, Any]) -> int | None:
-    for key in ("exit_code", "returncode"):
-        val = rec.get(key)
-        if isinstance(val, bool) or val is None:
-            continue
-        if isinstance(val, int):
-            return val
-        if isinstance(val, str):
-            s = val.strip()
-            if s.lstrip("-").isdigit():
-                try:
-                    return int(s)
-                except ValueError:
-                    continue
+    exit_keys = ("exit_code", "exitCode", "returncode", "return_code", "exit", "exitStatus", "exit_status")
+    sources: list[dict[str, Any]] = [rec]
+    for sub_key in ("metadata", "extras", "state", "result"):
+        sub_val = rec.get(sub_key)
+        if isinstance(sub_val, dict):
+            sources.append(sub_val)
+    for src in sources:
+        for key in exit_keys:
+            val = src.get(key)
+            if isinstance(val, bool) or val is None:
+                continue
+            if isinstance(val, int):
+                return val
+            if isinstance(val, str):
+                s = val.strip()
+                if s.lstrip("-").isdigit():
+                    try:
+                        return int(s)
+                    except ValueError:
+                        continue
     return None
 
 
@@ -9043,16 +9112,158 @@ def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
         merged.setdefault("type", "function_response")
         records.append(merged)
 
+    # OpenCode singular ``part`` envelope (with nested ``state`` and ``callID``)
+    if isinstance(obj.get("part"), dict):
+        part = dict(obj["part"])
+        state = part.get("state")
+        if isinstance(state, dict):
+            for sk, sv in state.items():
+                if sk not in part or part[sk] in (None, "", [], {}):
+                    part[sk] = sv
+        if "callID" in part and "call_id" not in part:
+            part["call_id"] = part["callID"]
+        if obj.get("type") and not part.get("type"):
+            part["type"] = obj["type"]
+        records.extend(_iter_transcript_records(part))
+
+    # Goose ``toolRequest`` / ``toolResponse`` (``toolCall`` / ``toolResult``)
+    obj_type_low = str(obj.get("type") or "").strip().lower()
+    if isinstance(obj.get("toolCall"), dict) or obj_type_low in ("toolrequest", "tool_request"):
+        tc = obj.get("toolCall") if isinstance(obj.get("toolCall"), dict) else {}
+        val = tc.get("value") if isinstance(tc.get("value"), dict) else {}
+        rec_tc: dict[str, Any] = {
+            "type": "tool_call",
+            "id": obj.get("id") or tc.get("id") or "",
+            "name": val.get("name") or tc.get("name") or obj.get("name") or "",
+            "arguments": val.get("arguments") if "arguments" in val else tc.get("arguments", obj.get("arguments")),
+        }
+        if str(tc.get("status") or "").strip().lower() == "error" and tc.get("error"):
+            rec_tc["status"] = "error"
+            rec_tc["error"] = tc.get("error")
+        records.append(rec_tc)
+    if isinstance(obj.get("toolResult"), dict) or obj_type_low in ("toolresponse", "tool_response"):
+        tr = obj.get("toolResult") if isinstance(obj.get("toolResult"), dict) else {}
+        rec_tr = dict(tr)
+        val = tr.get("value")
+        if isinstance(val, dict):
+            for vk, vv in val.items():
+                if vk not in rec_tr or rec_tr[vk] in (None, "", [], {}):
+                    rec_tr[vk] = vv
+        elif val not in (None, "", [], {}) and "output" not in rec_tr:
+            rec_tr["output"] = val
+        if "isError" in rec_tr and "is_error" not in rec_tr:
+            rec_tr["is_error"] = rec_tr["isError"]
+        rec_tr["type"] = "tool_result"
+        cid = obj.get("call_id") or obj.get("tool_use_id") or obj.get("id") or tr.get("id") or ""
+        if cid:
+            rec_tr.setdefault("call_id", cid)
+        records.append(rec_tr)
+
+    # OpenHands ``action`` / ``observation`` event envelopes
+    if "action" in obj and "observation" not in obj:
+        act = obj.get("action")
+        if isinstance(act, dict):
+            rec_act = dict(act)
+            rec_act.setdefault("type", "tool_call")
+            rec_act.setdefault("tool", act.get("action") or act.get("kind") or act.get("tool") or "action")
+            for k in ("id", "call_id", "tool_call_id", "args"):
+                if k in obj and k not in rec_act:
+                    rec_act[k] = obj[k]
+            records.append(rec_act)
+        elif isinstance(act, str) and act.strip():
+            rec_act = dict(obj)
+            rec_act["type"] = "tool_call"
+            rec_act.setdefault("tool", act.strip())
+            records.append(rec_act)
+    if "observation" in obj:
+        obs = obj.get("observation")
+        if isinstance(obs, dict):
+            rec_obs = dict(obs)
+            rec_obs.setdefault("type", "tool_result")
+            rec_obs.setdefault("tool", obs.get("observation") or obs.get("kind") or "observation")
+            for k in ("id", "call_id", "tool_call_id", "tool_use_id", "cause", "is_error", "error", "content", "extras"):
+                if k in obj and k not in rec_obs:
+                    rec_obs[k] = obj[k]
+            if isinstance(rec_obs.get("extras"), dict):
+                for ek, ev in rec_obs["extras"].items():
+                    if ek not in rec_obs or rec_obs[ek] in (None, "", [], {}):
+                        rec_obs[ek] = ev
+            if rec_obs.get("cause") and "tool_use_id" not in rec_obs and "call_id" not in rec_obs:
+                rec_obs["tool_use_id"] = rec_obs["cause"]
+            records.append(rec_obs)
+        elif isinstance(obs, str) and obs.strip():
+            rec_obs = dict(obj)
+            rec_obs["type"] = "tool_result"
+            obs_name = obs.strip()
+            rec_obs.setdefault("tool", obs_name)
+            if isinstance(obj.get("extras"), dict):
+                for ek, ev in obj["extras"].items():
+                    if ek not in rec_obs or rec_obs[ek] in (None, "", [], {}):
+                        rec_obs[ek] = ev
+            if obj.get("cause") and "tool_use_id" not in rec_obs and "call_id" not in rec_obs:
+                rec_obs["tool_use_id"] = obj["cause"]
+            if obs_name.lower() == "error" and "is_error" not in rec_obs:
+                rec_obs["is_error"] = True
+            records.append(rec_obs)
+
+    # Cline / Roo Code ``say`` UI/task message envelopes
+    if obj_type_low == "say" and isinstance(obj.get("say"), str):
+        say_kind = obj["say"].strip().lower()
+        say_text = str(obj.get("text") or "")
+        if say_kind in ("text", "reasoning", "completion_result", "api_req_started", "api_req_finished", "checkpoint_saved", "task"):
+            records.append({"type": "assistant_prose"})
+        elif say_kind == "command":
+            records.append({
+                "type": "tool_call",
+                "tool": "command",
+                "command": say_text,
+                "id": str(obj.get("id") or obj.get("ts") or ""),
+            })
+        elif say_kind == "command_output":
+            rec_co: dict[str, Any] = {
+                "type": "tool_result",
+                "tool": "command",
+                "output": say_text,
+            }
+            for k in ("status", "exit_code", "exitCode", "is_error", "isError", "success", "error"):
+                if k in obj:
+                    rec_co[k] = obj[k]
+            records.append(rec_co)
+        elif say_kind in ("error", "diff_error", "roo_ignore_error"):
+            records.append({
+                "type": "tool_result",
+                "tool": say_kind,
+                "is_error": True,
+                "error": say_text or say_kind,
+            })
+        elif say_kind == "tool":
+            parsed_say: dict[str, Any] | None = None
+            stripped_say = say_text.strip()
+            if stripped_say.startswith("{") and stripped_say.endswith("}"):
+                try:
+                    loaded_say = json.loads(stripped_say)
+                    if isinstance(loaded_say, dict):
+                        parsed_say = loaded_say
+                except json.JSONDecodeError:
+                    parsed_say = None
+            if parsed_say is not None:
+                rec_tool = dict(parsed_say)
+                if any(k in rec_tool for k in ("error", "status", "exit_code", "exitCode", "is_error", "isError", "success", "output")):
+                    rec_tool.setdefault("type", "tool_result")
+                else:
+                    rec_tool.setdefault("type", "tool_call")
+                records.append(rec_tool)
+
     msg = obj.get("message")
     if isinstance(msg, dict) and isinstance(msg.get("content"), list):
         for item in msg["content"]:
             if isinstance(item, dict):
-                records.append(item)
+                records.extend(_iter_transcript_records(item))
 
     if isinstance(obj.get("content"), list):
         for item in obj["content"]:
             if isinstance(item, dict):
-                records.append(item)
+                records.extend(_iter_transcript_records(item))
 
     if isinstance(obj.get("parts"), list):
         for item in obj["parts"]:
@@ -9060,9 +9271,9 @@ def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
                 records.extend(_iter_transcript_records(item))
 
     if isinstance(obj.get("payload"), dict):
-        records.append(obj["payload"])
+        records.extend(_iter_transcript_records(obj["payload"]))
     if isinstance(obj.get("item"), dict):
-        records.append(obj["item"])
+        records.extend(_iter_transcript_records(obj["item"]))
 
     if not records:
         records.append(obj)
@@ -9082,16 +9293,51 @@ def _classify_transcript_result(
     raw_status = rec.get("status")
     status_str = str(raw_status or "").strip().lower()
     exit_val = _parse_transcript_exit_code(rec)
-    is_error_val = rec.get("is_error")
+
+    is_error_val = rec.get("is_error") if "is_error" in rec else rec.get("isError")
+    if is_error_val is None and isinstance(rec.get("success"), bool):
+        is_error_val = not rec["success"]
+    result_obj = rec.get("result")
+    if is_error_val is None and isinstance(result_obj, dict):
+        if isinstance(result_obj.get("is_error"), bool):
+            is_error_val = result_obj["is_error"]
+        elif isinstance(result_obj.get("isError"), bool):
+            is_error_val = result_obj["isError"]
+        elif isinstance(result_obj.get("success"), bool):
+            is_error_val = not result_obj["success"]
+
     err_field = rec.get("error")
+    if err_field in (None, False, "", [], {}) and isinstance(result_obj, dict):
+        err_field = result_obj.get("error") or result_obj.get("stderr")
     err_field_text = _extract_transcript_text(err_field).strip() if err_field not in (None, False, "", [], {}) else ""
 
-    call_id = str(rec.get("tool_use_id") or rec.get("call_id") or rec.get("id") or "").strip()
+    call_id = str(
+        rec.get("tool_use_id")
+        or rec.get("call_id")
+        or rec.get("callID")
+        or rec.get("tool_call_id")
+        or rec.get("cause")
+        or rec.get("id")
+        or ""
+    ).strip()
     raw_tool = str(rec.get("tool_name") or rec.get("tool") or rec.get("name") or "").strip()
-    raw_args = rec.get("input") if "input" in rec else (rec.get("args") if "args" in rec else (rec.get("arguments") if "arguments" in rec else rec.get("parameters")))
+    raw_args = (
+        rec.get("input")
+        if "input" in rec
+        else (
+            rec.get("args")
+            if "args" in rec
+            else (
+                rec.get("arguments")
+                if "arguments" in rec
+                else (rec.get("params") if "params" in rec else rec.get("parameters"))
+            )
+        )
+    )
     target = _extract_transcript_target(raw_args, rec)
 
-    has_outcome_signal = (
+    in_progress = status_str in _RETRY_IN_PROGRESS_STATUSES and exit_val is None and not isinstance(is_error_val, bool) and not err_field_text
+    has_outcome_signal = (not in_progress) and (
         isinstance(is_error_val, bool)
         or exit_val is not None
         or status_str in _RETRY_FAIL_STATUSES
@@ -9101,6 +9347,7 @@ def _classify_transcript_result(
             rec.get(k) not in (None, "", [], {})
             for k in ("output", "aggregated_output", "stderr", "stdout", "result")
         )
+        or (rec_type in _RETRY_RESULT_TYPES and rec.get("content") not in (None, "", [], {}))
     )
 
     if rec_type in _RETRY_CALL_TYPES or ("functionCall" in rec and not has_outcome_signal):
@@ -9112,15 +9359,23 @@ def _classify_transcript_result(
         if not has_outcome_signal:
             return None
 
-    is_result_record = (
+    is_result_record = (not in_progress) and (
         rec_type in _RETRY_RESULT_TYPES
-        or (bool(rec.get("tool_use_id") or rec.get("call_id")) and has_outcome_signal)
+        or (bool(rec.get("tool_use_id") or rec.get("call_id") or rec.get("callID") or rec.get("tool_call_id") or rec.get("cause")) and has_outcome_signal)
         or (bool(raw_tool or rec.get("command") or rec.get("cmd")) and has_outcome_signal)
     )
     if not is_result_record:
         return None
 
-    lookup_id = str(rec.get("tool_use_id") or rec.get("call_id") or rec.get("id") or "").strip()
+    lookup_id = str(
+        rec.get("tool_use_id")
+        or rec.get("call_id")
+        or rec.get("callID")
+        or rec.get("tool_call_id")
+        or rec.get("cause")
+        or rec.get("id")
+        or ""
+    ).strip()
     if lookup_id and lookup_id in pending_calls:
         prev_tool, prev_target = pending_calls[lookup_id]
         if not raw_tool:
@@ -9129,7 +9384,7 @@ def _classify_transcript_result(
             target = prev_target
 
     if not raw_tool:
-        if rec_type in ("command_execution", "exec_command_end") or rec.get("command") or rec.get("cmd"):
+        if rec_type in ("command_execution", "exec_command_end", "command_output") or rec.get("command") or rec.get("cmd"):
             raw_tool = "command"
         else:
             raw_tool = "tool"
@@ -9168,7 +9423,7 @@ def _classify_transcript_result(
         is_error_val is False
         or exit_val == 0
         or status_str in _RETRY_OK_STATUSES
-        or rec_type in ("tool_result", "function_call_output", "custom_tool_call_output", "function_response")
+        or rec_type in _RETRY_RESULT_TYPES
     )
     if succeeded:
         return ("ok", raw_tool, target, "")
@@ -17338,6 +17593,25 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     mdl_prof.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     mdl_prof.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    prs = sub.add_parser(
+        "personas",
+        help="zero-trust persona import and inspection (.claude/agents/*.md -> eos_repo_config.yaml personas:)",
+    )
+    prs_sub = prs.add_subparsers(dest="personas_cmd", required=True)
+    prs_imp = prs_sub.add_parser(
+        "import",
+        help="import a .claude/agents/*.md persona into eos/eos_repo_config.yaml with zero-trust checks",
+    )
+    prs_imp.add_argument("path", type=Path, help="path to .claude/agents/<name>.md file")
+    prs_imp.add_argument("--name", default=None, help="optional persona key override")
+    prs_imp.add_argument("--role", default=None, help="optional EOS role override")
+    prs_imp.add_argument("--dry-run", dest="dry_run", action="store_true", help="validate and preview without writing eos_repo_config.yaml")
+    prs_imp.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_imp.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    prs_ls = prs_sub.add_parser("list", help="list configured personas in eos_repo_config.yaml")
+    prs_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
         for _mod_name, _mod in eos_config.module_hooks_by_name(repo_root=_pre_repo_root):
@@ -20384,6 +20658,55 @@ def main(argv: list[str] | None = None) -> int:
                         f"models profile [{args.name}]: {saved_prof['provider']}:{saved_prof['model']} "
                         f"tier={saved_prof['cost_tier']} family={saved_prof['model_family']}"
                     )
+                return 0
+            return 2
+        if args.cmd == "personas":
+            import eos_security as _eos_security
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.personas_cmd == "import":
+                try:
+                    res = _eos_security.import_claude_agent_persona(
+                        args.path,
+                        repo_root=repo_root,
+                        name_override=args.name,
+                        role_override=args.role,
+                        dry_run=bool(args.dry_run),
+                    )
+                except _eos_security.PersonaImportError as exc:
+                    if args.as_json:
+                        print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+                        return 2
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    p = res["persona"]
+                    mode_lbl = "dry-run" if res["dry_run"] else f"saved -> {res['config_path']}"
+                    print(
+                        f"personas import [{res['name']}]: role={p['role']} "
+                        f"can_edit_code={p['can_edit_code']} model_profile={p['model_profile']} ({mode_lbl})"
+                    )
+                    for w in res.get("warnings") or []:
+                        print(f"  WARNING: {w}", file=sys.stderr)
+                return 0
+            if args.personas_cmd == "list":
+                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                raw_personas = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
+                if args.as_json:
+                    print(json.dumps({"ok": True, "repo_root": str(repo_root), "personas": raw_personas}, indent=2))
+                else:
+                    if not raw_personas:
+                        print("personas: none configured")
+                    else:
+                        for pname, pcfg in sorted(raw_personas.items()):
+                            if not isinstance(pcfg, dict):
+                                continue
+                            mp = pcfg.get("model_profile") or "-"
+                            print(
+                                f"  {pname}: role={pcfg.get('role', '?')} "
+                                f"can_edit_code={pcfg.get('can_edit_code', True)} model_profile={mp}"
+                            )
                 return 0
             return 2
         if args.cmd == "kill-switch":

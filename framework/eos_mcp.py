@@ -694,6 +694,49 @@ class McpToolSpec:
     input_schema: dict[str, Any]
     handler: Callable[["EosMcpServer", dict[str, Any]], dict[str, Any]]
     effect_class: str = "read"
+    title: str = ""
+    idempotent_hint: bool | None = None
+    open_world_hint: bool = False
+
+
+_TITLE_ACRONYMS: dict[str, str] = {
+    "eos": "EOS",
+    "mcp": "MCP",
+    "pr": "PR",
+    "cos": "CoS",
+    "id": "ID",
+    "ai": "AI",
+    "llm": "LLM",
+    "gc": "GC",
+}
+_IDEMPOTENT_WRITE_TOOLS: frozenset[str] = frozenset({
+    "eos_pause",
+    "eos_resume",
+    "eos_checkpoint",
+    "eos_sentinel_set",
+    "eos_inbox_ack",
+    "eos_kill_switch_trigger",
+    "eos_request_human_permission",
+    "eos_mandate_decide",
+    "eos_decision_resolve",
+    "eos_skills_propose_external",
+})
+_OPEN_WORLD_TOOLS: frozenset[str] = frozenset({
+    "eos_skills_catalog_search",
+    "eos_skills_propose_external",
+    "eos_email_send_outbound",
+    "eos_email_process_owner",
+})
+
+
+def _default_mcp_tool_title(name: str) -> str:
+    parts = [p for p in str(name or "").strip().split("_") if p]
+    return " ".join(_TITLE_ACRONYMS.get(p.lower(), p.capitalize()) for p in parts) or str(name)
+
+
+def _protocol_supports_structured_content(version: str) -> bool:
+    ver = str(version or "").strip()
+    return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", ver) and ver >= "2025-06-18")
 
 
 def _classify_mcp_outcome_state(
@@ -8597,6 +8640,7 @@ class EosMcpServer:
         self.agent = clean_agent
         self.stderr = stderr if stderr is not None else sys.stderr
         self.initialized = False
+        self.protocol_version = DEFAULT_PROTOCOL_VERSION
 
     def _log(self, msg: str) -> None:
         try:
@@ -8620,15 +8664,25 @@ class EosMcpServer:
         out: list[dict[str, Any]] = []
         for spec in TOOL_REGISTRY.values():
             if evaluate_mcp_tool_gate(self.profile, spec.tier) == "allow":
+                read_only = spec.effect_class == "read"
+                idempotent = (
+                    spec.idempotent_hint
+                    if spec.idempotent_hint is not None
+                    else (read_only or spec.name in _IDEMPOTENT_WRITE_TOOLS)
+                )
+                open_world = bool(spec.open_world_hint or spec.name in _OPEN_WORLD_TOOLS)
                 out.append(
                     {
                         "name": spec.name,
                         "description": spec.description,
                         "inputSchema": spec.input_schema,
                         "annotations": {
+                            "title": spec.title or _default_mcp_tool_title(spec.name),
                             "effect_class": spec.effect_class,
-                            "readOnlyHint": spec.effect_class == "read",
+                            "readOnlyHint": read_only,
                             "destructiveHint": spec.effect_class == "irreversible",
+                            "idempotentHint": idempotent,
+                            "openWorldHint": open_world,
                         },
                     }
                 )
@@ -8792,15 +8846,22 @@ class EosMcpServer:
                 out_result["outcome_state"] = "done"
         else:
             out_result = result
-        return {
+        text_payload = json.dumps(out_result, indent=2, ensure_ascii=False, default=str)
+        response: dict[str, Any] = {
             "content": [
                 {
                     "type": "text",
-                    "text": json.dumps(out_result, indent=2, ensure_ascii=False, default=str),
+                    "text": text_payload,
                 }
             ],
             "isError": False,
         }
+        if isinstance(out_result, dict) and _protocol_supports_structured_content(self.protocol_version):
+            try:
+                response["structuredContent"] = json.loads(text_payload)
+            except Exception:  # noqa: BLE001
+                response["structuredContent"] = out_result
+        return response
 
     def _handle_resources_read(self, params: dict[str, Any]) -> dict[str, Any]:
         uri = params.get("uri")
@@ -9037,6 +9098,7 @@ class EosMcpServer:
                     if client_ver in SUPPORTED_PROTOCOL_VERSIONS
                     else DEFAULT_PROTOCOL_VERSION
                 )
+                self.protocol_version = negotiated
                 result: dict[str, Any] = {
                     "protocolVersion": negotiated,
                     "capabilities": {

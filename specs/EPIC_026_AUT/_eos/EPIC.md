@@ -1,7 +1,7 @@
 ---
 id: EPIC_026_AUT
 title: "Opt-In EOS Autopilot (eos dispatch Multi-Agent Factory) & Mechanical Cross-Model Adversarial Verification (Writer != Auditor)"
-status: active
+status: complete
 scope: "Deliver Part A core mechanical Cross-Model Writer != Auditor verification gate (normalize_model_family, evaluate_cross_model_audit_gate, Master Policy lock-in, CLI/MCP attribution) and Part B strictly opt-in modules/autopilot/ headless multi-runner dispatcher (ready -> EPIC_024_WKT worktree -> process-group watchdog / 429 cooldown / retry-loop & budget kill -> eos rewind Negative Memory -> cold cross-model auditor -> EPIC_021_PRF Proof Packet), backed by 2 zero-sorry Lean 4 modules, TLA+ dispatch model, AST safety ratchets, chaos fuzzing, 14-language Dashboard UI, and 8-language docs sync (designed from deferred IDE-20 for a post-EPIC_020_GRD release)."
 supersedes: []
 superseded_by: []

@@ -24,6 +24,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -116,6 +117,342 @@ def _has_control_chars(value: str) -> bool:
         if code < 32 or (0x7F <= code <= 0x9F):
             return True
     return False
+
+
+class RubricError(BakeoffError):
+    """Raised when a declarative weighted rubric specification or evidence payload is invalid."""
+
+
+_VALID_RUBRIC_OPS: frozenset[str] = frozenset({"bool", "score", "gte", "lte", "gt", "lt", "eq"})
+
+
+@dataclass(frozen=True)
+class RubricCriterion:
+    """One declarative weighted criterion (with optional hard-fail gate) in a :class:`RubricSpec`."""
+
+    id: str
+    weight: float
+    hard_fail: bool = False
+    min_score: float = 1.0
+    op: str = "score"
+    target: float | bool | None = None
+    metric: str = ""
+    description: str = ""
+
+    def __post_init__(self) -> None:
+        cid = str(self.id or "").strip()
+        if not cid or _has_control_chars(cid):
+            raise RubricError(f"Invalid rubric criterion id: {self.id!r}")
+        if isinstance(self.weight, bool):
+            raise RubricError(f"Criterion {cid!r} weight cannot be boolean")
+        try:
+            w = float(self.weight)
+        except (TypeError, ValueError) as exc:
+            raise RubricError(f"Criterion {cid!r} has invalid weight {self.weight!r}") from exc
+        if not math.isfinite(w) or w <= 0.0:
+            raise RubricError(f"Criterion {cid!r} weight must be finite > 0, got {w!r}")
+        try:
+            ms = float(self.min_score)
+        except (TypeError, ValueError) as exc:
+            raise RubricError(f"Criterion {cid!r} has invalid min_score {self.min_score!r}") from exc
+        if not math.isfinite(ms) or ms < 0.0 or ms > 1.0:
+            raise RubricError(f"Criterion {cid!r} min_score must be in [0.0, 1.0], got {ms!r}")
+        clean_op = str(self.op or "score").strip().lower()
+        if clean_op not in _VALID_RUBRIC_OPS:
+            raise RubricError(f"Criterion {cid!r} op {clean_op!r} must be one of {sorted(_VALID_RUBRIC_OPS)}")
+        object.__setattr__(self, "id", cid)
+        object.__setattr__(self, "weight", w)
+        object.__setattr__(self, "hard_fail", bool(self.hard_fail))
+        object.__setattr__(self, "min_score", ms)
+        object.__setattr__(self, "op", clean_op)
+        object.__setattr__(self, "metric", str(self.metric or "").strip() or cid)
+        object.__setattr__(self, "description", str(self.description or "").strip())
+
+
+@dataclass(frozen=True)
+class RubricSpec:
+    """Pure-stdlib declarative weighted rubric specification with hard-fail gates."""
+
+    name: str
+    criteria: tuple[RubricCriterion, ...]
+    pass_threshold: float = 0.7
+    version: int = 1
+
+    def __post_init__(self) -> None:
+        clean_name = str(self.name or "").strip()
+        if not clean_name or _has_control_chars(clean_name):
+            raise RubricError(f"Invalid rubric name: {self.name!r}")
+        if not self.criteria:
+            raise RubricError(f"Rubric {clean_name!r} must define at least one criterion")
+        seen_ids: set[str] = set()
+        for c in self.criteria:
+            if c.id in seen_ids:
+                raise RubricError(f"Duplicate criterion id {c.id!r} in rubric {clean_name!r}")
+            seen_ids.add(c.id)
+        if isinstance(self.pass_threshold, bool):
+            raise RubricError("Rubric pass_threshold cannot be boolean")
+        try:
+            pt = float(self.pass_threshold)
+        except (TypeError, ValueError) as exc:
+            raise RubricError(f"Invalid rubric pass_threshold {self.pass_threshold!r}") from exc
+        if not math.isfinite(pt) or pt < 0.0 or pt > 1.0:
+            raise RubricError(f"Rubric pass_threshold must be in [0.0, 1.0], got {pt!r}")
+        object.__setattr__(self, "name", clean_name)
+        object.__setattr__(self, "criteria", tuple(self.criteria))
+        object.__setattr__(self, "pass_threshold", pt)
+        object.__setattr__(self, "version", int(self.version or 1))
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any]) -> "RubricSpec":
+        if not isinstance(data, Mapping):
+            raise RubricError("Rubric spec must be a mapping")
+        raw_criteria = data.get("criteria")
+        if not isinstance(raw_criteria, Sequence) or isinstance(raw_criteria, (str, bytes)):
+            raise RubricError("Rubric spec 'criteria' must be a non-empty list")
+        parsed_criteria: list[RubricCriterion] = []
+        for idx, item in enumerate(raw_criteria):
+            if not isinstance(item, Mapping):
+                raise RubricError(f"Rubric criteria[{idx}] must be a mapping")
+            parsed_criteria.append(
+                RubricCriterion(
+                    id=str(item.get("id") or ""),
+                    weight=item.get("weight", 1.0),
+                    hard_fail=bool(item.get("hard_fail", False)),
+                    min_score=item.get("min_score", 1.0),
+                    op=str(item.get("op") or "score"),
+                    target=item.get("target"),
+                    metric=str(item.get("metric") or ""),
+                    description=str(item.get("description") or ""),
+                )
+            )
+        return cls(
+            name=str(data.get("name") or "rubric"),
+            criteria=tuple(parsed_criteria),
+            pass_threshold=data.get("pass_threshold", 0.7),
+            version=int(data.get("version") or 1),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "version": self.version,
+            "name": self.name,
+            "pass_threshold": self.pass_threshold,
+            "criteria": [
+                {
+                    "id": c.id,
+                    "weight": c.weight,
+                    "hard_fail": c.hard_fail,
+                    "min_score": c.min_score,
+                    "op": c.op,
+                    "target": c.target,
+                    "metric": c.metric,
+                    "description": c.description,
+                }
+                for c in self.criteria
+            ],
+        }
+
+
+DEFAULT_BAKEOFF_RUBRIC = RubricSpec(
+    name="eos_bakeoff_default",
+    pass_threshold=0.7,
+    criteria=(
+        RubricCriterion(
+            id="protected_clean",
+            weight=0.25,
+            hard_fail=True,
+            min_score=1.0,
+            op="bool",
+            description="No protected or constitutional paths modified.",
+        ),
+        RubricCriterion(
+            id="verify_passed",
+            weight=0.30,
+            hard_fail=True,
+            min_score=1.0,
+            op="bool",
+            description="Verification suite passed cleanly.",
+        ),
+        RubricCriterion(
+            id="receipt_parity",
+            weight=0.10,
+            hard_fail=False,
+            min_score=1.0,
+            op="bool",
+            description="Verify receipt SHA-256 matches card front matter.",
+        ),
+        RubricCriterion(
+            id="skeptic_clean",
+            weight=0.15,
+            hard_fail=False,
+            min_score=0.5,
+            op="score",
+            description="Zero P0/P1/P2 Skeptic defects.",
+        ),
+        RubricCriterion(
+            id="owns_discipline",
+            weight=0.10,
+            hard_fail=False,
+            min_score=1.0,
+            op="bool",
+            description="All diff paths stayed within card owns_paths.",
+        ),
+        RubricCriterion(
+            id="first_try",
+            weight=0.10,
+            hard_fail=False,
+            min_score=1.0,
+            op="bool",
+            description="Passed on first try without retries or rewinds.",
+        ),
+    ),
+)
+
+
+def load_rubric_spec(source: RubricSpec | Mapping[str, Any] | Path | str) -> RubricSpec:
+    """Load a declarative :class:`RubricSpec` from an object, mapping, or symlink-checked JSON/YAML file."""
+    if isinstance(source, RubricSpec):
+        return source
+    if isinstance(source, Mapping):
+        return RubricSpec.from_mapping(source)
+    if isinstance(source, (Path, str)):
+        p = Path(source).expanduser()
+        if os.path.islink(str(p)) or p.is_symlink():
+            raise RubricError(f"Refusing symlinked rubric file: {p}")
+        if not p.is_file():
+            raise RubricError(f"Rubric file not found: {p}")
+        raw_text = p.read_text(encoding="utf-8")
+        if p.suffix.lower() == ".json":
+            loaded = json.loads(raw_text)
+        else:
+            loaded = eos_config.yaml_safe_load(raw_text)
+        if not isinstance(loaded, Mapping):
+            raise RubricError(f"Rubric file {p.name} must parse as a mapping")
+        return RubricSpec.from_mapping(loaded)
+    raise RubricError(f"Unsupported rubric source type: {type(source).__name__}")
+
+
+def _evaluate_criterion_value(crit: RubricCriterion, raw_val: Any) -> tuple[float, bool, str]:
+    """Return ``(normalized_score_0_to_1, passed, reason)`` for one criterion."""
+    if raw_val is None:
+        return 0.0, False, "missing_evidence"
+    if crit.op == "bool":
+        ok = bool(raw_val)
+        sc = 1.0 if ok else 0.0
+        return sc, sc >= crit.min_score, ("ok" if ok else "failed_bool_gate")
+    if crit.op == "eq":
+        ok = raw_val == crit.target
+        sc = 1.0 if ok else 0.0
+        return sc, sc >= crit.min_score, ("ok" if ok else f"expected {crit.target!r}, got {raw_val!r}")
+    if crit.op in ("gte", "lte", "gt", "lt"):
+        if isinstance(raw_val, bool):
+            return 0.0, False, f"expected numeric for {crit.op}, got bool"
+        try:
+            num = float(raw_val)
+            tgt = float(crit.target) if crit.target is not None else 0.0
+        except (TypeError, ValueError):
+            return 0.0, False, f"non_numeric_value:{raw_val!r}"
+        if not math.isfinite(num) or not math.isfinite(tgt):
+            return 0.0, False, "non_finite_numeric_value"
+        ops = {
+            "gte": num >= tgt,
+            "lte": num <= tgt,
+            "gt": num > tgt,
+            "lt": num < tgt,
+        }
+        ok = ops[crit.op]
+        sc = 1.0 if ok else 0.0
+        return sc, sc >= crit.min_score, ("ok" if ok else f"{num} failed {crit.op} {tgt}")
+    # Default op == "score"
+    if isinstance(raw_val, bool):
+        sc = 1.0 if raw_val else 0.0
+    else:
+        try:
+            sc = float(raw_val)
+        except (TypeError, ValueError):
+            return 0.0, False, f"invalid_score:{raw_val!r}"
+        if not math.isfinite(sc):
+            return 0.0, False, "non_finite_score"
+        sc = max(0.0, min(1.0, sc))
+    ok = sc >= crit.min_score
+    return sc, ok, ("ok" if ok else f"score {sc:.3f} < min_score {crit.min_score:.3f}")
+
+
+def grade_rubric(
+    rubric: RubricSpec | Mapping[str, Any] | Path | str,
+    evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Evaluate ``evidence`` against ``rubric`` and return a deterministic JSON score breakdown."""
+    spec = load_rubric_spec(rubric)
+    if not isinstance(evidence, Mapping):
+        raise RubricError("Rubric evidence must be a mapping")
+    scores_map = evidence.get("scores") if isinstance(evidence.get("scores"), Mapping) else {}
+    metrics_map = evidence.get("metrics") if isinstance(evidence.get("metrics"), Mapping) else {}
+
+    total_weight = sum(c.weight for c in spec.criteria)
+    weighted_sum = 0.0
+    hard_failed: list[str] = []
+    breakdown: list[dict[str, Any]] = []
+
+    for crit in spec.criteria:
+        if crit.id in evidence:
+            raw_val = evidence[crit.id]
+        elif crit.metric in evidence:
+            raw_val = evidence[crit.metric]
+        elif crit.id in scores_map:
+            raw_val = scores_map[crit.id]
+        elif crit.metric in metrics_map:
+            raw_val = metrics_map[crit.metric]
+        else:
+            raw_val = None
+
+        sc, passed, reason = _evaluate_criterion_value(crit, raw_val)
+        norm_w = crit.weight / total_weight
+        contrib = round(sc * norm_w, 6)
+        weighted_sum += sc * norm_w
+        hard_triggered = bool(crit.hard_fail and not passed)
+        if hard_triggered:
+            hard_failed.append(crit.id)
+        breakdown.append(
+            {
+                "id": crit.id,
+                "metric": crit.metric,
+                "weight": crit.weight,
+                "normalized_weight": round(norm_w, 6),
+                "raw_value": raw_val,
+                "score": round(sc, 6),
+                "weighted_contribution": contrib,
+                "min_score": crit.min_score,
+                "passed": passed,
+                "hard_fail": crit.hard_fail,
+                "hard_fail_triggered": hard_triggered,
+                "reason": reason,
+            }
+        )
+
+    weighted_score = round(weighted_sum, 6)
+    hard_ok = len(hard_failed) == 0
+    passed_all = hard_ok and (weighted_score >= spec.pass_threshold)
+    if not hard_ok:
+        verdict = "hard_fail"
+    elif passed_all:
+        verdict = "pass"
+    else:
+        verdict = "below_threshold"
+
+    return {
+        "schema_version": 1,
+        "rubric": spec.name,
+        "rubric_version": spec.version,
+        "verdict": verdict,
+        "passed": passed_all,
+        "hard_fail_gates_passed": hard_ok,
+        "hard_failed_criteria": hard_failed,
+        "total_weight": round(total_weight, 6),
+        "weighted_score": weighted_score,
+        "pass_threshold": spec.pass_threshold,
+        "criteria": breakdown,
+    }
 
 
 def _realpath_path(path: Path | str) -> Path:
@@ -1400,6 +1737,19 @@ def _grade_bakeoff_attempt(
     else:
         cost_usd = 0.0
     cost_per_verified = cost_usd if (verify_passed and not protected_rejected) else None
+    skeptic_total = p0 + p1 + p2
+    skeptic_score = 1.0 if skeptic_total == 0 else (0.5 if p0 == 0 and p1 == 0 else 0.0)
+    rubric_grade = grade_rubric(
+        DEFAULT_BAKEOFF_RUBRIC,
+        {
+            "protected_clean": not protected_rejected,
+            "verify_passed": verify_passed,
+            "receipt_parity": receipt_parity,
+            "skeptic_clean": skeptic_score,
+            "owns_discipline": owns_discipline == "clean",
+            "first_try": pass_1st_try,
+        },
+    )
 
     return {
         "stack": stack.to_dict(),
@@ -1444,6 +1794,7 @@ def _grade_bakeoff_attempt(
             "cost_per_verified_card_usd": cost_per_verified,
             "billing_mode": stack.billing_mode,
         },
+        "rubric_grade": rubric_grade,
     }
 
 
@@ -2097,15 +2448,21 @@ __all__ = [
     "BAKEOFF_DISPATCH_GATE_DECISIONS",
     "BAKEOFF_STORAGE_REL",
     "BakeoffError",
+    "DEFAULT_BAKEOFF_RUBRIC",
     "DEFAULT_TIMEOUT_SECONDS",
     "MINIMAL_SAFE_PATH",
     "RoleStackSpec",
+    "RubricCriterion",
+    "RubricError",
+    "RubricSpec",
     "VALID_BILLING_MODES",
     "VALID_EFFORTS",
     "build_bakeoff_runner_env",
     "compare_bakeoff_runs",
     "evaluate_bakeoff_dispatch_gate",
+    "grade_rubric",
     "list_bakeoff_reports",
+    "load_rubric_spec",
     "parse_stack_spec",
     "render_bakeoff_scorecard_md",
     "render_bakeoff_scorecard_svg",

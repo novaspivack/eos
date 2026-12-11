@@ -100,6 +100,7 @@ except ImportError:  # pragma: no cover - package-relative fallback
 
 SCHEMA_VERSION = 2
 RECALL_SCHEMA_VERSION = SCHEMA_VERSION
+CONTEXTUAL_CHUNK_HEADER_VERSION = "1"
 DEFAULT_HALF_LIFE_DAYS = 45.0
 DEFAULT_BRIDGE_MAX_HOPS = 2
 DEFAULT_BRIDGE_MAX_FANOUT = 24
@@ -712,6 +713,59 @@ def _is_safe_indexable_file(
     if _is_forbidden_recall_rel(rel, allow_private_stream_md=True):
         return False, ""
     return True, rel
+
+
+def format_chunk_contextual_header(
+    doc: dict[str, Any] | Any,
+    *,
+    chunk_title: str = "",
+) -> str:
+    """Build a deterministic `$0` contextual header ``[kind · epic/card · status · section]``.
+
+    Strictly reads fields from ``doc`` alone (within its existing public/private
+    partition) so private identifiers can never leak into public ``doc_chunks``.
+    """
+    if isinstance(doc, dict):
+        kind_raw = str(doc.get("kind") or "doc").strip() or "doc"
+        epic_id = str(doc.get("epic_id") or "").strip()
+        card_id = str(doc.get("card_id") or "").strip()
+        status_raw = str(doc.get("status") or "active").strip() or "active"
+        doc_title = str(doc.get("title") or "").strip()
+        rel_path = str(doc.get("rel_path") or doc.get("doc_id") or "").strip()
+    else:
+        kind_raw = str(getattr(doc, "kind", None) or "doc").strip() or "doc"
+        epic_id = str(getattr(doc, "epic_id", None) or "").strip()
+        card_id = str(getattr(doc, "card_id", None) or "").strip()
+        status_raw = str(getattr(doc, "status", None) or "active").strip() or "active"
+        doc_title = str(getattr(doc, "title", None) or "").strip()
+        rel_path = str(getattr(doc, "rel_path", None) or getattr(doc, "doc_id", None) or "").strip()
+
+    if epic_id and card_id:
+        ref_part = f"{epic_id}/{card_id}"
+    elif card_id:
+        ref_part = card_id
+    elif epic_id:
+        ref_part = epic_id
+    else:
+        ref_part = rel_path or "doc"
+
+    clean_chunk_title = str(chunk_title or "").strip()
+    if " · " in clean_chunk_title:
+        section_part = clean_chunk_title.split(" · ", 1)[1].strip() or clean_chunk_title
+    elif clean_chunk_title and clean_chunk_title != doc_title:
+        section_part = clean_chunk_title
+    elif doc_title:
+        section_part = doc_title
+    else:
+        section_part = "body"
+
+    def _clean_part(val: str) -> str:
+        return " ".join(val.replace("[", "(").replace("]", ")").split())[:120]
+
+    return (
+        f"[{_clean_part(kind_raw)} · {_clean_part(ref_part)} "
+        f"· {_clean_part(status_raw)} · {_clean_part(section_part)}]"
+    )
 
 
 def _chunk_document_text(
@@ -1800,12 +1854,13 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                     meta_rows = {
                         str(r[0]): str(r[1])
                         for r in conn.execute(
-                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig')"
+                            "SELECT key, value FROM recall_meta WHERE key IN ('schema_version', 'corpus_stat_sig', 'contextual_chunk_headers_v')"
                         ).fetchall()
                     }
                     if (
                         meta_rows.get("schema_version") == str(SCHEMA_VERSION)
                         and meta_rows.get("corpus_stat_sig") == stat_sig
+                        and meta_rows.get("contextual_chunk_headers_v") == CONTEXTUAL_CHUNK_HEADER_VERSION
                     ):
                         total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
                         public_docs = int(conn.execute("SELECT COUNT(*) FROM fts_public").fetchone()[0])
@@ -1848,6 +1903,12 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
         conn = _open_recall_db(root, create=True)
         assert conn is not None
         try:
+            if not force:
+                hdr_row = conn.execute(
+                    "SELECT value FROM recall_meta WHERE key = 'contextual_chunk_headers_v'"
+                ).fetchone()
+                if hdr_row is None or str(hdr_row[0]) != CONTEXTUAL_CHUNK_HEADER_VERSION:
+                    force = True
             existing_rows = {
                 str(row["doc_id"]): (
                     int(row["mtime_ns"]),
@@ -1948,7 +2009,9 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
                 chunks = _chunk_document_text(doc["title"], doc["body"])
                 target_chunk_list = chunk_priv_rows if int(doc["is_private"]) == 1 else chunk_pub_rows
                 for c_idx, (c_title, c_body) in enumerate(chunks):
-                    target_chunk_list.append((did, c_idx, c_title, c_body, doc["tokens_meta"]))
+                    ctx_header = format_chunk_contextual_header(doc, chunk_title=c_title)
+                    contextual_body = f"{ctx_header}\n{c_body}" if c_body else ctx_header
+                    target_chunk_list.append((did, c_idx, c_title, contextual_body, doc["tokens_meta"]))
 
             if updated_ids:
                 conn.executemany("DELETE FROM fts_public WHERE doc_id = ?", updated_ids)
@@ -2004,6 +2067,10 @@ def build_or_refresh_recall_index(repo_root: Path | str, *, force: bool = False)
             conn.execute(
                 "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
                 ("corpus_stat_sig", stat_sig),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO recall_meta(key, value) VALUES (?, ?)",
+                ("contextual_chunk_headers_v", CONTEXTUAL_CHUNK_HEADER_VERSION),
             )
             conn.commit()
             total_docs = int(conn.execute("SELECT COUNT(*) FROM docs").fetchone()[0])
@@ -3722,6 +3789,7 @@ __all__ = [
     "evaluate_recall_embedding_endpoint_gate",
     "evaluate_recall_visibility_gate",
     "format_brief_recall_footer",
+    "format_chunk_contextual_header",
     "format_recall_text",
     "query_recall",
     "recall_config_path",

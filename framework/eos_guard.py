@@ -1528,6 +1528,222 @@ def check_command_safety(
     }
 
 
+_MCP_CONFIG_CANDIDATES: tuple[str, ...] = (
+    ".mcp.json",
+    ".cursor/mcp.json",
+    ".vscode/mcp.json",
+    ".cline/mcp.json",
+)
+_MCP_READONLY_ARG_FLAGS: frozenset[str] = frozenset({"--read-only", "--readonly", "-r", "readonly", "ro"})
+
+
+def _read_repo_readonly_personas(root: Path) -> list[str]:
+    cfg: dict[str, Any] = {}
+    if eos_config is not None:
+        try:
+            cfg = eos_config.load_repo_config(repo_root=root) or {}
+        except Exception:
+            cfg = {}
+    personas = cfg.get("personas")
+    if not isinstance(personas, Mapping):
+        return []
+    out: list[str] = []
+    for pname, pspec in personas.items():
+        if isinstance(pspec, Mapping) and pspec.get("can_edit_code") is False:
+            clean = str(pname or "").strip()
+            if clean:
+                out.append(clean)
+    return sorted(out)
+
+
+def _classify_mcp_server_root_write(
+    srv_name: str,
+    srv_cfg: Mapping[str, Any],
+    repo_root: Path,
+) -> str | None:
+    """Return ``'filesystem'`` or ``'git'`` if ``srv_cfg`` looks like a root-write MCP server, else ``None``."""
+    name_low = str(srv_name or "").strip().lower()
+    cmd = str(srv_cfg.get("command") or "").strip()
+    raw_args = srv_cfg.get("args")
+    args_list = [str(a).strip() for a in raw_args if str(a).strip()] if isinstance(raw_args, (list, tuple)) else []
+    tokens = [tok.lower() for tok in [cmd, *args_list] if tok]
+    joined = " ".join(tokens)
+
+    if any(flag in tokens for flag in _MCP_READONLY_ARG_FLAGS):
+        return None
+    if srv_cfg.get("readOnly") is True or srv_cfg.get("read_only") is True:
+        return None
+
+    is_fs = (
+        "filesystem" in name_low
+        or "server-filesystem" in joined
+        or "mcp-server-filesystem" in joined
+    )
+    is_git = (
+        name_low == "git"
+        or "git" in re.split(r"[^a-z0-9]+", name_low)
+        or "server-git" in joined
+        or "mcp-server-git" in joined
+    )
+    if not (is_fs or is_git):
+        return None
+
+    # Check if mounted at repo root, workspace root, ancestor, or unrestricted path
+    root_str = str(repo_root)
+    broad_tokens = {".", "./", "/", "~", "${workspacefolder}", "${workspaceroot}", root_str.lower()}
+    if is_git:
+        return "git"
+    # For filesystem server: check args (skip flags starting with '-' and package/script entrypoints)
+    path_args = [
+        a for a in args_list
+        if not a.startswith("-")
+        and "filesystem" not in a.lower()
+        and not a.lower().endswith((".js", ".mjs", ".cjs", ".py"))
+    ]
+    if not path_args:
+        return "filesystem"
+    for pa in path_args:
+        pa_low = pa.lower().rstrip("/") or "/"
+        if pa_low in broad_tokens or pa.startswith("../") or pa == "..":
+            return "filesystem"
+        try:
+            p = Path(pa).expanduser()
+            if p.is_absolute():
+                rp = p.resolve()
+                if rp == repo_root or repo_root.is_relative_to(rp):
+                    return "filesystem"
+        except OSError:
+            continue
+    return None
+
+
+def check_mcp_sibling_configs(repo_root: Path | str) -> dict[str, Any]:
+    """Audit repo ``.mcp.json`` (and sibling IDE MCP configs) for root-write bypasses.
+
+    Silent (returns zero findings) when no repo MCP config file exists so clean repos
+    keep ``eos doctor --strict`` at exit 0. Emits loud warnings when root-write
+    ``filesystem`` or ``git`` MCP servers are co-mounted alongside an active ``/freeze``
+    or read-only personas (``can_edit_code: false``).
+    """
+    root = _resolve_safe_repo_root(repo_root)
+    freeze_state = get_freeze_status(root)
+    freeze_active = bool(freeze_state.get("active"))
+    freeze_scope = str(freeze_state.get("scope_path") or "")
+    readonly_personas = _read_repo_readonly_personas(root)
+
+    findings: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    co_mounted_servers: list[dict[str, Any]] = []
+    configs_checked: list[str] = []
+
+    for rel_cfg in _MCP_CONFIG_CANDIDATES:
+        cfg_path = root / rel_cfg
+        if os.path.islink(str(cfg_path)) or cfg_path.is_symlink():
+            msg = f"Sibling MCP config `{rel_cfg}` is a symlink (refusing to follow)."
+            warnings.append(msg)
+            findings.append({
+                "code": "DOC-19",
+                "category": "mcp_sibling_config_symlink",
+                "severity": "warning",
+                "path": rel_cfg,
+                "summary": msg,
+                "recommendation": f"Replace symlinked `{rel_cfg}` with a regular file.",
+                "auto_fixable": False,
+            })
+            continue
+        if not cfg_path.is_file():
+            continue
+        configs_checked.append(rel_cfg)
+        try:
+            raw_bytes = cfg_path.read_bytes()
+        except OSError as exc:
+            findings.append({
+                "code": "DOC-19",
+                "category": "mcp_sibling_config_unreadable",
+                "severity": "warning",
+                "path": rel_cfg,
+                "summary": f"Failed to read `{rel_cfg}`: {exc}",
+                "recommendation": f"Check file permissions on `{rel_cfg}`.",
+                "auto_fixable": False,
+            })
+            continue
+        if len(raw_bytes) > 256 * 1024:
+            continue
+        try:
+            parsed = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+        except json.JSONDecodeError as exc:
+            findings.append({
+                "code": "DOC-19",
+                "category": "mcp_sibling_config_invalid",
+                "severity": "warning",
+                "path": rel_cfg,
+                "summary": f"Invalid JSON in `{rel_cfg}`: {exc}",
+                "recommendation": f"Fix JSON syntax in `{rel_cfg}`.",
+                "auto_fixable": False,
+            })
+            continue
+        if not isinstance(parsed, Mapping):
+            continue
+
+        servers = parsed.get("mcpServers") if isinstance(parsed.get("mcpServers"), Mapping) else parsed.get("servers")
+        if not isinstance(servers, Mapping):
+            continue
+
+        flagged_here: list[dict[str, str]] = []
+        for srv_name, srv_cfg in servers.items():
+            if not isinstance(srv_cfg, Mapping):
+                continue
+            kind = _classify_mcp_server_root_write(str(srv_name), srv_cfg, root)
+            if kind is not None:
+                entry = {"config": rel_cfg, "server": str(srv_name), "kind": kind}
+                flagged_here.append(entry)
+                co_mounted_servers.append(entry)
+
+        if flagged_here and (freeze_active or readonly_personas):
+            srv_desc = ", ".join(f"{e['server']} ({e['kind']})" for e in flagged_here)
+            guard_ctx: list[str] = []
+            if freeze_active:
+                guard_ctx.append(f"active /freeze ({freeze_scope or '.'})")
+            if readonly_personas:
+                guard_ctx.append(f"read-only personas ({', '.join(readonly_personas)})")
+            ctx_str = " and ".join(guard_ctx)
+            msg = (
+                f"Sibling MCP config `{rel_cfg}` co-mounts root-write server(s) [{srv_desc}] "
+                f"alongside {ctx_str}, which can bypass EOS edit-scope/persona containment."
+            )
+            warnings.append(msg)
+            findings.append({
+                "code": "DOC-19",
+                "category": "mcp_sibling_config_bypass",
+                "severity": "warning",
+                "path": rel_cfg,
+                "summary": msg,
+                "recommendation": (
+                    f"Remove root-write filesystem/git MCP servers from `{rel_cfg}` or restrict them "
+                    "to read-only / frozen directories while /freeze or read-only personas are configured."
+                ),
+                "auto_fixable": False,
+                "details": {
+                    "servers": flagged_here,
+                    "freeze_active": freeze_active,
+                    "freeze_scope": freeze_scope,
+                    "readonly_personas": readonly_personas,
+                },
+            })
+
+    return {
+        "ok": len(findings) == 0,
+        "has_mcp_config": bool(configs_checked),
+        "configs_checked": configs_checked,
+        "freeze_active": freeze_active,
+        "freeze_scope": freeze_scope,
+        "readonly_personas": readonly_personas,
+        "co_mounted_servers": co_mounted_servers,
+        "warnings": warnings,
+        "findings": findings,
+    }
+
+
 __all__ = [
     "DESTRUCTIVE_GUARD_GATE_DECISIONS",
     "GUARD_FREEZE_REL_PATH",
@@ -1539,6 +1755,7 @@ __all__ = [
     "VALID_COMMAND_RISKS",
     "analyze_shell_command",
     "check_command_safety",
+    "check_mcp_sibling_configs",
     "check_path_against_freeze",
     "evaluate_destructive_guard_gate",
     "freeze_edit_scope",

@@ -3853,6 +3853,15 @@ def _scan_governance_and_ledger_hygiene_doc19(
     return findings, applied, summary
 
 
+def check_mcp_sibling_configs(repo_root: Path | str) -> dict[str, Any]:
+    """Audit repo ``.mcp.json`` and sibling MCP configs via ``eos_guard.check_mcp_sibling_configs``."""
+    try:
+        import eos_guard as _eos_guard
+    except ImportError:
+        from . import eos_guard as _eos_guard  # type: ignore[no-redef]
+    return _eos_guard.check_mcp_sibling_configs(repo_root)
+
+
 def run_doctor(
     repo_root: Path | str,
     *,
@@ -4631,6 +4640,10 @@ def run_doctor(
         fix=bool(fix),
     )
     applied_fixes.extend(doc19_fixes)
+    mcp_sibling_audit = check_mcp_sibling_configs(root)
+    doc19_findings.extend(mcp_sibling_audit.get("findings") or [])
+    governance_hygiene_summary["mcp_sibling_configs_checked"] = mcp_sibling_audit.get("configs_checked") or []
+    governance_hygiene_summary["mcp_sibling_warnings"] = len(mcp_sibling_audit.get("findings") or [])
     for gh19 in doc19_findings:
         _add(
             code=str(gh19.get("code") or "DOC-19"),

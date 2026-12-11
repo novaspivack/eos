@@ -119,6 +119,64 @@ class SimLabError(ValueError):
     """Raised when Sim-Lab configuration or template emission fails validation."""
 
 
+RubricCriterion = eos_bakeoff.RubricCriterion
+RubricSpec = eos_bakeoff.RubricSpec
+RubricError = eos_bakeoff.RubricError
+grade_rubric = eos_bakeoff.grade_rubric
+
+DEFAULT_SIM_LAB_RUBRIC = RubricSpec(
+    name="eos_sim_lab_default",
+    pass_threshold=0.9,
+    criteria=(
+        RubricCriterion(
+            id="all_scenarios_passed",
+            weight=0.60,
+            hard_fail=True,
+            min_score=1.0,
+            op="bool",
+            description="Every Sim-Lab scenario passed without exception.",
+        ),
+        RubricCriterion(
+            id="scenario_pass_rate",
+            weight=0.25,
+            hard_fail=False,
+            min_score=1.0,
+            op="score",
+            description="Fraction of Sim-Lab scenarios passing.",
+        ),
+        RubricCriterion(
+            id="zero_token_cost",
+            weight=0.15,
+            hard_fail=True,
+            min_score=1.0,
+            op="lte",
+            target=0.0,
+            description="Sim-Lab executed with $0.00 AI token cost.",
+        ),
+    ),
+)
+
+
+def grade_sim_lab_rubric(
+    sim_result: dict[str, Any],
+    *,
+    rubric: Any = None,
+) -> dict[str, Any]:
+    """Grade a ``run_sim_lab()`` payload using the shared declarative rubric grader."""
+    passed_count = int(sim_result.get("passed_count") or 0)
+    total_count = int(sim_result.get("total_count") or 0)
+    pass_rate = (passed_count / total_count) if total_count > 0 else 0.0
+    token_cost = float(sim_result.get("token_cost_usd") or 0.0)
+    return grade_rubric(
+        rubric or DEFAULT_SIM_LAB_RUBRIC,
+        {
+            "all_scenarios_passed": bool(sim_result.get("all_passed", False)),
+            "scenario_pass_rate": pass_rate,
+            "zero_token_cost": token_cost,
+        },
+    )
+
+
 _TEMPLATE_RUN_SIM_PY = '''#!/usr/bin/env python3
 """Portable $0 Real-Process EOS Sim-Lab runner for consuming repository CI."""
 
@@ -1978,6 +2036,7 @@ def run_sim_lab(
         "token_cost_usd": 0.0,
         "scenarios": scenarios_out,
     }
+    result["rubric_grade"] = grade_sim_lab_rubric(result)
     if keep_temp:
         result["temp_dir"] = str(tmp_root)
     return result
@@ -2184,9 +2243,15 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = [
+    "DEFAULT_SIM_LAB_RUBRIC",
+    "RubricCriterion",
+    "RubricError",
+    "RubricSpec",
     "SimLabError",
     "emit_sim_template",
     "format_sim_lab_report",
+    "grade_rubric",
+    "grade_sim_lab_rubric",
     "main",
     "run_sim_lab",
 ]

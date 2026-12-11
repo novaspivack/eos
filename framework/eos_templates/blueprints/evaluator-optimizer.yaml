@@ -1,0 +1,47 @@
+name: evaluator-optimizer
+title: "Bounded Evaluator-Optimizer Generation & Rubric Loop"
+description: "Lock Declarative Rubric -> Generator Candidate -> Weighted Rubric Evaluator -> Bounded Rewind/Refinement (max_iterations) -> Monotonic Exit Gate."
+vars:
+  artifact: "Target Deliverable"
+  rubric_path: "eval/rubric.yaml"
+  max_iterations: "3"
+  min_score: "0.85"
+cards:
+  - key: lock_rubric
+    stage: S1
+    title: "Lock Declarative Rubric & Bounds: {{artifact}}"
+    tags: [evaluator-optimizer, rubric, baseline]
+    scope: |
+      Pin declarative rubric criteria, weights, hard-fail gates, `min_score={{min_score}}`,
+      and `max_iterations={{max_iterations}}` at `{{rubric_path}}` before generating candidates.
+    acceptance: "Rubric specification validated cleanly via `RubricSpec` / `grade_rubric()` with bounded iterations pinned."
+  - key: generate
+    stage: S1
+    title: "Generate Candidate Implementation: {{artifact}}"
+    depends_on: [lock_rubric]
+    tags: [evaluator-optimizer, generator]
+    scope: "Produce initial candidate {{artifact}} targeting all criteria and hard-fail gates in `{{rubric_path}}`."
+    acceptance: "Candidate artifact produced and ready for deterministic rubric evaluation."
+  - key: evaluate
+    stage: S2
+    title: "Run Weighted Rubric Evaluator: {{artifact}}"
+    depends_on: [generate]
+    tags: [evaluator-optimizer, evaluator, rubric]
+    scope: "Evaluate candidate {{artifact}} against `{{rubric_path}}` using `grade_rubric()`, recording hard-fail gates and score breakdown JSON."
+    acceptance: "Score breakdown JSON emitted with hard-fail gate status and weighted score."
+  - key: refine_or_rewind
+    stage: S2
+    title: "Bounded Feedback & Rewind Refinement (max {{max_iterations}}): {{artifact}}"
+    depends_on: [evaluate]
+    tags: [evaluator-optimizer, rewind, bounded-loop]
+    scope: |
+      Iterate feedback/refinement (or `eos rewind` negative-memory reset on regressions) strictly
+      bounded by `max_iterations={{max_iterations}}`; exit monotonically as soon as all hard-fail
+      gates pass and weighted score >= `{{min_score}}` or `max_iterations` is reached.
+    acceptance: "Bounded loop exited monotonically without exceeding `max_iterations={{max_iterations}}`; final score breakdown recorded."
+  - key: monotonic_exit
+    template: human-gate
+    stage: S3
+    title: "Approve Monotonic Evaluator-Optimizer Exit: {{artifact}}"
+    depends_on: [refine_or_rewind]
+    question: "Approve monotonic exit for {{artifact}} after bounded evaluator-optimizer loop (max_iterations={{max_iterations}}, min_score={{min_score}})?"

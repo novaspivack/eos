@@ -13,7 +13,9 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import os
 import re
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -867,6 +869,10 @@ class PersonaPermissionError(PermissionError):
     """Raised when a read-only factory agent persona attempts to claim or edit code paths."""
 
 
+class PersonaImportError(ValueError):
+    """Raised when importing an external agent persona fails zero-trust security or schema checks."""
+
+
 def is_doc_or_spec_path(rel_path: str) -> bool:
     """Return True iff ``rel_path`` is strictly inside ``docs/``, ``specs/``, ``*.md``, or ``*.txt``."""
     norm = _normalize_rel_path(rel_path)
@@ -905,11 +911,14 @@ def resolve_agent_persona(
 
     for p_low, pname, pspec in normalized_entries:
         if clean_agent == p_low:
-            return {
+            out_p = {
                 "name": pname,
                 "role": str(pspec.get("role") or pname).strip().lower(),
                 "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
             }
+            if str(pspec.get("model_profile") or "").strip():
+                out_p["model_profile"] = str(pspec["model_profile"]).strip()
+            return out_p
 
     prefix_matches = [
         (len(p_low), pname, pspec)
@@ -919,11 +928,14 @@ def resolve_agent_persona(
     if prefix_matches:
         prefix_matches.sort(key=lambda item: (-item[0], item[1]))
         _plen, pname, pspec = prefix_matches[0]
-        return {
+        out_p = {
             "name": pname,
             "role": str(pspec.get("role") or pname).strip().lower(),
             "can_edit_code": _coerce_bool_opt(pspec.get("can_edit_code"), True),
         }
+        if str(pspec.get("model_profile") or "").strip():
+            out_p["model_profile"] = str(pspec["model_profile"]).strip()
+        return out_p
     return None
 
 
@@ -955,9 +967,461 @@ def check_persona_claim_permission(
     }
 
 
+_PERSONA_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_CLAUDE_WRITE_CAPABLE_TOOLS: frozenset[str] = frozenset({
+    "write",
+    "edit",
+    "multiedit",
+    "notebookedit",
+    "bash",
+    "sh",
+    "shell",
+    "terminal",
+    "apply_patch",
+    "patch",
+    "delete",
+    "remove",
+})
+_CLAUDE_SHELL_TOOLS: frozenset[str] = frozenset({"bash", "sh", "shell", "terminal"})
+_READONLY_ROLE_HINTS: frozenset[str] = frozenset({
+    "reviewer",
+    "auditor",
+    "critic",
+    "verifier",
+    "readonly",
+    "read-only",
+    "inspector",
+    "qa",
+    "observer",
+    "analyst",
+})
+_FORBIDDEN_CLAUDE_PERMISSION_MODES: frozenset[str] = frozenset({
+    "bypasspermissions",
+    "dontask",
+})
+MAX_PERSONA_FILE_BYTES = 256 * 1024
+
+
+def _strip_yaml_scalar_quotes(raw: str) -> str:
+    s = raw.strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        return s[1:-1]
+    return s
+
+
+def _parse_claude_agent_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]:
+    """Pure-stdlib YAML frontmatter parser for ``.claude/agents/*.md`` persona files."""
+    if not isinstance(raw_text, str) or not raw_text.strip():
+        raise PersonaImportError("Persona file is empty")
+    text = raw_text.replace("\r\n", "\n")
+    lines = text.split("\n")
+    if lines[0].strip() != "---":
+        raise PersonaImportError("Persona file must begin with YAML frontmatter ('---')")
+    end_idx = -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx < 0:
+        raise PersonaImportError("Persona file is missing closing YAML frontmatter delimiter ('---')")
+
+    fm_lines = lines[1:end_idx]
+    body = "\n".join(lines[end_idx + 1 :]).strip()
+    meta: dict[str, Any] = {}
+    idx = 0
+    while idx < len(fm_lines):
+        line = fm_lines[idx]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            idx += 1
+            continue
+        if ":" not in line or line.startswith((" ", "\t")):
+            idx += 1
+            continue
+        key_raw, val_raw = line.split(":", 1)
+        key = key_raw.strip()
+        val_str = val_raw.strip()
+        if not key:
+            idx += 1
+            continue
+
+        if val_str in ("|", ">", "|-", ">-"):
+            block_lines: list[str] = []
+            idx += 1
+            while idx < len(fm_lines):
+                nxt = fm_lines[idx]
+                if nxt.strip() and not nxt.startswith((" ", "\t")):
+                    break
+                block_lines.append(nxt.strip())
+                idx += 1
+            meta[key] = "\n".join(block_lines).strip()
+            continue
+
+        if val_str == "":
+            # Check for indented block list
+            items: list[str] = []
+            j = idx + 1
+            while j < len(fm_lines):
+                nxt = fm_lines[j]
+                nxt_s = nxt.strip()
+                if not nxt_s or nxt_s.startswith("#"):
+                    j += 1
+                    continue
+                if nxt.startswith((" ", "\t")) and nxt_s.startswith("- "):
+                    items.append(_strip_yaml_scalar_quotes(nxt_s[2:]))
+                    j += 1
+                    continue
+                break
+            if items:
+                meta[key] = items
+                idx = j
+                continue
+            meta[key] = ""
+            idx += 1
+            continue
+
+        if val_str.startswith("[") and val_str.endswith("]"):
+            inner = val_str[1:-1].strip()
+            if not inner:
+                meta[key] = []
+            else:
+                meta[key] = [_strip_yaml_scalar_quotes(part) for part in inner.split(",") if _strip_yaml_scalar_quotes(part)]
+            idx += 1
+            continue
+
+        low_val = val_str.lower()
+        if low_val == "true":
+            meta[key] = True
+        elif low_val == "false":
+            meta[key] = False
+        elif low_val in ("null", "~"):
+            meta[key] = None
+        else:
+            meta[key] = _strip_yaml_scalar_quotes(val_str)
+        idx += 1
+
+    return meta, body
+
+
+def _parse_claude_tool_list(raw_val: Any) -> list[str]:
+    if raw_val is None or raw_val == "":
+        return []
+    if isinstance(raw_val, str):
+        return [_strip_yaml_scalar_quotes(tok) for tok in raw_val.split(",") if _strip_yaml_scalar_quotes(tok)]
+    if isinstance(raw_val, (list, tuple)):
+        return [str(x).strip() for x in raw_val if str(x).strip()]
+    raise PersonaImportError(f"tools/disallowedTools must be a string or list, got {type(raw_val).__name__}")
+
+
+def _read_persona_file_safe(
+    persona_path: Path | str,
+    *,
+    repo_root: Path | str | None = None,
+    max_bytes: int = MAX_PERSONA_FILE_BYTES,
+) -> tuple[Path, str]:
+    """Read a regular persona markdown file with strict symlink and size guards."""
+    raw_str = str(persona_path or "").strip()
+    if not raw_str or "\x00" in raw_str:
+        raise PersonaImportError("Invalid persona path")
+    cand = Path(raw_str).expanduser()
+    if not cand.is_absolute() and repo_root is not None:
+        cand = Path(repo_root).expanduser().resolve() / cand
+
+    # Check symlink on target and ancestor components up to repo_root / home (or parent chain)
+    if os.path.islink(str(cand)) or cand.is_symlink():
+        raise PersonaImportError(f"Refusing symlinked persona file: {cand}")
+
+    boundaries: list[Path] = []
+    if repo_root is not None:
+        boundaries.append(Path(repo_root).expanduser().resolve())
+    try:
+        boundaries.append(Path.home().resolve())
+    except (OSError, RuntimeError) as exc:
+        raise PersonaImportError(f"Failed to resolve user home boundary: {exc}") from exc
+
+    resolved_parent = cand.parent.resolve() if cand.parent.exists() else cand.parent
+    for boundary in boundaries:
+        try:
+            rel_parent = resolved_parent.relative_to(boundary)
+        except ValueError:
+            continue
+        cur = boundary
+        for part in rel_parent.parts:
+            cur = cur / part
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise PersonaImportError(f"Refusing symlinked directory in persona path: {cur}")
+    if os.path.islink(str(cand.parent)) or cand.parent.is_symlink():
+        raise PersonaImportError(f"Refusing symlinked parent directory for persona file: {cand.parent}")
+
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(cand), flags)
+    except OSError as exc:
+        raise PersonaImportError(f"Cannot safely open persona file {cand}: {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise PersonaImportError(f"Persona path is not a regular file: {cand}")
+        with os.fdopen(fd, "rb") as fh:
+            raw_bytes = fh.read(max_bytes + 1)
+    except PersonaImportError:
+        raise
+    except OSError as exc:
+        raise PersonaImportError(f"Failed reading persona file {cand}: {exc}") from exc
+
+    if len(raw_bytes) > max_bytes:
+        raise PersonaImportError(f"Persona file {cand.name} exceeds {max_bytes} byte limit")
+    try:
+        text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PersonaImportError(f"Persona file {cand.name} is not valid UTF-8: {exc}") from exc
+    return cand.resolve(), text
+
+
+def map_claude_model_to_router_profile(
+    model_hint: Any,
+    *,
+    repo_root: Path | str | None = None,
+) -> dict[str, Any]:
+    """Map ``haiku``/``sonnet``/``opus``/``inherit`` to a live ``eos_llm_router`` profile name."""
+    try:
+        import eos_llm_router  # noqa: PLC0415
+    except ImportError:
+        from . import eos_llm_router  # type: ignore[no-redef]
+
+    eff_root = Path(repo_root).expanduser().resolve() if repo_root is not None else Path.cwd().resolve()
+    cfg = eos_llm_router.load_effective_models_config(eff_root, surface="headless_worker")
+    profiles = dict(cfg.get("profiles") or {})
+    if "local_default" not in profiles:
+        profiles["local_default"] = {"provider": "local", "model": "eos-local", "cost_tier": "zero", "enabled": True}
+    enabled_profiles = {
+        pname: pcfg
+        for pname, pcfg in profiles.items()
+        if isinstance(pcfg, dict) and bool(pcfg.get("enabled", True))
+    } or {"local_default": profiles["local_default"]}
+
+    surfaces = cfg.get("surfaces") or {}
+    raw_hint = str(model_hint or "").strip()
+    hint_low = raw_hint.lower()
+
+    if not hint_low or hint_low == "inherit":
+        surf_prof = str((surfaces.get("headless_worker") or {}).get("profile") or cfg.get("selected_profile") or "local_default").strip()
+        chosen = surf_prof if surf_prof in enabled_profiles else "local_default"
+        return {
+            "model_hint": raw_hint or "inherit",
+            "model_profile": chosen,
+            "source": "inherit",
+            "available_profiles": sorted(enabled_profiles.keys()),
+        }
+
+    # 1. Exact/case-insensitive profile name match
+    for pname in enabled_profiles:
+        if pname.lower() == hint_low:
+            return {
+                "model_hint": raw_hint,
+                "model_profile": pname,
+                "source": "direct",
+                "available_profiles": sorted(enabled_profiles.keys()),
+            }
+
+    # 2. Substring match on configured profile's model slug (e.g. sonnet -> anthropic/claude-sonnet-4)
+    for pname in sorted(enabled_profiles):
+        pmodel = str(enabled_profiles[pname].get("model") or "").lower()
+        if hint_low in pmodel and pname != "local_default":
+            return {
+                "model_hint": raw_hint,
+                "model_profile": pname,
+                "source": "model_match",
+                "available_profiles": sorted(enabled_profiles.keys()),
+            }
+
+    # 3. Tier match for Claude shorthand (haiku -> low, sonnet -> standard, opus -> frontier)
+    tier_preferences: dict[str, tuple[str, ...]] = {
+        "haiku": ("low", "standard", "zero"),
+        "sonnet": ("standard", "low", "frontier", "zero"),
+        "opus": ("frontier", "standard", "low", "zero"),
+    }
+    prefs = tier_preferences.get(hint_low, ("standard", "low", "frontier", "zero"))
+    for target_tier in prefs:
+        candidates = [
+            pname
+            for pname, pcfg in sorted(enabled_profiles.items())
+            if str(pcfg.get("cost_tier") or "").strip().lower() == target_tier and pname != "local_default"
+        ]
+        if candidates:
+            return {
+                "model_hint": raw_hint,
+                "model_profile": candidates[0],
+                "source": "tier_match",
+                "available_profiles": sorted(enabled_profiles.keys()),
+            }
+
+    return {
+        "model_hint": raw_hint,
+        "model_profile": "local_default",
+        "source": "fallback_local_default",
+        "available_profiles": sorted(enabled_profiles.keys()),
+    }
+
+
+def parse_claude_agent_persona(
+    persona_path: Path | str,
+    *,
+    repo_root: Path | str | None = None,
+    name_override: str | None = None,
+    role_override: str | None = None,
+) -> dict[str, Any]:
+    """Zero-trust parse & validate a ``.claude/agents/*.md`` persona definition."""
+    resolved_path, raw_text = _read_persona_file_safe(persona_path, repo_root=repo_root)
+
+    try:
+        import eos_skills  # noqa: PLC0415
+    except ImportError:
+        from . import eos_skills  # type: ignore[no-redef]
+
+    scan = eos_skills.scan_skill_content(raw_text, repo_root=repo_root)
+    if not scan.get("clean"):
+        findings = "; ".join(scan.get("findings") or ["trap_scan_failed"])
+        raise PersonaImportError(f"Trap/policy scan rejected persona {resolved_path.name}: {findings}")
+
+    fm, _body = _parse_claude_agent_frontmatter(raw_text)
+    raw_name = str(name_override or fm.get("name") or resolved_path.stem).strip()
+    if not raw_name or not _PERSONA_SLUG_RE.fullmatch(raw_name):
+        raise PersonaImportError(f"Invalid persona name {raw_name!r}; must match {_PERSONA_SLUG_RE.pattern}")
+
+    raw_perm = str(fm.get("permissionMode") if "permissionMode" in fm else (fm.get("permission_mode") or "default")).strip()
+    perm_norm = raw_perm.lower().replace("-", "").replace("_", "")
+    if perm_norm in _FORBIDDEN_CLAUDE_PERMISSION_MODES:
+        raise PersonaImportError(
+            f"Rejected unsafe permissionMode={raw_perm!r} in {resolved_path.name}: "
+            f"'bypassPermissions' and 'dontAsk' are unconditionally forbidden."
+        )
+
+    tools_specified = "tools" in fm and fm.get("tools") not in (None, "", [])
+    tools_list = _parse_claude_tool_list(fm.get("tools"))
+    disallowed_list = _parse_claude_tool_list(
+        fm.get("disallowedTools") if "disallowedTools" in fm else fm.get("disallowed_tools")
+    )
+    disallowed_low = {t.lower() for t in disallowed_list}
+
+    if tools_specified:
+        effective_tools = [t for t in tools_list if t.lower() not in disallowed_low]
+        effective_low = {t.lower() for t in effective_tools}
+        has_write = any(t in _CLAUDE_WRITE_CAPABLE_TOOLS for t in effective_low)
+        has_bash = any(t in _CLAUDE_SHELL_TOOLS for t in effective_low)
+    else:
+        effective_tools = []
+        has_bash = not bool(_CLAUDE_SHELL_TOOLS & disallowed_low)
+        core_writes = {"write", "edit", "multiedit", "notebookedit", "bash"}
+        has_write = not (core_writes <= disallowed_low)
+
+    can_edit_code = bool(has_write)
+    explicit_role = str(role_override or fm.get("role") or "").strip().lower()
+    desc_low = str(fm.get("description") or "").lower()
+    name_low = raw_name.lower()
+    looks_readonly = (
+        perm_norm == "plan"
+        or explicit_role in _READONLY_ROLE_HINTS
+        or any(tok in name_low for tok in ("review", "audit", "critic", "verif", "readonly", "read-only", "observer"))
+        or ("read-only" in desc_low or "readonly" in desc_low)
+        or (("write" in disallowed_low or "edit" in disallowed_low) and has_bash)
+    )
+
+    warnings: list[str] = []
+    if has_bash and looks_readonly:
+        warnings.append(
+            f"Persona {raw_name!r} enables write-capable 'Bash' despite read-only role/intent "
+            f"(enforcing can_edit_code=true); disallow 'Bash' in disallowedTools for strict read-only containment."
+        )
+
+    if explicit_role:
+        role = explicit_role
+    elif not can_edit_code:
+        if any(tok in name_low for tok in ("critic", "review", "audit", "verif")):
+            role = "critic"
+        else:
+            role = "observer"
+    else:
+        role = "engineer"
+
+    model_res = map_claude_model_to_router_profile(fm.get("model"), repo_root=repo_root)
+    if model_res["source"] == "fallback_local_default" and fm.get("model") not in (None, "", "inherit"):
+        warnings.append(
+            f"No configured paid/local profile matched model={fm.get('model')!r}; bound safely to 'local_default'."
+        )
+
+    persona_spec: dict[str, Any] = {
+        "role": role,
+        "can_edit_code": can_edit_code,
+        "model_profile": model_res["model_profile"],
+        "source_format": "claude_agent",
+        "permission_mode": raw_perm or "default",
+        "tools": effective_tools,
+        "disallowed_tools": disallowed_list,
+    }
+    return {
+        "ok": True,
+        "name": raw_name,
+        "source_path": str(resolved_path),
+        "persona": persona_spec,
+        "model_resolution": model_res,
+        "warnings": warnings,
+        "always_on_context_bytes": 0,
+    }
+
+
+def import_claude_agent_persona(
+    persona_path: Path | str,
+    *,
+    repo_root: Path | str,
+    name_override: str | None = None,
+    role_override: str | None = None,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Import a ``.claude/agents/*.md`` persona into ``eos/eos_repo_config.yaml`` (0 B context bloat)."""
+    root = Path(repo_root).expanduser().resolve()
+    parsed = parse_claude_agent_persona(
+        persona_path,
+        repo_root=root,
+        name_override=name_override,
+        role_override=role_override,
+    )
+    cfg_path = root / "eos" / "eos_repo_config.yaml"
+    if not dry_run:
+        if os.path.islink(str(root / "eos")) or (root / "eos").is_symlink():
+            raise PersonaImportError(f"Refusing symlinked eos directory: {root / 'eos'}")
+        if os.path.islink(str(cfg_path)) or cfg_path.is_symlink():
+            raise PersonaImportError(f"Refusing symlinked repo config: {cfg_path}")
+        try:
+            import eos_config  # noqa: PLC0415
+        except ImportError:
+            from . import eos_config  # type: ignore[no-redef]
+        cfg_path.parent.mkdir(parents=True, exist_ok=True)
+        existing_cfg: dict[str, Any] = {}
+        if cfg_path.is_file():
+            loaded = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                existing_cfg = loaded
+        personas_map = existing_cfg.get("personas")
+        if not isinstance(personas_map, dict):
+            personas_map = {}
+        personas_map[parsed["name"]] = parsed["persona"]
+        existing_cfg["personas"] = personas_map
+        eos_config._atomic_write_yaml_mapping(cfg_path, existing_cfg)
+        eos_config._CONFIG = None
+
+    return {
+        **parsed,
+        "dry_run": bool(dry_run),
+        "config_path": str(cfg_path),
+    }
+
+
 __all__ = [
     "ConsentRequiredError",
     "DEFAULT_PROTECTED_PATHS",
+    "MAX_PERSONA_FILE_BYTES",
+    "PersonaImportError",
     "PersonaPermissionError",
     "TRUST_TIERS",
     "approvals_path",
@@ -967,12 +1431,15 @@ __all__ = [
     "fence_untrusted",
     "find_modified_holdout_paths",
     "get_holdout_paths",
+    "import_claude_agent_persona",
     "is_broad_wildcard_pattern",
     "is_card_approved",
     "is_doc_or_spec_path",
     "load_holdout_config",
     "load_local_approvals",
+    "map_claude_model_to_router_profile",
     "matches_holdout_path",
+    "parse_claude_agent_persona",
     "record_card_approval",
     "resolve_agent_persona",
     "sanitize_untrusted_text",
