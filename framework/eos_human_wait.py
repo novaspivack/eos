@@ -992,9 +992,9 @@ def resume_human_wait(
             assert isinstance(rec, dict)
             rec = copy.deepcopy(rec)
             started_ts = _coerce_nonneg_finite_float(rec.get("started_at_ts"), default=resumed_ts)
-            episode_paused = max(0.0, resumed_ts - started_ts)
+            episode_paused = round(max(0.0, resumed_ts - started_ts), 3)
             prev_paused = _coerce_nonneg_finite_float(rec.get("paused_wall_seconds"), default=0.0)
-            total_paused = prev_paused + episode_paused
+            total_paused = round(prev_paused + episode_paused, 3)
             resumed_iso = _ts_to_iso(resumed_ts)
             rec_resumed_ts = resumed_ts
 

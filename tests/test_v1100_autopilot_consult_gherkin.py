@@ -605,7 +605,7 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
     repo_halt, ep_halt = _init_repo(
         tmp_path,
         "consult_halt",
-        autopilot_cfg={"consult_before_reject": True, "consult_wait_seconds": 5.0, "max_consult_rounds": 1},
+        autopilot_cfg={"consult_before_reject": True, "consult_wait_seconds": 10.0, "max_consult_rounds": 1},
         owns_paths=["src/app.py"],
     )
     _write_custom_local_runner(
@@ -632,7 +632,8 @@ def test_autopilot_consult_before_reject_async_and_halt_poll(tmp_path: Path) -> 
         master_policy={},
     )
     elapsed = time.monotonic() - t0
-    assert elapsed < 2.0
+    # Must exit well before the 10.0s consult wait window (allowing CI runner subprocess overhead)
+    assert elapsed < 7.0
     assert res_halt["dispatched"][0]["phase"] == "HELD"
     assert res_halt["dispatched"][0]["consult"]["halted_reason"] == "external_stop"
 

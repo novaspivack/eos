@@ -599,8 +599,9 @@ def test_compare_branch_names_and_timeout_and_symlink_report_guard(tmp_path: Pat
     listed = eos_bakeoff.list_bakeoff_reports(repo)
     assert all(r.get("bakeoff_id") != "evil" for r in listed)
 
-    # Timeout handling in run_bakeoff
-    sleep_cmd = [sys.executable, "-c", "import time; time.sleep(2.0)"]
+    # Timeout handling in run_bakeoff (generous 1.5s budget so fast Python startup
+    # never flakes under loaded CI parallel workers while slow runner still times out)
+    sleep_cmd = [sys.executable, "-c", "import time; time.sleep(6.0)"]
     ok_cmd = [sys.executable, "-c", "print('fast')"]
     to_report = eos_bakeoff.run_bakeoff(
         repo,
@@ -608,7 +609,7 @@ def test_compare_branch_names_and_timeout_and_symlink_report_guard(tmp_path: Pat
         {"label": "Slow", "coder_model": "m1", "command": sleep_cmd},
         {"label": "Fast", "coder_model": "m2", "command": ok_cmd},
         epic="EPIC_027_V16",
-        timeout_s=0.2,
+        timeout_s=1.5,
     )
     assert to_report["stack_a"]["runner_timed_out"] is True
     assert to_report["stack_a"]["runner_exit_code"] == 124

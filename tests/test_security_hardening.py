@@ -725,3 +725,16 @@ def test_perf_hygiene_fast_paths_caching_and_lazy_search(
     assert hits[0]["id"] == "MSG-NEW-1"
     assert loaded_archives == [c2["id"]]
     assert c1["id"] not in loaded_archives
+
+
+def test_pan_detector_ignores_decimal_floats_but_catches_sentence_end_pan() -> None:
+    import eos_secret_patterns
+
+    # Fractional float digits (e.g. paused_wall_seconds) must NOT trigger payment_pan false positives
+    assert eos_secret_patterns.has_raw_credential("paused_wall_seconds: 1.4532015112830366") is False
+    assert eos_secret_patterns.has_raw_credential("duration: 4532015112830366.5") is False
+    assert eos_secret_patterns.scan_pii("paused_wall_seconds: 1.4532015112830366") == []
+
+    # Real Luhn-valid PANs (including at sentence end before '.') MUST still be detected
+    assert eos_secret_patterns.has_raw_credential("Card is 4532015112830366.") is True
+    assert eos_secret_patterns.has_raw_credential("card=4532-0151-1283-0366") is True
