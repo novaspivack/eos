@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S3-03](../work/S3-03.md) — v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs · gate G3
+- [S3-04](../work/S3-04.md) — 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 · gate G3
 
 ## Blocked
 
@@ -26,19 +26,19 @@ All 2 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 2 of 4; open cards upstream of them: 0.
+Open cards on this gate: 1 of 4; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S3-03 (in_progress) → S3-04 (todo)
+Longest open chain (1 cards): S3-04 (in_progress)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 2.
+Open cards on this gate: 3 of 3; open cards upstream of them: 1.
 
-Longest open chain (5 cards): S3-03 (in_progress) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (4 cards): S3-04 (in_progress) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-5 cards: S3-03 (in_progress) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+4 cards: S3-04 (in_progress) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -49,16 +49,13 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S3 [S3]
-    S3_03["S3-03 · v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Bud…"]:::in_progress
-    S3_04["S3-04 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::todo
+    S3_04["S3-04 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::in_progress
   end
   subgraph stage_S4 [S4]
     S4_01["S4-01 · Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cr…"]:::todo
     S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
   end
-  S3_03 --> S3_04
-  S3_03 --> S4_01
   S3_04 --> S4_01
   S4_01 --> S4_02
   S4_02 --> S4_03
