@@ -10,9 +10,9 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 18 | 0 | 0 | 0 | 18 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S3 | 1 | 1 | 0 | 5 | 0 | 0 | 0 | 7 |
+| S3 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **1** | **2** | **0** | **28** | **0** | **0** | **0** | **31** |
+| **Total** | **0** | **1** | **0** | **30** | **0** | **0** | **0** | **31** |
 
 ## Spec coverage
 
@@ -57,13 +57,13 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-19-01](../work/S1-19-01.md) | Crucible Docs, Plugin Menus, Vocabulary, Assistant & Rule Budget Sync | todo | — | — | — | — | — |
+| [S1-19-01](../work/S1-19-01.md) | Crucible Docs, Plugin Menus, Vocabulary, Assistant & Rule Budget Sync | done | — | — | — | — | — |
 | [S3-01](../work/S3-01.md) | 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix | done | — | ui-i18n | — | G3 | S1-01, S1-02 |
 | [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | done | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
 | [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | done | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | done | — | docs-i18n | — | G3 | S3-03 |
 | [S3-05](../work/S3-05.md) | Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge, 14-File docs/i18n/ & VERIFICATION.md Sync (63 Lean 4 / 10 TLA+) | done | — | docs-option-c | — | G3 | S2-03 |
-| [S3-06](../work/S3-06.md) | Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, Assistant Knowledge, Handbooks, CHANGELOG, README/QUICKSTART & 14-File docs/i18n/ | in_progress | — | v1100-version-docs-i18n | — | G3 | S1-12, S1-13, S1-14, S1-15 |
+| [S3-06](../work/S3-06.md) | Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, Assistant Knowledge, Handbooks, CHANGELOG, README/QUICKSTART & 14-File docs/i18n/ | done | — | v1100-version-docs-i18n | — | G3 | S1-12, S1-13, S1-14, S1-15 |
 
 ### S4
 
