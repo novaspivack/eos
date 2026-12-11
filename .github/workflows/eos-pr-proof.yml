@@ -1,6 +1,9 @@
 # Verified by EOS — Self-Dogfooding PR Proof Gate Workflow
 name: Verified by EOS
 on:
+  push:
+    branches:
+      - main
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
@@ -11,3 +14,5 @@ permissions:
 jobs:
   eos-proof:
     uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1
+    with:
+      fail-on-unlinked: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}

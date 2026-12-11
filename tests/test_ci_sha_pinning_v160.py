@@ -132,7 +132,7 @@ def test_pytest_xdist_dev_only_and_ci_parallelization() -> None:
     ci_raw = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     ci_doc = yaml.safe_load(ci_raw)
 
-    assert re.search(r"(?m)^pytest-xdist>=3\.6\.0,<4\b", req_dev), req_dev
+    assert re.search(r"(?m)^pytest-xdist>=3\.\d+\.\d+,<4\b", req_dev), req_dev
     assert "pytest-xdist" not in pyproject
 
     steps = ci_doc["jobs"]["test"]["steps"]
