@@ -4,15 +4,11 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane prefix-stream-config
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schema, L0 Local-Streams Lockdown & 12-Surface Bare-Regex Sweep · gate G1
+_None._
 
 ## In progress
 
-_None._
+- [S1-02](../work/S1-02.md) — Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --override-skeptic, Honest Provenance & Fast-Delete Proof Hardening · gate G1
 
 ## Blocked
 
@@ -22,31 +18,31 @@ _None._
 
 ### G1
 
-Open cards on this gate: 6 of 6; open cards upstream of them: 0.
+Open cards on this gate: 5 of 6; open cards upstream of them: 0.
 
-Longest open chain (6 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
+Longest open chain (5 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 6.
+Open cards on this gate: 2 of 2; open cards upstream of them: 5.
 
-Longest open chain (7 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
+Longest open chain (6 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 8.
+Open cards on this gate: 4 of 4; open cards upstream of them: 7.
 
-Longest open chain (9 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (8 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 12.
+Open cards on this gate: 3 of 3; open cards upstream of them: 11.
 
-Longest open chain (12 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (11 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-12 cards: S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+11 cards: S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -57,8 +53,7 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_01["S1-01 · PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schem…"]:::todo
-    S1_02["S1-02 · Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --ove…"]:::todo
+    S1_02["S1-02 · Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --ove…"]:::in_progress
     S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Aut…"]:::todo
     S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::todo
     S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
@@ -79,19 +74,16 @@ graph TD
     S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
   end
-  S1_01 --> S1_02
   S1_02 --> S1_03
   S1_03 --> S1_04
   S1_04 --> S1_05
   S1_05 --> S1_06
-  S1_01 --> S2_01
   S1_02 --> S2_01
   S1_03 --> S2_01
   S1_04 --> S2_02
   S1_05 --> S2_02
   S1_06 --> S2_02
   S2_01 --> S2_02
-  S1_01 --> S3_01
   S1_02 --> S3_01
   S1_04 --> S3_02
   S1_05 --> S3_02
