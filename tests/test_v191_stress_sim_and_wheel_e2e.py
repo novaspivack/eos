@@ -1129,14 +1129,13 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
     svc_res = _run_eos("service", "render", "--repo", str(repo), "--os", "linux", "--json")
     assert json.loads(svc_res.stdout)["os_name"] == "linux"
 
-    # Configure a private stream to test export-snapshot --include-private vs public build privacy
-    cfg_file = repo / "eos" / "eos_repo_config.yaml"
-    cfg_file.write_text(
-        cfg_file.read_text(encoding="utf-8")
-        + "\nstreams:\n  - id: epics\n    kind: epics_dir\n    path: specs\n  - id: priv_vault\n    kind: epics_dir\n    path: .eos-local/streams/priv_vault\n    private: true\n",
+    # Configure a private stream in gitignored .eos-local/eos_local_streams.yaml to test export-snapshot --include-private vs public build privacy
+    local_streams_file = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_streams_file.parent.mkdir(parents=True, exist_ok=True)
+    local_streams_file.write_text(
+        "streams:\n  - id: priv_vault\n    kind: epics_dir\n    path: .eos-local/streams/priv_vault\n    private: true\n",
         encoding="utf-8",
     )
-    # Human explicitly re-pins after hand-editing eos_repo_config.yaml streams
     _run_eos("privacy", "posture", "--set", "local_only", "--repo", str(repo))
     priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
     _run_eos("init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Canary Epic")
