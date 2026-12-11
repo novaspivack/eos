@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 1 | 1 | 0 | 4 | 0 | 0 | 0 | 6 |
+| S1 | 0 | 1 | 0 | 5 | 0 | 0 | 0 | 6 |
 | S2 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
-| S3 | 3 | 0 | 0 | 1 | 0 | 0 | 0 | 4 |
+| S3 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 4 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **8** | **1** | **0** | **6** | **0** | **0** | **0** | **15** |
+| **Total** | **6** | **2** | **0** | **7** | **0** | **0** | **0** | **15** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 6 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 7 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -30,8 +30,8 @@
 | [S1-02](../work/S1-02.md) | Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --override-skeptic, Honest Provenance & Fast-Delete Proof Hardening | done | — | skeptic-lifecycle-proof | — | G1 | S1-01 |
 | [S1-03](../work/S1-03.md) | Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) | done | — | budget-push-policy | — | G1 | S1-02 |
 | [S1-04](../work/S1-04.md) | Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory | done | — | llm-router | — | G1 | S1-03 |
-| [S1-05](../work/S1-05.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate | in_progress | — | external-skills | — | G1 | S1-04 |
-| [S1-06](../work/S1-06.md) | Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC_026_AUT Closeout, Evaluator-Optimizer Blueprint, $0 Contextual Recall, Rubric Grader, .claude/agents Importer & MCP 2025-06-18 | todo | — | ecosystem-interop | — | G1 | S1-05 |
+| [S1-05](../work/S1-05.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate | done | — | external-skills | — | G1 | S1-04 |
+| [S1-06](../work/S1-06.md) | Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC_026_AUT Closeout, Evaluator-Optimizer Blueprint, $0 Contextual Recall, Rubric Grader, .claude/agents Importer & MCP 2025-06-18 | in_progress | — | ecosystem-interop | — | G1 | S1-05 |
 
 ### S2
 
@@ -45,7 +45,7 @@
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
 | [S3-01](../work/S3-01.md) | 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix | done | — | ui-i18n | — | G3 | S1-01, S1-02 |
-| [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | todo | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
+| [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | in_progress | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
 | [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | todo | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | todo | — | docs-i18n | — | G3 | S3-03 |
 

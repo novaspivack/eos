@@ -5385,6 +5385,9 @@ def _normalize_alternating_turns(
     return eos_llm_router._normalize_alternating_turns(turns, require_leading_user=require_leading_user)
 
 
+_extract_http_error_detail = eos_llm_router._extract_http_error_detail
+
+
 def _resolve_llm_timeout(settings: dict[str, Any]) -> int:
     raw = settings.get("timeout_seconds")
     try:
