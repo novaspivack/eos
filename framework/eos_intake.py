@@ -2287,7 +2287,10 @@ def promote_intake_card(
     if dest_ep.root.resolve() == src_ep.root.resolve():
         raise IntakeValidationError("Target epic must differ from triage_inbox")
 
-    eff_stages = epic_mod._effective_stages(root)
+    eff_vis = str(visibility).strip().lower() if visibility is not None else (src_card.opt("visibility") or "private")
+    dest_is_private = (eff_vis == "private") or eos_privacy.is_epic_in_private_stream(root, dest_ep.root)
+
+    eff_stages = epic_mod._effective_stages(root, include_local=dest_is_private, epic_root=dest_ep.root)
     clean_stage = str(stage or "S1").strip().upper()
     if clean_stage not in eff_stages:
         raise IntakeValidationError(f"Invalid target stage {stage!r}")
@@ -2300,14 +2303,13 @@ def promote_intake_card(
         if stripped_new_id:
             if (
                 any(ch in stripped_new_id for ch in ("/", "\\", "..", "\x00"))
-                or not epic_mod._effective_card_id_re(root).match(stripped_new_id)
+                or not epic_mod._effective_card_id_re(
+                    root, include_local=dest_is_private, epic_root=dest_ep.root
+                ).match(stripped_new_id)
                 or epic_mod.D_ID_RE.match(stripped_new_id)
             ):
                 raise IntakeValidationError(f"Invalid target card ID {new_id!r}")
             clean_new_id = stripped_new_id
-
-    eff_vis = str(visibility).strip().lower() if visibility is not None else (src_card.opt("visibility") or "private")
-    dest_is_private = (eff_vis == "private") or eos_privacy.is_epic_in_private_stream(root, dest_ep.root)
 
     raw_tags = [t for t in src_card.lst("tags") if t]
     if dest_is_private:
