@@ -4569,3 +4569,390 @@ def validate_community_config(cfg: dict[str, Any] | None) -> list[str]:
         if not isinstance(or_val, str) or not _UPSTREAM_REPO_RE.fullmatch(or_val.strip().strip("/")):
             errors.append("community.owner_repo must be a valid 'owner/repo' slug")
     return errors
+
+
+PINNED_GIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_SAFE_CATALOG_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._:/-]{0,127}$")
+VALID_OSI_SKILL_LICENSES: tuple[str, ...] = (
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSD-3-Clause-Clear",
+    "BSD-2-Clause-Patent",
+    "ISC",
+    "CC0-1.0",
+)
+DEFAULT_MAX_EXTERNAL_SKILL_BYTES = 65_536
+DEFAULT_MAX_EXTERNAL_SKILL_FRONTMATTER_BYTES = 1_024
+
+
+def _normalize_catalog_subdir(raw: Any) -> tuple[str, str | None]:
+    """Normalize optional ``skills_subdir`` / ``path_prefix`` and reject path traversal."""
+    if raw is None:
+        return ("", None)
+    if not isinstance(raw, str):
+        return ("", "skills_subdir must be a string")
+    s = raw.strip().replace("\\", "/")
+    if "\x00" in s:
+        return ("", "skills_subdir contains null byte")
+    if s.startswith("/"):
+        return ("", "skills_subdir must be repo-relative (no leading '/')")
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s).strip("/")
+    if not s or s == ".":
+        return ("", None)
+    parts = s.split("/")
+    if any(p in ("", ".", "..") for p in parts) or any(p.startswith(".") for p in parts):
+        return ("", f"skills_subdir contains unsafe path segment: {raw!r}")
+    return (s, None)
+
+
+def _normalize_osi_license_token(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    low = s.lower()
+    for canonical in VALID_OSI_SKILL_LICENSES:
+        if low == canonical.lower():
+            return canonical
+    if low == "bsd-2" or low == "bsd 2-clause":
+        return "BSD-2-Clause"
+    if low == "bsd-3" or low == "bsd 3-clause":
+        return "BSD-3-Clause"
+    if low in ("apache", "apache2", "apache 2.0", "apache-2"):
+        return "Apache-2.0"
+    if low in ("cc0", "cc0 1.0"):
+        return "CC0-1.0"
+    return None
+
+
+def _parse_trusted_catalog_entry(
+    raw_entry: Any,
+    *,
+    default_allow_sidecars: bool,
+    master_allow_mandated: bool | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Parse one ``skills.trusted_catalogs`` entry; fail closed on non-40-char refs or unsafe slugs."""
+    if not isinstance(raw_entry, dict):
+        return None, {"raw": str(raw_entry), "reason": "catalog_entry_must_be_mapping"}
+
+    raw_repo = raw_entry.get("repo") or raw_entry.get("github_repo") or ""
+    clean_repo = str(raw_repo).strip().strip("/")
+    if not clean_repo or not _UPSTREAM_REPO_RE.fullmatch(clean_repo):
+        return None, {"repo": clean_repo, "reason": "invalid_catalog_repo_slug"}
+
+    raw_sha = (
+        raw_entry.get("commit_sha")
+        if raw_entry.get("commit_sha") is not None
+        else (
+            raw_entry.get("sha")
+            if raw_entry.get("sha") is not None
+            else raw_entry.get("ref")
+        )
+    )
+    clean_sha = str(raw_sha or "").strip().lower()
+    if not PINNED_GIT_SHA_RE.fullmatch(clean_sha):
+        return None, {
+            "repo": clean_repo,
+            "ref": str(raw_sha or ""),
+            "reason": "unpinned_ref_requires_40_char_sha",
+        }
+
+    subdir_raw = raw_entry.get("skills_subdir") if raw_entry.get("skills_subdir") is not None else raw_entry.get("path_prefix")
+    subdir, subdir_err = _normalize_catalog_subdir(subdir_raw)
+    if subdir_err:
+        return None, {"repo": clean_repo, "commit_sha": clean_sha, "reason": subdir_err}
+
+    raw_id = str(raw_entry.get("id") or raw_entry.get("catalog_id") or clean_repo.lower()).strip().lower()
+    if not _SAFE_CATALOG_ID_RE.fullmatch(raw_id):
+        return None, {"repo": clean_repo, "commit_sha": clean_sha, "reason": "invalid_catalog_id"}
+
+    enabled = True
+    if raw_entry.get("enabled") is not None:
+        coerced_en = _coerce_opt_bool(raw_entry.get("enabled"))
+        if coerced_en is not None:
+            enabled = coerced_en
+
+    # D-20261210-05: allow_mandated_agent_constrained defaults strictly to False.
+    allow_mandated = False
+    if raw_entry.get("allow_mandated_agent_constrained") is not None:
+        coerced_ma = _coerce_opt_bool(raw_entry.get("allow_mandated_agent_constrained"))
+        if coerced_ma is True:
+            allow_mandated = True
+    if master_allow_mandated is False:
+        allow_mandated = False
+
+    allow_sidecars = False
+    if default_allow_sidecars and raw_entry.get("allow_executable_sidecars") is not None:
+        coerced_sc = _coerce_opt_bool(raw_entry.get("allow_executable_sidecars"))
+        if coerced_sc is True:
+            allow_sidecars = True
+
+    desc = str(raw_entry.get("description") or "").strip()[:200]
+    return (
+        {
+            "id": raw_id,
+            "provider": "github",
+            "repo": clean_repo,
+            "commit_sha": clean_sha,
+            "skills_subdir": subdir,
+            "enabled": enabled,
+            "allow_mandated_agent_constrained": allow_mandated,
+            "allow_executable_sidecars": allow_sidecars,
+            "description": desc,
+        },
+        None,
+    )
+
+
+def load_skills_catalog_config(
+    cfg: dict[str, Any] | None = None,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse optional ``skills:`` external catalog block with zero-network OFF defaults and monotonic tightening.
+
+    Enforces:
+      - ``external_discovery_enabled: false`` default
+      - ``allow_executable_sidecars: false`` default
+      - ``allow_mandated_agent_constrained: false`` default (per ``D-20261210-05``)
+      - Immutable 40-char Git commit SHAs ONLY (rejecting floating branches/tags)
+      - Fail-closed ``64 KiB`` skill content and ``1024 B`` frontmatter caps
+      - Monotonic tightening from ``~/.eos/master_policy.yaml``
+    """
+    raw_cfg = cfg if isinstance(cfg, dict) else {}
+    raw_skills = raw_cfg.get("skills")
+    sk = dict(raw_skills) if isinstance(raw_skills, dict) else {}
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_skills = mp.get("skills") if isinstance(mp.get("skills"), dict) else {}
+
+    external_discovery_enabled = False
+    if sk.get("external_discovery_enabled") is not None:
+        coerced_ed = _coerce_opt_bool(sk.get("external_discovery_enabled"))
+        if coerced_ed is True:
+            external_discovery_enabled = True
+    if mp_skills.get("external_discovery_enabled") is not None:
+        if _coerce_opt_bool(mp_skills.get("external_discovery_enabled")) is False:
+            external_discovery_enabled = False
+    if mp.get("skills_external_discovery_enabled") is not None:
+        if _coerce_opt_bool(mp.get("skills_external_discovery_enabled")) is False:
+            external_discovery_enabled = False
+
+    allow_executable_sidecars = False
+    if sk.get("allow_executable_sidecars") is not None:
+        coerced_es = _coerce_opt_bool(sk.get("allow_executable_sidecars"))
+        if coerced_es is True:
+            allow_executable_sidecars = True
+    if mp_skills.get("allow_executable_sidecars") is not None:
+        if _coerce_opt_bool(mp_skills.get("allow_executable_sidecars")) is False:
+            allow_executable_sidecars = False
+
+    master_allow_mandated: bool | None = None
+    if "allow_mandated_agent_constrained" in mp_skills and mp_skills["allow_mandated_agent_constrained"] is not None:
+        master_allow_mandated = _coerce_opt_bool(mp_skills["allow_mandated_agent_constrained"])
+    allow_mandated_agent_constrained = False
+    if sk.get("allow_mandated_agent_constrained") is not None:
+        if _coerce_opt_bool(sk.get("allow_mandated_agent_constrained")) is True:
+            allow_mandated_agent_constrained = True
+    if master_allow_mandated is False:
+        allow_mandated_agent_constrained = False
+
+    max_skill_bytes = _clamp_int_bound(
+        sk.get("max_skill_bytes"),
+        default=DEFAULT_MAX_EXTERNAL_SKILL_BYTES,
+        minimum=1024,
+        maximum=DEFAULT_MAX_EXTERNAL_SKILL_BYTES,
+    )
+    if "max_skill_bytes" in mp_skills and mp_skills["max_skill_bytes"] is not None:
+        max_skill_bytes = min(
+            max_skill_bytes,
+            _clamp_int_bound(
+                mp_skills["max_skill_bytes"],
+                default=max_skill_bytes,
+                minimum=1024,
+                maximum=DEFAULT_MAX_EXTERNAL_SKILL_BYTES,
+            ),
+        )
+
+    max_frontmatter_bytes = _clamp_int_bound(
+        sk.get("max_frontmatter_bytes"),
+        default=DEFAULT_MAX_EXTERNAL_SKILL_FRONTMATTER_BYTES,
+        minimum=128,
+        maximum=4096,
+    )
+    if "max_frontmatter_bytes" in mp_skills and mp_skills["max_frontmatter_bytes"] is not None:
+        max_frontmatter_bytes = min(
+            max_frontmatter_bytes,
+            _clamp_int_bound(
+                mp_skills["max_frontmatter_bytes"],
+                default=max_frontmatter_bytes,
+                minimum=128,
+                maximum=4096,
+            ),
+        )
+
+    allowed_licenses = list(VALID_OSI_SKILL_LICENSES)
+    if isinstance(sk.get("allowed_licenses"), list):
+        repo_lics = [
+            norm for x in sk["allowed_licenses"]
+            for norm in [_normalize_osi_license_token(x)]
+            if norm is not None
+        ]
+        allowed_licenses = list(dict.fromkeys(repo_lics))
+    if isinstance(mp_skills.get("allowed_licenses"), list):
+        mp_lics = {
+            norm for x in mp_skills["allowed_licenses"]
+            for norm in [_normalize_osi_license_token(x)]
+            if norm is not None
+        }
+        allowed_licenses = [lic for lic in allowed_licenses if lic in mp_lics]
+
+    rejected_catalogs: list[dict[str, Any]] = []
+    mp_catalogs_present = "trusted_catalogs" in mp_skills and isinstance(mp_skills.get("trusted_catalogs"), list)
+    mp_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    if mp_catalogs_present:
+        for raw_mp_cat in mp_skills.get("trusted_catalogs") or ():
+            parsed_mp, rej_mp = _parse_trusted_catalog_entry(
+                raw_mp_cat,
+                default_allow_sidecars=allow_executable_sidecars,
+                master_allow_mandated=master_allow_mandated,
+            )
+            if rej_mp is not None:
+                rejected_catalogs.append({**rej_mp, "source": "master_policy"})
+            elif parsed_mp is not None:
+                mp_by_key[(parsed_mp["repo"].lower(), parsed_mp["commit_sha"])] = parsed_mp
+
+    trusted_catalogs: list[dict[str, Any]] = []
+    repo_raw_cats = sk.get("trusted_catalogs") if isinstance(sk.get("trusted_catalogs"), list) else []
+    repo_cats_present = "trusted_catalogs" in sk and isinstance(sk.get("trusted_catalogs"), list)
+
+    if repo_cats_present:
+        for raw_cat in repo_raw_cats:
+            parsed, rej = _parse_trusted_catalog_entry(
+                raw_cat,
+                default_allow_sidecars=allow_executable_sidecars,
+                master_allow_mandated=master_allow_mandated,
+            )
+            if rej is not None:
+                rejected_catalogs.append({**rej, "source": "repo_config"})
+                continue
+            assert parsed is not None
+            if mp_catalogs_present:
+                key = (parsed["repo"].lower(), parsed["commit_sha"])
+                mp_match = mp_by_key.get(key)
+                if mp_match is None:
+                    rejected_catalogs.append(
+                        {
+                            "id": parsed["id"],
+                            "repo": parsed["repo"],
+                            "commit_sha": parsed["commit_sha"],
+                            "reason": "blocked_by_master_policy",
+                            "source": "repo_config",
+                        }
+                    )
+                    continue
+                parsed["enabled"] = bool(parsed["enabled"]) and bool(mp_match["enabled"])
+                parsed["allow_mandated_agent_constrained"] = (
+                    bool(parsed["allow_mandated_agent_constrained"])
+                    and bool(mp_match["allow_mandated_agent_constrained"])
+                )
+                parsed["allow_executable_sidecars"] = (
+                    bool(parsed["allow_executable_sidecars"])
+                    and bool(mp_match["allow_executable_sidecars"])
+                )
+                if mp_match["skills_subdir"] and not parsed["skills_subdir"]:
+                    parsed["skills_subdir"] = mp_match["skills_subdir"]
+                elif mp_match["skills_subdir"] and parsed["skills_subdir"] != mp_match["skills_subdir"]:
+                    if not parsed["skills_subdir"].startswith(mp_match["skills_subdir"] + "/"):
+                        rejected_catalogs.append(
+                            {
+                                "id": parsed["id"],
+                                "repo": parsed["repo"],
+                                "commit_sha": parsed["commit_sha"],
+                                "reason": "subdir_outside_master_policy_scope",
+                                "source": "repo_config",
+                            }
+                        )
+                        continue
+            if parsed["enabled"]:
+                trusted_catalogs.append(parsed)
+    elif mp_catalogs_present:
+        for mp_cat in mp_by_key.values():
+            if mp_cat["enabled"]:
+                trusted_catalogs.append(dict(mp_cat))
+
+    return {
+        "external_discovery_enabled": external_discovery_enabled,
+        "allow_executable_sidecars": allow_executable_sidecars,
+        "allow_mandated_agent_constrained": allow_mandated_agent_constrained,
+        "max_skill_bytes": max_skill_bytes,
+        "max_frontmatter_bytes": max_frontmatter_bytes,
+        "allowed_licenses": allowed_licenses,
+        "trusted_catalogs": trusted_catalogs,
+        "rejected_catalogs": rejected_catalogs,
+        "master_policy_clamped": bool(mp_skills),
+    }
+
+
+def validate_skills_catalog_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``skills:`` external catalog block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("skills")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["skills must be a mapping"]
+
+    errors: list[str] = []
+    for bk in ("external_discovery_enabled", "allow_executable_sidecars", "allow_mandated_agent_constrained"):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"skills.{bk} must be a boolean")
+
+    if "max_skill_bytes" in raw and raw["max_skill_bytes"] is not None:
+        v = raw["max_skill_bytes"]
+        if isinstance(v, bool) or not isinstance(v, int) or v < 1024 or v > DEFAULT_MAX_EXTERNAL_SKILL_BYTES:
+            errors.append(f"skills.max_skill_bytes must be an integer between 1024 and {DEFAULT_MAX_EXTERNAL_SKILL_BYTES}")
+    if "max_frontmatter_bytes" in raw and raw["max_frontmatter_bytes"] is not None:
+        v = raw["max_frontmatter_bytes"]
+        if isinstance(v, bool) or not isinstance(v, int) or v < 128 or v > 4096:
+            errors.append("skills.max_frontmatter_bytes must be an integer between 128 and 4096")
+
+    if "allowed_licenses" in raw and raw["allowed_licenses"] is not None:
+        al = raw["allowed_licenses"]
+        if not isinstance(al, list):
+            errors.append("skills.allowed_licenses must be a list of OSI SPDX identifiers")
+        else:
+            for item in al:
+                if _normalize_osi_license_token(item) is None:
+                    errors.append(
+                        f"skills.allowed_licenses contains non-OSI or unsupported license {item!r} "
+                        f"(allowed: {', '.join(VALID_OSI_SKILL_LICENSES)})"
+                    )
+
+    if "trusted_catalogs" in raw and raw["trusted_catalogs"] is not None:
+        tc = raw["trusted_catalogs"]
+        if not isinstance(tc, list):
+            errors.append("skills.trusted_catalogs must be a list of catalog entries")
+        else:
+            for idx, entry in enumerate(tc):
+                if not isinstance(entry, dict):
+                    errors.append(f"skills.trusted_catalogs[{idx}] must be a mapping")
+                    continue
+                _parsed, rej = _parse_trusted_catalog_entry(
+                    entry,
+                    default_allow_sidecars=True,
+                    master_allow_mandated=None,
+                )
+                if rej is not None:
+                    errors.append(f"skills.trusted_catalogs[{idx}] invalid ({rej.get('reason')})")
+                for bk in ("enabled", "allow_mandated_agent_constrained", "allow_executable_sidecars"):
+                    if bk in entry and entry[bk] is not None and not isinstance(entry[bk], bool):
+                        errors.append(f"skills.trusted_catalogs[{idx}].{bk} must be a boolean")
+    return errors

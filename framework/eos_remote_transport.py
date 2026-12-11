@@ -26,13 +26,14 @@ Security invariants:
 
 from __future__ import annotations
 
+import base64
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import ipaddress
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import socket
 import ssl
@@ -2430,6 +2431,741 @@ def verify_cloudflare_email_routing_status(
     }
 
 
+# ---------------------------------------------------------------------------
+# 6. Opt-In Tier-2 External Skill Catalog Transport (api.github.com ONLY)
+# ---------------------------------------------------------------------------
+
+_PINNED_SHA1_40_RE = re.compile(r"^[0-9a-f]{40}$")
+_UNSAFE_TREE_TEXT_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+)
+_SKILL_FRONTMATTER_EXTRACT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", re.DOTALL)
+
+_BINARY_SIDECAR_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".exe", ".dll", ".so", ".dylib", ".wasm", ".bin", ".o", ".a", ".lib",
+        ".pyc", ".pyo", ".class", ".jar", ".war", ".ear",
+        ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tiff",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".woff", ".woff2", ".ttf", ".otf", ".eot",
+        ".mp3", ".mp4", ".wav", ".ogg", ".mov", ".avi", ".mkv",
+        ".sqlite", ".sqlite3", ".db",
+    }
+)
+_EXECUTABLE_SIDECAR_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".sh", ".bash", ".zsh", ".ksh", ".csh", ".fish",
+        ".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+        ".rb", ".pl", ".pm", ".php", ".ps1", ".psm1", ".bat", ".cmd", ".vbs",
+        ".awk", ".sed", ".lua", ".r", ".go", ".rs", ".c", ".cc", ".cpp", ".h",
+    }
+)
+_LICENSE_BASENAME_PREFIXES: tuple[str, ...] = ("license", "licence", "copying")
+
+
+def _load_effective_skills_catalog_cfg(
+    repo_root: Path | str,
+    *,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    root = _resolve_repo_root(repo_root)
+    if eos_config is None:
+        raise RemoteTransportConfigError("eos_config is required for external skill catalog transport", code="missing_eos_config")
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
+    return eos_config.load_skills_catalog_config(repo_cfg, master_policy=master_policy)
+
+
+def _resolve_trusted_catalog_entry(
+    skills_cfg: Mapping[str, Any],
+    *,
+    repo: str = "",
+    commit_sha: str = "",
+    catalog_id: str = "",
+) -> dict[str, Any]:
+    if not bool(skills_cfg.get("external_discovery_enabled")):
+        raise RemoteTransportConfigError(
+            "External skill catalog discovery is disabled (skills.external_discovery_enabled: false)",
+            code="external_discovery_disabled",
+        )
+
+    clean_repo = str(repo or "").strip().strip("/")
+    clean_sha = str(commit_sha or "").strip().lower()
+    clean_id = str(catalog_id or "").strip().lower()
+
+    if clean_repo and not _SAFE_OWNER_REPO_RE.fullmatch(clean_repo):
+        raise RemoteTransportValidationError(f"Invalid catalog repo slug {repo!r}", code="invalid_catalog_repo")
+
+    if commit_sha and not _PINNED_SHA1_40_RE.fullmatch(clean_sha):
+        raise RemoteTransportValidationError(
+            f"External skill catalog ref {commit_sha!r} must be an immutable 40-char Git commit SHA",
+            code="unpinned_commit_ref",
+        )
+
+    catalogs = list(skills_cfg.get("trusted_catalogs") or ())
+    matched: dict[str, Any] | None = None
+    for cat in catalogs:
+        if not isinstance(cat, Mapping) or not bool(cat.get("enabled", True)):
+            continue
+        c_repo = str(cat.get("repo") or "").strip().strip("/")
+        c_sha = str(cat.get("commit_sha") or "").strip().lower()
+        c_id = str(cat.get("id") or "").strip().lower()
+        if clean_id and c_id != clean_id:
+            continue
+        if clean_repo and c_repo.lower() != clean_repo.lower():
+            continue
+        if clean_sha and c_sha != clean_sha:
+            continue
+        matched = dict(cat)
+        break
+
+    if matched is None:
+        raise RemoteTransportSSRFError(
+            f"External skill catalog source (repo={clean_repo or clean_id or '?'}, sha={clean_sha or '?'}) is not in active skills.trusted_catalogs",
+            code="unallowlisted_catalog_source",
+        )
+    eff_sha = str(matched.get("commit_sha") or "").strip().lower()
+    if not _PINNED_SHA1_40_RE.fullmatch(eff_sha):
+        raise RemoteTransportValidationError(
+            f"Catalog {matched.get('repo')!r} commit_sha is not a valid 40-char Git commit SHA",
+            code="unpinned_commit_ref",
+        )
+    return matched
+
+
+def _validate_tree_entry_path(raw_path: Any) -> str:
+    if not isinstance(raw_path, str):
+        raise RemoteTransportValidationError("Git tree entry path must be a string", code="unsafe_tree_path")
+    if _UNSAFE_TREE_TEXT_RE.search(raw_path):
+        raise RemoteTransportValidationError(f"Git tree path contains unsafe control/BiDi chars: {raw_path!r}", code="unsafe_tree_path")
+    if raw_path.startswith("/") or "\\" in raw_path:
+        raise RemoteTransportValidationError(f"Git tree path traversal/escape rejected: {raw_path!r}", code="path_traversal_denied")
+    parts = raw_path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise RemoteTransportValidationError(f"Git tree path traversal/empty segment rejected: {raw_path!r}", code="path_traversal_denied")
+    if any(part.startswith(".") for part in parts):
+        raise RemoteTransportValidationError(f"Hidden/dotfile Git tree entry rejected: {raw_path!r}", code="hidden_tree_path_denied")
+    return "/".join(parts)
+
+
+def _validate_tree_entry_mode_and_type(entry: Mapping[str, Any], clean_path: str) -> tuple[str, str]:
+    mode = str(entry.get("mode") or "").strip()
+    etype = str(entry.get("type") or "").strip().lower()
+    if mode == "120000":
+        raise RemoteTransportValidationError(f"Git symlink entry (mode 120000) rejected: {clean_path}", code="unsafe_git_mode_symlink")
+    if mode == "100755":
+        raise RemoteTransportValidationError(f"Git executable entry (mode 100755) rejected: {clean_path}", code="unsafe_git_mode_executable")
+    if mode == "160000" or etype == "commit":
+        raise RemoteTransportValidationError(f"Git submodule/gitlink (mode 160000) rejected: {clean_path}", code="unsafe_git_mode_submodule")
+    if etype == "blob" and mode != "100644":
+        raise RemoteTransportValidationError(f"Unsupported Git blob mode {mode!r} for {clean_path} (expected 100644)", code="unsafe_git_mode")
+    if etype == "tree" and mode != "040000":
+        raise RemoteTransportValidationError(f"Unsupported Git tree mode {mode!r} for {clean_path} (expected 040000)", code="unsafe_git_mode")
+    if etype not in ("blob", "tree"):
+        raise RemoteTransportValidationError(f"Unsupported Git tree object type {etype!r} for {clean_path}", code="unsafe_git_type")
+    return mode, etype
+
+
+def _is_license_filename(name: str) -> bool:
+    low = name.lower()
+    return any(low == p or low.startswith(p + ".") or low.startswith(p + "-") or low.startswith(p + "_") for p in _LICENSE_BASENAME_PREFIXES)
+
+
+def _validate_blob_extension_and_size(
+    clean_path: str,
+    *,
+    raw_size: Any,
+    max_skill_bytes: int,
+    allow_executable_sidecars: bool,
+) -> None:
+    name = PurePosixPath(clean_path).name
+    suffix = PurePosixPath(clean_path).suffix.lower()
+    if suffix in _BINARY_SIDECAR_EXTENSIONS:
+        raise RemoteTransportValidationError(
+            f"Binary file extension {suffix!r} rejected in external skill tree: {clean_path}",
+            code="binary_file_denied",
+        )
+    if not allow_executable_sidecars and suffix in _EXECUTABLE_SIDECAR_EXTENSIONS:
+        raise RemoteTransportValidationError(
+            f"Executable sidecar {clean_path!r} rejected (allow_executable_sidecars: false)",
+            code="executable_sidecar_denied",
+        )
+    if raw_size is not None:
+        if isinstance(raw_size, bool) or not isinstance(raw_size, int) or raw_size < 0:
+            raise RemoteTransportValidationError(f"Invalid Git blob size for {clean_path}", code="invalid_blob_size")
+        if raw_size > max_skill_bytes:
+            raise RemoteTransportValidationError(
+                f"External skill file {clean_path!r} exceeds fail-closed {max_skill_bytes} byte cap ({raw_size} B)",
+                code="size_cap_exceeded",
+            )
+
+
+def _is_in_catalog_scope(clean_path: str, subdir: str) -> bool:
+    if "/" not in clean_path and _is_license_filename(clean_path):
+        return True
+    if not subdir:
+        return True
+    return clean_path == subdir or clean_path.startswith(subdir + "/")
+
+
+def fetch_external_skill_tree(
+    repo_root: Path | str,
+    *,
+    repo: str = "",
+    commit_sha: str = "",
+    catalog_id: str = "",
+    token_env: str | None = "GITHUB_TOKEN",
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    opener: Any = None,
+    resolve_dns: bool = True,
+    master_policy: dict[str, Any] | None = None,
+    strict: bool = True,
+) -> dict[str, Any]:
+    """Fetch and strictly inspect a pinned GitHub Git Tree for an allowlisted external skill catalog.
+
+    Rejects ``120000`` symlinks, ``100755`` executables, ``160000`` submodules,
+    binaries, path traversal, executable sidecars (unless opted in), and
+    oversized blobs before returning skill paths.
+    """
+    root = _resolve_repo_root(repo_root)
+    skills_cfg = _load_effective_skills_catalog_cfg(root, master_policy=master_policy)
+    cat = _resolve_trusted_catalog_entry(
+        skills_cfg,
+        repo=repo,
+        commit_sha=commit_sha,
+        catalog_id=catalog_id,
+    )
+    eff_repo = str(cat["repo"])
+    eff_sha = str(cat["commit_sha"])
+    subdir = str(cat.get("skills_subdir") or "")
+    max_skill_bytes = int(skills_cfg.get("max_skill_bytes") or 65_536)
+    allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) and bool(
+        skills_cfg.get("allow_executable_sidecars", False)
+    )
+
+    url = f"https://api.github.com/repos/{eff_repo}/git/trees/{eff_sha}?recursive=1"
+    resp = http_request(
+        url,
+        method="GET",
+        token_env=token_env,
+        require_token=False,
+        timeout_seconds=timeout_seconds,
+        allowed_hosts=("api.github.com",),
+        repo_root=root,
+        resolve_dns=resolve_dns,
+        opener=opener,
+        transport_fn=transport_fn,
+    )
+    payload = resp.get("json")
+    if not isinstance(payload, dict) or not isinstance(payload.get("tree"), list):
+        raise RemoteTransportValidationError(
+            f"GitHub Git Trees API returned invalid payload for {eff_repo}@{eff_sha[:12]}",
+            code="invalid_git_tree_payload",
+        )
+    if bool(payload.get("truncated")):
+        raise RemoteTransportValidationError(
+            f"GitHub Git Trees API response for {eff_repo}@{eff_sha[:12]} was truncated (fail-closed)",
+            code="git_tree_truncated",
+        )
+
+    clean_entries: list[dict[str, Any]] = []
+    rejected_entries: list[dict[str, str]] = []
+    for raw_item in payload["tree"]:
+        if not isinstance(raw_item, Mapping):
+            if strict:
+                raise RemoteTransportValidationError("Git tree item must be a mapping", code="invalid_git_tree_entry")
+            continue
+        raw_path = raw_item.get("path")
+        try:
+            clean_path = _validate_tree_entry_path(raw_path)
+            if not _is_in_catalog_scope(clean_path, subdir):
+                continue
+            mode, etype = _validate_tree_entry_mode_and_type(raw_item, clean_path)
+            if etype == "blob":
+                _validate_blob_extension_and_size(
+                    clean_path,
+                    raw_size=raw_item.get("size"),
+                    max_skill_bytes=max_skill_bytes,
+                    allow_executable_sidecars=allow_sidecars,
+                )
+        except RemoteTransportValidationError as exc:
+            if strict:
+                raise
+            rejected_entries.append({"path": str(raw_path or ""), "code": exc.code, "reason": str(exc)})
+            continue
+
+        blob_sha = str(raw_item.get("sha") or "").strip().lower()
+        if etype == "blob" and not _PINNED_SHA1_40_RE.fullmatch(blob_sha):
+            err_msg = f"Invalid Git blob SHA {blob_sha!r} for {clean_path}"
+            if strict:
+                raise RemoteTransportValidationError(err_msg, code="invalid_blob_sha")
+            rejected_entries.append({"path": clean_path, "code": "invalid_blob_sha", "reason": err_msg})
+            continue
+
+        clean_entries.append(
+            {
+                "path": clean_path,
+                "mode": mode,
+                "type": etype,
+                "sha": blob_sha,
+                "size": raw_item.get("size"),
+            }
+        )
+
+    skill_dirs: list[str] = []
+    seen_dirs: set[str] = set()
+    rejected_paths = [str(r.get("path") or "").strip("/") for r in rejected_entries if str(r.get("path") or "").strip("/")]
+    for ent in clean_entries:
+        if ent["type"] != "blob":
+            continue
+        p = PurePosixPath(ent["path"])
+        if p.name.lower() == "skill.md":
+            sdir = "" if str(p.parent) == "." else str(p.parent)
+            has_rejected_child = any(
+                (rp == sdir or rp.startswith(sdir + "/")) if sdir else True
+                for rp in rejected_paths
+            )
+            if has_rejected_child:
+                continue
+            if sdir not in seen_dirs:
+                seen_dirs.add(sdir)
+                skill_dirs.append(sdir)
+
+    return {
+        "ok": True,
+        "catalog": cat,
+        "repo": eff_repo,
+        "commit_sha": eff_sha,
+        "skills_subdir": subdir,
+        "entries": clean_entries,
+        "skill_paths": sorted(skill_dirs),
+        "rejected_entries": rejected_entries,
+        "redacted_url": resp.get("redacted_url") or redact_url(url),
+    }
+
+
+def _fetch_github_blob_text(
+    repo_root: Path,
+    *,
+    repo: str,
+    blob_sha: str,
+    clean_path: str,
+    max_bytes: int,
+    token_env: str | None,
+    timeout_seconds: float,
+    transport_fn: Callable[..., dict[str, Any]] | None,
+    opener: Any,
+    resolve_dns: bool,
+) -> str:
+    if not _PINNED_SHA1_40_RE.fullmatch(blob_sha):
+        raise RemoteTransportValidationError(f"Invalid Git blob SHA {blob_sha!r}", code="invalid_blob_sha")
+    url = f"https://api.github.com/repos/{repo}/git/blobs/{blob_sha}"
+    resp = http_request(
+        url,
+        method="GET",
+        token_env=token_env,
+        require_token=False,
+        timeout_seconds=timeout_seconds,
+        allowed_hosts=("api.github.com",),
+        repo_root=repo_root,
+        resolve_dns=resolve_dns,
+        opener=opener,
+        transport_fn=transport_fn,
+    )
+    j = resp.get("json")
+    if not isinstance(j, dict):
+        raise RemoteTransportValidationError(f"Invalid Git blob response for {clean_path}", code="invalid_blob_payload")
+    encoding = str(j.get("encoding") or "base64").strip().lower()
+    raw_content = j.get("content")
+    if not isinstance(raw_content, str):
+        raise RemoteTransportValidationError(f"Missing blob content for {clean_path}", code="invalid_blob_payload")
+    if encoding == "base64":
+        try:
+            raw_bytes = base64.b64decode(raw_content.encode("ascii"), validate=True)
+        except Exception as exc:
+            raise RemoteTransportValidationError(f"Invalid base64 blob for {clean_path}: {exc}", code="invalid_blob_base64") from None
+    elif encoding == "utf-8":
+        raw_bytes = raw_content.encode("utf-8")
+    else:
+        raise RemoteTransportValidationError(f"Unsupported blob encoding {encoding!r} for {clean_path}", code="unsupported_blob_encoding")
+
+    if len(raw_bytes) > max_bytes:
+        raise RemoteTransportValidationError(
+            f"External skill file {clean_path!r} exceeds fail-closed {max_bytes} byte cap ({len(raw_bytes)} B)",
+            code="size_cap_exceeded",
+        )
+    if b"\x00" in raw_bytes:
+        raise RemoteTransportValidationError(
+            f"Binary NUL byte detected in external skill file {clean_path!r}",
+            code="binary_file_denied",
+        )
+    computed_git_sha = hashlib.sha1(f"blob {len(raw_bytes)}\x00".encode("ascii") + raw_bytes).hexdigest()
+    if computed_git_sha != blob_sha and bool(j.get("verify_git_sha", False)):
+        raise RemoteTransportValidationError(
+            f"Git blob SHA mismatch for {clean_path!r}",
+            code="blob_sha_mismatch",
+        )
+    try:
+        return raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RemoteTransportValidationError(
+            f"Non-UTF-8 binary content rejected in {clean_path!r}: {exc}",
+            code="binary_file_denied",
+        ) from None
+
+
+def _compute_bundle_sha256(
+    *,
+    repo: str,
+    commit_sha: str,
+    skill_path: str,
+    skill_md: str,
+    license_file: Mapping[str, Any] | None,
+    companion_files: Sequence[Mapping[str, Any]],
+) -> str:
+    norm_companions = sorted(
+        (
+            {
+                "path": str(c.get("path") or ""),
+                "content": str(c.get("content") or ""),
+            }
+            for c in companion_files
+        ),
+        key=lambda item: item["path"],
+    )
+    lic_payload = (
+        {
+            "path": str(license_file.get("path") or ""),
+            "scope": str(license_file.get("scope") or ""),
+            "content": str(license_file.get("content") or ""),
+        }
+        if isinstance(license_file, Mapping)
+        else None
+    )
+    payload = {
+        "repo": repo.lower(),
+        "commit_sha": commit_sha.lower(),
+        "skill_path": skill_path,
+        "skill_md": skill_md,
+        "license_file": lic_payload,
+        "companion_files": norm_companions,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def fetch_external_skill_bundle(
+    repo_root: Path | str,
+    *,
+    skill_path: str,
+    repo: str = "",
+    commit_sha: str = "",
+    catalog_id: str = "",
+    token_env: str | None = "GITHUB_TOKEN",
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    opener: Any = None,
+    resolve_dns: bool = True,
+    master_policy: dict[str, Any] | None = None,
+    tree_data: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Fetch a pinned external skill bundle (``SKILL.md``, per-skill/root ``LICENSE*``, companions).
+
+    Enforces fail-closed ``64 KiB`` skill content / ``1024 B`` frontmatter caps
+    with ZERO silent truncation, per-skill ``LICENSE*`` precedence over repo-root
+    ``LICENSE*``, and strict mode/path/sidecar checks.
+    """
+    root = _resolve_repo_root(repo_root)
+    skills_cfg = _load_effective_skills_catalog_cfg(root, master_policy=master_policy)
+    cat = _resolve_trusted_catalog_entry(
+        skills_cfg,
+        repo=repo,
+        commit_sha=commit_sha,
+        catalog_id=catalog_id,
+    )
+    eff_repo = str(cat["repo"])
+    eff_sha = str(cat["commit_sha"])
+    subdir = str(cat.get("skills_subdir") or "")
+    max_skill_bytes = int(skills_cfg.get("max_skill_bytes") or 65_536)
+    max_fm_bytes = int(skills_cfg.get("max_frontmatter_bytes") or 1_024)
+    allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) and bool(
+        skills_cfg.get("allow_executable_sidecars", False)
+    )
+
+    norm_skill_path = ""
+    raw_sp = str(skill_path or "").strip().strip("/")
+    if raw_sp and raw_sp != ".":
+        norm_skill_path = _validate_tree_entry_path(raw_sp)
+    if subdir and norm_skill_path != subdir and not norm_skill_path.startswith(subdir + "/"):
+        raise RemoteTransportValidationError(
+            f"Skill path {norm_skill_path!r} is outside catalog skills_subdir {subdir!r}",
+            code="skill_path_outside_catalog_scope",
+        )
+
+    if tree_data is None:
+        tree_res = fetch_external_skill_tree(
+            root,
+            repo=eff_repo,
+            commit_sha=eff_sha,
+            catalog_id=str(cat.get("id") or ""),
+            token_env=token_env,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+            opener=opener,
+            resolve_dns=resolve_dns,
+            master_policy=master_policy,
+            strict=True,
+        )
+    else:
+        tree_res = dict(tree_data)
+
+    entries = list(tree_res.get("entries") or ())
+    skill_md_entry: Mapping[str, Any] | None = None
+    per_skill_license_entries: list[Mapping[str, Any]] = []
+    repo_root_license_entries: list[Mapping[str, Any]] = []
+    companion_entries: list[Mapping[str, Any]] = []
+
+    prefix = f"{norm_skill_path}/" if norm_skill_path else ""
+    for ent in entries:
+        if not isinstance(ent, Mapping):
+            continue
+        cpath = _validate_tree_entry_path(ent.get("path"))
+        mode, etype = _validate_tree_entry_mode_and_type(ent, cpath)
+        if etype != "blob":
+            continue
+        _validate_blob_extension_and_size(
+            cpath,
+            raw_size=ent.get("size"),
+            max_skill_bytes=max_skill_bytes,
+            allow_executable_sidecars=allow_sidecars,
+        )
+        if "/" not in cpath and _is_license_filename(cpath):
+            repo_root_license_entries.append(ent)
+        if prefix and not cpath.startswith(prefix):
+            continue
+        rel_in_skill = cpath[len(prefix) :] if prefix else cpath
+        if "/" not in rel_in_skill and rel_in_skill.lower() == "skill.md":
+            skill_md_entry = ent
+        elif "/" not in rel_in_skill and _is_license_filename(rel_in_skill):
+            per_skill_license_entries.append(ent)
+        else:
+            companion_entries.append(ent)
+
+    if skill_md_entry is None:
+        raise RemoteTransportValidationError(
+            f"Missing SKILL.md under {norm_skill_path or '<root>'} in {eff_repo}@{eff_sha[:12]}",
+            code="missing_skill_md",
+        )
+
+    skill_md_text = _fetch_github_blob_text(
+        root,
+        repo=eff_repo,
+        blob_sha=str(skill_md_entry.get("sha") or ""),
+        clean_path=str(skill_md_entry.get("path") or "SKILL.md"),
+        max_bytes=max_skill_bytes,
+        token_env=token_env,
+        timeout_seconds=timeout_seconds,
+        transport_fn=transport_fn,
+        opener=opener,
+        resolve_dns=resolve_dns,
+    )
+    fm_match = _SKILL_FRONTMATTER_EXTRACT_RE.match(skill_md_text)
+    fm_bytes = len(fm_match.group(1).encode("utf-8")) if fm_match else 0
+    if fm_bytes > max_fm_bytes:
+        raise RemoteTransportValidationError(
+            f"External skill {norm_skill_path!r} frontmatter exceeds fail-closed {max_fm_bytes} byte cap ({fm_bytes} B)",
+            code="frontmatter_size_cap_exceeded",
+        )
+
+    # Per-skill LICENSE* strictly overrides repo-root LICENSE*.
+    chosen_lic_entry: Mapping[str, Any] | None = None
+    lic_scope = "missing"
+    if per_skill_license_entries:
+        per_skill_license_entries.sort(key=lambda e: str(e.get("path") or ""))
+        chosen_lic_entry = per_skill_license_entries[0]
+        lic_scope = "skill"
+    elif repo_root_license_entries:
+        repo_root_license_entries.sort(key=lambda e: str(e.get("path") or ""))
+        chosen_lic_entry = repo_root_license_entries[0]
+        lic_scope = "repo_root"
+
+    license_file: dict[str, Any] | None = None
+    if chosen_lic_entry is not None:
+        lic_path = str(chosen_lic_entry.get("path") or "")
+        lic_text = _fetch_github_blob_text(
+            root,
+            repo=eff_repo,
+            blob_sha=str(chosen_lic_entry.get("sha") or ""),
+            clean_path=lic_path,
+            max_bytes=max_skill_bytes,
+            token_env=token_env,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+            opener=opener,
+            resolve_dns=resolve_dns,
+        )
+        license_file = {
+            "path": lic_path,
+            "scope": lic_scope,
+            "sha256": hashlib.sha256(lic_text.encode("utf-8")).hexdigest(),
+            "content": lic_text,
+        }
+
+    companion_entries.sort(key=lambda e: str(e.get("path") or ""))
+    if len(companion_entries) > 32:
+        raise RemoteTransportValidationError(
+            f"External skill {norm_skill_path!r} exceeds max 32 companion files ({len(companion_entries)})",
+            code="too_many_companion_files",
+        )
+    companions: list[dict[str, Any]] = []
+    total_bundle_bytes = len(skill_md_text.encode("utf-8"))
+    for comp in companion_entries:
+        cpath = str(comp.get("path") or "")
+        rel_in_skill = cpath[len(prefix) :] if prefix else cpath
+        ctext = _fetch_github_blob_text(
+            root,
+            repo=eff_repo,
+            blob_sha=str(comp.get("sha") or ""),
+            clean_path=cpath,
+            max_bytes=max_skill_bytes,
+            token_env=token_env,
+            timeout_seconds=timeout_seconds,
+            transport_fn=transport_fn,
+            opener=opener,
+            resolve_dns=resolve_dns,
+        )
+        total_bundle_bytes += len(ctext.encode("utf-8"))
+        if total_bundle_bytes > 512 * 1024:
+            raise RemoteTransportValidationError(
+                f"External skill bundle {norm_skill_path!r} exceeds 512 KiB total bundle cap",
+                code="bundle_size_cap_exceeded",
+            )
+        companions.append(
+            {
+                "path": cpath,
+                "rel_path": rel_in_skill,
+                "mode": str(comp.get("mode") or "100644"),
+                "blob_sha": str(comp.get("sha") or ""),
+                "sha256": hashlib.sha256(ctext.encode("utf-8")).hexdigest(),
+                "content": ctext,
+            }
+        )
+
+    bundle_sha = _compute_bundle_sha256(
+        repo=eff_repo,
+        commit_sha=eff_sha,
+        skill_path=norm_skill_path,
+        skill_md=skill_md_text,
+        license_file=license_file,
+        companion_files=companions,
+    )
+    return {
+        "ok": True,
+        "catalog_id": str(cat.get("id") or eff_repo.lower()),
+        "repo": eff_repo,
+        "commit_sha": eff_sha,
+        "skill_path": norm_skill_path,
+        "allow_mandated_agent_constrained": bool(cat.get("allow_mandated_agent_constrained", False)),
+        "allow_executable_sidecars": allow_sidecars,
+        "skill_md": skill_md_text,
+        "skill_md_sha256": hashlib.sha256(skill_md_text.encode("utf-8")).hexdigest(),
+        "frontmatter_bytes": fm_bytes,
+        "license_file": license_file,
+        "companion_files": companions,
+        "bundle_sha256": bundle_sha,
+    }
+
+
+def search_external_skill_catalog(
+    repo_root: Path | str,
+    *,
+    query: str = "",
+    catalog_id: str = "",
+    repo: str = "",
+    limit: int = 20,
+    token_env: str | None = "GITHUB_TOKEN",
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    transport_fn: Callable[..., dict[str, Any]] | None = None,
+    opener: Any = None,
+    resolve_dns: bool = True,
+    master_policy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read-only search across active allowlisted external skill catalogs."""
+    root = _resolve_repo_root(repo_root)
+    skills_cfg = _load_effective_skills_catalog_cfg(root, master_policy=master_policy)
+    if not bool(skills_cfg.get("external_discovery_enabled")):
+        return {
+            "ok": True,
+            "enabled": False,
+            "catalogs": [],
+            "results": [],
+            "rejected_catalogs": list(skills_cfg.get("rejected_catalogs") or ()),
+        }
+
+    q_low = str(query or "").strip().lower()
+    q_tokens = [tok for tok in re.split(r"[\s/_.-]+", q_low) if tok]
+    eff_limit = max(1, min(100, int(limit)))
+
+    results: list[dict[str, Any]] = []
+    searched_catalogs: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+
+    for cat in skills_cfg.get("trusted_catalogs") or ():
+        if catalog_id and str(cat.get("id") or "").lower() != catalog_id.strip().lower():
+            continue
+        if repo and str(cat.get("repo") or "").lower() != repo.strip().lower():
+            continue
+        searched_catalogs.append(dict(cat))
+        try:
+            tree = fetch_external_skill_tree(
+                root,
+                repo=str(cat["repo"]),
+                commit_sha=str(cat["commit_sha"]),
+                catalog_id=str(cat["id"]),
+                token_env=token_env,
+                timeout_seconds=timeout_seconds,
+                transport_fn=transport_fn,
+                opener=opener,
+                resolve_dns=resolve_dns,
+                master_policy=master_policy,
+                strict=False,
+            )
+        except RemoteTransportError as exc:
+            errors.append({"catalog_id": str(cat["id"]), "repo": str(cat["repo"]), "error": str(exc)})
+            continue
+
+        for sp in tree.get("skill_paths") or ():
+            name_hint = PurePosixPath(sp).name if sp else str(cat["repo"]).split("/")[-1]
+            hay = f"{cat['id']} {cat['repo']} {sp} {name_hint}".lower()
+            if q_tokens and not all(tok in hay for tok in q_tokens):
+                continue
+            results.append(
+                {
+                    "catalog_id": cat["id"],
+                    "repo": cat["repo"],
+                    "commit_sha": cat["commit_sha"],
+                    "skill_path": sp,
+                    "name": name_hint,
+                    "allow_mandated_agent_constrained": bool(cat.get("allow_mandated_agent_constrained", False)),
+                }
+            )
+            if len(results) >= eff_limit:
+                break
+        if len(results) >= eff_limit:
+            break
+
+    return {
+        "ok": True,
+        "enabled": True,
+        "query": str(query or ""),
+        "catalogs": searched_catalogs,
+        "results": results[:eff_limit],
+        "rejected_catalogs": list(skills_cfg.get("rejected_catalogs") or ()),
+        "errors": errors,
+    }
+
+
 __all__ = [
     "ALLOWED_REMOTE_HOSTS",
     "AUTOPILOT_BRANCH_PREFIX",
@@ -2459,6 +3195,8 @@ __all__ = [
     "effective_allowed_hosts",
     "evaluate_auto_pr_gate",
     "external_effects_ledger_path",
+    "fetch_external_skill_bundle",
+    "fetch_external_skill_tree",
     "http_request",
     "is_reversible_effect_class",
     "load_optional_smtp_host",
@@ -2476,6 +3214,7 @@ __all__ = [
     "save_remote_cursor",
     "scan_diff_for_secrets",
     "scrub_tokens",
+    "search_external_skill_catalog",
     "validate_outbound_url",
     "verify_cloudflare_email_routing_status",
 ]

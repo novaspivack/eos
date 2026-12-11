@@ -54,6 +54,8 @@ READ_TOOLS = {
     "eos_autopilot_status",
     "eos_reflex_status",
     "eos_skills_status",
+    "eos_skills_catalog_search",
+    "eos_models_status",
     "eos_cross_repo_status",
     "eos_mandate_check_change",
 }
@@ -91,6 +93,7 @@ COS_WRITE_TOOLS = {
     "eos_email_draft_outbound",
     "eos_email_send_outbound",
     "eos_email_process_owner",
+    "eos_skills_propose_external",
 }
 
 EXECUTION_CLAIM_TOOLS = {"eos_claim", "eos_release"}
@@ -369,7 +372,7 @@ def test_stdio_subprocess_line_delimited_full_protocol_and_zero_stdout_pollution
     assert init_res["serverInfo"] == {"name": "eos-mcp", "version": EOS_VERSION}
 
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 58
+    assert len(by_id[3]["result"]["tools"]) == 61
 
     ov_payload = _parse_tool_payload(by_id[4]["result"])
     assert ov_payload["profile"] == "cos"
@@ -446,7 +449,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
     assert by_id[1]["result"]["protocolVersion"] == "2024-11-05"
     assert by_id[2]["result"] == {}
-    assert len(by_id[3]["result"]["tools"]) == 58
+    assert len(by_id[3]["result"]["tools"]) == 61
     ov_cl = _parse_tool_payload(by_id[4]["result"])
     assert ov_cl.get("repo_name", Path(ov_cl.get("repo_root", "stdio_cl")).name) == "stdio_cl"
     assert ov_cl["counts"]["cards"] == 3
@@ -460,7 +463,7 @@ def test_stdio_subprocess_content_length_and_protocol_errors(tmp_path: Path) -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. Least-Privilege Profiles (readonly=25, inbox_only=1, cos=50, full=52)
+# 2. Least-Privilege Profiles (readonly=27, inbox_only=1, cos=61, full=63)
 # ---------------------------------------------------------------------------
 
 
@@ -470,7 +473,7 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 25
+    assert len(tools) == 27
     assert names == READ_TOOLS
 
     # Every read tool executes cleanly
@@ -498,6 +501,8 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("eos_autopilot_status", {}),
         ("eos_reflex_status", {}),
         ("eos_skills_status", {}),
+        ("eos_skills_catalog_search", {}),
+        ("eos_models_status", {}),
         ("eos_cross_repo_status", {}),
         ("eos_mandate_check_change", {"paths": ["app/core.py"]}),
     ]
@@ -539,6 +544,7 @@ def test_readonly_profile_lists_13_tools_runs_reads_and_denies_all_writes(tmp_pa
         ("eos_email_draft_outbound", {"to": "owner@example.com", "subject": "Nope", "body": "Nope"}),
         ("eos_email_send_outbound", {"draft_id": "EMD-20261210-001"}),
         ("eos_email_process_owner", {"email": {"from": "a@example.com", "subject": "Nope", "body": "Nope"}}),
+        ("eos_skills_propose_external", {"skill_path": "skills/demo"}),
         ("eos_claim", {"card_id": "S1-01"}),
         ("eos_release", {"card_id": "S1-01"}),
         ("eos_intake_add", {"title": "Nope"}),
@@ -558,7 +564,7 @@ def test_cos_profile_lists_25_tools_executes_all_cos_writes_and_blocks_claims(tm
 
     tools = server.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert len(tools) == 58
+    assert len(tools) == 61
     assert names == (READ_TOOLS | COS_WRITE_TOOLS | INBOX_INTAKE_TOOLS)
 
     # 1. eos_new_card
@@ -646,7 +652,7 @@ def test_full_profile_solo_claim_release_and_multi_user_zero_trust_gates(
     solo_srv = eos_mcp.EosMcpServer(solo_repo, profile="full", agent="solo-worker")
 
     tools = solo_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 60
+    assert len(tools) == 63
     assert {t["name"] for t in tools} == (READ_TOOLS | COS_WRITE_TOOLS | EXECUTION_CLAIM_TOOLS | INBOX_INTAKE_TOOLS)
 
     is_err, claim_res = _call_tool(solo_srv, "eos_claim", {"card_id": "S1-01"})
@@ -1656,10 +1662,10 @@ def test_mcp_tool_effect_class_annotations_and_outcome_states(
     full_srv = eos_mcp.EosMcpServer(repo, profile="full", agent="bob-full")
     ro_srv = eos_mcp.EosMcpServer(repo, profile="readonly", agent="bob-ro")
 
-    # 1. Every one of the 60 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
-    assert len(eos_mcp.TOOL_REGISTRY) == 60
+    # 1. Every one of the 63 tools declares a valid effect_class in TOOL_REGISTRY and tools/list annotations
+    assert len(eos_mcp.TOOL_REGISTRY) == 63
     listed = full_srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
-    assert len(listed) == 60
+    assert len(listed) == 63
     for item in listed:
         spec = eos_mcp.TOOL_REGISTRY[item["name"]]
         assert spec.effect_class in eos_mcp.VALID_MCP_EFFECT_CLASSES

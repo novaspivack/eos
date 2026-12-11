@@ -120,6 +120,9 @@ HUMAN_ONLY_CAPABILITIES: frozenset[str] = frozenset(
         "modify_protected_paths",
         "modify_holdout_paths",
         "disable_layer1_bookends",
+        "admit_external_skill",
+        "edit_trusted_skill_catalogs",
+        "decide_skill_waiver_human",
     }
 )
 
@@ -677,7 +680,9 @@ _FALLBACK_PROTECTED_PATHS: tuple[str, ...] = (
 _FALLBACK_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
 _FALLBACK_CSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x9b[0-?]*[ -/]*[@-~]")
 _FALLBACK_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-_FALLBACK_BIDI_RE = re.compile(r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]")
+_FALLBACK_BIDI_RE = re.compile(
+    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufe00-\ufe0f\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+)
 _FALLBACK_CLOSE_RE = re.compile(r"<\s*/\s*(untrusted_|eos_snapshot_data\b)", re.IGNORECASE)
 
 

@@ -187,7 +187,7 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
             assert top != "modules", f"Forbidden framework->modules from-import: {mod}"
             assert top not in forbidden_net, f"Forbidden network from-import: {mod}"
 
-    assert len(eos_mcp.TOOL_REGISTRY) == 60
+    assert len(eos_mcp.TOOL_REGISTRY) == 63
     for spec in eos_mcp.TOOL_REGISTRY.values():
         assert spec.input_schema["type"] == "object"
         assert spec.input_schema["additionalProperties"] is False
@@ -201,7 +201,7 @@ def test_v190_mcp_profile_matrix_exact_counts_and_boundaries(tmp_path: Path) -> 
         counts[prof] = len(tools)
         listed_by_profile[prof] = {t["name"] for t in tools}
 
-    assert counts == {"readonly": 25, "owner_readonly": 25, "inbox_only": 1, "cos": 58, "full": 60}
+    assert counts == {"readonly": 27, "owner_readonly": 27, "inbox_only": 1, "cos": 61, "full": 63}
     assert listed_by_profile["inbox_only"] == {"eos_intake_add"}
 
     new_read = {"eos_cross_repo_status", "eos_mandate_check_change"}

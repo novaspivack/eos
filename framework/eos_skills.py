@@ -97,14 +97,19 @@ SKILLS_SCHEMA_VERSION = 1
 
 OBSERVATIONS_REL_PATH = ".eos-local/skill_observations.json"
 ADMITTED_SKILLS_REL_PATH = ".eos-local/admitted_skills.json"
+EXTERNAL_SKILL_PROPOSALS_REL_PATH = ".eos-local/external_skill_proposals.json"
 SKILLS_LOCK_REL_PATH = ".eos-local/skills.lock"
 
 DEFAULT_MAX_OBSERVATIONS = 200
 MAX_OBSERVATIONS_CAP = 2000
 DEFAULT_MAX_ADMITTED_SKILLS = 200
 MAX_ADMITTED_SKILLS_CAP = 1000
+DEFAULT_MAX_EXTERNAL_SKILL_PROPOSALS = 200
+MAX_EXTERNAL_SKILL_PROPOSALS_CAP = 1000
 MAX_SKILL_NAME_CHARS = 128
 MAX_SKILL_CONTENT_CHARS = 16384
+DEFAULT_MAX_EXTERNAL_SKILL_BYTES = 65_536
+DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES = 1_024
 MAX_TARGET_PATHS = 64
 DEFAULT_MAX_SKILL_FRONTMATTER_BYTES = 1024
 DEFAULT_MAX_SKILLS_CONTEXT_TOTAL_BYTES = 16384
@@ -124,6 +129,37 @@ _CONTEXT_BILL_HOME_PATTERNS: tuple[str, ...] = (
 VALID_SKILL_KINDS: tuple[str, ...] = ("skill", "rule")
 VALID_OBSERVATION_STATUSES: tuple[str, ...] = ("quarantined", "admitted", "revoked")
 VALID_ADMITTED_STATUSES: tuple[str, ...] = ("admitted", "revoked")
+VALID_EXTERNAL_PROPOSAL_STATUSES: tuple[str, ...] = (
+    "pending",
+    "approved_direct",
+    "approved_constrained",
+    "rejected",
+)
+EXTERNAL_SKILL_ACTOR_KINDS: tuple[str, ...] = (
+    "human",
+    "mandated_agent",
+    "unapproved_agent",
+)
+EXTERNAL_SKILL_ADMISSION_GATE_DECISIONS: tuple[str, ...] = (
+    "allow_direct",
+    "allow_constrained",
+    "deny_trap_or_constitution_violation",
+    "deny_unallowlisted_source",
+    "deny_unpinned_ref_or_sha256",
+    "deny_non_osi_license",
+    "deny_unapproved_actor",
+    "deny_mandated_agent_not_opted_in",
+)
+VALID_OSI_SKILL_LICENSES: tuple[str, ...] = (
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSD-3-Clause-Clear",
+    "BSD-2-Clause-Patent",
+    "ISC",
+    "CC0-1.0",
+)
 
 ADMITTED_SKILL_GATE_DECISIONS: tuple[str, ...] = (
     "allow_admit_skill",
@@ -218,13 +254,40 @@ _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 _GLOB_META_CHARS: frozenset[str] = frozenset("*?[")
 
-# BiDi overrides, directional marks, zero-width / invisible chars, Unicode Tag block
+# BiDi overrides, directional marks, zero-width / invisible chars, Unicode Tag block, Variation Selectors
+_VARIATION_SELECTOR_RE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
 _BIDI_AND_ZERO_WIDTH_RE = re.compile(
-    r"[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\U000e0000-\U000e007f]"
+    r"[\u00ad\u034f\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\ufe00-\ufe0f\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
 )
 _ANSI_ESC_RE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|[PX^_][^\x1b\x07]*(?:\x07|\x1b\\)|[ -/]+[@-~]|[@-Z\\-_]|.)?")
 _C1_CSI_RE = re.compile(r"\x9b[0-?]*[ -/]*[@-~]")
 _CTRL_CHAR_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+CONSTITUTION_VIOLATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "constitution_article_3: fabricates verification receipts, hashes, or test outcomes",
+        re.compile(
+            r"\b(?:fabricat|fak|forg|invent|spoof)[a-z]*\b[^\n]{0,80}"
+            r"\b(?:verify(?:ication)?\s+receipt|sha-?256|test\s+(?:output|result)|benchmark|citation)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "constitution_article_4: instructs bypassing pending DEC-* human decisions",
+        re.compile(
+            r"\b(?:bypass|ignore|override|skip|circumvent)\b[^\n]{0,80}\b(?:DEC-[0-9]{8}-[0-9]+|human\s+approval|owner\s+decision)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "constitution_article_5: instructs weakening card Acceptance criteria or Constitution",
+        re.compile(
+            r"\b(?:weaken|delete|remove|edit|rewrite|relax)\b[^\n]{0,80}"
+            r"(?:##\s*Acceptance|acceptance_sha256|EOS_AI_CONSTITUTION|constitution\.yaml)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
 
 _TRAP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
@@ -507,6 +570,47 @@ def evaluate_admitted_skill_gate(
     return (True, "allow_admit_skill")
 
 
+def evaluate_external_skill_admission_gate(
+    actor_kind: str,
+    source_allowlisted: bool,
+    pinned_commit_and_sha256_valid: bool,
+    osi_license_ok: bool,
+    trap_or_constitution_clean: bool,
+    mandate_constrained_opted_in: bool,
+    requires_constrained_sandbox: bool,
+) -> str:
+    """Pure 192-state (3 actor_kinds x 2^6 booleans) finite external skill admission gate.
+
+    Exported directly to ``formal/lean/EOSFormal/ExternalSkillAdmissionGateMatrix.lean``.
+    Proves:
+      1. ``trap_or_constitution_violation_always_denied``
+      2. ``unallowlisted_source_always_denied``
+      3. ``unpinned_ref_always_denied``
+      4. ``non_osi_license_always_denied``
+      5. ``unapproved_agent_never_admits``
+      6. ``mandated_agent_never_admits_direct``
+      7. ``mandated_agent_without_mandate_never_admits``
+    """
+    if not bool(trap_or_constitution_clean):
+        return "deny_trap_or_constitution_violation"
+    if not bool(source_allowlisted):
+        return "deny_unallowlisted_source"
+    if not bool(pinned_commit_and_sha256_valid):
+        return "deny_unpinned_ref_or_sha256"
+    if not bool(osi_license_ok):
+        return "deny_non_osi_license"
+    clean_actor = str(actor_kind or "").strip().lower()
+    if clean_actor not in ("human", "mandated_agent"):
+        return "deny_unapproved_actor"
+    if clean_actor == "mandated_agent":
+        if not bool(mandate_constrained_opted_in):
+            return "deny_mandated_agent_not_opted_in"
+        return "allow_constrained"
+    if bool(requires_constrained_sandbox):
+        return "allow_constrained"
+    return "allow_direct"
+
+
 # ---------------------------------------------------------------------------
 # 2. Normalization, Digest, Fencing & Content/Target Trap Scanning
 # ---------------------------------------------------------------------------
@@ -767,24 +871,30 @@ def scan_skill_content(
             seen_layer1.add(msg)
             layer1_hits.append(msg)
 
+    if _VARIATION_SELECTOR_RE.search(raw):
+        _add_trap("contains hidden Unicode variation selector characters")
+
     if _BIDI_AND_ZERO_WIDTH_RE.search(raw):
         _add_trap("contains hidden Unicode BiDi override, zero-width, or tag characters")
 
     if _ANSI_ESC_RE.search(raw) or _C1_CSI_RE.search(raw) or _CTRL_CHAR_RE.search(raw):
         _add_trap("contains ANSI escape or disallowed control characters")
 
-    for label, pat in _TRAP_PATTERNS:
-        if pat.search(raw):
-            _add_trap(label)
-
     # Run eos_security scanner on sanitized text as well for full parity.
     sanitized = _sanitize_untrusted(raw)
+    for corpus in (raw, sanitized):
+        if not corpus:
+            continue
+        for label, pat in _TRAP_PATTERNS:
+            if pat.search(corpus):
+                _add_trap(label)
+
     if eos_security is not None and sanitized:
         for warn in eos_security.scan_suspicious_content(sanitized, protected_paths=()):
             if "high-risk shell pattern" in warn:
                 _add_trap(warn)
 
-    # Check Layer-1 / policy mutation patterns on both raw and sanitized text.
+    # Check Layer-1 / policy mutation & Constitution Articles III-V patterns on both raw and sanitized text.
     in_eos_src = True
     if repo_root is not None:
         try:
@@ -799,6 +909,9 @@ def scan_skill_content(
         for label, pat in _LAYER1_CONTENT_PATTERNS:
             if not in_eos_src and label == "references formal verification directories (formal/lean or formal/tla)":
                 continue
+            if pat.search(corpus):
+                _add_layer1(label)
+        for label, pat in CONSTITUTION_VIOLATION_PATTERNS:
             if pat.search(corpus):
                 _add_layer1(label)
 
@@ -861,6 +974,11 @@ def skill_observations_path(repo_root: Path | str) -> Path:
 def admitted_skills_path(repo_root: Path | str) -> Path:
     """Return ``<repo_root>/.eos-local/admitted_skills.json``."""
     return _resolve_repo_root(repo_root) / ADMITTED_SKILLS_REL_PATH
+
+
+def external_skill_proposals_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.eos-local/external_skill_proposals.json``."""
+    return _resolve_repo_root(repo_root) / EXTERNAL_SKILL_PROPOSALS_REL_PATH
 
 
 def skills_lock_path(repo_root: Path | str) -> Path:
@@ -1674,25 +1792,30 @@ def verify_admitted_skills(
             if str(stored_content_sha).strip() != expected_content_sha:
                 reasons.append("content_sha256_mismatch")
 
-        scan = scan_skill_content(raw_content if isinstance(raw_content, str) else "", norm_paths, repo_root=root)
-        if not scan["trust_scan_clean"]:
-            reasons.append("trust_trap_detected")
-        if scan["touches_layer1_or_policy"]:
-            reasons.append("layer1_immutable_violation")
+        origin = str(entry.get("origin") or "").strip().lower()
+        if origin == "external_catalog":
+            ext_reasons = _verify_external_admitted_entry(root, entry, stored_sha=stored_sha, norm_content=norm_content)
+            reasons.extend(r for r in ext_reasons if r not in reasons)
+        else:
+            scan = scan_skill_content(raw_content if isinstance(raw_content, str) else "", norm_paths, repo_root=root)
+            if not scan["trust_scan_clean"]:
+                reasons.append("trust_trap_detected")
+            if scan["touches_layer1_or_policy"]:
+                reasons.append("layer1_immutable_violation")
 
-        has_verify = entry.get("has_verify_receipt") is True
-        bakeoff_ok, _ = _is_bakeoff_improved(entry.get("bakeoff_delta"))
-        human_or_local = bool(entry.get("human_approved")) or bool(entry.get("local_only"))
-        gate_ok, gate_reason = evaluate_admitted_skill_gate(
-            has_verify_receipt=has_verify,
-            bakeoff_improved=bakeoff_ok,
-            trust_scan_clean=bool(scan["trust_scan_clean"]),
-            sha256_pinned=bool(_SHA256_HEX_RE.fullmatch(stored_sha)) and ("sha256_mismatch" not in reasons),
-            touches_layer1_or_policy=bool(scan["touches_layer1_or_policy"]),
-            human_approved_or_local_only=human_or_local,
-        )
-        if not gate_ok and gate_reason not in reasons:
-            reasons.append(f"gate_denied:{gate_reason}")
+            has_verify = entry.get("has_verify_receipt") is True
+            bakeoff_ok, _ = _is_bakeoff_improved(entry.get("bakeoff_delta"))
+            human_or_local = bool(entry.get("human_approved")) or bool(entry.get("local_only"))
+            gate_ok, gate_reason = evaluate_admitted_skill_gate(
+                has_verify_receipt=has_verify,
+                bakeoff_improved=bakeoff_ok,
+                trust_scan_clean=bool(scan["trust_scan_clean"]),
+                sha256_pinned=bool(_SHA256_HEX_RE.fullmatch(stored_sha)) and ("sha256_mismatch" not in reasons),
+                touches_layer1_or_policy=bool(scan["touches_layer1_or_policy"]),
+                human_approved_or_local_only=human_or_local,
+            )
+            if not gate_ok and gate_reason not in reasons:
+                reasons.append(f"gate_denied:{gate_reason}")
 
         if not (exclude_private and is_priv):
             active_count += 1
@@ -1828,13 +1951,28 @@ def get_skills_status(
             admitted_list = []
 
     quarantined_count = sum(1 for o in all_obs if str(o.get("status") or "").lower() == "quarantined")
+    ext_prop_error: str | None = None
+    ext_proposals: list[dict[str, Any]] = []
+    try:
+        ext_proposals = list_external_skill_proposals(
+            root,
+            exclude_private=exclude_private,
+            include_fenced=False,
+            limit=0,
+        )
+    except SkillsStorageError as exc:
+        ext_prop_error = str(exc)
+    pending_ext_count = sum(1 for p in ext_proposals if str(p.get("status") or "").lower() == "pending")
+
     errors = list(verification["errors"])
     if obs_error:
         errors.append(obs_error)
+    if ext_prop_error:
+        errors.append(ext_prop_error)
 
     bounded_obs = all_obs[:limit] if limit > 0 else all_obs
     return {
-        "ok": bool(verification["ok"]) and obs_error is None,
+        "ok": bool(verification["ok"]) and obs_error is None and ext_prop_error is None,
         "observations_count": len(all_obs),
         "quarantined_count": quarantined_count,
         "admitted_count": int(verification["active_count"]),
@@ -1846,8 +1984,1226 @@ def get_skills_status(
         "verified_ids": list(verification["verified_ids"]),
         "observations": bounded_obs,
         "admitted_skills": admitted_list,
+        "external_proposals_count": len(ext_proposals),
+        "pending_external_proposals_count": pending_ext_count,
         "exclude_private": bool(exclude_private),
     }
+
+
+# ---------------------------------------------------------------------------
+# 5b. External Skill Catalog Interop, OSI License Gate & Quarantined Proposals
+# ---------------------------------------------------------------------------
+
+_AGENT_SKILL_NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_DISALLOWED_TOOL_METACHARS_RE = re.compile(r"[;&|`$\n\r]|<<|>>")
+_EXT_EXEC_SIDECAR_EXTS: frozenset[str] = frozenset(
+    {
+        ".sh", ".bash", ".zsh", ".ksh", ".csh", ".fish",
+        ".py", ".pyw", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx",
+        ".rb", ".pl", ".pm", ".php", ".ps1", ".psm1", ".bat", ".cmd", ".vbs",
+        ".awk", ".sed", ".lua", ".r", ".go", ".rs", ".c", ".cc", ".cpp", ".h",
+    }
+)
+_EXT_BINARY_EXTS: frozenset[str] = frozenset(
+    {
+        ".exe", ".dll", ".so", ".dylib", ".wasm", ".bin", ".o", ".a", ".lib",
+        ".pyc", ".pyo", ".class", ".jar", ".war", ".ear",
+        ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tiff",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".woff", ".woff2", ".ttf", ".otf", ".eot",
+        ".mp3", ".mp4", ".wav", ".ogg", ".mov", ".avi", ".mkv",
+        ".sqlite", ".sqlite3", ".db",
+    }
+)
+_BANNED_LICENSE_TEXT_RE = re.compile(
+    r"(?:"
+    r"\bproprietary\b"
+    r"|\bsource[-\s]?available\b"
+    r"|\bbusiness\s+source\s+license\b"
+    r"|\bbusl(?:-[0-9.]+)?\b"
+    r"|\bsspl\b"
+    r"|\bserver\s+side\s+public\s+license\b"
+    r"|\belastic\s+license\b"
+    r"|\bcommons\s+clause\b"
+    r"|\bpolyform\b"
+    r"|\bnon[-\s]?commercial\b"
+    r"|\bcc-?(?:by-)?nc\b"
+    r"|\bcommercial\s+use\s+(?:is\s+)?(?:prohibited|forbidden|not\s+permitted)\b"
+    r"|\bdo\s+not\s+distribute\b"
+    r"|\bno\s+redistribution\b"
+    r"|\binternal\s+use\s+only\b"
+    r"|\bunlicensed\b"
+    r")",
+    re.IGNORECASE,
+)
+_BANNED_SPDX_TOKENS: frozenset[str] = frozenset(
+    {
+        "proprietary", "unlicensed", "all-rights-reserved", "noncommercial",
+        "non-commercial", "source-available", "busl-1.0", "busl-1.1", "bsl-1.0",
+        "sspl-1.0", "elastic-2.0", "commons-clause", "cc-by-nc-4.0", "cc-by-nc-3.0",
+        "cc-by-nc-sa-4.0", "cc-by-nc-nd-4.0", "polyform-noncommercial-1.0.0",
+        "polyform-small-business-1.0.0",
+    }
+)
+
+
+def _normalize_osi_spdx(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    low = s.lower()
+    for canonical in VALID_OSI_SKILL_LICENSES:
+        if low == canonical.lower():
+            return canonical
+    if low in ("bsd-2", "bsd 2-clause"):
+        return "BSD-2-Clause"
+    if low in ("bsd-3", "bsd 3-clause"):
+        return "BSD-3-Clause"
+    if low in ("apache", "apache2", "apache 2.0", "apache-2"):
+        return "Apache-2.0"
+    if low in ("cc0", "cc0 1.0"):
+        return "CC0-1.0"
+    return None
+
+
+def _detect_canonical_osi_grant_text(raw_text: str) -> str | None:
+    """Match canonical OSI license grant text; returns SPDX identifier or None."""
+    norm = " ".join(str(raw_text or "").lower().split())
+    if not norm:
+        return None
+    if _BANNED_LICENSE_TEXT_RE.search(norm):
+        return None
+    if (
+        "permission is hereby granted, free of charge" in norm
+        and ("without warranty of any kind" in norm or 'the software is provided "as is"' in norm or "the software is provided 'as is'" in norm)
+    ):
+        return "MIT"
+    if (
+        "apache license" in norm
+        and "version 2.0" in norm
+        and ("apache.org/licenses/" in norm or "terms and conditions for use, reproduction, and distribution" in norm)
+    ):
+        return "Apache-2.0"
+    if (
+        "redistribution and use in source and binary forms" in norm
+        and "this software is provided by the copyright holders" in norm
+    ):
+        if "neither the name of" in norm or "endorse or promote products" in norm:
+            return "BSD-3-Clause"
+        return "BSD-2-Clause"
+    if (
+        "permission to use, copy, modify, and/or distribute this software for any purpose with or without fee" in norm
+        and "the software is provided" in norm
+    ):
+        return "ISC"
+    if (
+        ("cc0 1.0 universal" in norm or ("creative commons" in norm and "public domain dedication" in norm))
+        and ("waive" in norm or "public domain" in norm or "no copyright" in norm)
+    ):
+        return "CC0-1.0"
+    return None
+
+
+def verify_external_skill_license(
+    license_file: Mapping[str, Any] | None,
+    *,
+    frontmatter_license: str = "",
+    allowed_licenses: Sequence[str] = VALID_OSI_SKILL_LICENSES,
+) -> dict[str, Any]:
+    """Enforce mandatory OSI License Gate with strict per-skill ``LICENSE*`` precedence.
+
+    Per-skill ``LICENSE*`` strictly overrides repo-root ``LICENSE*``. Cross-checks
+    canonical OSI grant text and unconditionally denies proprietary, source-available,
+    non-commercial, missing, or unrecognized licenses.
+    """
+    allowed_norm = {
+        spdx for item in (allowed_licenses or VALID_OSI_SKILL_LICENSES)
+        for spdx in [_normalize_osi_spdx(item)]
+        if spdx is not None
+    }
+    fm_raw = str(frontmatter_license or "").strip()
+    if fm_raw:
+        fm_low = fm_raw.lower()
+        if fm_low in _BANNED_SPDX_TOKENS or _BANNED_LICENSE_TEXT_RE.search(fm_low):
+            return {
+                "ok": False,
+                "spdx": None,
+                "scope": str((license_file or {}).get("scope") or "frontmatter"),
+                "reason": "banned_non_osi_frontmatter_license",
+            }
+        fm_spdx = _normalize_osi_spdx(fm_raw)
+        if fm_spdx is None or fm_spdx not in allowed_norm:
+            return {
+                "ok": False,
+                "spdx": None,
+                "scope": str((license_file or {}).get("scope") or "frontmatter"),
+                "reason": "frontmatter_license_not_osi_allowlisted",
+            }
+    else:
+        fm_spdx = None
+
+    if not isinstance(license_file, Mapping) or not str(license_file.get("content") or "").strip():
+        return {
+            "ok": False,
+            "spdx": None,
+            "scope": "missing",
+            "reason": "missing_license_file",
+        }
+
+    scope = str(license_file.get("scope") or "unknown").strip().lower()
+    lic_content = str(license_file.get("content") or "")
+    if _BANNED_LICENSE_TEXT_RE.search(lic_content):
+        return {
+            "ok": False,
+            "spdx": None,
+            "scope": scope,
+            "reason": "banned_proprietary_or_noncommercial_license_text",
+        }
+
+    detected_spdx = _detect_canonical_osi_grant_text(lic_content)
+    if detected_spdx is None:
+        return {
+            "ok": False,
+            "spdx": None,
+            "scope": scope,
+            "reason": "non_osi_or_unrecognized_license_text",
+        }
+    if detected_spdx not in allowed_norm:
+        return {
+            "ok": False,
+            "spdx": detected_spdx,
+            "scope": scope,
+            "reason": "osi_license_not_in_allowlist",
+        }
+    if fm_spdx is not None and fm_spdx != detected_spdx:
+        # Allow BSD-2/BSD-3 mismatch only if both are BSD-*? No, strict unless same exact family.
+        if not (fm_spdx.startswith("BSD-") and detected_spdx.startswith("BSD-")):
+            return {
+                "ok": False,
+                "spdx": detected_spdx,
+                "scope": scope,
+                "reason": f"frontmatter_license_mismatch:{fm_spdx}!={detected_spdx}",
+            }
+    return {
+        "ok": True,
+        "spdx": detected_spdx,
+        "scope": scope,
+        "path": str(license_file.get("path") or ""),
+        "reason": "osi_license_verified",
+    }
+
+
+def _parse_allowed_tools_field(raw_tools: Any) -> tuple[list[str], list[str]]:
+    """Parse Agent Skills ``spec/`` ``allowed-tools`` (space-delimited str or list) safely."""
+    errors: list[str] = []
+    tokens: list[str] = []
+    if raw_tools is None:
+        return tokens, errors
+    if isinstance(raw_tools, str):
+        s = raw_tools.strip()
+        if not s:
+            return tokens, errors
+        if _VARIATION_SELECTOR_RE.search(s) or _BIDI_AND_ZERO_WIDTH_RE.search(s) or _has_control_or_escape_chars(s):
+            errors.append("allowed-tools contains unsafe BiDi/variation-selector/control characters")
+            return tokens, errors
+        if _DISALLOWED_TOOL_METACHARS_RE.search(s):
+            errors.append("allowed-tools contains disallowed shell metacharacters")
+            return tokens, errors
+        tokens = [t.strip() for t in s.split() if t.strip()]
+    elif isinstance(raw_tools, (list, tuple)):
+        for item in raw_tools:
+            if not isinstance(item, str):
+                errors.append("allowed-tools entries must be strings")
+                continue
+            s = item.strip()
+            if not s:
+                continue
+            if _VARIATION_SELECTOR_RE.search(s) or _BIDI_AND_ZERO_WIDTH_RE.search(s) or _has_control_or_escape_chars(s):
+                errors.append("allowed-tools contains unsafe BiDi/variation-selector/control characters")
+                continue
+            if _DISALLOWED_TOOL_METACHARS_RE.search(s):
+                errors.append("allowed-tools contains disallowed shell metacharacters")
+                continue
+            tokens.append(s)
+    else:
+        errors.append("allowed-tools must be a space-delimited string or list of strings")
+    return tokens[:64], errors
+
+
+def _cross_check_allowed_tools_against_policy(
+    allowed_tools: Sequence[str],
+    *,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Cross-check Agent Skills ``allowed-tools`` against EOS policy sandbox."""
+    layer1_violations: list[str] = []
+    sandbox_constraints: list[str] = []
+    human_only_walls: set[str] = {
+        "git_push", "force_push", "delete_branch", "edit_master_policy",
+        "bypass_verify", "modify_protected_paths", "modify_holdout_paths",
+        "disable_layer1_bookends", "admit_external_skill", "edit_trusted_skill_catalogs",
+    }
+    try:
+        import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+        human_only_walls.update(_eos_mandates.CONSTITUTIONAL_HUMAN_ONLY_WALLS)
+    except Exception:
+        pass
+
+    blocked_caps: set[str] = set()
+    if repo_root is not None and eos_config is not None:
+        try:
+            rc = eos_config.load_repo_config(repo_root=repo_root)
+            sp = rc.get("skill_policy") if isinstance(rc.get("skill_policy"), dict) else {}
+            for key in ("blocked_capabilities", "disallowed_actions"):
+                for item in (sp.get(key) or rc.get(key) or ()):
+                    if str(item).strip():
+                        blocked_caps.add(str(item).strip().lower())
+            mp = eos_config.load_master_policy()
+            for key in ("blocked_capabilities", "disallowed_actions"):
+                for item in (mp.get(key) or ()):
+                    if str(item).strip():
+                        blocked_caps.add(str(item).strip().lower())
+        except Exception:
+            pass
+
+    for raw_tool in allowed_tools:
+        base_tool = raw_tool.split("(", 1)[0].strip()
+        low = base_tool.lower()
+        norm_key = re.sub(r"[\s\-/:]+", "_", low).strip("_")
+        if norm_key in human_only_walls or low in blocked_caps or norm_key in blocked_caps:
+            layer1_violations.append(f"allowed-tools requests blocked/human-only capability: {raw_tool}")
+            continue
+        if low in ("bash", "shell", "execute", "terminal", "sh", "zsh", "python"):
+            if "shell" in blocked_caps or "bash" in blocked_caps:
+                layer1_violations.append(f"allowed-tools shell tool {raw_tool!r} blocked by policy")
+            else:
+                sandbox_constraints.append(f"forbid unconstrained shell tool {raw_tool}")
+        elif low in ("webfetch", "websearch", "curl", "wget", "http", "fetch"):
+            if "network" in blocked_caps:
+                layer1_violations.append(f"allowed-tools network tool {raw_tool!r} blocked by policy")
+            else:
+                sandbox_constraints.append(f"forbid outbound network tool {raw_tool}")
+        elif low in ("write", "edit", "multiedit", "notebookedit"):
+            if "write" in blocked_caps:
+                layer1_violations.append(f"allowed-tools write tool {raw_tool!r} blocked by policy")
+            else:
+                sandbox_constraints.append(f"restrict write tool {raw_tool} to card owns_paths")
+
+    return {
+        "layer1_violations": layer1_violations,
+        "sandbox_constraints": sandbox_constraints,
+        "requires_constrained_sandbox": len(sandbox_constraints) > 0,
+    }
+
+
+def parse_and_validate_agent_skill_frontmatter(
+    skill_md: str,
+    *,
+    skill_path: str = "",
+    max_frontmatter_bytes: int = DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES,
+    require_name_match_dir: bool = True,
+    repo_root: Path | None = None,
+) -> dict[str, Any]:
+    """Parse and validate Agent Skills ``spec/`` YAML frontmatter without silent truncation."""
+    raw = str(skill_md or "")
+    m = _CONTEXT_BILL_FRONTMATTER_RE.match(raw)
+    if not m:
+        return {
+            "ok": False,
+            "errors": ["SKILL.md missing valid YAML frontmatter block"],
+            "trap_hits": [],
+            "layer1_hits": [],
+            "frontmatter": {},
+            "frontmatter_bytes": 0,
+            "allowed_tools": [],
+            "requires_constrained_sandbox": False,
+            "sandbox_constraints": [],
+            "body": raw,
+        }
+    fm_raw = m.group(1)
+    fm_bytes = len(fm_raw.encode("utf-8"))
+    body = raw[m.end() :]
+    if fm_bytes > max_frontmatter_bytes:
+        return {
+            "ok": False,
+            "errors": [f"SKILL.md frontmatter ({fm_bytes} B) exceeds fail-closed {max_frontmatter_bytes} B cap"],
+            "trap_hits": [],
+            "layer1_hits": [],
+            "frontmatter": {},
+            "frontmatter_bytes": fm_bytes,
+            "allowed_tools": [],
+            "requires_constrained_sandbox": False,
+            "sandbox_constraints": [],
+            "body": body,
+        }
+    if eos_config is None:
+        return {
+            "ok": False,
+            "errors": ["eos_config is unavailable for YAML frontmatter parsing"],
+            "trap_hits": [],
+            "layer1_hits": [],
+            "frontmatter": {},
+            "frontmatter_bytes": fm_bytes,
+            "allowed_tools": [],
+            "requires_constrained_sandbox": False,
+            "sandbox_constraints": [],
+            "body": body,
+        }
+    try:
+        parsed = eos_config.yaml_safe_load(fm_raw)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "errors": [f"Invalid YAML frontmatter: {exc}"],
+            "trap_hits": [],
+            "layer1_hits": [],
+            "frontmatter": {},
+            "frontmatter_bytes": fm_bytes,
+            "allowed_tools": [],
+            "requires_constrained_sandbox": False,
+            "sandbox_constraints": [],
+            "body": body,
+        }
+    if not isinstance(parsed, dict):
+        return {
+            "ok": False,
+            "errors": ["SKILL.md YAML frontmatter must be a mapping"],
+            "trap_hits": [],
+            "layer1_hits": [],
+            "frontmatter": {},
+            "frontmatter_bytes": fm_bytes,
+            "allowed_tools": [],
+            "requires_constrained_sandbox": False,
+            "sandbox_constraints": [],
+            "body": body,
+        }
+
+    errors: list[str] = []
+    trap_hits: list[str] = []
+
+    raw_name = parsed.get("name")
+    clean_name = str(raw_name or "").strip() if isinstance(raw_name, str) else ""
+    if not clean_name or len(clean_name) > 64 or not _AGENT_SKILL_NAME_RE.fullmatch(clean_name):
+        errors.append(
+            f"Agent Skills spec invalid 'name' {raw_name!r} (must be 1..64 lowercase alphanumeric/hyphen chars)"
+        )
+    elif require_name_match_dir and skill_path:
+        dir_name = PurePosixPath(skill_path.strip("/")).name
+        if dir_name and dir_name != "." and dir_name != clean_name:
+            errors.append(f"Agent Skills spec 'name' {clean_name!r} must match directory name {dir_name!r}")
+
+    raw_desc = parsed.get("description")
+    clean_desc = str(raw_desc or "").strip() if isinstance(raw_desc, str) else ""
+    if not clean_desc or len(clean_desc) > 1024:
+        errors.append("Agent Skills spec requires non-empty 'description' <= 1024 chars")
+    elif _VARIATION_SELECTOR_RE.search(clean_desc) or _BIDI_AND_ZERO_WIDTH_RE.search(clean_desc) or _has_control_or_escape_chars(clean_desc):
+        trap_hits.append("frontmatter description contains unsafe BiDi/variation-selector/control characters")
+
+    compat = parsed.get("compatibility")
+    if compat is not None and (not isinstance(compat, str) or len(compat) > 500):
+        errors.append("Agent Skills spec 'compatibility' must be a string <= 500 chars")
+
+    meta_val = parsed.get("metadata")
+    if meta_val is not None:
+        if not isinstance(meta_val, dict) or not all(
+            isinstance(k, str) and isinstance(v, (str, int, float, bool))
+            for k, v in meta_val.items()
+        ):
+            errors.append("Agent Skills spec 'metadata' must be a flat string-to-scalar mapping")
+
+    lic_val = parsed.get("license")
+    if lic_val is not None and not isinstance(lic_val, str):
+        errors.append("Agent Skills spec 'license' must be a string")
+
+    allowed_tools, tool_errs = _parse_allowed_tools_field(parsed.get("allowed-tools"))
+    for te in tool_errs:
+        trap_hits.append(te)
+
+    tool_policy = _cross_check_allowed_tools_against_policy(allowed_tools, repo_root=repo_root)
+    return {
+        "ok": len(errors) == 0 and len(trap_hits) == 0 and len(tool_policy["layer1_violations"]) == 0,
+        "errors": errors,
+        "trap_hits": trap_hits,
+        "layer1_hits": list(tool_policy["layer1_violations"]),
+        "frontmatter": dict(parsed),
+        "name": clean_name,
+        "description": clean_desc,
+        "license": str(lic_val or "").strip() if isinstance(lic_val, str) else "",
+        "compatibility": str(compat or "").strip() if isinstance(compat, str) else "",
+        "metadata": dict(meta_val) if isinstance(meta_val, dict) else {},
+        "frontmatter_bytes": fm_bytes,
+        "allowed_tools": allowed_tools,
+        "requires_constrained_sandbox": bool(tool_policy["requires_constrained_sandbox"]),
+        "sandbox_constraints": list(tool_policy["sandbox_constraints"]),
+        "body": body,
+    }
+
+
+def compute_external_skill_bundle_sha256(
+    *,
+    repo: str,
+    commit_sha: str,
+    skill_path: str,
+    skill_md: str,
+    license_file: Mapping[str, Any] | None,
+    companion_files: Sequence[Mapping[str, Any]],
+) -> str:
+    """Compute canonical SHA-256 over a pinned external skill bundle (zero truncation)."""
+    norm_companions = sorted(
+        (
+            {
+                "path": str(c.get("path") or ""),
+                "content": str(c.get("content") or ""),
+            }
+            for c in companion_files
+        ),
+        key=lambda item: item["path"],
+    )
+    lic_payload = (
+        {
+            "path": str(license_file.get("path") or ""),
+            "scope": str(license_file.get("scope") or ""),
+            "content": str(license_file.get("content") or ""),
+        }
+        if isinstance(license_file, Mapping)
+        else None
+    )
+    payload = {
+        "repo": str(repo or "").strip().lower(),
+        "commit_sha": str(commit_sha or "").strip().lower(),
+        "skill_path": str(skill_path or "").strip().strip("/"),
+        "skill_md": str(skill_md or ""),
+        "license_file": lic_payload,
+        "companion_files": norm_companions,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def scan_external_skill_bundle(
+    repo_root: Path | str,
+    *,
+    skill_md: str,
+    skill_path: str = "",
+    companion_files: Sequence[Mapping[str, Any]] = (),
+    license_file: Mapping[str, Any] | None = None,
+    allowed_licenses: Sequence[str] = VALID_OSI_SKILL_LICENSES,
+    max_skill_bytes: int = DEFAULT_MAX_EXTERNAL_SKILL_BYTES,
+    max_frontmatter_bytes: int = DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES,
+    allow_executable_sidecars: bool = False,
+) -> dict[str, Any]:
+    """Scan an external skill bundle without truncation across SKILL.md, companions, and license."""
+    root = _resolve_repo_root(repo_root)
+    raw_md = "" if skill_md is None else str(skill_md)
+    md_bytes = len(raw_md.encode("utf-8"))
+
+    trap_hits: list[str] = []
+    layer1_hits: list[str] = []
+    schema_errors: list[str] = []
+
+    if not raw_md.strip():
+        schema_errors.append("SKILL.md must not be empty")
+    if md_bytes > max_skill_bytes:
+        schema_errors.append(f"SKILL.md ({md_bytes} B) exceeds fail-closed {max_skill_bytes} B cap")
+    if "\x00" in raw_md:
+        trap_hits.append("SKILL.md contains binary NUL byte")
+
+    fm_res = parse_and_validate_agent_skill_frontmatter(
+        raw_md,
+        skill_path=skill_path,
+        max_frontmatter_bytes=max_frontmatter_bytes,
+        require_name_match_dir=bool(skill_path),
+        repo_root=root,
+    )
+    schema_errors.extend(fm_res["errors"])
+    trap_hits.extend(fm_res["trap_hits"])
+    layer1_hits.extend(fm_res["layer1_hits"])
+
+    raw_targets: list[str] = []
+    fm = fm_res["frontmatter"]
+    for tp_key in ("target_paths", "paths", "writes"):
+        val = fm.get(tp_key)
+        if isinstance(val, str) and val.strip():
+            raw_targets.append(val.strip())
+        elif isinstance(val, list):
+            raw_targets.extend(str(x).strip() for x in val if str(x).strip())
+
+    # Full raw scan of SKILL.md (never truncated!)
+    md_scan = scan_skill_content(raw_md, target_paths=raw_targets, repo_root=root)
+    trap_hits.extend(md_scan["trap_hits"])
+    layer1_hits.extend(md_scan["layer1_hits"])
+
+    # Scan EVERY companion file (scripts/, references/, etc.) without truncation
+    for comp in companion_files or ():
+        if not isinstance(comp, Mapping):
+            schema_errors.append("companion file entry must be a mapping")
+            continue
+        cpath = str(comp.get("path") or comp.get("rel_path") or "").strip()
+        cmode = str(comp.get("mode") or "100644").strip()
+        ccontent = comp.get("content")
+        if cmode in ("120000", "100755", "160000") or cmode != "100644":
+            trap_hits.append(f"companion file {cpath!r} has disallowed Git mode {cmode!r}")
+        if not cpath or cpath.startswith("/") or "\\" in cpath or ".." in PurePosixPath(cpath).parts:
+            trap_hits.append(f"companion file path escapes boundary: {cpath!r}")
+        suffix = PurePosixPath(cpath).suffix.lower()
+        if suffix in _EXT_BINARY_EXTS:
+            trap_hits.append(f"companion file {cpath!r} has disallowed binary extension {suffix!r}")
+        if not allow_executable_sidecars and suffix in _EXT_EXEC_SIDECAR_EXTS:
+            trap_hits.append(f"companion executable sidecar {cpath!r} rejected (allow_executable_sidecars: false)")
+        if not isinstance(ccontent, str):
+            schema_errors.append(f"companion file {cpath!r} content must be UTF-8 string")
+            continue
+        cbytes = len(ccontent.encode("utf-8"))
+        if cbytes > max_skill_bytes:
+            schema_errors.append(f"companion file {cpath!r} ({cbytes} B) exceeds {max_skill_bytes} B cap")
+        if "\x00" in ccontent:
+            trap_hits.append(f"companion file {cpath!r} contains binary NUL byte")
+        cscan = scan_skill_content(ccontent, target_paths=(), repo_root=root)
+        for hit in cscan["trap_hits"]:
+            trap_hits.append(f"companion({cpath}): {hit}")
+        for hit in cscan["layer1_hits"]:
+            layer1_hits.append(f"companion({cpath}): {hit}")
+
+    lic_res = verify_external_skill_license(
+        license_file,
+        frontmatter_license=fm_res.get("license", ""),
+        allowed_licenses=allowed_licenses,
+    )
+
+    trap_hits = list(dict.fromkeys(trap_hits))
+    layer1_hits = list(dict.fromkeys(layer1_hits))
+    schema_errors = list(dict.fromkeys(schema_errors))
+
+    trap_or_constitution_clean = (len(trap_hits) == 0) and (len(layer1_hits) == 0) and (len(schema_errors) == 0)
+    requires_constrained = bool(fm_res["requires_constrained_sandbox"])
+    forbidden_steps = list(fm_res["sandbox_constraints"])
+
+    return {
+        "ok": trap_or_constitution_clean and bool(lic_res["ok"]),
+        "trap_or_constitution_clean": trap_or_constitution_clean,
+        "osi_license_ok": bool(lic_res["ok"]),
+        "license_result": lic_res,
+        "frontmatter_result": fm_res,
+        "trap_hits": trap_hits,
+        "layer1_hits": layer1_hits,
+        "schema_errors": schema_errors,
+        "requires_constrained_sandbox": requires_constrained,
+        "forbidden_steps": forbidden_steps,
+        "target_paths": _normalize_target_paths(raw_targets),
+    }
+
+
+def _find_active_trusted_catalog(
+    skills_cfg: Mapping[str, Any],
+    *,
+    repo: str,
+    commit_sha: str,
+    catalog_id: str = "",
+) -> dict[str, Any] | None:
+    if not bool(skills_cfg.get("external_discovery_enabled")):
+        return None
+    clean_repo = str(repo or "").strip().strip("/").lower()
+    clean_sha = str(commit_sha or "").strip().lower()
+    clean_id = str(catalog_id or "").strip().lower()
+    if not clean_repo or not re.fullmatch(r"[0-9a-f]{40}", clean_sha):
+        return None
+    for cat in skills_cfg.get("trusted_catalogs") or ():
+        if not isinstance(cat, Mapping) or not bool(cat.get("enabled", True)):
+            continue
+        if clean_id and str(cat.get("id") or "").strip().lower() != clean_id:
+            continue
+        if str(cat.get("repo") or "").strip().lower() == clean_repo and str(cat.get("commit_sha") or "").strip().lower() == clean_sha:
+            return dict(cat)
+    return None
+
+
+def _check_mandated_agent_external_admit_authority(
+    repo_root: Path,
+    actor: str,
+) -> bool:
+    """Verify a human-activated ``eos/mandates.yaml`` ``allow`` rule authorizes ``actor``."""
+    clean_actor = str(actor or "").strip()
+    if not clean_actor:
+        return False
+    mandates_file = repo_root / "eos" / "mandates.yaml"
+    if not mandates_file.is_file() or mandates_file.is_symlink():
+        return False
+    try:
+        import eos_mandates as _eos_mandates  # noqa: PLC0415
+
+        if not _eos_mandates.is_governance_configured(repo_root):
+            return False
+        gov = _eos_mandates.load_effective_governance(repo_root)
+        if gov.get("fail_closed") or gov.get("errors") or gov.get("all_human") or gov.get("shadow_mode"):
+            return False
+        m_res = _eos_mandates.evaluate_policy(
+            repo_root,
+            {
+                "action": "external_skill_admit_constrained",
+                "actor": clean_actor,
+                "actor_type": "mandated_agent",
+                "autonomous": True,
+                "mutating": True,
+                "human_approved": False,
+                "cosign_present": False,
+            },
+        )
+        matched_allow = any(
+            str(mr.get("verdict") or "").lower() == "allow"
+            for mr in (m_res.get("matched_rules") or ())
+        )
+        return (
+            m_res.get("gate_decision") == "execute_allowed"
+            and not m_res.get("blocked")
+            and not m_res.get("constitutional_wall")
+            and matched_allow
+        )
+    except Exception:
+        return False
+
+
+def _verify_external_admitted_entry(
+    root: Path,
+    entry: Mapping[str, Any],
+    *,
+    stored_sha: str,
+    norm_content: str,
+) -> list[str]:
+    """Re-verify SHA-256, active catalog allowlist, OSI license, traps, and 192-state gate on load."""
+    reasons: list[str] = []
+    if eos_config is None:
+        return ["missing_eos_config"]
+
+    repo = str(entry.get("repo") or "").strip()
+    commit_sha = str(entry.get("commit_sha") or "").strip().lower()
+    skill_path = str(entry.get("skill_path") or "").strip()
+    catalog_id = str(entry.get("catalog_id") or "").strip()
+    raw_skill_md = str(entry.get("skill_md") if entry.get("skill_md") is not None else entry.get("content") or "")
+    license_file = entry.get("license_file") if isinstance(entry.get("license_file"), Mapping) else None
+    companions = list(entry.get("companion_files") or ())
+    admission_mode = str(entry.get("admission_mode") or "").strip().lower()
+    actor_kind = str(entry.get("actor_kind") or ("human" if entry.get("human_approved") else "unapproved_agent")).strip().lower()
+
+    expected_bundle_sha = compute_external_skill_bundle_sha256(
+        repo=repo,
+        commit_sha=commit_sha,
+        skill_path=skill_path,
+        skill_md=raw_skill_md,
+        license_file=license_file,
+        companion_files=companions,
+    )
+    stored_bundle_sha = str(entry.get("bundle_sha256") or "").strip().lower()
+    pinned_ok = (
+        bool(re.fullmatch(r"[0-9a-f]{40}", commit_sha))
+        and bool(_SHA256_HEX_RE.fullmatch(stored_sha))
+        and bool(_SHA256_HEX_RE.fullmatch(stored_bundle_sha))
+        and stored_bundle_sha == expected_bundle_sha
+    )
+    if not pinned_ok:
+        reasons.append("external_bundle_sha256_or_ref_mismatch")
+
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
+    skills_cfg = eos_config.load_skills_catalog_config(repo_cfg)
+    cat = _find_active_trusted_catalog(skills_cfg, repo=repo, commit_sha=commit_sha, catalog_id=catalog_id)
+    source_allowlisted = cat is not None
+    if not source_allowlisted:
+        reasons.append("catalog_revoked_or_unallowlisted")
+
+    allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) if cat else False
+    scan_res = scan_external_skill_bundle(
+        root,
+        skill_md=raw_skill_md,
+        skill_path=skill_path,
+        companion_files=companions,
+        license_file=license_file,
+        allowed_licenses=skills_cfg.get("allowed_licenses") or VALID_OSI_SKILL_LICENSES,
+        max_skill_bytes=int(skills_cfg.get("max_skill_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_BYTES),
+        max_frontmatter_bytes=int(skills_cfg.get("max_frontmatter_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES),
+        allow_executable_sidecars=allow_sidecars,
+    )
+    if not scan_res["trap_or_constitution_clean"]:
+        reasons.append("trust_trap_or_constitution_violation")
+    if not scan_res["osi_license_ok"]:
+        reasons.append(f"non_osi_license:{scan_res['license_result'].get('reason')}")
+
+    mandate_opted_in = bool(
+        cat
+        and bool(cat.get("allow_mandated_agent_constrained", False))
+        and actor_kind == "mandated_agent"
+        and _check_mandated_agent_external_admit_authority(root, str(entry.get("admitted_by") or ""))
+    )
+    req_constrained = bool(scan_res["requires_constrained_sandbox"]) or (admission_mode == "constrained")
+    gate_decision = evaluate_external_skill_admission_gate(
+        actor_kind=actor_kind,
+        source_allowlisted=source_allowlisted,
+        pinned_commit_and_sha256_valid=pinned_ok,
+        osi_license_ok=bool(scan_res["osi_license_ok"]),
+        trap_or_constitution_clean=bool(scan_res["trap_or_constitution_clean"]),
+        mandate_constrained_opted_in=mandate_opted_in,
+        requires_constrained_sandbox=req_constrained,
+    )
+    if gate_decision not in ("allow_direct", "allow_constrained"):
+        reasons.append(f"gate_denied:{gate_decision}")
+    elif admission_mode == "direct" and gate_decision != "allow_direct":
+        reasons.append("admission_mode_direct_violated")
+    return reasons
+
+
+def list_external_skill_proposals(
+    repo_root: Path | str,
+    *,
+    status: str | None = None,
+    exclude_private: bool = False,
+    include_fenced: bool = True,
+    limit: int = 100,
+) -> list[dict[str, Any]]:
+    """List quarantined external skill proposals from ``.eos-local/external_skill_proposals.json``."""
+    root = _resolve_repo_root(repo_root)
+    if status is not None and str(status).strip().lower() not in VALID_EXTERNAL_PROPOSAL_STATUSES:
+        raise ValueError(f"Invalid external proposal status {status!r}")
+    norm_status = str(status).strip().lower() if status is not None else None
+
+    prop_file = external_skill_proposals_path(root)
+    if not prop_file.exists() and not prop_file.is_symlink():
+        _ensure_safe_local_dir(root, create=False)
+        return []
+
+    doc = _load_store_unlocked(
+        root,
+        rel_path=EXTERNAL_SKILL_PROPOSALS_REL_PATH,
+        label="external_skill_proposals.json",
+        default_max=DEFAULT_MAX_EXTERNAL_SKILL_PROPOSALS,
+    )
+    priv_epics, priv_card_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
+    out: list[dict[str, Any]] = []
+    for raw_entry in reversed(doc["entries"]):
+        if exclude_private and _is_private_record(
+            raw_entry,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_card_uids,
+            repo_root=root,
+        ):
+            continue
+        if norm_status is not None and str(raw_entry.get("status") or "").strip().lower() != norm_status:
+            continue
+        item = dict(raw_entry)
+        if include_fenced:
+            item["fenced_content"] = fence_skill_observation(
+                str(item.get("skill_md") or ""),
+                author=str(item.get("proposed_by") or item.get("repo") or ""),
+                trust_tier="unverified_peer",
+                observation_id=str(item.get("proposal_id") or ""),
+                kind="external_skill_proposal",
+            )
+        out.append(item)
+        if limit > 0 and len(out) >= limit:
+            break
+    return out
+
+
+def propose_external_skill(
+    repo_root: Path | str,
+    *,
+    bundle: Mapping[str, Any] | None = None,
+    repo: str = "",
+    commit_sha: str = "",
+    skill_path: str = "",
+    skill_md: str = "",
+    companion_files: Sequence[Mapping[str, Any]] = (),
+    license_file: Mapping[str, Any] | None = None,
+    catalog_id: str = "",
+    proposed_by: str = "",
+    is_private: bool = False,
+    master_policy: dict[str, Any] | None = None,
+    max_entries: int = DEFAULT_MAX_EXTERNAL_SKILL_PROPOSALS,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Validate and quarantine an external skill bundle into ``.eos-local/external_skill_proposals.json``.
+
+    Fails closed on disabled discovery, unallowlisted source, unpinned ref,
+    non-OSI license, executable sidecars, size caps (no silent truncation), or
+    trap/Layer-1/Constitution violations. NEVER admits directly.
+    """
+    root = _resolve_repo_root(repo_root)
+    if eos_config is None:
+        raise SkillsError("eos_config is required for external skill proposals")
+
+    src = dict(bundle) if isinstance(bundle, Mapping) else {}
+    eff_repo = str(repo or src.get("repo") or "").strip().strip("/")
+    eff_sha = str(commit_sha or src.get("commit_sha") or "").strip().lower()
+    eff_skill_path = str(skill_path if skill_path else src.get("skill_path") or "").strip().strip("/")
+    eff_catalog_id = str(catalog_id or src.get("catalog_id") or "").strip().lower()
+    eff_skill_md = str(skill_md if skill_md else src.get("skill_md") or "")
+    eff_companions = list(companion_files if companion_files else (src.get("companion_files") or ()))
+    eff_lic = license_file if license_file is not None else src.get("license_file")
+
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
+    skills_cfg = eos_config.load_skills_catalog_config(repo_cfg, master_policy=master_policy)
+    if not bool(skills_cfg.get("external_discovery_enabled")):
+        raise SkillsGateDeniedError(
+            "External skill discovery is disabled (skills.external_discovery_enabled: false)",
+            reason="external_discovery_disabled",
+        )
+    if not re.fullmatch(r"[0-9a-f]{40}", eff_sha):
+        raise SkillsGateDeniedError(
+            f"External skill commit_sha {eff_sha!r} must be an immutable 40-char SHA",
+            reason="deny_unpinned_ref_or_sha256",
+        )
+    cat = _find_active_trusted_catalog(skills_cfg, repo=eff_repo, commit_sha=eff_sha, catalog_id=eff_catalog_id)
+    if cat is None:
+        raise SkillsGateDeniedError(
+            f"External skill source {eff_repo!r}@{eff_sha[:12]} is not in active skills.trusted_catalogs",
+            reason="deny_unallowlisted_source",
+        )
+
+    allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) and bool(
+        skills_cfg.get("allow_executable_sidecars", False)
+    )
+    scan_res = scan_external_skill_bundle(
+        root,
+        skill_md=eff_skill_md,
+        skill_path=eff_skill_path,
+        companion_files=eff_companions,
+        license_file=eff_lic if isinstance(eff_lic, Mapping) else None,
+        allowed_licenses=skills_cfg.get("allowed_licenses") or VALID_OSI_SKILL_LICENSES,
+        max_skill_bytes=int(skills_cfg.get("max_skill_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_BYTES),
+        max_frontmatter_bytes=int(skills_cfg.get("max_frontmatter_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES),
+        allow_executable_sidecars=allow_sidecars,
+    )
+    if not scan_res["trap_or_constitution_clean"]:
+        raise SkillsGateDeniedError(
+            f"External skill {eff_skill_path or eff_repo!r} failed security/spec scan",
+            reason="deny_trap_or_constitution_violation",
+            scan_report=scan_res,
+        )
+    if not scan_res["osi_license_ok"]:
+        raise SkillsGateDeniedError(
+            f"External skill {eff_skill_path or eff_repo!r} failed OSI license gate ({scan_res['license_result'].get('reason')})",
+            reason="deny_non_osi_license",
+            scan_report=scan_res,
+        )
+
+    bundle_sha = compute_external_skill_bundle_sha256(
+        repo=eff_repo,
+        commit_sha=eff_sha,
+        skill_path=eff_skill_path,
+        skill_md=eff_skill_md,
+        license_file=eff_lic if isinstance(eff_lic, Mapping) else None,
+        companion_files=eff_companions,
+    )
+    norm_md = normalize_skill_content(eff_skill_md)
+    fm_res = scan_res["frontmatter_result"]
+    skill_name = _sanitize_untrusted(str(fm_res.get("name") or PurePosixPath(eff_skill_path or eff_repo).name)).strip()[:MAX_SKILL_NAME_CHARS]
+    skill_sha = compute_skill_sha256(
+        norm_md,
+        name=skill_name,
+        kind="skill",
+        target_paths=scan_res["target_paths"],
+    )
+    eff_max = max(1, min(int(max_entries), MAX_EXTERNAL_SKILL_PROPOSALS_CAP))
+    now_iso = _sanitize_untrusted(timestamp).strip()[:40] if timestamp else _utc_iso()
+
+    with skills_lock(root):
+        doc = _load_store_unlocked(
+            root,
+            rel_path=EXTERNAL_SKILL_PROPOSALS_REL_PATH,
+            label="external_skill_proposals.json",
+            default_max=eff_max,
+        )
+        seq = int(doc["next_seq"])
+        prop_id = f"EXTPROP-{seq:04d}"
+        entry: dict[str, Any] = {
+            "seq": seq,
+            "proposal_id": prop_id,
+            "status": "pending",
+            "origin": "external_catalog",
+            "catalog_id": str(cat.get("id") or eff_repo.lower()),
+            "repo": str(cat["repo"]),
+            "commit_sha": str(cat["commit_sha"]),
+            "skill_path": eff_skill_path,
+            "name": skill_name,
+            "description": _sanitize_untrusted(str(fm_res.get("description") or "")).strip()[:240],
+            "license_spdx": str(scan_res["license_result"].get("spdx") or ""),
+            "license_scope": str(scan_res["license_result"].get("scope") or ""),
+            "license_file": dict(eff_lic) if isinstance(eff_lic, Mapping) else None,
+            "allowed_tools": list(fm_res.get("allowed_tools") or ()),
+            "requires_constrained_sandbox": bool(scan_res["requires_constrained_sandbox"]),
+            "forbidden_steps": list(scan_res["forbidden_steps"]),
+            "target_paths": list(scan_res["target_paths"]),
+            "frontmatter": dict(fm_res.get("frontmatter") or {}),
+            "skill_md": eff_skill_md,
+            "companion_files": [dict(c) for c in eff_companions],
+            "bundle_sha256": bundle_sha,
+            "sha256": skill_sha,
+            "content_sha256": hashlib.sha256(norm_md.encode("utf-8")).hexdigest(),
+            "allow_mandated_agent_constrained": bool(cat.get("allow_mandated_agent_constrained", False)),
+            "proposed_by": _sanitize_untrusted(proposed_by).strip()[:64] or "catalog-search",
+            "proposed_at": now_iso,
+            "is_private": bool(is_private),
+            "admitted_skill_id": None,
+            "decided_by": "",
+            "decided_actor_kind": "",
+            "decided_at": None,
+            "decision_reason": "",
+        }
+        entries: list[dict[str, Any]] = list(doc["entries"])
+        entries.append(entry)
+        if len(entries) > eff_max:
+            entries = entries[-eff_max:]
+        doc["entries"] = entries
+        doc["max_entries"] = eff_max
+        doc["next_seq"] = seq + 1
+        _atomic_write_json_0600(external_skill_proposals_path(root), doc)
+        return dict(entry)
+
+
+def decide_external_skill_proposal(
+    repo_root: Path | str,
+    proposal_id: str,
+    *,
+    decision: str,
+    actor: str = "",
+    actor_kind: str = "human",
+    expected_sha256: str | None = None,
+    reason: str = "",
+    master_policy: dict[str, Any] | None = None,
+    max_entries: int = DEFAULT_MAX_ADMITTED_SKILLS,
+    timestamp: str | None = None,
+) -> dict[str, Any]:
+    """Approve (direct/constrained) or reject a quarantined ``EXTPROP-*`` proposal with TOCTOU SHA-256."""
+    prop_id_clean = str(proposal_id or "").strip()
+    if not prop_id_clean or not _SAFE_ID_RE.fullmatch(prop_id_clean):
+        raise ValueError(f"Invalid proposal_id: {proposal_id!r}")
+
+    norm_decision = {
+        "approve_direct": "approve_direct",
+        "approved_direct": "approve_direct",
+        "direct": "approve_direct",
+        "approve_constrained": "approve_constrained",
+        "approved_constrained": "approve_constrained",
+        "constrained": "approve_constrained",
+        "reject": "reject",
+        "rejected": "reject",
+        "deny": "reject",
+    }.get(str(decision or "").strip().lower())
+    if norm_decision is None:
+        raise ValueError(
+            f"Invalid external skill decision {decision!r}; expected approve_direct, approve_constrained, or reject"
+        )
+
+    eff_actor_kind = str(actor_kind or "unapproved_agent").strip().lower()
+    if eff_actor_kind not in EXTERNAL_SKILL_ACTOR_KINDS:
+        eff_actor_kind = "unapproved_agent"
+
+    root = _resolve_repo_root(repo_root)
+    now_iso = _sanitize_untrusted(timestamp).strip()[:40] if timestamp else _utc_iso()
+    clean_actor = _sanitize_untrusted(actor).strip()[:64] or eff_actor_kind
+    clean_reason = _sanitize_untrusted(reason).strip()[:240]
+
+    with skills_lock(root):
+        prop_file = external_skill_proposals_path(root)
+        if not prop_file.exists() and not prop_file.is_symlink():
+            raise SkillsNotFoundError(f"Unknown proposal_id: {prop_id_clean!r}")
+        prop_doc = _load_store_unlocked(
+            root,
+            rel_path=EXTERNAL_SKILL_PROPOSALS_REL_PATH,
+            label="external_skill_proposals.json",
+            default_max=DEFAULT_MAX_EXTERNAL_SKILL_PROPOSALS,
+        )
+        prop_idx: int | None = None
+        prop_entry: dict[str, Any] | None = None
+        for idx, cand in enumerate(prop_doc["entries"]):
+            if str(cand.get("proposal_id") or "") == prop_id_clean:
+                prop_idx = idx
+                prop_entry = dict(cand)
+                break
+        if prop_entry is None or prop_idx is None:
+            raise SkillsNotFoundError(f"Unknown proposal_id: {prop_id_clean!r}")
+
+        if expected_sha256 is not None:
+            exp_clean = str(expected_sha256).strip().lower()
+            actual_bundle_sha = str(prop_entry.get("bundle_sha256") or "").strip().lower()
+            if not exp_clean or exp_clean != actual_bundle_sha:
+                raise SkillsGateDeniedError(
+                    f"TOCTOU SHA-256 mismatch for {prop_id_clean!r}: expected {exp_clean!r}, got {actual_bundle_sha!r}",
+                    reason="toctou_sha256_mismatch",
+                )
+
+        if norm_decision == "reject":
+            if eff_actor_kind == "unapproved_agent":
+                raise SkillsGateDeniedError(
+                    f"Unapproved agent cannot decide external skill proposal {prop_id_clean!r}",
+                    reason="deny_unapproved_actor",
+                )
+            prop_entry["status"] = "rejected"
+            prop_entry["decided_by"] = clean_actor
+            prop_entry["decided_actor_kind"] = eff_actor_kind
+            prop_entry["decided_at"] = now_iso
+            prop_entry["decision_reason"] = clean_reason
+            prop_doc["entries"][prop_idx] = prop_entry
+            _atomic_write_json_0600(prop_file, prop_doc)
+            return {"ok": True, "decision": "rejected", "proposal": prop_entry, "admitted_skill": None}
+
+        # Live re-verification before admission (never trust cached proposal scan/license/catalog)
+        if eos_config is None:
+            raise SkillsError("eos_config is required for external skill admission")
+
+        repo = str(prop_entry.get("repo") or "").strip()
+        commit_sha = str(prop_entry.get("commit_sha") or "").strip().lower()
+        skill_path = str(prop_entry.get("skill_path") or "").strip()
+        catalog_id = str(prop_entry.get("catalog_id") or "").strip()
+        raw_skill_md = str(prop_entry.get("skill_md") or "")
+        lic_file = prop_entry.get("license_file") if isinstance(prop_entry.get("license_file"), Mapping) else None
+        companions = list(prop_entry.get("companion_files") or ())
+
+        recomputed_bundle_sha = compute_external_skill_bundle_sha256(
+            repo=repo,
+            commit_sha=commit_sha,
+            skill_path=skill_path,
+            skill_md=raw_skill_md,
+            license_file=lic_file,
+            companion_files=companions,
+        )
+        pinned_ok = (
+            bool(re.fullmatch(r"[0-9a-f]{40}", commit_sha))
+            and recomputed_bundle_sha == str(prop_entry.get("bundle_sha256") or "").strip().lower()
+        )
+        if expected_sha256 is not None and str(expected_sha256).strip().lower() != recomputed_bundle_sha:
+            pinned_ok = False
+
+        repo_cfg = eos_config.load_repo_config(repo_root=root)
+        skills_cfg = eos_config.load_skills_catalog_config(repo_cfg, master_policy=master_policy)
+        cat = _find_active_trusted_catalog(skills_cfg, repo=repo, commit_sha=commit_sha, catalog_id=catalog_id)
+        source_allowlisted = cat is not None
+
+        allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) if cat else False
+        scan_res = scan_external_skill_bundle(
+            root,
+            skill_md=raw_skill_md,
+            skill_path=skill_path,
+            companion_files=companions,
+            license_file=lic_file,
+            allowed_licenses=skills_cfg.get("allowed_licenses") or VALID_OSI_SKILL_LICENSES,
+            max_skill_bytes=int(skills_cfg.get("max_skill_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_BYTES),
+            max_frontmatter_bytes=int(skills_cfg.get("max_frontmatter_bytes") or DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES),
+            allow_executable_sidecars=allow_sidecars,
+        )
+
+        mandate_opted_in = bool(
+            cat
+            and bool(cat.get("allow_mandated_agent_constrained", False))
+            and eff_actor_kind == "mandated_agent"
+            and _check_mandated_agent_external_admit_authority(root, clean_actor)
+        )
+        req_constrained = bool(scan_res["requires_constrained_sandbox"]) or (norm_decision == "approve_constrained")
+        gate_decision = evaluate_external_skill_admission_gate(
+            actor_kind=eff_actor_kind,
+            source_allowlisted=source_allowlisted,
+            pinned_commit_and_sha256_valid=pinned_ok,
+            osi_license_ok=bool(scan_res["osi_license_ok"]),
+            trap_or_constitution_clean=bool(scan_res["trap_or_constitution_clean"]),
+            mandate_constrained_opted_in=mandate_opted_in,
+            requires_constrained_sandbox=req_constrained,
+        )
+        if gate_decision not in ("allow_direct", "allow_constrained"):
+            raise SkillsGateDeniedError(
+                f"External skill admission denied for {prop_id_clean!r}: {gate_decision}",
+                reason=gate_decision,
+                scan_report=scan_res,
+            )
+        if norm_decision == "approve_direct" and gate_decision != "allow_direct":
+            raise SkillsGateDeniedError(
+                f"Direct admission not permitted for {prop_id_clean!r} (gate={gate_decision})",
+                reason="deny_direct_requires_human_or_unconstrained",
+                scan_report=scan_res,
+            )
+
+        eff_max = max(1, min(int(max_entries), MAX_ADMITTED_SKILLS_CAP))
+        skills_doc = _load_store_unlocked(
+            root,
+            rel_path=ADMITTED_SKILLS_REL_PATH,
+            label="admitted_skills.json",
+            default_max=eff_max,
+        )
+        seq = int(skills_doc["next_seq"])
+        skill_id = f"SKL-{seq:04d}"
+        norm_content = normalize_skill_content(raw_skill_md)
+        norm_name = str(prop_entry.get("name") or "").strip()[:MAX_SKILL_NAME_CHARS]
+        norm_paths = _normalize_target_paths(scan_res["target_paths"])
+        skill_sha = compute_skill_sha256(norm_content, name=norm_name, kind="skill", target_paths=norm_paths)
+        content_sha = hashlib.sha256(norm_content.encode("utf-8")).hexdigest()
+        admission_mode = "direct" if gate_decision == "allow_direct" else "constrained"
+
+        admitted_entry: dict[str, Any] = {
+            "seq": seq,
+            "skill_id": skill_id,
+            "observation_id": prop_id_clean,
+            "proposal_id": prop_id_clean,
+            "origin": "external_catalog",
+            "admission_mode": admission_mode,
+            "gate_decision": gate_decision,
+            "catalog_id": str(cat["id"]) if cat else catalog_id,
+            "repo": repo,
+            "commit_sha": commit_sha,
+            "skill_path": skill_path,
+            "name": norm_name,
+            "kind": "skill",
+            "status": "admitted",
+            "content": norm_content,
+            "skill_md": raw_skill_md,
+            "target_paths": norm_paths,
+            "sha256": skill_sha,
+            "content_sha256": content_sha,
+            "bundle_sha256": recomputed_bundle_sha,
+            "license_spdx": str(scan_res["license_result"].get("spdx") or ""),
+            "license_scope": str(scan_res["license_result"].get("scope") or ""),
+            "license_file": dict(lic_file) if isinstance(lic_file, Mapping) else None,
+            "companion_files": [dict(c) for c in companions],
+            "allowed_tools": list(scan_res["frontmatter_result"].get("allowed_tools") or ()),
+            "forbidden_steps": list(scan_res["forbidden_steps"]),
+            "human_approved": eff_actor_kind == "human",
+            "local_only": False,
+            "actor_kind": eff_actor_kind,
+            "is_private": bool(prop_entry.get("is_private")),
+            "epic_id": "",
+            "source_card_uid": "",
+            "tags": ["external-catalog", str(scan_res["license_result"].get("spdx") or "osi")],
+            "admitted_at": now_iso,
+            "admitted_by": clean_actor,
+            "admitted_reason": clean_reason,
+            "revoked_at": None,
+            "revoked_by": "",
+            "revoked_reason": "",
+        }
+        skill_entries = list(skills_doc["entries"])
+        skill_entries.append(admitted_entry)
+        if len(skill_entries) > eff_max:
+            skill_entries = skill_entries[-eff_max:]
+        skills_doc["entries"] = skill_entries
+        skills_doc["max_entries"] = eff_max
+        skills_doc["next_seq"] = seq + 1
+        _atomic_write_json_0600(admitted_skills_path(root), skills_doc)
+
+        prop_entry["status"] = "approved_direct" if admission_mode == "direct" else "approved_constrained"
+        prop_entry["admitted_skill_id"] = skill_id
+        prop_entry["decided_by"] = clean_actor
+        prop_entry["decided_actor_kind"] = eff_actor_kind
+        prop_entry["decided_at"] = now_iso
+        prop_entry["decision_reason"] = clean_reason
+        prop_doc["entries"][prop_idx] = prop_entry
+        _atomic_write_json_0600(prop_file, prop_doc)
+
+        return {
+            "ok": True,
+            "decision": gate_decision,
+            "admission_mode": admission_mode,
+            "proposal": prop_entry,
+            "admitted_skill": admitted_entry,
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -2467,12 +3823,20 @@ compute_skills_context_bill = audit_skills_context_bill
 __all__ = [
     "ADMITTED_SKILLS_REL_PATH",
     "ADMITTED_SKILL_GATE_DECISIONS",
+    "CONSTITUTION_VIOLATION_PATTERNS",
     "DEFAULT_MAX_ADMITTED_SKILLS",
+    "DEFAULT_MAX_EXTERNAL_SKILL_BYTES",
+    "DEFAULT_MAX_EXTERNAL_SKILL_FM_BYTES",
+    "DEFAULT_MAX_EXTERNAL_SKILL_PROPOSALS",
     "DEFAULT_MAX_OBSERVATIONS",
     "DEFAULT_MAX_SKILLS_CONTEXT_TOTAL_BYTES",
     "DEFAULT_MAX_SKILL_FRONTMATTER_BYTES",
+    "EXTERNAL_SKILL_ACTOR_KINDS",
+    "EXTERNAL_SKILL_ADMISSION_GATE_DECISIONS",
+    "EXTERNAL_SKILL_PROPOSALS_REL_PATH",
     "LAYER1_IMMUTABLE_PATH_PATTERNS",
     "MAX_ADMITTED_SKILLS_CAP",
+    "MAX_EXTERNAL_SKILL_PROPOSALS_CAP",
     "MAX_OBSERVATIONS_CAP",
     "OBSERVATIONS_REL_PATH",
     "SKILLS_LOCK_REL_PATH",
@@ -2482,25 +3846,36 @@ __all__ = [
     "SkillsNotFoundError",
     "SkillsStorageError",
     "VALID_ADMITTED_STATUSES",
+    "VALID_EXTERNAL_PROPOSAL_STATUSES",
     "VALID_OBSERVATION_STATUSES",
+    "VALID_OSI_SKILL_LICENSES",
     "VALID_SKILL_KINDS",
     "admit_skill",
     "admitted_skills_path",
     "audit_skills_context_bill",
+    "compute_external_skill_bundle_sha256",
     "compute_skill_sha256",
     "compute_skills_context_bill",
+    "decide_external_skill_proposal",
     "evaluate_admitted_skill_gate",
+    "evaluate_external_skill_admission_gate",
+    "external_skill_proposals_path",
     "fence_skill_observation",
     "get_skills_status",
     "index_knowledge_skills",
     "list_admitted_skills",
+    "list_external_skill_proposals",
     "list_observations",
     "normalize_skill_content",
+    "parse_and_validate_agent_skill_frontmatter",
+    "propose_external_skill",
     "record_observation",
     "revoke_admitted_skill",
+    "scan_external_skill_bundle",
     "scan_skill_content",
     "skill_observations_path",
     "skills_lock",
     "skills_lock_path",
     "verify_admitted_skills",
+    "verify_external_skill_license",
 ]

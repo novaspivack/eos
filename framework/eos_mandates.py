@@ -131,6 +131,12 @@ CONSTITUTIONAL_HUMAN_ONLY_WALLS: frozenset[str] = frozenset(
         "publish_audit_history_rewrite",
         "models_config_edit",
         "model_router_budget_override",
+        "eos_skill_admit_external",
+        "skill_admit_external",
+        "eos_skill_trusted_catalog_edit",
+        "skill_trusted_catalog_edit",
+        "eos_skill_waiver_decide_human",
+        "skill_waiver_decide_human",
     }
 )
 
@@ -301,6 +307,7 @@ TIER_LOCKED_PATHS: dict[str, tuple[str, ...]] = {
         ".eos-local/canary_state.json",
         ".eos-local/trust_cooloff.json",
         ".eos-local/models.json",
+        ".eos-local/external_skill_proposals.json",
         ".eos-local/**",
         "eos/templates/mandates/**",
     ),

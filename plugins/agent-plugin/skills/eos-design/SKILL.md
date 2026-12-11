@@ -1,6 +1,7 @@
 ---
 name: eos-design
 description: Run EOS Rigorous Design Loop — anti-bloat triage (<30 LOC skip), 4-mode classification, optional host design skill, >=2 role-matched cold critics, visual QA, and owner/skeptic sign-off.
+license: AGPL-3.0
 ---
 
 # /eos-design — Rigorous Multi-Critic Design Loop

@@ -1,6 +1,7 @@
 ---
 name: eos-govern
 description: Govern EOS v1.9.1 Constitution (Layer 0.5), 3-Choice Policy Studio mandates, DEC-* resolution/rollback, eos guard /freeze, and wait-human/archive/trash lifecycle.
+license: AGPL-3.0
 ---
 
 # /eos-govern — Governance, Mandates, Decisions & Lifecycle

@@ -487,6 +487,16 @@ HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "eos_skeptic_skip",
         "skeptic_skip",
         "skeptic-skip",
+        # v1.9.4 External skill admission / catalog edit / human waiver walls
+        "eos_skill_admit_external",
+        "skill_admit_external",
+        "skill-admit-external",
+        "eos_skill_trusted_catalog_edit",
+        "skill_trusted_catalog_edit",
+        "skill-trusted-catalog-edit",
+        "eos_skill_waiver_decide_human",
+        "skill_waiver_decide_human",
+        "skill-waiver-decide-human",
     }
 )
 _HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = HUMAN_ONLY_ESCAPE_TOOLS
@@ -6217,6 +6227,95 @@ def _tool_skills_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[st
     return payload
 
 
+def _tool_skills_catalog_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    query = str(args.get("query") or "").strip()
+    catalog_id = str(args.get("catalog_id") or "").strip()
+    repo_slug = str(args.get("repo") or "").strip()
+    limit = max(1, min(50, int(args.get("limit") or 20)))
+
+    try:
+        import eos_remote_transport as _eos_rt  # noqa: PLC0415
+    except ImportError:
+        from . import eos_remote_transport as _eos_rt  # type: ignore[no-redef]
+
+    res = _eos_rt.search_external_skill_catalog(
+        server.repo_root,
+        query=query,
+        catalog_id=catalog_id,
+        repo=repo_slug,
+        limit=limit,
+    )
+    payload: dict[str, Any] = {
+        **res,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "privacy_gate_verdict": gate_verdict,
+        "multi_user": sec_ctx["multi_user"],
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
+def _tool_skills_propose_external(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    eff_actor = _scrub_mcp_lifecycle_actor(server.agent, fallback="cos-agent")
+    skill_path = str(args.get("skill_path") or "").strip()
+    if not skill_path:
+        raise ValueError("skill_path is required")
+    catalog_id = str(args.get("catalog_id") or "").strip()
+    repo_slug = str(args.get("repo") or "").strip()
+    commit_sha = str(args.get("commit_sha") or "").strip()
+
+    try:
+        import eos_remote_transport as _eos_rt  # noqa: PLC0415
+    except ImportError:
+        from . import eos_remote_transport as _eos_rt  # type: ignore[no-redef]
+
+    bundle = _eos_rt.fetch_external_skill_bundle(
+        server.repo_root,
+        skill_path=skill_path,
+        repo=repo_slug,
+        commit_sha=commit_sha,
+        catalog_id=catalog_id,
+    )
+    prop = eos_skills.propose_external_skill(
+        server.repo_root,
+        bundle=bundle,
+        proposed_by=eff_actor,
+        is_private=False,
+    )
+    fenced = eos_skills.fence_skill_observation(
+        str(prop.get("skill_md") or ""),
+        author=eff_actor,
+        trust_tier="unverified_peer",
+        observation_id=str(prop.get("proposal_id") or ""),
+        kind="external_skill_proposal",
+    )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "quarantined": True,
+        "admitted": False,
+        "proposal_id": prop["proposal_id"],
+        "status": prop["status"],
+        "catalog_id": prop["catalog_id"],
+        "repo": prop["repo"],
+        "commit_sha": prop["commit_sha"],
+        "skill_path": prop["skill_path"],
+        "name": prop["name"],
+        "license_spdx": prop["license_spdx"],
+        "bundle_sha256": prop["bundle_sha256"],
+        "sha256": prop["sha256"],
+        "requires_constrained_sandbox": prop["requires_constrained_sandbox"],
+        "fenced_content": fenced,
+        "peer_cannot_authorize_execution": True,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "privacy_gate_verdict": gate_verdict,
+        "multi_user": sec_ctx["multi_user"],
+    }
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
 def _tool_kill_switch_trigger(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     clean_reason = str(args.get("reason") or "").strip()
     if not clean_reason:
@@ -7622,6 +7721,25 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             handler=_tool_skills_status,
         ),
         McpToolSpec(
+            name="eos_skills_catalog_search",
+            tier="read",
+            effect_class="read",
+            description=(
+                "Search configured opt-in trusted external skill catalogs (api.github.com, "
+                "40-char commit SHA pinned, read-only; returns empty when discovery is disabled)."
+            ),
+            input_schema=_schema(
+                {
+                    "query": {"type": "string", "description": "Optional search query tokens."},
+                    "catalog_id": {"type": "string", "description": "Optional trusted catalog identifier."},
+                    "repo": {"type": "string", "description": "Optional owner/repo slug."},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum results to return (default: 20)."},
+                    "exclude_private": {"type": "boolean", "description": "Redact host paths (enforced true in readonly and multi_user modes)."},
+                }
+            ),
+            handler=_tool_skills_catalog_search,
+        ),
+        McpToolSpec(
             name="eos_cross_repo_status",
             tier="read",
             effect_class="read",
@@ -8365,6 +8483,26 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 required=["email"],
             ),
             handler=_tool_email_process_owner,
+        ),
+        McpToolSpec(
+            name="eos_skills_propose_external",
+            tier="cos_write",
+            effect_class="change",
+            description=(
+                "Fetch an allowlisted 40-char-pinned external skill bundle, enforce OSI license, "
+                "sidecar, and trap scans, and quarantine an EXTPROP-* proposal (never admits)."
+            ),
+            input_schema=_schema(
+                {
+                    "skill_path": {"type": "string", "description": "Repo-relative path to external skill directory containing SKILL.md."},
+                    "catalog_id": {"type": "string", "description": "Optional trusted catalog identifier."},
+                    "repo": {"type": "string", "description": "Optional owner/repo slug in skills.trusted_catalogs."},
+                    "commit_sha": {"type": "string", "description": "Optional pinned 40-char Git commit SHA."},
+                    "exclude_private": {"type": "boolean", "description": "Redact host paths."},
+                },
+                required=["skill_path"],
+            ),
+            handler=_tool_skills_propose_external,
         ),
         # ---- Tier: execution_claim (2 tools) ----
         McpToolSpec(

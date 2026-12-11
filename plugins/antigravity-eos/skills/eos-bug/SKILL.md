@@ -1,6 +1,7 @@
 ---
 name: eos-bug
 description: File a BUG-* card, claim it, fix root cause + sweep sibling surfaces + add regression test, record epic.py verify receipt, and release.
+license: AGPL-3.0
 ---
 
 # /eos-bug — File, Fix & Verify Bug Card

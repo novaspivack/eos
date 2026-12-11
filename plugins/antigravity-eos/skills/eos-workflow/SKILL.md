@@ -1,6 +1,7 @@
 ---
 name: eos-workflow
 description: Execute EOS (Epic Operating System) epics, pre-dispatch card claims, command verification receipts, Direct-to-Live-Swarm Messaging, Program Orchestrator coordination, and strict pre-push gates without bloating always-on context.
+license: AGPL-3.0
 ---
 
 # EOS Workflow (On-Demand Execution Guide)

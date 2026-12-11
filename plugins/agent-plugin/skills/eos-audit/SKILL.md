@@ -1,6 +1,7 @@
 ---
 name: eos-audit
 description: Run cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit against specs, DECISIONS.md, and code citing path:line (P0/P1/P2).
+license: AGPL-3.0
 ---
 
 # /eos-audit — Cold Read-Only Cross-Seam & Align Audit

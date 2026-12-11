@@ -1,6 +1,7 @@
 ---
 name: eos
 description: Smart EOS cockpit — onboard new repos with eos init or rehydrate specs/EOS_HOME.md, active epics, Inbox, ready cards, and execute under EOS discipline.
+license: AGPL-3.0
 ---
 
 # /eos — Smart EOS Cockpit

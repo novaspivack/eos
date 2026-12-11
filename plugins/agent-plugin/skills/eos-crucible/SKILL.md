@@ -1,6 +1,7 @@
 ---
 name: eos-crucible
 description: Run EOS multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions.
+license: AGPL-3.0
 ---
 
 # /eos-crucible — Multi-Angle Adversarial Crucible

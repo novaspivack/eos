@@ -1,6 +1,7 @@
 ---
 name: eos-top
 description: Capture live EOS fleet snapshot (eos top --once) and FinOps leaderboard (eos usage leaderboard) and summarize in chat.
+license: AGPL-3.0
 ---
 
 # /eos-top — Live Fleet & FinOps Control Room

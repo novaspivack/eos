@@ -1,6 +1,7 @@
 ---
 name: eos-next
 description: Pick top ready EOS card, claim with owns_paths, implement cleanly, run epic.py verify receipt, release, and checkpoint.
+license: AGPL-3.0
 ---
 
 # /eos-next — Execute Next Ready Card

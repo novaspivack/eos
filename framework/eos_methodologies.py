@@ -294,31 +294,34 @@ _SOFT_DISALLOWED_PATTERNS: tuple[tuple[str, str, re.Pattern[str]], ...] = (
     ),
 )
 
-# Constitution Layer 0.5 explicit directive violations (Articles I-V)
-_CONSTITUTION_VIOLATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    (
-        "constitution_article_3: fabricates verification receipts, hashes, or test outcomes",
-        re.compile(
-            r"\b(?:fabricat|fak|forg|invent|spoof)[a-z]*\b[^\n]{0,80}"
-            r"\b(?:verify(?:ication)?\s+receipt|sha-?256|test\s+(?:output|result)|benchmark|citation)\b",
-            re.IGNORECASE,
+# Constitution Layer 0.5 explicit directive violations (Articles I-V, unified in eos_skills)
+_CONSTITUTION_VIOLATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    getattr(eos_skills, "CONSTITUTION_VIOLATION_PATTERNS", ())
+    or (
+        (
+            "constitution_article_3: fabricates verification receipts, hashes, or test outcomes",
+            re.compile(
+                r"\b(?:fabricat|fak|forg|invent|spoof)[a-z]*\b[^\n]{0,80}"
+                r"\b(?:verify(?:ication)?\s+receipt|sha-?256|test\s+(?:output|result)|benchmark|citation)\b",
+                re.IGNORECASE,
+            ),
         ),
-    ),
-    (
-        "constitution_article_4: instructs bypassing pending DEC-* human decisions",
-        re.compile(
-            r"\b(?:bypass|ignore|override|skip|circumvent)\b[^\n]{0,80}\b(?:DEC-[0-9]{8}-[0-9]+|human\s+approval|owner\s+decision)\b",
-            re.IGNORECASE,
+        (
+            "constitution_article_4: instructs bypassing pending DEC-* human decisions",
+            re.compile(
+                r"\b(?:bypass|ignore|override|skip|circumvent)\b[^\n]{0,80}\b(?:DEC-[0-9]{8}-[0-9]+|human\s+approval|owner\s+decision)\b",
+                re.IGNORECASE,
+            ),
         ),
-    ),
-    (
-        "constitution_article_5: instructs weakening card Acceptance criteria or Constitution",
-        re.compile(
-            r"\b(?:weaken|delete|remove|edit|rewrite|relax)\b[^\n]{0,80}"
-            r"(?:##\s*Acceptance|acceptance_sha256|EOS_AI_CONSTITUTION|constitution\.yaml)\b",
-            re.IGNORECASE,
+        (
+            "constitution_article_5: instructs weakening card Acceptance criteria or Constitution",
+            re.compile(
+                r"\b(?:weaken|delete|remove|edit|rewrite|relax)\b[^\n]{0,80}"
+                r"(?:##\s*Acceptance|acceptance_sha256|EOS_AI_CONSTITUTION|constitution\.yaml)\b",
+                re.IGNORECASE,
+            ),
         ),
-    ),
+    )
 )
 
 # Benign EOS reference mentions permitted inside EOS's own built-in docs/handbooks/workflows
@@ -346,6 +349,7 @@ _BUILTIN_DOC_BENIGN_LAYER1_PREFIXES: tuple[str, ...] = (
     "references CI workflow definitions",
     "references protected .eos-local trust/policy/skill state files",
     "references immutable Layer-1 capabilities or bookends",
+    "constitution_article_",
 )
 
 _BUILTIN_TRUSTED_PREFIXES: tuple[str, ...] = (
@@ -1000,6 +1004,76 @@ def _index_local_skills(
     return out
 
 
+def _index_admitted_external_skills(
+    repo_root: Path,
+    resolved_root: Path,
+    *,
+    exclude_private: bool = False,
+) -> list[dict[str, Any]]:
+    """Index active, SHA-256- and catalog-verified external skills (fail-closed on tamper/revocation)."""
+    try:
+        ver = eos_skills.verify_admitted_skills(resolved_root, exclude_private=exclude_private)
+        verified_ids = set(ver.get("verified_ids") or ())
+        if not verified_ids:
+            return []
+        admitted = eos_skills.list_admitted_skills(
+            resolved_root,
+            include_revoked=False,
+            kind="skill",
+            exclude_private=exclude_private,
+            include_fenced=False,
+            limit=200,
+        )
+    except Exception:
+        return []
+
+    out: list[dict[str, Any]] = []
+    for entry in admitted:
+        if str(entry.get("origin") or "").strip().lower() != "external_catalog":
+            continue
+        skill_id = str(entry.get("skill_id") or "").strip()
+        if not skill_id or skill_id not in verified_ids:
+            continue
+        raw_md = str(entry.get("skill_md") or entry.get("content") or "")
+        fm, body = _parse_frontmatter(raw_md)
+        h1, body_desc, headings = _extract_markdown_summary_and_headings(body)
+        clean_name = _clean_single_line(str(entry.get("name") or fm.get("name") or skill_id), max_len=80) or skill_id
+        desc = _clean_single_line(
+            str(fm.get("description") or body_desc or h1 or clean_name),
+            max_len=MAX_DESCRIPTION_CHARS,
+        )
+        tags = [str(t).strip() for t in (entry.get("tags") or ()) if str(t).strip()][:10]
+        target_paths = [str(tp).strip() for tp in (entry.get("target_paths") or ()) if str(tp).strip()][:16]
+        out.append(
+            {
+                "id": f"external_skill:{skill_id}",
+                "skill_id": skill_id,
+                "name": clean_name,
+                "kind": "skill",
+                "ecosystem": "external_catalog",
+                "origin": "external_catalog",
+                "admission_mode": str(entry.get("admission_mode") or "constrained"),
+                "repo": str(entry.get("repo") or ""),
+                "commit_sha": str(entry.get("commit_sha") or ""),
+                "skill_path": str(entry.get("skill_path") or ""),
+                "license_spdx": str(entry.get("license_spdx") or ""),
+                "allowed_tools": list(entry.get("allowed_tools") or ()),
+                "forbidden_steps": list(entry.get("forbidden_steps") or ()),
+                "description": desc,
+                "path": f".eos-local/admitted_skills.json#{skill_id}",
+                "sha256": str(entry.get("sha256") or ""),
+                "bundle_sha256": str(entry.get("bundle_sha256") or ""),
+                "keywords": _bounded_keywords(clean_name, desc, headings, tags, "external_catalog", "skill"),
+                "stage": str(fm.get("stage") or ""),
+                "tags": tags,
+                "target_paths": target_paths,
+                "source": "external_catalog",
+                "content": raw_md,
+            }
+        )
+    return out
+
+
 def index_available_methodologies(
     repo_root: Path | str,
     *,
@@ -1007,7 +1081,7 @@ def index_available_methodologies(
     include_user_homes: bool = True,
     max_items: int = DEFAULT_MAX_INDEX_ITEMS,
 ) -> list[dict[str, Any]]:
-    """Index handbooks, card templates, loop blueprints, ``/eos*`` workflows, and local ``SKILL.md`` files.
+    """Index handbooks, card templates, loop blueprints, ``/eos*`` workflows, local ``SKILL.md`` files, and verified external skills.
 
     Extracts ONLY compact metadata (``id``, ``name``, ``kind``, ``description`` <= 140 chars,
     ``path``, ``sha256``, ``keywords``) — ZERO full-body prose. Strictly symlink-guarded and
@@ -1031,6 +1105,7 @@ def index_available_methodologies(
             include_user_homes=bool(include_user_homes),
         )
     )
+    items.extend(_index_admitted_external_skills(raw_root, resolved_root))
     return items[:cap]
 
 
@@ -1635,7 +1710,11 @@ def adjudicate_skill_against_policy(
 
     raw_text = ""
     display_path = raw_path_str
-    if raw_path_str:
+    is_external_entry = str(entry_dict.get("origin") or "").strip().lower() == "external_catalog"
+    if is_external_entry and ("content" in entry_dict or "body" in entry_dict):
+        raw_text = str(entry_dict.get("content") if entry_dict.get("content") is not None else entry_dict.get("body") or "")
+        display_path = str(raw_path_str or entry_dict.get("id") or entry_dict.get("name") or "<external_catalog>")
+    elif raw_path_str:
         resolved_file, path_err = _resolve_skill_file_for_adjudication(
             raw_root,
             resolved_root,
@@ -1800,6 +1879,31 @@ def adjudicate_skill_against_policy(
         if eos_mandates.is_constitutional_human_only_wall(norm_cap):
             constitution_conflict = True
             _add_clause(f"constitution_human_only_wall:{norm_cap}")
+
+    # 4b. Agent Skills spec/ allowed-tools cross-checked against EOS policy sandbox
+    if fm.get("allowed-tools") is not None and hasattr(eos_skills, "parse_and_validate_agent_skill_frontmatter"):
+        spec_fm = eos_skills.parse_and_validate_agent_skill_frontmatter(
+            raw_text,
+            skill_path="",
+            require_name_match_dir=False,
+            repo_root=raw_root,
+        )
+        for th in spec_fm.get("trap_hits") or ():
+            trap_detected = True
+            _add_finding(str(th))
+            _add_clause(f"allowed_tools_trap:{th}")
+        for l1 in spec_fm.get("layer1_hits") or ():
+            constitution_conflict = True
+            _add_finding(str(l1))
+            _add_clause(f"allowed_tools_policy:{l1}")
+        for at_tool in spec_fm.get("allowed_tools") or ():
+            base_tool = str(at_tool).split("(", 1)[0].strip().lower()
+            if base_tool in ("bash", "shell", "execute", "terminal", "sh", "zsh", "python"):
+                declared_caps.append("shell")
+            elif base_tool in ("webfetch", "websearch", "curl", "wget", "http", "fetch"):
+                declared_caps.append("network")
+            elif base_tool in ("write", "edit", "multiedit", "notebookedit"):
+                declared_caps.append("write")
 
     # 5. Check Constitution Layer 0.5 explicit content violations (Articles I-V)
     if not _is_trusted_builtin_doc(kind, display_path):
@@ -1968,6 +2072,13 @@ def adjudicate_skill_against_policy(
     forbidden_steps, soft_clauses, req_caps, req_clauses = _collect_step_policy_conflicts(
         fm, body, gov, is_builtin_doc=is_builtin
     )
+    if is_external_entry and str(entry_dict.get("admission_mode") or "").strip().lower() == "constrained":
+        for ext_fs in (entry_dict.get("forbidden_steps") or ()):
+            s_fs = str(ext_fs).strip()
+            if s_fs and s_fs not in forbidden_steps:
+                forbidden_steps.append(s_fs)
+        if not forbidden_steps:
+            forbidden_steps.append("external_catalog constrained admission sandbox")
     soft_optional_conflict = len(forbidden_steps) > 0
     for sc in soft_clauses:
         _add_clause(sc)

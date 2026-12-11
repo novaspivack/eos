@@ -1,6 +1,7 @@
 ---
 name: eos-card
 description: Fast Plumbing, Smart Thinking — 1-call EOS card creation (--private, --auto-id, --batch-json) with thoughtful scoping and Inbox promotion enrichment.
+license: AGPL-3.0
 ---
 
 # /eos-card — Fast Plumbing, Smart Thinking

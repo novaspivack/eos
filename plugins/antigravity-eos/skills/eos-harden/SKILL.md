@@ -1,6 +1,7 @@
 ---
 name: eos-harden
 description: Run Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, and Lean 4 / TLA+ checks.
+license: AGPL-3.0
 ---
 
 # /eos-harden — Architectural Hardening & Formal Verification

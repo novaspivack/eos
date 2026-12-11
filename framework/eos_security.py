@@ -68,9 +68,9 @@ _OTHER_ESC_RE = re.compile(r"\x1b(?:[ -/]+[@-~]|[@-Z\\-_]|.)?")
 # C0/C1 control characters EXCEPT \n (0x0A) and \t (0x09)
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
-# Unicode bidirectional overrides + directional marks + invisible Unicode tag block
+# Unicode bidirectional overrides + directional marks + invisible Unicode tag block + variation selectors
 _BIDI_AND_TAG_CHARS_RE = re.compile(
-    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]"
+    r"[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufe00-\ufe0f\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
 )
 
 # Closing tag breakout neutralization (case-insensitive)

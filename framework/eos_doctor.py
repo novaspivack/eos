@@ -1665,6 +1665,7 @@ _AUTOPILOT_LOCAL_FILES_DOC17: tuple[str, ...] = (
     "reflex_state.json",
     "skill_observations.json",
     "admitted_skills.json",
+    "external_skill_proposals.json",
     "policy.json",
 )
 
@@ -1865,6 +1866,23 @@ def _scan_autopilot_health_doc17(root: Path) -> tuple[list[dict[str, Any]], dict
                         "path": ".eos-local/skill_observations.json",
                         "summary": f"Skill observations store `.eos-local/skill_observations.json` is invalid: {exc}",
                         "recommendation": "Inspect `.eos-local/skill_observations.json` and repair or reset malformed JSON.",
+                    }
+                )
+
+    ext_prop_path = local_dir / "external_skill_proposals.json"
+    if ext_prop_path.exists() and "external_skill_proposals.json" not in symlinked_files:
+        try:
+            eos_skills.list_external_skill_proposals(root, limit=1, include_fenced=False)
+        except Exception as exc:  # noqa: BLE001
+            if "Unsafe permissions" not in str(exc):
+                findings.append(
+                    {
+                        "code": "DOC-17",
+                        "category": "external_skill_proposals_corrupt",
+                        "severity": "error",
+                        "path": ".eos-local/external_skill_proposals.json",
+                        "summary": f"External skill proposals store `.eos-local/external_skill_proposals.json` is invalid: {exc}",
+                        "recommendation": "Inspect `.eos-local/external_skill_proposals.json` and repair or reset malformed JSON.",
                     }
                 )
 
@@ -3390,6 +3408,7 @@ _DOC19_SENSITIVE_LEDGER_RELPATHS: tuple[str, ...] = (
     ".eos-local/outbound_email_drafts.json",
     ".eos-local/schedule_state.json",
     ".eos-local/skill_waivers.json",
+    ".eos-local/external_skill_proposals.json",
 )
 _DOC19_SENSITIVE_DIR_RELPATHS: tuple[str, ...] = (
     ".eos-local/private/policies",
@@ -3695,6 +3714,7 @@ def _scan_governance_and_ledger_hygiene_doc19(
             ".eos-local/outbound_email_drafts.json",
             ".eos-local/schedule_state.json",
             ".eos-local/skill_waivers.json",
+            ".eos-local/external_skill_proposals.json",
         ):
             sp = root / store_rel
             if not sp.is_file() or sp.is_symlink():

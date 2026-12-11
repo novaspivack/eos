@@ -1,6 +1,7 @@
 ---
 name: eos-status
 description: Read-only EOS pulse — active epics X/Y done, remaining tasks, live worktrees, Owner Inbox/decisions, unread board directives, and blockers.
+license: AGPL-3.0
 ---
 
 # /eos-status — Read-Only EOS Pulse

@@ -1,6 +1,7 @@
 ---
 name: eos-rewind
 description: Rewind a stuck or failed claimed EOS card cleanly via epic.py rewind, archiving patches and writing secret-safe Negative Memory.
+license: AGPL-3.0
 ---
 
 # /eos-rewind — Archive-Before-Reset Card Rollback

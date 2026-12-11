@@ -1,6 +1,7 @@
 ---
 name: eos-ship
 description: Run full EOS pre-push verification gate — check-pr, stale, check-privacy, validate, check-rules, unread board directives, and clean git status.
+license: AGPL-3.0
 ---
 
 # /eos-ship — Pre-Push Verification Gate

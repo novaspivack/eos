@@ -1,6 +1,7 @@
 ---
 name: eos-plan
 description: Turn a goal into a numbered EOS Epic (EPIC_<EEE>_<XXX>) with Master Orchestration, child specs, DAG-wired cards, and validate --strict.
+license: AGPL-3.0
 ---
 
 # /eos-plan — Plan Numbered EOS Epic & DAG

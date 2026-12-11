@@ -4132,6 +4132,8 @@ def validate(
             rep.errors.extend(eos_config.validate_budget_pacing_config(repo_cfg))
         if "push_policy" in repo_cfg and repo_cfg.get("push_policy") is not None:
             rep.errors.extend(eos_config.validate_push_policy_config(repo_cfg))
+        if "skills" in repo_cfg and repo_cfg.get("skills") is not None:
+            rep.errors.extend(eos_config.validate_skills_catalog_config(repo_cfg))
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -16952,6 +16954,51 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sk_cb.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     sk_cb.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    sk_cat = sk_sub.add_parser("catalog", help="inspect or search opt-in trusted external skill catalogs")
+    sk_cat_sub = sk_cat.add_subparsers(dest="catalog_cmd", required=True)
+    sk_cat_ls = sk_cat_sub.add_parser("list", help="list configured trusted external skill catalogs and quarantined proposals")
+    sk_cat_ls.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private proposals")
+    sk_cat_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_cat_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_cat_sh = sk_cat_sub.add_parser("search", help="search allowlisted pinned external skill catalogs over api.github.com")
+    sk_cat_sh.add_argument("query", nargs="?", default="", help="optional search query tokens")
+    sk_cat_sh.add_argument("--catalog", dest="catalog_id", default="", help="optional trusted catalog id")
+    sk_cat_sh.add_argument("--repo-slug", dest="repo_slug", default="", help="optional owner/repo slug")
+    sk_cat_sh.add_argument("--limit", type=int, default=20, help="maximum results to return (default: 20)")
+    sk_cat_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_cat_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_prop = sk_sub.add_parser("propose", help="fetch and quarantine an external skill proposal (EXTPROP-*)")
+    sk_prop.add_argument("--catalog", dest="catalog_id", default="", help="trusted catalog id")
+    sk_prop.add_argument("--repo-slug", dest="repo_slug", default="", help="owner/repo slug in trusted_catalogs")
+    sk_prop.add_argument("--commit", dest="commit_sha", default="", help="pinned 40-char Git commit SHA")
+    sk_prop.add_argument("--skill-path", dest="skill_path", required=True, help="repo-relative path to skill directory containing SKILL.md")
+    sk_prop.add_argument("--proposed-by", dest="proposed_by", default="", help="actor proposing the external skill")
+    sk_prop.add_argument("--private", dest="is_private", action="store_true", help="mark proposal as private")
+    sk_prop.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_prop.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_admx = sk_sub.add_parser("admit-external", help="admit a quarantined external skill proposal (human-gated SHA-256)")
+    sk_admx.add_argument("proposal_id", help="proposal ID to admit (e.g. EXTPROP-0001)")
+    sk_admx.add_argument("--sha256", dest="expected_sha256", default=None, help="expected TOCTOU bundle SHA-256 hex digest")
+    sk_admx.add_argument("--mode", default="direct", choices=("direct", "constrained"), help="admission mode (default: direct)")
+    sk_admx.add_argument("--constrained", action="store_true", help="alias for --mode constrained")
+    sk_admx.add_argument("--actor", default="", help="actor approving admission")
+    sk_admx.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "mandated_agent"), help="actor kind (default: human)")
+    sk_admx.add_argument("--reason", default="", help="admission rationale")
+    sk_admx.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_admx.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    sk_rejx = sk_sub.add_parser("reject-external", help="reject a quarantined external skill proposal")
+    sk_rejx.add_argument("proposal_id", help="proposal ID to reject (e.g. EXTPROP-0001)")
+    sk_rejx.add_argument("--sha256", dest="expected_sha256", default=None, help="expected TOCTOU bundle SHA-256 hex digest")
+    sk_rejx.add_argument("--actor", default="", help="actor rejecting proposal")
+    sk_rejx.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "mandated_agent"), help="actor kind (default: human)")
+    sk_rejx.add_argument("--reason", default="", help="rejection rationale")
+    sk_rejx.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sk_rejx.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     ks_p = sub.add_parser("kill-switch", help="inspect, trigger, or clear the <=5s global Autopilot kill-switch")
     ks_sub = ks_p.add_subparsers(dest="kill_switch_cmd", required=True)
     ks_st = ks_sub.add_parser("status", help="show current global kill-switch state")
@@ -20043,6 +20090,138 @@ def main(argv: list[str] | None = None) -> int:
                             file=sys.stderr,
                         )
                 return 1 if (args.strict and not cb_res["budget_ok"]) else 0
+            if args.skills_cmd == "catalog":
+                if args.catalog_cmd == "list":
+                    rc_cfg = eos_config.load_repo_config(repo_root=repo_root)
+                    sk_cfg = eos_config.load_skills_catalog_config(rc_cfg)
+                    try:
+                        props = _eos_skills.list_external_skill_proposals(
+                            repo_root,
+                            exclude_private=bool(args.exclude_private),
+                            include_fenced=False,
+                            limit=50,
+                        )
+                    except (_eos_skills.SkillsError, ValueError) as exc:
+                        raise EosError(str(exc)) from exc
+                    payload = {
+                        "ok": True,
+                        "repo_root": str(repo_root),
+                        "external_discovery_enabled": bool(sk_cfg["external_discovery_enabled"]),
+                        "allow_executable_sidecars": bool(sk_cfg["allow_executable_sidecars"]),
+                        "allow_mandated_agent_constrained": bool(sk_cfg["allow_mandated_agent_constrained"]),
+                        "trusted_catalogs": list(sk_cfg["trusted_catalogs"]),
+                        "rejected_catalogs": list(sk_cfg["rejected_catalogs"]),
+                        "proposals": props,
+                    }
+                    if args.as_json:
+                        print(json.dumps(payload, indent=2))
+                    else:
+                        print(
+                            f"External Skill Catalogs ({repo_root}): enabled={payload['external_discovery_enabled']} "
+                            f"catalogs={len(payload['trusted_catalogs'])} proposals={len(props)}"
+                        )
+                        for cat in payload["trusted_catalogs"]:
+                            print(
+                                f"  - {cat['id']}: {cat['repo']}@{str(cat['commit_sha'])[:12]} "
+                                f"(mandated_constrained={cat['allow_mandated_agent_constrained']})"
+                            )
+                        for pr in props:
+                            print(f"  * {pr['proposal_id']} [{pr['status']}] {pr['repo']}:{pr['skill_path']}")
+                    return 0
+                if args.catalog_cmd == "search":
+                    import eos_remote_transport as _eos_rt
+
+                    try:
+                        res = _eos_rt.search_external_skill_catalog(
+                            repo_root,
+                            query=args.query,
+                            catalog_id=args.catalog_id,
+                            repo=args.repo_slug,
+                            limit=int(args.limit),
+                        )
+                    except (_eos_rt.RemoteTransportError, ValueError) as exc:
+                        raise EosError(str(exc)) from exc
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"External Skill Search ({repo_root}): enabled={res.get('enabled')} "
+                            f"results={len(res.get('results') or ())}"
+                        )
+                        for item in res.get("results") or ():
+                            print(
+                                f"  - {item['catalog_id']}: {item['skill_path']} "
+                                f"({item['repo']}@{str(item['commit_sha'])[:12]})"
+                            )
+                    return 0
+            if args.skills_cmd == "propose":
+                import eos_remote_transport as _eos_rt
+
+                try:
+                    bundle = _eos_rt.fetch_external_skill_bundle(
+                        repo_root,
+                        skill_path=args.skill_path,
+                        repo=args.repo_slug,
+                        commit_sha=args.commit_sha,
+                        catalog_id=args.catalog_id,
+                    )
+                    prop = _eos_skills.propose_external_skill(
+                        repo_root,
+                        bundle=bundle,
+                        proposed_by=args.proposed_by,
+                        is_private=bool(args.is_private),
+                    )
+                except (_eos_rt.RemoteTransportError, _eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(prop, indent=2))
+                else:
+                    print(
+                        f"proposed {prop['proposal_id']} ({prop['name']}, license={prop['license_spdx']}, "
+                        f"bundle_sha256={prop['bundle_sha256'][:12]})"
+                    )
+                return 0
+            if args.skills_cmd == "admit-external":
+                dec = "approve_constrained" if (args.constrained or args.mode == "constrained") else "approve_direct"
+                try:
+                    res = _eos_skills.decide_external_skill_proposal(
+                        repo_root,
+                        args.proposal_id,
+                        decision=dec,
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        expected_sha256=args.expected_sha256,
+                        reason=args.reason,
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    sk = res["admitted_skill"]
+                    print(
+                        f"admitted {sk['skill_id']} from {args.proposal_id} "
+                        f"(mode={res['admission_mode']}, bundle_sha256={sk['bundle_sha256'][:12]})"
+                    )
+                return 0
+            if args.skills_cmd == "reject-external":
+                try:
+                    res = _eos_skills.decide_external_skill_proposal(
+                        repo_root,
+                        args.proposal_id,
+                        decision="reject",
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        expected_sha256=args.expected_sha256,
+                        reason=args.reason,
+                    )
+                except (_eos_skills.SkillsError, ValueError) as exc:
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    print(f"rejected {args.proposal_id} (reason={args.reason or 'none'})")
+                return 0
             return 2
         if args.cmd == "guard":
             import eos_guard as _eos_guard
