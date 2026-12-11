@@ -4872,6 +4872,86 @@ def check_v194_governance_and_prefix_ratchets(
                         )
 
 
+def check_v1100_release_doc_and_formal_guards(
+    errors: list[str],
+    *,
+    repo_root: pathlib.Path = REPO_ROOT,
+) -> None:
+    """Enforce release runbook doc parity (Architecture, Platform Map, Handbooks) and Lean formal.yml grep parity."""
+    ver_file = repo_root / "framework" / "eos_version.py"
+    eos_ver = ""
+    if ver_file.is_file():
+        m = re.search(r'EOS_VERSION\s*=\s*["\']([0-9]+\.[0-9]+\.[0-9]+)["\']', ver_file.read_text(encoding="utf-8"))
+        if m:
+            eos_ver = m.group(1)
+
+    # 1. Architecture & Platform Map must cite current EOS_VERSION
+    if eos_ver:
+        for doc_rel in ("docs/ARCHITECTURE.md", "docs/PLATFORM_ARCHITECTURE_MAP.md"):
+            p = repo_root / doc_rel
+            if p.is_file():
+                txt = p.read_text(encoding="utf-8", errors="replace")
+                if eos_ver not in txt:
+                    errors.append(
+                        f"Release doc parity violation: {doc_rel} does not cite current EOS_VERSION {eos_ver!r} "
+                        f"(update Architecture & Platform Map before release)."
+                    )
+
+    # 2. Every tracked framework/eos_*.py module must be documented across Architecture, Platform Map, or Assistant Knowledge
+    doc_corpus_parts: list[str] = []
+    for doc_rel in ("docs/ARCHITECTURE.md", "docs/PLATFORM_ARCHITECTURE_MAP.md", "framework/EOS_ASSISTANT_KNOWLEDGE.md"):
+        p = repo_root / doc_rel
+        if p.is_file():
+            doc_corpus_parts.append(p.read_text(encoding="utf-8", errors="replace"))
+    doc_corpus = "\n".join(doc_corpus_parts)
+    fw_dir = repo_root / "framework"
+    if fw_dir.is_dir() and doc_corpus:
+        for py_mod in sorted(fw_dir.glob("eos_*.py")):
+            if py_mod.name not in doc_corpus:
+                errors.append(
+                    f"Release doc parity violation: framework/{py_mod.name} is not documented in "
+                    f"docs/ARCHITECTURE.md, docs/PLATFORM_ARCHITECTURE_MAP.md, or framework/EOS_ASSISTANT_KNOWLEDGE.md."
+                )
+
+    # 3. Every handbook/runbook under docs/handbooks/ must be linked in docs/handbooks/README.md and count-synced
+    hb_dir = repo_root / "docs" / "handbooks"
+    if hb_dir.is_dir():
+        hb_files = sorted(list(hb_dir.glob("*_HANDBOOK.md")) + list(hb_dir.glob("*_RUNBOOK.md")))
+        hb_count = len(hb_files)
+        hb_readme = hb_dir / "README.md"
+        if hb_readme.is_file():
+            hb_readme_txt = hb_readme.read_text(encoding="utf-8", errors="replace")
+            for hbf in hb_files:
+                if hbf.name not in hb_readme_txt:
+                    errors.append(
+                        f"Handbook catalog parity violation: docs/handbooks/{hbf.name} is missing from docs/handbooks/README.md."
+                    )
+            if str(hb_count) not in hb_readme_txt:
+                errors.append(
+                    f"Handbook count parity violation: docs/handbooks/README.md does not mention actual handbook count {hb_count}."
+                )
+        for ref_rel in ("README.md", "framework/EOS_ASSISTANT_KNOWLEDGE.md"):
+            rp = repo_root / ref_rel
+            if rp.is_file():
+                rtxt = rp.read_text(encoding="utf-8", errors="replace")
+                if not re.search(rf"\b{hb_count}\b[^\n]*handbook|handbook[^\n]*\b{hb_count}\b|\({hb_count}\s+Guides\)", rtxt, re.I):
+                    errors.append(
+                        f"Handbook count parity violation: {ref_rel} does not reflect actual on-disk handbook count ({hb_count})."
+                    )
+
+    # 4. Exact local parity with .github/workflows/formal.yml: zero sorry/admit/axiom word matches in formal/lean/EOSFormal/
+    lean_dir = repo_root / "formal" / "lean" / "EOSFormal"
+    if lean_dir.is_dir():
+        bad_lean_re = re.compile(r"\b(sorry|admit|axiom)\b")
+        for lf in sorted(lean_dir.glob("*.lean")):
+            for lineno, line in enumerate(lf.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if bad_lean_re.search(line):
+                    errors.append(
+                        f"Lean formal.yml grep parity violation: formal/lean/EOSFormal/{lf.name}:{lineno} "
+                        f"matches forbidden word 'sorry'/'admit'/'axiom' (avoid even in doc-comments)."
+                    )
+
+
 def main() -> int:
     errors: list[str] = []
     ast_cache: dict[pathlib.Path, ast.Module] = {}
@@ -4918,6 +4998,7 @@ def main() -> int:
     check_v191_s3_defect_class_ratchets(errors, ast_cache=ast_cache)
     check_v193_privacy_post_guards(errors, ast_cache=ast_cache)
     check_v194_governance_and_prefix_ratchets(errors, ast_cache=ast_cache)
+    check_v1100_release_doc_and_formal_guards(errors)
     check_dashboard_i18n_parity(errors)
     check_i18n_frontdoor_sync(errors)
     check_formal_sync(errors)
