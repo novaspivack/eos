@@ -309,7 +309,7 @@ theorem non_osi_license_always_denied
   rw [table_matches_model]
   cases actor <;> cases sourceAllowlisted <;> cases pinnedValid <;> cases trapClean <;> cases mandateOptedIn <;> cases requiresConstrained <;> decide
 
-/-- Unapproved agents (`actor = unapproved_agent`) NEVER admit any external skill. -/
+/-- Unapproved agents (`actor = unapproved_agent`) NEVER approve any external skill. -/
 theorem unapproved_agent_never_admits
     (sourceAllowlisted pinnedValid osiLicenseOk trapClean mandateOptedIn requiresConstrained : Bool) :
     isAdmitDecision
@@ -318,7 +318,7 @@ theorem unapproved_agent_never_admits
   rw [table_matches_model]
   cases sourceAllowlisted <;> cases pinnedValid <;> cases osiLicenseOk <;> cases trapClean <;> cases mandateOptedIn <;> cases requiresConstrained <;> decide
 
-/-- Mandated agents NEVER admit directly (`≠ allow_direct`); at best constrained when opted-in. -/
+/-- Mandated agents NEVER approve directly (`≠ allow_direct`); at best constrained when opted-in. -/
 theorem mandated_agent_never_admits_direct
     (sourceAllowlisted pinnedValid osiLicenseOk trapClean mandateOptedIn requiresConstrained : Bool) :
     evaluateExternalSkillAdmissionGate ExternalSkillActorKind.mandated_agent sourceAllowlisted pinnedValid osiLicenseOk trapClean mandateOptedIn requiresConstrained ≠
@@ -326,7 +326,7 @@ theorem mandated_agent_never_admits_direct
   rw [table_matches_model]
   cases sourceAllowlisted <;> cases pinnedValid <;> cases osiLicenseOk <;> cases trapClean <;> cases mandateOptedIn <;> cases requiresConstrained <;> decide
 
-/-- Mandated agents without explicit human policy opt-in (`mandateOptedIn = false`) NEVER admit. -/
+/-- Mandated agents without explicit human policy opt-in (`mandateOptedIn = false`) NEVER approve. -/
 theorem mandated_agent_without_mandate_never_admits
     (sourceAllowlisted pinnedValid osiLicenseOk trapClean requiresConstrained : Bool) :
     isAdmitDecision
