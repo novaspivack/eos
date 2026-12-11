@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: e7d2f8b166949a7673d4389093d6ca9768e6743bdb3b66b82cf83eea2cb393d9 -->
+<!-- eos-i18n-source-sha256: 75c4770c51622cd2451636357c7166cba42261201ba721a7d6faf4d6a6efa850 -->
 
-# EOS-Schnellstart (2 Minuten — `v1.9.3`)
+# EOS-Schnellstart (2 Minuten — `v1.9.4`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **EOS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#193--2026-12-10) für die Release Notes `v1.9.2` → `v1.9.3`).
+**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#194--2026-12-11) für die Release Notes `v1.9.3` → `v1.9.4`).
 
 > [!NOTE]
 > Die [englische Version (`QUICKSTART.md`)](../../QUICKSTART.md) ist die maßgebliche Quelle; Verbesserungen per Pull Request durch Muttersprachler sind herzlich willkommen.
@@ -538,6 +538,9 @@ python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reas
 python3 eos/epic.py guard check-cmd "pytest -q" --json
 python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
 python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py skills catalog list
+python3 eos/epic.py models status --json
+python3 eos/epic.py personas list
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images

@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: e7d2f8b166949a7673d4389093d6ca9768e6743bdb3b66b82cf83eea2cb393d9 -->
+<!-- eos-i18n-source-sha256: 75c4770c51622cd2451636357c7166cba42261201ba721a7d6faf4d6a6efa850 -->
 
-# Démarrage rapide EOS (2 minutes — `v1.9.3`)
+# Démarrage rapide EOS (2 minutes — `v1.9.4`)
 
 > [!TIP]
 > **🌐 Langues d'accueil (8) :** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 **Français**
@@ -11,7 +11,7 @@
 > **EOS est le système nerveux agentique.**
 > **Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.**
 
-**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **EOS (Epic Operating System)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. Ce guide s'adresse aussi bien aux personnes qui découvrent EOS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des sept workflows d'EOS (voir [CHANGELOG.md](../../CHANGELOG.md#193--2026-12-10) pour les notes de version `v1.9.2` → `v1.9.3`).
+**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **EOS (Epic Operating System)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. Ce guide s'adresse aussi bien aux personnes qui découvrent EOS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des sept workflows d'EOS (voir [CHANGELOG.md](../../CHANGELOG.md#194--2026-12-11) pour les notes de version `v1.9.3` → `v1.9.4`).
 
 > [!NOTE]
 > La version [anglaise (`QUICKSTART.md`)](../../QUICKSTART.md) fait foi en tant que source canonique ; les améliorations par PR de locuteurs natifs sont les bienvenues.
@@ -538,6 +538,9 @@ python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reas
 python3 eos/epic.py guard check-cmd "pytest -q" --json
 python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
 python3 eos/epic.py skills context-bill --json
+python3 eos/epic.py skills catalog list
+python3 eos/epic.py models status --json
+python3 eos/epic.py personas list
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
