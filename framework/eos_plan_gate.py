@@ -125,6 +125,10 @@ BUILTIN_QA_METHODOLOGIES: dict[str, dict[str, str]] = {
         "name": "Reuse & Integration Touchpoint Audit",
         "description": "Verify new code reuses existing repo utilities/services and updates all integration touchpoints.",
     },
+    "docs_sync": {
+        "name": "Living Documentation Sync Check",
+        "description": "Verify user-facing docs/handbooks/README/CHANGELOG were updated alongside code changes, a follow-on technical_writer card is linked, or an explicit no_user_facing_doc_impact rationale is recorded.",
+    },
 }
 
 BUILTIN_SPEC_CHECKS: dict[str, dict[str, str]] = {
@@ -167,6 +171,7 @@ CARD_TAG_ESCALATIONS: dict[str, dict[str, Any]] = {
     "human-review-required": {"qa_active": True, "planes": ["human_review"]},
     "plan-gate-required": {"plan_active": True},
     "gherkin-ac-required": {"plan_active": True, "require_gherkin_ac": True},
+    "docs-required": {"qa_active": True, "methodologies": ["docs_sync"]},
 }
 
 PLAN_AND_QA_GATE_DECISIONS: tuple[str, ...] = (

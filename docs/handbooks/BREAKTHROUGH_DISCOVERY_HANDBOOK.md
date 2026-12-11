@@ -28,6 +28,8 @@ Choose at least **two** strategies per cycle based on the shape of the roadblock
 | **3. Inversion & Contradiction Breaking (TRIZ)** | List every "impossible because X" constraint, invert the premise, ask *"what would make this trivial?"*, and resolve the physical or architectural contradiction | Engineering dead-ends, scale/latency walls, locking/consistency bottlenecks |
 | **4. Morphological Matrix & Cross-Domain Transfer** | Decompose the problem into independent axes, enumerate combinations, and port proven mechanisms from 3–5 distant fields with explicit structural mappings | Novel system architecture, protocol design, product invention |
 | **5. Anomaly-First & Minimal Counterexample** | Treat the exception or failing edge case as primary data, shrink to a minimal counterexample, and derive the theorem or invariant from what breaks | Lean 4 proofs, distributed race conditions, subtle data/model anomalies |
+| **6. Scientific Differential Debugging** | Freeze minimal deterministic repro, `git bisect`, write `>= 3` competing root-cause hypotheses + cheapest discriminating probes before touching code | Gnarly Heisenbugs, flaky CI, state/cache corruption after `>= 2` failed fixes |
+| **7. Genuine Innovation & Novelty Check** | Audit prior art & existing IP first (via `researcher` capability / `eos recall`), reject ideas that are already known (`known`/`restatement`), and generate structural novelty via **unification at a deeper level**, **abstraction at a higher level**, constraint-flipping, and cold novelty review | Inventing genuinely new algorithms, theories, architectures, protocols, or IP-clean designs |
 
 ---
 

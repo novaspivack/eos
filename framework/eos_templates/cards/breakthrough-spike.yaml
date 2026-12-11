@@ -15,6 +15,8 @@ scope: |
      - *Inversion & Contradiction Breaking (TRIZ):* invert "impossible because X", ask "what would make this trivial?", and resolve the core contradiction.
      - *Morphological Matrix & Cross-Domain Transfer:* decompose into independent axes and map proven mechanisms from 3-5 distant domains.
      - *Anomaly-First / Minimal Counterexample:* shrink the failing case to its minimal core and derive the required structural invariant.
+     - *Scientific Debugging (for gnarly/flaky/stalled bugs):* freeze minimal deterministic repro, run `git bisect`, formulate >= 3 competing root-cause hypotheses with cheapest discriminating probes (zero shotgun patching).
+     - *Genuine Innovation & Novelty (inventing something genuinely new — not already known, not existing IP):* run prior-art & existing-IP boundary check first (`researcher` capability / `eos recall`), explicitly state how each candidate differs from known art, reject `known` / `restatement` ideas as novelty candidates, explore **unification at a deeper level** (one underlying principle subsuming multiple mechanisms) and **abstraction at a higher level** (lifting to a cleaner general structure), and develop the strangest surviving concept 3 steps further before judging.
   3. **Pre-Register & Run Cheap Kill Tests:** Pick best-odds, strangest, and cheapest-to-test candidates; write kill criteria before running; record survivors, deaths, and what class each death rules out.
 acceptance: |
   Assumption Ledger, Shape of the Hole, >= 6 distinct candidates (with known/restatement tags), pre-registered cheap kill-test results, and an independent cold-review summary are recorded cleanly with a concrete recommendation.

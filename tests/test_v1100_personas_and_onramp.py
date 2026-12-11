@@ -37,11 +37,13 @@ import install as install_mod  # noqa: E402
 EXPECTED_7_PERSONAS: tuple[str, ...] = (
     "backlog_curator",
     "backlog_decomposer",
+    "breakthrough_strategist",
     "codebase_mapper",
     "requirements_analyst",
     "researcher",
     "security_auditor",
     "solutions_architect",
+    "technical_writer",
 )
 
 FORBIDDEN_EXECUTABLE_KEYS: frozenset[str] = frozenset({

@@ -100,6 +100,8 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_plan_gate.py",
     "eos_digest.py",
     "eos_deps.py",
+    "eos_hygiene.py",
+    "eos_bulk.py",
     "_atomic.py",
 )
 

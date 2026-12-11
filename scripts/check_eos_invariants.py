@@ -4610,6 +4610,8 @@ _V194_STRICTLY_OFFLINE_FILES: tuple[str, ...] = (
     "framework/eos_digest.py",
     "framework/eos_deps.py",
     "framework/eos_cross_repo.py",
+    "framework/eos_hygiene.py",
+    "framework/eos_bulk.py",
 )
 
 

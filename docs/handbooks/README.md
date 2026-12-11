@@ -217,6 +217,7 @@ python3 framework/epic.py sim-lab --json
 40. **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — Turn scattered team know-how into Git-versioned `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*) linked to the code and decisions they govern, with non-destructive doc-rot review reminders (`valid_until`/`ttl_days` — EOS never deletes knowledge), `governs` / `impact()` checks, `O(N)` GraphRAG `eos recall`, and cycle/privacy-checked Cross-Repo Dependency Links (`eos_cross_repo.py`).
 41. **[Background Services & Auto-Start Handbook](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)** — Opt-in cross-platform non-root background services (`eos service render|install|status|uninstall`) for macOS `launchd`, Linux `systemd --user`, and Windows Task Scheduler, sleep/wake catch-up matrix, log inspection, and strict `[y/N]` consent in `eos init`.
 42. **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — Configure optional per-task LLM profiles (`12` provider presets including `$0` local, Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI, Groq, Mistral, and custom OpenAI-compatible) in `0o600` `.eos-local/models.json` (env-var refs only), ordered fallback chains, anti-escalation cost guards, OpenRouter-aware cross-model verification, hard daily/per-card USD caps with automatic `$0` fallback, and SSRF protection.
+43. **[Breakthrough Discovery & Roadblock-Breaking Handbook](BREAKTHROUGH_DISCOVERY_HANDBOOK.md)** — Break stalled engineering roadblocks, gnarly Heisenbugs, Lean 4 proof walls, and open research questions using 7 complementary strategies (First-Principles Discovery Cycle, Blind Parallel Divergent Generation, Inversion/TRIZ, Morphological Matrix & Cross-Domain Transfer, Anomaly-First Counterexamples, Scientific Differential Debugging, and Genuine Innovation/Novelty via deeper unification & higher abstraction), with automatic `$0` stuck-card/rewind recommendations.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -268,6 +269,7 @@ python3 framework/epic.py sim-lab --json
 | Build a Git-native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, or Cross-Repo Dependency Links | [KNOWLEDGE_FACTORY_HANDBOOK.md](KNOWLEDGE_FACTORY_HANDBOOK.md) |
 | Install opt-in background services (`eos service`) on macOS `launchd`, Linux `systemd`, or Windows Task Scheduler | [BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) |
 | Route optional per-task LLM calls (OpenRouter, Ollama, Anthropic, OpenAI, Gemini) with fallback chains & USD caps | [MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) |
+| Break hard roadblocks, stalled rewinds, or invent genuinely new designs (`breakthrough-discovery`, `breakthrough-spike`) | [BREAKTHROUGH_DISCOVERY_HANDBOOK.md](BREAKTHROUGH_DISCOVERY_HANDBOOK.md) |
 
 ---
 

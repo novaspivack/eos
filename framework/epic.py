@@ -4184,6 +4184,8 @@ def validate(
                     rep.warnings.append(msg)
                 else:
                     rep.errors.append(msg)
+            for p_err in eos_config.validate_personas_config(repo_cfg):
+                rep.errors.append(p_err)
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -7885,7 +7887,13 @@ def claim_card(
                                 f"{effective_note.strip()} [card budget override: {'; '.join(budget_reasons)}]"
                             )
                     effective_owns = _normalize_owned_paths(card.lst("owns_paths") + list(owns_paths or []))
-                    persona_chk = eos_security.check_persona_claim_permission(clean_agent, effective_owns, repo_cfg)
+                    persona_chk = eos_security.check_persona_claim_permission(
+                        clean_agent,
+                        effective_owns,
+                        repo_cfg,
+                        card_persona=card.opt("persona"),
+                        repo_root=board_root,
+                    )
                     if not persona_chk["allowed"]:
                         raise eos_security.PersonaPermissionError(persona_chk["reason"])
                     if effective_owns:
@@ -8595,6 +8603,16 @@ def release_card(
                         file=sys.stderr,
                     )
         rel_agent = clean_agent or holder
+        if modified:
+            rel_persona_chk = eos_security.check_persona_claim_permission(
+                rel_agent,
+                modified,
+                repo_cfg,
+                card_persona=card.opt("persona"),
+                repo_root=check_dir or board_root,
+            )
+            if not rel_persona_chk["allowed"]:
+                raise eos_security.PersonaPermissionError(rel_persona_chk["reason"])
         if status == "done" and eos_config.require_signed_commits(repo_cfg):
             if eos_worktree.resolve_git_common_dir(board_root) is None:
                 raise EosError(f"security.require_signed_commits is true, but {board_root} has no git repository")
@@ -11906,7 +11924,7 @@ def _format_unread_directive_banner_lines(epic: Epic) -> list[str]:
         return []
 
 
-def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
+def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False, no_repo_map: bool = False) -> str:
     cards, _ = load_cards(epic)
     if card_id not in cards:
         raise EosError(f"no card {card_id} in {epic.display(epic.work)}")
@@ -12101,6 +12119,17 @@ def build_brief(epic: Epic, card_id: str, *, no_recall: bool = False) -> str:
             out.extend([_rel_section.rstrip(), ""])
     except Exception:
         pass
+    if not no_repo_map:
+        try:
+            _rmap_block = eos_security.format_repo_map_brief_block(
+                repo_root,
+                owns_paths=card.lst("owns_paths"),
+                trust_tier=card_tier,
+            )
+            if _rmap_block:
+                out.extend([_rmap_block.rstrip(), ""])
+        except Exception:
+            pass
     out += [
         "## Card fields",
         "",
@@ -15766,6 +15795,31 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
                 limit=3,
             )
         eff_related = list(dict.fromkeys([*list(raw_item.get("related") or []), *suggested_related]))
+        eff_persona = raw_item.get("persona") if raw_item.get("persona") is not None else (getattr(args, "persona", None) or (tpl_data.get("persona") if tpl_data else None))
+        eff_ac_format = raw_item.get("ac_format") if raw_item.get("ac_format") is not None else (getattr(args, "ac_format", None) or (tpl_data.get("ac_format") if tpl_data else None))
+        eff_ac_format_clean = str(eff_ac_format).strip().lower() if eff_ac_format and str(eff_ac_format).strip() else None
+        if eff_ac_format_clean == "gherkin":
+            if not eff_acceptance or not str(eff_acceptance).strip():
+                eff_acceptance = (
+                    f"Scenario: {str(eff_title).strip()}\n"
+                    "  Given <precondition>\n"
+                    "  When <action>\n"
+                    "  Then <observable outcome>"
+                )
+            else:
+                import eos_plan_gate as _eos_pg  # noqa: PLC0415
+
+                gh_chk = _eos_pg.has_valid_gherkin_ac(str(eff_acceptance))
+                if not gh_chk["ok"]:
+                    raise EosError(
+                        f"--ac-format gherkin requires Given/When/Then clauses in --acceptance "
+                        f"(missing: {', '.join(gh_chk['missing'])})"
+                    )
+        eff_extra_meta = dict(tpl_data.get("extra_meta") or {}) if tpl_data else {}
+        if eff_persona and str(eff_persona).strip():
+            eff_extra_meta["persona"] = str(eff_persona).strip()
+        if eff_ac_format_clean:
+            eff_extra_meta["ac_format"] = eff_ac_format_clean
 
         path = new_card(
             target_epic,
@@ -15803,7 +15857,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             question=raw_item.get("question") or (tpl_data.get("question") if tpl_data else None),
             acceptance=eff_acceptance,
             key_facts=eff_key_facts,
-            extra_meta=tpl_data.get("extra_meta") if tpl_data else None,
+            extra_meta=eff_extra_meta or None,
             visibility=str(eff_vis) if eff_vis else None,
             auto_approve_dangerous=(tpl_data.get("source") == "builtin") if tpl_data else True,
         )
@@ -16168,6 +16222,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     n.add_argument("--enrich", dest="enrich", action="store_true", help="force enrichment_hint on this card regardless of stream enrichment policy")
     n.add_argument("--no-enrich", dest="no_enrich", action="store_true", help="skip automatic enrichment hints and local auto-linking on this card")
     n.add_argument("--created-by", dest="created_by", default=None, help="creator kind for enrichment policy matching (owner, user, agent)")
+    n.add_argument("--persona", default=None, help="optional specialist persona slug for this card (e.g. security_auditor, researcher, technical_writer)")
+    n.add_argument("--ac-format", dest="ac_format", choices=("freeform", "gherkin"), default=None, help="optional acceptance criteria format (freeform or gherkin Given/When/Then)")
     n.add_argument("--entity-type", help="optional ledger entity type (investor, partner, vendor, advisor, competitor, ...)")
     n.add_argument("--contact", help="optional primary contact name/email")
     n.add_argument("--org", help="optional company or organization name")
@@ -16435,6 +16491,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_hb.add_argument("--note", default="", help="optional short status note")
     bd_hb.add_argument("--session-id", help="override auto-detected conversation/session ID")
     bd_hb.add_argument("--repo", type=Path, default=None, help="repository root")
+    import eos_board as _eos_board_mod  # noqa: PLC0415
+
     bd_post = bd_sub.add_parser("post", help="post a cross-session coordination message to another IDE/session, live epic swarm, or @all")
     bd_post.add_argument("--from", dest="from_agent", required=True, help="sender agent/coordinator identifier")
     bd_post.add_argument("--to", default=None, help="recipient (@all or @<agent-id>; defaults to @all unless --to-epic is passed)")
@@ -16444,7 +16502,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_post.add_argument(
         "--kind",
         default="note",
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
+        choices=_eos_board_mod.VALID_MESSAGE_KINDS,
     )
     bd_post.add_argument("--sender-type", dest="sender_type", default=None, choices=("agent", "human_owner", "human_collaborator", "system"), help="optional explicit sender classification")
     bd_post.add_argument("--priority", default=None, choices=("critical", "high", "normal"), help="optional message priority")
@@ -16463,7 +16521,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_read.add_argument(
         "--kind",
         default=None,
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
+        choices=_eos_board_mod.VALID_MESSAGE_KINDS,
         help="filter messages by kind",
     )
     bd_read.add_argument("--limit", type=int, default=20, help="maximum messages to show (default 20)")
@@ -16477,7 +16535,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bd_search.add_argument(
         "--kind",
         default=None,
-        choices=("note", "handoff", "warning", "request", "question", "answer", "proposal", "debug", "reservation", "directive", "checkin", "escalation"),
+        choices=_eos_board_mod.VALID_MESSAGE_KINDS,
         help="filter matches by kind",
     )
     bd_search.add_argument("--limit", type=int, default=30, help="maximum matches to return (default 30)")
@@ -16603,6 +16661,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     b.add_argument("id")
     b.add_argument("--out", help="write the brief to this file instead of stdout")
     b.add_argument("--no-recall", dest="no_recall", action="store_true", help="omit the automatic Related Memory recall footer")
+    b.add_argument("--no-repo-map", dest="no_repo_map", action="store_true", help="omit automatic docs/REPO_MAP.md reference excerpt")
 
     i = sub.add_parser("inventory", parents=[common], help="write _eos/migration/SOURCE_INVENTORY.json")
     i.add_argument("--sources", nargs="+", required=True)
@@ -17083,6 +17142,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bp_apply.add_argument("name", help="blueprint slug")
     bp_apply.add_argument("--var", dest="bp_vars", action="append", default=[], help="blueprint variable KEY=VALUE (repeatable)")
     bp_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview cards and DAG without writing files")
+    bp_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this blueprint in eos/eos_repo_config.yaml")
     bp_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     tpl = sub.add_parser("template", help="list or inspect pure-YAML card templates")
@@ -17830,6 +17890,60 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_ls = prs_sub.add_parser("list", help="list configured personas in eos_repo_config.yaml")
     prs_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    prs_cat = prs_sub.add_parser("catalog", help="list built-in and repo-local optional specialist personas")
+    prs_cat.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_cat.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    prs_en = prs_sub.add_parser("enable", help="enable one or all optional specialist personas in eos/eos_repo_config.yaml")
+    prs_en.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, breakthrough_strategist) or 'all'")
+    prs_en.add_argument("--model-profile", dest="model_profile", default=None, help="optional explicit model router profile override")
+    prs_en.add_argument("--research-access", dest="research_access", choices=("local_only", "related_repos", "web_and_apis"), default=None, help="optional research_access scope override (for researcher persona)")
+    prs_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview persona config without writing eos_repo_config.yaml")
+    prs_en.add_argument("--force", action="store_true", help="overwrite an existing configured persona entry")
+    prs_en.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    prs_en.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    bkl = sub.add_parser("backlog", help="$0 offline backlog hygiene and health auditing")
+    bkl_sub = bkl.add_subparsers(dest="backlog_cmd", required=True)
+    bkl_hyg = bkl_sub.add_parser("hygiene", help="audit backlog for duplicates, staleness, placeholders, broken DAGs & readiness score ($0 offline)")
+    bkl_hyg.add_argument("--epic", default=None, help="optional epic ID or path filter")
+    bkl_hyg.add_argument("--stale-days", dest="stale_days", type=int, default=90, help="flag untouched todo/blocked cards older than N days (default 90)")
+    bkl_hyg.add_argument("--duplicate-threshold", dest="duplicate_threshold", type=float, default=0.55, help="token-Jaccard similarity threshold for duplicates (default 0.55)")
+    bkl_hyg.add_argument("--check-gherkin", dest="check_gherkin", action="store_true", help="check all scanned cards for Given/When/Then acceptance criteria")
+    bkl_hyg.add_argument("--include-private", dest="include_private", action="store_true", help="include separate private_findings partition for local private streams")
+    bkl_hyg.add_argument("--strict", action="store_true", help="exit non-zero if any error-level hygiene issues are found")
+    bkl_hyg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    bkl_hyg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    blk = sub.add_parser("bulk", help="safe dry-run-by-default single-epic or recursive bulk card operations (tag/release shifts, fields, safe text retargeting)")
+    blk.add_argument("--epic", action="append", default=[], help="target epic path or ID (repeatable)")
+    blk.add_argument("--all-epics", dest="all_epics", action="store_true", help="scan recursively across all repo epics (public only unless --include-private)")
+    blk.add_argument("--include-private", dest="include_private", action="store_true", help="opt-in to include local private streams")
+    blk.add_argument("--ids", nargs="*", default=[], help="filter to explicit card IDs")
+    blk.add_argument("--status", dest="status_filter", default=None, help="filter by current card status")
+    blk.add_argument("--stage", dest="stage_filter", default=None, help="filter by current card stage")
+    blk.add_argument("--tag", dest="tag_filter", default=None, help="filter to cards carrying this tag")
+    blk.add_argument("--lane", dest="lane_filter", default=None, help="filter by current lane")
+    blk.add_argument("--owner", dest="owner_filter", default=None, help="filter by current owner")
+    blk.add_argument("--persona", dest="persona_filter", default=None, help="filter by current persona")
+    blk.add_argument("--match", dest="match_text", default=None, help="filter to cards matching substring in title/scope/body")
+    blk.add_argument("--add-tag", dest="add_tags", action="append", default=[], help="tag to add (repeatable)")
+    blk.add_argument("--remove-tag", dest="remove_tags", action="append", default=[], help="tag to remove (repeatable)")
+    blk.add_argument("--replace-tag", dest="replace_tags", action="append", default=[], help="replace tag OLD=NEW (repeatable, e.g. v1.10.0=v1.10.1)")
+    blk.add_argument("--set-status", dest="set_status", default=None, help="set status (done/moved refused for Skeptic safety)")
+    blk.add_argument("--set-owner", dest="set_owner", default=None, help="set owner field")
+    blk.add_argument("--set-lane", dest="set_lane", default=None, help="set lane field")
+    blk.add_argument("--set-stage", dest="set_stage", default=None, help="set stage field")
+    blk.add_argument("--set-priority", dest="set_priority", type=int, default=None, help="set numeric priority")
+    blk.add_argument("--set-persona", dest="set_persona", default=None, help="set specialist persona slug")
+    blk.add_argument("--set-ac-format", dest="set_ac_format", choices=("freeform", "gherkin"), default=None, help="set acceptance criteria format")
+    blk.add_argument("--add-related", dest="add_related", action="append", default=[], help="add related: ('see also') link (repeatable)")
+    blk.add_argument("--remove-related", dest="remove_related", action="append", default=[], help="remove related: link (repeatable)")
+    blk.add_argument("--add-decision", dest="add_decisions", action="append", default=[], help="add decision ID link (repeatable)")
+    blk.add_argument("--replace-text", dest="replace_text", action="append", default=[], help="replace OLD=NEW in title and non-History sections (repeatable; preserves History & evidence_hashes)")
+    blk.add_argument("--note", default="", help="audit note appended to History on modified cards")
+    blk.add_argument("--apply", action="store_true", help="write changes to disk (default is dry-run preview)")
+    blk.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    blk.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     lse_p = sub.add_parser("lease", help="optional remote Git CAS leases (refs/eos/leases/<epic>/<card>)")
     lse_sub = lse_p.add_subparsers(dest="lease_cmd", required=True)
@@ -18406,6 +18520,7 @@ def main(argv: list[str] | None = None) -> int:
                         epic_mod=sys.modules[__name__],
                         variables=bp_vars,
                         dry_run=bool(args.dry_run),
+                        enable_personas=bool(getattr(args, "enable_personas", False)),
                     )
                     if args.as_json:
                         print(json.dumps(res, indent=2))
@@ -21110,7 +21225,121 @@ def main(argv: list[str] | None = None) -> int:
                                 f"can_edit_code={pcfg.get('can_edit_code', True)} model_profile={mp}"
                             )
                 return 0
+            if args.personas_cmd == "catalog":
+                import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+                items = _eos_bp.list_persona_templates(repo_root=repo_root)
+                cfg = eos_config.load_repo_config(repo_root=repo_root)
+                enabled_map = cfg.get("personas") if isinstance(cfg.get("personas"), dict) else {}
+                enriched_items = [{**it, "enabled": it["name"] in enabled_map} for it in items]
+                if args.as_json:
+                    print(json.dumps({"ok": True, "repo_root": str(repo_root), "catalog": enriched_items}, indent=2))
+                else:
+                    for it in enriched_items:
+                        flag = "ENABLED" if it["enabled"] else "optional"
+                        print(f"  {it['name']} [{flag}] ({it['role']}, can_edit_code={it['can_edit_code']}): {it['description']}")
+                return 0
+            if args.personas_cmd == "enable":
+                import eos_blueprints as _eos_bp  # noqa: PLC0415
+
+                try:
+                    res = _eos_bp.enable_persona_template(
+                        repo_root,
+                        args.name,
+                        model_profile=getattr(args, "model_profile", None),
+                        research_access=getattr(args, "research_access", None),
+                        dry_run=bool(args.dry_run),
+                        force=bool(args.force),
+                    )
+                except _eos_bp.BlueprintError as exc:
+                    if args.as_json:
+                        print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+                        return 2
+                    raise EosError(str(exc)) from exc
+                if args.as_json:
+                    print(json.dumps(res, indent=2))
+                else:
+                    mode_lbl = "dry-run" if res.get("dry_run") else "enabled"
+                    names = ", ".join(res.get("enabled") or []) or "none"
+                    print(f"personas enable ({mode_lbl}): {names}")
+                return 0
             return 2
+        if args.cmd == "backlog":
+            import eos_hygiene as _eos_hygiene  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if args.backlog_cmd == "hygiene":
+                inc_priv = bool(getattr(args, "include_private", False))
+                rep = _eos_hygiene.audit_backlog_hygiene(
+                    repo_root,
+                    epic_filter=getattr(args, "epic", None),
+                    stale_days=int(getattr(args, "stale_days", 90)),
+                    duplicate_threshold=float(getattr(args, "duplicate_threshold", 0.55)),
+                    check_gherkin=bool(getattr(args, "check_gherkin", False)),
+                    exclude_private=not inc_priv,
+                    include_private=inc_priv,
+                )
+                if args.as_json:
+                    print(json.dumps(rep, indent=2))
+                else:
+                    print(_eos_hygiene.format_hygiene_markdown(rep))
+                if getattr(args, "strict", False) and rep.get("summary", {}).get("errors_count", 0) > 0:
+                    return 2
+                return 0
+            return 2
+        if args.cmd == "bulk":
+            import eos_bulk as _eos_bulk  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            def _parse_kv_pairs(raw_list: list[str], flag_name: str) -> list[tuple[str, str]]:
+                pairs: list[tuple[str, str]] = []
+                for entry in raw_list or []:
+                    if "=" not in entry:
+                        raise EosError(f"{flag_name} requires OLD=NEW syntax (got {entry!r})")
+                    old_v, new_v = entry.split("=", 1)
+                    pairs.append((old_v, new_v))
+                return pairs
+            try:
+                res = _eos_bulk.run_bulk_card_operation(
+                    repo_root,
+                    epic_paths=list(args.epic or []) or None,
+                    all_epics=bool(args.all_epics),
+                    include_private=bool(args.include_private),
+                    ids=list(args.ids or []) or None,
+                    status_filter=args.status_filter,
+                    stage_filter=args.stage_filter,
+                    tag_filter=args.tag_filter,
+                    lane_filter=args.lane_filter,
+                    owner_filter=args.owner_filter,
+                    persona_filter=args.persona_filter,
+                    match_text=args.match_text,
+                    add_tags=tuple(args.add_tags or ()),
+                    remove_tags=tuple(args.remove_tags or ()),
+                    replace_tags=tuple(_parse_kv_pairs(args.replace_tags, "--replace-tag")),
+                    set_status=args.set_status,
+                    set_owner=args.set_owner,
+                    set_lane=args.set_lane,
+                    set_stage=args.set_stage,
+                    set_priority=args.set_priority,
+                    set_persona=args.set_persona,
+                    set_ac_format=args.set_ac_format,
+                    add_related=tuple(args.add_related or ()),
+                    remove_related=tuple(args.remove_related or ()),
+                    add_decisions=tuple(args.add_decisions or ()),
+                    replace_text=tuple(_parse_kv_pairs(args.replace_text, "--replace-text")),
+                    note=str(args.note or ""),
+                    apply=bool(args.apply),
+                )
+            except (ValueError, EosError) as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "error": str(exc)}, indent=2))
+                    return 2
+                raise EosError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                print(_eos_bulk.format_bulk_report(res))
+            return 0 if res.get("ok", True) else 2
         if args.cmd == "lease":
             import eos_remote_leases as _eos_leases  # noqa: PLC0415
 
@@ -23323,7 +23552,12 @@ def main(argv: list[str] | None = None) -> int:
             print(format_ledger_table(matched))
             return 0
         if args.cmd == "brief":
-            text = build_brief(epic, args.id, no_recall=bool(getattr(args, "no_recall", False)))
+            text = build_brief(
+            epic,
+            args.id,
+            no_recall=bool(getattr(args, "no_recall", False)),
+            no_repo_map=bool(getattr(args, "no_repo_map", False)),
+        )
             if args.out:
                 atomic_write_text(Path(args.out), text, encoding="utf-8")
                 print(f"wrote {args.out}")

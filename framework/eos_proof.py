@@ -3844,8 +3844,16 @@ def run_pr_proof_check(
         card_persona_msgs: list[str] = []
         card_owns_norm = eos_board.normalize_owned_paths(card.lst("owns_paths"))
         paths_for_persona = list(dict.fromkeys([*card_owns_norm, *diff_non_meta_paths]))
-        for w_agent in card_workers:
-            p_chk = eos_security.check_persona_claim_permission(w_agent, paths_for_persona, cfg)
+        card_persona_val = card.opt("persona")
+        workers_to_check = list(card_workers) if card_workers else ([""] if card_persona_val else [])
+        for w_agent in workers_to_check:
+            p_chk = eos_security.check_persona_claim_permission(
+                w_agent,
+                paths_for_persona,
+                cfg,
+                card_persona=card_persona_val,
+                repo_root=root,
+            )
             if not p_chk["allowed"]:
                 card_persona_msgs.append(p_chk["reason"])
                 persona_violations.append({
