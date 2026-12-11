@@ -1,0 +1,22 @@
+EOS v1.9.4 (EPIC_033_GOV) — Gate 3 Live Chrome Visual QA & Gate 3B Summary
+Timestamp: 2026-12-11 03:46 ET
+Verified HEAD: 88b392e64ec6a9b9b28b21f08714a06849f480bf
+
+Gate 3 — Live Chrome Visual QA (Writable Dashboard on seeded isolated repo):
+- Desktop 1440x900 EN:
+  - 4-tab Settings shell (General | Privacy | Streams | Models & AI) + Settings -> Streams (Inbox, epics Locked by Master Policy + More drawer, crm CRM prefix, private_notes PRV prefix)
+  - Settings -> Models & AI (Simple mode + Advanced mode with 1-Click Presets, Named Profiles, Per-Task Routing, Cost Tiers, Test Connection)
+  - Audit & Rules -> Autopilot & Policy: External Skill Proposals card (EXTPROP-0001 sql-migration-linter, MIT license badge, Trap-Scan Clean badge, Sandbox: Standard, LTR 40-char SHA + Copy SHA, Approve Direct / Approve Constrained / Reject) + IDE-31 Daily Spend Cap Models & AI hint
+  - Card Inspector S1-03: Mark Done -> expected HTTP 409 skeptic_qa_blocked -> inline amber Quality Check Blocked Closing panel with Override Reason + Close Anyway (Human Override)
+  - Reversible Trash -> 10-second Undo toast (Moved inbox/INB-20261211-001 to Trash [Undo]) -> Undo restored cleanly (HTTP 200)
+- Desktop 1440x900 RTL (ar Arabic):
+  - document.documentElement.dir === "rtl", 0 untranslated English labels on Settings tabs, LTR-isolated prefixes/URLs/models
+- Mobile 390x844 EN:
+  - 0 page-level horizontal overflow (375px layout width inside 390px viewport), Settings -> Streams cleanly stacked
+- Console errors: 0
+- Unexpected HTTP 4xx/5xx responses: 0
+- All 10 PNGs inspected directly via read_file and archived in gitignored internal/screenshots/v1.9.4/ (showcase-v1.9.4.html built; git ls-files internal/screenshots/ empty).
+
+Gate 3B — Zero-Mock Stranger CLI E2E & $0 Digital-Twin Sim-Lab:
+- tests/test_stranger_cli_e2e.py: 4 passed in 54.57s (exit 0)
+- framework/epic.py sim-lab --json: 6/6 scenarios passed, $0.0 cost, rubric_grade weighted_score 1.0 (verdict: pass, exit 0)

@@ -549,7 +549,7 @@ def test_modes_tools_and_resources_delegate_through_eos_mcp_gates(
     # readonly
     ro = eos_acp.AcpServer(repo, mode="readonly")
     ro_tools = _rpc(ro, "eos/tools/list", req_id=1)["result"]["tools"]
-    assert len(ro_tools) == 25
+    assert len(ro_tools) == 27
     assert all(t["tier"] == "read" for t in ro_tools)
     assert all(t["effect_class"] == "read" for t in ro_tools)
 
@@ -571,10 +571,10 @@ def test_modes_tools_and_resources_delegate_through_eos_mcp_gates(
             assert resp["error"]["code"] == -32003
             assert resp["error"]["data"]["gate_decision"] == "deny_human_only"
 
-    # cos: 58 tools, allows cos_write, denies execution_claim
+    # cos: 61 tools, allows cos_write, denies execution_claim
     cos = eos_acp.AcpServer(repo, mode="cos")
     cos_tools = _rpc(cos, "eos/tools/list", req_id=4)["result"]["tools"]
-    assert len(cos_tools) == 58
+    assert len(cos_tools) == 61
     assert any(t["name"] == "eos_board_post" and t["effect_class"] == "send" for t in cos_tools)
     assert any(t["name"] == "eos_usage_record" and t["effect_class"] == "spend" for t in cos_tools)
     assert any(t["name"] == "eos_worktree_gc" and t["effect_class"] == "irreversible" for t in cos_tools)
@@ -589,10 +589,10 @@ def test_modes_tools_and_resources_delegate_through_eos_mcp_gates(
     assert cos_deny_claim["error"]["code"] == -32003
     assert cos_deny_claim["error"]["data"]["gate_decision"] == "deny_profile"
 
-    # full: 60 tools, allows eos_claim and eos_release
+    # full: 63 tools, allows eos_claim and eos_release
     full = eos_acp.AcpServer(repo, mode="full")
     full_tools = _rpc(full, "eos/tools/list", req_id=6)["result"]["tools"]
-    assert len(full_tools) == 60
+    assert len(full_tools) == 63
 
     claim_ok = _rpc(
         full,
@@ -882,7 +882,7 @@ def test_stdio_newline_delimited_full_roundtrip_and_zero_stdout_pollution(
     assert by_id[1]["result"]["serverInfo"]["name"] == "eos-acp"
     assert by_id[2]["result"]["mode"] == "cos"
     assert by_id[3]["result"]["stopReason"] == "end_turn"
-    assert len(by_id[4]["result"]["tools"]) == 58
+    assert len(by_id[4]["result"]["tools"]) == 61
     assert by_id[5]["result"]["exclude_private"] is True
     assert by_id[6]["result"]["outcome_state"] == "cancelled"
     assert by_id[7]["result"]["stopReason"] == "cancelled"

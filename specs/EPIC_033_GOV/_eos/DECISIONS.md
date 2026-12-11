@@ -79,3 +79,14 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **supersedes:** []
 - **standing:** true
 - **source:** Project Owner directive (2026-12-10 22:40 ET).
+
+## D-20261211-01 — Fold Distributed Remote CAS Leases, Approved-Base Validation Policy, Signed Build Provenance, GitHub-Issues/Fork Mode & Isolation/Plan-Gate/Digest Pack into EOS v1.9.4 (No SwarmOS Interop Recipe)
+
+- **date/time (ET):** 2026-12-11 04:00
+- **by:** Project Owner
+- **decision:** Hold Gate 6 release push and expand EOS v1.9.4 (`EPIC_033_GOV`) via Option C to fold in all four high-leverage capabilities + smaller isolation/ergonomics upgrades before shipping: (1) Optional Remote Git CAS Leases (`refs/eos/leases/<card>`, fencing tokens, TTL, renew, maintainer revoke, offline fallback, TLA+ `EOSRemoteCasLease.tla` [10 models / 20 configs], Lean 4 `#61` `RemoteCasLeaseGateMatrix.lean`); (2) Approved-Base Validation Policy in `framework/eos_proof.py` reading `protected_paths`, `holdout.paths`, and `pr_proof` rules from `merge-base(base, head)` and monotonically tightening against candidate config; (3) Signed Release Build Provenance (`actions/attest-build-provenance` pinned by 40-char SHA in `.github/workflows/publish-pypi.yml` + `gh attestation verify` docs); (4) GitHub-Issues-native turnkey flow (`eos gh work-issue <N> [--fork]`) + Outside-Contributor Fork Mode (per-contributor claim caps + upstream `examples/ci/eos-fork-coordinator.yml` Action + Lean 4 `#62` `ForkContributorClaimGateMatrix.lean`); (5) High-value smaller upgrades: opt-in digest-bound Plan-First Gate (`plan_gate`), network-denied reviewer sandbox preset (`eos sandbox reviewer`), standardized human-needed exit codes (`3`/`4`/`5`), and `$0` weekly maintainer digest / merged-PR lessons (`epic.py digest --weekly`); plus the `V19_CARD_SCHEMA` `public_ref` schema fix and explicit "never hand-write `_eos/EPIC.md` or `_eos/work/<ID>.md`" rules. Explicitly DO NOT ship a SwarmOS interop recipe or a Go binary rewrite. Re-run Gate 2 Cold `@verifier`, Gate 5 full verification, and Gate 6 ship after landing.
+- **verbatim:** I don't really want to make an interop recipe because nobody uses SwarmOS. Nobody's ever heard of it. Why would we drive any traffic to them? Let's fold all of them in, so option C.
+- **rationale:** Closes EOS's last four architectural gaps (multi-machine remote CAS leases, approved-base PR policy pinning, SLSA build-provenance attestations, and turnkey GitHub Issues + contributor fork mode) in a single formally verified v1.9.4 milestone without giving free promotion to an unadopted competitor.
+- **supersedes:** []
+- **standing:** true
+- **source:** Project Owner Option C directive (2026-12-11 03:59 ET).

@@ -1,0 +1,131 @@
+EOS Verification Receipt (v1.9.4)
+Card: S4-02
+Epic: EPIC_033_GOV
+Agent: visual-qa
+Git HEAD: 88b392e64ec6a9b9b28b21f08714a06849f480bf
+Owned Files SHA-256: sha256:9679a210c1efde098f92a08e995eefb20c58e94111898712185890aec9590e27
+Writer Tool: antigravity
+Command: /usr/bin/python3 framework/epic.py sim-lab --json
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-11T08:47:28Z
+Finished (UTC): 2026-12-11T08:47:35Z
+Duration (s): 7.489
+Receipt Schema: v2
+Claim Epoch: 0
+Command Argv JSON: ["/usr/bin/python3", "framework/epic.py", "sim-lab", "--json"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=108)
+Holdout Gate: NONE
+
+--- STDOUT ---
+{
+  "suite": "core",
+  "all_passed": true,
+  "passed_count": 6,
+  "total_count": 6,
+  "elapsed_seconds": 7.165,
+  "token_cost_usd": 0.0,
+  "scenarios": [
+    {
+      "id": "claim_contention",
+      "name": "Multi-Agent Claim Contention (flock + claim_epoch)",
+      "passed": true,
+      "elapsed_seconds": 1.328,
+      "detail": "winner=sim-alpha, loser=sim-beta (StaleClaimEpochError), claim_epoch=1 verified & released"
+    },
+    {
+      "id": "rewind_negative_memory",
+      "name": "Worktree Rewind & Negative Memory",
+      "passed": true,
+      "elapsed_seconds": 1.088,
+      "detail": "0o600 archive created, dirty worktree cleanly reset, Negative Memory injected, claim_epoch 1->2"
+    },
+    {
+      "id": "board_pause_and_budget",
+      "name": "Board Pause & Card Budget Thresholds",
+      "passed": true,
+      "elapsed_seconds": 0.332,
+      "detail": "board pause blocked claim, resume unblocked, budget crossed ok -> warning -> exceeded/escalate"
+    },
+    {
+      "id": "pr_proof_scope_creep",
+      "name": "PR Proof Gate & Scope-Creep Refusal",
+      "passed": true,
+      "elapsed_seconds": 0.757,
+      "detail": "caught fail_protected_scope_creep on creep diff; passed pass_verified on scoped & verified diff"
+    },
+    {
+      "id": "recall_triggers_and_bakeoff",
+      "name": "Hybrid Recall, wake_on Triggers & Bake-Off SVG",
+      "passed": true,
+      "elapsed_seconds": 1.971,
+      "detail": "recall hit+bridge+zero-leak ok; wake_on S1-08 ready (read-only); bakeoff winner=stack_a 1200x630 SVG"
+    },
+    {
+      "id": "autopilot_safety_cycle",
+      "name": "Autopilot Kernel, Reflex, Skills & <=5s Kill-Switch",
+      "passed": true,
+      "elapsed_seconds": 0.09,
+      "detail": "capability/protected clamp ok; green->red ok; $0 reflex triage+hop halt ok; skill L1 reject+SHA256 ok; PGID 56394 killed in 27.7ms + cleared"
+    }
+  ],
+  "rubric_grade": {
+    "schema_version": 1,
+    "rubric": "eos_sim_lab_default",
+    "rubric_version": 1,
+    "verdict": "pass",
+    "passed": true,
+    "hard_fail_gates_passed": true,
+    "hard_failed_criteria": [],
+    "total_weight": 1.0,
+    "weighted_score": 1.0,
+    "pass_threshold": 0.9,
+    "criteria": [
+      {
+        "id": "all_scenarios_passed",
+        "metric": "all_scenarios_passed",
+        "weight": 0.6,
+        "normalized_weight": 0.6,
+        "raw_value": true,
+        "score": 1.0,
+        "weighted_contribution": 0.6,
+        "min_score": 1.0,
+        "passed": true,
+        "hard_fail": true,
+        "hard_fail_triggered": false,
+        "reason": "ok"
+      },
+      {
+        "id": "scenario_pass_rate",
+        "metric": "scenario_pass_rate",
+        "weight": 0.25,
+        "normalized_weight": 0.25,
+        "raw_value": 1.0,
+        "score": 1.0,
+        "weighted_contribution": 0.25,
+        "min_score": 1.0,
+        "passed": true,
+        "hard_fail": false,
+        "hard_fail_triggered": false,
+        "reason": "ok"
+      },
+      {
+        "id": "zero_token_cost",
+        "metric": "zero_token_cost",
+        "weight": 0.15,
+        "normalized_weight": 0.15,
+        "raw_value": 0.0,
+        "score": 1.0,
+        "weighted_contribution": 0.15,
+        "min_score": 1.0,
+        "passed": true,
+        "hard_fail": true,
+        "hard_fail_triggered": false,
+        "reason": "ok"
+      }
+    ]
+  }
+}
+
+--- STDERR ---
+

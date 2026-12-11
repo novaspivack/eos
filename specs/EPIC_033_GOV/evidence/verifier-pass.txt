@@ -1,0 +1,21 @@
+EOS v1.9.4 (EPIC_033_GOV) — Gate 2 Cold Cross-Model @verifier Audit Receipt
+Timestamp: 2026-12-11 02:23 ET
+Auditor: verifier (Gemini 4 Neon High, read-only)
+Audited HEAD: 88b392e64ec6a9b9b28b21f08714a06849f480bf
+
+Round 1:
+- Cross-Seam Bug Hunter (@hunter, Neon): 2 P0, 7 P1, 5 P2
+- Cold @verifier (@verifier, Neon): 2 P0, 4 P1, 3 P2
+- Remediated across commits c7a890c, b63f88f, 88b392e (all P0/P1/P2 fixed + regression tests added).
+
+Round 2 Delta Re-Audit on 88b392e64ec6a9b9b28b21f08714a06849f480bf:
+- scripts/check_eos_invariants.py: PASS
+- scripts/export_eos_tables_to_lean.py --check: PASS
+- epic.py check-rules --strict: PASS (0 error(s), 0 warning(s), 0 info)
+- epic.py check-privacy --strict: PASS (0 error(s), 0 warning(s))
+- epic.py stale --strict: PASS (0 stale evidence paths)
+- epic.py doctor --no-global --strict: PASS (0 error(s), 0 warning(s))
+- epic.py validate --strict (EPIC_001_DEM, EPIC_029_V18, EPIC_030_V19, EPIC_033_GOV): PASS
+- pytest (v1.9.4 + Wave-2 + README/QUICKSTART + Lean + Assistant): 141 passed
+
+VERDICT: PASS (0 P0, 0 P1, 0 P2)

@@ -152,6 +152,7 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "triage_classification": "str",
     "ship_notify_pending": "bool",
     "promoted_from": "str",
+    "public_ref": "str",
     "superseded_by": "list[str]",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())

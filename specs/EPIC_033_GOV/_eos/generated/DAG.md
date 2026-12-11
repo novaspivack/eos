@@ -8,7 +8,10 @@ _None._
 
 ## In progress
 
-- [S4-01](../work/S4-01.md) — Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cross-Model @verifier Audit (0 P0/P1/P2) · gate G4
+- [S1-07](../work/S1-07.md) — Approved-Base Validation Policy (eos_proof.py), Signed Release Provenance (attest-build-provenance) & public_ref/No-Handwritten-Cards Hygiene · gate G1
+- [S1-08](../work/S1-08.md) — Optional Remote Git CAS Leases (refs/eos/leases/*, Fencing Tokens, TTL, Renew, Revoke) & TLA+ EOSRemoteCasLease · gate G1
+- [S1-09](../work/S1-09.md) — GitHub-Issues-Native Turnkey Flow (gh work-issue) & Outside-Contributor Fork Mode (Per-Contributor Claim Caps + Fork Coordinator Action) · gate G1
+- [S4-03](../work/S4-03.md) — Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.9.4, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade · gate G4
 
 ## Blocked
 
@@ -18,25 +21,31 @@ _None._
 
 ### G1
 
-All 6 cards on this gate are done or dropped.
+Open cards on this gate: 4 of 10; open cards upstream of them: 0.
+
+Longest open chain (2 cards): S1-07 (in_progress) → S1-10 (todo)
 
 ### G2
 
-All 2 cards on this gate are done or dropped.
+Open cards on this gate: 1 of 3; open cards upstream of them: 4.
+
+Longest open chain (3 cards): S1-07 (in_progress) → S1-10 (todo) → S2-03 (todo)
 
 ### G3
 
-All 4 cards on this gate are done or dropped.
+Open cards on this gate: 1 of 5; open cards upstream of them: 5.
+
+Longest open chain (4 cards): S1-07 (in_progress) → S1-10 (todo) → S2-03 (todo) → S3-05 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 1 of 3; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S4-01 (in_progress) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (1 cards): S4-03 (in_progress)
 
 ### Longest open chain overall
 
-3 cards: S4-01 (in_progress) → S4-02 (todo) → S4-03 (todo)
+4 cards: S1-07 (in_progress) → S1-10 (todo) → S2-03 (todo) → S3-05 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -46,11 +55,27 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S4 [S4]
-    S4_01["S4-01 · Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cr…"]:::in_progress
-    S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
-    S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
+  subgraph stage_S1 [S1]
+    S1_07["S1-07 · Approved-Base Validation Policy (eos_proof.py), Signed Rele…"]:::in_progress
+    S1_08["S1-08 · Optional Remote Git CAS Leases (refs/eos/leases/*, Fencing…"]:::in_progress
+    S1_09["S1-09 · GitHub-Issues-Native Turnkey Flow (gh work-issue) & Outside…"]:::in_progress
+    S1_10["S1-10 · Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewe…"]:::todo
   end
-  S4_01 --> S4_02
-  S4_02 --> S4_03
+  subgraph stage_S2 [S2]
+    S2_03["S2-03 · Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorCl…"]:::todo
+  end
+  subgraph stage_S3 [S3]
+    S3_05["S3-05 · Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge,…"]:::todo
+  end
+  subgraph stage_S4 [S4]
+    S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::in_progress
+  end
+  S1_07 --> S1_10
+  S1_08 --> S1_10
+  S1_09 --> S1_10
+  S1_07 --> S2_03
+  S1_08 --> S2_03
+  S1_09 --> S2_03
+  S1_10 --> S2_03
+  S2_03 --> S3_05
 ```
