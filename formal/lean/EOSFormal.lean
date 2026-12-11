@@ -58,3 +58,6 @@ import EOSFormal.DestructiveGuardGateMatrix
 import EOSFormal.VisibilityExceptionGateMatrix
 import EOSFormal.ModelRoutingBudgetGateMatrix
 import EOSFormal.ExternalSkillAdmissionGateMatrix
+import EOSFormal.RemoteCasLeaseGateMatrix
+import EOSFormal.ForkContributorClaimGateMatrix
+import EOSFormal.PlanAndQaGateMatrix

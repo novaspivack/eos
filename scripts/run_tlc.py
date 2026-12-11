@@ -37,6 +37,7 @@ KNOWN_TLA_MODULES: tuple[str, ...] = (
     "EOSStaleLockRace",
     "EOSAutopilotSelfHealLoop",
     "EOSPolicyEpochDecisionBlock",
+    "EOSRemoteCasLease",
 )
 
 

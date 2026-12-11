@@ -187,6 +187,8 @@ def test_run_tlc_discover_and_list() -> None:
         "EOSAutopilotSelfHealLoop_Fixed.cfg": "pass",
         "EOSPolicyEpochDecisionBlock_Buggy.cfg": "fail",
         "EOSPolicyEpochDecisionBlock_Fixed.cfg": "pass",
+        "EOSRemoteCasLease_Buggy.cfg": "fail",
+        "EOSRemoteCasLease_Fixed.cfg": "pass",
     }
 
     proc = subprocess.run(
@@ -199,7 +201,7 @@ def test_run_tlc_discover_and_list() -> None:
     assert proc.returncode == 0, proc.stderr
     payload = json.loads(proc.stdout)
     assert payload["ok"] is True
-    assert len(payload["configs"]) == 18
+    assert len(payload["configs"]) == 20
 
 
 def test_run_tlc_missing_jar_graceful_and_required_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

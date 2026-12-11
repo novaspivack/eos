@@ -65,6 +65,8 @@ ALLOWED_SCRIPT_MODULE_IMPORTS: dict[str, set[str]] = {
         "modules.releases.releases",
         "modules.trackers",
         "modules.trackers.bridge",
+        "modules.github_bridge",
+        "modules.github_bridge.bridge",
     },
 }
 
@@ -189,13 +191,21 @@ def _is_allowed_script_module_import(rel: str, module_name: str, imported_names:
     allowed = ALLOWED_SCRIPT_MODULE_IMPORTS.get(rel)
     if not allowed:
         return False
-    if module_name in ("lean_audit", "modules.lean.lean_audit", "modules.releases.releases", "modules.trackers.bridge"):
+    if module_name in (
+        "lean_audit",
+        "modules.lean.lean_audit",
+        "modules.releases.releases",
+        "modules.trackers.bridge",
+        "modules.github_bridge.bridge",
+    ):
         return True
     if module_name == "modules.lean" and imported_names:
         return all(name == "lean_audit" for name in imported_names)
     if module_name == "modules.releases" and imported_names:
         return all(name == "releases" for name in imported_names)
     if module_name == "modules.trackers" and imported_names:
+        return all(name == "bridge" for name in imported_names)
+    if module_name == "modules.github_bridge" and imported_names:
         return all(name == "bridge" for name in imported_names)
     return False
 
@@ -3654,6 +3664,8 @@ _V190_NEVER_TRACKED_FILES: frozenset[str] = frozenset({
     "external_skill_proposals.json",
     "skill_catalog_cache.json",
     "models.json",
+    "plan_qa_receipts.json",
+    "related_repos.yaml",
 })
 
 
@@ -4593,6 +4605,11 @@ _V194_STRICTLY_OFFLINE_FILES: tuple[str, ...] = (
     "framework/eos_methodologies.py",
     "framework/eos_email_cos.py",
     "framework/eos_init.py",
+    "framework/eos_remote_leases.py",
+    "framework/eos_plan_gate.py",
+    "framework/eos_digest.py",
+    "framework/eos_deps.py",
+    "framework/eos_cross_repo.py",
 )
 
 

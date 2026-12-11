@@ -789,8 +789,8 @@ def test_skeptic_done_gate_matrix_theorems_and_live_python_parity() -> None:
 def test_visibility_exception_gate_matrix_theorems_and_live_python_parity() -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 60
-    assert len(exporter.generate_lean_files()) == 60
+    assert len(all_mods) == 63
+    assert len(exporter.generate_lean_files()) == 63
     assert re.search(r"^import\s+EOSFormal\.VisibilityExceptionGateMatrix\s*$", root_lean, flags=re.MULTILINE)
 
     txt = (LEAN_DIR / "EOSFormal" / "VisibilityExceptionGateMatrix.lean").read_text(encoding="utf-8")

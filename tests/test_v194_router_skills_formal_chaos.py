@@ -138,8 +138,8 @@ def _init_repo(
 def test_lean_60_modules_parity_and_tamper_detection(tmp_path: Path) -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 60
-    assert len(exporter.generate_lean_files()) == 60
+    assert len(all_mods) == 63
+    assert len(exporter.generate_lean_files()) == 63
     for mod in ("ModelRoutingBudgetGateMatrix", "ExternalSkillAdmissionGateMatrix"):
         assert re.search(rf"^import\s+EOSFormal\.{mod}\s*$", root_lean, flags=re.MULTILINE)
         assert (LEAN_DIR / "EOSFormal" / f"{mod}.lean").is_file()
