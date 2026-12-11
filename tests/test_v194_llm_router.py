@@ -487,6 +487,9 @@ def test_finops_caps_downgrade_to_zero_cost_with_dedup_inbox_alert_and_starter_r
     assert res2.downgraded_to_zero_cost is True
 
     ep = epic.load_epic(ep_dir)
+    # Deterministic sorted board discovery (Linux ext4 & macOS APFS parity)
+    discovered = [str(e.root) for e in epic._iter_repo_epics_for_board(repo)]
+    assert discovered == sorted(discovered)
     alerts = [e for e in epic.load_effective_owner_inbox(ep, repo_root=repo) if "[Model Router Cap Breach]" in e.get("message", "")]
     assert len(alerts) == 1  # Deduplicated!
 

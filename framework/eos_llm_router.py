@@ -1842,6 +1842,44 @@ def _evaluate_effective_budget_caps(
     }
 
 
+def _select_alert_target_epic(epic_mod: Any, epics: Sequence[Any], card_uid: str = "") -> Any | None:
+    """Deterministically pick the best epic for an Owner Inbox cap-breach alert.
+
+    Preference order (OS-independent):
+    1. Exact epic matching ``card_uid`` prefix (``<EPIC_NAME>/<CARD_ID>``).
+    2. Active (non-completed/non-archived) non-starter epics (excluding ``EPIC_000_EOS``).
+    3. Any active epic (including ``EPIC_000_EOS`` when no other active epic exists).
+    4. Deterministic path-sorted fallback.
+    """
+    if not epics:
+        return None
+    want_epic = card_uid.split("/", 1)[0].strip() if "/" in card_uid else ""
+    if want_epic:
+        for ep in epics:
+            if str(getattr(ep, "name", "") or "") == want_epic:
+                return ep
+
+    def _sort_key(ep: Any) -> tuple[int, int, str]:
+        root_path = Path(getattr(ep, "root", ""))
+        parts_upper = {p.upper() for p in root_path.parts}
+        is_completed = 1 if ("COMPLETE" in parts_upper or "ARCHIVE" in parts_upper) else 0
+        if not is_completed:
+            try:
+                epic_md = Path(getattr(ep, "eos", root_path / "_eos")) / "EPIC.md"
+                if epic_md.is_file():
+                    fm, _ = epic_mod.parse_frontmatter(epic_md.read_text(encoding="utf-8", errors="replace"))
+                    st = str(fm.get("status") or "").strip().lower()
+                    if st in ("complete", "completed", "archived", "done"):
+                        is_completed = 1
+            except Exception:
+                pass
+        ep_name = str(getattr(ep, "name", "") or root_path.name)
+        is_starter = 1 if ep_name == "EPIC_000_EOS" else 0
+        return (is_completed, is_starter, str(root_path))
+
+    return sorted(epics, key=_sort_key)[0]
+
+
 def _emit_deduplicated_cap_breach_alert(
     repo_root: Path,
     *,
@@ -1863,7 +1901,7 @@ def _emit_deduplicated_cap_breach_alert(
         import epic as epic_mod
 
         epics = epic_mod._iter_repo_epics_for_board(repo_root)
-        target_ep = epics[0] if epics else None
+        target_ep = _select_alert_target_epic(epic_mod, epics, card_uid=card_uid)
         if target_ep is not None:
             existing = epic_mod.load_effective_owner_inbox(target_ep, repo_root=repo_root)
             for item in existing:

@@ -1695,8 +1695,16 @@ def request_skill_waiver(
                 from . import epic as epic_mod  # type: ignore[no-redef]
             epics = epic_mod._iter_repo_epics_for_board(resolved_root)
             if epics:
+                target_ep = sorted(
+                    epics,
+                    key=lambda ep: (
+                        1 if any(p.upper() in ("COMPLETE", "ARCHIVE") for p in ep.root.parts) else 0,
+                        1 if ep.name == "EPIC_000_EOS" else 0,
+                        str(ep.root),
+                    ),
+                )[0]
                 owner_inbox_entry = epic_mod.append_owner_inbox(
-                    epics[0],
+                    target_ep,
                     message=msg,
                     kind="directive",
                     author=actor or "agent",

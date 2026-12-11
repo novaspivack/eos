@@ -14845,9 +14845,10 @@ def _iter_repo_epics_for_board(repo_root: Path) -> list[Epic]:
                         found.append(load_epic(resolved))
                     except EosError:
                         pass
-                dirnames[:] = [d for d in dirnames if d not in skip and d != "_eos"]
+                dirnames[:] = sorted(d for d in dirnames if d not in skip and d != "_eos")
                 continue
-            dirnames[:] = [d for d in dirnames if d not in skip]
+            dirnames[:] = sorted(d for d in dirnames if d not in skip)
+    found.sort(key=lambda ep: str(ep.root))
     return found
 
 

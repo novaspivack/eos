@@ -278,9 +278,11 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
 ) -> None:
     monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
     monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
-    now_utc = datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)
-    stale_et = "2026-12-11 08:30"  # 13:30 UTC -> 90m before now_utc
-    fresh_et = "2026-12-11 09:55"  # 14:55 UTC -> 5m before now_utc
+    # Anchor now_utc +2h ahead of real wall-clock so escalate_card_budget_breach() (stamped at real now)
+    # is always >30m old regardless of when the test suite runs.
+    now_utc = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2)
+    stale_et = (now_utc - timedelta(minutes=90)).astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M")
+    fresh_et = (now_utc - timedelta(minutes=5)).astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M")
 
     repo, ep_root = _init_repo_with_epic(
         tmp_path,
