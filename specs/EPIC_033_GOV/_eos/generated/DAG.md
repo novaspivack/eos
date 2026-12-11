@@ -8,7 +8,7 @@ _None._
 
 ## In progress
 
-- [S4-03](../work/S4-03.md) — Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.10.0, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade · gate G4
+_None._
 
 ## Blocked
 
@@ -30,23 +30,12 @@ All 6 cards on this gate are done or dropped.
 
 ### G4
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S4-03 (in_progress)
+All 3 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-1 cards: S4-03 (in_progress)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S4 [S4]
-    S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::in_progress
-  end
-```
+_No open cards._

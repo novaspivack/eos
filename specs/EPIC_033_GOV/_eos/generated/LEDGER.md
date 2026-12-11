@@ -11,14 +11,14 @@
 | S1 | 0 | 0 | 0 | 18 | 0 | 0 | 0 | 18 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | S3 | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
-| S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **0** | **1** | **0** | **30** | **0** | **0** | **0** | **31** |
+| S4 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| **Total** | **0** | **0** | **0** | **31** | **0** | **0** | **0** | **31** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 14 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 15 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -71,4 +71,4 @@
 |---|---|---|---|---|---|---|---|
 | [S4-01](../work/S4-01.md) | Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cross-Model @verifier Audit (0 P0/P1/P2) | done | — | verifier | — | G4 | S2-01, S2-02, S3-01, S3-02, S3-03, S3-04 |
 | [S4-02](../work/S4-02.md) | Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stranger E2E / Sim-Lab | done | — | visual-qa | — | G4 | S4-01 |
-| [S4-03](../work/S4-03.md) | Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.10.0, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade | in_progress | — | release-ship | — | G4 | S4-02, S3-06 |
+| [S4-03](../work/S4-03.md) | Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.10.0, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade | done | — | release-ship | — | G4 | S4-02, S3-06 |
