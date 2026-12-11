@@ -9,7 +9,6 @@ _None._
 ## In progress
 
 - [S1-05](../work/S1-05.md) — Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate · gate G1
-- [S2-01](../work/S2-01.md) — Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish · gate G2
 
 ## Blocked
 
@@ -25,19 +24,19 @@ Longest open chain (2 cards): S1-05 (in_progress) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 2.
+Open cards on this gate: 1 of 2; open cards upstream of them: 2.
 
 Longest open chain (3 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 4; open cards upstream of them: 4.
+Open cards on this gate: 3 of 4; open cards upstream of them: 3.
 
 Longest open chain (5 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 7.
+Open cards on this gate: 3 of 3; open cards upstream of them: 6.
 
 Longest open chain (8 cards): S1-05 (in_progress) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
@@ -58,7 +57,6 @@ graph TD
     S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo
   end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoP…"]:::in_progress
     S2_02["S2-02 · Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60…"]:::todo
   end
   subgraph stage_S3 [S3]
@@ -74,14 +72,11 @@ graph TD
   S1_05 --> S1_06
   S1_05 --> S2_02
   S1_06 --> S2_02
-  S2_01 --> S2_02
   S1_05 --> S3_02
   S1_06 --> S3_03
-  S2_01 --> S3_03
   S2_02 --> S3_03
   S3_02 --> S3_03
   S3_03 --> S3_04
-  S2_01 --> S4_01
   S2_02 --> S4_01
   S3_02 --> S4_01
   S3_03 --> S4_01

@@ -9,16 +9,16 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 1 | 1 | 0 | 4 | 0 | 0 | 0 | 6 |
-| S2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S2 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 2 |
 | S3 | 3 | 0 | 0 | 1 | 0 | 0 | 0 | 4 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **8** | **2** | **0** | **5** | **0** | **0** | **0** | **15** |
+| **Total** | **8** | **1** | **0** | **6** | **0** | **0** | **0** | **15** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 5 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 6 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -37,7 +37,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | in_progress | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
+| [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | done | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
 | [S2-02](../work/S2-02.md) | Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60 ExternalSkillAdmissionGateMatrix (192 States) on v4.14.0, AST Ratchets & Chaos Fuzzing | todo | — | formal-router-skills | — | G2 | S1-04, S1-05, S1-06, S2-01 |
 
 ### S3
