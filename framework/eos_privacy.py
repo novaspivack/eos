@@ -1875,21 +1875,31 @@ def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
     for entry in streams_raw:
         if not isinstance(entry, dict):
             continue
-        norm_streams.append(
-            {
-                "id": entry.get("id"),
-                "private": entry.get("private"),
-                "visibility": entry.get("visibility"),
-                "path": entry.get("path"),
-                "paths": entry.get("paths"),
-                "category": entry.get("category"),
-                "stream_type": entry.get("stream_type"),
-                "type": entry.get("type"),
-                "kind": entry.get("kind"),
-            }
-        )
+        item: dict[str, Any] = {
+            "id": entry.get("id"),
+            "private": entry.get("private"),
+            "visibility": entry.get("visibility"),
+            "path": entry.get("path"),
+            "paths": entry.get("paths"),
+            "category": entry.get("category"),
+            "stream_type": entry.get("stream_type"),
+            "type": entry.get("type"),
+            "kind": entry.get("kind"),
+        }
+        for ext_key in ("card_id_prefix", "card_id_prefixes", "skeptic_policy", "skeptic", "settings"):
+            if entry.get(ext_key) is not None:
+                item[ext_key] = entry.get(ext_key)
+        norm_streams.append(item)
+    payload: dict[str, Any] = {"privacy": privacy_block, "streams": norm_streams}
+    stream_settings_raw = shared_doc.get("stream_settings")
+    if isinstance(stream_settings_raw, dict) and stream_settings_raw:
+        payload["stream_settings"] = stream_settings_raw
+    if shared_doc.get("card_id_prefix") is not None:
+        payload["card_id_prefix"] = shared_doc.get("card_id_prefix")
+    if shared_doc.get("card_id_prefixes") is not None:
+        payload["card_id_prefixes"] = shared_doc.get("card_id_prefixes")
     canonical = json.dumps(
-        {"privacy": privacy_block, "streams": norm_streams},
+        payload,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
@@ -2632,12 +2642,38 @@ def check_priv06_references(
                     private_prefixes.append(f"{rp_clean}/")
 
     private_epic_ids: set[str] = set()
+    private_prefixes_raw: set[str] = set(eos_config.private_exclusive_prefixes(repo_root=root))
+    public_prefixes_set: set[str] = set(eos_config.all_stages(repo_root=root, include_local=False))
     for ep_dir in _discover_epic_dirs_for_privacy(root, configured_streams, eff_policy):
-        if is_epic_in_private_stream(root, ep_dir, policy=eff_policy, configured_streams=configured_streams):
+        is_priv_ep = is_epic_in_private_stream(root, ep_dir, policy=eff_policy, configured_streams=configured_streams)
+        ep_prefixes = eos_config.custom_card_id_prefixes(
+            repo_root=root,
+            include_local=is_priv_ep,
+            epic_root=ep_dir,
+        )
+        if is_priv_ep:
             m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", ep_dir.name)
             if m:
                 private_epic_ids.add(ep_dir.name)
                 private_epic_ids.add(m.group(1))
+            private_prefixes_raw.update(ep_prefixes)
+        else:
+            public_prefixes_set.update(ep_prefixes)
+    private_exclusive_prefixes = sorted(private_prefixes_raw - public_prefixes_set)
+    priv_pfx_id_re = (
+        re.compile(
+            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b"
+        )
+        if private_exclusive_prefixes
+        else None
+    )
+    priv_pfx_num_re = (
+        re.compile(
+            rf"\b(?:{'|'.join(re.escape(p) for p in private_exclusive_prefixes)})-\d+(?:-[A-Za-z0-9]+)*\b"
+        )
+        if private_exclusive_prefixes
+        else None
+    )
 
     hits: list[str] = []
 
@@ -2657,6 +2693,10 @@ def check_priv06_references(
         for ep_id in sorted(private_epic_ids):
             if re.search(rf"\b{re.escape(ep_id)}\b", norm):
                 return f"private epic ID {ep_id!r}"
+        if priv_pfx_id_re is not None:
+            m_pfx = priv_pfx_id_re.search(norm)
+            if m_pfx:
+                return f"private-stream card ID {m_pfx.group(0)!r}"
         return None
 
     for key in ("moved_to", "promoted_from", "depends_on", "spec", "evidence", "related", "parent", "public_ref"):
@@ -2703,6 +2743,9 @@ def check_priv06_references(
         for ep_id in sorted(private_epic_ids):
             if re.search(rf"\b{re.escape(ep_id)}\b", eff_body):
                 hits.append(f"body references private epic ID {ep_id!r}")
+        if priv_pfx_num_re is not None:
+            for m_pfx in priv_pfx_num_re.finditer(eff_body):
+                hits.append(f"body references private-stream card ID {m_pfx.group(0)!r}")
 
         # Outside code blocks/inline code, ban private storage path literals
         for pat_str in (

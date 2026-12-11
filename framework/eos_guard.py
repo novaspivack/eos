@@ -105,6 +105,7 @@ _PROTECTED_IMMUTABLE_FRAGMENTS: tuple[str, ...] = (
     "eos_mandates.py",
     "eos_guard.py",
     "eos_repo_config.yaml",
+    "eos_local_streams.yaml",
     ".eos-local/privacy_policy.yaml",
     "repo_privacy_ledger.json",
     "privacy_exceptions.json",

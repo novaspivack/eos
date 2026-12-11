@@ -1159,6 +1159,16 @@ def compile_replay_bundle(
     # Source (b): Git commit milestones (never %ae or %an)
     commits_count = 0
     if evaluate_replay_export_filter("public", "git_commit", "core", bool(include_cost)) == "include_event":
+        commit_card_ref_re = streams.card_id_ref_re(resolved_root, include_local=True)
+        public_card_ref_re = streams.card_id_ref_re(resolved_root, include_local=False)
+        priv_excl_prefixes = eos_config.private_exclusive_prefixes(repo_root=resolved_root)
+        priv_excl_re = (
+            re.compile(
+                rf"\b(?:{'|'.join(re.escape(p) for p in sorted(priv_excl_prefixes))})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*\b"
+            )
+            if priv_excl_prefixes
+            else None
+        )
         for c_idx, commit in enumerate(_read_git_commits(resolved_root)):
             subj = commit["subject"]
             if _text_or_path_mentions_excluded(
@@ -1166,6 +1176,8 @@ def compile_replay_bundle(
                 excluded_epic_ids=excluded_epic_ids,
                 excluded_stream_rels=excluded_stream_rels,
             ):
+                continue
+            if priv_excl_re is not None and priv_excl_re.search(subj):
                 continue
             matched_ep = ""
             matched_uid = ""
@@ -1177,9 +1189,9 @@ def compile_replay_bundle(
                     if cand_ep in public_epic_ids:
                         matched_ep = cand_ep
                         break
-            # Check card ID references in commit subject
+            # Check card ID references in commit subject (include_local=True for private exclusion)
             skip_commit_card = False
-            for card_m in streams.CARD_ID_REF_RE.finditer(subj):
+            for card_m in commit_card_ref_re.finditer(subj):
                 ref_ep = card_m.group(1) or ""
                 ref_cid = card_m.group(2)
                 if ref_ep and f"{ref_ep}/{ref_cid}" in excluded_card_uids:
@@ -1188,13 +1200,18 @@ def compile_replay_bundle(
                 if not ref_ep and ref_cid in excluded_card_ids:
                     skip_commit_card = True
                     break
-                if not matched_uid:
-                    if ref_ep and ref_ep in public_epic_ids and ref_cid in public_card_ids_by_epic.get(ref_ep, set()):
-                        matched_ep = ref_ep
-                        matched_uid = f"{ref_ep}/{ref_cid}"
-                    elif not ref_ep and ref_cid in public_card_lookup:
-                        matched_uid = public_card_lookup[ref_cid][0]
-                        matched_ep = matched_uid.split("/", 1)[0]
+            if not skip_commit_card:
+                for card_m in public_card_ref_re.finditer(subj):
+                    ref_ep = card_m.group(1) or ""
+                    ref_cid = card_m.group(2)
+                    if not matched_uid:
+                        if ref_ep and ref_ep in public_epic_ids and ref_cid in public_card_ids_by_epic.get(ref_ep, set()):
+                            matched_ep = ref_ep
+                            matched_uid = f"{ref_ep}/{ref_cid}"
+                        elif not ref_ep and ref_cid in public_card_lookup:
+                            matched_uid = public_card_lookup[ref_cid][0]
+                            matched_ep = matched_uid.split("/", 1)[0]
+                            break
             if skip_commit_card:
                 continue
             if epic_dirs is not None and not matched_ep and not matched_uid:

@@ -392,13 +392,15 @@ def _next_card_id_unlocked(
     if cards is None:
         cards, _ = epic_mod.load_cards(epic_obj)
     eff_root = repo_root or getattr(epic_obj, "repo_root", None) or epic_obj.root
-    eff_stages = (
-        epic_mod._effective_stages(Path(eff_root))
-        if hasattr(epic_mod, "_effective_stages")
-        else epic_mod.STAGES
-    )
+    eff_root_p = Path(eff_root)
+    is_priv_ep = _is_private_epic_dir(eff_root_p, epic_obj.root) if hasattr(epic_obj, "root") else False
     prefix = stage_prefix.upper()
-    if prefix not in eff_stages:
+    if not eos_config.is_valid_stage_token(
+        prefix,
+        repo_root=eff_root_p,
+        include_local=is_priv_ep,
+        epic_root=getattr(epic_obj, "root", None),
+    ):
         prefix = "S1"
     used = set(cards.keys()) | _reserved_card_ids_unlocked(eff_root, epic_obj.name)
     max_num = 0
@@ -1300,8 +1302,15 @@ def edit_card(
 
     if stage is not None:
         eff_stage = str(stage).strip().upper()
-        if eff_stage not in em.STAGES:
-            raise ControlError(f"Invalid stage {stage!r} (allowed: {', '.join(em.STAGES)})", status=400, code="invalid_stage")
+        is_priv_ep = _is_private_epic_dir(root, ep.root)
+        if not eos_config.is_valid_stage_token(
+            eff_stage,
+            repo_root=root,
+            include_local=is_priv_ep,
+            epic_root=ep.root,
+        ):
+            pub_stages = eos_config.all_stages(repo_root=root, include_local=False)
+            raise ControlError(f"Invalid stage {stage!r} (allowed: {', '.join(pub_stages)})", status=400, code="invalid_stage")
         updates["stage"] = eff_stage
         changed_fields.append("stage")
 
@@ -1509,10 +1518,14 @@ def add_follow_on(
         if after_id not in cards:
             raise ControlError(f"Card {after_id} not found in {ep.name}", status=404, code="card_not_found")
         parent_card = cards[after_id]
-        eff_stages = em._effective_stages(root) if hasattr(em, "_effective_stages") else em.STAGES
+        is_priv_ep = _is_private_epic_dir(root, ep.root)
         eff_stage = str(stage or parent_card.stage or "S1").strip().upper()
-        if eff_stage not in eff_stages:
-            eff_stage = parent_card.stage if parent_card.stage in eff_stages else "S1"
+        if not eos_config.is_valid_stage_token(eff_stage, repo_root=root, include_local=is_priv_ep, epic_root=ep.root):
+            eff_stage = (
+                parent_card.stage
+                if eos_config.is_valid_stage_token(parent_card.stage, repo_root=root, include_local=is_priv_ep, epic_root=ep.root)
+                else "S1"
+            )
         parent_stream = parent_card.opt("stream")
         parent_lane = parent_card.opt("lane")
         parent_gate = parent_card.opt("gate")
@@ -1689,11 +1702,28 @@ def quick_capture_card(
     orig_ep = _resolve_epic(root, epic_id, em, snapshot=snapshot)
     ep = orig_ep
     ep_upper = ep.name.upper()
-    default_stage = (
+    is_priv_ep = _is_private_epic_dir(root, ep.root)
+    inferred_prefix: str | None = None
+    try:
+        ep_fm_prefixes = eos_config._extract_prefixes_from_mapping(eos_config._read_epic_front_matter(ep.root))
+        if ep_fm_prefixes:
+            inferred_prefix = ep_fm_prefixes[0]
+        else:
+            all_cfg_streams = eos_privacy._load_all_configured_streams(root)
+            owning_stream = eos_privacy._resolve_stream_for_epic(ep.root, root, all_cfg_streams)
+            if isinstance(owning_stream, dict):
+                st_settings = eos_config.resolve_stream_settings(owning_stream, repo_root=root)
+                if st_settings.get("card_id_prefix"):
+                    inferred_prefix = str(st_settings["card_id_prefix"])
+    except Exception:  # noqa: BLE001
+        inferred_prefix = None
+
+    default_stage = inferred_prefix or (
         "IDE" if "_IDE" in ep_upper else
         "CRM" if "_CRM" in ep_upper else
         "WCH" if "_WCH" in ep_upper else
         "NOT" if "_NOT" in ep_upper else
+        "INB" if "_INB" in ep_upper else
         "S1"
     )
     raw_kind = str(kind or "").strip().lower() or None
@@ -1702,8 +1732,7 @@ def quick_capture_card(
         eff_stage = "BUG"
     else:
         eff_stage = str(stage or default_stage).strip().upper()
-    eff_stages = em._effective_stages(root) if hasattr(em, "_effective_stages") else em.STAGES
-    if eff_stage not in eff_stages:
+    if not eos_config.is_valid_stage_token(eff_stage, repo_root=root, include_local=is_priv_ep, epic_root=ep.root):
         eff_stage = default_stage
 
     default_status = "deferred" if eff_stage == "IDE" else "todo"

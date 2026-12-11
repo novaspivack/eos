@@ -41,14 +41,22 @@ def _module_hooks_or_empty(repo_root: Path | None = None) -> list[Any]:
     return [mod for _name, mod in _module_hooks_by_name_or_empty(repo_root=repo_root)]
 
 
-def card_id_ref_re(repo_root: Path | None = None) -> re.Pattern[str]:
-    """Return CARD_ID_REF_RE dynamically unioned with enabled modules' EXTRA_STAGES."""
+def card_id_ref_re(
+    repo_root: Path | None = None,
+    *,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
+    """Return CARD_ID_REF_RE dynamically unioned with enabled modules' EXTRA_STAGES and custom prefixes."""
     try:
-        extra = eos_config.module_extra_stages(repo_root=repo_root)
+        return eos_config.card_id_ref_re(
+            repo_root=repo_root,
+            include_modules=True,
+            include_local=include_local,
+            epic_root=epic_root,
+        )
     except Exception:
-        extra = ()
-    frag = eos_config.stage_regex_fragment(extra)
-    return re.compile(rf"\b(?:(EPIC_\d+_[A-Z0-9]{{3}})/)?((?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b")
+        return CARD_ID_REF_RE
 
 import eos_config
 from eos_version import EOS_VERSION
@@ -235,13 +243,21 @@ def _repo_config_stat_sig(
     repo_root: Path | None = None,
 ) -> Any:
     if path is not None:
-        return ("path", _stat_sig(Path(path)))
+        p = Path(path)
+        return (
+            "path",
+            _stat_sig(p),
+            _stat_sig(p.parent / "eos_local_streams.yaml"),
+            _stat_sig(p.parent.parent / ".eos-local" / "eos_local_streams.yaml"),
+        )
     if repo_root is not None:
         rr = Path(repo_root)
         return (
             "root",
             _stat_sig(rr / "eos" / "eos_repo_config.yaml"),
             _stat_sig(rr / "framework" / "eos_repo_config.yaml"),
+            _stat_sig(rr / "eos" / "eos_local_streams.yaml"),
+            _stat_sig(rr / ".eos-local" / "eos_local_streams.yaml"),
         )
     return ("none", None)
 
@@ -329,16 +345,28 @@ def _snapshot_scoped_caches(
                 *,
                 repo_root: Path | None = None,
                 config: dict[str, Any] | None = None,
+                include_local: bool = False,
+                epic_root: Path | None = None,
             ) -> tuple[str, ...]:
                 c = getattr(_SNAPSHOT_TLS, "cache", None)
-                if c is None or config is not None:
-                    return orig_all_stages(repo_root=repo_root, config=config)
+                if c is None or config is not None or epic_root is not None:
+                    return orig_all_stages(
+                        repo_root=repo_root,
+                        config=config,
+                        include_local=include_local,
+                        epic_root=epic_root,
+                    )
                 sig = _repo_config_stat_sig(None, repo_root)
-                key = ("all_stages", str(repo_root) if repo_root is not None else "")
+                key = ("all_stages", str(repo_root) if repo_root is not None else "", bool(include_local))
                 hit = c.get(key)
                 if hit is not None and hit[0] == sig:
                     return hit[1]
-                res = orig_all_stages(repo_root=repo_root, config=config)
+                res = orig_all_stages(
+                    repo_root=repo_root,
+                    config=config,
+                    include_local=include_local,
+                    epic_root=epic_root,
+                )
                 c[key] = (sig, res)
                 return res
 
@@ -2468,12 +2496,14 @@ def _collect_repo_snapshot_impl(
     )
     cfg_for_mods = repo_full_cfg if repo_full_cfg else None
     try:
-        snapshot_extra_stages = eos_config.module_extra_stages(repo_root=root, config=cfg_for_mods)
+        snapshot_card_ref_re = eos_config.card_id_ref_re(
+            repo_root=root,
+            config=cfg_for_mods,
+            include_modules=True,
+            include_local=not exclude_private,
+        )
     except Exception:
-        snapshot_extra_stages = ()
-    snapshot_card_ref_re = re.compile(
-        rf"\b(?:(EPIC_\d+_[A-Z0-9]{{3}})/)?((?:{eos_config.stage_regex_fragment(snapshot_extra_stages)})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b"
-    )
+        snapshot_card_ref_re = CARD_ID_REF_RE
     try:
         snapshot_mod_hooks = eos_config.module_hooks(repo_root=root, config=cfg_for_mods)
     except Exception:  # noqa: BLE001
@@ -3830,7 +3860,13 @@ def _collect_repo_snapshot_impl(
         is_custom = bool(raw_stream.get("custom", False))
         is_triage_inbox = (kind == "triage_inbox" or sid == "inbox")
         is_deletable = False if is_triage_inbox else bool(is_custom and sid not in BUILTIN_STREAM_IDS)
-        auto_dispatch_val = False if is_triage_inbox else bool(raw_stream.get("auto_dispatch", True))
+        resolved_settings = eos_config.resolve_stream_settings(
+            raw_stream,
+            repo_root=root,
+            base_config_path=config_path,
+            extra_config_path=extra_streams_path,
+        )
+        auto_dispatch_val = False if is_triage_inbox else bool(resolved_settings.get("auto_dispatch", True))
         stream_out_rec = {
             "id": sid,
             "name": title,
@@ -3844,6 +3880,10 @@ def _collect_repo_snapshot_impl(
             "custom": is_custom,
             "deletable": is_deletable,
             "auto_dispatch": auto_dispatch_val,
+            "card_id_prefix": resolved_settings.get("card_id_prefix"),
+            "skeptic_policy": resolved_settings.get("skeptic_policy"),
+            "human_fast_trash": bool(resolved_settings.get("human_fast_trash", False)),
+            "settings": resolved_settings,
             "reassign_target": False if is_triage_inbox else (kind in EPIC_BACKED_REASSIGN_STREAM_KINDS),
             "path": rel_path_str,
             "description": desc,

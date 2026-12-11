@@ -467,6 +467,21 @@ HUMAN_ONLY_ESCAPE_TOOLS: frozenset[str] = frozenset(
         "eos_git_history_rewrite",
         "git_history_rewrite",
         "git-history-rewrite",
+        # v1.9.4 Skeptic override / skip walls (human/mandated-orchestrator CLI only)
+        "eos_override_skeptic",
+        "override_skeptic",
+        "override-skeptic",
+        "override skeptic",
+        "eos_skip_skeptic",
+        "skip_skeptic",
+        "skip-skeptic",
+        "skip skeptic",
+        "eos_skeptic_override",
+        "skeptic_override",
+        "skeptic-override",
+        "eos_skeptic_skip",
+        "skeptic_skip",
+        "skeptic-skip",
     }
 )
 _HUMAN_ONLY_ESCAPE_NAMES: frozenset[str] = HUMAN_ONLY_ESCAPE_TOOLS
@@ -914,12 +929,37 @@ def _discover_repo_epics(repo_root: Path, *, include_configured_streams: bool = 
     return epics
 
 
+def _is_private_epic_for_prefix_scope(repo_root: Path, ep: epic_mod.Epic) -> bool:
+    try:
+        if eos_privacy.is_epic_in_private_stream(repo_root, ep.root):
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return eos_config._is_private_epic_root(ep.root, repo_root=repo_root)
+
+
 def _validate_safe_card_id(ep: epic_mod.Epic, raw_card_id: str) -> str:
     clean = str(raw_card_id or "").strip()
     if not clean or "\x00" in clean or "/" in clean or "\\" in clean or ".." in clean:
         raise ValueError(f"Invalid card_id {raw_card_id!r}: path traversal or separator characters are forbidden")
-    if not epic_mod.CARD_ID_RE.match(clean) or epic_mod.D_ID_RE.match(clean):
+    if eos_config.D_ID_RE.match(clean):
         raise ValueError(f"Invalid card_id {raw_card_id!r}: must match canonical EOS card ID format")
+    rr = ep.repo_root or ep.root
+    is_on_disk = (
+        eos_config.is_safe_existing_card_id(clean, work_dir=ep.work, require_on_disk=True)
+        or eos_config.is_safe_existing_card_id(clean, work_dir=ep.eos / "archive", require_on_disk=True)
+        or eos_config.is_safe_existing_card_id(clean, work_dir=ep.eos / "trash", require_on_disk=True)
+    )
+    if not is_on_disk:
+        is_priv_ep = _is_private_epic_for_prefix_scope(rr, ep)
+        eff_re = eos_config.card_id_re(
+            repo_root=rr,
+            include_modules=True,
+            include_local=is_priv_ep,
+            epic_root=ep.root,
+        )
+        if not eff_re.match(clean):
+            raise ValueError(f"Invalid card_id {raw_card_id!r}: must match canonical EOS card ID format")
     work_root = ep.work.resolve()
     cand_path = (ep.work / f"{clean}.md").resolve()
     if not cand_path.is_relative_to(work_root):
@@ -1159,9 +1199,10 @@ def _validate_repo_contained_file(repo_root: Path, raw_path: Any, *, field_name:
     return resolved
 
 
-def _validate_proof_card_ids(raw_cards: Any) -> list[str] | None:
+def _validate_proof_card_ids(raw_cards: Any, *, repo_root: Path | None = None) -> list[str] | None:
     if raw_cards is None:
         return None
+    eff_re = eos_config.card_id_re(repo_root=repo_root, include_modules=True, include_local=True)
     out: list[str] = []
     for raw_c in raw_cards:
         s = str(raw_c or "").strip()
@@ -1176,7 +1217,7 @@ def _validate_proof_card_ids(raw_cards: Any) -> list[str] | None:
             cid = parts[1].strip()
         else:
             cid = s
-        if not epic_mod.CARD_ID_RE.match(cid) or epic_mod.D_ID_RE.match(cid):
+        if not eff_re.match(cid) or eos_config.D_ID_RE.match(cid):
             raise ValueError(f"Invalid card ID {s!r}: must match canonical EOS card ID format")
         out.append(s)
     return out
@@ -1916,9 +1957,19 @@ def _tool_card_read(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, A
         for mk, mv in meta_out.items():
             if mk in pre_fenced_keys:
                 sanitized_meta[mk] = mv
-            elif mk == "id" and isinstance(mv, str) and epic_mod.CARD_ID_RE.match(mv):
+            elif mk == "id" and isinstance(mv, str) and (
+                eos_config.is_safe_existing_card_id(mv, work_dir=ep.work, require_on_disk=True)
+                or (
+                    not eos_config.D_ID_RE.match(mv)
+                    and eos_config.card_id_re(
+                        repo_root=server.repo_root, include_modules=True, include_local=True, epic_root=ep.root
+                    ).match(mv)
+                )
+            ):
                 sanitized_meta[mk] = mv
-            elif mk == "stage" and isinstance(mv, str) and mv in epic_mod.STAGES:
+            elif mk == "stage" and isinstance(mv, str) and eos_config.is_valid_stage_token(
+                mv, repo_root=server.repo_root, include_local=True, epic_root=ep.root
+            ):
                 sanitized_meta[mk] = mv
             elif mk == "status" and isinstance(mv, str) and mv in epic_mod.STATUSES:
                 sanitized_meta[mk] = mv
@@ -2031,7 +2082,9 @@ def _tool_search(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]
                 ep_obj = epics_by_name.get(str(it.get("epic_id") or ""))
                 cid_str = str(it.get("id") or "")
                 parsed_c = None
-                if ep_obj is not None and cid_str and epic_mod.CARD_ID_RE.match(cid_str):
+                if ep_obj is not None and cid_str and eos_config.is_safe_existing_card_id(
+                    cid_str, work_dir=ep_obj.work, require_on_disk=True
+                ):
                     c_path = ep_obj.work / f"{cid_str}.md"
                     if c_path.is_file():
                         cand_c = epic_mod.parse_card(c_path)
@@ -2296,7 +2349,7 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                 str(item.get("kind") or "") == "card"
                 and ep_obj is not None
                 and cid
-                and epic_mod.CARD_ID_RE.match(cid)
+                and eos_config.is_safe_existing_card_id(cid, work_dir=ep_obj.work, require_on_disk=True)
             ):
                 c_path = ep_obj.work / f"{cid}.md"
                 if c_path.is_file():
@@ -2399,7 +2452,9 @@ def _tool_recall_related(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
                 ep_id, cid = rest.split("/", 1)
                 ep_obj = epics_by_name.get(ep_id.strip())
                 cid_clean = cid.strip()
-                if ep_obj is not None and epic_mod.CARD_ID_RE.match(cid_clean):
+                if ep_obj is not None and eos_config.is_safe_existing_card_id(
+                    cid_clean, work_dir=ep_obj.work, require_on_disk=True
+                ):
                     c_path = ep_obj.work / f"{cid_clean}.md"
                     if c_path.is_file() and not c_path.is_symlink():
                         cand_c = epic_mod.parse_card(c_path)
@@ -3542,7 +3597,10 @@ def _tool_usage_record(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
 def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
-    eff_agent = str(args.get("agent") or "").strip() or server.agent
+    eff_agent = _scrub_mcp_lifecycle_actor(
+        args.get("agent"),
+        fallback=_scrub_mcp_lifecycle_actor(server.agent),
+    )
     safe_owns = _validate_repo_relative_paths(args.get("owns_paths"), field_name="owns_paths")
     safe_wt = _validate_worktree_arg(
         server.repo_root, args.get("worktree"), field_name="worktree", allow_auto=True
@@ -3668,7 +3726,10 @@ def _tool_claim(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
 def _tool_release(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
-    eff_agent = str(args.get("agent") or "").strip() or server.agent
+    eff_agent = _scrub_mcp_lifecycle_actor(
+        args.get("agent"),
+        fallback=_scrub_mcp_lifecycle_actor(server.agent),
+    )
     safe_accept_wt = _validate_worktree_arg(
         server.repo_root, args.get("accept_worktree"), field_name="accept_worktree"
     )
@@ -4139,7 +4200,7 @@ def _tool_check_pr_proof(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
         ep, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
         epic_path = ep.root
 
-    cards = _validate_proof_card_ids(args.get("cards"))
+    cards = _validate_proof_card_ids(args.get("cards"), repo_root=server.repo_root)
     diff_paths = _validate_repo_relative_paths(args.get("diff_paths"), field_name="diff_paths")
     diff_file_path: Path | None = None
     if args.get("diff_file") is not None:
@@ -5486,7 +5547,7 @@ def _tool_rewind_card(server: "EosMcpServer", args: dict[str, Any]) -> dict[str,
                 primary_root, args.get("verify_log_path"), field_name="verify_log_path"
             )
         if "actor" in params:
-            kwargs["actor"] = server.agent
+            kwargs["actor"] = _scrub_mcp_lifecycle_actor(server.agent)
         if "allow_primary_reset" in params:
             kwargs["allow_primary_reset"] = False
         res = fn(ep, card_id, **kwargs)
@@ -6202,16 +6263,49 @@ def _tool_kill_switch_trigger(server: "EosMcpServer", args: dict[str, Any]) -> d
 
 
 _RESERVED_HUMAN_HANDLES: frozenset[str] = frozenset(
-    {"human", "owner", "leader", "human_owner", "root_human"}
+    {
+        "human",
+        "owner",
+        "project-owner",
+        "project_owner",
+        "project owner",
+        "admin",
+        "administrator",
+        "user",
+        "maintainer",
+        "leader",
+        "human_owner",
+        "root_human",
+        "human_triage",
+        "root",
+        "system",
+    }
 )
 
 
-def _reject_reserved_human_handle(raw_actor: str, *, field_name: str = "actor") -> None:
+def _normalize_actor_token(raw_actor: Any) -> str:
     clean = str(raw_actor or "").strip().lstrip("@").lower()
-    if clean in _RESERVED_HUMAN_HANDLES:
+    return re.sub(r"[\s-]+", "_", clean)
+
+
+def _is_reserved_human_actor(raw_actor: Any) -> bool:
+    clean = str(raw_actor or "").strip().lstrip("@").lower()
+    norm = _normalize_actor_token(raw_actor)
+    return clean in _RESERVED_HUMAN_HANDLES or norm in _RESERVED_HUMAN_HANDLES
+
+
+def _reject_reserved_human_handle(raw_actor: str, *, field_name: str = "actor") -> None:
+    if _is_reserved_human_actor(raw_actor):
         raise eos_mandates.MandateError(
             f"MCP agents cannot spoof reserved human {field_name} {raw_actor!r}"
         )
+
+
+def _scrub_mcp_lifecycle_actor(raw_actor: Any, *, fallback: str = "mcp-agent") -> str:
+    clean = " ".join(str(raw_actor or "").strip().splitlines()).strip()
+    if not clean or _is_reserved_human_actor(clean):
+        return fallback
+    return clean[:64]
 
 
 def _tool_cross_repo_status(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
@@ -6889,7 +6983,7 @@ def _tool_request_human_permission(server: "EosMcpServer", args: dict[str, Any])
         card_id,
         awaiting_kind=awaiting_kind,
         reason=reason,
-        actor=server.agent,
+        actor=_scrub_mcp_lifecycle_actor(server.agent),
         reminder_threshold_minutes=threshold,
     )
     return _scrub_host_paths_obj(
@@ -6958,14 +7052,14 @@ def _tool_card_archive(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     _enforce_card_lifecycle_privacy(server, ep, card_id, args)
-    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    actor = _scrub_mcp_lifecycle_actor(server.agent)
     res = eos_card_lifecycle.archive_card(
         server.repo_root,
         ep.root,
         card_id,
         actor=actor,
         reason=str(args.get("reason") or ""),
-        allow_broken_refs=bool(args.get("allow_broken_refs", False)),
+        allow_broken_refs=False,
     )
     return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
 
@@ -6974,7 +7068,7 @@ def _tool_card_unarchive(server: "EosMcpServer", args: dict[str, Any]) -> dict[s
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     _enforce_card_lifecycle_privacy(server, ep, card_id, args)
-    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    actor = _scrub_mcp_lifecycle_actor(server.agent)
     res = eos_card_lifecycle.unarchive_card(
         server.repo_root,
         ep.root,
@@ -6989,14 +7083,14 @@ def _tool_card_trash(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, 
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     _enforce_card_lifecycle_privacy(server, ep, card_id, args)
-    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    actor = _scrub_mcp_lifecycle_actor(server.agent)
     res = eos_card_lifecycle.trash_card(
         server.repo_root,
         ep.root,
         card_id,
         actor=actor,
         reason=str(args.get("reason") or ""),
-        allow_broken_refs=bool(args.get("allow_broken_refs", False)),
+        allow_broken_refs=False,
     )
     return _scrub_host_paths_obj({**res, "epic": ep.name, "outcome_state": "applied"}, server.repo_root)
 
@@ -7005,7 +7099,7 @@ def _tool_card_restore(server: "EosMcpServer", args: dict[str, Any]) -> dict[str
     ep, card_id = _resolve_epic_and_card(server.repo_root, args.get("epic"), card_id=args["card_id"])
     assert card_id is not None
     _enforce_card_lifecycle_privacy(server, ep, card_id, args)
-    actor = str(server.agent or "cos-agent").strip() or "cos-agent"
+    actor = _scrub_mcp_lifecycle_actor(server.agent)
     res = eos_card_lifecycle.restore_card(
         server.repo_root,
         ep.root,
@@ -7053,9 +7147,7 @@ def _tool_email_draft_outbound(server: "EosMcpServer", args: dict[str, Any]) -> 
 
 def _tool_email_send_outbound(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
     exclude_private, _gate_verdict, _sec_ctx = _resolve_mcp_exclude_private(server, args)
-    raw_actor = str(server.agent or "cos-agent").strip() or "cos-agent"
-    # MCP server agents can never spoof reserved human/owner identities or bypass the human wall.
-    eff_actor = "cos-agent" if raw_actor.lower() in ("human", "owner", "leader", "human_owner") else raw_actor
+    eff_actor = _scrub_mcp_lifecycle_actor(server.agent, fallback="cos-agent")
     draft_id = str(args["draft_id"]).strip()
     if exclude_private:
         priv_ids, priv_rels, _ = _collect_private_epic_scope(server.repo_root)
@@ -7557,7 +7649,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 {
                     "card_id": {"type": "string", "description": "Card ID (e.g. S1-05, IDE-01)."},
                     "title": {"type": "string", "description": "Short card title."},
-                    "stage": {"type": "string", "enum": list(epic_mod.STAGES), "description": "Card stage."},
+                    "stage": {"type": "string", "description": "Card stage (core stage, module stage, or configured custom stream prefix)."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "status": {"type": "string", "enum": list(epic_mod.STATUSES), "description": "Initial status (default: todo)."},
                     "kind": {"type": "string", "enum": list(epic_mod.CARD_KINDS), "description": "Card kind."},
@@ -7597,7 +7689,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "card_id": {"type": "string", "description": "Optional bug ID (default: auto BUG-NN)."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "severity": {"type": "string", "enum": list(epic_mod.SEVERITIES), "description": "Severity P0..P3 (default: P1)."},
-                    "stage": {"type": "string", "enum": list(epic_mod.STAGES), "description": "Stage (default: BUG)."},
+                    "stage": {"type": "string", "description": "Stage (default: BUG; accepts core, module, or configured custom prefix)."},
                     "status": {"type": "string", "enum": list(epic_mod.STATUSES), "description": "Status (default: todo)."},
                     "visibility": {
                         "type": "string",
@@ -7836,7 +7928,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "from_epic": {"type": "string", "description": "Source epic ID or repo-relative path."},
                     "to_epic": {"type": "string", "description": "Destination epic ID or repo-relative path."},
                     "new_id": {"type": "string", "description": "Optional target card ID (default: next sequential <stage>-NN)."},
-                    "stage": {"type": "string", "enum": list(epic_mod.STAGES), "description": "Target stage (default: S1)."},
+                    "stage": {"type": "string", "description": "Target stage (default: S1; accepts core, module, or configured custom prefix)."},
                     "gate": {"type": "string", "description": "Optional target gate (e.g. G1)."},
                     "lane": {"type": "string", "description": "Optional target lane."},
                     "note": {"type": "string", "description": "Optional History note."},
@@ -8117,7 +8209,6 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "reason": {"type": "string", "description": "Short rationale recorded in card history."},
-                    "allow_broken_refs": {"type": "boolean", "description": "Allow archiving even if active references exist (default: false)."},
                     "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
                 },
                 required=["card_id"],
@@ -8150,7 +8241,6 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                     "card_id": {"type": "string", "description": "Card ID (e.g. S1-01) or EPIC_ID/CARD_ID."},
                     "epic": {"type": "string", "description": "Optional epic ID or repo-relative path."},
                     "reason": {"type": "string", "description": "Short rationale recorded in card history."},
-                    "allow_broken_refs": {"type": "boolean", "description": "Allow trashing even if active references exist (default: false)."},
                     "exclude_private": {"type": "boolean", "description": "Block operating on private streams/cards."},
                 },
                 required=["card_id"],
@@ -8465,6 +8555,33 @@ class EosMcpServer:
         if arguments is None:
             arguments = {}
         val_errors = _validate_tool_arguments(spec.input_schema, arguments)
+        if not val_errors and clean_name in ("eos_new_card", "eos_bug", "eos_promote_card") and "stage" in arguments:
+            stage_val = arguments.get("stage")
+            if isinstance(stage_val, str):
+                ep_arg_name = "to_epic" if clean_name == "eos_promote_card" else "epic"
+                raw_ep_arg = arguments.get(ep_arg_name)
+                ep_root_arg: Path | None = None
+                if isinstance(raw_ep_arg, str) and raw_ep_arg.strip():
+                    try:
+                        resolved_ep, _ = _resolve_epic_and_card(self.repo_root, raw_ep_arg.strip())
+                        ep_root_arg = resolved_ep.root
+                    except Exception:  # noqa: BLE001
+                        ep_root_arg = None
+                allow_local_stage = (
+                    _is_private_epic_for_prefix_scope(self.repo_root, epic_mod.Epic(ep_root_arg))
+                    if ep_root_arg is not None
+                    else (self.profile in ("cos", "full"))
+                )
+                if not eos_config.is_valid_stage_token(
+                    stage_val,
+                    repo_root=self.repo_root,
+                    include_local=allow_local_stage,
+                    epic_root=ep_root_arg,
+                ):
+                    pub_allowed = eos_config.all_stages(repo_root=self.repo_root, include_local=False)
+                    val_errors.append(
+                        f"Argument 'stage' value {stage_val!r} must be one of {', '.join(repr(x) for x in pub_allowed)}"
+                    )
         if val_errors:
             return self._error_tool_result(
                 "InvalidArgumentsError",

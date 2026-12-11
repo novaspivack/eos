@@ -101,7 +101,37 @@ CORE_STAGES: tuple[str, ...] = (
 )
 CORE_LEDGER_STAGES: frozenset[str] = frozenset({"PAP", "CRM", "IDE", "WCH", "NOT"})
 _STAGE_TOKEN_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
+CUSTOM_CARD_ID_PREFIX_RE = re.compile(r"^[A-Z][A-Z0-9]{1,7}$")
+RESERVED_CUSTOM_CARD_ID_PREFIXES: frozenset[str] = frozenset({"D", "OI", "EPIC", "MSG", "DEC", "X", "Z"})
+_NUMERIC_STAGE_RESERVED_RE = re.compile(r"^S[1-9][0-9]*$")
+_SAFE_CARD_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+D_ID_RE = re.compile(r"^D-\d{8}-\d{2,}$")
 _TYPED_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?$")
+
+VALID_STREAM_SKEPTIC_POLICIES: tuple[str, ...] = ("inherit", "require", "skip_non_code", "skip")
+NON_CODE_STANDING_STREAM_IDS: frozenset[str] = frozenset({
+    "inbox", "crm", "notes", "ideas", "watchlist",
+    "advisory", "marketing", "knowledge", "support", "community",
+})
+_STANDING_STREAM_KINDS: frozenset[str] = frozenset({
+    "triage_inbox", "markdown_table", "markdown_dir", "knowledge_index",
+})
+_DELIVERY_EPIC_KINDS: frozenset[str] = frozenset({
+    "epics_dir", "epics_list", "epic_stream", "eos_epics",
+})
+BUILTIN_STREAM_PREFIXES: dict[str, str] = {
+    "inbox": "INB",
+    "ideas": "IDE",
+    "crm": "CRM",
+    "watchlist": "WCH",
+    "notes": "NOT",
+    "bugs": "BUG",
+}
+_PRIVATE_STORAGE_PREFIXES: tuple[str, ...] = (
+    ".eos-local/",
+    "internal/private/",
+    "internal/founder-private/",
+)
 
 V19_CARD_SCHEMA: dict[str, str] = {
     "supersedes": "list[str]",
@@ -127,8 +157,212 @@ V19_CARD_SCHEMA: dict[str, str] = {
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
 
 
+def validate_custom_card_id_prefix(prefix: Any) -> str:
+    """Validate a custom card-ID prefix token against EOS syntax and reserved tokens."""
+    if not isinstance(prefix, str):
+        raise ValueError("Custom card_id_prefix must be a string")
+    clean = prefix.strip()
+    if not CUSTOM_CARD_ID_PREFIX_RE.fullmatch(clean):
+        raise ValueError(
+            f"Invalid card_id_prefix {clean!r}: must match {CUSTOM_CARD_ID_PREFIX_RE.pattern}"
+        )
+    if clean in RESERVED_CUSTOM_CARD_ID_PREFIXES or _NUMERIC_STAGE_RESERVED_RE.fullmatch(clean):
+        raise ValueError(f"card_id_prefix {clean!r} is reserved")
+    return clean
+
+
+def is_safe_existing_card_id(
+    card_id: Any,
+    *,
+    work_dir: Path | None = None,
+    epic_root: Path | None = None,
+    require_on_disk: bool = True,
+) -> bool:
+    """Return True when ``card_id`` is path-safe, not a ``D-*`` decision, and (optionally) exists in ``work_dir``."""
+    if not isinstance(card_id, str):
+        return False
+    clean = card_id.strip()
+    if not clean or "\x00" in clean or "/" in clean or "\\" in clean or ".." in clean:
+        return False
+    if not _SAFE_CARD_ID_RE.fullmatch(clean) or D_ID_RE.match(clean):
+        return False
+    target_work = work_dir
+    if target_work is None and epic_root is not None:
+        target_work = Path(epic_root) / "_eos" / "work"
+    if target_work is not None:
+        try:
+            w_path = Path(target_work)
+            if w_path.is_symlink():
+                return False
+            work_root = w_path.resolve()
+            cand = w_path / f"{clean}.md"
+            if cand.is_symlink():
+                return False
+            cand_res = cand.resolve()
+            if not cand_res.is_relative_to(work_root):
+                return False
+            if require_on_disk and not cand_res.is_file():
+                return False
+        except OSError:
+            return False
+    return True
+
+
+def _try_valid_prefix(raw: Any) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    try:
+        return validate_custom_card_id_prefix(raw)
+    except ValueError:
+        return None
+
+
+def _extract_prefixes_from_mapping(mapping: Any) -> list[str]:
+    if not isinstance(mapping, dict):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: Any) -> None:
+        v = _try_valid_prefix(tok)
+        if v and v not in seen:
+            seen.add(v)
+            out.append(v)
+
+    _add(mapping.get("card_id_prefix"))
+    raw_multi = mapping.get("card_id_prefixes")
+    if isinstance(raw_multi, str):
+        _add(raw_multi)
+    elif isinstance(raw_multi, (list, tuple)):
+        for item in raw_multi:
+            _add(item)
+    settings = mapping.get("settings")
+    if isinstance(settings, dict):
+        _add(settings.get("card_id_prefix"))
+        smulti = settings.get("card_id_prefixes")
+        if isinstance(smulti, (list, tuple)):
+            for item in smulti:
+                _add(item)
+    return out
+
+
+def _read_yaml_mapping_no_symlink(path: Path) -> dict[str, Any]:
+    if not path.exists() or path.is_symlink() or not path.is_file():
+        return {}
+    try:
+        with path.open(encoding="utf-8") as fh:
+            loaded = yaml_safe_load(fh)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def _read_epic_front_matter(epic_root: Path) -> dict[str, Any]:
+    ep_md = Path(epic_root) / "_eos" / "EPIC.md"
+    if not ep_md.exists() or ep_md.is_symlink() or not ep_md.is_file():
+        return {}
+    try:
+        raw = ep_md.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    lines = raw.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() in ("---", "..."):
+            try:
+                loaded = yaml_safe_load("\n".join(lines[1:idx]))
+                return loaded if isinstance(loaded, dict) else {}
+            except Exception:
+                return {}
+    return {}
+
+
+def _stream_entry_is_private(entry: dict[str, Any], *, default_private: bool = False) -> bool:
+    vis = str(entry.get("visibility") or "").strip().lower()
+    if vis in ("private", "local_private"):
+        return True
+    if "private" in entry and entry["private"] is not None:
+        return bool(entry["private"])
+    return default_private
+
+
+def _iter_local_stream_files(
+    *,
+    repo_root: Path | None = None,
+    base_config_path: Path | None = None,
+) -> list[Path]:
+    paths: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(p: Path | None) -> None:
+        if p is None:
+            return
+        try:
+            rp = p.expanduser().resolve()
+        except OSError:
+            rp = p
+        if rp not in seen:
+            seen.add(rp)
+            paths.append(p)
+
+    if repo_root is not None:
+        rr = Path(repo_root).expanduser().resolve()
+        shared_cfg, local_file = resolve_streams_target_files(base_config_path=base_config_path, repo_root=rr)
+        _add(local_streams_path(shared_cfg))
+        _add(local_file)
+        _add(rr / "eos" / "eos_local_streams.yaml")
+        _add(rr / ".eos-local" / "eos_local_streams.yaml")
+    elif base_config_path is not None:
+        _add(local_streams_path(base_config_path))
+    else:
+        _add(local_streams_path(config_path()))
+    return paths
+
+
+def _is_private_epic_root(
+    epic_root: Path,
+    *,
+    repo_root: Path | None = None,
+) -> bool:
+    try:
+        ep_res = Path(epic_root).expanduser().resolve()
+    except OSError:
+        return True
+    fm = _read_epic_front_matter(ep_res)
+    if bool(fm.get("private")) or str(fm.get("visibility") or "").strip().lower() in ("private", "local_private"):
+        return True
+    norm_ep = ep_res.as_posix().lower()
+    if "/.eos-local/" in norm_ep or "/internal/private/" in norm_ep or "/internal/founder-private/" in norm_ep:
+        return True
+    if repo_root is not None:
+        try:
+            rr = Path(repo_root).expanduser().resolve()
+            if ep_res.is_relative_to(rr):
+                rel_ep = ep_res.relative_to(rr).as_posix().strip("/").lower()
+                if any(rel_ep == p.strip("/") or rel_ep.startswith(p) for p in _PRIVATE_STORAGE_PREFIXES):
+                    return True
+                for lf in _iter_local_stream_files(repo_root=rr):
+                    doc = _read_yaml_mapping_no_symlink(lf)
+                    raw_s = doc.get("streams")
+                    if not isinstance(raw_s, list):
+                        continue
+                    for item in raw_s:
+                        if not isinstance(item, dict):
+                            continue
+                        if not _stream_entry_is_private(item, default_private=True):
+                            continue
+                        for sp in _normalized_stream_rel_paths(item):
+                            cand = (rr / sp).resolve()
+                            if ep_res == cand or ep_res.is_relative_to(cand):
+                                return True
+        except OSError:
+            pass
+    return False
+
+
 def stage_regex_fragment(extra_stages: tuple[str, ...] = ()) -> str:
-    """Return the regex alternation fragment for core + optional module stage prefixes."""
+    """Return the regex alternation fragment for core + optional module/custom stage prefixes."""
     base = [r"S[1-9][0-9]*", "X", "Z", "D", "COND", "BUG", "INB", "KFL", "DEC", "PAP", "CRM", "IDE", "WCH", "NOT"]
     seen = set(base) | set(CORE_STAGES)
     for st in extra_stages:
@@ -139,23 +373,187 @@ def stage_regex_fragment(extra_stages: tuple[str, ...] = ()) -> str:
     return "|".join(base)
 
 
-def card_id_re(*, repo_root: Path | None = None, config: dict[str, Any] | None = None, include_modules: bool = True) -> re.Pattern[str]:
-    extra = module_extra_stages(repo_root=repo_root, config=config) if include_modules else ()
-    frag = stage_regex_fragment(extra)
+def custom_card_id_prefixes(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> tuple[str, ...]:
+    """Collect validated declarative custom card-ID prefixes, partitioning private prefixes behind ``include_local``."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _add_many(tokens: list[str]) -> None:
+        for tok in tokens:
+            if tok not in seen:
+                seen.add(tok)
+                out.append(tok)
+
+    if config is not None:
+        cfg = config if isinstance(config, dict) else {}
+    elif repo_root is not None:
+        cfg = load_repo_config(repo_root=repo_root)
+    else:
+        try:
+            cfg = load_config()
+        except EosConfigError:
+            cfg = {}
+
+    # Collect private stream IDs from local streams so tracked stream_settings can never expose them on include_local=False
+    local_private_sids: set[str] = set()
+    local_docs: list[dict[str, Any]] = []
+    if repo_root is not None or config is None:
+        for lf in _iter_local_stream_files(repo_root=repo_root):
+            doc = _read_yaml_mapping_no_symlink(lf)
+            if not doc:
+                continue
+            local_docs.append(doc)
+            raw_ls = doc.get("streams")
+            if isinstance(raw_ls, list):
+                for entry in raw_ls:
+                    if isinstance(entry, dict) and _stream_entry_is_private(entry, default_private=True):
+                        sid = str(entry.get("id") or "").strip()
+                        if sid:
+                            local_private_sids.add(sid)
+
+    # 1. Tracked config prefixes (skip private streams unless include_local=True)
+    _add_many(_extract_prefixes_from_mapping(cfg))
+    raw_streams = cfg.get("streams")
+    if isinstance(raw_streams, list):
+        for entry in raw_streams:
+            if not isinstance(entry, dict):
+                continue
+            is_priv = _stream_entry_is_private(entry, default_private=False)
+            if is_priv and not include_local:
+                sid = str(entry.get("id") or "").strip()
+                if sid:
+                    local_private_sids.add(sid)
+                continue
+            _add_many(_extract_prefixes_from_mapping(entry))
+
+    raw_ss = cfg.get("stream_settings")
+    if isinstance(raw_ss, dict):
+        for sid_key, s_cfg in raw_ss.items():
+            if not isinstance(s_cfg, dict):
+                continue
+            if str(sid_key) in local_private_sids and not include_local:
+                continue
+            _add_many(_extract_prefixes_from_mapping(s_cfg))
+
+    # 2. Epic-local _eos/EPIC.md front matter (skip private epic when include_local=False)
+    if epic_root is not None:
+        if include_local or not _is_private_epic_root(epic_root, repo_root=repo_root):
+            _add_many(_extract_prefixes_from_mapping(_read_epic_front_matter(epic_root)))
+
+    # 3. Gitignored local streams & stream_settings (strictly gated on include_local=True)
+    if include_local:
+        for doc in local_docs:
+            _add_many(_extract_prefixes_from_mapping(doc))
+            raw_ls = doc.get("streams")
+            if isinstance(raw_ls, list):
+                for entry in raw_ls:
+                    if isinstance(entry, dict):
+                        _add_many(_extract_prefixes_from_mapping(entry))
+            raw_lss = doc.get("stream_settings")
+            if isinstance(raw_lss, dict):
+                for s_cfg in raw_lss.values():
+                    if isinstance(s_cfg, dict):
+                        _add_many(_extract_prefixes_from_mapping(s_cfg))
+
+    return tuple(out)
+
+
+def private_exclusive_prefixes(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+) -> frozenset[str]:
+    """Return custom prefixes exclusive to private/local streams (never declared in public/core/module stages)."""
+    public_set = set(all_stages(repo_root=repo_root, config=config, include_local=False))
+    all_set = set(all_stages(repo_root=repo_root, config=config, include_local=True))
+    return frozenset(all_set - public_set)
+
+
+def card_id_re(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_modules: bool = True,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
+    extra: list[str] = []
+    if include_modules:
+        try:
+            extra.extend(module_extra_stages(repo_root=repo_root, config=config))
+        except EosConfigError:
+            pass
+    extra.extend(
+        custom_card_id_prefixes(
+            repo_root=repo_root,
+            config=config,
+            include_local=include_local,
+            epic_root=epic_root,
+        )
+    )
+    frag = stage_regex_fragment(tuple(extra))
     return re.compile(rf"^(?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
 
 
-def moved_to_re(*, repo_root: Path | None = None, config: dict[str, Any] | None = None, include_modules: bool = True) -> re.Pattern[str]:
+def moved_to_re(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_modules: bool = True,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
     epic_part = r"EPIC_\d+_[A-Z0-9]{3}"
-    extra: tuple[str, ...] = ()
+    extra: list[str] = []
     if include_modules:
         try:
-            extra = module_extra_stages(repo_root=repo_root, config=config)
+            extra.extend(module_extra_stages(repo_root=repo_root, config=config))
         except EosConfigError:
-            extra = ()
-    frag = stage_regex_fragment(extra)
+            pass
+    extra.extend(
+        custom_card_id_prefixes(
+            repo_root=repo_root,
+            config=config,
+            include_local=include_local,
+            epic_root=epic_root,
+        )
+    )
+    frag = stage_regex_fragment(tuple(extra))
     card = rf"(?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*"
     return re.compile(rf"^({epic_part})/({card})$")
+
+
+def card_id_ref_re(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_modules: bool = True,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> re.Pattern[str]:
+    """Return compiled card-ID reference regex unioned with modules and custom prefixes."""
+    extra: list[str] = []
+    if include_modules:
+        try:
+            extra.extend(module_extra_stages(repo_root=repo_root, config=config))
+        except EosConfigError:
+            pass
+    extra.extend(
+        custom_card_id_prefixes(
+            repo_root=repo_root,
+            config=config,
+            include_local=include_local,
+            epic_root=epic_root,
+        )
+    )
+    frag = stage_regex_fragment(tuple(extra))
+    return re.compile(rf"\b(?:(EPIC_\d+_[A-Z0-9]{{3}})/)?((?:{frag})-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)\b")
 
 
 def worktree_enabled() -> bool:
@@ -454,6 +852,53 @@ def resolve_streams_target_files(
     return cfg_file, local_file
 
 
+def _normalized_stream_rel_paths(entry: dict[str, Any]) -> list[str]:
+    raw_cands: list[str] = []
+    if entry.get("path"):
+        raw_cands.append(str(entry["path"]))
+    raw_paths = entry.get("paths")
+    if isinstance(raw_paths, (list, tuple)):
+        for p in raw_paths:
+            if p:
+                raw_cands.append(str(p))
+    out: list[str] = []
+    seen: set[str] = set()
+    for cand in raw_cands:
+        norm = cand.strip().replace("\\", "/")
+        while norm.startswith("./"):
+            norm = norm[2:]
+        norm = norm.strip("/")
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
+
+def _infer_stream_kind(stream_or_id: str | dict[str, Any]) -> str:
+    if isinstance(stream_or_id, dict):
+        explicit = str(stream_or_id.get("stream_kind") or "").strip().lower()
+        if explicit in ("delivery_epic", "standing_stream"):
+            return explicit
+        kind = str(stream_or_id.get("kind") or "epics_dir").strip().lower()
+        sid = str(stream_or_id.get("id") or "").strip().lower()
+        cat = str(stream_or_id.get("category") or "").strip().lower()
+        if kind in _STANDING_STREAM_KINDS:
+            return "standing_stream"
+        if cat in NON_CODE_STANDING_STREAM_IDS or sid in NON_CODE_STANDING_STREAM_IDS or sid == "bugs":
+            return "standing_stream"
+        return "delivery_epic"
+    sid = str(stream_or_id or "").strip().lower()
+    if sid in NON_CODE_STANDING_STREAM_IDS or sid == "bugs":
+        return "standing_stream"
+    return "delivery_epic"
+
+
+def _paths_overlap_rel(a: str, b: str) -> bool:
+    if not a or not b:
+        return False
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
 def load_streams_config(
     *,
     base_config_path: Path | None = None,
@@ -464,7 +909,8 @@ def load_streams_config(
 
     Returns a dict with ``streams`` (list of stream dicts), ``site`` (dict),
     and ``auto_discover`` (bool | None). Missing optional local-streams files are
-    ignored cleanly; malformed YAML raises ``EosConfigError``.
+    ignored cleanly; malformed YAML or local-stream shadowing of shared/built-in
+    IDs or ``delivery_epic`` paths raises ``EosConfigError``.
     """
     resolved_root = repo_root.expanduser().resolve() if repo_root is not None else None
     if base_config_path is not None:
@@ -505,8 +951,10 @@ def load_streams_config(
 
     streams: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
+    primary_ids: set[str] = set()
+    primary_delivery_paths: list[str] = []
 
-    def _merge_stream_list(raw_streams: Any, *, source_label: str, default_private: bool) -> None:
+    def _merge_stream_list(raw_streams: Any, *, source_label: str, default_private: bool, is_local_file: bool = False) -> None:
         if raw_streams is None:
             return
         if not isinstance(raw_streams, list):
@@ -518,21 +966,54 @@ def load_streams_config(
             if "private" not in item and default_private:
                 item["private"] = True
             sid = str(item.get("id") or "").strip()
+            if is_local_file:
+                if sid.lower() in ("epics", "bugs") or (sid and sid in primary_ids):
+                    raise EosConfigError(
+                        f"{source_label}: local stream {sid!r} cannot shadow built-in or shared stream ID"
+                    )
+                for lp in _normalized_stream_rel_paths(item):
+                    if lp.lower() == "specs":
+                        raise EosConfigError(
+                            f"{source_label}: local stream {sid or idx!r} path {lp!r} overlaps default delivery_epic root 'specs'"
+                        )
+                    for dp in primary_delivery_paths:
+                        if _paths_overlap_rel(lp.lower(), dp.lower()):
+                            raise EosConfigError(
+                                f"{source_label}: local stream {sid or idx!r} path {lp!r} overlaps tracked delivery_epic path {dp!r}"
+                            )
             if sid and sid in seen_ids:
                 streams[:] = [s for s in streams if str(s.get("id") or "").strip() != sid]
             if sid:
                 seen_ids.add(sid)
+                if not is_local_file:
+                    primary_ids.add(sid)
+            if not is_local_file and _infer_stream_kind(item) == "delivery_epic":
+                for dp in _normalized_stream_rel_paths(item):
+                    if dp not in primary_delivery_paths:
+                        primary_delivery_paths.append(dp)
             streams.append(item)
 
-    _merge_stream_list(primary.get("streams"), source_label=str(cfg_file), default_private=False)
+    _merge_stream_list(primary.get("streams"), source_label=str(cfg_file), default_private=False, is_local_file=False)
 
     site_cfg = dict(primary.get("site") or {}) if isinstance(primary.get("site"), dict) else {}
     auto_discover = site_cfg.get("auto_discover")
 
     sidecar_local = local_streams_path(cfg_file)
-    opt_sources: list[tuple[Path | None, bool]] = [(sidecar_local, True)]
-    if local_file != sidecar_local:
-        opt_sources.append((local_file, True))
+    opt_sources: list[tuple[Path | None, bool]] = []
+    seen_local_paths: set[Path] = set()
+    local_cands: list[Path | None] = [sidecar_local, local_file]
+    if resolved_root is not None:
+        local_cands.append(resolved_root / ".eos-local" / "eos_local_streams.yaml")
+    for cand_lp in local_cands:
+        if cand_lp is None:
+            continue
+        try:
+            res_lp = cand_lp.expanduser().resolve()
+        except OSError:
+            res_lp = cand_lp
+        if res_lp not in seen_local_paths:
+            seen_local_paths.add(res_lp)
+            opt_sources.append((cand_lp, True))
     opt_sources.append((extra_config_path, False))
     for opt_path, default_priv in opt_sources:
         if opt_path is None or not opt_path.is_file():
@@ -541,7 +1022,12 @@ def load_streams_config(
             extra = yaml_safe_load(fh) or {}
         if not isinstance(extra, dict):
             raise EosConfigError(f"EOS streams config {opt_path} must be a YAML mapping")
-        _merge_stream_list(extra.get("streams"), source_label=str(opt_path), default_private=default_priv)
+        _merge_stream_list(
+            extra.get("streams"),
+            source_label=str(opt_path),
+            default_private=default_priv,
+            is_local_file=default_priv,
+        )
         if isinstance(extra.get("site"), dict):
             site_cfg.update(extra["site"])
             if "auto_discover" in extra["site"]:
@@ -564,6 +1050,444 @@ def load_streams_config(
         "auto_discover": auto_discover,
         "board": board_cfg,
     }
+
+
+def _apply_stream_settings_layer(dst: dict[str, Any], raw_layer: Any) -> None:
+    if not isinstance(raw_layer, dict):
+        return
+    for k, v in raw_layer.items():
+        key = "skeptic_policy" if str(k) == "skeptic" else str(k)
+        if v is None and key != "card_id_prefix":
+            continue
+        dst[key] = v
+
+
+def resolve_stream_settings(
+    stream_or_id: str | dict[str, Any],
+    *,
+    repo_root: Path | None = None,
+    base_config_path: Path | None = None,
+    extra_config_path: Path | None = None,
+    primary_doc: dict[str, Any] | None = None,
+    local_doc: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve 4-layer stream settings (``_defaults`` -> ``by_kind`` -> inline -> ``stream_settings[id]``)."""
+    resolved_root = repo_root.expanduser().resolve() if repo_root is not None else None
+    stream_obj: dict[str, Any] = dict(stream_or_id) if isinstance(stream_or_id, dict) else {}
+    sid = str(stream_obj.get("id") or (stream_or_id if isinstance(stream_or_id, str) else "")).strip()
+
+    if primary_doc is None or local_doc is None:
+        shared_cfg, local_cfg = resolve_streams_target_files(
+            base_config_path=base_config_path,
+            repo_root=resolved_root,
+        )
+        if primary_doc is None:
+            primary_doc = _read_yaml_mapping_no_symlink(shared_cfg)
+        if local_doc is None:
+            merged_local: dict[str, Any] = {}
+            for lf in _iter_local_stream_files(repo_root=resolved_root, base_config_path=base_config_path):
+                if lf.resolve() == shared_cfg.resolve():
+                    continue
+                d = _read_yaml_mapping_no_symlink(lf)
+                if not d:
+                    continue
+                if isinstance(d.get("streams"), list):
+                    merged_local.setdefault("streams", []).extend(d["streams"])
+                if isinstance(d.get("stream_settings"), dict):
+                    lss = merged_local.setdefault("stream_settings", {})
+                    for lk, lv in d["stream_settings"].items():
+                        if isinstance(lv, dict):
+                            cur = dict(lss.get(lk) or {}) if isinstance(lss.get(lk), dict) else {}
+                            cur.update(lv)
+                            lss[lk] = cur
+            if local_cfg.is_file() and not merged_local:
+                merged_local = _read_yaml_mapping_no_symlink(local_cfg)
+            local_doc = merged_local
+
+    if not stream_obj and sid:
+        for src in (local_doc.get("streams"), primary_doc.get("streams")):
+            if isinstance(src, list):
+                for item in src:
+                    if isinstance(item, dict) and str(item.get("id") or "").strip() == sid:
+                        stream_obj = dict(item)
+                        break
+            if stream_obj:
+                break
+
+    in_local_streams = False
+    if sid and isinstance(local_doc.get("streams"), list):
+        in_local_streams = any(
+            isinstance(item, dict) and str(item.get("id") or "").strip() == sid
+            for item in local_doc["streams"]
+        )
+    is_private = _stream_entry_is_private(stream_obj, default_private=in_local_streams)
+    stream_kind = _infer_stream_kind(stream_obj if stream_obj else sid)
+    raw_kind = str(stream_obj.get("kind") or "").strip().lower()
+    is_inbox = (sid.lower() == "inbox" or raw_kind == "triage_inbox")
+
+    # Built-in base defaults
+    resolved: dict[str, Any] = {
+        "card_id_prefix": BUILTIN_STREAM_PREFIXES.get(sid.lower()),
+        "skeptic_policy": "skip_non_code" if (stream_kind == "standing_stream" and sid.lower() != "bugs") else "inherit",
+        "human_fast_trash": True if is_inbox else False,
+        "auto_dispatch": False if is_inbox else True,
+    }
+
+    p_ss = primary_doc.get("stream_settings") if isinstance(primary_doc.get("stream_settings"), dict) else {}
+    l_ss = local_doc.get("stream_settings") if isinstance(local_doc.get("stream_settings"), dict) else {}
+
+    # Layer 1: _defaults
+    _apply_stream_settings_layer(resolved, p_ss.get("_defaults"))
+    if is_private:
+        _apply_stream_settings_layer(resolved, l_ss.get("_defaults"))
+
+    # Layer 2: by_kind[delivery_epic | standing_stream]
+    p_bk = p_ss.get("by_kind") if isinstance(p_ss.get("by_kind"), dict) else {}
+    _apply_stream_settings_layer(resolved, p_bk.get(stream_kind))
+    if is_private:
+        l_bk = l_ss.get("by_kind") if isinstance(l_ss.get("by_kind"), dict) else {}
+        _apply_stream_layer = l_bk.get(stream_kind)
+        _apply_stream_settings_layer(resolved, _apply_stream_layer)
+
+    # Layer 3: inline stream fields + stream.settings
+    if stream_obj:
+        if stream_obj.get("card_id_prefix") is not None:
+            resolved["card_id_prefix"] = stream_obj.get("card_id_prefix")
+        if "auto_dispatch" in stream_obj and stream_obj["auto_dispatch"] is not None:
+            resolved["auto_dispatch"] = bool(stream_obj["auto_dispatch"])
+        if "human_fast_trash" in stream_obj and stream_obj["human_fast_trash"] is not None:
+            resolved["human_fast_trash"] = bool(stream_obj["human_fast_trash"])
+        if stream_obj.get("skeptic_policy") is not None:
+            resolved["skeptic_policy"] = stream_obj.get("skeptic_policy")
+        elif stream_obj.get("skeptic") is not None:
+            resolved["skeptic_policy"] = stream_obj.get("skeptic")
+        _apply_stream_settings_layer(resolved, stream_obj.get("settings"))
+
+    # Layer 4: stream_settings[stream_id] (private streams strictly read from local_doc)
+    if sid:
+        if is_private:
+            _apply_stream_settings_layer(resolved, l_ss.get(sid))
+        else:
+            _apply_stream_settings_layer(resolved, p_ss.get(sid))
+
+    # Normalize & enforce invariants
+    raw_prefix = resolved.get("card_id_prefix")
+    if isinstance(raw_prefix, str) and raw_prefix.strip():
+        resolved["card_id_prefix"] = _try_valid_prefix(raw_prefix)
+    else:
+        resolved["card_id_prefix"] = None
+
+    raw_sk = str(resolved.get("skeptic_policy") or "").strip().lower()
+    if raw_sk not in VALID_STREAM_SKEPTIC_POLICIES:
+        raw_sk = "skip_non_code" if (stream_kind == "standing_stream" and sid.lower() != "bugs") else "inherit"
+    resolved["skeptic_policy"] = raw_sk
+    resolved["human_fast_trash"] = bool(resolved.get("human_fast_trash", False))
+    resolved["auto_dispatch"] = False if is_inbox else bool(resolved.get("auto_dispatch", True))
+    resolved["stream_id"] = sid
+    resolved["stream_kind"] = stream_kind
+    resolved["private"] = is_private
+    resolved["source_scope"] = "local_private" if is_private else "tracked"
+    return resolved
+
+
+def load_all_stream_settings(
+    *,
+    repo_root: Path | None = None,
+    base_config_path: Path | None = None,
+    extra_config_path: Path | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Resolve 4-layer settings for every configured stream (plus synthetic inbox)."""
+    scfg = load_streams_config(
+        base_config_path=base_config_path,
+        extra_config_path=extra_config_path,
+        repo_root=repo_root,
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for entry in scfg.get("streams") or []:
+        if not isinstance(entry, dict):
+            continue
+        sid = str(entry.get("id") or "").strip()
+        if sid:
+            out[sid] = resolve_stream_settings(
+                entry,
+                repo_root=repo_root,
+                base_config_path=base_config_path,
+                extra_config_path=extra_config_path,
+            )
+    if "inbox" not in out:
+        out["inbox"] = resolve_stream_settings(
+            {"id": "inbox", "kind": "triage_inbox", "private": True},
+            repo_root=repo_root,
+            base_config_path=base_config_path,
+            extra_config_path=extra_config_path,
+        )
+    return out
+
+
+def _atomic_write_yaml_mapping(path: Path, data: dict[str, Any], *, mode: int | None = None) -> None:
+    if path.is_symlink():
+        raise EosConfigError(f"Refusing symlinked stream config at {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    dumped = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
+    try:
+        try:
+            from _atomic import atomic_write_text  # type: ignore[import-not-found]
+        except ImportError:  # pragma: no cover
+            from ._atomic import atomic_write_text  # type: ignore[no-redef]
+        atomic_write_text(path, dumped, mode=mode if mode is not None else 0o644)
+    except ImportError:  # pragma: no cover
+        tmp_path = path.with_suffix(path.suffix + ".tmp")
+        tmp_path.write_text(dumped, encoding="utf-8")
+        if mode is not None and os.name != "nt":
+            os.chmod(tmp_path, mode)
+        os.replace(tmp_path, path)
+
+
+def save_stream_settings(
+    repo_root: Path | str,
+    stream_id: str,
+    updates: dict[str, Any],
+    *,
+    base_config_path: Path | None = None,
+    extra_config_path: Path | None = None,
+    is_private: bool | None = None,
+) -> dict[str, Any]:
+    """Validate and persist per-stream settings to tracked or private local YAML config."""
+    clean_sid = str(stream_id or "").strip()
+    if not clean_sid or clean_sid in ("_defaults", "by_kind"):
+        raise ValueError(f"Invalid stream_id {stream_id!r}")
+    if not isinstance(updates, dict):
+        raise ValueError("updates must be a mapping")
+
+    rr = Path(repo_root).expanduser().resolve()
+    shared_cfg, local_cfg = resolve_streams_target_files(base_config_path=base_config_path, repo_root=rr)
+    dot_local_cfg = rr / ".eos-local" / "eos_local_streams.yaml"
+    primary_doc = _read_yaml_mapping_no_symlink(shared_cfg)
+    local_file_candidates = [dot_local_cfg] if dot_local_cfg.resolve() == local_cfg.resolve() else [dot_local_cfg, local_cfg]
+
+    stream_entry: dict[str, Any] = {}
+    found_in_local = False
+    found_in_primary = False
+    matched_local_path: Path | None = None
+    for lf_cand in local_file_candidates:
+        ldoc_cand = _read_yaml_mapping_no_symlink(lf_cand)
+        for s in (ldoc_cand.get("streams") or []):
+            if isinstance(s, dict) and str(s.get("id") or "").strip() == clean_sid:
+                stream_entry = dict(s)
+                found_in_local = True
+                matched_local_path = lf_cand
+                break
+        if found_in_local:
+            break
+    if not found_in_local:
+        for lf_cand in local_file_candidates:
+            ldoc_cand = _read_yaml_mapping_no_symlink(lf_cand)
+            lss_cand = ldoc_cand.get("stream_settings")
+            if isinstance(lss_cand, dict) and clean_sid in lss_cand:
+                matched_local_path = lf_cand
+                break
+    if not found_in_local:
+        for s in (primary_doc.get("streams") or []):
+            if isinstance(s, dict) and str(s.get("id") or "").strip() == clean_sid:
+                stream_entry = dict(s)
+                found_in_primary = True
+                break
+    target_local_path = matched_local_path or dot_local_cfg
+    local_doc = _read_yaml_mapping_no_symlink(target_local_path)
+
+    if found_in_local:
+        target_private = _stream_entry_is_private(stream_entry, default_private=True)
+    elif found_in_primary:
+        target_private = _stream_entry_is_private(stream_entry, default_private=False)
+        if target_private:
+            raise EosConfigError(
+                f"Private stream {clean_sid!r} cannot store settings in tracked {shared_cfg.name}"
+            )
+    elif is_private is not None:
+        target_private = bool(is_private)
+    else:
+        target_private = (clean_sid.lower() == "inbox")
+
+    if is_private is True and found_in_primary and not target_private:
+        raise EosConfigError(f"Stream {clean_sid!r} is tracked and cannot be forced private")
+    if is_private is False and target_private:
+        raise EosConfigError(f"Private stream {clean_sid!r} cannot be routed to tracked eos_repo_config.yaml")
+
+    norm_updates: dict[str, Any] = {}
+    is_inbox = (clean_sid.lower() == "inbox" or str(stream_entry.get("kind") or "").strip().lower() == "triage_inbox")
+    for k, v in updates.items():
+        key = "skeptic_policy" if str(k) == "skeptic" else str(k)
+        if key == "card_id_prefix":
+            if v is None or (isinstance(v, str) and not v.strip()):
+                norm_updates[key] = None
+            else:
+                norm_updates[key] = validate_custom_card_id_prefix(v)
+        elif key == "skeptic_policy":
+            sk = str(v or "").strip().lower()
+            if sk not in VALID_STREAM_SKEPTIC_POLICIES:
+                raise ValueError(
+                    f"Invalid skeptic_policy {v!r}; expected one of {', '.join(VALID_STREAM_SKEPTIC_POLICIES)}"
+                )
+            norm_updates[key] = sk
+        elif key == "human_fast_trash":
+            if not isinstance(v, bool):
+                raise ValueError("human_fast_trash must be a boolean")
+            norm_updates[key] = v
+        elif key == "auto_dispatch":
+            if not isinstance(v, bool):
+                raise ValueError("auto_dispatch must be a boolean")
+            if is_inbox and v is True:
+                raise ValueError("inbox.auto_dispatch is locked off and cannot be enabled")
+            norm_updates[key] = False if is_inbox else v
+        else:
+            norm_updates[key] = v
+
+    target_path = target_local_path if target_private else shared_cfg
+    target_doc = dict(local_doc if target_private else primary_doc)
+    ss_block = dict(target_doc.get("stream_settings") or {}) if isinstance(target_doc.get("stream_settings"), dict) else {}
+    cur_entry = dict(ss_block.get(clean_sid) or {}) if isinstance(ss_block.get(clean_sid), dict) else {}
+    for k, v in norm_updates.items():
+        if k == "card_id_prefix" and v is None:
+            cur_entry.pop("card_id_prefix", None)
+        else:
+            cur_entry[k] = v
+    ss_block[clean_sid] = cur_entry
+    target_doc["stream_settings"] = ss_block
+    if not target_private and not target_path.exists():
+        target_doc.setdefault("repo_id", rr.name)
+    _atomic_write_yaml_mapping(target_path, target_doc, mode=0o600 if target_private else None)
+    return resolve_stream_settings(
+        stream_entry or clean_sid,
+        repo_root=rr,
+        base_config_path=base_config_path,
+        extra_config_path=extra_config_path,
+    )
+
+
+def find_tracked_private_stream_settings_leaks(
+    repo_root: Path | str,
+    *,
+    base_config_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Detect private stream IDs leaked into tracked ``stream_settings`` and invalid stream prefixes/settings (for DOC-11)."""
+    rr = Path(repo_root).expanduser().resolve()
+    shared_cfg, _local_cfg = resolve_streams_target_files(base_config_path=base_config_path, repo_root=rr)
+    shared_rel = shared_cfg.relative_to(rr).as_posix() if shared_cfg.is_relative_to(rr) else str(shared_cfg)
+    primary_doc = _read_yaml_mapping_no_symlink(shared_cfg)
+
+    tracked_sids = {
+        str(s.get("id") or "").strip()
+        for s in (primary_doc.get("streams") or [])
+        if isinstance(s, dict) and str(s.get("id") or "").strip() and not _stream_entry_is_private(s, default_private=False)
+    }
+    private_sids: set[str] = set()
+    local_docs: list[tuple[str, dict[str, Any]]] = []
+    for lf in _iter_local_stream_files(repo_root=rr, base_config_path=base_config_path):
+        ldoc = _read_yaml_mapping_no_symlink(lf)
+        if not ldoc:
+            continue
+        lrel = lf.relative_to(rr).as_posix() if lf.is_relative_to(rr) else str(lf)
+        local_docs.append((lrel, ldoc))
+        for s in (ldoc.get("streams") or []):
+            if isinstance(s, dict) and _stream_entry_is_private(s, default_private=True):
+                sid = str(s.get("id") or "").strip()
+                if sid:
+                    private_sids.add(sid)
+        lss = ldoc.get("stream_settings")
+        if isinstance(lss, dict):
+            for sid in lss:
+                sid_s = str(sid).strip()
+                if sid_s and sid_s not in ("_defaults", "by_kind") and sid_s not in tracked_sids and sid_s.lower() != "epics":
+                    private_sids.add(sid_s)
+
+    findings: list[dict[str, Any]] = []
+
+    def _validate_mapping_fields(src_rel: str, label: str, m: dict[str, Any]) -> None:
+        raw_pfx = m.get("card_id_prefix")
+        if raw_pfx is not None and str(raw_pfx).strip():
+            try:
+                validate_custom_card_id_prefix(raw_pfx)
+            except ValueError as exc:
+                findings.append({
+                    "code": "DOC-11",
+                    "category": "invalid_stream_prefix",
+                    "severity": "error",
+                    "path": src_rel,
+                    "summary": f"{label} has invalid card_id_prefix {raw_pfx!r}: {exc}",
+                })
+        raw_multi = m.get("card_id_prefixes")
+        if isinstance(raw_multi, (list, tuple)):
+            for item in raw_multi:
+                try:
+                    validate_custom_card_id_prefix(item)
+                except ValueError as exc:
+                    findings.append({
+                        "code": "DOC-11",
+                        "category": "invalid_stream_prefix",
+                        "severity": "error",
+                        "path": src_rel,
+                        "summary": f"{label} has invalid card_id_prefixes entry {item!r}: {exc}",
+                    })
+        sk = m.get("skeptic_policy", m.get("skeptic"))
+        if sk is not None and str(sk).strip().lower() not in VALID_STREAM_SKEPTIC_POLICIES:
+            findings.append({
+                "code": "DOC-11",
+                "category": "invalid_stream_settings",
+                "severity": "error",
+                "path": src_rel,
+                "summary": f"{label} has invalid skeptic_policy {sk!r}",
+            })
+
+    for s in (primary_doc.get("streams") or []):
+        if not isinstance(s, dict):
+            continue
+        sid = str(s.get("id") or "").strip()
+        if _stream_entry_is_private(s, default_private=False):
+            if sid:
+                private_sids.add(sid)
+            findings.append({
+                "code": "DOC-11",
+                "category": "private_stream_in_tracked_config",
+                "severity": "error",
+                "path": shared_rel,
+                "summary": f"Tracked {shared_rel} declares private stream {sid!r}; private streams belong exclusively in .eos-local/eos_local_streams.yaml.",
+            })
+        _validate_mapping_fields(shared_rel, f"stream '{sid or '?'}'", s)
+        if isinstance(s.get("settings"), dict):
+            _validate_mapping_fields(shared_rel, f"stream '{sid or '?'}'.settings", s["settings"])
+
+    p_ss = primary_doc.get("stream_settings")
+    if isinstance(p_ss, dict):
+        for sid, s_cfg in p_ss.items():
+            sid_str = str(sid)
+            if sid_str in ("_defaults", "by_kind"):
+                if sid_str == "_defaults" and isinstance(s_cfg, dict):
+                    _validate_mapping_fields(shared_rel, "stream_settings._defaults", s_cfg)
+                elif sid_str == "by_kind" and isinstance(s_cfg, dict):
+                    for k_name, k_val in s_cfg.items():
+                        if isinstance(k_val, dict):
+                            _validate_mapping_fields(shared_rel, f"stream_settings.by_kind.{k_name}", k_val)
+                continue
+            if sid_str in private_sids:
+                findings.append({
+                    "code": "DOC-11",
+                    "category": "private_stream_settings_in_tracked_config",
+                    "severity": "error",
+                    "path": shared_rel,
+                    "summary": f"Private stream {sid_str!r} settings leaked into tracked {shared_rel}; move to .eos-local/eos_local_streams.yaml.",
+                    "details": {"stream_id": sid_str},
+                })
+            if isinstance(s_cfg, dict):
+                _validate_mapping_fields(shared_rel, f"stream_settings.{sid_str}", s_cfg)
+                if sid_str.lower() == "inbox" and s_cfg.get("auto_dispatch") is True:
+                    findings.append({
+                        "code": "DOC-11",
+                        "category": "inbox_auto_dispatch_violation",
+                        "severity": "error",
+                        "path": shared_rel,
+                        "summary": "stream_settings.inbox.auto_dispatch cannot be true (Inbox is permanently quarantined).",
+                    })
+    return findings
 
 
 # ---------------------------------------------------------------------------
@@ -884,13 +1808,55 @@ def module_extra_ledger_stages(*, repo_root: Path | None = None, config: dict[st
     return frozenset(out)
 
 
-def all_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> tuple[str, ...]:
-    """Return core stages unioned with enabled module ``EXTRA_STAGES``."""
+def all_stages(
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> tuple[str, ...]:
+    """Return core stages unioned with enabled module ``EXTRA_STAGES`` and declarative custom prefixes."""
     try:
         extras = module_extra_stages(repo_root=repo_root, config=config)
     except EosConfigError:
         extras = ()
-    return CORE_STAGES + tuple(st for st in extras if st not in CORE_STAGES)
+    custom = custom_card_id_prefixes(
+        repo_root=repo_root,
+        config=config,
+        include_local=include_local,
+        epic_root=epic_root,
+    )
+    out = list(CORE_STAGES)
+    seen = set(out)
+    for st in (*extras, *custom):
+        if st not in seen:
+            seen.add(st)
+            out.append(st)
+    return tuple(out)
+
+
+def is_valid_stage_token(
+    stage: Any,
+    *,
+    repo_root: Path | None = None,
+    config: dict[str, Any] | None = None,
+    include_local: bool = False,
+    epic_root: Path | None = None,
+) -> bool:
+    """Return True when ``stage`` is in ``all_stages(...)`` or matches numeric ``S[1-9][0-9]*``."""
+    if not isinstance(stage, str):
+        return False
+    clean = stage.strip()
+    if not clean:
+        return False
+    if _NUMERIC_STAGE_RESERVED_RE.fullmatch(clean):
+        return True
+    return clean in all_stages(
+        repo_root=repo_root,
+        config=config,
+        include_local=include_local,
+        epic_root=epic_root,
+    )
 
 
 def all_ledger_stages(*, repo_root: Path | None = None, config: dict[str, Any] | None = None) -> frozenset[str]:
