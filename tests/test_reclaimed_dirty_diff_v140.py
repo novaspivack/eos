@@ -306,13 +306,17 @@ def test_binary_skipping_eos_filtering_and_hard_caps(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    # Binary untracked file
-    (repo / "app" / "blob.bin").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
-
     # 30 untracked text files with multi-line content (>25 files, >200 lines)
     for idx in range(30):
         body = "\n".join(f"line_{idx}_{ln} = {ln}" for ln in range(15)) + "\n"
         (repo / "app" / f"mod_{idx:02d}.py").write_text(body, encoding="utf-8")
+
+    # Binary untracked file, touched last: budget allocation is recency-first, so the
+    # freshest file must survive the 25-file cap.
+    blob = repo / "app" / "blob.bin"
+    blob.write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+    fresh = time.time() + 60
+    os.utime(blob, (fresh, fresh))
 
     res = eos_diff.collect_card_dirty_diff(
         repo,

@@ -44,6 +44,13 @@ MAX_DIFF_LINES: int = 200
 MAX_DIFF_BYTES: int = 24 * 1024  # 24576 bytes
 DEFAULT_MAX_RECLAIM_SNAPSHOTS: int = 50
 MAX_UNTRACKED_PREVIEW_BYTES: int = 8 * 1024
+# Per-file backstop (applied only when several files compete for the shared budget) so one
+# giant diff cannot starve every other file; deliberately generous relative to the totals.
+MAX_PER_FILE_DIFF_BYTES: int = 16 * 1024
+MAX_PER_FILE_DIFF_LINES: int = 120
+_PER_FILE_MARKER_RESERVE_BYTES: int = 160
+_MAX_GITATTRIBUTES_BYTES: int = 64 * 1024
+_MAX_GITATTRIBUTES_LINES: int = 2000
 
 SENSITIVE_FILE_MARKER: str = "[SENSITIVE FILE — CONTENT REDACTED]"
 BINARY_FILE_MARKER: str = "[BINARY FILE — SKIPPED]"
@@ -141,6 +148,245 @@ _UNQUOTED_ENV_ASSIGN_RE = re.compile(
     r"(?!\[\s*REDACTED_SECRET\s*\]|\[REDACTED_SECRET\]|[\"']|(?:None|null|true|false|\$\{?[A-Za-z_])(?:\s|$))"
     r"([^\s#\"'`\r\n]{6,})"
 )
+
+
+_GENERATED_EXACT_NAMES: frozenset[str] = frozenset(
+    {
+        "package-lock.json",
+        "npm-shrinkwrap.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+        "bun.lockb",
+        "poetry.lock",
+        "pipfile.lock",
+        "uv.lock",
+        "pdm.lock",
+        "cargo.lock",
+        "go.sum",
+        "gemfile.lock",
+        "composer.lock",
+        "mix.lock",
+        "podfile.lock",
+        "packages.lock.json",
+        "flake.lock",
+        "gradle.lockfile",
+    }
+)
+_GENERATED_SUFFIXES: tuple[str, ...] = (
+    ".lock",
+    ".min.js",
+    ".min.css",
+    ".map",
+    ".pb.go",
+    ".pb.cc",
+    ".pb.h",
+    "_pb2.py",
+    "_pb2_grpc.py",
+    ".snap",
+    ".g.dart",
+    ".designer.cs",
+)
+_GENERATED_SEGMENTS: frozenset[str] = frozenset(
+    {
+        "dist",
+        "build",
+        "node_modules",
+        "__pycache__",
+        "__generated__",
+        "generated",
+        ".next",
+        ".nuxt",
+        "coverage",
+        "__snapshots__",
+    }
+)
+
+
+def _gitattr_glob_to_regex(pattern: str) -> re.Pattern[str] | None:
+    """Translate a ``.gitattributes`` glob into an anchored regex (stdlib only).
+
+    Patterns without ``/`` match the basename at any depth; patterns containing ``/``
+    are anchored at the worktree root. ``**``, ``*``, ``?`` and ``[...]`` are supported.
+    """
+    pat = pattern.strip()
+    if not pat or pat.startswith(("!", '"')) or len(pat) > 512:
+        return None
+    anchored = "/" in pat
+    pat = pat.lstrip("/")
+    if not pat:
+        return None
+    out: list[str] = []
+    i = 0
+    n = len(pat)
+    while i < n:
+        ch = pat[i]
+        if ch == "*":
+            if pat.startswith("**/", i):
+                out.append("(?:.*/)?")
+                i += 3
+                continue
+            if pat.startswith("**", i):
+                out.append(".*")
+                i += 2
+                continue
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "[":
+            close = pat.find("]", i + 2)
+            if close == -1:
+                out.append(re.escape(ch))
+            else:
+                body = pat[i + 1 : close]
+                if body.startswith("!"):
+                    body = "^" + body[1:]
+                out.append("[" + body.replace("\\", "\\\\") + "]")
+                i = close
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    prefix = "" if anchored else "(?:.*/)?"
+    try:
+        return re.compile("^" + prefix + "".join(out) + "$")
+    except re.error:
+        return None
+
+
+def load_generated_attribute_rules(wt: Path | str) -> list[tuple[re.Pattern[str], bool]]:
+    """Parse the worktree-root ``.gitattributes`` for ``linguist-generated`` hints.
+
+    Returns ordered ``(regex, is_generated)`` rules; later rules override earlier ones.
+    ``linguist-generated`` / ``=true`` marks generated; ``-linguist-generated`` / ``=false``
+    / ``!linguist-generated`` clears it. Symlinked, oversized or unreadable files yield no
+    rules (never raises, never follows symlinks, never touches the network).
+    """
+    path = Path(wt) / ".gitattributes"
+    try:
+        if path.is_symlink() or not path.is_file():
+            return []
+        with path.open("rb") as fh:
+            raw = fh.read(_MAX_GITATTRIBUTES_BYTES)
+    except OSError:
+        return []
+    rules: list[tuple[re.Pattern[str], bool]] = []
+    for line in raw.decode("utf-8", errors="replace").splitlines()[:_MAX_GITATTRIBUTES_LINES]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "[attr]")):
+            continue
+        parts = stripped.split()
+        if len(parts) < 2:
+            continue
+        verdict: bool | None = None
+        for attr in parts[1:]:
+            if attr in ("linguist-generated", "linguist-generated=true"):
+                verdict = True
+            elif attr in (
+                "-linguist-generated",
+                "!linguist-generated",
+                "linguist-generated=false",
+            ):
+                verdict = False
+        if verdict is None:
+            continue
+        rx = _gitattr_glob_to_regex(parts[0])
+        if rx is not None:
+            rules.append((rx, verdict))
+    return rules
+
+
+def is_generated_path(
+    rel_path: str,
+    attr_rules: list[tuple[re.Pattern[str], bool]] | None = None,
+) -> bool:
+    """Return True for lockfiles, minified/build/generated outputs or ``linguist-generated`` paths."""
+    raw = _strip_dot_slash(rel_path)
+    if not raw:
+        return False
+    verdict: bool | None = None
+    for rx, flag in attr_rules or []:
+        if rx.match(raw):
+            verdict = flag
+    if verdict is not None:
+        return verdict
+    parts = [p.lower() for p in PurePosixPath(raw).parts if p and p != "/"]
+    if not parts:
+        return False
+    base = parts[-1]
+    if base in _GENERATED_EXACT_NAMES:
+        return True
+    if any(base.endswith(sfx) for sfx in _GENERATED_SUFFIXES):
+        return True
+    if ".generated." in base or base.endswith(".generated"):
+        return True
+    return any(seg in _GENERATED_SEGMENTS for seg in parts[:-1])
+
+
+def _worktree_mtime_ns(wt: Path, rel_path: str) -> int:
+    """Return the worktree file ``mtime`` in ns (``-1`` when missing, e.g. deleted files)."""
+    try:
+        return int(os.lstat(wt / rel_path).st_mtime_ns)
+    except (OSError, ValueError):
+        return -1
+
+
+def _prioritize_dirty_entries(
+    wt: Path,
+    entries: list[tuple[str, str]],
+) -> tuple[list[tuple[str, str]], set[str]]:
+    """Order dirty entries source-first, most recently touched first, path as tie-break.
+
+    Generated/lock/minified/build files sort after every non-generated file so they
+    only consume budget left over by real source edits. Returns the ordered entries and
+    the set of rel paths classified generated.
+    """
+    attr_rules = load_generated_attribute_rules(wt)
+    generated: set[str] = set()
+    keyed: list[tuple[int, int, str, tuple[str, str]]] = []
+    for entry in entries:
+        rel_path = entry[1]
+        is_gen = is_generated_path(rel_path, attr_rules)
+        if is_gen:
+            generated.add(rel_path)
+        keyed.append((1 if is_gen else 0, -_worktree_mtime_ns(wt, rel_path), rel_path, entry))
+    keyed.sort(key=lambda item: item[:3])
+    return ([item[3] for item in keyed], generated)
+
+
+def _cap_file_section(
+    section_lines: list[str], *, max_lines: int, max_bytes: int
+) -> tuple[list[str], int, int]:
+    """Clip one file's section to the per-file backstop.
+
+    Returns ``(lines, omitted_lines, omitted_bytes)``; a final marker line states what
+    was dropped. Sections within the caps are returned untouched.
+    """
+    total_bytes = sum(len(s.encode("utf-8")) + 1 for s in section_lines)
+    if len(section_lines) <= max_lines and total_bytes <= max_bytes:
+        return (section_lines, 0, 0)
+    limit_lines = max(1, max_lines - 1)
+    limit_bytes = max(64, max_bytes - _PER_FILE_MARKER_RESERVE_BYTES)
+    kept: list[str] = []
+    used = 0
+    for line in section_lines:
+        if len(kept) >= limit_lines:
+            break
+        line_bytes = len(line.encode("utf-8")) + 1
+        if used + line_bytes > limit_bytes:
+            room = limit_bytes - used - 1
+            if room > 16 or not kept:
+                clipped = line.encode("utf-8")[: max(room, 0)].decode("utf-8", errors="ignore")
+                kept.append(clipped)
+                used += len(clipped.encode("utf-8")) + 1
+            break
+        kept.append(line)
+        used += line_bytes
+    omitted_lines = max(0, len(section_lines) - len(kept))
+    omitted_bytes = max(0, total_bytes - used)
+    kept.append(
+        f"... [FILE DIFF TRUNCATED: {omitted_lines} lines, {omitted_bytes} bytes omitted "
+        f"(per-file cap {max_lines} lines / {max_bytes} bytes)]"
+    )
+    return (kept, omitted_lines, omitted_bytes)
 
 
 def _utc_iso() -> str:
@@ -431,18 +677,23 @@ def save_reclaim_diff_snapshot(
             extra_redactions += n_red
             clean_lines = clean_joined.splitlines() if clean_joined else []
             f_redactions = int(raw_f.get("redacted_count") or 0) + n_red
-        files_out.append(
-            {
-                "path": rel_p,
-                "status": str(raw_f.get("status") or "M"),
-                "added": int(raw_f.get("added") or 0),
-                "removed": int(raw_f.get("removed") or 0),
-                "binary": bool(raw_f.get("binary")),
-                "sensitive": sensitive,
-                "redacted_count": f_redactions,
-                "diff_lines": clean_lines[:MAX_DIFF_LINES],
-            }
-        )
+        snap_file: dict[str, Any] = {
+            "path": rel_p,
+            "status": str(raw_f.get("status") or "M"),
+            "added": int(raw_f.get("added") or 0),
+            "removed": int(raw_f.get("removed") or 0),
+            "binary": bool(raw_f.get("binary")),
+            "sensitive": sensitive,
+            "redacted_count": f_redactions,
+            "diff_lines": clean_lines[:MAX_DIFF_LINES],
+        }
+        if raw_f.get("generated"):
+            snap_file["generated"] = True
+        if raw_f.get("file_truncated"):
+            snap_file["file_truncated"] = True
+            snap_file["omitted_lines"] = int(raw_f.get("omitted_lines") or 0)
+            snap_file["omitted_bytes"] = int(raw_f.get("omitted_bytes") or 0)
+        files_out.append(snap_file)
 
     raw_diff_text = str(diff_payload.get("diff_text") or "")
     redacted_diff_text, text_redactions = redact_diff_text(raw_diff_text)
@@ -930,6 +1181,14 @@ def collect_card_dirty_diff(
     has_head = _has_git_head(wt_path)
     numstat = _collect_numstat(wt_path, has_head=has_head)
 
+    # Budget allocation: recency-first source files, generated/lock files last; the file
+    # cap is applied after ordering so the freshest edits are the ones that survive.
+    dirty_entries, generated_paths = _prioritize_dirty_entries(wt_path, dirty_entries)
+    selected_entries = dirty_entries[:eff_max_files]
+    pf_lines = min(MAX_PER_FILE_DIFF_LINES, eff_max_lines)
+    pf_bytes = min(MAX_PER_FILE_DIFF_BYTES, eff_max_bytes)
+    apply_file_cap = len(selected_entries) > 1 and (pf_lines < eff_max_lines or pf_bytes < eff_max_bytes)
+
     files_out: list[dict[str, Any]] = []
     all_diff_lines_total = 0
     total_redactions = 0
@@ -940,7 +1199,7 @@ def collect_card_dirty_diff(
     used_bytes = 0
     budget_exhausted = False
 
-    for xy, rel_path in dirty_entries[:eff_max_files]:
+    for xy, rel_path in selected_entries:
         sensitive = is_sensitive_path(rel_path)
         file_gate = evaluate_dirty_diff_gate(False, False, True, True, sensitive)
         status_code = xy.strip() or "M"
@@ -966,6 +1225,12 @@ def collect_card_dirty_diff(
         total_redactions += f_redactions
         section_lines = [f"diff --git a/{rel_path} b/{rel_path}", *file_lines]
         all_diff_lines_total += len(section_lines)
+        cap_omitted_lines = 0
+        cap_omitted_bytes = 0
+        if apply_file_cap:
+            section_lines, cap_omitted_lines, cap_omitted_bytes = _cap_file_section(
+                section_lines, max_lines=pf_lines, max_bytes=pf_bytes
+            )
 
         kept_file_lines: list[str] = []
         if not budget_exhausted:
@@ -985,18 +1250,24 @@ def collect_card_dirty_diff(
                 if s_idx > 0:
                     kept_file_lines.append(s_line)
             if kept_file_lines or (not budget_exhausted):
-                files_out.append(
-                    {
-                        "path": rel_path,
-                        "status": status_code,
-                        "added": added,
-                        "removed": removed,
-                        "binary": is_binary,
-                        "sensitive": sensitive,
-                        "redacted_count": f_redactions,
-                        "diff_lines": kept_file_lines,
-                    }
-                )
+                file_entry: dict[str, Any] = {
+                    "path": rel_path,
+                    "status": status_code,
+                    "added": added,
+                    "removed": removed,
+                    "binary": is_binary,
+                    "sensitive": sensitive,
+                    "redacted_count": f_redactions,
+                    "diff_lines": kept_file_lines,
+                }
+                if rel_path in generated_paths:
+                    file_entry["generated"] = True
+                if cap_omitted_lines or cap_omitted_bytes:
+                    file_entry["file_truncated"] = True
+                    file_entry["omitted_lines"] = cap_omitted_lines
+                    file_entry["omitted_bytes"] = cap_omitted_bytes
+                    truncated = True
+                files_out.append(file_entry)
         else:
             truncated = True
 
@@ -1103,14 +1374,18 @@ __all__ = [
     "MAX_DIFF_BYTES",
     "MAX_DIFF_FILES",
     "MAX_DIFF_LINES",
+    "MAX_PER_FILE_DIFF_BYTES",
+    "MAX_PER_FILE_DIFF_LINES",
     "REDACTED_SECRET_MARKER",
     "SENSITIVE_FILE_MARKER",
     "SYMLINK_FILE_MARKER",
     "collect_card_dirty_diff",
     "evaluate_dirty_diff_gate",
     "format_dirty_diff_text",
+    "is_generated_path",
     "is_path_inside_worktree_boundary",
     "is_sensitive_path",
+    "load_generated_attribute_rules",
     "load_reclaim_diff_snapshot",
     "prune_reclaim_diff_snapshots",
     "redact_diff_text",

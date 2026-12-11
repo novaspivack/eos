@@ -2970,6 +2970,11 @@ def load_updates_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
 MASTER_POLICY_ENV_VAR = "EOS_MASTER_POLICY_PATH"
 VALID_ORCHESTRATOR_LEADER_TYPES = ("human", "agent")
 VALID_ORCHESTRATOR_ESCALATION_TARGETS = ("human", "parent_orchestrator")
+# ``ack``: acknowledged [Budget Escalation] entries start the unclaimed clock at their
+# Owner Inbox ``Acked At`` (pending entries still anchor at creation). ``escalation``:
+# legacy behavior, only pending entries are watched.
+VALID_UNCLAIMED_WATCHDOG_ANCHORS = ("ack", "escalation")
+DEFAULT_UNCLAIMED_WATCHDOG_ANCHOR = "ack"
 VALID_AUTHORITY_LEVELS = ("escalate_and_wait", "decide_and_notify", "auto_decide")
 
 
@@ -3097,6 +3102,13 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         if parsed_uw is not None:
             unclaimed_watchdog_minutes = parsed_uw
 
+    anchor_raw = raw.get("unclaimed_watchdog_anchor")
+    if anchor_raw is None and isinstance(raw_uw, dict):
+        anchor_raw = raw_uw.get("anchor")
+    unclaimed_watchdog_anchor = str(anchor_raw or "").strip().lower()
+    if unclaimed_watchdog_anchor not in VALID_UNCLAIMED_WATCHDOG_ANCHORS:
+        unclaimed_watchdog_anchor = DEFAULT_UNCLAIMED_WATCHDOG_ANCHOR
+
     return {
         "enabled": enabled,
         "explicit_enabled": explicit_enabled,
@@ -3114,6 +3126,7 @@ def load_orchestrator_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
         "circuit_breaker": dict(raw.get("circuit_breaker") or {}) if isinstance(raw.get("circuit_breaker"), dict) else {},
         "skeptic": merged_skeptic,
         "unclaimed_watchdog_minutes": unclaimed_watchdog_minutes,
+        "unclaimed_watchdog_anchor": unclaimed_watchdog_anchor,
     }
 
 
@@ -3402,6 +3415,18 @@ def validate_orchestrator_config(cfg: dict[str, Any] | None) -> list[str]:
         uwm = raw["unclaimed_watchdog_minutes"]
         if isinstance(uwm, bool) or not isinstance(uwm, (int, float)) or not math.isfinite(float(uwm)) or float(uwm) <= 0:
             errors.append("orchestrator.unclaimed_watchdog_minutes must be a positive finite number")
+    for anchor_val, anchor_label in (
+        (raw.get("unclaimed_watchdog_anchor"), "orchestrator.unclaimed_watchdog_anchor"),
+        (
+            raw["unclaimed_watchdog"].get("anchor") if isinstance(raw.get("unclaimed_watchdog"), dict) else None,
+            "orchestrator.unclaimed_watchdog.anchor",
+        ),
+    ):
+        if anchor_val is not None and str(anchor_val).strip().lower() not in VALID_UNCLAIMED_WATCHDOG_ANCHORS:
+            errors.append(
+                f"{anchor_label} = {anchor_val!r} is invalid "
+                f"(expected {', '.join(VALID_UNCLAIMED_WATCHDOG_ANCHORS)})"
+            )
     if "unclaimed_watchdog" in raw and raw["unclaimed_watchdog"] is not None:
         uw = raw["unclaimed_watchdog"]
         if not isinstance(uw, dict):

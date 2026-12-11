@@ -3536,6 +3536,62 @@ def adjudicate_conflict(
     }
 
 
+_CLAIM_AUTO_ACK_NOTE_PREFIX = "auto-resolved on card re-claim"
+
+
+def _latest_human_budget_ack(items: list[dict[str, Any]], card_id: str) -> tuple[dict[str, Any], datetime] | None:
+    """Return the newest acknowledged ``[Budget Escalation]`` entry for ``card_id`` with its ``Acked At``.
+
+    Entries auto-resolved by a card re-claim are claim records, not owner acknowledgements,
+    so they never anchor the unclaimed clock. Entries without a parseable ``Acked At`` are
+    skipped (never guessed).
+    """
+    best: tuple[dict[str, Any], datetime] | None = None
+    for item in items:
+        if str(item.get("status") or "").strip().lower() != "acked":
+            continue
+        if str(item.get("card") or "").strip() != card_id:
+            continue
+        if "[budget escalation]" not in str(item.get("message") or "").lower():
+            continue
+        if str(item.get("ack_note") or "").strip().lower().startswith(_CLAIM_AUTO_ACK_NOTE_PREFIX):
+            continue
+        acked_dt = epic_mod._parse_card_timestamp(str(item.get("acked_at") or ""))
+        if acked_dt is None:
+            continue
+        if best is None or acked_dt > best[1]:
+            best = (item, acked_dt)
+    return best
+
+
+def _card_claimed_since(
+    card: Any,
+    since_dt: datetime,
+    *,
+    epic_name: str,
+    board_events: list[dict[str, Any]] | None,
+) -> bool:
+    """Return True when the card shows claim activity at/after ``since_dt``.
+
+    Evidence: ``claimed_at`` / ``started`` stamps, or a ``card_freed`` board event (a claim
+    that was released again clears the card stamps but leaves the event).
+    """
+    for fld in ("claimed_at", "started"):
+        stamp = epic_mod._parse_card_timestamp(card.opt(fld))
+        if stamp is not None and stamp >= since_dt:
+            return True
+    for ev in board_events or []:
+        if (
+            str(ev.get("epic") or "") == epic_name
+            and str(ev.get("card_id") or "") == card.id
+            and str(ev.get("event") or "") == "card_freed"
+        ):
+            ev_dt = eos_board._parse_iso(str(ev.get("ts") or ""))
+            if ev_dt is not None and ev_dt >= since_dt:
+                return True
+    return False
+
+
 def orchestrator_tick(
     repo_root: Path | str,
     *,
@@ -3618,7 +3674,9 @@ def orchestrator_tick(
             board_events_cache = eos_board.read_board_events(root, limit=500)
         except Exception:
             board_events_cache = []
+    watchdog_anchor = str(orch_cfg_full.get("unclaimed_watchdog_anchor") or eos_config.DEFAULT_UNCLAIMED_WATCHDOG_ANCHOR)
     for ep in epics:
+        ep_inbox_items: list[dict[str, Any]] = []
         try:
             assessments = epic_mod.sweep_stale_claims(ep, repo_root=root, dry_run=True, now=now)
             for row in assessments:
@@ -3628,6 +3686,7 @@ def orchestrator_tick(
             pass
         try:
             for item in epic_mod.load_effective_owner_inbox(ep):
+                ep_inbox_items.append(item)
                 if item.get("status") == "pending":
                     pending_inbox_items.append({"epic": ep.name, **item})
         except Exception:
@@ -3701,14 +3760,33 @@ def orchestrator_tick(
                         continue
                     reason_kind = ""
                     since_dt: datetime | None = None
+                    anchor_kind = ""
+                    acked_budget = (
+                        _latest_human_budget_ack(ep_inbox_items, cand.id)
+                        if watchdog_anchor == "ack" and cand.id not in pending_budget_esc_by_cid
+                        else None
+                    )
                     if cand.id in pending_budget_esc_by_cid:
                         reason_kind = "raised_budget_unclaimed"
+                        anchor_kind = "escalation_created"
                         upd_dt = epic_mod._parse_card_timestamp(cand.opt("updated"))
                         esc_dt = epic_mod._parse_card_timestamp(str(pending_budget_esc_by_cid[cand.id].get("created") or ""))
                         if upd_dt is not None and esc_dt is not None:
                             since_dt = max(upd_dt, esc_dt)
                         else:
                             since_dt = upd_dt or esc_dt
+                    elif acked_budget is not None:
+                        # Acknowledged escalation: the clock starts at ``Acked At`` (or the later
+                        # card update). Any claim activity since the ack ends the watch.
+                        _ack_item, acked_dt = acked_budget
+                        if _card_claimed_since(
+                            cand, acked_dt, epic_name=ep.name, board_events=board_events_cache
+                        ):
+                            continue
+                        reason_kind = "raised_budget_unclaimed"
+                        anchor_kind = "acked_at"
+                        upd_dt = epic_mod._parse_card_timestamp(cand.opt("updated"))
+                        since_dt = max(upd_dt, acked_dt) if upd_dt is not None else acked_dt
                     else:
                         cand_evs = [
                             ev
@@ -3743,6 +3821,7 @@ def orchestrator_tick(
                                 "idle_minutes": round(idle_minutes, 2),
                                 "threshold_minutes": float(eff_watchdog_threshold),
                                 "since": since_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                                **({"anchor": anchor_kind} if anchor_kind else {}),
                                 "autopilot_off": True,
                             }
                         )

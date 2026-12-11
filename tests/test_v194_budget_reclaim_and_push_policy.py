@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -374,6 +375,265 @@ def test_orchestrator_tick_unclaimed_watchdog_raised_budget_and_newly_unblocked(
     cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "autopilot:\n  enabled: true\n", encoding="utf-8")
     tick_ap = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now_utc)
     assert tick_ap["signals"]["unclaimed_watchdog_alerts_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# 1b. Unclaimed watchdog ``Acked At`` anchor (v1.10.1)
+# ---------------------------------------------------------------------------
+
+_ACKED_AT_LINE_RE = re.compile(r"(\*\*Acked At:\*\*\s*)(.+)")
+
+
+def _anchor_repo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    anchor_line: str = "",
+    minutes_line: str = "  unclaimed_watchdog_minutes: 30\n",
+    multi_user: bool = False,
+    card_updated: str | None = None,
+    now_utc: datetime | None = None,
+) -> tuple[Path, Any, datetime]:
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(tmp_path / "global_eos"))
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(tmp_path / "nonexistent_settings.json"))
+    now = now_utc or (datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2))
+    upd = card_updated or _et_minutes_ago(now, 600)
+    extra = "orchestrator:\n  enabled: true\n" + minutes_line + anchor_line
+    if multi_user:
+        extra += (
+            "team:\n  mode: multi_user\n  leader: owner\n  members:\n"
+            "    - handle: owner\n      uid: uid-owner\n      role: leader\n"
+            "      email: owner@example.com\n"
+        )
+    repo, ep_root = _init_repo_with_epic(
+        tmp_path,
+        repo_cfg_extra=extra,
+        cards=(
+            {
+                "id": "S1-03",
+                "status": "todo",
+                "tokens": 200,
+                "budget": {"max_tokens": 500, "on_exceed": "pause_and_escalate"},
+                "updated": upd,
+            },
+        ),
+    )
+    ep = epic_mod.load_epic(ep_root)
+    if multi_user:
+        epic_mod.approve_card(ep, "S1-03")
+    return repo, ep, now
+
+
+def _et_minutes_ago(now: datetime, minutes: float) -> str:
+    return (now - timedelta(minutes=minutes)).astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M")
+
+
+def _escalate_and_ack(
+    repo: Path,
+    ep: Any,
+    *,
+    acked_minutes_ago: float | None,
+    now: datetime,
+    note: str = "raised budget to 500",
+    by: str = "owner",
+) -> str:
+    """Open a [Budget Escalation] for S1-03; optionally ack it with a controlled ``Acked At``."""
+    item = epic_mod.escalate_card_budget_breach(
+        repo, ep, "S1-03", {"exceeded_reasons": ["tokens 200 >= 100"]}, actor="eos-budget-guard"
+    )
+    assert item is not None
+    entry_id = str(item["id"])
+    if acked_minutes_ago is not None:
+        epic_mod.ack_owner_inbox(ep, entry_id, by=by, note=note)
+        _set_acked_at(repo, ep, now - timedelta(minutes=acked_minutes_ago))
+    return entry_id
+
+
+def _set_acked_at(repo: Path, ep: Any, when: datetime) -> None:
+    stamp = when.astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
+    hit = False
+    for path in (epic_mod.owner_inbox_path(ep), repo / ".eos-local" / "owner_inbox.md"):
+        if not path.is_file():
+            continue
+        txt = path.read_text(encoding="utf-8")
+        new_txt, n = _ACKED_AT_LINE_RE.subn(lambda m: m.group(1) + stamp, txt)
+        if n:
+            path.write_text(new_txt, encoding="utf-8")
+            hit = True
+    assert hit, "no Acked At line found to rewrite"
+
+
+def _backdate_escalation_created(repo: Path, ep: Any, now: datetime, minutes_ago: float) -> None:
+    stamp = (now - timedelta(minutes=minutes_ago)).astimezone(epic_mod.ET).strftime("%Y-%m-%d %H:%M ET")
+    for path in (epic_mod.owner_inbox_path(ep), repo / ".eos-local" / "owner_inbox.md"):
+        if path.is_file():
+            txt = path.read_text(encoding="utf-8")
+            path.write_text(re.sub(r"(\*\*Created:\*\*\s*)(.+)", lambda m: m.group(1) + stamp, txt), encoding="utf-8")
+
+
+def _raised_alerts(repo: Path, now: datetime) -> list[dict[str, Any]]:
+    tick = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now)
+    return [a for a in tick["signals"]["unclaimed_watchdog_alerts"] if a["reason"] == "raised_budget_unclaimed"]
+
+
+def _patch_card(ep: Any, card_id: str, old: str, new: str) -> None:
+    cp = ep.work / f"{card_id}.md"
+    txt = cp.read_text(encoding="utf-8")
+    assert old in txt
+    cp.write_text(txt.replace(old, new, 1), encoding="utf-8")
+
+
+@pytest.mark.parametrize("multi_user", [False, True])
+def test_acked_budget_escalation_starts_clock_at_acked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multi_user: bool
+) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch, multi_user=multi_user)
+    _escalate_and_ack(repo, ep, acked_minutes_ago=45, now=now)
+    alerts = _raised_alerts(repo, now)
+    assert len(alerts) == 1
+    a = alerts[0]
+    assert a["card_id"] == "S1-03"
+    assert a["anchor"] == "acked_at"
+    assert a["idle_minutes"] == pytest.approx(45.0, abs=1.0)
+    assert a["since"] == (now - timedelta(minutes=45)).strftime("%Y-%m-%dT%H:%M:00Z")
+    if multi_user:
+        assert (repo / ".eos-local" / "owner_inbox.md").is_file()
+
+
+def test_acked_clock_below_threshold_does_not_fire_and_uses_ack_not_creation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
+    # Escalation created long ago, acked only 10 minutes ago: clock runs from the ack.
+    _escalate_and_ack(repo, ep, acked_minutes_ago=10, now=now)
+    _backdate_escalation_created(repo, ep, now, 300)
+    assert _raised_alerts(repo, now) == []
+    # 25 minutes later (35m since ack) it fires.
+    later = now + timedelta(minutes=25)
+    alerts = _raised_alerts(repo, later)
+    assert len(alerts) == 1 and alerts[0]["idle_minutes"] == pytest.approx(35.0, abs=1.0)
+
+
+def test_later_card_update_wins_over_acked_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(hours=2)
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch, card_updated=_et_minutes_ago(now, 10), now_utc=now)
+    _escalate_and_ack(repo, ep, acked_minutes_ago=60, now=now)
+    assert _raised_alerts(repo, now) == []  # max(updated=10m ago, acked=60m ago) -> 10m idle
+    alerts = _raised_alerts(repo, now + timedelta(minutes=30))
+    assert len(alerts) == 1 and alerts[0]["idle_minutes"] == pytest.approx(40.0, abs=1.0)
+
+
+def test_pending_escalation_still_anchors_on_creation_in_both_modes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for sub, anchor_line in (("a", ""), ("b", "  unclaimed_watchdog_anchor: escalation\n")):
+        d = tmp_path / sub
+        d.mkdir()
+        repo, ep, now = _anchor_repo(d, monkeypatch, anchor_line=anchor_line)
+        _escalate_and_ack(repo, ep, acked_minutes_ago=None, now=now)
+        alerts = _raised_alerts(repo, now)
+        assert len(alerts) == 1 and alerts[0]["anchor"] == "escalation_created"
+
+
+def test_escalation_anchor_mode_ignores_acked_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch, anchor_line="  unclaimed_watchdog_anchor: escalation\n")
+    _escalate_and_ack(repo, ep, acked_minutes_ago=90, now=now)
+    assert _raised_alerts(repo, now) == []
+    cfg = eos_config.load_orchestrator_config(epic_mod._effective_repo_config(repo))
+    assert cfg["unclaimed_watchdog_anchor"] == "escalation"
+
+
+def test_anchor_config_default_nested_and_validation() -> None:
+    assert eos_config.load_orchestrator_config({})["unclaimed_watchdog_anchor"] == "ack"
+    assert eos_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": " Escalation "}})[
+        "unclaimed_watchdog_anchor"
+    ] == "escalation"
+    assert eos_config.load_orchestrator_config(
+        {"orchestrator": {"unclaimed_watchdog": {"enabled": True, "anchor": "escalation"}}}
+    )["unclaimed_watchdog_anchor"] == "escalation"
+    assert eos_config.load_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})[
+        "unclaimed_watchdog_anchor"
+    ] == "ack"
+    assert eos_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "ack"}}) == []
+    errs = eos_config.validate_orchestrator_config({"orchestrator": {"unclaimed_watchdog_anchor": "bogus"}})
+    assert any("unclaimed_watchdog_anchor" in e for e in errs)
+    errs = eos_config.validate_orchestrator_config(
+        {"orchestrator": {"unclaimed_watchdog": {"anchor": "nope"}}}
+    )
+    assert any("unclaimed_watchdog.anchor" in e for e in errs)
+
+
+def test_claim_auto_resolved_ack_is_not_an_owner_ack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
+    _escalate_and_ack(
+        repo, ep, acked_minutes_ago=90, now=now, note="Auto-resolved on card re-claim", by="worker-1"
+    )
+    assert _raised_alerts(repo, now) == []
+
+
+def test_watch_stops_after_claim_release_close_or_reblock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
+    _escalate_and_ack(repo, ep, acked_minutes_ago=90, now=now)
+    assert len(_raised_alerts(repo, now)) == 1
+
+    # (a) currently claimed -> stop
+    _patch_card(ep, "S1-03", "agent: null", "agent: worker-1")
+    assert _raised_alerts(repo, now) == []
+    _patch_card(ep, "S1-03", "agent: worker-1", "agent: null")
+    assert len(_raised_alerts(repo, now)) == 1
+
+    # (b) claimed after the ack, then released (stamp left behind) -> stop
+    _patch_card(ep, "S1-03", "status: todo\n", f"status: todo\nstarted: \"{_et_minutes_ago(now, 60)}\"\n")
+    assert _raised_alerts(repo, now) == []
+    _patch_card(ep, "S1-03", f"started: \"{_et_minutes_ago(now, 60)}\"\n", "")
+    assert len(_raised_alerts(repo, now)) == 1
+
+    # (c) claim stamp older than the ack does not count as a claim since the ack
+    _patch_card(ep, "S1-03", "status: todo\n", f"status: todo\nstarted: \"{_et_minutes_ago(now, 300)}\"\n")
+    assert len(_raised_alerts(repo, now)) == 1
+    _patch_card(ep, "S1-03", f"started: \"{_et_minutes_ago(now, 300)}\"\n", "")
+
+    # (d) claim released after the ack leaves a card_freed event -> stop
+    eos_board.emit_card_event(repo, event="card_freed", epic=ep.name, card_id="S1-03", status="todo", claim_epoch=1)
+    ev_path = eos_board._events_path(eos_board.board_dir(repo))
+    rows = [json.loads(ln) for ln in ev_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    rows[-1]["ts"] = (now - timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    ev_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert _raised_alerts(repo, now) == []
+    rows[-1]["ts"] = (now - timedelta(minutes=200)).strftime("%Y-%m-%dT%H:%M:%SZ")  # before the ack
+    ev_path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert len(_raised_alerts(repo, now)) == 1
+
+    # (e) budget exceeded again -> blocked, no unclaimed alert
+    _patch_card(ep, "S1-03", "tokens: 200", "tokens: 900")
+    assert _raised_alerts(repo, now) == []
+    _patch_card(ep, "S1-03", "tokens: 900", "tokens: 200")
+    assert len(_raised_alerts(repo, now)) == 1
+
+    # (f) a fresh pending escalation (re-block) takes over the anchor from the old ack
+    _escalate_and_ack(repo, ep, acked_minutes_ago=None, now=now)
+    fresh = _raised_alerts(repo, now)
+    assert len(fresh) == 1 and fresh[0]["anchor"] == "escalation_created"
+    epic_mod.ack_owner_inbox(ep, str(epic_mod.load_effective_owner_inbox(ep)[-1]["id"]), by="owner", note="ok")
+
+    # (g) closed card -> stop
+    _patch_card(ep, "S1-03", "status: todo", "status: done")
+    assert _raised_alerts(repo, now) == []
+
+
+def test_acked_watchdog_respects_autopilot_and_zero_tax_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, ep, now = _anchor_repo(tmp_path, monkeypatch)
+    _escalate_and_ack(repo, ep, acked_minutes_ago=90, now=now)
+    assert len(_raised_alerts(repo, now)) == 1
+    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    original = cfg_p.read_text(encoding="utf-8")
+    cfg_p.write_text(original + "autopilot:\n  enabled: true\n", encoding="utf-8")
+    assert _raised_alerts(repo, now) == []
+    cfg_p.write_text(original.replace("  unclaimed_watchdog_minutes: 30\n", ""), encoding="utf-8")
+    tick = eos_orchestrator.orchestrator_tick(repo, apply=False, now=now)
+    assert tick["signals"]["unclaimed_watchdog_alerts_count"] == 0
 
 
 # ---------------------------------------------------------------------------
