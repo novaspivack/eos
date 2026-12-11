@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 78d17eb8b9a12685faa3b8a1f2c0c73f8463890e4370372339547806e03d1a7a -->
-# EOS 快速开始（2 分钟上手 — `v1.9.4`）
+<!-- eos-i18n-source-sha256: 6792b51fa95d1c09274c19171abcded8f8486b406fb85c9a82b2244c0bd137cb -->
+# EOS 快速开始（2 分钟上手 — `v1.10.0`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **EOS 是智能体神经系统。**
 > **突破性的跨平台 AI 智能体与集群协同层。**
 
-**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**EOS（Epic Operating System）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 EOS 七大工作流之一的工程师（`v1.9.3` → `v1.9.4` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#194--2026-12-11)）。
+**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**EOS（Epic Operating System）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 EOS 七大工作流之一的工程师（`v1.9.3` → `v1.10.0` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#1100--2026-12-11)）。
 
 > **前置条件：** 你的项目必须是一个运行在 macOS 或 Linux 上、配备 **Python 3.10+** 与 `PyYAML` 的 **Git 仓库**（`git init`）。
 
@@ -63,7 +63,7 @@ Set up this repo to use EOS by reading and following https://raw.githubuserconte
 | 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 专项 Autopilot 派发、科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM/Sentry/CI 工作集、形式化证明、发布或运维工作流 |
 | 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
 | PyPI CLI 安装包（`pip install epic-operating-system`） | PATH 上的独立 `eos` 与 `eos-mcp` 命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `eos-mcp`）、`$0` `eos sim-lab` 以及 Hermes / MCP Registry 客户端 |
-| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`）、`14` 条原生 `/eos*` 斜杠命令（新增 `/eos-govern`）+ `15` 个按需技能与精简指引规则 |
+| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`，`67` 个工具）、`16` 条原生 `/eos*` 斜杠命令（新增 `/eos-panel`、`/eos-flow`、`/eos-govern`）+ `17` 个按需技能与精简指引规则 |
 
 ```sh
 # 通过 uvx 10 秒快速接入（先使用 --dry-run 预览只读 X-Ray 分析）
@@ -285,11 +285,11 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
-| **`readonly`** | `27` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`eos_recall_related`）、模型路由与技能目录状态（`eos_models_status`、`eos_skills_catalog_search`）、跨仓库依赖状态（`eos_cross_repo_status`）、`L0..L4` 策略检查（`eos_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
-| **`owner_readonly`** | `27` 个工具 | 同样的 `27` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`eos mcp serve --transport http`）访问。 |
+| **`readonly`** | `33` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`eos_recall_related`）、积压项卫生与批量操作预览（`eos_backlog_hygiene`、`eos_bulk_preview`）、人格/团队/工作流检查（`eos_personas_catalog`、`eos_teams_list`、`eos_workflows_list`、`eos_workflow_plan`）、模型路由与技能目录状态（`eos_models_status`、`eos_skills_catalog_search`）、跨仓库依赖状态（`eos_cross_repo_status`）、`L0..L4` 策略检查（`eos_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
+| **`owner_readonly`** | `33` 个工具 | 同样的 `33` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`eos mcp serve --transport http`）访问。 |
 | **`inbox_only`** | `1` 个工具 | 仅包含只写隔离投递工具 `eos_intake_add`（`inbox_intake` 层级），用于外部邮件桥接、`support@epicos.dev` 私有后台、Google Workspace Gemini 与 Slack/Discord 机器人；拒绝一切 `read`、`cos_write`、`execution_claim` 与 `resources/list` 访问。 |
-| **`cos`** *(默认)* | `61` 个工具 | 在只读基础上增加隔离投递（`eos_intake_add`）、隔离外部技能提案（`eos_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、工作树 GC（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、可逆归档与回收站（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`eos_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
-| **`full`** | `63` 个工具 | 增加 `eos_claim` 与 `eos_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `5` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
+| **`cos`** *(默认)* | `67` 个工具 | 在只读基础上增加隔离投递（`eos_intake_add`）、隔离外部技能提案（`eos_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、工作树 GC（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、可逆归档与回收站（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`eos_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
+| **`full`** | `69` 个工具 | 增加 `eos_claim` 与 `eos_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `5` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
 
 - **严格非 Autopilot 零税默认 + 可选治理模式：** 在使用 `/eos-govern` 或配置 `eos/mandates.yaml` 主动开启前，EOS 不增加任何治理开销或 `DOC-19` 告警提示（开启后由智能体不可变的 `Layer 0.5` 默认 EOS AI 宪法、9 个授权模板、8 个单调调节旋钮与因果决策回滚提供保障）。参见[自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)。
 
@@ -306,11 +306,15 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 探索包含 16 个 Epic 的**演示项目（Demo Project）**，查看内置卡片模板与循环蓝图，在 30 秒**碰撞实验室（Collision Lab）**中压测跨 IDE 协同，或在本地运行 EOS 的静态 AST 与形式化验证检查（[验证报告](../../docs/VERIFICATION.md) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
 
 ```sh
-# 1. 游览包含 16 个 Epic 的演示项目（Demo Project），并查看 23 个卡片模板 / 9 个治理授权模板 / 15 个循环蓝图
+# 1. 游览包含 16 个 Epic 的演示项目（Demo Project），并查看 25 个卡片模板 / 9 个治理授权模板 / 18 个循环蓝图 / 3 个起始工作流 / 4 个团队 / 12 个可选人格
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
 python3 framework/epic.py blueprint list
+python3 framework/epic.py workflow list
+python3 framework/epic.py teams list
+python3 framework/epic.py personas catalog
+python3 framework/epic.py methodology list --json
 
 # 2. 启动一次性多 IDE 碰撞实验室（Collision Lab）与 6 进程操作系统级 Metaswarm 模拟器
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
@@ -321,7 +325,7 @@ python3 scripts/check_eos_invariants.py
 python3 scripts/export_eos_tables_to_lean.py --check
 ```
 
-**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)（`93` 问），探索 [42 本操作手册](../../docs/handbooks/README.md)（包括[模型路由与 API 密钥](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自主项目生命周期](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[社区与支持控制平面](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[后台服务与自动启动](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git 原生知识工厂](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[收件箱分诊与双模式邮件桥接](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[严谨设计（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反应树、技能与 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[混合召回、`wake_on:` 触发器、对比评测与 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)以及[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)（私有支持邮箱：`support@epicos.dev`）与[架构指南](../../docs/ARCHITECTURE.md)。
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)（`93` 问），探索 [43 本操作手册](../../docs/handbooks/README.md)（包括[突破性发现与辩证小组](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)、[模型路由与 API 密钥](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自主项目生命周期](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[社区与支持控制平面](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[后台服务与自动启动](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git 原生知识工厂](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[收件箱分诊与双模式邮件桥接](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[严谨设计（`/eos-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反应树、技能与 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[混合召回、`wake_on:` 触发器、对比评测与 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)以及[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)（私有支持邮箱：`support@epicos.dev`）与[架构指南](../../docs/ARCHITECTURE.md)。
 
 [↑ 返回顶部](#目录)
 
@@ -359,6 +363,8 @@ python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 # 创建工作卡片、`< 3s` 快速路径私有卡片、一等公民缺陷单，或离线重编重复 ID
 python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
 python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
+python3 eos/epic.py backlog hygiene
+python3 eos/epic.py bulk --all-epics
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
@@ -380,9 +386,11 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 python3 eos/epic.py template list
 python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
-# 浏览并套用原子化多卡片循环蓝图（hardened-epic、autoresearch、lean-proof-campaign 等）
+# 浏览并套用原子化多卡片循环蓝图（hardened-epic、product-onramp、breakthrough-discovery、dialectical-panel 等）
 python3 eos/epic.py blueprint list
 python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
 # 在 _eos/OWNER_INBOX.md 中排队或确认人类指令
 python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
@@ -545,6 +553,13 @@ python3 eos/epic.py skills context-bill --json
 python3 eos/epic.py skills catalog list
 python3 eos/epic.py models status --json
 python3 eos/epic.py personas list
+python3 eos/epic.py personas catalog
+python3 eos/epic.py teams list
+python3 eos/epic.py workflow list
+python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 eos/epic.py panel formats --json
+python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
