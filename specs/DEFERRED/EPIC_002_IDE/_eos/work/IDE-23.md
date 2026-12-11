@@ -4,7 +4,8 @@ title: "Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admissio
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_033_GOV/S1-05"
 owner: null
 depends_on: []
 decisions: []
@@ -13,7 +14,7 @@ evidence: []
 tags: [idea, skills, security, supply-chain, sha256, sandbox, catalog, post-v1.9.1]
 created: "2026-12-09"
 created_by: owner
-updated: "2026-12-09"
+updated: "2026-12-10"
 ---
 
 # IDE-23 — Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission
@@ -46,6 +47,7 @@ Extend Tier-1 Local IDE/User/Repo Skill Discovery (shipping in `EPIC_031_HRD` / 
 ## History
 
 - 2026-12-09 20:42 ET — created (deferred, post-`v1.9.1`) per owner guidance on safe approved external skill catalogs with policy sandboxing and human/mandated-agent approval.
+- 2026-12-10 22:36 ET — status deferred → moved. Promoted into EOS v1.9.4 (EPIC_033_GOV/S1-05, S2-02, S3-02 per D-20261210-04, D-20261210-05)
 
 ## Remaining
 

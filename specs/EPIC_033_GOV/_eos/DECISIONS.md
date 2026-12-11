@@ -46,3 +46,25 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 - **supersedes:** []
 - **standing:** true
 - **source:** 3-lens Adversarial Crucible & Project Owner approval (2026-12-10 21:58 ET).
+
+## D-20261210-04 — Fold Unified Per-Task Model Router (IDE-29-B/IDE-31), Approved External Skill Catalog (IDE-23), Ecosystem Interop & Stale Cleanup into EOS v1.9.4 (EPIC_033_GOV)
+
+- **date/time (ET):** 2026-12-10 22:33
+- **by:** Project Owner
+- **decision:** Expand EOS v1.9.4 (EPIC_033_GOV) and ship together as a single v1.9.4 release consolidating all 4 Crucible blueprints: (1) Stream Settings, Custom Prefixes, Skeptic Governance, Fast-Delete, IDE-33, IDE-34 (D-20261210-01..03); (2) Unified Optional Per-Task Model Router (framework/eos_llm_router.py, decoupled from IDE-28 Companion Node) with OpenRouter + 11 providers, ordered fallback chains with anti-escalation and MAX_TOKENS fail-loud, hard FinOps caps, SSRF/secret hardening, IDE-31 Autopilot Token-Burn Advisory touchpoints, 14-language Settings -> Models & AI UI, and Lean 4 #59 ModelRoutingBudgetGateMatrix.lean; (3) Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) with Agent Skills spec frontmatter interop, companion-file trap scan, mandatory per-skill OSI license gate, and Lean 4 #60 ExternalSkillAdmissionGateMatrix.lean; (4) High-leverage ecosystem interop (Wave-2 transcript retry-loop parser parity for opencode/openhands/cline/roo/goose + EPIC_026_AUT closeout, evaluator-optimizer blueprint, $0 contextual recall chunk headers, pure-stdlib rubric grader, zero-trust .claude/agents persona importer, MCP 2025-06-18 complete ToolAnnotations/structuredContent & multi-MCP filesystem/git guardrail). Keep v1.10.0 cleanly focused on IDE-28, IDE-22, IDE-30-B, IDE-32, and commercial IDE-08.
+- **verbatim:** Yeah, fold in the Crucible blueprints for sure. Ship together as 1.9.4.
+- **rationale:** Shares one unified 4-tab Settings modal, one Lean 4 v4.14.0 formal verification pass (58 -> 60 modules), one 14-locale UI & 14-file docs/i18n sync, and one CI/Release cycle while clearing all small/medium OSS backlog items cleanly before v1.10.0.
+- **supersedes:** []
+- **standing:** true
+- **source:** Round-2 Crucible synthesis & Project Owner approval (2026-12-10 22:33 ET).
+
+## D-20261210-05 — Default External Skill Catalog Admission to Strict Human Approval (`allow_mandated_agent_constrained: false`)
+
+- **date/time (ET):** 2026-12-10 22:33
+- **by:** Project Owner
+- **decision:** Default `allow_mandated_agent_constrained: false` on every catalog in `skills.trusted_catalogs` so the Human Owner strictly approves every external skill admission unless the Human Owner explicitly opts a specific catalog into mandated-agent constrained approval (and even when opted in, Mandated Agents may approve only `allow_constrained` under all 7 mechanical conditions — never `allow_direct`, never bypassing OSI license, 40-char SHA pin, trap-scan, or Constitution checks). Proved in Lean 4 #60 `ExternalSkillAdmissionGateMatrix.lean`.
+- **verbatim:** On the skills, the human owner approves external skill admission unless you explicitly opt to catalog into mandated agent-constrained approval. Yes, I think that's a good policy.
+- **rationale:** Guarantees fail-closed supply-chain security by default while preserving an explicit, auditable opt-in path for high-velocity orgs.
+- **supersedes:** []
+- **standing:** true
+- **source:** IDE-23 Crucible & Project Owner approval (2026-12-10 22:33 ET).

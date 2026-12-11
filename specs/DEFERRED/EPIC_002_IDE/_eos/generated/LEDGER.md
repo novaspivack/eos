@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| IDE | 0 | 0 | 0 | 0 | 8 | 0 | 30 | 38 |
-| **Total** | **0** | **0** | **0** | **0** | **8** | **0** | **30** | **38** |
+| IDE | 0 | 0 | 0 | 0 | 5 | 0 | 33 | 38 |
+| **Total** | **0** | **0** | **0** | **0** | **5** | **0** | **33** | **38** |
 
 ## Spec coverage
 
@@ -46,17 +46,17 @@
 | [IDE-20-B](../work/IDE-20-B.md) | Opt-In EOS Autopilot Dispatcher (modules/autopilot/) — Deferred Part B of IDE-20 | moved | — | — | — | — | IDE-18 |
 | [IDE-21](../work/IDE-21.md) | Hybrid Dashboard Chat: $0 Explicit /slash Fast-Path, Deterministic Pre-Extractor -> Lightweight LLM Adjudicator, Regex Crucible Hardening & Honest 14-Language Settings Copy | moved | — | — | — | — | — |
 | [IDE-22](../work/IDE-22.md) | Optional macOS Built-In On-Device LLM Provider (Apple Foundation Models $0 Zero-Install Offline Chat Fallback) | deferred | — | — | — | — | IDE-21 |
-| [IDE-23](../work/IDE-23.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (Allowlisted Sources like anthropics/skills, Trap-Scan & Policy Sandbox) | deferred | — | — | — | — | — |
+| [IDE-23](../work/IDE-23.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (Allowlisted Sources like anthropics/skills, Trap-Scan & Policy Sandbox) | moved | — | — | — | — | — |
 | [IDE-24](../work/IDE-24.md) | Human-in-the-Loop Interactive Permission/Login Wait (epic.py wait-human), Wall-Clock Pause, Reminder Nudges & Desktop-vs-Cloud Capability Preflight | moved | — | — | — | — | — |
 | [IDE-25](../work/IDE-25.md) | Hardened Streamable-HTTP MCP Transport (127.0.0.1 + Bearer/Cloudflare Access), owner_readonly Profile, Audit/Rate-Limit & Private Snapshot Push Exporter | moved | — | — | — | — | — |
 | [IDE-26](../work/IDE-26.md) | Reversible Card Archive & Trash Bin (Select-All + Human-Only Purge), Proactive/Reply Outbound Email Engine & Authenticated Owner Email-to-Chief-of-Staff Loop | moved | — | — | — | — | — |
 | [IDE-27](../work/IDE-27.md) | Cloudflare Turnstile Web Contact & Support Form (epicos.dev + Reusable examples/integrations/cloudflare-turnstile-contact-form/ Recipe) | moved | — | — | — | — | — |
 | [IDE-28](../work/IDE-28.md) | Always-On Companion Node Protocol & Active-Standby Continuity (Runtime-Agnostic: OpenClaw, Railway, VPS, Spare Machine + Fencing Lease, Drain-Before-Takeback & TLA+/Lean Proofs) | deferred | — | — | — | — | — |
 | [IDE-29](../work/IDE-29.md) | Unified Optional Model Router & BYO API Key Profiles (Per-Task/Role Routing Across OpenRouter, DeepSeek, Gemini, Anthropic, OpenAI, xAI, Groq, Mistral & Local Models) | moved | — | — | — | — | — |
-| [IDE-29-B](../work/IDE-29-B.md) | Unified Optional Model Router & Per-Task BYO API Routing (framework/eos_llm_router.py) — Deferred Part B of IDE-29 | deferred | — | — | — | — | IDE-28 |
+| [IDE-29-B](../work/IDE-29-B.md) | Unified Optional Model Router & Per-Task BYO API Routing (framework/eos_llm_router.py) — Deferred Part B of IDE-29 | moved | — | — | — | — | IDE-28 |
 | [IDE-30](../work/IDE-30.md) | Context-Window Footprint & Progressive-Disclosure Audit (Rules, Constitution, Skills, Brief, Recall & MCP Schemas) | moved | — | — | — | — | — |
 | [IDE-30-B](../work/IDE-30-B.md) | Full Quantitative Context-Window Footprint & Progressive-Disclosure Audit — Deferred Part B of IDE-30 | deferred | — | — | — | — | — |
-| [IDE-31](../work/IDE-31.md) | Autopilot Token-Burn Advisory & Local/Cost-Optimized Model Routing Recommendations | deferred | — | — | — | — | IDE-29-B |
+| [IDE-31](../work/IDE-31.md) | Autopilot Token-Burn Advisory & Local/Cost-Optimized Model Routing Recommendations | moved | — | — | — | — | IDE-29-B |
 | [IDE-32](../work/IDE-32.md) | Two-Phase CMO + Chief Editor Overhaul (README Breakthrough Positioning, 41 Handbooks Story/Worked-Example Standard, Pitch Ladder & Show HN Launch Kit) | deferred | — | — | — | — | — |
 | [IDE-33](../work/IDE-33.md) | Per-Card Budget Breach -> Raise -> Reclaim Lifecycle (Auto-Resolve on Reclaim, Unclaimed-After-Budget-Raise Watchdog & FinOps Handbook Docs) | moved | — | — | — | — | — |
 | [IDE-34](../work/IDE-34.md) | No Auto-Push Policy Standard (push_on_release Mode, RL-10 Contradiction Linter, EOS_AGENT_RULES Sync & Advisory eos guard Check) | moved | — | — | — | — | — |

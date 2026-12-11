@@ -22,31 +22,31 @@ _None._
 
 ### G1
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 0.
+Open cards on this gate: 6 of 6; open cards upstream of them: 0.
 
-Longest open chain (3 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo)
+Longest open chain (6 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 3.
+Open cards on this gate: 2 of 2; open cards upstream of them: 6.
 
-Longest open chain (4 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo)
+Longest open chain (7 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 4.
+Open cards on this gate: 4 of 4; open cards upstream of them: 8.
 
-Longest open chain (6 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo) → S3-02 (todo) → S3-03 (todo)
+Longest open chain (9 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 7.
+Open cards on this gate: 3 of 3; open cards upstream of them: 12.
 
-Longest open chain (9 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (12 cards): S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-9 cards: S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S2-01 (todo) → S3-02 (todo) → S3-03 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+12 cards: S1-01 (todo) → S1-02 (todo) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -60,14 +60,19 @@ graph TD
     S1_01["S1-01 · PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schem…"]:::todo
     S1_02["S1-02 · Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --ove…"]:::todo
     S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim Lifecycle (IDE-3…"]:::todo
+    S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::todo
+    S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
+    S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo
   end
   subgraph stage_S2 [S2]
     S2_01["S2-01 · Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoP…"]:::todo
+    S2_02["S2-02 · Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60…"]:::todo
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · 14-Language RTL Dashboard Settings -> Streams UI, 1-Click M…"]:::todo
-    S3_02["S3-02 · v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Bud…"]:::todo
-    S3_03["S3-03 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::todo
+    S3_02["S3-02 · 14-Language RTL Dashboard Settings -> Models & AI (Simple/A…"]:::todo
+    S3_03["S3-03 · v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Bud…"]:::todo
+    S3_04["S3-04 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::todo
   end
   subgraph stage_S4 [S4]
     S4_01["S4-01 · Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cr…"]:::todo
@@ -76,19 +81,34 @@ graph TD
   end
   S1_01 --> S1_02
   S1_02 --> S1_03
+  S1_03 --> S1_04
+  S1_04 --> S1_05
+  S1_05 --> S1_06
   S1_01 --> S2_01
   S1_02 --> S2_01
   S1_03 --> S2_01
+  S1_04 --> S2_02
+  S1_05 --> S2_02
+  S1_06 --> S2_02
+  S2_01 --> S2_02
   S1_01 --> S3_01
   S1_02 --> S3_01
-  S1_03 --> S3_02
-  S2_01 --> S3_02
+  S1_04 --> S3_02
+  S1_05 --> S3_02
   S3_01 --> S3_02
+  S1_03 --> S3_03
+  S1_06 --> S3_03
+  S2_01 --> S3_03
+  S2_02 --> S3_03
+  S3_01 --> S3_03
   S3_02 --> S3_03
+  S3_03 --> S3_04
   S2_01 --> S4_01
+  S2_02 --> S4_01
   S3_01 --> S4_01
   S3_02 --> S4_01
   S3_03 --> S4_01
+  S3_04 --> S4_01
   S4_01 --> S4_02
   S4_02 --> S4_03
 ```

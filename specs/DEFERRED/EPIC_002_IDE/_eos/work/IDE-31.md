@@ -4,7 +4,8 @@ title: "Autopilot Token-Burn Advisory & Local/Cost-Optimized Model Routing Recom
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_033_GOV/S1-04"
 owner: null
 depends_on: [IDE-29-B]
 decisions: []
@@ -44,6 +45,7 @@ Optional **EOS Autopilot** can run unattended for hours across multi-card waves.
 
 - 2026-12-10 11:51 ET — created (deferred, slated for Editorial Pass docs + `v1.10.0` integration alongside `IDE-29-B`) per Project Owner request.
 - 2026-12-10 13:45 ET — Docs & advisory half (**Smart 3-Tier Model Routing Advisory**) shipped in `v1.9.2` across `README.md`, `QUICKSTART.md`, `docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md`, `CHANGELOG.md`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and `framework/eos_control.py`.
+- 2026-12-10 22:36 ET — status deferred → moved. Promoted into EOS v1.9.4 (EPIC_033_GOV/S1-04, S3-02 per D-20261210-04)
 
 ## Remaining
 

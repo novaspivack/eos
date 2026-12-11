@@ -4,7 +4,8 @@ title: "Unified Optional Model Router & Per-Task BYO API Routing (framework/eos_
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_033_GOV/S1-04"
 owner: null
 depends_on: [IDE-28]
 decisions: []
@@ -41,6 +42,7 @@ Remaining Part B scope for `v1.10.0`:
 ## History
 
 - 2026-12-10 10:36 ET — created as clean deferred Part B split of `IDE-29` (`v1.10.0` per-task model router `framework/eos_llm_router.py` + fallback chains + FinOps caps) after `IDE-29` Part A shipped in `v1.9.1`.
+- 2026-12-10 22:36 ET — status deferred → moved. Promoted into EOS v1.9.4 (EPIC_033_GOV/S1-04, S2-02, S3-02 per D-20261210-04; decoupled from IDE-28 Companion Node)
 
 ## Remaining
 

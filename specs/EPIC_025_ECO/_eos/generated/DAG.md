@@ -22,9 +22,7 @@ All 3 cards on this gate are done or dropped.
 
 ### G2
 
-Open cards on this gate: 1 of 2; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S2-01 (deferred)
+All 2 cards on this gate are done or dropped.
 
 ### G3
 
@@ -32,17 +30,8 @@ All 2 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-1 cards: S2-01 (deferred)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Wave 2 Ecosystem Presets (amp, goose, zed), Transcript Retr…"]:::deferred
-  end
-```
+_No open cards._
