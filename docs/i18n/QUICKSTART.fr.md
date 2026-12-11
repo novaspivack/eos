@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 78d17eb8b9a12685faa3b8a1f2c0c73f8463890e4370372339547806e03d1a7a -->
+<!-- eos-i18n-source-sha256: 6792b51fa95d1c09274c19171abcded8f8486b406fb85c9a82b2244c0bd137cb -->
 
-# Démarrage rapide EOS (2 minutes — `v1.9.4`)
+# Démarrage rapide EOS (2 minutes — `v1.10.0`)
 
 > [!TIP]
 > **🌐 Langues d'accueil (8) :** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 **Français**
@@ -11,7 +11,7 @@
 > **EOS est le système nerveux agentique.**
 > **Une couche de coordination multiplateforme révolutionnaire pour les agents IA et les essaims.**
 
-**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **EOS (Epic Operating System)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. Ce guide s'adresse aussi bien aux personnes qui découvrent EOS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des sept workflows d'EOS (voir [CHANGELOG.md](../../CHANGELOG.md#194--2026-12-11) pour les notes de version `v1.9.3` → `v1.9.4`).
+**Décuplez les agents de code IA que vous payez déjà en moins de deux minutes — sans serveur cloud, sans base de données et sans clé API obligatoire.** Vos modèles de code et IDE sont les **cerveaux** ; **EOS (Epic Operating System)** les relie dans de simples fichiers Git au sein de votre dépôt, offrant à des agents isolés entre conversations, IDE et machines une mémoire partagée, des réflexes locaux à `0 $`, une coordination sans collision et une homéostasie de sécurité. **Noyau léger par défaut — tous les personas, équipes, workflows composables, panels, portes et routage de modèles sont 100 % sur option (opt-in).** Ce guide s'adresse aussi bien aux personnes qui découvrent EOS via la démonstration incluse qu'aux ingénieurs qui configurent l'un des sept workflows d'EOS (voir [CHANGELOG.md](../../CHANGELOG.md#1100--2026-12-11) pour les notes de version `v1.9.3` → `v1.10.0`).
 
 > [!NOTE]
 > La version [anglaise (`QUICKSTART.md`)](../../QUICKSTART.md) fait foi en tant que source canonique ; les améliorations par PR de locuteurs natifs sont les bienvenues.
@@ -67,7 +67,7 @@ Chaque installation copie le **runtime complet d'EOS** (`eos/`), les règles pou
 | Modules métier (`--with-module <name>`) | Modules optionnels cumulables : `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Workflows spécialisés de pilotage automatique avec budget plafonné, recherche, synchro GitHub Issues/PR, lots actifs Jira/Linear/Trello/Notion/CRM/Sentry/CI, preuves, releases ou ops |
 | CLI globale de confiance (`scripts/install_global.py`) | `~/.eos/trusted/` en lecture seule + lanceur `~/.eos/bin/eos` | Mode Portfolio multi-dépôts et vérification zéro-confiance des dépôts externes |
 | Paquet CLI PyPI (`pip install epic-operating-system`) | Commandes autonomes `eos` et `eos-mcp` sur le `PATH` avec isolation d'import zéro-confiance | CLI instantanée, serveur MCP (`uvx` / `eos-mcp`) et clients Hermes / Registre MCP |
-| Pack de plugin IDE (`scripts/install_plugin.py`) | Plugin Antigravity (`~/.gemini/config/plugins/eos/`) ou extraits Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp (`--target all --upgrade` actualise les IDE installés) | MCP en 1 commande (`cos`), `14` commandes slash natives `/eos*` (ajout de `/eos-govern`) + `15` skills et règle pointeur légère |
+| Pack de plugin IDE (`scripts/install_plugin.py`) | Plugin Antigravity (`~/.gemini/config/plugins/eos/`) ou extraits Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp (`--target all --upgrade` actualise les IDE installés) | MCP en 1 commande (`cos`, `67` outils), `16` commandes slash natives `/eos*` (ajout de `/eos-panel`, `/eos-flow`, `/eos-govern`) + `17` skills et règle pointeur légère |
 
 ```sh
 # Prise en main en 10 secondes via uvx (prévisualisez d'abord l'X-Ray en lecture seule avec --dry-run)
@@ -289,11 +289,11 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | Profil MCP | Nombre d'outils | Capacités et frontières de sécurité |
 | :--- | :--- | :--- |
-| **`readonly`** | `27` outils | Statut, mémoire GraphRAG `O(N)` (`eos_recall_related`), statut du routeur de modèles et du catalogue de skills (`eos_models_status`, `eos_skills_catalog_search`), statut inter-dépôts (`eos_cross_repo_status`), vérification `L0..L4` (`eos_mandate_check_change`), file prête, lecture de cartes, porte de preuve PR (`eos_check_pr_proof`), inspection des worktrees liés, classement FinOps, diffs de worktrees sales, statut lecture seule pilote automatique/réflexes/skills, recherche, instantané du tableau, contrôles de confiance/usage, ticks de règles/sentinelles/orchestrateur, statut des webhooks, `eos_ops_due` expurgé des PII et `8` ressources `eos://` filtrées par confidentialité. |
-| **`owner_readonly`** | `27` outils | Les mêmes `27` outils en lecture seule plus l'accès en lecture aux flux privés autorisé par le propriétaire pour les assistants personnels distants via HTTP MCP loopback (`eos mcp serve --transport http`). |
+| **`readonly`** | `33` outils | Statut, file prête, lecture de cartes, mémoire GraphRAG `O(N)` (`eos_recall_related`), hygiène du backlog et aperçus en lot (`eos_backlog_hygiene`, `eos_bulk_preview`), inspection des personas/équipes/workflows (`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`), statut du routeur de modèles et du catalogue de skills (`eos_models_status`, `eos_skills_catalog_search`), statut inter-dépôts (`eos_cross_repo_status`), vérification `L0..L4` (`eos_mandate_check_change`), statut lecture seule pilote automatique/réflexes/skills, porte de preuve PR (`eos_check_pr_proof`), inspection des worktrees liés, classement FinOps, diffs de worktrees sales, recherche, instantané du tableau, contrôles de confiance/usage, ticks de règles/sentinelles/orchestrateur, statut des webhooks, `eos_ops_due` expurgé des PII et `8` ressources `eos://` filtrées par confidentialité. |
+| **`owner_readonly`** | `33` outils | Les mêmes `33` outils en lecture seule plus l'accès en lecture aux flux privés autorisé par le propriétaire pour les assistants personnels distants via HTTP MCP loopback (`eos mcp serve --transport http`). |
 | **`inbox_only`** | `1` outil | Saisie aveugle en écriture seule `eos_intake_add` (`inbox_intake`) pour Cloudflare Email Worker, le back-office privé `support@epicos.dev`, Google Workspace Gemini et les bots Slack/Discord ; refuse tout `read`, `cos_write`, `execution_claim` et `resources/list`. |
-| **`cos`** *(par défaut)* | `61` outils | Ajoute la saisie en quarantaine (`eos_intake_add`), les propositions de skills externes en quarantaine (`eos_skills_propose_external`), cartes/bugs/commentaires, promotion atomique (`eos_promote_card`), GC de worktrees (`eos_worktree_gc`), retour arrière avec archivage avant réinitialisation (`eos_rewind_card`), kill-switch global `<= 5s` (`eos_kill_switch_trigger`), propositions de politique, résolution `DEC-*`, `wait-human`, archivage/corbeille réversibles, brouillons de réponse `$0`, Owner Email-to-CoS, directives Owner Inbox, publications sur le tableau, Pause/Reprise, sentinelles, arbitrage de conflits, Skeptic QA et points de contrôle. |
-| **`full`** | `63` outils | Ajoute `eos_claim` et `eos_release` ; métadonnées typées `effect_class` et `outcome_state` (protocole `2025-06-18`) avec toutes les portes de sécurité, constitutionnelles et de quota appliquées et `HUMAN_ONLY_ESCAPE_TOOLS` refusés sur les `5` profils. |
+| **`cos`** *(par défaut)* | `67` outils | Ajoute la saisie en quarantaine (`eos_intake_add`), les propositions de skills externes en quarantaine (`eos_skills_propose_external`), cartes/bugs/commentaires, promotion atomique (`eos_promote_card`), GC de worktrees (`eos_worktree_gc`), retour arrière avec archivage avant réinitialisation (`eos_rewind_card`), kill-switch global `<= 5s` (`eos_kill_switch_trigger`), propositions de politique, résolution `DEC-*`, `wait-human`, archivage/corbeille réversibles, brouillons de réponse `$0`, Owner Email-to-CoS, directives Owner Inbox, publications sur le tableau, Pause/Reprise, sentinelles, arbitrage de conflits, Skeptic QA et points de contrôle. |
+| **`full`** | `69` outils | Ajoute `eos_claim` et `eos_release` ; métadonnées typées `effect_class` et `outcome_state` (protocole `2025-06-18`) avec toutes les portes de sécurité, constitutionnelles et de quota appliquées et `HUMAN_ONLY_ESCAPE_TOOLS` refusés sur les `5` profils. |
 
 - **Comportement par défaut Zero-Tax sans Autopilot + Gouvernance optionnelle :** EOS n'ajoute aucune surcharge de gouvernance ni alerte `DOC-19` tant que vous n'activez pas `/eos-govern` ou `eos/mandates.yaml` (protégé par la Constitution IA par défaut `Layer 0.5` immuable pour les agents, 9 modèles de mandat, 8 curseurs monotones et Causal Decision Rollback). Voir le [Manuel du Cycle de Vie Autonome du Projet](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
@@ -310,11 +310,15 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 Explorez le **Demo Project** de 16 epics, inspectez les modèles de cartes et plans de boucle intégrés, mettez à l'épreuve la coordination multi-IDE en direct dans un **Collision Lab** en 30 secondes, ou lancez localement les vérifications statiques AST et formelles d'EOS ([Rapport de vérification](../../docs/VERIFICATION.md) · [Manuel de vérification formelle](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
-# 1. Explorer le Demo Project à 16 epics et lister 23 modèles de cartes / 9 modèles de mandat / 15 plans de boucle
+# 1. Explorer le Demo Project à 16 epics et lister 25 modèles de cartes / 9 modèles de mandat / 18 plans de boucle / 3 workflows de démarrage / 4 équipes / 12 personas optionnels
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
 python3 framework/epic.py blueprint list
+python3 framework/epic.py workflow list
+python3 framework/epic.py teams list
+python3 framework/epic.py personas catalog
+python3 framework/epic.py methodology list --json
 
 # 2. Générer un Collision Lab multi-IDE jetable et lancer le simulateur Metaswarm OS à 6 processus
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
@@ -326,7 +330,7 @@ python3 scripts/export_eos_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Étapes suivantes :** Parcourez la [FAQ](../../docs/FAQ.md) (`93` Q&R), explorez les [42 manuels opérationnels](../../docs/handbooks/README.md) (dont [Routage des modèles et clés API](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Services d'arrière-plan et démarrage automatique (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Cycle de Vie Autonome du Projet](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plan de Contrôle Communauté et Support](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Usine de Connaissance Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triage de boîte de réception et pont e-mail double](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Profilage de chemins chauds et accélération](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Méthodologie de conception rigoureuse (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE et opérations d'incidents](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Pilote automatique, réflexes et ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers et Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Paquets de preuve PR et confiance](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Vérification inter-modèles et Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees et `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Salle de contrôle terminal et FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM et opérations commerciales](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) et [Flotte de bots autonomes et ops d'entreprise](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou consultez les [Permissions terminal des agents](../../docs/AGENT_PERMISSIONS.md), le [Modèle de sécurité](../../SECURITY.md) (support privé : `support@epicos.dev`) et le [Guide d'architecture](../../docs/ARCHITECTURE.md).
+**Étapes suivantes :** Parcourez la [FAQ](../../docs/FAQ.md) (`93` Q&R), explorez les [43 manuels opérationnels](../../docs/handbooks/README.md) (dont [Découverte de percée et panels dialectiques](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Routage des modèles et clés API](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Services d'arrière-plan et démarrage automatique (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Cycle de Vie Autonome du Projet](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Plan de Contrôle Communauté et Support](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Usine de Connaissance Git-Native](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Triage de boîte de réception et pont e-mail double](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Profilage de chemins chauds et accélération](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Méthodologie de conception rigoureuse (`/eos-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE et opérations d'incidents](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Pilote automatique, réflexes et ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Triggers et Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [Paquets de preuve PR et confiance](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Vérification inter-modèles et Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktrees et `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Salle de contrôle terminal et FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Passerelle trackers et CRM](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM et opérations commerciales](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) et [Flotte de bots autonomes et ops d'entreprise](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)), ou consultez les [Permissions terminal des agents](../../docs/AGENT_PERMISSIONS.md), le [Modèle de sécurité](../../SECURITY.md) (support privé : `support@epicos.dev`) et le [Guide d'architecture](../../docs/ARCHITECTURE.md).
 
 [↑ Haut de page](#table-des-matières)
 
@@ -363,6 +367,8 @@ python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
 # Créer des cartes de travail, des cartes privées en voie rapide `< 3s`, des bugs de premier plan ou renuméroter des ID dupliqués hors ligne
 python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
 python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
+python3 eos/epic.py backlog hygiene
+python3 eos/epic.py bulk --all-epics
 python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
 python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
@@ -384,9 +390,11 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 python3 eos/epic.py template list
 python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
-# Parcourir et appliquer des plans de boucle multi-cartes atomiques (hardened-epic, autoresearch, lean-proof-campaign, ...)
+# Parcourir et appliquer des plans de boucle multi-cartes atomiques (hardened-epic, product-onramp, breakthrough-discovery, dialectical-panel, ...)
 python3 eos/epic.py blueprint list
 python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
 # Mettre en file ou acquitter les directives humaines dans _eos/OWNER_INBOX.md
 python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
@@ -548,6 +556,13 @@ python3 eos/epic.py skills context-bill --json
 python3 eos/epic.py skills catalog list
 python3 eos/epic.py models status --json
 python3 eos/epic.py personas list
+python3 eos/epic.py personas catalog
+python3 eos/epic.py teams list
+python3 eos/epic.py workflow list
+python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 eos/epic.py panel formats --json
+python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
