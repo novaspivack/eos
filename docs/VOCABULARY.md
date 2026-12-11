@@ -5,12 +5,13 @@ EOS works best when humans and AI agents share a crisp, unambiguous language. Th
 ## Table of Contents
 
 1. [Core Nouns](#1-core-nouns)
-2. [Card Types & Extensible Archetypes](#2-card-types--extensible-archetypes)
-3. [Card Statuses & Lifecycle](#3-card-statuses--lifecycle)
-4. [Streams (Organizing Parallel Tracks)](#4-streams-organizing-parallel-tracks)
-5. [Everyday Verbs ("How to Talk to Your Agent in EOS")](#5-everyday-verbs-how-to-talk-to-your-agent-in-eos)
-6. [Core Engineering & Research Practices](#6-core-engineering--research-practices)
-7. [Optional `theory` Module Vocabulary](#7-optional-theory-module-vocabulary)
+2. [Building Blocks (Lightweight Core vs. Opt-In Power Tools)](#2-building-blocks-lightweight-core-vs-opt-in-power-tools)
+3. [Card Types & Extensible Archetypes](#3-card-types--extensible-archetypes)
+4. [Card Statuses & Lifecycle](#4-card-statuses--lifecycle)
+5. [Streams (Organizing Parallel Tracks)](#5-streams-organizing-parallel-tracks)
+6. [Everyday Verbs ("How to Talk to Your Agent in EOS")](#6-everyday-verbs-how-to-talk-to-your-agent-in-eos)
+7. [Core Engineering & Research Practices](#7-core-engineering--research-practices)
+8. [Optional `theory` Module Vocabulary](#8-optional-theory-module-vocabulary)
 
 ---
 
@@ -37,7 +38,25 @@ EOS separates design documents, live task state, institutional decisions, and ep
 
 ---
 
-## 2. Card Types & Extensible Archetypes
+## 2. Building Blocks (Lightweight Core vs. Opt-In Power Tools)
+
+> **Lightweight core by default:** In everyday lightweight mode, **none** of the building blocks below are required. A solo developer or small swarm can run `epic.py new` → `claim` → `verify` → `release` with zero templates, zero personas, zero teams, and zero workflows configured. Opt into each layer only when you want repeatable structure.
+
+| Building Block | What It Is | How It Differs | When to Use |
+| :--- | :--- | :--- | :--- |
+| **Template** (`25` card templates, `9` mandate templates) | A single reusable pure-YAML card checklist (`epic.py new --template`) or Policy Studio preset (`epic.py mandate templates`). | Creates **one card** (or one governance policy) with `{{variable}}` substitution—no multi-card graph. | Repeat one proven checklist (e.g., `crucible`, `formal-verify`, `human-gate`) consistently. |
+| **Blueprint** (`18` loop blueprints) | An atomic, conditional multi-card DAG (`epic.py blueprint apply`) that wires multiple cards and `depends_on` edges under a single `epic_lock`. | Scaffolds **one fixed multi-card loop** with `when:` pruning—no nested workflow composition or bounded iteration loop. | Stamp a proven multi-step engineering or discovery loop (e.g., `hardened-epic`, `breakthrough-discovery`) in one command. |
+| **Composable Workflow** (`3` starter workflows + custom YAML) | A pure-YAML orchestrator DAG (`epic.py workflow plan\|apply`, `/eos-flow`) combining objectives, teams, panels, blueprints (`include_workflow:`), and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`). | **Composes** blueprints, teams, and bounded refinement loops (`on_stall:`) instead of duplicating steps. | Chain discovery → design → delivery → review across an epic with explicit stall/iteration bounds. |
+| **Persona** (`12` specialist personas) | An opt-in role specialization (`epic.py personas catalog\|enable`, `--persona <slug>`) defining scope, read/write boundaries (`allowed_write_paths`), and composable capabilities (`researcher` `research_access`). | Defines **one agent's role and write boundary** rather than a sequence of cards. | Enforce read-only security/backlog audits or specialist lenses (`codebase_mapper`, `scientist`, `technical_writer`, etc.). |
+| **Team** (`4` named agent teams) | A reusable named roster (`epic.py teams list\|show\|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`) pairing a lead (including first-class `human` / `human:<handle>`), member personas, and a default workflow. | Bundles **who works together** across a workflow or epic instead of enabling personas one by one. | Stand up a coordinated multi-role roster (`--team <slug>`) in one step. |
+| **Dialectical Panel** (`epic.py panel`, `/eos-panel`) | A structured `3–10` round moderated panel (`>= 3` members, default `5`) supporting catalog personas, ad-hoc lenses, and **live human participant seats** (`human_role`, `turn_mode`) with preserved Panel Notes and minority dissents. | Runs **multi-round live deliberation** where every question must be answered—unlike a single-pass critique or code-build card. | Resolve high-stakes tradeoffs, simulate user/board/management reviews, or break deadlocks. |
+| **Methodology** (`epic.py methodology list\|recommend`) | The `$0` offline discovery and recommendation index across EOS handbooks, templates, blueprints, workflows, and policy-sandboxed skills. | **Recommends** the right practice or skill for a card or roadblock (`--card`, `--epic`); never executes code. | Surface the best pattern when starting unfamiliar work or hitting `rewind` stalls. |
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+## 3. Card Types & Extensible Archetypes
 
 EOS includes built-in **execution stages** (which appear in `epic.py ready` and the dependency DAG) alongside **standing ledger stages** (which track non-execution knowledge, ideas, and outreach). By combining `stage:`, `kind:`, `tags:`, `entity_type:`, and `stream:`, you can model almost any project workflow.
 
@@ -67,7 +86,7 @@ Because `tags:`, `entity_type:`, `related:`, and `external_refs:` are open-ended
 
 ---
 
-## 3. Card Statuses & Lifecycle
+## 4. Card Statuses & Lifecycle
 
 Every card transitions through a small set of explicit statuses so humans and agents always agree on whether work is free, locked, waiting, or retired.
 
@@ -85,7 +104,7 @@ Every card transitions through a small set of explicit statuses so humans and ag
 
 ---
 
-## 4. Streams (Organizing Parallel Tracks)
+## 5. Streams (Organizing Parallel Tracks)
 
 A **stream** is a named flow of cards, epics, tables, or notes configured in `eos/eos_repo_config.yaml` (or gitignored `eos/eos_local_streams.yaml` for confidential data). See the [User Guide](USER_GUIDE.md#configuring-custom-streams) for full YAML configuration examples.
 
@@ -101,7 +120,7 @@ A **stream** is a named flow of cards, epics, tables, or notes configured in `eo
 
 ---
 
-## 5. Everyday Verbs ("How to Talk to Your Agent in EOS")
+## 6. Everyday Verbs ("How to Talk to Your Agent in EOS")
 
 In day-to-day work, **"card it"** is the core EOS verb: turn anything important that would otherwise evaporate in chat into a durable `_eos/work/<ID>.md` record.
 
@@ -140,7 +159,7 @@ python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
 
 ---
 
-## 6. Core Engineering & Research Practices
+## 7. Core Engineering & Research Practices
 
 EOS pairs cleanly with structured engineering and research workflows (documented in [instructions/EPIC_DEVELOPMENT_DISCIPLINE.md](../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md) and the [Best Practices Handbook](handbooks/EOS_BEST_PRACTICES_HANDBOOK.md)).
 
@@ -157,7 +176,7 @@ EOS pairs cleanly with structured engineering and research workflows (documented
 
 ---
 
-## 7. Optional `theory` Module Vocabulary
+## 8. Optional `theory` Module Vocabulary
 
 When a repository enables the optional `theory` module (`--with-module theory`; off by default for code-only repos), EOS adds **semantic agent memory** for theoretical reasoning ([THEORY_RULES.md](../modules/theory/THEORY_RULES.md) · [Research & Theory Handbook](handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)):
 

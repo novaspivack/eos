@@ -17,11 +17,13 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 
 ### What It Is
 
-EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. Rather than re-prompting AI agents with long ad-hoc checklists in every epic, EOS ships four declarative building blocks:
+EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. In lightweight core mode, **none** of these layers are required—solo builders can stick to plain `epic.py new` → `claim` → `verify` → `release`. When you want repeatable structure, EOS ships declarative opt-in building blocks:
 
 - **25 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, and `decision-gate` / Knowledge Factory cards.
 - **18 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
-- **9 Built-In Optional Specialist Personas:** Opt-in SDLC and discovery personas (`epic.py personas catalog|enable`: `codebase_mapper`, `requirements_analyst`, `solutions_architect`, `backlog_decomposer`, `backlog_curator`, `security_auditor`, composable `researcher`, `technical_writer`, `breakthrough_strategist`) with read-only containment where appropriate.
+- **3 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/eos-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
+- **4 Opt-In Named Agent Teams:** Reusable multi-role rosters (`epic.py teams list|show|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`) supporting catalog personas and first-class `human` / `human:<handle>` members or leads.
+- **12 Built-In Optional Specialist Personas:** Opt-in SDLC, governance, and discovery personas (`epic.py personas catalog|enable`: `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `program_manager`, `requirements_analyst`, `researcher`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with read-only containment where appropriate.
 - **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
 - **Optional Zero-CDN UI Highlight Decks:** Single-file offline HTML visual evolution decks (`epic.py showcase build`) compiled strictly on demand for UI-facing epics.
 
@@ -214,26 +216,66 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `incident-postmortem-loop` | *(none)* | `environment="production"`, `incident_title="Service Incident"` | `sre-ops-round` → quarantine `INC-*`/`BUG-*` → fix + regression test → blameless postmortem & preventive check → `human-gate` |
 | `hygiene-and-docs-sweep` | *(none)* | `scope_label="Repository Hygiene"` | Dependency/CVE audit → dead-code & stale flags → stale evidence check → living-docs & Assistant Knowledge audit → `human-gate` |
 | `knowledge-curator-loop` | *(none)* | `scope_label="Knowledge Factory"`, `schedule="0 9 * * 1"`, `decision_id="DEC-KNOWLEDGE-CURATION"` | Scheduled TTL & stale-governance scan → `knowledge-flag` triage → `knowledge-card` curation & supersession → `decision-gate` |
-| `evaluator-optimizer` | *(none)* | `artifact="Target Artifact"`, `rubric="evals/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`eos_bakeoff` / `eos_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
+| `evaluator-optimizer` | *(none)* | `artifact="Target Deliverable"`, `rubric_path="eval/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`eos_bakeoff` / `eos_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
 | `product-onramp` | *(none)* | `product="Target Product"`, **`has_existing_code="true"`**, **`include_security_precheck="true"`** | Conditional `codebase_mapper` (`docs/REPO_MAP.md`) → `requirements_analyst` (Gherkin AC) → `solutions_architect` → parallel `backlog_decomposer` + `security_auditor` → `backlog_curator` → `human-gate` |
 | `breakthrough-discovery` | *(none)* | `problem="Hard Problem or Open Research Question"`, `strategy="first_principles_and_blind_generators"`, `blind_workers="3"` | Foundations, Hole & Assumption Ledger → blind parallel `GENERATE` → pre-registered cheap kill tests → ruthless `JUDGE` & `cold-eye-align` → `human-gate` |
 | `dialectical-panel` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | Compose `>= 3` member panel (`default 5`, `genius_team`/`tiger_team`/`user_panel`/`expert_panel`) → `3–10` numbered dialectical rounds → preserve Panel Notes, consensus & dissents → `human-gate` |
 
-### Optional Generic Specialist Personas (`9` Built-In Roles)
+### When to Pick A vs. B (Overlapping Blueprints & Workflows)
 
-Browse and enable built-in SDLC and discovery personas with `epic.py personas catalog` and `epic.py personas enable <slug>` (each persona supports optional per-card assignment via `--persona <slug>` and composable `researcher` `research_access`):
+| If Your Goal Is... | Pick This | Why Not the Alternative? |
+| :--- | :--- | :--- |
+| **Explore an unfamiliar or existing codebase & shape a first backlog** | `product-onramp` *(blueprint)* | Lighter than `full-sdlc-delivery`; stops cleanly at a curated backlog + human gate without running build/QA loops. |
+| **Take a feature from discovery through design, hardened delivery, docs & QA** | `full-sdlc-delivery` *(composable workflow)* | Chains `product-onramp` → `rigorous-design-loop` → hardened build + `docs_sync` + `qa_gate` with `core_delivery` team defaults. |
+| **Break a hard architecture or research deadlock before writing a spec** | `research-to-spec` *(composable workflow)* | Pairs `breakthrough-discovery` → `dialectical-panel` → spec lock, whereas `breakthrough-discovery` alone ends at candidate judgment. |
+| **Debate a high-stakes decision with multiple viewpoints or live human seat** | `dialectical-panel` (`epic.py panel`, `/eos-panel`) | Runs `3–10` moderated rounds where every question must be answered; use `crucible` for single-pass read-only security/scale review. |
+| **Iteratively refine a single deliverable against a weighted rubric** | `iterative-refinement-loop` *(workflow)* or `evaluator-optimizer` *(blueprint)* | Use `iterative-refinement-loop` for bounded `loop:` + `on_stall: dialectical-panel` via `epic.py loop evaluate`; use `autoresearch` for metric-driven code sweeps (`modules/experiments`). |
+| **Run multi-wave cross-epic coordination with sentinel handoffs** | `nested-program` *(blueprint)* | Designed for multi-wave sentinel handoffs rather than single-epic feature delivery (`hardened-epic`). |
+
+### Composable & Bounded-Recursive Workflows (`3` Starter Workflows) & Named Teams (`4` Teams)
+
+Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`, `/eos-flow`) and reusable rosters (`epic.py teams list|show|enable`)—every nested `include_workflow:` is cycle-checked and bounded (`max_depth <= 6`, `<= 40` cards, `loop.max_iterations <= 10`):
+
+| Workflow / Team | Kind | Team / Lead | Composition / Roster |
+| :--- | :--- | :--- | :--- |
+| `research-to-spec` | Composable Workflow | `research_lab` | `breakthrough-discovery` → `dialectical-panel` → spec lock + `plan_gate` |
+| `full-sdlc-delivery` | Composable Workflow | `core_delivery` | `product-onramp` → `rigorous-design-loop` → hardened delivery + `docs_sync` + `qa_gate` |
+| `iterative-refinement-loop` | Bounded-Recursive Workflow | *(optional)* | Bounded `loop:` (`max_iterations: 3`, `evaluator-optimizer`, `on_stall: dialectical-panel`, driven by `epic.py loop evaluate`) |
+| `core_delivery` | Named Agent Team | `solutions_architect` | `solutions_architect`, `requirements_analyst`, `backlog_decomposer`, `security_auditor`, `technical_writer` |
+| `product_discovery` | Named Agent Team | `requirements_analyst` | `requirements_analyst`, `domain_expert`, `solutions_architect`, `backlog_curator` |
+| `program_governance` | Named Agent Team | `program_manager` | `program_manager`, `security_auditor`, `backlog_curator`, `technical_writer` |
+| `research_lab` | Named Agent Team | `scientist` | `scientist`, `researcher`, `breakthrough_strategist`, `domain_expert` |
+
+*(Teams also support first-class `human` / `human:<handle>` members or leads, and Dialectical Panels accept `--human-role observer|participant|moderator` and `--turn-mode moderated|round_robin|free_form` via `epic.py panel formats|plan|apply`.)*
+
+```sh
+# Preview & apply composable workflows, enable named teams, plan panels, or evaluate bounded loops
+python3 eos/epic.py teams list
+python3 eos/epic.py teams enable core_delivery --dry-run
+python3 eos/epic.py workflow list
+python3 eos/epic.py workflow plan research-to-spec --var topic="Zero-lock lease protocol"
+python3 eos/epic.py panel formats --json
+python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+```
+
+### Optional Generic Specialist Personas (`12` Built-In Roles)
+
+Browse and enable built-in SDLC, governance, and discovery personas with `epic.py personas catalog` and `epic.py personas enable <slug>` (each persona supports optional per-card assignment via `--persona <slug>` and composable `researcher` `research_access`):
 
 | Persona Slug | Write Authority | Default Role / Purpose |
 | :--- | :--- | :--- |
+| `backlog_curator` | Strictly read-only (`allowed_write_paths: []`) | Runs `$0` `epic.py backlog hygiene` and `eos recall` to audit duplicates, broken deps, and stale cards without editing files |
+| `backlog_decomposer` | Cards only (`specs/**/_eos/work/*.md`) | Decomposes stories into `<= 5` atomic DAG cards with wired `depends_on` and disjoint `owns_paths` |
+| `breakthrough_strategist` | Discovery / reports (`docs/research/**`, `specs/**/reports/**`) | Runs multi-strategy roadblock-breaking, assumption ledgers, and dialectical panel synthesis |
 | `codebase_mapper` | `docs/REPO_MAP.md` only | Read-only repository cartographer documenting modules, entrypoints, and test suites |
-| `requirements_analyst` | Docs / specs only | Synthesizes user journeys, constraints, non-goals, and Gherkin (`Given/When/Then`) acceptance criteria |
-| `solutions_architect` | Docs / specs only | Authors subsystem boundaries, API/data contracts, failure modes, and security posture |
-| `backlog_decomposer` | Cards / specs only | Decomposes stories into `<= 5` atomic DAG cards with wired `depends_on` and disjoint `owns_paths` |
-| `backlog_curator` | Backlog hygiene / metadata | Runs `$0` `epic.py backlog hygiene` and `eos recall` to resolve duplicates, broken deps, and stale cards |
-| `security_auditor` | Strictly read-only (`0` code diff) | Threat-model and trust-boundary audit with zero-diff verification receipt support |
+| `domain_expert` | Docs / specs only (`docs/**`, `specs/**`) | Subject-matter expert reviewing specs, terminology, edge cases, and real-world domain or regulatory constraints |
+| `program_manager` | Specs / docs only (`specs/**`, `docs/**`) | Coordinates cross-epic DAGs, sentinel waves, milestones, risks, bulk shifts, and digests |
+| `requirements_analyst` | Specs only (`specs/**`) | Synthesizes user journeys, constraints, non-goals, and Gherkin (`Given/When/Then`) acceptance criteria |
 | `researcher` | Docs / research notes (`research_access`) | Composable prior-art, literature, and external-evidence research capability |
-| `technical_writer` | Docs / handbooks / release notes | Updates living documentation, handbooks, `README.md`, and `CHANGELOG.md` within doc paths |
-| `breakthrough_strategist` | Discovery / spikes | Runs multi-strategy roadblock-breaking, assumption ledgers, and dialectical panel synthesis |
+| `scientist` | Research / specs / papers / experiments | Academic, theoretical, and empirical scientist designing falsifiable hypotheses, proofs, and reproducible experiments |
+| `security_auditor` | Strictly read-only (`allowed_write_paths: []`) | Threat-model and trust-boundary audit with zero-diff verification receipt support |
+| `solutions_architect` | Docs / specs only (`specs/**`, `docs/**`) | Authors subsystem boundaries, API/data contracts, failure modes, and security posture |
+| `technical_writer` | Living docs (`docs/**`, `README.md`, `QUICKSTART.md`, `CHANGELOG.md`, `docs/i18n/**`) | Updates living documentation, handbooks, `README.md`, and `CHANGELOG.md` within doc paths |
 
 **Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 

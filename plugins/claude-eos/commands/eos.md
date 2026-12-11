@@ -19,3 +19,4 @@ User goal / context (optional): `$ARGUMENTS`
 3. **Act or summarize:**
    - If `$ARGUMENTS` is empty: summarize active epics (`X/Y` done), top ready cards, pending Inbox/decisions, unread `.eos-board/` directives, and active worktrees.
    - If `$ARGUMENTS` specifies a goal: claim the matching card (`epic.py claim` with `--owns-paths`) before editing, implement cleanly, run `epic.py verify`, release (`epic.py release`), and checkpoint (`epic.py checkpoint`).
+4. **Companion slash commands:** Use `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-panel`, `/eos-flow`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` for focused EOS workflows.

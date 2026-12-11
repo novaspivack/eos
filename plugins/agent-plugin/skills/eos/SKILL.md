@@ -42,4 +42,4 @@ Read live Markdown state before acting (never rely on chat memory):
 
 ## 4. Companion Slash Commands
 
-Use `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` for focused EOS workflows.
+Use `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-panel`, `/eos-flow`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` for focused EOS workflows.

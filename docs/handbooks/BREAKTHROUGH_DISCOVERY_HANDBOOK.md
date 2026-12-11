@@ -17,7 +17,7 @@ EOS ships a **Multi-Strategy Breakthrough Discovery Toolkit** (`breakthrough-dis
 
 ---
 
-## 3. Strategy Selection Matrix (5 Complementary Strategies)
+## 3. Strategy Selection Matrix (8 Complementary Strategies)
 
 Choose at least **two** strategies per cycle based on the shape of the roadblock:
 
@@ -66,9 +66,13 @@ python3 eos/epic.py blueprint apply breakthrough-discovery --epic specs/EPIC_001
 python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template breakthrough-spike --var problem="Your stalled bug or theorem" --json
 ```
 
-### Launch a Multi-Round Dialectical Panel (Genius Team, Tiger Team, or Simulated User Panel)
+### Launch a Multi-Round Dialectical Panel (Genius Team, Tiger Team, Management, Board, or User Panel)
+
+You can launch a Dialectical Panel either directly via `epic.py panel` (or `/eos-panel`), via `blueprint apply dialectical-panel`, or as a single spike card. It supports catalog personas, ad-hoc lenses, and **live human participant seats** (`--human-role observer|participant|moderator` and `--turn-mode moderated|round_robin|free_form`, or `human_role` / `turn_mode` blueprint vars — pausing cleanly when the human is `participant` or `moderator` rather than simulating human answers):
 
 ```sh
+python3 eos/epic.py panel formats --json
+python3 eos/epic.py panel apply --epic specs/EPIC_001_APP --topic "Architecture or research question" --type genius_team --format open_dialectic --human-role observer --turn-mode moderated --rounds 3-10
 python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture or research question" --var panel_type=genius_team --var panelists="Physicist, Mathematician, Information Theorist, Philosopher" --var min_rounds=3 --var max_rounds=10
 ```
 
@@ -81,6 +85,7 @@ python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template dialectic
 ### Query Recommendations Directly (`$0` Offline)
 
 ```sh
+python3 eos/epic.py methodology list --json
 python3 eos/epic.py methodology recommend "blocked after 2 rewinds on distributed consensus deadlock" --json
 ```
 
@@ -96,7 +101,7 @@ python3 eos/epic.py methodology recommend "blocked after 2 rewinds on distribute
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `25` card templates, `18` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), and `9` optional specialist personas.
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `25` card templates, `18` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), `3` composable starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`), `4` named agent teams, and `12` optional specialist personas.
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, dependency waves, Cold-Eye & Align audits, and backlog hygiene.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Negative Memory archives that feed `breakthrough-discovery` Dead Lists.
 - **[Hybrid Recall, `wake_on:` Triggers & Bake-Off Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Searching past lessons via `eos recall` and comparing candidate approaches via `eos bakeoff`.

@@ -8,7 +8,7 @@
 > **EOS is the agentic nervous system.**
 > **A breakthrough cross-platform coordination layer for AI agents and swarms.**
 
-**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1100--2026-12-11) for `v1.9.3` → `v1.10.0` release notes).
+**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1100--2026-12-11) for `v1.9.3` → `v1.10.0` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
@@ -61,7 +61,7 @@ Every install copies the **full EOS runtime** (`eos/`), agent rules (`EOS_AGENT_
 | Domain modules (`--with-module <name>`) | Repeatable opt-in modules: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Specialized Autopilot dispatch, research, GitHub Issues/PR sync, Jira/Linear/Trello/Notion/CRM/Sentry/CI working sets, proof, release, or ops workflows |
 | Global Trusted CLI (`scripts/install_global.py`) | Read-only `~/.eos/trusted/` + `~/.eos/bin/eos` launcher | Multi-Repo Portfolio mode & zero-trust verification of external repos |
 | PyPI CLI Package (`pip install epic-operating-system`) | Standalone `eos` and `eos-mcp` commands on `PATH` with zero-trust import isolation | Instant CLI, MCP server (`uvx` / `eos-mcp`), `$0` `eos sim-lab`, and Hermes / MCP Registry clients |
-| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`), `14` native `/eos*` slash commands (adding `/eos-govern`) + `15` skills & lean pointer rule |
+| IDE Plugin Bundle (`scripts/install_plugin.py`) | Antigravity plugin (`~/.gemini/config/plugins/eos/`) or Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp snippets (`--target all --upgrade` refreshes installed IDEs) | 1-command MCP (`cos`, `67` tools), `16` native `/eos*` slash commands (adding `/eos-panel`, `/eos-flow`, `/eos-govern`) + `17` skills & lean pointer rule |
 
 ```sh
 # 10-second onboarding via uvx (preview read-only X-Ray first with --dry-run)
@@ -284,11 +284,11 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 
 | MCP Profile | Tool Count | Capabilities & Safety Boundaries |
 | :--- | :--- | :--- |
-| **`readonly`** | `27` tools | Status, ready queue, card reads, `O(N)` GraphRAG recall (`eos_recall_related`), model router & skill catalog status (`eos_models_status`, `eos_skills_catalog_search`), cross-repo status (`eos_cross_repo_status`), `L0..L4` check (`eos_mandate_check_change`), Autopilot/Reflex/Skills status, PR Proof Gate (`eos_check_pr_proof`), linked worktree inspection, FinOps leaderboard, dirty worktree diffs, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `8` privacy-filtered `eos://` resources. |
-| **`owner_readonly`** | `27` tools | Same `27` read-only tools plus owner-authorized private-stream read access for remote personal assistants over loopback HTTP MCP (`eos mcp serve --transport http`). |
+| **`readonly`** | `33` tools | Status, ready queue, card reads, `O(N)` GraphRAG recall (`eos_recall_related`), backlog hygiene & bulk previews (`eos_backlog_hygiene`, `eos_bulk_preview`), personas/teams/workflows inspection (`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`), model router & skill catalog status (`eos_models_status`, `eos_skills_catalog_search`), cross-repo status (`eos_cross_repo_status`), `L0..L4` check (`eos_mandate_check_change`), Autopilot/Reflex/Skills status, PR Proof Gate (`eos_check_pr_proof`), linked worktree inspection, FinOps leaderboard, dirty worktree diffs, search, board snapshot, trust/usage checks, rule/sentinel/orchestrator ticks, webhook status, PII-redacted `eos_ops_due`, and `8` privacy-filtered `eos://` resources. |
+| **`owner_readonly`** | `33` tools | Same `33` read-only tools plus owner-authorized private-stream read access for remote personal assistants over loopback HTTP MCP (`eos mcp serve --transport http`). |
 | **`inbox_only`** | `1` tool | Blind write-only `eos_intake_add` (`inbox_intake` tier) for external email bridges, `support@epicos.dev` back office, Workspace Gemini flows, and Slack/Discord bots; denies all `read`, `cos_write`, `execution_claim`, and `resources/list` access. |
-| **`cos`** *(default)* | `61` tools | Adds quarantined intake (`eos_intake_add`), quarantined external skill proposals (`eos_skills_propose_external`), cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), worktree GC (`eos_worktree_gc`), archive-before-reset rewind (`eos_rewind_card`), reversible card archive/trash (`eos_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` global kill-switch (`eos_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts & email actions, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
-| **`full`** | `63` tools | Adds `eos_claim` and `eos_release`; typed `effect_class` & `outcome_state` metadata with all safety, constitutional, and quota gates enforced and `HUMAN_ONLY_ESCAPE_TOOLS` denied across all `5` profiles. |
+| **`cos`** *(default)* | `67` tools | Adds quarantined intake (`eos_intake_add`), quarantined external skill proposals (`eos_skills_propose_external`), cards/bugs/comments, atomic backlog promotion (`eos_promote_card`), worktree GC (`eos_worktree_gc`), archive-before-reset rewind (`eos_rewind_card`), reversible card archive/trash (`eos_card_archive`/`unarchive`/`trash`/`restore`), `<= 5s` global kill-switch (`eos_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts & email actions, Owner Inbox directives, Board posts, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, and checkpoints. |
+| **`full`** | `69` tools | Adds `eos_claim` and `eos_release`; typed `effect_class` & `outcome_state` metadata with all safety, constitutional, and quota gates enforced and `HUMAN_ONLY_ESCAPE_TOOLS` denied across all `5` profiles. |
 
 - **Strict Non-Autopilot Zero-Tax Default + Opt-In Governance:** EOS adds zero governance friction or `DOC-19` noise until you opt in with `/eos-govern` or `eos/mandates.yaml` (backed by the agent-immutable `Layer 0.5` Default EOS AI Constitution, 9 mandate templates, 8 monotonic dials, and Causal Decision Rollback). See the [Autonomous Project Lifecycle Handbook](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
@@ -305,12 +305,15 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 Explore the 16-epic **Demo Project**, inspect built-in card templates and loop blueprints, stress-test live multi-IDE coordination in a 30-second **Collision Lab**, or run EOS's static AST and formal verification checks locally ([Verification Report](docs/VERIFICATION.md) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
-# 1. Tour the 16-epic Demo Project and inspect 25 card templates / 9 mandate templates / 18 loop blueprints / 9 optional personas
+# 1. Tour the 16-epic Demo Project and inspect 25 card templates / 9 mandate templates / 18 loop blueprints / 3 starter workflows / 4 teams / 12 optional personas
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
 python3 framework/epic.py blueprint list
+python3 framework/epic.py workflow list
+python3 framework/epic.py teams list
 python3 framework/epic.py personas catalog
+python3 framework/epic.py methodology list --json
 
 # 2. Spin up a disposable multi-IDE Collision Lab and 6-process OS Metaswarm simulator
 python3 examples/collision-lab/create_lab.py --output /tmp/eos-collision-lab
@@ -550,6 +553,12 @@ python3 eos/epic.py skills catalog list
 python3 eos/epic.py models status --json
 python3 eos/epic.py personas list
 python3 eos/epic.py personas catalog
+python3 eos/epic.py teams list
+python3 eos/epic.py workflow list
+python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 eos/epic.py panel formats --json
+python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 python3 eos/epic.py service render --json
 python3 eos/epic.py ops due --days 14
 python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images

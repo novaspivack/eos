@@ -84,7 +84,9 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "docs/REPO_MAP.md",
         "25` card templates",
         "18` loop blueprints",
-        "9` optional specialist personas",
+        "3` composable & bounded-recursive starter workflows",
+        "4` named agent teams",
+        "12` optional specialist personas",
         "evaluator-optimizer",
         "eos_models_status",
         "eos_skills_catalog_search",
@@ -254,7 +256,7 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-19",
-        "`27` readonly / `27` owner_readonly / `1` inbox_only / `61` cos / `63` full",
+        "`33` readonly / `33` owner_readonly / `1` inbox_only / `67` cos / `69` full",
         "63 Lean 4",
         "550",
         "10 TLA+",
@@ -292,7 +294,10 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "93 FAQs",
         "18` blueprints",
         "25` card templates",
-        "9` optional specialist personas",
+        "12` optional specialist personas",
+        "4` named teams",
+        "3` composable starter workflows",
+        "lightweight core by default",
         "wait-card",
         "push_policy",
     ):
@@ -457,11 +462,12 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     assert "related_repos" in res_opt_c["reply"]
     assert "epic.py lease" in res_opt_c["reply"]
 
-    # 13. v1.10.0 Personas, Backlog Hygiene, Bulk Ops, Breakthrough Discovery & Dialectical Panels
+    # 13. v1.10.0 Personas, Teams, Composable Workflows, Panels, Backlog Hygiene, Bulk Ops & Breakthrough Discovery
     for prompt, expected_tokens in (
-        ("How do personas catalog, personas enable, and product-onramp work?", ["personas catalog", "product-onramp", "codebase_mapper"]),
+        ("How do personas catalog, personas enable, teams list, and product-onramp work?", ["personas catalog", "product-onramp", "codebase_mapper", "core_delivery"]),
+        ("How do workflow plan, loop evaluate, methodology recommend, and /eos-flow work?", ["research-to-spec", "loop evaluate", "methodology", "/eos-flow"]),
         ("How do epic.py backlog hygiene and epic.py bulk work?", ["backlog hygiene", "eos_bulk.py", "PRIV-06"]),
-        ("How do breakthrough-discovery and dialectical-panel work?", ["breakthrough-discovery", "dialectical-panel", "BREAKTHROUGH_DISCOVERY_HANDBOOK.md"]),
+        ("How do breakthrough-discovery and dialectical-panel work?", ["breakthrough-discovery", "dialectical-panel", "BREAKTHROUGH_DISCOVERY_HANDBOOK.md", "/eos-panel"]),
     ):
         r_v110 = eos_control.handle_chat_message(repo, snap, prompt, writable=False)
         assert "EOS_ASSISTANT_KNOWLEDGE.md" in r_v110["reply"]

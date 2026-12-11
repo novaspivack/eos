@@ -4,15 +4,15 @@
 Supports ten IDE/agent targets (plus ``all --upgrade``) using pure Python 3.10+ stdlib:
 - ``antigravity``: installs ``plugins/antigravity-eos/`` into ``<prefix>/plugins/eos/``
   (default ``~/.gemini/config``).
-- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, 14 native
+- ``claude``: writes dedicated non-clobbering MCP/skill/rule snippets, 16 native
   ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
   (default ``~/.claude``).
-- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets, 14
+- ``cursor``: writes dedicated non-clobbering MCP/skill/``.mdc`` rule snippets, 16
   ``commands/eos*.md`` slash commands, and ``.eos-plugin.json`` under ``<prefix>``
   (default ``~/.cursor``).
 - ``codex``: writes dedicated non-clobbering MCP TOML+JSON, skill, AGENTS snippets, and
   ``.eos-plugin.json`` under ``<prefix>`` (default ``~/.codex``).
-- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill, 14
+- ``opencode``: writes dedicated non-clobbering OpenCode ``mcp.eos`` snippet, skill, 16
   ``commands/eos*.md`` slash commands, ``eos-opencode.snippet.md``, and ``.eos-plugin.json``
   under ``<prefix>`` (default ``~/.config/opencode``).
 - ``cline``: writes dedicated non-clobbering MCP/skill/``eos-cline.snippet.md`` snippets and

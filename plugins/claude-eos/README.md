@@ -20,8 +20,8 @@ eos --version
 ## Included Components & Optional Local MCP Server
 
 - **Workflow Skill (`skills/eos-workflow/SKILL.md`):** On-demand guide for EOS state rehydration, atomic work-card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push checks.
-- **14 Native Slash Commands (`commands/eos*.md`):** `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` with `$ARGUMENTS` support.
-- **Optional Local Stdio MCP Server:** Claude Code users who want the 51 Chief of Staff MCP tools (`readonly` 25, `owner_readonly` 25, `inbox_only` 1, `cos` 51, `full` 53) can register the local stdio server in one command (or install via `/plugin marketplace add novaspivack/eos`):
+- **16 Native Slash Commands (`commands/eos*.md`, plus `eos-workflow.md`):** `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-panel`, `/eos-flow`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` with `$ARGUMENTS` support.
+- **Optional Local Stdio MCP Server:** Claude Code users who want the 67 Chief of Staff MCP tools (`readonly` 33, `owner_readonly` 33, `inbox_only` 1, `cos` 67, `full` 69) can register the local stdio server in one command (or install via `/plugin marketplace add novaspivack/eos`):
 
 ```bash
 claude mcp add eos -- eos mcp serve --profile cos

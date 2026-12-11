@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "eos",
   "version": "1.10.0",
-  "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (readonly 27, owner_readonly 27, inbox_only 1, cos 61, full 63) for AI agents and swarms.",
+  "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP tools (readonly 33, owner_readonly 33, inbox_only 1, cos 67, full 69) for AI agents and swarms.",
   "author": {
     "name": "Nova Spivack",
     "url": "https://github.com/novaspivack"

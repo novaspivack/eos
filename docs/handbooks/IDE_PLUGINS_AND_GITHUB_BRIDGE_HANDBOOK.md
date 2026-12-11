@@ -19,7 +19,7 @@ Install official EOS plugin and skill bundles across your favorite AI coding edi
 
 This handbook covers two tightly paired capabilities that connect EOS to your coding tools and GitHub repositories:
 
-- **Official EOS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering EOS MCP wiring, lean pointer rules, and 14 `/eos*` slash commands across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
+- **Official EOS IDE Plugins & Marketplace Bundles:** A pure-Python, non-clobbering installer and six-ecosystem marketplace pack delivering EOS MCP wiring, lean pointer rules, and 16 `/eos*` slash commands (`17` skills total with `eos-workflow`) across Antigravity, Claude Code, Grok Build (Cursor), OpenAI Codex, OpenCode, Cline, Roo Code, Zed, Block Goose, Sourcegraph Amp, and Hermes Agent.
 - **Two-Way GitHub Bridge & PR Proof Gate:** An optional, offline-deterministic GitHub module (`github_bridge`) plus reusable GitHub Actions workflows that turn labeled GitHub Issues into fenced EOS cards, detect open/closed drift, and publish `Verified by EOS` PR Proof Packets with SHA-256 verification receipts.
 
 ### What Problem It Solves
@@ -44,7 +44,7 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 
 - **Global Trusted CLI:** Your read-only (`0444`) EOS runtime installed at `~/.eos/bin/eos` and `~/.eos/trusted/`. IDE plugins point here rather than executing untrusted scripts inside cloned repositories.
 - **Three-Layer Zero-Conflict Architecture:** Keeps per-repo EOS scripts, the Global Trusted CLI, and user-level IDE plugin files completely decoupled so upgrading one never breaks the others.
-- **Native `/eos` Slash Command Pack:** Fourteen focused slash commands (plus the core `eos-workflow` skill) that keep everyday non-EOS chats lightweight and load EOS discipline only when invoked.
+- **Native `/eos` Slash Command Pack:** Sixteen focused slash commands (plus the core `eos-workflow` skill for `17` bundled skills) that keep everyday non-EOS chats lightweight and load EOS discipline only when invoked.
 - **`github_bridge` Module:** An opt-in, network-free domain module enabled per repository via `--with-module github_bridge` that maps GitHub Issues into `todo` cards and renders collapsible `<!-- eos-pr-summary -->` receipt tables.
 
 [↑ Back to Top](#table-of-contents)
@@ -69,7 +69,7 @@ Think of the IDE + GitHub integration as **three cleanly separated layers** conn
 
 Follow how a repository maintainer wires up IDE plugins and two-way GitHub sync from scratch:
 
-1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.eos/bin/eos` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 14 `/eos*` slash commands.
+1. **Install the Global Trusted CLI and IDE plugins:** The maintainer installs `~/.eos/bin/eos` once via `install_global.py`, then runs `install_plugin.py --target antigravity` (and `--target cursor` for a teammate's editor). Both IDEs now share the same out-of-repo MCP server and 16 `/eos*` slash commands.
 2. **Enable `github_bridge` and CI workflows:** In the repository, the maintainer enables `--with-module github_bridge` and copies `eos-github-bridge.yml` and `eos-pr-proof.yml` into `.github/workflows/`.
 3. **Issue-to-card automation:** A user files GitHub Issue `#42` ("Fix webhook timeout on retry") and a maintainer applies the `bug` and `p1` labels. The `issue-bridge` job runs `epic.py gh import-issue --stdin`, infers stage `BUG` and severity `P1`, fences the body inside `<untrusted_external>`, and commits card `BUG-02` cleanly.
 4. **Live mid-turn directive during fix:** While an agent is fixing `BUG-02` in Antigravity, the maintainer posts a `high`-priority steering note on `.eos-board/messages.jsonl`. On the next turn, the `PreInvocation` hook injects `<MSG-ID>` automatically; the agent replies via `board post` and advances its cursor via `board ack --up-to`.
@@ -226,22 +226,22 @@ EOS ships a self-contained official plugin bundle under [plugins/antigravity-eos
 
 | Target IDE (`--target`) | Default Install Prefix | Artifacts Written | User Files Never Clobbered |
 | :--- | :--- | :--- | :--- |
-| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md` + 14 `/eos*` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
-| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 14 `commands/eos*.md`, `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
-| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, 14 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
+| **`antigravity`** | `~/.gemini/config` | Complete bundle under `<prefix>/plugins/eos/` (`plugin.json`, `hooks.json`, `hooks/eos_board_poll.py`, `hooks/eos_card_guard.py`, `assets/logo.svg`, `mcp_config.json`, `skills/eos-workflow/SKILL.md` + 16 `/eos*` skills = `17` skills, `rules/AGENTS.md`) | Existing `mcp_config.json` or custom user rules |
+| **`claude`** | `~/.claude` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md` (+ `eos-workflow.md`), `eos-claude.snippet.md`, `.eos-plugin.json` | `~/.claude.json`, `~/.claude/settings.json`, `CLAUDE.md`, custom `commands/` |
+| **`cursor`** | `~/.cursor` | `eos-mcp.snippet.json`, `rules/eos.mdc` (`alwaysApply: true`), `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md`, `.eos-plugin.json` | `~/.cursor/mcp.json`, existing `.mdc` rules, custom `commands/` |
 | **`codex`** | `~/.codex` | `eos-mcp.snippet.toml`, `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-agents.snippet.md`, `.eos-plugin.json` | `~/.codex/config.toml`, `~/.codex/AGENTS.md` |
-| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 14 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
+| **`opencode`** | `~/.config/opencode` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, 16 `commands/eos*.md`, `eos-opencode.snippet.md`, `.eos-plugin.json` | Existing `opencode.json`, `opencode.md`, custom `commands/` |
 | **`cline`** | `~/.cline` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-clinerules.snippet.md`, `.eos-plugin.json` | Existing `.clinerules` or MCP settings |
 | **`roo`** | `~/.roo` | `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-roo-rules.snippet.md`, `.eos-plugin.json` | Existing `.roo/rules/` or MCP settings |
 | **`zed`** | `~/.config/zed` | `eos-mcp.snippet.json` (`context_servers.eos`), `skills/eos-workflow/SKILL.md`, `eos-zed.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `.rules` |
 | **`goose`** | `~/.config/goose` | `eos-mcp.snippet.yaml` (`extensions.eos`), `eos-mcp.snippet.json`, `skills/eos-workflow/SKILL.md`, `eos-goose.snippet.md`, `.eos-plugin.json` | Existing `config.yaml`, `.goosehints` |
 | **`amp`** | `~/.amp` | `eos-mcp.snippet.json` (`amp.mcpServers.eos`), `skills/eos-workflow/SKILL.md`, `eos-amp.snippet.md`, `.eos-plugin.json` | Existing `settings.json`, `AGENTS.md` |
 
-The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill and the 14-command `/eos` Slash Command Pack (`15` skills total) so everyday non-EOS chats stay fast.
+The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and passes `epic.py check-rules --strict` cleanly, offloading detailed command steps into the on-demand `eos-workflow` skill and the 16-command `/eos` Slash Command Pack (`17` skills total) so everyday non-EOS chats stay fast.
 
-### Native `/eos` Slash Command Pack (14 Commands, 15 Skills with `eos-workflow`)
+### Native `/eos` Slash Command Pack (16 Commands, 17 Skills with `eos-workflow`)
 
-`install_plugin.py` ships 14 focused slash commands (plus `eos-workflow` for `15` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
+`install_plugin.py` ships 16 focused slash commands (plus `eos-workflow` for `17` Antigravity/Agent-Plugin skills) — installed as `skills/<cmd>/SKILL.md` for Antigravity (and `plugins/agent-plugin/skills/`) and as `commands/<cmd>.md` (`$ARGUMENTS`-aware) for Claude Code (`~/.claude/commands/`), Cursor (`~/.cursor/commands/`), and OpenCode (`~/.config/opencode/commands/`):
 
 | Command | Purpose |
 | :--- | :--- |
@@ -255,6 +255,8 @@ The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and 
 | **`/eos-top`** | Run `eos top --once --plain` and `eos usage leaderboard` and summarize live fleet + FinOps rankings in chat |
 | **`/eos-plan`** | Turn a goal into a numbered `EPIC_<EEE>_<XXX>` with Master Orchestration, child specs, DAG-wired cards, and `validate --strict` |
 | **`/eos-crucible`** | Multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions |
+| **`/eos-panel`** | Multi-round Dialectical Panel (`3–10` moderated rounds, `>= 3` members, default `5`) with catalog, ad-hoc, and live human participant seats (`human_role`, `turn_mode`) |
+| **`/eos-flow`** | Preview and apply opt-in composable & bounded-recursive workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) + named teams |
 | **`/eos-audit`** | Cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit citing `path:line` (`P0`/`P1`/`P2`) |
 | **`/eos-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
 | **`/eos-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
@@ -292,12 +294,12 @@ In addition to the local `install_plugin.py` installer, EOS ships ready-to-insta
 
 | Ecosystem | Manifest / Package Files | Install / Discovery Surface |
 | :--- | :--- | :--- |
-| **Antigravity Marketplace** | [plugins/antigravity-eos/plugin.json](../../plugins/antigravity-eos/plugin.json), [hooks.json](../../plugins/antigravity-eos/hooks.json), [hooks/eos_board_poll.py](../../plugins/antigravity-eos/hooks/eos_board_poll.py) | Local installer (`--target antigravity`) or Antigravity plugin marketplace (`$schema` + structured `author` + `PreInvocation` hook) |
+| **Antigravity Marketplace** | [plugins/antigravity-eos/plugin.json](../../plugins/antigravity-eos/plugin.json), [hooks.json](../../plugins/antigravity-eos/hooks.json), [hooks/eos_board_poll.py](../../plugins/antigravity-eos/hooks/eos_board_poll.py), [hooks/eos_card_guard.py](../../plugins/antigravity-eos/hooks/eos_card_guard.py) | Local installer (`--target antigravity`) or Antigravity plugin marketplace (`$schema` + structured `author` + `PreInvocation` & `PreToolUse` hooks) |
 | **Nous Research Hermes Agent** | [plugins/hermes-eos/plugin.yaml](../../plugins/hermes-eos/plugin.yaml), [__init__.py](../../plugins/hermes-eos/__init__.py), [hermes-plugin-catalog-eos.yaml](../../examples/integrations/hermes-plugin-catalog-eos.yaml) | Hermes community plugin catalog (`tier: community`, `category: automation`, pure-stdlib wrapper) |
 | **Claude Code Marketplace** | [.claude-plugin/marketplace.json](../../.claude-plugin/marketplace.json), [.claude-plugin/plugin.json](../../.claude-plugin/plugin.json) | Claude Code `/plugin marketplace add novaspivack/eos` |
 | **Cursor / Grok Build Marketplace** | [.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json) | Cursor / Grok Build plugin directory (`displayName`, `skills`, `mcpServers`) |
 | **OpenAI Codex CLI & `skills.sh`** | `.agents/skills/eos-workflow/SKILL.md` | `npx skills add novaspivack/eos` and native Codex repository skill auto-discovery |
-| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 23 tools / `inbox_only` 1 tool / `cos` 41 tools / `full` 43 tools, `8` `eos://` resources) |
+| **Official MCP Registry** | [server.json](../../server.json) | `io.github.novaspivack/eos` (`stdio` transport; `readonly` 33 tools / `owner_readonly` 33 tools / `inbox_only` 1 tool / `cos` 67 tools / `full` 69 tools, `8` `eos://` resources) |
 
 *(Lean ecosystem integration recipes also live under [`examples/integrations/`](../../examples/integrations/README.md): [Factory & Google Jules](../../examples/integrations/factory-and-jules.md), [Repomix, DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md), [Alook & Discord Software Factory](../../examples/integrations/alook-and-discord-factory.md), and [The Harness / Ghost Bot & ACP](../../examples/integrations/the-harness-and-acp.md).)*
 
