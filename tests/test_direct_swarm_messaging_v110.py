@@ -838,7 +838,7 @@ def test_board_watch_wake_on_message_missing_board_dir_until_created(
         ]
     )
     assert rc_empty == 0
-    assert "TIMEOUT (0 unread for program-lead)" in capsys.readouterr().out
+    assert "TIMEOUT (0 unread/events for program-lead)" in capsys.readouterr().out
     assert not bdir.exists()
 
     # Background creation of .eos-board/messages.jsonl wakes watcher immediately with exit 12
