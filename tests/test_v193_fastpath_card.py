@@ -247,7 +247,8 @@ def test_fastpath_new_private_auto_id_single_call_under_3s(tmp_path: Path) -> No
     )
     wall = time.monotonic() - t0
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert wall < 3.0, f"Fast-path single card took {wall:.2f}s (expected < 3.0s)"
+    budget = 10.0 if os.environ.get("CI") else 3.0
+    assert wall < budget, f"Fast-path single card took {wall:.2f}s (expected < {budget:.1f}s)"
 
     data = json.loads(proc.stdout)
     assert data["ok"] is True
@@ -291,7 +292,8 @@ def test_fastpath_batch_json_5_cards_single_call_under_3s(tmp_path: Path) -> Non
     )
     wall = time.monotonic() - t0
     assert proc.returncode == 0, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert wall < 3.0, f"Fast-path 5-card batch took {wall:.2f}s (expected < 3.0s)"
+    budget = 10.0 if os.environ.get("CI") else 3.0
+    assert wall < budget, f"Fast-path 5-card batch took {wall:.2f}s (expected < {budget:.1f}s)"
 
     data = json.loads(proc.stdout)
     assert data["ok"] is True

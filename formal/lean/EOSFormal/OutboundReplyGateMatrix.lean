@@ -375,7 +375,7 @@ theorem untrusted_actor_always_denied (humanApp toctouOk rateOk redacted : Bool)
     evaluateOutboundReplyGate OutboundActor.untrusted humanApp toctouOk rateOk redacted ch vis =
       OutboundReplyDecision.deny_untrusted_actor := by
   rw [table_matches_model]
-  rfl
+  cases redacted <;> cases ch <;> cases vis <;> cases humanApp <;> cases toctouOk <;> cases rateOk <;> rfl
 
 /-- Autonomous agents (`agent`) NEVER perform live external sends regardless of flags. -/
 theorem autonomous_agent_never_live_sends (humanApp toctouOk rateOk redacted : Bool) (ch : OutboundChannel) (vis : OutboundVisibility) :

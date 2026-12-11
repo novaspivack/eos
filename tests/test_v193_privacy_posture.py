@@ -102,6 +102,10 @@ def test_pii_patterns_luhn_and_allowed_emails() -> None:
     assert eos_secret_patterns.has_raw_credential(f"ssn: {ssn}") is True
     assert eos_secret_patterns.has_raw_credential(f"card: {valid_pan}") is True
     assert eos_secret_patterns.has_raw_credential(f"not a card: {invalid_pan}") is False
+    # EOS timestamp-based IDs (WAIT-/MSG-/EVT-) that happen to satisfy Luhn MUST NOT false-positive as PANs
+    assert eos_secret_patterns.has_raw_credential("wait_id: WAIT-20261211-012855-abcdef") is False
+    assert eos_secret_patterns.has_raw_credential("msg_id: MSG-20261211-012848-deadbe") is False
+    assert eos_secret_patterns.scan_pii("WAIT-20261211-012855-abcdef MSG-20261211-012848-deadbe") == []
 
     # Allowed public emails are skipped
     text = "Contact press@example.com or private.lead@customer.org or 415-555-0199"

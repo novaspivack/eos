@@ -72,7 +72,16 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _US_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[-.\s]?)?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d)")
 _SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
-_PAN_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
+_PAN_RE = re.compile(
+    r"(?<![A-Za-z0-9-])(?:"
+    r"4\d{3}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}"
+    r"|5[1-5]\d{2}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}"
+    r"|2(?:2[2-9]\d|[3-6]\d{2}|7[01]\d|720)[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}"
+    r"|3[47]\d{2}[ -]?\d{6}[ -]?\d{5}"
+    r"|3(?:0[0-5]|095|[689]\d|5(?:2[89]|[3-8]\d))\d[ -]?\d{4,6}[ -]?\d{4,6}"
+    r"|6(?:011|2\d{2}|4[4-9]\d|5\d{2})[ -]?\d{4}[ -]?\d{4}[ -]?\d{4,7}"
+    r")(?![A-Za-z0-9-])"
+)
 
 PII_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Email address", _EMAIL_RE),

@@ -15,4 +15,5 @@ jobs:
   eos-proof:
     uses: novaspivack/eos/.github/workflows/eos-pr-proof-reusable.yml@v1
     with:
+      strict: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
       fail-on-unlinked: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}

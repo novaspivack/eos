@@ -53,6 +53,7 @@ def evalTopControlModel
     else if !conf then TopActionDecision.deny_requires_confirmation
     else TopActionDecision.allow_mutating_action
 
+set_option maxHeartbeats 1000000 in
 /-- `eos top` keystroke control gate decision table exported directly from
     `eos_top.evaluate_top_action_gate` (all 1536 finite states). -/
 def evaluateTopActionGate :
