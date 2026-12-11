@@ -9,10 +9,10 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
-| S2 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| S3 | 1 | 0 | 0 | 4 | 0 | 0 | 0 | 5 |
+| S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S3 | 0 | 1 | 0 | 4 | 0 | 0 | 0 | 5 |
 | S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **1** | **2** | **0** | **19** | **0** | **0** | **0** | **22** |
+| **Total** | **0** | **2** | **0** | **20** | **0** | **0** | **0** | **22** |
 
 ## Spec coverage
 
@@ -44,7 +44,7 @@
 |---|---|---|---|---|---|---|---|
 | [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | done | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
 | [S2-02](../work/S2-02.md) | Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60 ExternalSkillAdmissionGateMatrix (192 States) on v4.14.0, AST Ratchets & Chaos Fuzzing | done | — | formal-router-skills | — | G2 | S1-04, S1-05, S1-06, S2-01 |
-| [S2-03](../work/S2-03.md) | Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorClaimGateMatrix on v4.14.0 (62 Modules), 10 TLA+ Models (20 Configs), AST Ratchets & Chaos Fuzz | in_progress | — | formal-option-c | — | G2 | S1-07, S1-08, S1-09, S1-10 |
+| [S2-03](../work/S2-03.md) | Lean 4 #61 RemoteCasLeaseGateMatrix + #62 ForkContributorClaimGateMatrix on v4.14.0 (62 Modules), 10 TLA+ Models (20 Configs), AST Ratchets & Chaos Fuzz | done | — | formal-option-c | — | G2 | S1-07, S1-08, S1-09, S1-10 |
 
 ### S3
 
@@ -54,7 +54,7 @@
 | [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | done | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
 | [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | done | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | done | — | docs-i18n | — | G3 | S3-03 |
-| [S3-05](../work/S3-05.md) | Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge, 14-File docs/i18n/ & VERIFICATION.md Sync (62 Lean 4 / 10 TLA+) | todo | — | docs-option-c | — | G3 | S2-03 |
+| [S3-05](../work/S3-05.md) | Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge, 14-File docs/i18n/ & VERIFICATION.md Sync (62 Lean 4 / 10 TLA+) | in_progress | — | docs-option-c | — | G3 | S2-03 |
 
 ### S4
 

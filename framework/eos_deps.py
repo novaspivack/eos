@@ -1584,7 +1584,11 @@ def _parse_cargo_toml(
 # ---------------------------------------------------------------------------
 
 
-def _collect_local_python_modules(repo_root: Path, scan_roots: Sequence[Path]) -> set[str]:
+def _collect_local_python_modules(
+    repo_root: Path,
+    scan_roots: Sequence[Path],
+    discovered_py_files: Sequence[Path] = (),
+) -> set[str]:
     """Identify first-party Python module/package names inside ``repo_root`` to prevent false positives."""
     local_mods: set[str] = set()
     candidates = [repo_root, repo_root / "src", repo_root / "framework", *scan_roots]
@@ -1598,11 +1602,53 @@ def _collect_local_python_modules(repo_root: Path, scan_roots: Sequence[Path]) -
                 if item.is_file() and item.suffix == ".py":
                     local_mods.add(item.stem)
                 elif item.is_dir() and not item.name.startswith((".", "_")):
-                    if (item / "__init__.py").is_file() or any(item.glob("*.py")):
+                    has_direct_py = (item / "__init__.py").is_file() or any(item.glob("*.py"))
+                    has_nested_py = False
+                    if not has_direct_py and item.name not in _DEFAULT_SKIP_DIRS:
+                        for sub in item.iterdir():
+                            if (
+                                not sub.is_symlink()
+                                and sub.is_dir()
+                                and not sub.name.startswith((".", "_"))
+                                and any(sub.glob("*.py"))
+                            ):
+                                has_nested_py = True
+                                break
+                    if has_direct_py or has_nested_py:
                         local_mods.add(item.name)
         except OSError:
             continue
+    for py_file in discovered_py_files:
+        if py_file.stem not in {"__init__", "__main__"} and not py_file.stem.startswith((".", "_")):
+            local_mods.add(py_file.stem)
     return local_mods
+
+
+def _handler_catches_import_error(handler: ast.ExceptHandler) -> bool:
+    """Return True if an ``except`` handler catches ``ImportError`` or ``ModuleNotFoundError``."""
+    htype = handler.type
+    if htype is None:
+        return False
+    names: list[str] = []
+    if isinstance(htype, ast.Name):
+        names.append(htype.id)
+    elif isinstance(htype, ast.Tuple):
+        for elt in htype.elts:
+            if isinstance(elt, ast.Name):
+                names.append(elt.id)
+    return any(n in {"ImportError", "ModuleNotFoundError"} for n in names)
+
+
+def _collect_optional_import_nodes(tree: ast.AST) -> set[int]:
+    """Return AST node ids of import statements guarded by ``try: ... except ImportError``."""
+    optional_ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try) and any(_handler_catches_import_error(h) for h in node.handlers):
+            for stmt in node.body:
+                for sub in ast.walk(stmt):
+                    if isinstance(sub, (ast.Import, ast.ImportFrom)):
+                        optional_ids.add(id(sub))
+    return optional_ids
 
 
 def _scan_python_imports(
@@ -1657,7 +1703,7 @@ def _scan_python_imports(
                     if not f_p.is_symlink():
                         py_files.append(f_p)
 
-    local_mods = _collect_local_python_modules(root_res, scan_roots)
+    local_mods = _collect_local_python_modules(root_res, scan_roots, py_files)
     imports_found: list[dict[str, Any]] = []
     seen_files: set[Path] = set()
 
@@ -1676,7 +1722,9 @@ def _scan_python_imports(
             warnings.append(f"Skipping Python AST scan on {rel_file}: {exc}")
             continue
 
+        optional_import_ids = _collect_optional_import_nodes(tree)
         for node in ast.walk(tree):
+            is_optional = id(node) in optional_import_ids
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     imports_found.append(
@@ -1686,6 +1734,7 @@ def _scan_python_imports(
                             "file": rel_file,
                             "lineno": getattr(node, "lineno", 0),
                             "sibling_stems": sibling_stems,
+                            "optional": is_optional,
                         }
                     )
             elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
@@ -1712,6 +1761,7 @@ def _scan_python_imports(
                                 "file": rel_file,
                                 "lineno": getattr(node, "lineno", 0),
                                 "sibling_stems": sibling_stems,
+                                "optional": is_optional,
                             }
                         )
                 else:
@@ -1723,6 +1773,7 @@ def _scan_python_imports(
                             "file": rel_file,
                             "lineno": getattr(node, "lineno", 0),
                             "sibling_stems": sibling_stems,
+                            "optional": is_optional,
                         }
                     )
 
@@ -2548,6 +2599,9 @@ def check_repo_dependencies(
                             ),
                         }
                     )
+
+            if imp.get("optional"):
+                continue
 
             if any(c in declared_python_pkgs for c in candidates):
                 continue
