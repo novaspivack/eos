@@ -1,0 +1,50 @@
+name: full-sdlc-delivery
+title: "Full SDLC Delivery Workflow (Onramp -> Design -> Harden -> Docs -> QA)"
+description: "End-to-end composable workflow from Product Onramp and Rigorous Design Loop through cross-seam hardening, living-docs sync, and QA sign-off."
+objective: "Take a feature from requirements and architecture on-ramp through rigorous design, hardened implementation, living-docs sync, and QA sign-off."
+vars:
+  product: "Target Product"
+  feature: "Target Feature"
+  surface: "Target UI Surface"
+  has_existing_code: "true"
+  include_security_precheck: "true"
+  mode: "product_workflow"
+  has_ui: "true"
+steps:
+  - key: onramp
+    include_workflow: product-onramp
+    vars:
+      product: "{{product}}"
+      has_existing_code: "{{has_existing_code}}"
+      include_security_precheck: "{{include_security_precheck}}"
+  - key: design
+    include_workflow: rigorous-design-loop
+    depends_on: [onramp]
+    vars:
+      feature: "{{feature}}"
+      mode: "{{mode}}"
+      surface: "{{surface}}"
+      has_ui: "{{has_ui}}"
+  - key: harden_and_verify
+    template: cross-seam-hunt
+    stage: S2
+    depends_on: [design]
+    tags: [hardening, cross-seam, verification]
+    title: "Implementation Hardening & Cross-Seam Sweep: {{feature}}"
+  - key: docs_sync
+    stage: S3
+    depends_on: [harden_and_verify]
+    tags: [docs, living-docs, sync]
+    title: "Living Docs & Index Sync: {{feature}}"
+    scope: |
+      Update adopted living documentation (`docs/`, `docs/000_INDEX.md`, handbooks, and CLI/API references)
+      to stay strictly synchronized with the implemented behavior of {{feature}}.
+    acceptance: |
+      All affected living documentation and indexes are updated and verified consistent with code and tests.
+  - key: qa_gate
+    template: human-gate
+    stage: S3
+    depends_on: [docs_sync]
+    tags: [qa-gate, signoff]
+    title: "QA Gate & Delivery Sign-Off: {{feature}}"
+    question: "Approve QA gate verification, living-docs sync, and final delivery for {{feature}}?"

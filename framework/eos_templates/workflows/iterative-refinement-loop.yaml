@@ -1,0 +1,34 @@
+name: iterative-refinement-loop
+title: "Bounded Iterative Refinement & Stall-Escalation Workflow"
+description: "Bounded evaluator-optimizer refinement loop with explicit exit contract and dialectical stall escalation."
+objective: "Iteratively build, evaluate, and refine an output against explicit acceptance criteria with bounded recursion and stall escalation."
+loop:
+  max_iterations: 3
+  exit_condition: "evaluator_pass == true and zero_p0_p1 == true"
+  on_stall: "dialectical-panel"
+  unroll: false
+vars:
+  artifact: "Target Deliverable"
+  rubric_path: "eval/rubric.yaml"
+  max_iterations: "3"
+  min_score: "0.85"
+steps:
+  - key: optimize
+    include_workflow: evaluator-optimizer
+    vars:
+      artifact: "{{artifact}}"
+      rubric_path: "{{rubric_path}}"
+      max_iterations: "{{max_iterations}}"
+      min_score: "{{min_score}}"
+  - key: stall_escalation_check
+    stage: S3
+    depends_on: [optimize]
+    tags: [bounded-loop, evaluator-optimizer, stall-escalation]
+    title: "Verify Exit Contract or Escalate Stall: {{artifact}}"
+    scope: |
+      Check whether {{artifact}} satisfied `evaluator_pass == true and zero_p0_p1 == true` within
+      `max_iterations=3` under a Green Autopilot budget zone. If stalled or regressed after the bounded
+      budget, escalate to `dialectical-panel` before any further refinement attempt.
+    acceptance: |
+      Exit contract `evaluator_pass == true and zero_p0_p1 == true` verified with zero P0/P1 findings,
+      or bounded stall escalation to `dialectical-panel` recorded cleanly.

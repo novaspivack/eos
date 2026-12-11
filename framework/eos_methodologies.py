@@ -194,6 +194,7 @@ VALID_METHODOLOGY_KINDS: tuple[str, ...] = (
     "card_template",
     "blueprint",
     "workflow",
+    "composable_workflow",
     "skill",
 )
 
@@ -251,10 +252,11 @@ _STOPWORDS: frozenset[str] = frozenset(
 
 _KIND_ORDER: dict[str, int] = {
     "workflow": 0,
-    "card_template": 1,
-    "blueprint": 2,
-    "skill": 3,
-    "handbook": 4,
+    "composable_workflow": 1,
+    "card_template": 2,
+    "blueprint": 3,
+    "skill": 4,
+    "handbook": 5,
 }
 
 _TOKEN_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -864,6 +866,67 @@ def _index_templates_and_blueprints(repo_root: Path, resolved_root: Path) -> lis
             }
         )
 
+    try:
+        wf_entries = eos_blueprints._discover_entries("workflows", repo_root=repo_root)
+    except Exception:
+        wf_entries = {}
+    for slug in sorted(wf_entries):
+        d = wf_entries[slug]
+        raw_path = Path(str(d.get("_path") or ""))
+        if not raw_path.is_file() or raw_path.is_symlink():
+            continue
+        try:
+            raw_text = _read_regular_file_nofollow(raw_path)
+        except OSError:
+            continue
+        title = _clean_single_line(str(d.get("title") or slug), max_len=100)
+        objective = _clean_single_line(str(d.get("objective") or ""), max_len=MAX_DESCRIPTION_CHARS)
+        desc = _clean_single_line(str(d.get("description") or objective or title), max_len=MAX_DESCRIPTION_CHARS)
+        req_mods = [str(m).strip() for m in (d.get("required_modules") or []) if str(m).strip()]
+        steps_raw = d.get("steps") if isinstance(d.get("steps"), list) else (
+            d.get("cards") if isinstance(d.get("cards"), list) else []
+        )
+        included_wfs = [
+            str(s.get("include_workflow")).strip()
+            for s in steps_raw
+            if isinstance(s, dict) and str(s.get("include_workflow") or "").strip()
+        ]
+        raw_tags = [
+            *[str(t).strip() for t in (d.get("tags") or []) if str(t).strip()],
+            *req_mods,
+            *included_wfs,
+            "composable",
+        ]
+        tags = list(dict.fromkeys(raw_tags))[:10]
+        out.append(
+            {
+                "id": f"composable_workflow:{slug}",
+                "name": slug,
+                "kind": "composable_workflow",
+                "description": desc,
+                "objective": objective,
+                "path": _display_path(raw_path, resolved_root),
+                "sha256": _sha256_text(raw_text),
+                "keywords": _bounded_keywords(
+                    slug,
+                    included_wfs,
+                    "workflow",
+                    "process",
+                    "composable",
+                    "loop",
+                    title,
+                    objective,
+                    desc,
+                    req_mods,
+                ),
+                "stage": "S1",
+                "tags": tags,
+                "included_workflows": included_wfs,
+                "has_loop": bool(isinstance(d.get("loop"), dict) and d.get("loop")),
+                "source": str(d.get("_source") or "builtin"),
+            }
+        )
+
     return out
 
 
@@ -1139,7 +1202,7 @@ def build_skill_sandbox_envelope(
 
 
 def _is_trusted_builtin_doc(kind: str, display_path: str) -> bool:
-    if kind not in ("handbook", "card_template", "blueprint", "workflow"):
+    if kind not in ("handbook", "card_template", "blueprint", "workflow", "composable_workflow"):
         return False
     norm = _normalize_rel_path(display_path).lower()
     return any(norm.startswith(prefix) for prefix in _BUILTIN_TRUSTED_PREFIXES)

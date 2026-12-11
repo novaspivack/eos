@@ -1,0 +1,42 @@
+name: research-to-spec
+title: "Research-to-Spec Discovery & Dialectical Lock Workflow"
+description: "Composable workflow chaining Breakthrough Discovery -> Dialectical Panel -> Verified Spec Lock & Plan Gate Sign-Off."
+objective: "Discover a non-obvious solution, stress-test it via a Dialectical Panel, and lock a verified implementation spec."
+vars:
+  topic: "Target Problem or Feature"
+  problem: "Hard Problem or Open Research Question"
+  strategy: "first_principles_and_blind_generators"
+  blind_workers: "3"
+  panel_type: "genius_team"
+steps:
+  - key: discovery
+    include_workflow: breakthrough-discovery
+    vars:
+      problem: "{{problem}}"
+      strategy: "{{strategy}}"
+      blind_workers: "{{blind_workers}}"
+  - key: panel
+    include_workflow: dialectical-panel
+    depends_on: [discovery]
+    vars:
+      topic: "{{topic}}"
+      panel_type: "{{panel_type}}"
+  - key: spec_lock
+    stage: S3
+    depends_on: [panel]
+    tags: [spec, plan-gate, verification]
+    title: "Lock Verified Implementation Spec: {{topic}}"
+    scope: |
+      Synthesize the surviving breakthrough candidate and Dialectical Panel rulings into an
+      implementation specification under `specs/` for {{topic}}, pinning explicit interfaces,
+      invariants, failure modes, and acceptance criteria.
+    acceptance: |
+      Verified implementation specification written under `specs/` with clear interfaces,
+      invariants, and traceable links to discovery and panel notes.
+  - key: plan_gate
+    template: human-gate
+    stage: S3
+    depends_on: [spec_lock]
+    tags: [plan-gate, signoff]
+    title: "Plan Gate & Spec Sign-Off: {{topic}}"
+    question: "Approve the locked implementation spec and Plan Gate sign-off for {{topic}}?"

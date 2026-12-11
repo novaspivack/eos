@@ -17145,6 +17145,30 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     bp_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this blueprint in eos/eos_repo_config.yaml")
     bp_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    wf = sub.add_parser("workflow", help="list, inspect, plan, or atomically apply composable YAML workflows")
+    wf_sub = wf.add_subparsers(dest="workflow_cmd", required=True)
+    wf_ls = wf_sub.add_parser("list", help="list available composable workflows (and blueprint fallbacks)")
+    wf_ls.add_argument("--repo", type=Path, default=None, help="repository root")
+    wf_ls.add_argument("--workflows-only", dest="workflows_only", action="store_true", help="exclude blueprints fallback entries")
+    wf_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wf_show = wf_sub.add_parser("show", help="inspect a composable workflow definition")
+    wf_show.add_argument("name", help="workflow slug")
+    wf_show.add_argument("--repo", type=Path, default=None, help="repository root")
+    wf_show.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wf_plan = wf_sub.add_parser("plan", help="expand and preview a composable workflow DAG without modifying an epic")
+    wf_plan.add_argument("name", help="workflow slug")
+    wf_plan.add_argument("--repo", type=Path, default=None, help="repository root")
+    wf_plan.add_argument("--var", dest="wf_vars", action="append", default=[], help="workflow variable KEY=VALUE (repeatable)")
+    wf_plan.add_argument("--max-depth", dest="max_depth", type=int, default=4, help="maximum nested workflow expansion depth (<= 6)")
+    wf_plan.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    wf_apply = wf_sub.add_parser("apply", parents=[common], help="atomically apply a composable workflow to an epic")
+    wf_apply.add_argument("name", help="workflow slug")
+    wf_apply.add_argument("--var", dest="wf_vars", action="append", default=[], help="workflow variable KEY=VALUE (repeatable)")
+    wf_apply.add_argument("--max-depth", dest="max_depth", type=int, default=4, help="maximum nested workflow expansion depth (<= 6)")
+    wf_apply.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview expanded cards and DAG without writing files")
+    wf_apply.add_argument("--enable-personas", dest="enable_personas", action="store_true", help="auto-enable any catalog personas referenced by this workflow in eos/eos_repo_config.yaml")
+    wf_apply.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     tpl = sub.add_parser("template", help="list or inspect pure-YAML card templates")
     tpl_sub = tpl.add_subparsers(dest="template_cmd", required=True)
     tpl_ls = tpl_sub.add_parser("list", help="list available card templates")
@@ -18535,6 +18559,108 @@ def main(argv: list[str] | None = None) -> int:
             except _eos_bp.BlueprintError as exc:
                 raise EosError(str(exc)) from exc
             return 2
+        if args.cmd == "workflow":
+            import eos_blueprints as _eos_bp
+
+            try:
+                if args.workflow_cmd == "list":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wfs = _eos_bp.list_workflows(
+                        repo_root=repo_root,
+                        include_blueprints=not bool(getattr(args, "workflows_only", False)),
+                    )
+                    if args.as_json:
+                        print(json.dumps({"workflows": wfs}, indent=2))
+                    else:
+                        print("Composable Workflows:")
+                        for w in wfs:
+                            flags: list[str] = [w["kind"]]
+                            if w.get("has_includes"):
+                                flags.append("includes")
+                            if w.get("has_loop"):
+                                flags.append("loop")
+                            mods = f" [requires: {', '.join(w['required_modules'])}]" if w.get("required_modules") else ""
+                            summary = w.get("objective") or w.get("description") or ""
+                            print(f"  - {w['name']} ({', '.join(flags)}, {w['step_count']} steps){mods}: {summary}")
+                    return 0
+                if args.workflow_cmd == "show":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wf_data = _eos_bp.load_workflow(args.name, repo_root=repo_root)
+                    if args.as_json:
+                        print(json.dumps({k: v for k, v in wf_data.items() if not k.startswith("_")}, indent=2))
+                    else:
+                        print(f"{wf_data.get('name')}: {wf_data.get('title')}")
+                        if wf_data.get("objective"):
+                            print(f"  objective: {wf_data['objective']}")
+                        if wf_data.get("description"):
+                            print(f"  {wf_data['description']}")
+                        if isinstance(wf_data.get("loop"), dict):
+                            lp = wf_data["loop"]
+                            print(
+                                f"  loop: max_iterations={lp.get('max_iterations')}, "
+                                f"exit_condition={lp.get('exit_condition')!r}, unroll={lp.get('unroll', False)}"
+                            )
+                        steps = wf_data.get("steps") if wf_data.get("steps") is not None else (wf_data.get("cards") or [])
+                        for s in steps:
+                            deps = ", ".join(s.get("depends_on") or []) or "none"
+                            if s.get("include_workflow"):
+                                print(
+                                    f"  - {s.get('key') or s.get('include_workflow')} "
+                                    f"[include_workflow:{s['include_workflow']}] (depends_on: {deps})"
+                                )
+                            else:
+                                print(
+                                    f"  - {s.get('key') or s.get('id')} [{s.get('stage', '?')}] -> "
+                                    f"{s.get('title') or s.get('template')} (depends_on: {deps})"
+                                )
+                    return 0
+                if args.workflow_cmd == "plan":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wf_vars = _eos_bp.parse_var_assignments(args.wf_vars)
+                    res = _eos_bp.plan_workflow(
+                        args.name,
+                        repo_root=repo_root,
+                        variables=wf_vars,
+                        max_depth=int(args.max_depth),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"PLAN workflow {res['workflow']!r} ({res['card_count']} cards, "
+                            f"depth={res['depth_reached']}/{res['max_depth']}):"
+                        )
+                        if res.get("objective"):
+                            print(f"  objective: {res['objective']}")
+                        for c in res["cards"]:
+                            deps = ", ".join(c["depends_on"]) or "none"
+                            print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+                    return 0
+                if args.workflow_cmd == "apply":
+                    ep = load_epic(args.epic)
+                    wf_vars = _eos_bp.parse_var_assignments(args.wf_vars)
+                    res = _eos_bp.apply_workflow(
+                        ep,
+                        args.name,
+                        epic_mod=sys.modules[__name__],
+                        variables=wf_vars,
+                        dry_run=bool(args.dry_run),
+                        enable_personas=bool(getattr(args, "enable_personas", False)),
+                        max_depth=int(args.max_depth),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    elif res["dry_run"]:
+                        print(f"DRY RUN workflow {res['workflow']!r} on {res['epic']} ({res['card_count']} cards):")
+                        for c in res["cards"]:
+                            deps = ", ".join(c["depends_on"]) or "none"
+                            print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+                    else:
+                        print(f"applied workflow {res['workflow']!r} to {res['epic']}: created {', '.join(res['created_ids'])}")
+                    return 0
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+            return 2
         if args.cmd == "template":
             import eos_blueprints as _eos_bp
 
@@ -18547,6 +18673,108 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         for t in tpls:
                             print(f"{t['name']}\t[{t['stage']}]\t{t['description']}")
+                    return 0
+            except _eos_bp.BlueprintError as exc:
+                raise EosError(str(exc)) from exc
+            return 2
+        if args.cmd == "workflow":
+            import eos_blueprints as _eos_bp
+
+            try:
+                if args.workflow_cmd == "list":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wfs = _eos_bp.list_workflows(
+                        repo_root=repo_root,
+                        include_blueprints=not bool(getattr(args, "workflows_only", False)),
+                    )
+                    if args.as_json:
+                        print(json.dumps({"workflows": wfs}, indent=2))
+                    else:
+                        print("Composable Workflows:")
+                        for w in wfs:
+                            flags: list[str] = [w["kind"]]
+                            if w.get("has_includes"):
+                                flags.append("includes")
+                            if w.get("has_loop"):
+                                flags.append("loop")
+                            mods = f" [requires: {', '.join(w['required_modules'])}]" if w.get("required_modules") else ""
+                            summary = w.get("objective") or w.get("description") or ""
+                            print(f"  - {w['name']} ({', '.join(flags)}, {w['step_count']} steps){mods}: {summary}")
+                    return 0
+                if args.workflow_cmd == "show":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wf_data = _eos_bp.load_workflow(args.name, repo_root=repo_root)
+                    if args.as_json:
+                        print(json.dumps({k: v for k, v in wf_data.items() if not k.startswith("_")}, indent=2))
+                    else:
+                        print(f"{wf_data.get('name')}: {wf_data.get('title')}")
+                        if wf_data.get("objective"):
+                            print(f"  objective: {wf_data['objective']}")
+                        if wf_data.get("description"):
+                            print(f"  {wf_data['description']}")
+                        if isinstance(wf_data.get("loop"), dict):
+                            lp = wf_data["loop"]
+                            print(
+                                f"  loop: max_iterations={lp.get('max_iterations')}, "
+                                f"exit_condition={lp.get('exit_condition')!r}, unroll={lp.get('unroll', False)}"
+                            )
+                        steps = wf_data.get("steps") if wf_data.get("steps") is not None else (wf_data.get("cards") or [])
+                        for s in steps:
+                            deps = ", ".join(s.get("depends_on") or []) or "none"
+                            if s.get("include_workflow"):
+                                print(
+                                    f"  - {s.get('key') or s.get('include_workflow')} "
+                                    f"[include_workflow:{s['include_workflow']}] (depends_on: {deps})"
+                                )
+                            else:
+                                print(
+                                    f"  - {s.get('key') or s.get('id')} [{s.get('stage', '?')}] -> "
+                                    f"{s.get('title') or s.get('template')} (depends_on: {deps})"
+                                )
+                    return 0
+                if args.workflow_cmd == "plan":
+                    repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+                    wf_vars = _eos_bp.parse_var_assignments(args.wf_vars)
+                    res = _eos_bp.plan_workflow(
+                        args.name,
+                        repo_root=repo_root,
+                        variables=wf_vars,
+                        max_depth=int(args.max_depth),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(
+                            f"PLAN workflow {res['workflow']!r} ({res['card_count']} cards, "
+                            f"depth={res['depth_reached']}/{res['max_depth']}):"
+                        )
+                        if res.get("objective"):
+                            print(f"  objective: {res['objective']}")
+                        for c in res["cards"]:
+                            deps = ", ".join(c["depends_on"]) or "none"
+                            print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+                    return 0
+                if args.workflow_cmd == "apply":
+                    ep = load_epic(args.epic)
+                    wf_vars = _eos_bp.parse_var_assignments(args.wf_vars)
+                    res = _eos_bp.apply_workflow(
+                        ep,
+                        args.name,
+                        epic_mod=sys.modules[__name__],
+                        variables=wf_vars,
+                        dry_run=bool(args.dry_run),
+                        enable_personas=bool(getattr(args, "enable_personas", False)),
+                        max_depth=int(args.max_depth),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    elif res["dry_run"]:
+                        print(f"DRY RUN workflow {res['workflow']!r} on {res['epic']} ({res['card_count']} cards):")
+                        for c in res["cards"]:
+                            deps = ", ".join(c["depends_on"]) or "none"
+                            print(f"  {c['id']} [{c['stage']}] {c['title']} (depends_on: {deps})")
+                    else:
+                        print(f"applied workflow {res['workflow']!r} to {res['epic']}: created {', '.join(res['created_ids'])}")
                     return 0
             except _eos_bp.BlueprintError as exc:
                 raise EosError(str(exc)) from exc
