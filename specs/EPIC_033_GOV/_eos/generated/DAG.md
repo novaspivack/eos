@@ -8,7 +8,8 @@ _None._
 
 ## In progress
 
-- [S1-02](../work/S1-02.md) — Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --override-skeptic, Honest Provenance & Fast-Delete Proof Hardening · gate G1
+- [S1-03](../work/S1-03.md) — Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) · gate G1
+- [S3-01](../work/S3-01.md) — 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix · gate G3
 
 ## Blocked
 
@@ -18,31 +19,31 @@ _None._
 
 ### G1
 
-Open cards on this gate: 5 of 6; open cards upstream of them: 0.
+Open cards on this gate: 4 of 6; open cards upstream of them: 0.
 
-Longest open chain (5 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
+Longest open chain (4 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 5.
+Open cards on this gate: 2 of 2; open cards upstream of them: 4.
 
-Longest open chain (6 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
+Longest open chain (5 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 4 of 4; open cards upstream of them: 7.
+Open cards on this gate: 4 of 4; open cards upstream of them: 6.
 
-Longest open chain (8 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (7 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 11.
+Open cards on this gate: 3 of 3; open cards upstream of them: 10.
 
-Longest open chain (11 cards): S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (10 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-11 cards: S1-02 (in_progress) → S1-03 (todo) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+10 cards: S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -53,8 +54,7 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_02["S1-02 · Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --ove…"]:::in_progress
-    S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Aut…"]:::todo
+    S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Aut…"]:::in_progress
     S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::todo
     S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
     S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo
@@ -64,7 +64,7 @@ graph TD
     S2_02["S2-02 · Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60…"]:::todo
   end
   subgraph stage_S3 [S3]
-    S3_01["S3-01 · 14-Language RTL Dashboard Settings -> Streams UI, 1-Click M…"]:::todo
+    S3_01["S3-01 · 14-Language RTL Dashboard Settings -> Streams UI, 1-Click M…"]:::in_progress
     S3_02["S3-02 · 14-Language RTL Dashboard Settings -> Models & AI (Simple/A…"]:::todo
     S3_03["S3-03 · v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Bud…"]:::todo
     S3_04["S3-04 · 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for…"]:::todo
@@ -74,17 +74,14 @@ graph TD
     S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
   end
-  S1_02 --> S1_03
   S1_03 --> S1_04
   S1_04 --> S1_05
   S1_05 --> S1_06
-  S1_02 --> S2_01
   S1_03 --> S2_01
   S1_04 --> S2_02
   S1_05 --> S2_02
   S1_06 --> S2_02
   S2_01 --> S2_02
-  S1_02 --> S3_01
   S1_04 --> S3_02
   S1_05 --> S3_02
   S3_01 --> S3_02
