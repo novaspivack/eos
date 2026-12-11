@@ -11669,6 +11669,10 @@ def evaluate_loop_card(
     card = parse_card(card_path)
     if card.error:
         raise EosError(f"{card_path.name}: {card.error}")
+    if bool(card.meta.get("trashed")):
+        raise EosError(f"Card {card_id} is trashed and cannot be evaluated")
+    if card.status in ("done", "moved", "dropped"):
+        raise EosError(f"Card {card_id} is already in terminal status {card.status!r} and cannot be evaluated")
     raw_lc = card.meta.get("loop_contract")
     if not isinstance(raw_lc, dict) or not raw_lc:
         raise EosError(f"Card {card_id} has no structured loop_contract metadata to evaluate")
@@ -11707,21 +11711,34 @@ def evaluate_loop_card(
         "evaluated_by": clean_actor,
         "evaluated_at": evaluated_at,
     }
-    atomic_write_json(receipt_path, receipt_payload)
     receipt_ref = target_epic.display(receipt_path)
     new_evidence = list(dict.fromkeys([*card.lst("evidence"), receipt_ref]))
-    ev_hashes = compute_card_evidence_hashes(target_epic, new_evidence, repo_root=board_root)
+    clear_claim_fields: dict[str, Any] = {
+        "agent": None,
+        "started": None,
+        "claimed_at": None,
+        "owner_pid": None,
+        "claimed_session_id": None,
+        "session_id": None,
+        "session_tool": None,
+        "chat_title": None,
+    }
+
+    def _persist_receipt_and_hashes() -> dict[str, str]:
+        atomic_write_json(receipt_path, receipt_payload)
+        return compute_card_evidence_hashes(target_epic, new_evidence, repo_root=board_root)
 
     if passed:
+        ev_hashes = _persist_receipt_and_hashes()
         lc_done = {**lc, "outcome": "passed", "evaluated_at": evaluated_at}
         if clean_reason:
             lc_done["reason"] = clean_reason
         updates: dict[str, Any] = {
             "status": "done",
-            "agent": None,
-            "started": None,
-            "owner_pid": None,
-            "claimed_session_id": None,
+            **clear_claim_fields,
+            "awaiting": None,
+            "awaiting_kind": None,
+            "question": None,
             "evidence": new_evidence,
             "loop_contract": lc_done,
         }
@@ -11752,30 +11769,7 @@ def evaluate_loop_card(
     can_iterate = (iteration < max_iterations) and (budget_zone == budget_zone_required or force)
     if can_iterate:
         next_iter = iteration + 1
-        lc_stalled = {**lc, "outcome": "stalled", "evaluated_at": evaluated_at}
-        if clean_reason:
-            lc_stalled["reason"] = clean_reason
-        updates_cur: dict[str, Any] = {
-            "status": "done",
-            "agent": None,
-            "started": None,
-            "owner_pid": None,
-            "claimed_session_id": None,
-            "evidence": new_evidence,
-            "loop_contract": lc_stalled,
-        }
-        if ev_hashes:
-            updates_cur["evidence_hashes"] = ev_hashes
-        note_tail = f": {clean_reason}" if clean_reason else ""
-        _mutate_unclaimed_card_front_matter(
-            target_epic,
-            card_id,
-            updates_cur,
-            f"loop evaluate STALLED (iter {iteration}/{max_iterations} -> {next_iter}/{max_iterations}){note_tail}",
-            allow_if_claimed=True,
-        )
-
-        # Create next acyclic DAG iteration card
+        # Spawn next acyclic DAG iteration card BEFORE marking card_id done so any failure leaves card_id untouched
         all_cards, _ = load_cards(target_epic)
         next_cid, next_stage = _next_auto_card_id(
             target_epic,
@@ -11808,7 +11802,7 @@ def evaluate_loop_card(
         if f"iteration={next_iter}/{max_iterations}" not in kf_sec:
             kf_sec = (kf_sec.strip() + f"\nPrevious stalled iteration: {card_id} (iteration={next_iter}/{max_iterations}).").strip()
 
-        new_card(
+        created_next_path = new_card(
             target_epic,
             next_cid,
             next_title,
@@ -11832,8 +11826,40 @@ def evaluate_loop_card(
             key_facts=kf_sec,
             extra_meta=next_extra,
             visibility=card.opt("visibility"),
-            auto_approve_dangerous=True,
+            allow_redirect=False,
+            auto_approve_dangerous=False,
         )
+
+        try:
+            ev_hashes = _persist_receipt_and_hashes()
+            lc_stalled = {**lc, "outcome": "stalled", "evaluated_at": evaluated_at}
+            if clean_reason:
+                lc_stalled["reason"] = clean_reason
+            updates_cur: dict[str, Any] = {
+                "status": "done",
+                **clear_claim_fields,
+                "awaiting": None,
+                "awaiting_kind": None,
+                "question": None,
+                "evidence": new_evidence,
+                "loop_contract": lc_stalled,
+            }
+            if ev_hashes:
+                updates_cur["evidence_hashes"] = ev_hashes
+            note_tail = f": {clean_reason}" if clean_reason else ""
+            _mutate_unclaimed_card_front_matter(
+                target_epic,
+                card_id,
+                updates_cur,
+                f"loop evaluate STALLED (iter {iteration}/{max_iterations} -> {next_iter}/{max_iterations}){note_tail}",
+                allow_if_claimed=True,
+            )
+        except BaseException:
+            try:
+                created_next_path.unlink()
+            except OSError:
+                pass
+            raise
 
         # Rewire open downstream cards that depended on card_id so they wait on next_cid instead
         rewired_downstream: list[str] = []
@@ -11884,6 +11910,15 @@ def evaluate_loop_card(
         except _eos_bp.BlueprintError:
             wf_exists = False
         if wf_exists:
+            # Spawn on_stall workflow BEFORE marking card_id done so PRIV-06 or BlueprintError leaves card_id untouched
+            spawn_res = _eos_bp.apply_workflow(
+                target_epic,
+                on_stall,
+                epic_mod=sys.modules[__name__],
+                variables={"topic": f"Stall Escalation ({card_id}): {card.title}"},
+            )
+            spawned_ids = list(spawn_res.get("created_ids") or [])
+            ev_hashes = _persist_receipt_and_hashes()
             lc_esc = {
                 **lc,
                 "outcome": "stalled_escalated",
@@ -11894,10 +11929,10 @@ def evaluate_loop_card(
                 lc_esc["reason"] = clean_reason
             updates_esc: dict[str, Any] = {
                 "status": "done",
-                "agent": None,
-                "started": None,
-                "owner_pid": None,
-                "claimed_session_id": None,
+                **clear_claim_fields,
+                "awaiting": None,
+                "awaiting_kind": None,
+                "question": None,
                 "evidence": new_evidence,
                 "loop_contract": lc_esc,
             }
@@ -11910,13 +11945,6 @@ def evaluate_loop_card(
                 f"loop evaluate STALLED at {iteration}/{max_iterations}; spawning on_stall={on_stall}",
                 allow_if_claimed=True,
             )
-            spawn_res = _eos_bp.apply_workflow(
-                target_epic,
-                on_stall,
-                epic_mod=sys.modules[__name__],
-                variables={"topic": f"Stall Escalation ({card_id}): {card.title}"},
-            )
-            spawned_ids = list(spawn_res.get("created_ids") or [])
             spawned_cards_map, _ = load_cards(target_epic)
             entry_spawned: list[str] = []
             exit_spawned: list[str] = []
@@ -11989,6 +12017,7 @@ def evaluate_loop_card(
             }
 
     # Fallback: park on awaiting: human
+    ev_hashes = _persist_receipt_and_hashes()
     why_park = (
         f"budget zone is {budget_zone} (requires {budget_zone_required})"
         if budget_zone != budget_zone_required and not force
@@ -12008,12 +12037,15 @@ def evaluate_loop_card(
     )
     park_updates: dict[str, Any] = {
         "status": "blocked",
+        **clear_claim_fields,
         "awaiting": "human",
         "awaiting_kind": "manual_action",
         "question": park_question,
         "evidence": new_evidence,
         "loop_contract": lc_parked,
     }
+    if ev_hashes:
+        park_updates["evidence_hashes"] = ev_hashes
     _mutate_unclaimed_card_front_matter(
         target_epic,
         card_id,
@@ -18795,8 +18827,20 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
         sp_p.add_argument("--topic", required=True, help="panel topic or motivating question")
         sp_p.add_argument("--type", dest="panel_type", default="genius_team", help="panel archetype (genius_team, tiger_team, user_panel, management_team, board_of_directors, expert_panel)")
         sp_p.add_argument("--format", dest="panel_format", default="open_dialectic", help="panel format (open_dialectic, roundtable, formal_debate, standardized_questionnaire, advisory_review, management_team, board_of_directors)")
-        sp_p.add_argument("--human-role", dest="human_role", default="moderator", help="human participation role (moderator, participant, observer)")
-        sp_p.add_argument("--turn-mode", dest="turn_mode", default="moderated", help="turn-taking mode (moderated, round_robin, free_form)")
+        sp_p.add_argument(
+            "--human-role",
+            dest="human_role",
+            default="observer",
+            choices=("observer", "member", "moderator"),
+            help="human participation role (observer, member, moderator; default: observer)",
+        )
+        sp_p.add_argument(
+            "--turn-mode",
+            dest="turn_mode",
+            default="interactive",
+            choices=("interactive", "autonomous"),
+            help="turn-taking mode (interactive, autonomous; default: interactive)",
+        )
         sp_p.add_argument("--rounds", default=None, help="round bound (e.g. 5 or 3-8)")
         if pcmd == "apply":
             sp_p.add_argument("--epic", required=True, help="target epic folder or ID")
@@ -22245,8 +22289,8 @@ def main(argv: list[str] | None = None) -> int:
                 "board_of_directors",
                 "expert_panel",
             )
-            human_roles = ("moderator", "participant", "observer")
-            turn_modes = ("moderated", "round_robin", "free_form")
+            human_roles = ("observer", "member", "moderator")
+            turn_modes = ("interactive", "autonomous")
             if args.panel_cmd == "formats":
                 fmt_payload = {
                     "ok": True,
@@ -22269,6 +22313,8 @@ def main(argv: list[str] | None = None) -> int:
                 "topic": str(args.topic),
                 "panel_type": str(args.panel_type),
                 "panel_format": str(args.panel_format),
+                "human_role": str(args.human_role),
+                "turn_mode": str(args.turn_mode),
             }
             if getattr(args, "rounds", None) is not None:
                 raw_r = str(args.rounds).strip()

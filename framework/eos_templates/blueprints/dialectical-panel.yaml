@@ -17,8 +17,9 @@ vars:
 cards:
   - key: compose_panel
     stage: S1
+    methodology: dialectical-panel
     title: "Compose Dialectical Panel & Frame Motivating Question ({{panel_type}}): {{topic}}"
-    tags: [panel, dialectical, breakthrough, planning]
+    tags: [panel, dialectical, planning]
     scope: |
       Frame the motivating question, constraints, panel format (`panel_format`: `open_dialectic`, `roundtable`, `formal_debate`, `standardized_questionnaire` [for consumer/opinion panels], `advisory_review`, `management_team` [department heads], `board_of_directors` [governance/oversight], or custom agenda; optional `standardized_questions`: {{standardized_questions}}), and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
       Supported archetypes:
@@ -34,6 +35,7 @@ cards:
     acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses (including any live `human`/`human:<handle>` seat, `human_role`, and `turn_mode`), and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
   - key: dialectical_rounds
     stage: S1
+    methodology: dialectical-panel
     title: "Run {{min_rounds}}-{{max_rounds}} Consecutively Numbered Dialectical Rounds: {{topic}}"
     depends_on: [compose_panel]
     tags: [panel, dialectical, debate, brainstorm, consensus]
@@ -49,6 +51,7 @@ cards:
     acceptance: "At least {{min_rounds}} (<= {{max_rounds}}) numbered rounds completed across >= {{min_members}} members (default {{default_members}}) where every member presented & asked questions, every question was answered, and the Moderator drove the panel to a documented conclusion/summary (consensus or ruling + minority dissents)."
   - key: preserve_panel_notes
     stage: S2
+    methodology: dialectical-panel
     title: "Preserve Dialectical Panel Notes, Consensus, Dissent & Reproducibility: {{topic}}"
     depends_on: [dialectical_rounds]
     tags: [panel, dialectical, reasoning-preservation, lab-notes]
@@ -61,6 +64,7 @@ cards:
     acceptance: "Durable Panel Notes written with full dialectical reasoning chain, ruled-out approaches, consensus/dissent record, and concrete candidate action items or DEC-* entries."
   - key: panel_signoff
     stage: S3
+    methodology: dialectical-panel
     template: human-gate
     title: "Review Panel Consensus & Approve Next Action Cards: {{topic}}"
     depends_on: [preserve_panel_notes]

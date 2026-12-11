@@ -1128,14 +1128,9 @@ def render_card_from_template(
         resolved_vars,
     )
     _assert_no_forbidden_extra_meta(raw_extra, context=f"Card template {template_name!r}")
-    if tpl.get("visibility") is not None:
-        raw_extra.setdefault("visibility", _substitute_value(tpl.get("visibility"), resolved_vars))
-    if tpl.get("stream") is not None:
-        raw_extra.setdefault("stream", _substitute_value(tpl.get("stream"), resolved_vars))
-    if tpl.get("persona") is not None:
-        raw_extra.setdefault("persona", _substitute_value(tpl.get("persona"), resolved_vars))
-    if tpl.get("ac_format") is not None:
-        raw_extra.setdefault("ac_format", _substitute_value(tpl.get("ac_format"), resolved_vars))
+    for k_meta in ("visibility", "stream", "persona", "ac_format", "methodology"):
+        if tpl.get(k_meta) is not None:
+            raw_extra.setdefault(k_meta, _substitute_value(tpl.get(k_meta), resolved_vars))
     try:
         mod_schema = eos_config.module_card_schema(repo_root=repo_root)
     except eos_config.EosConfigError:
@@ -1649,14 +1644,9 @@ def apply_blueprint(
             extra_meta = dict(base.get("extra_meta") or {})
             if isinstance(entry.get("extra_meta"), dict):
                 extra_meta.update(_substitute_value(entry["extra_meta"], resolved_vars))
-            if entry.get("visibility") is not None:
-                extra_meta["visibility"] = _substitute_value(entry.get("visibility"), resolved_vars)
-            if entry.get("stream") is not None:
-                extra_meta["stream"] = _substitute_value(entry.get("stream"), resolved_vars)
-            if entry.get("persona") is not None:
-                extra_meta["persona"] = _substitute_value(entry.get("persona"), resolved_vars)
-            if entry.get("ac_format") is not None:
-                extra_meta["ac_format"] = _substitute_value(entry.get("ac_format"), resolved_vars)
+            for k_meta in ("visibility", "stream", "persona", "ac_format", "methodology"):
+                if entry.get(k_meta) is not None:
+                    extra_meta[k_meta] = _substitute_value(entry.get(k_meta), resolved_vars)
 
             _assert_no_forbidden_extra_meta(
                 extra_meta,

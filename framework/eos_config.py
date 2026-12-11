@@ -11,7 +11,7 @@ import re
 import subprocess
 import threading
 import warnings
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -3853,6 +3853,95 @@ def _load_cognitive_methodologies_config(
     }
 
 
+COGNITIVE_WORKFLOW_SLUGS: frozenset[str] = frozenset(
+    {"rigorous-design-loop", "dialectical-panel", "breakthrough-discovery"}
+)
+
+
+def _normalize_card_tags_lower(raw_tags: Any) -> set[str]:
+    if isinstance(raw_tags, str):
+        return {t.strip().lower() for t in raw_tags.split(",") if t.strip()}
+    if isinstance(raw_tags, (list, tuple, set)):
+        return {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+    return set()
+
+
+def _normalize_card_deps(raw_deps: Any) -> list[str]:
+    if isinstance(raw_deps, str):
+        return [d.strip() for d in raw_deps.split(",") if d.strip()]
+    if isinstance(raw_deps, (list, tuple, set)):
+        return [str(d).strip() for d in raw_deps if str(d).strip()]
+    return []
+
+
+def _count_connected_runs(card_deps: dict[str, list[str]]) -> int:
+    if not card_deps:
+        return 0
+    adj: dict[str, set[str]] = {cid: set() for cid in card_deps}
+    for cid, deps in card_deps.items():
+        for dep in deps:
+            if dep in card_deps and dep != cid:
+                adj[cid].add(dep)
+                adj[dep].add(cid)
+    visited: set[str] = set()
+    components = 0
+    for cid in sorted(card_deps):
+        if cid in visited:
+            continue
+        components += 1
+        stack = [cid]
+        visited.add(cid)
+        while stack:
+            cur = stack.pop()
+            for nxt in adj[cur]:
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append(nxt)
+    return components
+
+
+def count_cognitive_methodology_runs(
+    card_records: Iterable[tuple[str, Mapping[str, Any]]],
+) -> dict[str, int]:
+    """Count distinct panel, breakthrough, and design-loop runs without inflating multi-card blueprints."""
+    panels_by_meth: dict[str, list[str]] = {}
+    bts_by_meth: dict[str, list[str]] = {}
+    designs_by_meth: dict[str, list[str]] = {}
+    legacy_panels = 0
+    legacy_bts = 0
+    legacy_designs = 0
+
+    for idx, (raw_cid, meta) in enumerate(card_records):
+        if not isinstance(meta, Mapping) or bool(meta.get("trashed")):
+            continue
+        cid = str(raw_cid or meta.get("id") or f"__anon_{idx}").strip()
+        meth_raw = str(meta.get("methodology") or "").strip().lower()
+        meth = meth_raw.split(":", 1)[-1].strip() if ":" in meth_raw else meth_raw
+        deps = _normalize_card_deps(meta.get("depends_on"))
+        if meth == "dialectical-panel":
+            panels_by_meth[cid] = deps
+            continue
+        if meth == "breakthrough-discovery":
+            bts_by_meth[cid] = deps
+            continue
+        if meth == "rigorous-design-loop":
+            designs_by_meth[cid] = deps
+            continue
+        tset = _normalize_card_tags_lower(meta.get("tags"))
+        if tset & {"panel", "dialectical"}:
+            legacy_panels += 1
+        if tset & {"breakthrough", "discovery"}:
+            legacy_bts += 1
+        if tset & {"design-loop", "rigorous-design"}:
+            legacy_designs += 1
+
+    return {
+        "panels": _count_connected_runs(panels_by_meth) + legacy_panels,
+        "breakthroughs": _count_connected_runs(bts_by_meth) + legacy_bts,
+        "designs": _count_connected_runs(designs_by_meth) + legacy_designs,
+    }
+
+
 def evaluate_cognitive_methodology_trigger(
     repo_root: Path | str | None,
     *,
@@ -3919,6 +4008,24 @@ def evaluate_cognitive_methodology_trigger(
         }
 
     meta = dict(card_meta) if isinstance(card_meta, Mapping) else {}
+    raw_meth = str(meta.get("methodology") or "").strip().lower()
+    norm_meth = raw_meth.split(":", 1)[-1].strip() if ":" in raw_meth else raw_meth
+    raw_spawned = meta.get("spawned_cognitive_methodology")
+    spawned_str = str(raw_spawned or "").strip().lower()
+    spawned_norm = spawned_str.split(":", 1)[-1].strip() if ":" in spawned_str else spawned_str
+    if (
+        norm_meth in COGNITIVE_WORKFLOW_SLUGS
+        or (isinstance(raw_spawned, bool) and raw_spawned)
+        or (bool(spawned_norm) and spawned_norm != "false")
+    ):
+        return {
+            "mode": mode,
+            "should_recommend": False,
+            "should_auto_spawn": False,
+            "recommended_blueprint": None,
+            "trigger_reasons": [],
+            "blocked_reason": "already_in_cognitive_workflow",
+        }
     card_status = str(meta.get("status") or "").strip().lower()
     card_kind = str(meta.get("kind") or "").strip().lower()
     raw_tags = meta.get("tags") or ()

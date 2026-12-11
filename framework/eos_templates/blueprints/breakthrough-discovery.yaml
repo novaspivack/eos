@@ -8,6 +8,7 @@ vars:
 cards:
   - key: foundations_and_hole
     stage: S1
+    methodology: breakthrough-discovery
     title: "Strip to First Principles, Shape of the Hole & Assumption Ledger: {{problem}}"
     tags: [breakthrough, discovery, first-principles, roadblock]
     scope: |
@@ -18,6 +19,7 @@ cards:
     acceptance: "Foundations (bins a-c), Assumption Ledger (tagged tested/untested/inherited), Shape of the Hole, and Dead List written cleanly without suggestive hints."
   - key: blind_generate
     stage: S1
+    methodology: breakthrough-discovery
     title: "Blind Parallel Divergent GENERATE (No Judging, {{blind_workers}} Workers): {{problem}}"
     depends_on: [foundations_and_hole]
     tags: [breakthrough, discovery, generate, divergent]
@@ -31,6 +33,7 @@ cards:
     acceptance: "At least 12 distinct candidates recorded with zero premature filtering, plus merged cross-bred combinations and explicit differences from known approaches."
   - key: preregister_tests
     stage: S2
+    methodology: breakthrough-discovery
     title: "Select Top 3 Candidates & Pre-Register Cheap Kill Criteria: {{problem}}"
     depends_on: [blind_generate]
     tags: [breakthrough, discovery, falsification, experiments]
@@ -40,6 +43,7 @@ cards:
     acceptance: "Three candidates selected with pre-registered executable kill tests and falsification thresholds committed before running."
   - key: ruthless_judge
     stage: S2
+    methodology: breakthrough-discovery
     template: cold-eye-align
     title: "Execute Kill Tests, Ruthless JUDGE & Independent Cold Review: {{problem}}"
     depends_on: [preregister_tests]
@@ -49,6 +53,7 @@ cards:
     acceptance: "All 3 pre-registered tests executed with reproducible evidence, cold-reviewer verdict recorded, and honest odds stated without over-claiming."
   - key: update_or_promote
     stage: S3
+    methodology: breakthrough-discovery
     template: human-gate
     title: "Update Hole/Ledger or Promote Surviving Breakthrough: {{problem}}"
     depends_on: [ruthless_judge]

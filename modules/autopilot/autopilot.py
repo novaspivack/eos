@@ -852,19 +852,40 @@ def _check_diff_in_scope(
     *,
     repo_config: dict[str, Any],
     can_edit_code: bool = True,
-    allowed_write_paths: Sequence[str] = (),
+    allowed_write_paths: Sequence[str] | None = None,
     repo_root: Path | str | None = None,
 ) -> tuple[bool, str]:
     for p in changed_paths:
         if eos_autopilot_kernel.path_touches_protected_or_holdout(p, repo_config=repo_config):
             return False, f"protected_or_holdout_path_modified:{p}"
     if not can_edit_code:
-        norm_allowed = eos_board.normalize_owned_paths(list(allowed_write_paths or []))
-        for p in changed_paths:
-            if not eos_security.is_doc_or_spec_path(p, repo_root=repo_root):
-                return False, f"readonly_persona_edited_code:{p}"
-            if norm_allowed and not eos_security._matches_any_allowed_write_path(p, norm_allowed):
-                return False, f"readonly_persona_out_of_write_scope:{p}"
+        if allowed_write_paths is None:
+            for p in changed_paths:
+                if not eos_security.is_doc_or_spec_path(p, repo_root=repo_root):
+                    return False, f"readonly_persona_edited_code:{p}"
+        else:
+            norm_allowed = eos_board.normalize_owned_paths(list(allowed_write_paths))
+            if not norm_allowed:
+                for p in changed_paths:
+                    return False, f"readonly_persona_edited_code:{p}"
+            holdouts = eos_security.get_holdout_paths(repo_config)
+            for p in changed_paths:
+                if not eos_security.is_safe_non_code_path(
+                    p,
+                    allowed_write_paths=norm_allowed,
+                    repo_root=repo_root,
+                    holdout_paths=holdouts,
+                ):
+                    norm_p = p.replace("\\", "/").strip().lstrip("./")
+                    parts = [seg.lower() for seg in norm_p.split("/") if seg]
+                    if "_eos" not in parts and eos_security.is_safe_non_code_path(
+                        p,
+                        allowed_write_paths=[p],
+                        repo_root=repo_root,
+                        holdout_paths=holdouts,
+                    ):
+                        return False, f"readonly_persona_out_of_write_scope:{p}"
+                    return False, f"readonly_persona_edited_code:{p}"
     norm_owns = eos_board.normalize_owned_paths(list(owns_paths or []))
     if norm_owns:
         for p in changed_paths:
@@ -874,26 +895,12 @@ def _check_diff_in_scope(
 
 
 def _count_epic_cognitive_cards(ep: epic_mod.Epic) -> dict[str, int]:
-    """Count panel, breakthrough, and design-loop cards currently in ``ep``."""
-    panels = 0
-    breakthroughs = 0
-    designs = 0
+    """Count distinct panel, breakthrough, and design-loop runs currently in ``ep``."""
     try:
         cards, _errs = epic_mod.load_cards(ep)
     except Exception:  # noqa: BLE001
         return {"panels": 0, "breakthroughs": 0, "designs": 0}
-    for c in cards.values():
-        if bool(c.meta.get("trashed")):
-            continue
-        tags = {str(t).strip().lower() for t in c.lst("tags") if str(t).strip()}
-        meth = str(c.opt("methodology") or "").strip().lower()
-        if (tags & {"panel", "dialectical"}) or meth == "dialectical-panel":
-            panels += 1
-        if (tags & {"breakthrough", "discovery"}) or meth == "breakthrough-discovery":
-            breakthroughs += 1
-        if (tags & {"design-loop", "rigorous-design"}) or meth == "rigorous-design-loop":
-            designs += 1
-    return {"panels": panels, "breakthroughs": breakthroughs, "designs": designs}
+    return eos_config.count_cognitive_methodology_runs((cid, c.meta) for cid, c in cards.items())
 
 
 def _build_active_epic_context(primary_root: Path, ep: epic_mod.Epic) -> dict[str, Any]:
@@ -934,6 +941,8 @@ def _build_active_card_context(
         "lane": card.opt("lane") or "",
         "kind": card.opt("kind") or "",
         "ac_format": card.opt("ac_format") or "",
+        "methodology": card.opt("methodology") or "",
+        "spawned_cognitive_methodology": card.meta.get("spawned_cognitive_methodology") or "",
         "tags": card.lst("tags"),
         "scope": (card.body or "")[:300],
         "owns_paths": card.lst("owns_paths"),
@@ -984,6 +993,10 @@ def _maybe_auto_spawn_cognitive_workflow(
     if is_kill_switch_active(primary_root) or is_board_paused(primary_root) or eos_mandates.is_autopilot_frozen(primary_root):
         return {"spawned": False, "blueprint": bp_slug, "reason": "control_plane_halted"}
 
+    card_meth = str(card.opt("methodology") or "").strip().lower()
+    card_meth_slug = card_meth.split(":", 1)[-1].strip() if ":" in card_meth else card_meth
+    if card_meth_slug in eos_config.COGNITIVE_WORKFLOW_SLUGS or bool(card.meta.get("spawned_cognitive_methodology")):
+        return {"spawned": False, "blueprint": bp_slug, "reason": "already_in_cognitive_workflow"}
     counts = _count_epic_cognitive_cards(ep)
     live_trig = eos_config.evaluate_cognitive_methodology_trigger(
         primary_root,
@@ -2068,7 +2081,7 @@ def _execute_claimed_card_worker(
                     owns_paths,
                     repo_config=repo_config,
                     can_edit_code=False,
-                    allowed_write_paths=allowed_write_paths,
+                    allowed_write_paths=allowed_write_paths if has_explicit_awp else None,
                     repo_root=worktree_path,
                 )
                 if not ro_ok:
@@ -2124,7 +2137,7 @@ def _execute_claimed_card_worker(
                 owns_paths,
                 repo_config=repo_config,
                 can_edit_code=can_edit_code,
-                allowed_write_paths=allowed_write_paths,
+                allowed_write_paths=(allowed_write_paths if has_explicit_awp else None) if not can_edit_code else (),
                 repo_root=worktree_path,
             )
             if not scope_ok:

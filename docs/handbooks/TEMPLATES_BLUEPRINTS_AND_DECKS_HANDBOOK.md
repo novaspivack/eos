@@ -246,7 +246,7 @@ Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`
 | `program_governance` | Named Agent Team | `program_manager` | `program_manager`, `security_auditor`, `backlog_curator`, `technical_writer` |
 | `research_lab` | Named Agent Team | `scientist` | `scientist`, `researcher`, `breakthrough_strategist`, `domain_expert` |
 
-*(Teams also support first-class `human` / `human:<handle>` members or leads, and Dialectical Panels accept `--human-role observer|participant|moderator` and `--turn-mode moderated|round_robin|free_form` via `epic.py panel formats|plan|apply`.)*
+*(Teams also support first-class `human` / `human:<handle>` members or leads, and Dialectical Panels accept `--human-role observer|member|moderator` and `--turn-mode interactive|autonomous` via `epic.py panel formats|plan|apply`.)*
 
 ```sh
 # Preview & apply composable workflows, enable named teams, plan panels, or evaluate bounded loops

@@ -3,7 +3,8 @@ title: "Dialectical Panel Review / Brainstorm ({{panel_type}}): {{topic}}"
 description: "Single-card 3-10 round dialectical panel (Genius Team, Tiger Team, Simulated User/Consumer Panel, Historical Thinker lenses, or Expert Advisory Panel) with reasoning preservation."
 stage: S1
 kind: spike
-tags: [panel, dialectical, genius-team, tiger-team, user-panel, debate, consensus, breakthrough]
+methodology: dialectical-panel
+tags: [panel, dialectical, genius-team, tiger-team, user-panel, debate, consensus]
 vars:
   topic: "Target Problem, Design, Spec, UI, or Release"
   panel_type: "genius_team"

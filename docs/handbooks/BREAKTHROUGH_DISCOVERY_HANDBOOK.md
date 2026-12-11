@@ -68,11 +68,11 @@ python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template breakthro
 
 ### Launch a Multi-Round Dialectical Panel (Genius Team, Tiger Team, Management, Board, or User Panel)
 
-You can launch a Dialectical Panel either directly via `epic.py panel` (or `/eos-panel`), via `blueprint apply dialectical-panel`, or as a single spike card. It supports catalog personas, ad-hoc lenses, and **live human participant seats** (`--human-role observer|participant|moderator` and `--turn-mode moderated|round_robin|free_form`, or `human_role` / `turn_mode` blueprint vars — pausing cleanly when the human is `participant` or `moderator` rather than simulating human answers):
+You can launch a Dialectical Panel either directly via `epic.py panel` (or `/eos-panel`), via `blueprint apply dialectical-panel`, or as a single spike card. It supports catalog personas, ad-hoc lenses, and **live human participant seats** (`--human-role observer|member|moderator` and `--turn-mode interactive|autonomous`, or `human_role` / `turn_mode` blueprint vars — pausing cleanly when the human is `member` or `moderator` rather than simulating human answers):
 
 ```sh
 python3 eos/epic.py panel formats --json
-python3 eos/epic.py panel apply --epic specs/EPIC_001_APP --topic "Architecture or research question" --type genius_team --format open_dialectic --human-role observer --turn-mode moderated --rounds 3-10
+python3 eos/epic.py panel apply --epic specs/EPIC_001_APP --topic "Architecture or research question" --type genius_team --format open_dialectic --human-role observer --turn-mode interactive --rounds 3-10
 python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture or research question" --var panel_type=genius_team --var panelists="Physicist, Mathematician, Information Theorist, Philosopher" --var min_rounds=3 --var max_rounds=10
 ```
 

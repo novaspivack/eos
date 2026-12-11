@@ -10,14 +10,17 @@ cards:
   - key: brief
     template: design-brief
     stage: S1
+    methodology: rigorous-design-loop
     title: "Design Brief & 4-Mode Triage: {{feature}}"
   - key: multi_critic
     template: design-multi-critic
     stage: S1
+    methodology: rigorous-design-loop
     title: "Cold Multi-Critic Design Review: {{feature}}"
     depends_on: [brief]
   - key: implement
     stage: S2
+    methodology: rigorous-design-loop
     title: "Implement Minimal Vetted Design: {{feature}}"
     depends_on: [multi_critic]
     tags: [design, implementation]
@@ -26,17 +29,20 @@ cards:
   - key: visual_review
     template: design-visual-review
     stage: S2
+    methodology: rigorous-design-loop
     when: "has_ui=true"
     title: "Multi-Viewport & RTL Visual Review: {{surface}}"
     depends_on: [implement]
   - key: cold_eye
     template: cold-eye-align
     stage: S3
+    methodology: rigorous-design-loop
     title: "Cold-Eye & Design Align Audit: {{feature}}"
     depends_on: [implement, visual_review]
   - key: signoff
     template: human-gate
     stage: S3
+    methodology: rigorous-design-loop
     title: "Owner Design & QA Sign-Off: {{feature}}"
     depends_on: [cold_eye]
     question: "Approve {{feature}} design implementation and visual/align verification?"

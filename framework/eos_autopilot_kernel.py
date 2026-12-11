@@ -2318,7 +2318,7 @@ def _is_private_text_hint(
 
 
 def _count_cognitive_cards_on_disk(repo_root: Path, epic_dir_val: Any) -> tuple[int, int, int]:
-    """Count panel, breakthrough, and design-loop cards in ``<epic_dir>/_eos/work/*.md``."""
+    """Count panel, breakthrough, and design-loop runs in ``<epic_dir>/_eos/work/*.md``."""
     raw_ep = str(epic_dir_val or "").strip()
     if not raw_ep or raw_ep == "[redacted]":
         return (0, 0, 0)
@@ -2334,9 +2334,12 @@ def _count_cognitive_cards_on_disk(repo_root: Path, epic_dir_val: Any) -> tuple[
     except OSError:
         return (0, 0, 0)
 
-    panels = 0
-    bts = 0
-    designs = 0
+    try:
+        import eos_config as _eos_config_mod  # type: ignore[import-not-found]
+    except ImportError:
+        from . import eos_config as _eos_config_mod  # type: ignore[no-redef]
+
+    records: list[tuple[str, Mapping[str, Any]]] = []
     for cpath in files:
         if cpath.is_symlink() or not cpath.is_file():
             continue
@@ -2353,23 +2356,13 @@ def _count_cognitive_cards_on_disk(repo_root: Path, epic_dir_val: Any) -> tuple[
             meta = _safe_yaml_load(parts[1], source_label=str(cpath))
         except Exception:  # noqa: BLE001
             continue
-        if not isinstance(meta, Mapping) or bool(meta.get("trashed")):
+        if not isinstance(meta, Mapping):
             continue
-        raw_tags = meta.get("tags") or ()
-        if isinstance(raw_tags, str):
-            tset = {t.strip().lower() for t in raw_tags.split(",") if t.strip()}
-        elif isinstance(raw_tags, (list, tuple, set)):
-            tset = {str(t).strip().lower() for t in raw_tags if str(t).strip()}
-        else:
-            tset = set()
-        meth = str(meta.get("methodology") or "").strip().lower()
-        if (tset & {"panel", "dialectical"}) or meth == "dialectical-panel":
-            panels += 1
-        if (tset & {"breakthrough", "discovery"}) or meth == "breakthrough-discovery":
-            bts += 1
-        if (tset & {"design-loop", "rigorous-design"}) or meth == "rigorous-design-loop":
-            designs += 1
-    return (panels, bts, designs)
+        cid = str(meta.get("id") or cpath.stem).strip()
+        records.append((cid, meta))
+
+    counts = _eos_config_mod.count_cognitive_methodology_runs(records)
+    return (counts["panels"], counts["breakthroughs"], counts["designs"])
 
 
 class StartupContextMiddleware:

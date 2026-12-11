@@ -1093,3 +1093,207 @@ def test_autopilot_consult_clamping_fencing_and_private_redaction(
     assert "[redacted_private_card]" in msg_obj["message"]
     assert msg_obj.get("epic") is None
     assert msg_obj.get("card") is None
+
+
+def test_p0_1_cognitive_run_counting_and_no_recursive_autospawn(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import eos_blueprints  # noqa: PLC0415
+
+    repo = _init_min_repo(
+        tmp_path,
+        "p01_cog_repo",
+        extra_cfg={
+            "modules": ["autopilot"],
+            "autopilot": {
+                "enabled": True,
+                "cognitive_methodologies": {
+                    "mode": "auto_spawn",
+                    "require_budget_zone": "green",
+                    "max_designs_per_epic": 1,
+                    "max_panels_per_epic": 1,
+                    "max_breakthroughs_per_epic": 1,
+                },
+            },
+        },
+    )
+    ep_dir = repo / "specs" / "EPIC_001_DES"
+    epic_mod.init_epic(ep_dir, "EPIC_001_DES", "Design Cap Epic", light=True)
+    ep = epic_mod.load_epic(ep_dir)
+
+    # 1. Apply rigorous-design-loop once -> every card carries methodology: rigorous-design-loop
+    res_dl = eos_blueprints.apply_workflow(
+        ep,
+        "rigorous-design-loop",
+        epic_mod=epic_mod,
+        variables={"feature": "Auth UI", "surface": "Login"},
+    )
+    assert len(res_dl["created_ids"]) == 6
+    cards, _ = epic_mod.load_cards(ep)
+    for cid in res_dl["created_ids"]:
+        assert cards[cid].opt("methodology") == "rigorous-design-loop"
+
+    # Both autopilot._count_epic_cognitive_cards and eos_autopilot_kernel._count_cognitive_cards_on_disk
+    # must count 1 run (not 0 and not 6!)
+    counts = autopilot._count_epic_cognitive_cards(ep)
+    assert counts == {"panels": 0, "breakthroughs": 0, "designs": 1}
+    disk_counts = eos_autopilot_kernel._count_cognitive_cards_on_disk(repo, str(ep_dir))
+    assert disk_counts == (0, 0, 1)
+
+    # visual_review card (tagged design, visual-qa, ui AND carrying methodology: rigorous-design-loop)
+    # MUST NOT recursively trigger auto-spawn!
+    vis_cards = [c for c in cards.values() if "visual-qa" in c.lst("tags")]
+    assert len(vis_cards) == 1
+    vis_card = vis_cards[0]
+    trig_vis = eos_config.evaluate_cognitive_methodology_trigger(
+        repo,
+        card_meta=vis_card.meta,
+        budget_zone="green",
+        existing_designs_in_epic=counts["designs"],
+    )
+    assert trig_vis["should_auto_spawn"] is False
+    assert trig_vis["blocked_reason"] == "already_in_cognitive_workflow"
+
+    # StartupContextMiddleware also blocks recursive auto-spawn on visual_review
+    monkeypatch.setattr(eos_device, "get_current_budget_band", lambda *a, **kw: {"spend_band": "green"})
+    mw = eos_autopilot_kernel.StartupContextMiddleware(repo)
+    pkt_vis = mw.build_context(
+        active_card={
+            "id": vis_card.id,
+            "uid": f"EPIC_001_DES/{vis_card.id}",
+            "epic_id": "EPIC_001_DES",
+            "title": vis_card.title,
+            "tags": vis_card.lst("tags"),
+            "methodology": vis_card.opt("methodology"),
+        },
+        active_epic={"id": "EPIC_001_DES", "title": "Design Cap", "path": "specs/EPIC_001_DES"},
+    )
+    assert pkt_vis["cognitive_methodology_trigger"]["should_auto_spawn"] is False
+    assert pkt_vis["cognitive_methodology_trigger"]["blocked_reason"] == "already_in_cognitive_workflow"
+
+    # A separate non-cognitive card tagged visual-qa MUST also be blocked by max_designs_per_epic=1!
+    trig_new = eos_config.evaluate_cognitive_methodology_trigger(
+        repo,
+        card_meta={"id": "S3-99", "tags": ["visual-qa"]},
+        budget_zone="green",
+        existing_designs_in_epic=counts["designs"],
+    )
+    assert trig_new["should_auto_spawn"] is False
+    assert trig_new["blocked_reason"] == "max_designs_per_epic_reached:1>=1"
+
+    # 2. Apply dialectical-panel once -> counts 1 panel and 0 breakthroughs (no breakthrough inflation!)
+    ep_p_dir = repo / "specs" / "EPIC_002_PNL"
+    epic_mod.init_epic(ep_p_dir, "EPIC_002_PNL", "Panel Count Epic", light=True)
+    ep_p = epic_mod.load_epic(ep_p_dir)
+    res_dp = eos_blueprints.apply_blueprint(
+        ep_p,
+        "dialectical-panel",
+        epic_mod=epic_mod,
+        variables={"topic": "Consensus Design"},
+    )
+    assert len(res_dp["created_ids"]) == 4
+    p_cards, _ = epic_mod.load_cards(ep_p)
+    for cid in res_dp["created_ids"]:
+        assert p_cards[cid].opt("methodology") == "dialectical-panel"
+    assert autopilot._count_epic_cognitive_cards(ep_p) == {"panels": 1, "breakthroughs": 0, "designs": 0}
+    assert eos_autopilot_kernel._count_cognitive_cards_on_disk(repo, str(ep_p_dir)) == (1, 0, 0)
+
+    # 3. Apply breakthrough-discovery once -> counts 1 breakthrough (not 5!)
+    ep_b_dir = repo / "specs" / "EPIC_003_BTD"
+    epic_mod.init_epic(ep_b_dir, "EPIC_003_BTD", "BT Count Epic", light=True)
+    ep_b = epic_mod.load_epic(ep_b_dir)
+    res_bt = eos_blueprints.apply_workflow(
+        ep_b,
+        "breakthrough-discovery",
+        epic_mod=epic_mod,
+        variables={"problem": "Deadlock"},
+    )
+    assert len(res_bt["created_ids"]) == 5
+    b_cards, _ = epic_mod.load_cards(ep_b)
+    for cid in res_bt["created_ids"]:
+        assert b_cards[cid].opt("methodology") == "breakthrough-discovery"
+    assert autopilot._count_epic_cognitive_cards(ep_b) == {"panels": 0, "breakthroughs": 1, "designs": 0}
+    assert eos_autopilot_kernel._count_cognitive_cards_on_disk(repo, str(ep_b_dir)) == (0, 1, 0)
+
+
+def test_p1_1_check_diff_in_scope_allows_readonly_persona_non_code_writes_and_blocks_unsafe(
+    tmp_path: Path,
+) -> None:
+    import eos_blueprints  # noqa: PLC0415
+
+    repo = _init_min_repo(tmp_path, "p11_scope_repo")
+    (repo / "README.md").write_text("# Readme\n", encoding="utf-8")
+    (repo / "SECURITY.md").write_text("# Security\n", encoding="utf-8")
+    (repo / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (repo / "papers").mkdir(parents=True, exist_ok=True)
+    (repo / "papers" / "draft.tex").write_text("\\section{Intro}\n", encoding="utf-8")
+    ep_dir = repo / "specs" / "EPIC_001_SCP"
+    epic_mod.init_epic(ep_dir, "EPIC_001_SCP", "Scope Epic", light=True)
+
+    tw_tpl = eos_blueprints.load_persona_template("technical_writer")
+    sci_tpl = eos_blueprints.load_persona_template("scientist")
+    dec_tpl = eos_blueprints.load_persona_template("backlog_decomposer")
+
+    # Valid non-code writes pass!
+    ok_tw, err_tw = autopilot._check_diff_in_scope(
+        ["README.md"],
+        ["README.md"],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=tw_tpl["allowed_write_paths"],
+        repo_root=repo,
+    )
+    assert ok_tw is True and err_tw == ""
+
+    ok_sci, err_sci = autopilot._check_diff_in_scope(
+        ["papers/draft.tex"],
+        ["papers/draft.tex"],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=sci_tpl["allowed_write_paths"],
+        repo_root=repo,
+    )
+    assert ok_sci is True and err_sci == ""
+
+    # SECURITY.md, code files, and _eos/DECISIONS.md MUST be rejected!
+    ok_sec, err_sec = autopilot._check_diff_in_scope(
+        ["SECURITY.md"],
+        [],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=["SECURITY.md", "README.md"],
+        repo_root=repo,
+    )
+    assert ok_sec is False and err_sec == "readonly_persona_edited_code:SECURITY.md"
+
+    ok_py, err_py = autopilot._check_diff_in_scope(
+        ["app.py"],
+        [],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=tw_tpl["allowed_write_paths"],
+        repo_root=repo,
+    )
+    assert ok_py is False and err_py == "readonly_persona_edited_code:app.py"
+
+    ok_dec, err_dec = autopilot._check_diff_in_scope(
+        ["specs/EPIC_001_SCP/_eos/DECISIONS.md"],
+        [],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=dec_tpl["allowed_write_paths"],
+        repo_root=repo,
+    )
+    assert ok_dec is False and err_dec == "readonly_persona_edited_code:specs/EPIC_001_SCP/_eos/DECISIONS.md"
+
+    # Explicit empty [] rejects all edits
+    ok_empty, err_empty = autopilot._check_diff_in_scope(
+        ["README.md"],
+        [],
+        repo_config={},
+        can_edit_code=False,
+        allowed_write_paths=[],
+        repo_root=repo,
+    )
+    assert ok_empty is False and err_empty == "readonly_persona_edited_code:README.md"

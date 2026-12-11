@@ -688,17 +688,22 @@ def test_cli_shortcuts_brief_and_schema_checks(tmp_path: Path, capsys: pytest.Ca
     assert epic_mod.main(["panel", "formats", "--json"]) == 0
     fmt_out = json.loads(capsys.readouterr().out)
     assert "standardized_questionnaire" in fmt_out["formats"]
+    assert fmt_out["human_roles"] == ["observer", "member", "moderator"]
+    assert fmt_out["turn_modes"] == ["interactive", "autonomous"]
 
     assert epic_mod.main([
         "panel", "plan", "--topic", "CLI Ergonomics", "--type", "user_panel",
         "--format", "standardized_questionnaire", "--human-role", "moderator",
-        "--turn-mode", "round_robin", "--rounds", "4", "--epic", str(ep_dir), "--repo", str(repo), "--json",
+        "--turn-mode", "autonomous", "--rounds", "4", "--epic", str(ep_dir), "--repo", str(repo), "--json",
     ]) == 0
     pplan = json.loads(capsys.readouterr().out)
     assert pplan["panel_type"] == "user_panel"
     assert pplan["panel_format"] == "standardized_questionnaire"
     assert pplan["human_role"] == "moderator"
-    assert pplan["turn_mode"] == "round_robin"
+    assert pplan["turn_mode"] == "autonomous"
+    assert pplan["variables"]["human_role"] == "moderator"
+    assert pplan["variables"]["turn_mode"] == "autonomous"
+    assert any("human_role=moderator" in c["scope"] and "turn_mode=autonomous" in c["scope"] for c in pplan["cards"])
     assert all(c["id"].startswith("EX-") for c in pplan["cards"])
 
     assert epic_mod.main([
@@ -844,3 +849,166 @@ def test_mcp_6_new_tools_and_eos_new_card_extensions(tmp_path: Path) -> None:
     assert created.opt("persona") == "security_auditor"
     assert created.opt("ac_format") == "gherkin"
     assert "Given " in created.body and "When " in created.body and "Then " in created.body
+
+
+# ---------------------------------------------------------------------------
+# 7. P1-2 & P1-3 Regression Tests: Panel Enum Validation + Loop Atomicity
+# ---------------------------------------------------------------------------
+
+
+def test_p1_2_panel_cli_enum_validation_and_rendered_scope(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    repo, ep_dir = _init_repo(tmp_path, "panel-enums")
+
+    # Invalid --human-role or --turn-mode fails CLI argument validation
+    with pytest.raises(SystemExit) as exc_hr:
+        epic_mod.main(["panel", "plan", "--topic", "X", "--human-role", "participant", "--repo", str(repo)])
+    assert exc_hr.value.code == 2
+
+    with pytest.raises(SystemExit) as exc_tm:
+        epic_mod.main(["panel", "plan", "--topic", "X", "--turn-mode", "round_robin", "--repo", str(repo)])
+    assert exc_tm.value.code == 2
+
+    # Defaults align with dialectical-panel.yaml: observer + interactive
+    assert epic_mod.main(["panel", "plan", "--topic", "Auth", "--epic", str(ep_dir), "--repo", str(repo), "--json"]) == 0
+    def_plan = json.loads(capsys.readouterr().out)
+    assert def_plan["human_role"] == "observer"
+    assert def_plan["turn_mode"] == "interactive"
+    assert def_plan["variables"]["human_role"] == "observer"
+    assert def_plan["variables"]["turn_mode"] == "interactive"
+
+    # apply writes rendered human_role / turn_mode directly into card scope
+    assert epic_mod.main([
+        "panel", "apply", "--topic", "Auth", "--epic", str(ep_dir),
+        "--human-role", "member", "--turn-mode", "autonomous", "--repo", str(repo), "--json",
+    ]) == 0
+    app_res = json.loads(capsys.readouterr().out)
+    assert app_res["human_role"] == "member"
+    assert app_res["turn_mode"] == "autonomous"
+    ep = epic_mod.load_epic(ep_dir)
+    cards, errs = epic_mod.load_cards(ep)
+    assert errs == []
+    assert "human_role=member" in cards[app_res["created_ids"][1]].body
+    assert "turn_mode=autonomous" in cards[app_res["created_ids"][1]].body
+
+
+def test_p1_3_evaluate_loop_card_terminal_guard_atomicity_and_park_cleanup(tmp_path: Path) -> None:
+    repo, ep_dir = _init_repo(tmp_path, "loop-p13")
+    _setup_private_stream(repo)
+    ep = epic_mod.load_epic(ep_dir)
+
+    # 1. Terminal/trashed cards MUST be rejected before mutating or spawning anything
+    epic_mod.new_card(
+        ep,
+        "S1-DONE",
+        "Already Done Loop",
+        "S1",
+        extra_meta={
+            "loop_contract": {
+                "workflow": "iterative-refinement-loop",
+                "iteration": 1,
+                "max_iterations": 3,
+                "exit_condition": "ok",
+                "on_stall": "dialectical-panel",
+                "budget_zone_required": "green",
+            }
+        },
+    )
+    epic_mod.evaluate_loop_card(ep, "S1-DONE", passed=True, reason="passed first")
+    before_ids = set(epic_mod.load_cards(ep)[0].keys())
+    with pytest.raises(epic_mod.EosError, match="terminal status"):
+        epic_mod.evaluate_loop_card(ep, "S1-DONE", passed=False, reason="duplicate stall")
+    assert set(epic_mod.load_cards(ep)[0].keys()) == before_ids
+
+    epic_mod.new_card(
+        ep,
+        "S1-TRASH",
+        "Trashed Loop",
+        "S1",
+        extra_meta={
+            "trashed": True,
+            "loop_contract": {
+                "workflow": "iterative-refinement-loop",
+                "iteration": 1,
+                "max_iterations": 3,
+                "exit_condition": "ok",
+                "budget_zone_required": "green",
+            },
+        },
+    )
+    with pytest.raises(epic_mod.EosError, match="trashed"):
+        epic_mod.evaluate_loop_card(ep, "S1-TRASH", passed=True)
+
+    # 2. Failed on_stall apply_workflow (e.g., PRIV-06) leaves card untouched (not marked done!)
+    _write_yaml(
+        repo / "eos" / "templates" / "workflows" / "priv-leak-stall.yaml",
+        {
+            "name": "priv-leak-stall",
+            "steps": [
+                {
+                    "key": "leak",
+                    "stage": "S1",
+                    "title": "Leak",
+                    "scope": "Inspect EPIC_900_PRV/PRV-01",
+                }
+            ],
+        },
+    )
+    epic_mod.new_card(
+        ep,
+        "S1-ATOMIC",
+        "Atomic Escalation Gate",
+        "S1",
+        extra_meta={
+            "loop_contract": {
+                "workflow": "iterative-refinement-loop",
+                "iteration": 3,
+                "max_iterations": 3,
+                "exit_condition": "ok",
+                "on_stall": "priv-leak-stall",
+                "budget_zone_required": "green",
+            }
+        },
+    )
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        epic_mod.evaluate_loop_card(ep, "S1-ATOMIC", passed=False, reason="hit priv06")
+    atomic_card = epic_mod.parse_card(ep.work / "S1-ATOMIC.md")
+    assert atomic_card.status == "todo"
+    assert not (ep.root / "evidence" / "loop-S1-ATOMIC-iter-3.json").exists()
+
+    # 3. Parking a claimed loop card clears all stale claim fields & writes evidence_hashes
+    epic_mod.new_card(
+        ep,
+        "S1-PARK",
+        "Claimed Loop Gate",
+        "S1",
+        extra_meta={
+            "loop_contract": {
+                "workflow": "iterative-refinement-loop",
+                "iteration": 3,
+                "max_iterations": 3,
+                "exit_condition": "ok",
+                "on_stall": "dialectical-panel",
+                "on_stall_spawned": True,
+                "budget_zone_required": "green",
+            }
+        },
+    )
+    epic_mod.claim_card(
+        ep,
+        "S1-PARK",
+        agent="worker-1",
+        session_tool="codex",
+        session_id="sess-12345",
+        chat_title="Loop Run",
+    )
+    assert epic_mod.is_card_claimed(epic_mod.parse_card(ep.work / "S1-PARK.md")) is True
+    park_res = epic_mod.evaluate_loop_card(ep, "S1-PARK", passed=False, reason="parked cleanly")
+    assert park_res["action"] == "parked_awaiting_human"
+    parked_card = epic_mod.parse_card(ep.work / "S1-PARK.md")
+    assert parked_card.status == "blocked"
+    assert parked_card.opt("awaiting") == "human"
+    assert epic_mod.is_card_claimed(parked_card) is False
+    for stale_key in ("agent", "started", "claimed_at", "owner_pid", "claimed_session_id", "session_id", "session_tool", "chat_title"):
+        assert parked_card.opt(stale_key) is None, stale_key
+    assert parked_card.evidence_hashes
+    assert any("loop-S1-PARK-iter-3.json" in k for k in parked_card.evidence_hashes)
