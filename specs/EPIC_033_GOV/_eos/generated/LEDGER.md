@@ -10,15 +10,15 @@
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
 | S2 | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
-| S3 | 0 | 1 | 0 | 3 | 0 | 0 | 0 | 4 |
-| S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **3** | **1** | **0** | **11** | **0** | **0** | **0** | **15** |
+| S3 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| S4 | 2 | 1 | 0 | 0 | 0 | 0 | 0 | 3 |
+| **Total** | **2** | **1** | **0** | **12** | **0** | **0** | **0** | **15** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 11 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 12 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -47,12 +47,12 @@
 | [S3-01](../work/S3-01.md) | 14-Language RTL Dashboard Settings -> Streams UI, 1-Click Mark Done / Override Panel, 10s Trash Undo & Swapped Private Copy Fix | done | — | ui-i18n | — | G3 | S1-01, S1-02 |
 | [S3-02](../work/S3-02.md) | 14-Language RTL Dashboard Settings -> Models & AI (Simple/Advanced Routing, Fallback Chains, Test Connection, IDE-31 Banners) & Governance External Skill Proposals Approval UI | done | — | ui-models-skills | — | G3 | S1-04, S1-05, S3-01 |
 | [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | done | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
-| [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | in_progress | — | docs-i18n | — | G3 | S3-03 |
+| [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | done | — | docs-i18n | — | G3 | S3-03 |
 
 ### S4
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S4-01](../work/S4-01.md) | Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cross-Model @verifier Audit (0 P0/P1/P2) | todo | — | verifier | — | G4 | S2-01, S2-02, S3-01, S3-02, S3-03, S3-04 |
+| [S4-01](../work/S4-01.md) | Gate 2 — Inverted Multi-Plane Cross-Seam Bug Hunt & Cold Cross-Model @verifier Audit (0 P0/P1/P2) | in_progress | — | verifier | — | G4 | S2-01, S2-02, S3-01, S3-02, S3-03, S3-04 |
 | [S4-02](../work/S4-02.md) | Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stranger E2E / Sim-Lab | todo | — | visual-qa | — | G4 | S4-01 |
 | [S4-03](../work/S4-03.md) | Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.9.4, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade | todo | — | release-ship | — | G4 | S4-02 |
