@@ -58,6 +58,11 @@ except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_secret_patterns  # type: ignore[no-redef]
 
 try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security  # type: ignore[no-redef]
+
+try:
     from eos_version import EOS_VERSION
 except ImportError:  # pragma: no cover - package-relative fallback
     try:
@@ -828,6 +833,18 @@ def _read_bounded_response(resp: Any, *, max_bytes: int = MAX_RESPONSE_BYTES) ->
     return bytes(raw_bytes)
 
 
+_INLINE_KV_SECRET_RE = re.compile(
+    r"(?i)((?:x-api-key|x-goog-api-key|api[_-]?key|access[_-]?token|secret[_-]?key|client[_-]?secret|authorization)\s*[:=]\s*['\"]?)[A-Za-z0-9._+/=-]{8,}"
+)
+
+
+def _redact_http_error_text(text: str) -> str:
+    clean = eos_security.sanitize_untrusted_text(str(text or ""))
+    clean = eos_secret_patterns.redact_secrets(clean)
+    clean = _INLINE_KV_SECRET_RE.sub(r"\1[REDACTED]", clean)
+    return clean
+
+
 def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
     """Read and redact an ``HTTPError`` body so diagnostics never leak secrets or mask errors."""
     status = getattr(exc, "code", None)
@@ -856,9 +873,9 @@ def _extract_http_error_detail(exc: urllib.error.HTTPError) -> str:
     except Exception:
         detail = ""
     if detail:
-        clean_detail = eos_secret_patterns.redact_secrets(detail)[:360]
+        clean_detail = _redact_http_error_text(detail)[:360]
         return f"HTTP {status}: {clean_detail}" if status else clean_detail
-    safe_reason = eos_secret_patterns.redact_secrets(reason or str(exc))
+    safe_reason = _redact_http_error_text(reason or str(exc))
     return f"HTTP {status} {safe_reason}".strip() if status else safe_reason
 
 

@@ -34,7 +34,7 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "Google API key",
-        re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
+        re.compile(r"\bAIza[0-9A-Za-z_-]{20,}\b"),
     ),
     (
         "AWS access key ID",
