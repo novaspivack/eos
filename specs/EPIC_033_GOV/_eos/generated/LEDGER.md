@@ -8,17 +8,17 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 1 | 0 | 2 | 0 | 0 | 0 | 6 |
-| S2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| S1 | 2 | 1 | 0 | 3 | 0 | 0 | 0 | 6 |
+| S2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 2 |
 | S3 | 3 | 0 | 0 | 1 | 0 | 0 | 0 | 4 |
 | S4 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| **Total** | **11** | **1** | **0** | **3** | **0** | **0** | **0** | **15** |
+| **Total** | **9** | **2** | **0** | **4** | **0** | **0** | **0** | **15** |
 
 ## Spec coverage
 
 | Spec | Cards done | Work sections covered | Uncovered work sections | Cards |
 |---|---|---|---|---|
-| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 3 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
+| 033_000_GOV_MASTER_ORCHESTRATION | 033_000_GOV_MASTER_ORCHESTRATION: 4 of 15 done | — | — | S1-01, S1-02, S1-03, S1-04, S1-05, S1-06, S2-01, S2-02, S3-01, S3-02, S3-03, S3-04, S4-01, S4-02, S4-03 |
 
 ## Cards
 
@@ -28,8 +28,8 @@
 |---|---|---|---|---|---|---|---|
 | [S1-01](../work/S1-01.md) | PRIV-06-Safe Custom Card-ID Prefixes, Stream Settings Schema, L0 Local-Streams Lockdown & 12-Surface Bare-Regex Sweep | done | — | prefix-stream-config | — | G1 | — |
 | [S1-02](../work/S1-02.md) | Stream-Scoped Skeptic Governance, 3-Tier Pre-Mutation --override-skeptic, Honest Provenance & Fast-Delete Proof Hardening | done | — | skeptic-lifecycle-proof | — | G1 | S1-01 |
-| [S1-03](../work/S1-03.md) | Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) | in_progress | — | budget-push-policy | — | G1 | S1-02 |
-| [S1-04](../work/S1-04.md) | Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory | todo | — | llm-router | — | G1 | S1-03 |
+| [S1-03](../work/S1-03.md) | Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) | done | — | budget-push-policy | — | G1 | S1-02 |
+| [S1-04](../work/S1-04.md) | Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory | in_progress | — | llm-router | — | G1 | S1-03 |
 | [S1-05](../work/S1-05.md) | Approved External Skill Catalog Discovery & Human-Gated SHA-256 Admission (IDE-23) + Agent Skills Spec Interop, Companion Trap Scan & OSI License Gate | todo | — | external-skills | — | G1 | S1-04 |
 | [S1-06](../work/S1-06.md) | Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC_026_AUT Closeout, Evaluator-Optimizer Blueprint, $0 Contextual Recall, Rubric Grader, .claude/agents Importer & MCP 2025-06-18 | todo | — | ecosystem-interop | — | G1 | S1-05 |
 
@@ -37,7 +37,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | todo | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
+| [S2-01](../work/S2-01.md) | Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish | in_progress | — | formal-ratchets-ci | — | G2 | S1-01, S1-02, S1-03 |
 | [S2-02](../work/S2-02.md) | Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60 ExternalSkillAdmissionGateMatrix (192 States) on v4.14.0, AST Ratchets & Chaos Fuzzing | todo | — | formal-router-skills | — | G2 | S1-04, S1-05, S1-06, S2-01 |
 
 ### S3

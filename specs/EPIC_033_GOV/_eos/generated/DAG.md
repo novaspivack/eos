@@ -8,7 +8,8 @@ _None._
 
 ## In progress
 
-- [S1-03](../work/S1-03.md) — Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Auto-Push Standard (IDE-34) & $0 Wake-on-Release (card_freed / wait-card) · gate G1
+- [S1-04](../work/S1-04.md) — Unified Optional Per-Task Model Router (eos_llm_router.py), OpenRouter + 11 Providers, Ordered Fallback Chains, FinOps Hard Caps, SSRF/Secret Fixes & IDE-31 Advisory · gate G1
+- [S2-01](../work/S2-01.md) — Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoPr), Seeded Chaos Fuzzing, AST Ratchets & Discussion #5 Release Polish · gate G2
 
 ## Blocked
 
@@ -18,31 +19,31 @@ _None._
 
 ### G1
 
-Open cards on this gate: 4 of 6; open cards upstream of them: 0.
+Open cards on this gate: 3 of 6; open cards upstream of them: 0.
 
-Longest open chain (4 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo)
+Longest open chain (3 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo)
 
 ### G2
 
-Open cards on this gate: 2 of 2; open cards upstream of them: 4.
+Open cards on this gate: 2 of 2; open cards upstream of them: 3.
 
-Longest open chain (5 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
+Longest open chain (4 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo)
 
 ### G3
 
-Open cards on this gate: 3 of 4; open cards upstream of them: 6.
+Open cards on this gate: 3 of 4; open cards upstream of them: 5.
 
-Longest open chain (7 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
+Longest open chain (6 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo)
 
 ### G4
 
-Open cards on this gate: 3 of 3; open cards upstream of them: 9.
+Open cards on this gate: 3 of 3; open cards upstream of them: 8.
 
-Longest open chain (10 cards): S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+Longest open chain (9 cards): S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ### Longest open chain overall
 
-10 cards: S1-03 (in_progress) → S1-04 (todo) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
+9 cards: S1-04 (in_progress) → S1-05 (todo) → S1-06 (todo) → S2-02 (todo) → S3-03 (todo) → S3-04 (todo) → S4-01 (todo) → S4-02 (todo) → S4-03 (todo)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -53,13 +54,12 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_03["S1-03 · Per-Card Budget Breach -> Raise -> Reclaim (IDE-33), No Aut…"]:::in_progress
-    S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::todo
+    S1_04["S1-04 · Unified Optional Per-Task Model Router (eos_llm_router.py),…"]:::in_progress
     S1_05["S1-05 · Approved External Skill Catalog Discovery & Human-Gated SHA…"]:::todo
     S1_06["S1-06 · Ecosystem Interop & Cleanup: Wave-2 Transcript Parity, EPIC…"]:::todo
   end
   subgraph stage_S2 [S2]
-    S2_01["S2-01 · Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoP…"]:::todo
+    S2_01["S2-01 · Lean 4 v4.14.0 Proofs (SkepticDone, CardArchiveTrash, AutoP…"]:::in_progress
     S2_02["S2-02 · Lean 4 #59 ModelRoutingBudgetGateMatrix (256 States) + #60…"]:::todo
   end
   subgraph stage_S3 [S3]
@@ -72,17 +72,14 @@ graph TD
     S4_02["S4-02 · Gate 3 — Live Chrome @2x Visual QA (EN, RTL, Mobile) & Stra…"]:::todo
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::todo
   end
-  S1_03 --> S1_04
   S1_04 --> S1_05
   S1_05 --> S1_06
-  S1_03 --> S2_01
   S1_04 --> S2_02
   S1_05 --> S2_02
   S1_06 --> S2_02
   S2_01 --> S2_02
   S1_04 --> S3_02
   S1_05 --> S3_02
-  S1_03 --> S3_03
   S1_06 --> S3_03
   S2_01 --> S3_03
   S2_02 --> S3_03
