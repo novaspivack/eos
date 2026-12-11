@@ -31,13 +31,12 @@ cards:
     tags: [panel, dialectical, debate, brainstorm, consensus]
     scope: |
       Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
-      In every round, panelists must actively:
-      - propose new ideas (including deeper-level unification and higher-level abstraction),
-      - ask pointed questions of each other and answer directly,
-      - cross-examine, challenge, rebut, and defend assumptions,
-      - request concrete code/tests/probes to check empirical claims, and
-      - have the **Moderator** track every unanswered question/thread (zero dropped balls), steer toward the goal, and issue the decisive synthesis/ruling if full consensus cannot be achieved by Round {{max_rounds}} (preserving all minority dissents).
-    acceptance: "At least {{min_rounds}} (<= {{max_rounds}}) numbered rounds completed across >= {{min_members}} members (default {{default_members}}) with Moderator thread tracking, genuine cross-examination, and consensus or Moderator ruling + minority dissents."
+      In every round:
+      - **Every panelist gets a turn** to present their ideas/thoughts and to ask questions of other panelists.
+      - **Every question MUST be answered and responded to** (zero ignored questions or dropped threads).
+      - Panelists cross-examine, challenge, rebut, defend assumptions, propose deeper-level unifications and higher-level abstractions, and request concrete code/tests/probes for empirical claims.
+      - The **Moderator** keeps the dialectic healthy, well-reasoned, and inclusive (ensuring every member participates and every angle is genuinely considered), tracks all open questions, and brings the panel to a clear conclusion — issuing the binding synthesis/ruling if full consensus cannot be achieved by Round {{max_rounds}} (preserving minority dissents), summarizing the results, and ensuring durable documentation.
+    acceptance: "At least {{min_rounds}} (<= {{max_rounds}}) numbered rounds completed across >= {{min_members}} members (default {{default_members}}) where every member presented & asked questions, every question was answered, and the Moderator drove the panel to a documented conclusion/summary (consensus or ruling + minority dissents)."
   - key: preserve_panel_notes
     stage: S2
     title: "Preserve Dialectical Panel Notes, Consensus, Dissent & Reproducibility: {{topic}}"
