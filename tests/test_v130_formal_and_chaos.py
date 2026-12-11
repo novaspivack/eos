@@ -274,24 +274,27 @@ def test_fuzz_pii_and_secret_injection_denied_public_and_gated_private(tmp_path:
     pub_repo, pub_ep = _init_epic_repo(tmp_path / "pub_pii_repo", private_epic=False)
     priv_repo, priv_ep = _init_epic_repo(tmp_path / "priv_pii_repo", private_epic=True)
 
+    tracker_providers = tuple(
+        p for p in trackers_bridge.SUPPORTED_PROVIDERS if p not in ("sentry", "datadog", "ci-log")
+    )
     for idx in range(60):
-        provider = rng.choice(trackers_bridge.SUPPORTED_PROVIDERS)
+        provider = rng.choice(tracker_providers)
         item = _synth_clean_item(rng, provider, idx)
         alpha = string.ascii_lowercase + string.digits
         tok = "".join(rng.choices(alpha, k=24))
-        pii_variant = rng.choice([
-            f"user.{tok}@acme-corp.io",
-            f"123-45-{rng.randint(1000, 9999)}",
-            f"(415) 555-{rng.randint(1000, 9999)}",
-            f"+44 20 7946 {rng.randint(1000, 9999)}",
-            f"{rng.randint(100, 999)} Market Street",
-            _luhn_card(rng),
-            f"sk-proj-{tok}",
-            f"ghp_{tok}",
-            f"lin_api_{tok}",
-            f"ntn_{tok}",
-            f"xoxb-123456-{tok}",
-            "-----BEGIN PRIVATE KEY-----",
+        pii_variant, is_secret = rng.choice([
+            (f"user.{tok}@acme-corp.io", False),
+            (f"123-45-{rng.randint(1000, 9999)}", True),
+            (f"(415) 555-{rng.randint(1000, 9999)}", False),
+            (f"+44 20 7946 {rng.randint(1000, 9999)}", False),
+            (f"{rng.randint(100, 999)} Market Street", False),
+            (_luhn_card(rng), True),
+            (f"sk-proj-{tok}", True),
+            (f"ghp_{tok}", True),
+            (f"lin_api_{tok}", True),
+            (f"ntn_{tok}", True),
+            (f"xoxb-123456-{tok}", True),
+            ("-----BEGIN PRIVATE KEY-----", True),
         ])
         if provider == "jira":
             item["fields"]["summary"] = f"Task {idx} {pii_variant}"
@@ -307,7 +310,7 @@ def test_fuzz_pii_and_secret_injection_denied_public_and_gated_private(tmp_path:
         payload = _wrap_payload(provider, [item])
         # Tracked public stream ALWAYS denies, even if allow_pii_private=True
         for allow_priv in (False, True):
-            with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+            with pytest.raises(epic_mod.EosError, match="deny_(?:pii_or_secret|raw_secret)"):
                 trackers_bridge.sync_import(
                     pub_ep.root,
                     provider,
@@ -315,14 +318,19 @@ def test_fuzz_pii_and_secret_injection_denied_public_and_gated_private(tmp_path:
                     allow_pii_private=allow_priv,
                 )
 
-        # Private gitignored stream denies without --allow-pii-private, allows with it
-        with pytest.raises(epic_mod.EosError, match="deny_pii_or_secret"):
+        # Private gitignored stream denies without --allow-pii-private
+        with pytest.raises(epic_mod.EosError, match="deny_(?:pii_or_secret|raw_secret)"):
             trackers_bridge.sync_import(priv_ep.root, provider, payload, allow_pii_private=False)
 
+        # v1.9.3 Seam #7: raw credentials/SSN/PAN stay fail-closed (deny_raw_secret) even with allow_pii_private=True;
+        # regular PII (emails, phones, addresses) is allowed into verified private streams.
         plan_priv = trackers_bridge.sync_plan(priv_ep.root, provider, payload, allow_pii_private=True)
         assert plan_priv["is_private_stream"] is True
-        assert plan_priv["gate_verdict"] == "allow_quarantined"
-        assert plan_priv["summary"]["blocked_pii"] == 0
+        if is_secret:
+            assert plan_priv["gate_verdict"] == "deny_raw_secret"
+        else:
+            assert plan_priv["gate_verdict"] == "allow_quarantined"
+            assert plan_priv["summary"]["blocked_pii"] == 0
 
 
 def test_fuzz_oversized_batch_denied(tmp_path: Path) -> None:

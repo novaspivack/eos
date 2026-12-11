@@ -60,7 +60,7 @@ def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
 
     root_lean = (ROOT / "formal" / "lean" / "EOSFormal.lean").read_text(encoding="utf-8")
     imports = re.findall(r"^import\s+(EOSFormal\.[A-Za-z0-9_]+)\s*$", root_lean, re.M)
-    assert len(imports) == 57
+    assert len(imports) == 58
     for expected_mod in (
         "EOSFormal.CardPrivacyGateMatrix",
         "EOSFormal.DirtyDiffGateMatrix",
@@ -84,7 +84,7 @@ def test_lean_4_17_modules_exported_zero_sorry_and_in_root_module() -> None:
 
     lean_dir = ROOT / "formal" / "lean" / "EOSFormal"
     lean_files = sorted(lean_dir.glob("*.lean"))
-    assert len(lean_files) == 57
+    assert len(lean_files) == 58
     for lf in lean_files:
         txt = lf.read_text(encoding="utf-8")
         assert not re.search(r"\bsorry\b", txt), f"Found sorry in {lf.name}"
@@ -233,7 +233,7 @@ def test_fuzz_privacy_gate_and_policy_matching_600_trials() -> None:
                 for pat in force_streams
             )
             or cat in force_cats
-            or any(t in force_tags for t in tags)
+            or any(t in force_tags or t in eos_privacy._LOCAL_PRIVATE_ONLY_CATEGORIES for t in tags)
         )
         assert matched is expected_match
 

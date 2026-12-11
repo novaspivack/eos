@@ -149,8 +149,8 @@ def _write_card_md(
 def test_lean_31_modules_and_5_new_matrices_live_parity() -> None:
     root_lean = (LEAN_DIR / "EOSFormal.lean").read_text(encoding="utf-8")
     all_mods = sorted((LEAN_DIR / "EOSFormal").glob("*.lean"))
-    assert len(all_mods) == 57
-    assert len(exporter.generate_lean_files()) == 57
+    assert len(all_mods) == 58
+    assert len(exporter.generate_lean_files()) == 58
 
     new_mods = (
         "RecallPrivacyBridgeMatrix",

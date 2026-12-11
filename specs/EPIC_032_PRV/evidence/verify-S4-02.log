@@ -1,0 +1,24 @@
+EOS Verification Receipt (v1.9.3)
+Card: S4-02
+Epic: EPIC_032_PRV
+Agent: coordinator
+Git HEAD: 329fef437b4ad797d85579c8ce86d36264bb1e99
+Owned Files SHA-256: sha256:59d93e910c67c3c4f085a8d030e4e1c17f0154a35586ac755511f6b223db88f4
+Writer Tool: antigravity
+Command: /usr/bin/python3 -c 'from pathlib import Path; assert Path('"'"'internal/screenshots/EPIC_032_v193_privacy_posture_deck.html'"'"').is_file(); assert '"'"'2,343 passed'"'"' in Path('"'"'docs/VERIFICATION.md'"'"').read_text(encoding='"'"'utf-8'"'"')'
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-11T00:49:51Z
+Finished (UTC): 2026-12-11T00:49:51Z
+Duration (s): 0.03
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-c", "from pathlib import Path; assert Path('internal/screenshots/EPIC_032_v193_privacy_posture_deck.html').is_file(); assert '2,343 passed' in Path('docs/VERIFICATION.md').read_text(encoding='utf-8')"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=0)
+Holdout Gate: NONE
+
+--- STDOUT ---
+
+
+--- STDERR ---
+

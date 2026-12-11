@@ -4264,10 +4264,13 @@ def _collect_repo_snapshot_impl(
         _pin_valid = bool(_pin_res.get("valid", True))
     except Exception:  # noqa: BLE001
         _pin_valid = False
-    try:
-        _priv_banner = _eos_priv.format_posture_banner(root, privacy_policy)
-    except Exception:  # noqa: BLE001
+    if exclude_private:
         _priv_banner = f"EOS Privacy Posture: {_repo_posture_val}"
+    else:
+        try:
+            _priv_banner = _eos_priv.format_posture_banner(root, privacy_policy)
+        except Exception:  # noqa: BLE001
+            _priv_banner = f"EOS Privacy Posture: {_repo_posture_val}"
 
     snapshot_out: dict[str, Any] = {
         "schema_version": 1,
