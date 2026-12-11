@@ -82,6 +82,7 @@ CORE_REQUIRED_EOS_FILES: tuple[str, ...] = (
     "eos_intake.py",
     "eos_factory.py",
     "eos_remote_transport.py",
+    "eos_remote_leases.py",
     "eos_v19_gates.py",
     "eos_cross_repo.py",
     "eos_mandates.py",
