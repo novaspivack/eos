@@ -15,6 +15,7 @@ import re
 import shlex
 import stat
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -392,7 +393,7 @@ class _FindingCollector:
         track_scrub_path: bool = False,
     ) -> None:
         sev = severity if severity in ("P0", "P1", "P2") else "P1"
-        clean_path = _norm_rel(path) if path else "<repository>"
+        clean_path = _safe_redact(_norm_rel(path)) if path else "<repository>"
         clean_summary = _safe_redact(summary)
         clean_remed = _safe_redact(remediation)
         dedup_key = (sev, plane, code, clean_path)
@@ -872,7 +873,7 @@ def _scan_plane1_working_tree(
             "POSTURE_PRIVATE_TEAM",
             "eos/eos_repo_config.yaml",
             "Repository posture is configured as `private_team` (permits repo_private files in Git).",
-            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy pin` before publishing.",
+            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy posture --set <posture>` before publishing.",
         )
     elif posture == "local_only" and posture_source in ("eos_repo_config", "local_privacy_policy"):
         collector.add(
@@ -881,7 +882,7 @@ def _scan_plane1_working_tree(
             "POSTURE_LOCAL_ONLY_EXPLICIT",
             "eos/eos_repo_config.yaml",
             "Repository posture is explicitly configured as `local_only`.",
-            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy pin` before publishing.",
+            "Switch `privacy.repo_posture` to `public` or `private_may_publish` and re-pin via `eos privacy posture --set <posture>` before publishing.",
         )
 
     return {
@@ -1076,11 +1077,19 @@ def _scan_plane2_git_history(
 
     sha_map = {sha: paths for sha, paths, _sz in content_fetch_list}
     batch_chunk = 500
+    failed_chunk_blobs = 0
+    failed_chunks = 0
+    first_batch_err = ""
     for i in range(0, len(content_fetch_list), batch_chunk):
         sub = content_fetch_list[i : i + batch_chunk]
         payload = ("\n".join(item[0] for item in sub) + "\n").encode("utf-8")
         batch_proc = _run_git(root, ["cat-file", "--batch"], input_bytes=payload, timeout=90)
         if batch_proc.returncode != 0:
+            failed_chunk_blobs += len(sub)
+            failed_chunks += 1
+            if not first_batch_err:
+                err_lines = (batch_proc.stderr or b"").decode("utf-8", errors="replace").strip().splitlines()
+                first_batch_err = _safe_redact(err_lines[0][:160]) if err_lines else f"exit code {batch_proc.returncode}"
             continue
         for sha, _obj_type, _sz, raw_bytes in _parse_cat_file_batch(batch_proc.stdout):
             paths = sha_map.get(sha) or [""]
@@ -1168,19 +1177,34 @@ def _scan_plane2_git_history(
                                 track_scrub_path=bool(paths and paths[0]),
                             )
 
-    unscanned_blobs = beyond_limit + skipped_oversize_blobs
+    unscanned_blobs = beyond_limit + skipped_oversize_blobs + failed_chunk_blobs
+    if failed_chunk_blobs > 0:
+        collector.add(
+            "P2",
+            "plane2_git_history",
+            "HISTORY_BATCH_SCAN_FAILED",
+            "<git-history>",
+            f"`git cat-file --batch` failed for {failed_chunk_blobs} historical blob(s) across {failed_chunks} chunk(s) ({first_batch_err}).",
+            "Verify Git object integrity (`git fsck`) and re-run `eos audit-public`, or publish via clean orphan Path A.",
+            details={
+                "failed_chunk_blobs": failed_chunk_blobs,
+                "failed_chunks": failed_chunks,
+                "error": first_batch_err,
+            },
+        )
     if unscanned_blobs > 0:
         collector.add(
             "P2",
             "plane2_git_history",
             "UNSCANNED_HISTORY_BLOBS",
             "<git-history>",
-            f"{unscanned_blobs} historical Git blob(s) were not content-scanned ({beyond_limit} beyond max_blobs={eff_max_blobs}, {skipped_oversize_blobs} > max_bytes={eff_max_bytes}).",
+            f"{unscanned_blobs} historical Git blob(s) were not content-scanned ({beyond_limit} beyond max_blobs={eff_max_blobs}, {skipped_oversize_blobs} > max_bytes={eff_max_bytes}, {failed_chunk_blobs} failed cat-file).",
             f"Re-run with `--max-blobs {total_unique}` (or publish via clean orphan Path A) for complete history coverage.",
             details={
                 "total_unique_blobs": total_unique,
                 "beyond_max_blobs": beyond_limit,
                 "skipped_oversize_blobs": skipped_oversize_blobs,
+                "failed_chunk_blobs": failed_chunk_blobs,
                 "unscanned_blobs": unscanned_blobs,
             },
         )
@@ -1350,12 +1374,13 @@ def _scan_plane3_git_metadata(
             return []
         refs = [ln.strip() for ln in proc.stdout.decode("utf-8", errors="replace").splitlines() if ln.strip()]
         for ref_name in refs:
+            safe_ref_name = _safe_redact(ref_name)
             if eos_secret_patterns.scan_secrets(ref_name):
                 collector.add(
                     "P0",
                     "plane3_git_metadata",
                     f"{ref_kind.upper()}_NAME_SECRET",
-                    f"{ref_kind}:{ref_name}",
+                    f"{ref_kind}:{safe_ref_name}",
                     f"Git {ref_kind} name contains a secret-like token.",
                     f"Rotate token and delete/recreate {ref_kind}.",
                 )
@@ -1368,8 +1393,8 @@ def _scan_plane3_git_metadata(
                     "P1",
                     "plane3_git_metadata",
                     f"{ref_kind.upper()}_NAME_SENSITIVE",
-                    f"{ref_kind}:{ref_name}",
-                    f"Git {ref_kind} name {ref_name!r} exposes an internal/CRM/private slug.",
+                    f"{ref_kind}:{safe_ref_name}",
+                    f"Git {ref_kind} name {safe_ref_name!r} exposes an internal/CRM/private slug.",
                     f"Rename or delete local {ref_kind} before pushing to a public remote.",
                 )
         return refs
@@ -1558,7 +1583,7 @@ def _scan_plane4_cross_boundary(
             "POLICY_PIN_TAMPERED",
             "eos/eos_repo_config.yaml",
             str(pin_status.get("message") or "Repository privacy posture pin mismatch or tampered ledger."),
-            "Inspect `eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy pin`.",
+            "Inspect `eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
             details={"reason": pin_status.get("reason")},
         )
     elif pin_status.get("unpinned_relaxed_remote"):
@@ -1568,7 +1593,7 @@ def _scan_plane4_cross_boundary(
             "UNPINNED_RELAXED_REMOTE",
             "eos/eos_repo_config.yaml",
             str(pin_status.get("warning") or "Relaxed posture on remote repository is not pinned out-of-band."),
-            "Update posture to `public` / `private_may_publish` and pin with `eos privacy pin`.",
+            "Update posture to `public` / `private_may_publish` and pin with `eos privacy posture --set <posture>`.",
         )
 
     return {
@@ -1630,7 +1655,7 @@ def _build_remediation_paths(
         "# HUMAN-ONLY DRY-RUN COMMANDS — NEVER AUTO-EXECUTED BY EOS",
         "# Keep the existing private repo (CRM, internal history, private epics) private.",
         "# Export an allowlisted public slice into a separate public-mirror checkout:",
-        f"eos --repo {shlex.quote(str(root))} export-public --out ../{shlex.quote(repo_name)}-public-mirror",
+        f"eos --repo {shlex.quote(str(root))} site export-public --out ../{shlex.quote(repo_name)}-public-mirror",
         f"eos --repo ../{shlex.quote(repo_name)}-public-mirror audit-public --strict",
     ]
     path_c_cmds = [
@@ -1746,10 +1771,41 @@ def _resolve_safe_output_path(
         target = root / ".eos-local" / f"publish_audit_{_utc_stamp()}.md"
     else:
         raw_out = Path(output_path).expanduser()
-        target = raw_out if raw_out.is_absolute() else (root / raw_out)
+        if raw_out.is_absolute():
+            target = raw_out
+        else:
+            # Walk lexical relative components from root before any '..' collapse or .resolve()
+            cur = root
+            for part in raw_out.parts:
+                if part in ("", "."):
+                    continue
+                cur = cur / part
+                if cur.is_symlink():
+                    raise eos_privacy.PrivacyPolicyError(
+                        f"Refusing symlinked component in publication audit output path: {cur}",
+                        decision="block_private_in_tracked_path",
+                        details={"output_path": str(raw_out), "symlink": str(cur)},
+                    )
+            target = Path(os.path.abspath(str(root / raw_out)))
 
-    # Check symlinks along target and parent inside repo
-    if target.is_symlink() or target.parent.is_symlink():
+    # Check every lexical component along target BEFORE calling .resolve()
+    # (allow macOS top-level OS symlinks /tmp, /var, /etc -> /private/*).
+    darwin_sys_symlinks = {Path("/tmp"), Path("/var"), Path("/etc")} if sys.platform == "darwin" else set()
+    if target.anchor:
+        cur = Path(target.anchor)
+        for part in target.parts[1:]:
+            if part in ("", "."):
+                continue
+            cur = cur / part
+            if cur in darwin_sys_symlinks:
+                continue
+            if cur.is_symlink():
+                raise eos_privacy.PrivacyPolicyError(
+                    f"Refusing symlinked component in publication audit output path: {cur}",
+                    decision="block_private_in_tracked_path",
+                    details={"output_path": str(target), "symlink": str(cur)},
+                )
+    elif target.is_symlink() or target.parent.is_symlink():
         raise eos_privacy.PrivacyPolicyError(
             f"Refusing symlinked publication audit output path: {target}",
             decision="block_private_in_tracked_path",
@@ -1759,15 +1815,7 @@ def _resolve_safe_output_path(
     resolved_target = target.resolve()
     if resolved_target.is_relative_to(root):
         rel = resolved_target.relative_to(root).as_posix()
-        cur = root
-        for part in Path(rel).parts:
-            cur = cur / part
-            if cur.is_symlink():
-                raise eos_privacy.PrivacyPolicyError(
-                    f"Refusing symlinked component in publication audit output path: {cur}",
-                    decision="block_private_in_tracked_path",
-                    details={"output_path": str(target)},
-                )
+        eos_privacy._validate_no_symlink_components(root, Path(rel), label="publication audit output path")
         if is_git and rel in tracked_or_staged and not allow_tracked_output:
             raise eos_privacy.PrivacyPolicyError(
                 f"Refusing to write 0o600 publication audit report into Git-tracked path {rel!r}. "

@@ -452,3 +452,110 @@ def test_non_git_dir_and_tracked_secret_and_commit_msg_secret(tmp_path: Path) ->
     assert tok2 not in json.dumps(rep_git)
     assert tok2 not in Path(str(rep_git["report_path"])).read_text(encoding="utf-8")
     assert tok2 not in eos_publish_audit.format_publish_audit_report(rep_git)
+
+
+def test_branch_and_tag_name_secret_redacted_in_json_and_md(tmp_path: Path) -> None:
+    repo = _init_clean_git_repo(tmp_path, name="ref_secret_proj")
+    br_tok = "ghp_" + "BranchSecretToken1234567890abcd"
+    tag_tok = "sk-proj-" + "TagSecretToken1234567890abcdef"
+    _git(repo, "branch", f"feat/{br_tok}")
+    _git(repo, "tag", f"rel-{tag_tok}")
+
+    report = eos_publish_audit.run_publish_audit(repo)
+    assert report["ok"] is False
+    p0_codes = {item["code"] for item in report["findings"]["P0"]}
+    assert "BRANCH_NAME_SECRET" in p0_codes
+    assert "TAG_NAME_SECRET" in p0_codes
+
+    serialized = json.dumps(report)
+    md_text = Path(str(report["report_path"])).read_text(encoding="utf-8")
+    summary = eos_publish_audit.format_publish_audit_report(report)
+    for tok in (br_tok, tag_tok):
+        assert tok not in serialized
+        assert tok not in md_text
+        assert tok not in summary
+
+    br_finding = next(i for i in report["findings"]["P0"] if i["code"] == "BRANCH_NAME_SECRET")
+    tag_finding = next(i for i in report["findings"]["P0"] if i["code"] == "TAG_NAME_SECRET")
+    assert "[REDACTED]" in br_finding["path"]
+    assert "[REDACTED]" in tag_finding["path"]
+
+
+def test_intermediate_symlink_output_path_rejected_direct_and_cli(tmp_path: Path) -> None:
+    repo = _init_clean_git_repo(tmp_path, name="symlink_out_proj")
+    outside_dir = tmp_path / "outside_escape"
+    outside_dir.mkdir(parents=True, exist_ok=True)
+    escape_link = repo / "escape_dir"
+    escape_link.symlink_to(outside_dir, target_is_directory=True)
+
+    # Direct API call with absolute path through intermediate symlink
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_publish_audit.run_publish_audit(repo, output_path=escape_link / "sub" / "audit.md")
+    assert not (outside_dir / "sub" / "audit.md").exists()
+
+    # Direct API call with relative path through intermediate symlink
+    with pytest.raises(eos_privacy.PrivacyPolicyError):
+        eos_publish_audit.run_publish_audit(repo, output_path="escape_dir/sub/audit.md")
+    assert not (outside_dir / "sub" / "audit.md").exists()
+
+    # CLI call must NOT pre-resolve --output before symlink check runs
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "framework" / "epic.py"),
+            "audit-public",
+            "--repo",
+            str(repo),
+            "--output",
+            str(escape_link / "sub" / "cli_audit.md"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "symlink" in proc.stderr.lower()
+    assert not (outside_dir / "sub" / "cli_audit.md").exists()
+
+
+def test_remediation_commands_match_real_cli_and_no_drift(tmp_path: Path) -> None:
+    repo = _init_clean_git_repo(tmp_path, name="remed_drift_proj", posture="private_team")
+    _git(repo, "remote", "add", "origin", "https://github.com/example/private.git")
+
+    report = eos_publish_audit.run_publish_audit(repo)
+    assert report["ok"] is False
+    serialized = json.dumps(report)
+    md_text = Path(str(report["report_path"])).read_text(encoding="utf-8")
+
+    assert "eos privacy pin" not in serialized
+    assert "eos privacy pin" not in md_text
+    assert "eos privacy posture --set" in serialized
+
+    path_b_cmds = "\n".join(report["remediation_paths"]["B"]["commands"])
+    assert "site export-public" in path_b_cmds
+    assert " export-public " not in path_b_cmds.replace(" site export-public ", " ")
+
+
+def test_failed_cat_file_batch_chunk_counted_and_reported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _init_clean_git_repo(tmp_path, name="cat_file_fail_proj")
+    orig_run_git = eos_publish_audit._run_git
+
+    def _fail_cat_file_batch(root_arg: Path, args: list[str], *, input_bytes: bytes | None = None, timeout: int = 30):
+        if args[:2] == ["cat-file", "--batch"]:
+            return subprocess.CompletedProcess(
+                ["git", *args],
+                128,
+                stdout=b"",
+                stderr=b"fatal: corrupt loose object",
+            )
+        return orig_run_git(root_arg, args, input_bytes=input_bytes, timeout=timeout)
+
+    monkeypatch.setattr(eos_publish_audit, "_run_git", _fail_cat_file_batch)
+    report = eos_publish_audit.run_publish_audit(repo, write_report=False)
+    stats = report["history_stats"]
+    assert stats["total_unique_blobs"] >= 1
+    assert stats["unscanned_blobs"] == stats["total_unique_blobs"]
+
+    p2_codes = {item["code"] for item in report["findings"]["P2"]}
+    assert "HISTORY_BATCH_SCAN_FAILED" in p2_codes
+    assert "UNSCANNED_HISTORY_BLOBS" in p2_codes

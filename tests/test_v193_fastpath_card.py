@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -407,20 +408,35 @@ def test_seam4_owner_inbox_body_omitted_and_private_cards_excluded_from_tracked_
 
 
 def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    repo, pub_epic, _priv_epic = _init_repo_with_private_stream(tmp_path)
+    repo, pub_epic, priv_epic = _init_repo_with_private_stream(tmp_path)
     ep = epic_mod.load_epic(pub_epic)
-    epic_mod.new_card(ep, "S1-01", "Public card", "S1", scope="Scope", acceptance="Done")
+    epic_mod.new_card(
+        ep,
+        "S1-01",
+        "Public card leaking private ref",
+        "S1",
+        scope="References private epic EPIC_900_INB",
+        acceptance="Done",
+    )
     epic_mod.render_epic(ep)
 
-    # Wire check_priv06_references hook in validate()
-    monkeypatch.setattr(
-        eos_privacy,
-        "check_priv06_references",
-        lambda repo_root, epic_root=None: [{"code": "PRIV-06", "source": "S1-01.md", "message": "Leaks private ref"}],
-        raising=False,
-    )
+    # Real validate() must detect PRIV-06 without any mock on check_priv06_references
     rep = epic_mod.validate(ep, strict=True)
-    assert any("PRIV-06" in err and "Leaks private ref" in err for err in rep.errors)
+    assert any("PRIV-06" in err and "EPIC_900_INB" in err for err in rep.errors), rep.errors
+
+    # Private epic card referencing public epic (Private -> Public) must remain valid
+    priv_ep = epic_mod.load_epic(priv_epic)
+    epic_mod.new_card(
+        priv_ep,
+        "INB-001",
+        "Private companion",
+        "INB",
+        visibility="private",
+        scope="Companion for EPIC_001_PUB",
+        acceptance="Done",
+    )
+    priv_rep = epic_mod.validate(priv_ep, strict=True)
+    assert not any("PRIV-06" in err for err in priv_rep.errors), priv_rep.errors
 
     # Wire privacy posture & exception & audit-public CLI dispatch
     monkeypatch.setattr(
@@ -461,6 +477,128 @@ def test_validate_wires_priv06_and_privacy_cli_subcommands(tmp_path: Path, monke
     rc_aud_alias = epic_mod.main(["privacy", "audit-publish", "--repo", str(repo), "--json"])
     assert rc_aud_alias == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
+
+
+def test_privacy_posture_and_exception_cli_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, _pub_epic, _priv_epic = _init_repo_with_private_stream(tmp_path)
+    readme = repo / "README.md"
+    readme.write_text("# Sample Project\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-m", "add README")
+
+    eos_home = tmp_path / "isolated_eos_home"
+    monkeypatch.setenv("EOS_HOME", str(eos_home))
+
+    # P0 #6: non-JSON `privacy posture` must render banner without TypeError
+    rc_banner = epic_mod.main(["privacy", "posture", "--repo", str(repo)])
+    assert rc_banner == 0
+    out_banner = capsys.readouterr().out
+    assert "EOS Privacy Posture:" in out_banner
+
+    # P1 #11: `privacy posture --set public` syncs eos_repo_config.yaml AND pins out-of-band
+    rc_set = epic_mod.main(["privacy", "posture", "--repo", str(repo), "--set", "public", "--by", "nova"])
+    assert rc_set == 0
+    out_set = capsys.readouterr().out
+    assert "EOS Privacy Posture: public" in out_set
+    assert "Pin: pinned" in out_set
+
+    cfg_doc = eos_yaml_fallback.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    assert cfg_doc["privacy"]["repo_posture"] == "public"
+    pin_status = eos_privacy.verify_repo_privacy_pin(repo)
+    assert pin_status["pinned"] is True
+    assert pin_status["valid"] is True
+    assert pin_status["repo_posture"] == "public"
+
+    # P1 #11: non-TTY `privacy exception add` must fail closed (human-only wall)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    rc_nontty = epic_mod.main(
+        [
+            "privacy",
+            "exception",
+            "add",
+            "--repo",
+            str(repo),
+            "--path",
+            "README.md",
+            "--rule",
+            "confidential_prose",
+            "--reason",
+            "Automated agent attempt",
+            "--by",
+            "agent-bot",
+        ]
+    )
+    assert rc_nontty == 1
+    err_nontty = capsys.readouterr().err
+    assert "human-only" in err_nontty or "cli_non_tty" in err_nontty
+    assert eos_privacy.list_privacy_exceptions(repo) == []
+
+    # Subprocess with stdin=DEVNULL also fails closed
+    proc_nontty = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "framework" / "epic.py"),
+            "privacy",
+            "exception",
+            "add",
+            "--repo",
+            str(repo),
+            "--path",
+            "README.md",
+            "--rule",
+            "confidential_prose",
+            "--reason",
+            "Subprocess non-tty attempt",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "EOS_HOME": str(eos_home)},
+        timeout=15,
+    )
+    assert proc_nontty.returncode == 1
+    assert "human-only" in proc_nontty.stderr or "cli_non_tty" in proc_nontty.stderr
+
+    # P1 #11: interactive TTY `privacy exception add` records `--by` as `granted_by`
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    rc_add = epic_mod.main(
+        [
+            "privacy",
+            "exception",
+            "add",
+            "--repo",
+            str(repo),
+            "--path",
+            "README.md",
+            "--rule",
+            "confidential_prose",
+            "--reason",
+            "Reviewed by human maintainer",
+            "--by",
+            "alice_human",
+            "--json",
+        ]
+    )
+    assert rc_add == 0
+    exc_rec = json.loads(capsys.readouterr().out)
+    assert exc_rec["granted_by"] == "alice_human"
+    assert exc_rec["caller_surface"] == "cli_tty"
+    exc_id = exc_rec["id"]
+
+    # P0 #6: `privacy exception revoke` revokes without TypeError
+    rc_rev = epic_mod.main(["privacy", "exception", "revoke", exc_id, "--repo", str(repo), "--json"])
+    assert rc_rev == 0
+    rev_payload = json.loads(capsys.readouterr().out)
+    assert rev_payload["revoked"] is True
+    assert eos_privacy.list_privacy_exceptions(repo) == []
+
+    rc_rev_missing = epic_mod.main(["privacy", "exception", "revoke", "exc_missing", "--repo", str(repo)])
+    assert rc_rev_missing == 0
+    assert '"revoked": false' in capsys.readouterr().out.lower()
 
 
 # ---------------------------------------------------------------------------

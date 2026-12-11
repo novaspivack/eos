@@ -3995,16 +3995,26 @@ def validate(
     except Exception as exc:
         rep.errors.append(f"backlog promotion validation failed: {exc}")
 
-    priv06_fn = getattr(eos_privacy, "check_priv06_references", None)
-    if callable(priv06_fn):
-        try:
+    priv_repo_root = epic.repo_root or find_repo_root(epic.root) or epic.root
+    try:
+        epic_is_private = eos_privacy.is_epic_in_private_stream(priv_repo_root, epic.root)
+    except eos_privacy.PrivacyPolicyError as exc:
+        rep.errors.append(f"PRIV-06 reference check failed: {exc}")
+        epic_is_private = True
+    if not epic_is_private:
+        for c in cards.values():
+            if c.error or _is_private_card_visibility(c):
+                continue
             try:
-                priv06_res = priv06_fn(epic.repo_root or epic.root, epic_root=epic.root)
-            except TypeError:
-                priv06_res = priv06_fn(epic.repo_root or epic.root)
-        except Exception as exc:
-            rep.errors.append(f"PRIV-06 reference check failed: {exc}")
-        else:
+                priv06_res = eos_privacy.check_priv06_references(
+                    priv_repo_root,
+                    card_path=c.path,
+                    meta=c.meta,
+                    body=c.body,
+                )
+            except eos_privacy.PrivacyPolicyError as exc:
+                rep.errors.append(f"PRIV-06 reference check failed: {exc}")
+                break
             raw_violations = (
                 (priv06_res.get("violations") or priv06_res.get("errors") or [])
                 if isinstance(priv06_res, dict)
@@ -14322,18 +14332,17 @@ def _handle_cli_privacy_posture_command(args: argparse.Namespace) -> int:
         pin_fn = getattr(eos_privacy, "pin_repo_privacy_posture", None)
         if not callable(pin_fn):
             raise EosError("eos_privacy.pin_repo_privacy_posture() is not available in this build.")
-        res = _call_with_supported_kwargs(
-            pin_fn,
+        res = pin_fn(
             repo_root,
             str(set_val).strip().lower(),
-            actor=getattr(args, "by", "human"),
             by=getattr(args, "by", "human"),
+            update_config=True,
         )
     else:
         resolve_fn = getattr(eos_privacy, "resolve_repo_posture", None)
         if not callable(resolve_fn):
             raise EosError("eos_privacy.resolve_repo_posture() is not available in this build.")
-        res = _call_with_supported_kwargs(resolve_fn, repo_root)
+        res = resolve_fn(repo_root)
         if isinstance(res, str):
             res = {"ok": True, "repo_posture": res}
     if getattr(args, "as_json", False):
@@ -14341,7 +14350,7 @@ def _handle_cli_privacy_posture_command(args: argparse.Namespace) -> int:
     else:
         banner_fn = getattr(eos_privacy, "format_posture_banner", None)
         if callable(banner_fn) and isinstance(res, dict):
-            print(_call_with_supported_kwargs(banner_fn, res, repo_root=repo_root))
+            print(banner_fn(repo_root))
         elif isinstance(res, dict):
             print(f"repo_posture: {res.get('repo_posture') or res.get('posture')} (source={res.get('source', 'resolved')})")
         else:
@@ -14356,40 +14365,34 @@ def _handle_cli_privacy_exception_command(args: argparse.Namespace) -> int:
         add_fn = getattr(eos_privacy, "add_privacy_exception", None)
         if not callable(add_fn):
             raise EosError("eos_privacy.add_privacy_exception() is not available in this build.")
-        res = _call_with_supported_kwargs(
-            add_fn,
+        is_tty = bool(sys.stdin is not None and callable(getattr(sys.stdin, "isatty", None)) and sys.stdin.isatty())
+        caller_surface = "cli_tty" if is_tty else "cli_non_tty"
+        res: Any = add_fn(
             repo_root,
-            rel_path=args.path,
-            path=args.path,
-            rule_code=args.rule,
-            rule=args.rule,
-            reason=args.reason,
+            args.path,
+            args.rule,
+            args.reason,
             expires_at=args.expires_at,
-            actor=args.by,
-            by=args.by,
+            granted_by=args.by,
+            caller_surface=caller_surface,
         )
     elif subcmd == "list":
         list_fn = getattr(eos_privacy, "list_privacy_exceptions", None)
         if not callable(list_fn):
             raise EosError("eos_privacy.list_privacy_exceptions() is not available in this build.")
-        res = _call_with_supported_kwargs(
-            list_fn,
+        res = list_fn(
             repo_root,
             include_expired=bool(getattr(args, "include_expired", False)),
-            include_revoked=bool(getattr(args, "include_expired", False)),
         )
     elif subcmd == "revoke":
         rev_fn = getattr(eos_privacy, "revoke_privacy_exception", None)
         if not callable(rev_fn):
             raise EosError("eos_privacy.revoke_privacy_exception() is not available in this build.")
-        res = _call_with_supported_kwargs(
-            rev_fn,
-            repo_root,
-            args.exception_id,
-            exception_id=args.exception_id,
-            reason=args.reason,
-            actor=args.by,
-            by=args.by,
+        revoked = rev_fn(repo_root, args.exception_id)
+        res = (
+            {"ok": bool(revoked), "revoked": bool(revoked), "exception_id": args.exception_id}
+            if isinstance(revoked, bool)
+            else revoked
         )
     else:
         return 2
@@ -14428,7 +14431,7 @@ def _handle_cli_audit_public_command(args: argparse.Namespace) -> int:
     if getattr(args, "max_bytes", None) is not None:
         kwargs["max_bytes"] = int(args.max_bytes)
     if getattr(args, "output", None) is not None:
-        kwargs["output_path"] = Path(args.output).expanduser().resolve()
+        kwargs["output_path"] = Path(args.output).expanduser()
     report = _call_with_supported_kwargs(run_fn, repo_root, **kwargs)
     if getattr(args, "as_json", False):
         print(json.dumps(report, indent=2, default=str))
