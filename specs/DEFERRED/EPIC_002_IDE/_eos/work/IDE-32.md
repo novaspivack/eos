@@ -10,7 +10,7 @@ depends_on: []
 decisions: []
 spec: []
 evidence: []
-tags: [idea, editorial, cmo, marketing, readme, handbooks, knowledge-factory, crm-business-ops, hacker-news, i18n, v1.10.0]
+tags: [idea, editorial, cmo, marketing, readme, handbooks, knowledge-factory, crm-business-ops, hacker-news, i18n, v1.10.1]
 created: "2026-12-10"
 created_by: owner
 updated: "2026-12-10"
@@ -39,14 +39,14 @@ Three-phase execution (Phase 1 & 2 before `v1.10.0`; Phase 3 refresh right befor
    - Present concise outlines + "why this is better" rationale for Project Owner approval before editing.
 2. **Phase 2 — Implement Approved Overhaul (Pre-`v1.10.0`):**
    - Rewrite `README.md`, `QUICKSTART.md`, and handbooks to the approved standard; sync `framework/EOS_ASSISTANT_KNOWLEDGE.md` and all 14 `docs/i18n/` front-door translations; verify `check_eos_invariants.py` and full doc/i18n tests.
-3. **Phase 3 — Post-`v1.10.0` Final Editorial Refresh:**
-   - Re-pass affected handbooks, `README.md`, and the `Show HN` launch kit after the `v1.10.0` Heavy-Duty Crucible lands, right before the `v1.10.0` public launch.
+3. **Phase 3 — Post-`v1.10.1` Final Editorial Refresh:**
+   - Re-pass affected handbooks, `README.md`, and the `Show HN` launch kit after the `v1.10.1` Heavy-Duty Crucible lands, right before the `v1.10.1` public launch.
 
 ## Acceptance
 
 - Phase 1 outlines, Pitch Ladder, `Show HN` draft, and 41-handbook triage approved by Project Owner.
 - Phase 2 applied cleanly with 100% passing doc/link/anchor/i18n ratchets (`scripts/check_eos_invariants.py`, `tests/test_readme_and_quickstart.py`, `tests/test_eos_assistant.py`).
-- Phase 3 refresh tracked for final `v1.10.0` release gate.
+- Phase 3 refresh tracked for final `v1.10.1` release gate.
 
 ## Key facts
 
@@ -59,4 +59,4 @@ Three-phase execution (Phase 1 & 2 before `v1.10.0`; Phase 3 refresh right befor
 
 ## Remaining
 
-- Phase 3 final editorial refresh (affected handbooks, `README.md`, and final `Show HN` launch kit polish) remains queued for the end of `v1.10.0` right before public launch.
+- Phase 3 final editorial refresh (affected handbooks, `README.md`, and final `Show HN` launch kit polish) remains queued for the end of `v1.10.1` right before public launch.

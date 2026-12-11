@@ -10,7 +10,7 @@ depends_on: []
 decisions: []
 spec: []
 evidence: []
-tags: [idea, context-window, progressive-disclosure, token-efficiency, constitution, skills, mcp, v1.10.0, crucible]
+tags: [idea, context-window, progressive-disclosure, token-efficiency, constitution, skills, mcp, v1.10.1, crucible]
 created: "2026-12-10"
 created_by: owner
 updated: "2026-12-10"
@@ -20,9 +20,9 @@ updated: "2026-12-10"
 
 ## Scope
 
-Deferred Part B of `IDE-30` (`v1.10.0` Heavy-Duty Crucible). Part A (lightweight always-on context-budget CI ratchet in `scripts/check_eos_invariants.py` covering `AGENTS.md`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `plugins/antigravity-eos/rules/AGENTS.md`, and passive skill frontmatter totals) shipped in `v1.9.3` (`EPIC_032_PRV/S2-02`).
+Deferred Part B of `IDE-30` (`v1.10.1` Heavy-Duty Crucible; re-targeted from `v1.10.0` after `EPIC_033_GOV` promoted to `v1.10.0`). Part A (lightweight always-on context-budget CI ratchet in `scripts/check_eos_invariants.py` covering `AGENTS.md`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, `plugins/antigravity-eos/rules/AGENTS.md`, and passive skill frontmatter totals) shipped in `v1.9.3` (`EPIC_032_PRV/S2-02`).
 
-Remaining Part B scope for `v1.10.0`:
+Remaining Part B scope for `v1.10.1`:
 1. **Full Quantitative Byte & Token Inventory:**
    - Measure exact char/token footprints injected at every layer:
      - Always-on rules (`AGENTS.md`, `instructions/EOS_AGENT_RULES.md`, `instructions/AGENTS.example.md`, plugin rules).
@@ -38,9 +38,9 @@ Remaining Part B scope for `v1.10.0`:
 
 ## Acceptance
 
-- Durable quantitative context-footprint report inside the `v1.10.0` Heavy-Duty Crucible.
+- Durable quantitative context-footprint report inside the `v1.10.1` Heavy-Duty Crucible.
 - Clear always-on vs. on-demand boundary for Constitution, rules, skills, `brief`, `recall`, `StartupContextMiddleware`, and MCP profiles.
-- Actionable trim cards queued for `v1.10.0`.
+- Actionable trim cards queued for `v1.10.1`.
 
 ## Key facts
 
@@ -52,4 +52,4 @@ Remaining Part B scope for `v1.10.0`:
 
 ## Remaining
 
-- Fold directly into the `v1.10.0` Heavy-Duty Crucible scope.
+- Fold directly into the `v1.10.1` Heavy-Duty Crucible scope.

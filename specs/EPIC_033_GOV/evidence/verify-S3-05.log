@@ -1,0 +1,24 @@
+EOS Verification Receipt (v1.9.4)
+Card: S3-05
+Epic: EPIC_033_GOV
+Agent: w3-s305
+Git HEAD: c270efcb98a16e600155756883661ecc057aa69b
+Owned Files SHA-256: sha256:e47fc734c45a73689c6577a096a3879b373ccc046a0c48b726319b89c1778f3e
+Writer Tool: antigravity
+Command: /usr/bin/python3 scripts/check_eos_invariants.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-11T10:53:16Z
+Finished (UTC): 2026-12-11T10:53:32Z
+Duration (s): 15.112
+Receipt Schema: v2
+Claim Epoch: 0
+Command Argv JSON: ["/usr/bin/python3", "scripts/check_eos_invariants.py"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=1)
+Holdout Gate: NONE
+
+--- STDOUT ---
+OK: all EOS AST, lock-order, HTTP-gate, asset, ops-PII, Unicode, isolation, secret-hygiene, context-budget, v1.9.3-privacy, dashboard-i18n, front-door i18n, and formal sync invariants passed.
+
+--- STDERR ---
+

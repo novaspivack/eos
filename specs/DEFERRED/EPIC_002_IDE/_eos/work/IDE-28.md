@@ -97,4 +97,4 @@ Solve the "my laptop is asleep / powered off / traveling / hit a power outage, s
 
 ## Remaining
 
-- Run Crucible & promote into `v1.10.0` once `v1.9.0` and `v1.9.1` ship.
+- Run Crucible & promote into `v1.10.1` (re-targeted from `v1.10.0` after `EPIC_033_GOV` promoted to `v1.10.0`).
