@@ -154,8 +154,12 @@ V19_CARD_SCHEMA: dict[str, str] = {
     "promoted_from": "str",
     "public_ref": "str",
     "superseded_by": "list[str]",
+    "enriched_at": "str",
+    "enrichment_status": "str",
 }
 V19_CARD_OPTIONAL_KEYS: tuple[str, ...] = tuple(V19_CARD_SCHEMA.keys())
+
+VALID_STREAM_ENRICHMENT_MODES: tuple[str, ...] = ("off", "local_links", "background_agent")
 
 
 def validate_custom_card_id_prefix(prefix: Any) -> str:
@@ -1188,7 +1192,133 @@ def _apply_stream_settings_layer(dst: dict[str, Any], raw_layer: Any) -> None:
         key = "skeptic_policy" if str(k) == "skeptic" else str(k)
         if v is None and key != "card_id_prefix":
             continue
-        dst[key] = v
+        if key == "enrichment" and isinstance(v, dict) and isinstance(dst.get("enrichment"), dict):
+            merged_enr = dict(dst["enrichment"])
+            merged_enr.update(v)
+            dst["enrichment"] = merged_enr
+        else:
+            dst[key] = v
+
+
+def evaluate_card_enrichment_policy(
+    stream_settings: Mapping[str, Any] | None,
+    *,
+    created_by: str = "owner",
+    stage: str = "",
+    entity_type: str = "",
+    external_refs: Sequence[str] = (),
+    spec: Sequence[str] = (),
+    enriched_at: str | None = None,
+    enrichment_status: str | None = None,
+    force_enrich: bool = False,
+    no_enrich: bool = False,
+) -> dict[str, Any]:
+    """Deterministically decide whether a card should receive optional background enrichment.
+
+    100% pure-Python offline policy evaluator. Defaults to ``mode="off"`` so quick drops
+    never surprise-burn LLM tokens unless opted in via ``stream_settings.<stream>.enrichment``
+    or ``force_enrich=True``. Strictly idempotent: skips when ``enriched_at`` is set,
+    ``enrichment_status`` is ``done``/``complete``/``skipped``, or a ``spec`` teardown already exists.
+    """
+    raw_enr = (
+        stream_settings.get("enrichment")
+        if isinstance(stream_settings, Mapping) and isinstance(stream_settings.get("enrichment"), Mapping)
+        else {}
+    )
+    mode = str(raw_enr.get("mode") or "off").strip().lower()
+    if mode not in VALID_STREAM_ENRICHMENT_MODES:
+        mode = "off"
+
+    clean_status = str(enrichment_status or "").strip().lower()
+    skip_if_spec = bool(raw_enr.get("skip_if_spec_exists", True))
+    already_enriched = bool(
+        (isinstance(enriched_at, str) and enriched_at.strip())
+        or clean_status in {"done", "complete", "completed", "skipped"}
+        or (skip_if_spec and any(str(s).strip() for s in (spec or ())))
+    )
+
+    if no_enrich:
+        return {
+            "mode": mode,
+            "enrichment_needed": False,
+            "already_enriched": already_enriched,
+            "reason": "disabled_by_flag",
+            "steps": [],
+        }
+
+    if mode == "off" and not force_enrich:
+        return {
+            "mode": "off",
+            "enrichment_needed": False,
+            "already_enriched": already_enriched,
+            "reason": "policy_off",
+            "steps": [],
+        }
+
+    if already_enriched and not force_enrich:
+        return {
+            "mode": mode,
+            "enrichment_needed": False,
+            "already_enriched": True,
+            "reason": "already_enriched",
+            "steps": [],
+        }
+
+    eff_mode = mode if mode != "off" else "local_links"
+    clean_creator = str(created_by or "owner").strip().lower()
+    creator_bucket = "agent" if clean_creator == "agent" else "user"
+    raw_creators = raw_enr.get("trigger_for_creators")
+    if isinstance(raw_creators, (list, tuple)) and raw_creators and not force_enrich:
+        allowed_creators = {str(c).strip().lower() for c in raw_creators if str(c).strip()}
+        if clean_creator not in allowed_creators and creator_bucket not in allowed_creators:
+            return {
+                "mode": eff_mode,
+                "enrichment_needed": False,
+                "already_enriched": already_enriched,
+                "reason": f"creator_{clean_creator}_excluded",
+                "steps": [],
+            }
+
+    raw_stages = raw_enr.get("trigger_for_stages")
+    if isinstance(raw_stages, (list, tuple)) and raw_stages and not force_enrich:
+        allowed_stages = {str(s).strip().upper() for s in raw_stages if str(s).strip()}
+        if str(stage or "").strip().upper() not in allowed_stages:
+            return {
+                "mode": eff_mode,
+                "enrichment_needed": False,
+                "already_enriched": already_enriched,
+                "reason": f"stage_{stage or 'none'}_excluded",
+                "steps": [],
+            }
+
+    raw_types = raw_enr.get("trigger_for_entity_types")
+    if isinstance(raw_types, (list, tuple)) and raw_types and not force_enrich:
+        allowed_types = {str(t).strip().lower() for t in raw_types if str(t).strip()}
+        if str(entity_type or "").strip().lower() not in allowed_types:
+            return {
+                "mode": eff_mode,
+                "enrichment_needed": False,
+                "already_enriched": already_enriched,
+                "reason": f"entity_type_{entity_type or 'none'}_excluded",
+                "steps": [],
+            }
+
+    raw_steps = raw_enr.get("steps")
+    if isinstance(raw_steps, (list, tuple)) and raw_steps:
+        steps = [str(s).strip() for s in raw_steps if str(s).strip()]
+    elif eff_mode == "local_links":
+        steps = ["local_related_links"]
+    else:
+        has_url = any(str(u).strip().lower().startswith(("http://", "https://")) for u in (external_refs or ()))
+        steps = ["local_related_links", "web_research_teardown" if has_url else "background_scope_enrich"]
+
+    return {
+        "mode": eff_mode,
+        "enrichment_needed": True,
+        "already_enriched": already_enriched,
+        "reason": "forced_by_flag" if force_enrich else "matched_stream_enrichment_policy",
+        "steps": steps,
+    }
 
 
 def resolve_stream_settings(
@@ -1566,6 +1696,26 @@ def find_tracked_private_stream_settings_leaks(
                 "path": src_rel,
                 "summary": f"{label} has invalid skeptic_policy {sk!r}",
             })
+        enr = m.get("enrichment")
+        if enr is not None:
+            if not isinstance(enr, dict):
+                findings.append({
+                    "code": "DOC-11",
+                    "category": "invalid_stream_settings",
+                    "severity": "error",
+                    "path": src_rel,
+                    "summary": f"{label}.enrichment must be a YAML mapping",
+                })
+            else:
+                enr_mode = enr.get("mode")
+                if enr_mode is not None and str(enr_mode).strip().lower() not in VALID_STREAM_ENRICHMENT_MODES:
+                    findings.append({
+                        "code": "DOC-11",
+                        "category": "invalid_stream_settings",
+                        "severity": "error",
+                        "path": src_rel,
+                        "summary": f"{label}.enrichment.mode {enr_mode!r} must be one of {', '.join(VALID_STREAM_ENRICHMENT_MODES)}",
+                    })
 
     for s in (primary_doc.get("streams") or []):
         if not isinstance(s, dict):

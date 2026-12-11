@@ -108,6 +108,8 @@ def test_v19_card_optional_keys_and_typed_schema() -> None:
         "promoted_from",
         "public_ref",
         "superseded_by",
+        "enriched_at",
+        "enrichment_status",
     )
     for k in expected_keys:
         assert k in eos_config.V19_CARD_OPTIONAL_KEYS
