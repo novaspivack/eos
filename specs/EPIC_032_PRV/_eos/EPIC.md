@@ -1,7 +1,7 @@
 ---
 id: EPIC_032_PRV
 title: "EOS v1.9.3 — Posture-Aware Defensive Privacy, 5-Plane Publication Audit, Fast-Path Carding & Context-Budget Ratchet"
-status: active
+status: complete
 scope: "Implement 4 Repo Postures x 4 Storage Tiers x 4 Policy Layers with out-of-band human pins and TOCTOU exceptions, Confidential-Split (PRIV-06), all 8 discovered v1.9.2 privacy-seam fixes, 1-command fast-path card creation with stdlib YAML fallback, 5-plane offline eos audit-public, Lean 4 VisibilityExceptionGateMatrix (384 states) + updated PublicExportFilterMatrix, seeded chaos fuzzing, lightweight always-on context-budget CI ratchet, 14-language Dashboard Settings UI, full docs/handbooks/14-file docs/i18n sync, and Release Playbook Gates 0-6 for EOS v1.9.3."
 supersedes: []
 superseded_by: []

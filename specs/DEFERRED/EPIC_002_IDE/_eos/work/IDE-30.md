@@ -4,7 +4,8 @@ title: "Context-Window Footprint & Progressive-Disclosure Audit (Rules, Constitu
 stage: IDE
 lane: null
 gate: null
-status: deferred
+status: moved
+moved_to: "EPIC_032_PRV/S2-02"
 owner: null
 depends_on: []
 decisions: []
@@ -50,7 +51,8 @@ As EOS has grown to 19 Doctor checks, 60 MCP tools, 15 skills, 41 handbooks, Def
 ## History
 
 - 2026-12-10 11:51 ET — created (deferred, slated for `v1.10.0` Heavy-Duty Crucible) per Project Owner request to audit context-window efficiency, Constitution injection, and always-on index signposting.
+- 2026-12-10 20:10 ET — status deferred → moved. Part A (always-on context-budget CI ratchet in `scripts/check_eos_invariants.py`) shipped in `EPIC_032_PRV/S2-02` (`v1.9.3`); full quantitative multi-layer context-window footprint & progressive-disclosure audit split cleanly into `IDE-30-B` for `v1.10.0`.
 
 ## Remaining
 
-- Fold directly into the `v1.10.0` Heavy-Duty Crucible scope.
+- Remaining Part B scope tracked in `IDE-30-B` for the `v1.10.0` Heavy-Duty Crucible.

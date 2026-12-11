@@ -1,0 +1,27 @@
+EOS Verification Receipt (v1.9.3)
+Card: S4-03
+Epic: EPIC_032_PRV
+Agent: coordinator
+Git HEAD: a704f26db0c670ed6eb7969e3219a61d87f3d185
+Owned Files SHA-256: sha256:2a03e55c73d94c6a644c3ac8f0f6ede1bd7d610f7fa38cc2de596a4bc7dc0445
+Writer Tool: antigravity
+Command: /usr/bin/python3 framework/epic.py validate --strict --epic examples/EPIC_001_DEM
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-11T01:06:36Z
+Finished (UTC): 2026-12-11T01:06:37Z
+Duration (s): 0.397
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "framework/epic.py", "validate", "--strict", "--epic", "examples/EPIC_001_DEM"]
+Parsed Test Summary: no-test-summary (exit=0, stdout_lines=4)
+Holdout Gate: NONE
+
+--- STDOUT ---
+INFO: cards by status: todo 2 in_progress 0 blocked 0 done 0 deferred 0 dropped 0 moved 0 total 2
+INFO: decisions per UTC day: 
+WARN: LOG/2026-11-24.md is 149 bytes (under 300); a log file holds what happened that day, not a pointer
+OK: EPIC_001_DEM: 2 cards, 0 decisions (1 warnings)
+
+--- STDERR ---
+
