@@ -927,3 +927,107 @@ const app = sandbox.module.exports;
         assert "NODE_STREAMS_SETTINGS_AND_LIFECYCLE_OK" in out
     finally:
         srv.server_close()
+
+
+def test_card_status_traversal_exclude_private_bypass_and_inbox_promote_custom_prefix(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _make_repo(tmp_path)
+    pub_ep = repo / "specs" / "EPIC_001_ALP"
+
+    priv_ep = repo / ".eos-local" / "streams" / "inbox" / "EPIC_009_INB"
+    epic_mod.init_epic(priv_ep, "EPIC_009_INB", "Private Inbox", light=True)
+    (priv_ep / "_eos" / "EPIC.md").write_text(
+        (priv_ep / "_eos" / "EPIC.md").read_text(encoding="utf-8") + "\nprivate: true\nvisibility: private\n",
+        encoding="utf-8",
+    )
+    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "streams": [
+                    {
+                        "id": "priv_sec",
+                        "kind": "epic_stream",
+                        "path": ".eos-local/streams/inbox/EPIC_009_INB",
+                        "card_id_prefix": "PRV",
+                        "private": True,
+                    }
+                ]
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (priv_ep / "_eos" / "work" / "INB-001.md").write_text(
+        "---\nid: INB-001\ntitle: Secret Inbox Item\nstage: INB\nstatus: todo\nvisibility: private\n---\n",
+        encoding="utf-8",
+    )
+    # Symlink inside public work pointing to private card
+    sym_card = pub_ep / "_eos" / "work" / "S1-99.md"
+    sym_card.symlink_to(priv_ep / "_eos" / "work" / "INB-001.md")
+
+    srv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    try:
+        hdrs = {"X-EOS-CSRF": srv.eos_csrf_token}
+        for bad_cid in (
+            "../../../.eos-local/streams/inbox/EPIC_009_INB/_eos/work/INB-001",
+            "../EPIC",
+            "S1-01\\..\\bad",
+            "D-20261210-01",
+        ):
+            st, body = _dispatch(
+                srv,
+                "POST",
+                "/api/card/status",
+                body={"epic_id": "EPIC_001_ALP", "card_id": bad_cid, "status": "done", "note": "traverse"},
+                headers=hdrs,
+            )
+            assert st == 400, f"Expected 400 for {bad_cid!r}, got {st}: {body}"
+            assert body["error"] == "invalid_card_id"
+        # Symlink inside public work pointing to private card is also blocked (403 forbidden_path under exclude_private)
+        st_sym_priv, body_sym_priv = _dispatch(
+            srv,
+            "POST",
+            "/api/card/status",
+            body={"epic_id": "EPIC_001_ALP", "card_id": "S1-99", "status": "done", "note": "sym"},
+            headers=hdrs,
+        )
+        assert st_sym_priv == 403 and body_sym_priv["error"] == "forbidden_path"
+        # Private card must remain untouched
+        assert "status: todo" in (priv_ep / "_eos" / "work" / "INB-001.md").read_text(encoding="utf-8")
+    finally:
+        srv.server_close()
+
+    # POST /api/inbox/promote accepts private/epic-local custom new_id prefix when exclude_private=False
+    # and symlink card S1-99 is rejected with 400 invalid_card_id even when exclude_private=False
+    import eos_control
+
+    captured: dict[str, Any] = {}
+    monkeypatch.setattr(
+        eos_control,
+        "promote_inbox_card",
+        lambda repo_root, **kwargs: captured.update(kwargs) or {"ok": True, "src_card_id": kwargs["card_id"], "dest_uid": f"EPIC_009_INB/{kwargs['new_id']}"},
+    )
+    srv_full = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=False, epic_mod=epic_mod)
+    try:
+        st_sym, body_sym = _dispatch(
+            srv_full,
+            "POST",
+            "/api/card/status",
+            body={"epic_id": "EPIC_001_ALP", "card_id": "S1-99", "status": "done", "note": "sym"},
+            headers={"X-EOS-CSRF": srv_full.eos_csrf_token},
+        )
+        assert st_sym == 400 and body_sym["error"] == "invalid_card_id"
+
+        st_pr, body_pr = _dispatch(
+            srv_full,
+            "POST",
+            "/api/inbox/promote",
+            body={"card_id": "INB-001", "to_epic": "EPIC_009_INB", "new_id": "PRV-01", "confirm": True},
+            headers={"X-EOS-CSRF": srv_full.eos_csrf_token},
+        )
+        assert st_pr == 200, body_pr
+        assert captured.get("new_id") == "PRV-01"
+    finally:
+        srv_full.server_close()

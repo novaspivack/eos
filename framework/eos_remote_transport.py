@@ -2757,6 +2757,7 @@ def _fetch_github_blob_text(
     transport_fn: Callable[..., dict[str, Any]] | None,
     opener: Any,
     resolve_dns: bool,
+    verify_git_sha: bool = True,
 ) -> str:
     if not _PINNED_SHA1_40_RE.fullmatch(blob_sha):
         raise RemoteTransportValidationError(f"Invalid Git blob SHA {blob_sha!r}", code="invalid_blob_sha")
@@ -2801,7 +2802,7 @@ def _fetch_github_blob_text(
             code="binary_file_denied",
         )
     computed_git_sha = hashlib.sha1(f"blob {len(raw_bytes)}\x00".encode("ascii") + raw_bytes).hexdigest()
-    if computed_git_sha != blob_sha and bool(j.get("verify_git_sha", False)):
+    if (transport_fn is None or verify_git_sha) and computed_git_sha != blob_sha:
         raise RemoteTransportValidationError(
             f"Git blob SHA mismatch for {clean_path!r}",
             code="blob_sha_mismatch",
@@ -2922,8 +2923,14 @@ def fetch_external_skill_bundle(
 
     entries = list(tree_res.get("entries") or ())
     skill_md_entry: Mapping[str, Any] | None = None
-    per_skill_license_entries: list[Mapping[str, Any]] = []
-    repo_root_license_entries: list[Mapping[str, Any]] = []
+    if norm_skill_path:
+        sp_parts = norm_skill_path.split("/")
+        ancestor_dirs = ["/".join(sp_parts[:k]) for k in range(len(sp_parts), 0, -1)] + [""]
+    else:
+        ancestor_dirs = [""]
+    ancestor_set = set(ancestor_dirs)
+    licenses_by_dir: dict[str, list[Mapping[str, Any]]] = {d: [] for d in ancestor_dirs}
+    subtree_license_entries: list[Mapping[str, Any]] = []
     companion_entries: list[Mapping[str, Any]] = []
 
     prefix = f"{norm_skill_path}/" if norm_skill_path else ""
@@ -2940,16 +2947,22 @@ def fetch_external_skill_bundle(
             max_skill_bytes=max_skill_bytes,
             allow_executable_sidecars=allow_sidecars,
         )
-        if "/" not in cpath and _is_license_filename(cpath):
-            repo_root_license_entries.append(ent)
+        if "/" in cpath:
+            c_parent, c_fname = cpath.rsplit("/", 1)
+        else:
+            c_parent, c_fname = "", cpath
+        if c_parent in ancestor_set and _is_license_filename(c_fname):
+            licenses_by_dir[c_parent].append(ent)
         if prefix and not cpath.startswith(prefix):
             continue
         rel_in_skill = cpath[len(prefix) :] if prefix else cpath
         if "/" not in rel_in_skill and rel_in_skill.lower() == "skill.md":
             skill_md_entry = ent
         elif "/" not in rel_in_skill and _is_license_filename(rel_in_skill):
-            per_skill_license_entries.append(ent)
+            pass  # Captured in licenses_by_dir[norm_skill_path]
         else:
+            if "/" in rel_in_skill and _is_license_filename(c_fname):
+                subtree_license_entries.append(ent)
             companion_entries.append(ent)
 
     if skill_md_entry is None:
@@ -2978,39 +2991,115 @@ def fetch_external_skill_bundle(
             code="frontmatter_size_cap_exceeded",
         )
 
-    # Per-skill LICENSE* strictly overrides repo-root LICENSE*.
-    chosen_lic_entry: Mapping[str, Any] | None = None
+    # Walk ancestor directories from skill dir up to repo root to find the nearest LICENSE* scope.
+    scope_lic_entries: list[Mapping[str, Any]] = []
     lic_scope = "missing"
-    if per_skill_license_entries:
-        per_skill_license_entries.sort(key=lambda e: str(e.get("path") or ""))
-        chosen_lic_entry = per_skill_license_entries[0]
-        lic_scope = "skill"
-    elif repo_root_license_entries:
-        repo_root_license_entries.sort(key=lambda e: str(e.get("path") or ""))
-        chosen_lic_entry = repo_root_license_entries[0]
-        lic_scope = "repo_root"
+    for anc_dir in ancestor_dirs:
+        cands = licenses_by_dir.get(anc_dir) or []
+        if cands:
+            scope_lic_entries = sorted(cands, key=lambda e: str(e.get("path") or ""))
+            if anc_dir == norm_skill_path:
+                lic_scope = "skill"
+            elif anc_dir == "":
+                lic_scope = "repo_root"
+            else:
+                lic_scope = "parent_dir"
+            break
+
+    blob_cache: dict[tuple[str, str], str] = {}
+
+    def _fetch_cached_blob(ent: Mapping[str, Any]) -> str:
+        bpath = str(ent.get("path") or "")
+        bsha = str(ent.get("sha") or "")
+        key = (bpath, bsha)
+        if key not in blob_cache:
+            blob_cache[key] = _fetch_github_blob_text(
+                root,
+                repo=eff_repo,
+                blob_sha=bsha,
+                clean_path=bpath,
+                max_bytes=max_skill_bytes,
+                token_env=token_env,
+                timeout_seconds=timeout_seconds,
+                transport_fn=transport_fn,
+                opener=opener,
+                resolve_dns=resolve_dns,
+            )
+        return blob_cache[key]
 
     license_file: dict[str, Any] | None = None
-    if chosen_lic_entry is not None:
+    if len(scope_lic_entries) == 1 and not subtree_license_entries:
+        chosen_lic_entry = scope_lic_entries[0]
         lic_path = str(chosen_lic_entry.get("path") or "")
-        lic_text = _fetch_github_blob_text(
-            root,
-            repo=eff_repo,
-            blob_sha=str(chosen_lic_entry.get("sha") or ""),
-            clean_path=lic_path,
-            max_bytes=max_skill_bytes,
-            token_env=token_env,
-            timeout_seconds=timeout_seconds,
-            transport_fn=transport_fn,
-            opener=opener,
-            resolve_dns=resolve_dns,
-        )
+        lic_text = _fetch_cached_blob(chosen_lic_entry)
         license_file = {
             "path": lic_path,
             "scope": lic_scope,
             "sha256": hashlib.sha256(lic_text.encode("utf-8")).hexdigest(),
             "content": lic_text,
         }
+    elif scope_lic_entries or subtree_license_entries:
+        try:
+            import eos_skills as _eos_skills  # noqa: PLC0415
+        except ImportError:  # pragma: no cover
+            from . import eos_skills as _eos_skills  # type: ignore[no-redef]
+        allowed_lics = skills_cfg.get("allowed_licenses") or _eos_skills.VALID_OSI_SKILL_LICENSES
+        fetched_scope_lics: list[tuple[dict[str, Any], dict[str, Any]]] = []
+        for ent in scope_lic_entries:
+            lpath = str(ent.get("path") or "")
+            ltext = _fetch_cached_blob(ent)
+            lobj = {
+                "path": lpath,
+                "scope": lic_scope,
+                "sha256": hashlib.sha256(ltext.encode("utf-8")).hexdigest(),
+                "content": ltext,
+            }
+            vres = _eos_skills.verify_external_skill_license(
+                lobj,
+                frontmatter_license="",
+                allowed_licenses=allowed_lics,
+            )
+            if not vres.get("ok"):
+                raise RemoteTransportValidationError(
+                    f"External skill {norm_skill_path!r} failed multi-license OSI check on {lpath!r}: {vres.get('reason')}",
+                    code="non_osi_license",
+                )
+            fetched_scope_lics.append((lobj, vres))
+        for ent in sorted(subtree_license_entries, key=lambda e: str(e.get("path") or "")):
+            lpath = str(ent.get("path") or "")
+            ltext = _fetch_cached_blob(ent)
+            lobj = {
+                "path": lpath,
+                "scope": "subtree",
+                "sha256": hashlib.sha256(ltext.encode("utf-8")).hexdigest(),
+                "content": ltext,
+            }
+            vres = _eos_skills.verify_external_skill_license(
+                lobj,
+                frontmatter_license="",
+                allowed_licenses=allowed_lics,
+            )
+            if not vres.get("ok"):
+                raise RemoteTransportValidationError(
+                    f"External skill {norm_skill_path!r} failed subtree license OSI check on {lpath!r}: {vres.get('reason')}",
+                    code="non_osi_license",
+                )
+        if fetched_scope_lics:
+            fm_parsed = _eos_skills.parse_and_validate_agent_skill_frontmatter(
+                skill_md_text,
+                skill_path=norm_skill_path,
+                max_frontmatter_bytes=max_fm_bytes,
+                require_name_match_dir=False,
+                repo_root=root,
+            )
+            fm_spdx = _eos_skills._normalize_osi_spdx(fm_parsed.get("license", ""))
+            chosen_obj = fetched_scope_lics[0][0]
+            if fm_spdx:
+                for lobj, vres in fetched_scope_lics:
+                    if vres.get("spdx") == fm_spdx:
+                        chosen_obj = lobj
+                        break
+            license_file = chosen_obj
 
     companion_entries.sort(key=lambda e: str(e.get("path") or ""))
     if len(companion_entries) > 32:
@@ -3023,18 +3112,7 @@ def fetch_external_skill_bundle(
     for comp in companion_entries:
         cpath = str(comp.get("path") or "")
         rel_in_skill = cpath[len(prefix) :] if prefix else cpath
-        ctext = _fetch_github_blob_text(
-            root,
-            repo=eff_repo,
-            blob_sha=str(comp.get("sha") or ""),
-            clean_path=cpath,
-            max_bytes=max_skill_bytes,
-            token_env=token_env,
-            timeout_seconds=timeout_seconds,
-            transport_fn=transport_fn,
-            opener=opener,
-            resolve_dns=resolve_dns,
-        )
+        ctext = _fetch_cached_blob(comp)
         total_bundle_bytes += len(ctext.encode("utf-8"))
         if total_bundle_bytes > 512 * 1024:
             raise RemoteTransportValidationError(

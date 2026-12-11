@@ -784,3 +784,105 @@ def test_cli_eos_models_card_schema_mcp_and_zero_net_hooks(
     assert "autopilot_advisory" in init_res and "eos models" in init_res["autopilot_advisory"]
     summary_txt = eos_init.format_init_summary(init_res)
     assert "eos models" in summary_txt
+
+
+def test_loopback_ssrf_blocked_for_cloud_providers_legacy_non_clobber_and_gemini_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import urllib.request
+
+    # 1. sanitize_profile rejects loopback URLs for remote cloud providers (openai, anthropic, gemini, openrouter)
+    for prov in ("openai", "anthropic", "gemini", "openrouter"):
+        with pytest.raises(eos_llm_router.LlmRouterSSRFError) as exc_ssrf:
+            eos_llm_router.sanitize_profile(
+                f"evil_{prov}",
+                {"provider": prov, "base_url": "http://127.0.0.1:8765/v1", "api_key_env": "OPENAI_API_KEY"},
+            )
+        assert exc_ssrf.value.code == "ssrf_loopback_denied"
+
+    # Local providers remain allowed on loopback, and loopback opener registers HTTPSHandler too
+    ok_oll = eos_llm_router.sanitize_profile("ok_oll", {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1"})
+    assert ok_oll["base_url"] == "http://127.0.0.1:11434/v1"
+    lb_opener = eos_llm_router._build_llm_opener(is_loopback=True)
+    assert any(isinstance(h, urllib.request.HTTPSHandler) for h in lb_opener.handlers)
+
+    # _send_http_json rejects loopback URL for cloud providers before sending
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-1234567890")
+    data, status, err_code, _ = eos_llm_router._send_http_json(
+        "http://127.0.0.1:9999/v1/messages",
+        {"model": "claude-sonnet-4"},
+        {"x-api-key": "sk-ant-test-1234567890"},
+        provider="anthropic",
+    )
+    assert data is None and err_code == "ssrf_loopback_denied"
+
+    # 2. Legacy flat settings in ~/.eos/settings.json do NOT clobber global_raw['models'], and
+    #    .eos-chat/settings.json does NOT clobber global or repo dashboard_chat
+    gpath = tmp_path / "global_settings.json"
+    monkeypatch.setenv("EOS_GLOBAL_SETTINGS_PATH", str(gpath))
+    repo = _init_git_repo(tmp_path)
+    gpath.write_text(
+        json.dumps(
+            {
+                "provider": "openai",
+                "model": "gpt-4.1",
+                "api_key_env": "OPENAI_API_KEY",
+                "models": eos_llm_router.apply_preset_config("local_only"),
+            }
+        ),
+        encoding="utf-8",
+    )
+    chat_dir = repo / ".eos-chat"
+    chat_dir.mkdir(parents=True, exist_ok=True)
+    (chat_dir / "settings.json").write_text(
+        json.dumps({"provider": "openai", "model": "gpt-4.1", "api_key_env": "OPENAI_API_KEY"}),
+        encoding="utf-8",
+    )
+    cfg = eos_llm_router.load_effective_models_config(repo, surface="dashboard_chat")
+    assert cfg["selected_profile"] == "local_default"
+    assert cfg["selected_profile_config"]["provider"] == "local"
+
+    # 3. Gemini response_format_json=True respects tighter max_tokens_per_call directly (not bumped to 16384)
+    captured_payloads: list[dict[str, Any]] = []
+
+    class _FakeResp:
+        def __init__(self, body: bytes) -> None:
+            self._body = body
+
+        def read(self, n: int = -1) -> bytes:
+            return self._body
+
+        def __enter__(self) -> "_FakeResp":
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            pass
+
+    def _fake_urlopen(req: Any, timeout: int = 30) -> _FakeResp:
+        captured_payloads.append(json.loads(req.data.decode("utf-8")))
+        return _FakeResp(
+            json.dumps(
+                {
+                    "candidates": [{"content": {"parts": [{"text": '{"ok":true}'}]}, "finishReason": "STOP"}],
+                    "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 5, "totalTokenCount": 10},
+                }
+            ).encode("utf-8")
+        )
+
+    monkeypatch.setenv("GEMINI_API_KEY", "AIzaSyTestFakeKey1234567890")
+    monkeypatch.setattr(urllib.request, "urlopen", _fake_urlopen)
+    prof_gem = eos_llm_router.sanitize_profile(
+        "gem",
+        {"provider": "gemini", "model": "gemini-2.5-flash", "api_key_env": "GEMINI_API_KEY", "max_tokens": 512},
+    )
+    res_gem = eos_llm_router._dispatch_provider_http(
+        prof_gem,
+        system_prompt="Return JSON.",
+        turns=[{"role": "user", "content": "hi"}],
+        max_tokens=512,
+        temperature=0.0,
+        response_format_json=True,
+        resolve_dns=False,
+    )
+    assert res_gem["ok"] is True
+    assert captured_payloads[-1]["generationConfig"]["maxOutputTokens"] == 512

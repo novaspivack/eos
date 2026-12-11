@@ -800,8 +800,7 @@ def _build_llm_opener(*, is_loopback: bool) -> urllib.request.OpenerDirector:
     if is_loopback:
         opener.add_handler(urllib.request.ProxyHandler({}))
         opener.add_handler(urllib.request.HTTPHandler())
-    else:
-        opener.add_handler(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+    opener.add_handler(urllib.request.HTTPSHandler(context=ssl.create_default_context()))
     opener.add_handler(urllib.request.HTTPDefaultErrorHandler())
     opener.add_handler(_NoRedirectHandler())
     opener.add_handler(urllib.request.HTTPErrorProcessor())
@@ -895,7 +894,7 @@ def _send_http_json(
         safe_url = validate_outbound_llm_url(
             url,
             provider=provider,
-            allow_loopback_http=True,
+            allow_loopback_http=False,
             resolve_dns=resolve_dns,
             _allow_official_dns_fallback_for_mocked_transport=(mocked_urlopen or mocked_opener),
         )
@@ -1093,7 +1092,7 @@ def sanitize_profile(name: str, raw: Mapping[str, Any], *, resolve_dns: bool = F
         base_url = validate_outbound_llm_url(
             base_url,
             provider=provider,
-            allow_loopback_http=True,
+            allow_loopback_http=False,
             resolve_dns=resolve_dns,
         )
     elif provider != "local":
@@ -1304,8 +1303,9 @@ def load_effective_models_config(
     active_preset = "local_only"
     source = "default"
 
-    # Layer 2: ~/.eos/settings.json (optional models sub-doc + legacy flat keys)
-    if isinstance(global_raw.get("models"), Mapping):
+    # Layer 2: ~/.eos/settings.json (optional models sub-doc; legacy flat keys apply ONLY when "models" is absent)
+    has_global_models = isinstance(global_raw.get("models"), Mapping)
+    if has_global_models:
         gm = global_raw["models"]
         for pname, pcfg in (gm.get("profiles") or {}).items():
             if isinstance(pcfg, Mapping):
@@ -1319,22 +1319,33 @@ def load_effective_models_config(
             caps = _normalize_caps(gm["caps"])
         if "allow_fallback_cost_escalation" in gm:
             allow_escalation = bool(gm["allow_fallback_cost_escalation"])
+        if gm.get("active_preset"):
+            active_preset = str(gm["active_preset"]).strip()
         source = "global"
+    else:
+        legacy_global_prof = _merge_legacy_flat_settings(global_raw)
+        if legacy_global_prof is not None:
+            profiles["legacy_default"] = sanitize_profile("legacy_default", legacy_global_prof)
+            if not repo_models_raw:
+                surfaces["dashboard_chat"] = {"profile": "legacy_default", "fallbacks": []}
+            source = "global"
 
-    legacy_global_prof = _merge_legacy_flat_settings(global_raw)
-    if legacy_global_prof is not None:
-        profiles["legacy_default"] = sanitize_profile("legacy_default", legacy_global_prof)
-        if not repo_models_raw:
-            surfaces["dashboard_chat"] = {"profile": "legacy_default", "fallbacks": []}
-        source = "global"
-
-    # Layer 3: legacy repo .eos-chat/settings.json
-    legacy_repo_prof = _merge_legacy_flat_settings(legacy_repo_raw)
-    if legacy_repo_prof is not None:
-        profiles["legacy_default"] = sanitize_profile("legacy_default", legacy_repo_prof)
-        if not repo_models_raw:
-            surfaces["dashboard_chat"] = {"profile": "legacy_default", "fallbacks": []}
-        source = "legacy_repo"
+    # Layer 3: legacy repo .eos-chat/settings.json (apply ONLY when neither global models nor repo models sets dashboard_chat)
+    global_sets_dashboard = has_global_models and isinstance(
+        (global_raw["models"].get("surfaces") or {}).get("dashboard_chat"),
+        Mapping,
+    )
+    repo_sets_dashboard = isinstance(repo_models_raw, Mapping) and isinstance(
+        (repo_models_raw.get("surfaces") or {}).get("dashboard_chat"),
+        Mapping,
+    )
+    if not global_sets_dashboard and not repo_sets_dashboard:
+        legacy_repo_prof = _merge_legacy_flat_settings(legacy_repo_raw)
+        if legacy_repo_prof is not None:
+            profiles["legacy_default"] = sanitize_profile("legacy_default", legacy_repo_prof)
+            if not repo_models_raw:
+                surfaces["dashboard_chat"] = {"profile": "legacy_default", "fallbacks": []}
+            source = "legacy_repo"
 
     # Layer 4: primary-repo .eos-local/models.json
     if repo_models_raw:
@@ -2008,7 +2019,7 @@ def _dispatch_provider_http(
         }
         url = f"{base_url}/messages"
         data, http_status, err_code, err_msg = _send_http_json(
-            url, payload, headers, provider="Anthropic", timeout_seconds=eff_timeout, resolve_dns=resolve_dns
+            url, payload, headers, provider="anthropic", timeout_seconds=eff_timeout, resolve_dns=resolve_dns
         )
         if data is None:
             circ = err_code == "transport_error" or http_status == 429 or (http_status is not None and 500 <= http_status < 600)
@@ -2072,7 +2083,7 @@ def _dispatch_provider_http(
             for t in alt_turns
         ]
         gen_cfg: dict[str, Any] = {
-            "maxOutputTokens": max(eff_max_tok, 16384) if response_format_json else eff_max_tok,
+            "maxOutputTokens": eff_max_tok,
             "temperature": temperature,
         }
         if response_format_json:
@@ -2093,7 +2104,7 @@ def _dispatch_provider_http(
             "x-goog-api-key": api_key,
         }
         data, http_status, err_code, err_msg = _send_http_json(
-            url, payload, headers, provider="Gemini", timeout_seconds=eff_timeout, resolve_dns=resolve_dns
+            url, payload, headers, provider="gemini", timeout_seconds=eff_timeout, resolve_dns=resolve_dns
         )
         if data is None:
             circ = err_code == "transport_error" or http_status == 429 or (http_status is not None and 500 <= http_status < 600)

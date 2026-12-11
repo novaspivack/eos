@@ -801,3 +801,28 @@ def test_doctor_doc11_catches_tracked_private_stream_settings_and_invalid_prefix
     cats = {f["category"] for f in doc11}
     assert "private_stream_settings_in_tracked_config" in cats
     assert "invalid_stream_prefix" in cats
+
+
+def test_epic_card_confinement_and_fail_closed_skeptic_policy_load(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, "confinement_repo")
+    ep_dir = repo / "specs" / "EPIC_001_CNF"
+    epic_mod.init_epic(ep_dir, "EPIC_001_CNF", "Confinement Epic", light=True)
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(ep, "S1-01", "Valid Card", "S1")
+
+    outside = tmp_path / "outside.md"
+    outside.write_text("---\nid: OUT-01\ntitle: Outside\nstage: S1\nstatus: todo\n---\n", encoding="utf-8")
+    (ep.work / "S1-98.md").symlink_to(outside)
+
+    # P0-1: Path traversal & symlink confinement in set_status / _set_status_unlocked
+    for bad_cid in ("../../../outside", "S1-98", "D-20261210-01"):
+        with pytest.raises(epic_mod.PathContainmentError):
+            epic_mod.set_status(ep, bad_cid, "done", "escape attempt")
+
+    # P0-2: Corrupted master_policy.yaml fails closed on set_status(..., "done")
+    bad_mp = eos_config.master_policy_path()
+    bad_mp.parent.mkdir(parents=True, exist_ok=True)
+    bad_mp.write_text(":::invalid_yaml: [unclosed", encoding="utf-8")
+    with pytest.raises(epic_mod.SkepticQaError):
+        epic_mod.set_status(ep, "S1-01", "done", "should fail closed on corrupt policy")
+    assert epic_mod.parse_card(ep.work / "S1-01.md").status == "todo"

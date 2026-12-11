@@ -17,6 +17,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -1103,11 +1104,39 @@ def _parse_claude_agent_frontmatter(raw_text: str) -> tuple[dict[str, Any], str]
     return meta, body
 
 
+def _claude_base_tool_name(tool_spec: str) -> str:
+    s = str(tool_spec or "").strip()
+    idx = s.find("(")
+    if idx != -1:
+        s = s[:idx].strip()
+    return s.lower()
+
+
 def _parse_claude_tool_list(raw_val: Any) -> list[str]:
     if raw_val is None or raw_val == "":
         return []
     if isinstance(raw_val, str):
-        return [_strip_yaml_scalar_quotes(tok) for tok in raw_val.split(",") if _strip_yaml_scalar_quotes(tok)]
+        parts: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        for ch in raw_val:
+            if ch == "(":
+                depth += 1
+                buf.append(ch)
+            elif ch == ")":
+                depth = max(0, depth - 1)
+                buf.append(ch)
+            elif ch == "," and depth == 0:
+                tok = _strip_yaml_scalar_quotes("".join(buf))
+                if tok:
+                    parts.append(tok)
+                buf = []
+            else:
+                buf.append(ch)
+        tail = _strip_yaml_scalar_quotes("".join(buf))
+        if tail:
+            parts.append(tail)
+        return parts
     if isinstance(raw_val, (list, tuple)):
         return [str(x).strip() for x in raw_val if str(x).strip()]
     raise PersonaImportError(f"tools/disallowedTools must be a string or list, got {type(raw_val).__name__}")
@@ -1124,30 +1153,54 @@ def _read_persona_file_safe(
     if not raw_str or "\x00" in raw_str:
         raise PersonaImportError("Invalid persona path")
     cand = Path(raw_str).expanduser()
-    if not cand.is_absolute() and repo_root is not None:
-        cand = Path(repo_root).expanduser().resolve() / cand
+    if not cand.is_absolute():
+        if repo_root is not None:
+            cand = Path(repo_root).expanduser() / cand
+        else:
+            cand = Path.cwd() / cand
 
-    # Check symlink on target and ancestor components up to repo_root / home (or parent chain)
+    # Check symlink on target and every unresolved ancestor component BEFORE resolving
     if os.path.islink(str(cand)) or cand.is_symlink():
         raise PersonaImportError(f"Refusing symlinked persona file: {cand}")
 
     boundaries: list[Path] = []
     if repo_root is not None:
-        boundaries.append(Path(repo_root).expanduser().resolve())
+        raw_rr = Path(repo_root).expanduser()
+        boundaries.append(raw_rr)
+        try:
+            res_rr = raw_rr.resolve()
+            if res_rr != raw_rr:
+                boundaries.append(res_rr)
+        except OSError:
+            pass
     try:
-        boundaries.append(Path.home().resolve())
+        raw_home = Path.home()
+        boundaries.append(raw_home)
+        res_home = raw_home.resolve()
+        if res_home != raw_home:
+            boundaries.append(res_home)
     except (OSError, RuntimeError) as exc:
         raise PersonaImportError(f"Failed to resolve user home boundary: {exc}") from exc
 
-    resolved_parent = cand.parent.resolve() if cand.parent.exists() else cand.parent
+    matched_boundary = False
     for boundary in boundaries:
         try:
-            rel_parent = resolved_parent.relative_to(boundary)
+            rel_parent = cand.parent.relative_to(boundary)
         except ValueError:
             continue
+        matched_boundary = True
         cur = boundary
         for part in rel_parent.parts:
             cur = cur / part
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise PersonaImportError(f"Refusing symlinked directory in persona path: {cur}")
+    if not matched_boundary:
+        anchor = Path(cand.parent.anchor) if cand.parent.anchor else Path("/")
+        cur = anchor
+        for part in cand.parent.parts[1:] if cand.parent.anchor else cand.parent.parts:
+            cur = cur / part
+            if sys.platform == "darwin" and len(cur.parts) == 2 and cur.parts[1] in ("var", "tmp", "etc"):
+                continue
             if os.path.islink(str(cur)) or cur.is_symlink():
                 raise PersonaImportError(f"Refusing symlinked directory in persona path: {cur}")
     if os.path.islink(str(cand.parent)) or cand.parent.is_symlink():
@@ -1158,15 +1211,27 @@ def _read_persona_file_safe(
         fd = os.open(str(cand), flags)
     except OSError as exc:
         raise PersonaImportError(f"Cannot safely open persona file {cand}: {exc}") from exc
+    fh = None
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise PersonaImportError(f"Persona path is not a regular file: {cand}")
-        with os.fdopen(fd, "rb") as fh:
+        fh = os.fdopen(fd, "rb")
+        with fh:
             raw_bytes = fh.read(max_bytes + 1)
     except PersonaImportError:
+        if fh is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         raise
     except OSError as exc:
+        if fh is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
         raise PersonaImportError(f"Failed reading persona file {cand}: {exc}") from exc
 
     if len(raw_bytes) > max_bytes:
@@ -1302,18 +1367,25 @@ def parse_claude_agent_persona(
     disallowed_list = _parse_claude_tool_list(
         fm.get("disallowedTools") if "disallowedTools" in fm else fm.get("disallowed_tools")
     )
-    disallowed_low = {t.lower() for t in disallowed_list}
+    disallowed_exact_low = {t.strip().lower() for t in disallowed_list if t.strip()}
+    disallowed_unscoped_low = {
+        t.strip().lower() for t in disallowed_list if t.strip() and "(" not in t
+    }
 
     if tools_specified:
-        effective_tools = [t for t in tools_list if t.lower() not in disallowed_low]
-        effective_low = {t.lower() for t in effective_tools}
-        has_write = any(t in _CLAUDE_WRITE_CAPABLE_TOOLS for t in effective_low)
-        has_bash = any(t in _CLAUDE_SHELL_TOOLS for t in effective_low)
+        effective_tools = [
+            t for t in tools_list
+            if t.strip().lower() not in disallowed_exact_low
+            and _claude_base_tool_name(t) not in disallowed_unscoped_low
+        ]
+        effective_base_low = {_claude_base_tool_name(t) for t in effective_tools}
+        has_write = any(b in _CLAUDE_WRITE_CAPABLE_TOOLS for b in effective_base_low)
+        has_bash = any(b in _CLAUDE_SHELL_TOOLS for b in effective_base_low)
     else:
         effective_tools = []
-        has_bash = not bool(_CLAUDE_SHELL_TOOLS & disallowed_low)
+        has_bash = not bool(_CLAUDE_SHELL_TOOLS & disallowed_unscoped_low)
         core_writes = {"write", "edit", "multiedit", "notebookedit", "bash"}
-        has_write = not (core_writes <= disallowed_low)
+        has_write = not (core_writes <= disallowed_unscoped_low)
 
     can_edit_code = bool(has_write)
     explicit_role = str(role_override or fm.get("role") or "").strip().lower()
@@ -1324,7 +1396,7 @@ def parse_claude_agent_persona(
         or explicit_role in _READONLY_ROLE_HINTS
         or any(tok in name_low for tok in ("review", "audit", "critic", "verif", "readonly", "read-only", "observer"))
         or ("read-only" in desc_low or "readonly" in desc_low)
-        or (("write" in disallowed_low or "edit" in disallowed_low) and has_bash)
+        or (("write" in disallowed_unscoped_low or "edit" in disallowed_unscoped_low) and has_bash)
     )
 
     warnings: list[str] = []

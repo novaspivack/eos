@@ -565,8 +565,47 @@ def test_governance_external_skill_proposals_and_toctou_decide(tmp_path: Path) -
         )
         assert st_rej == 200
         assert body_rej["decision"]["decision"] == "rejected"
+
+        # Re-deciding an already-decided proposal fails closed with HTTP 409 proposal_already_decided
+        st_redec, body_redec = _dispatch(
+            srv,
+            "POST",
+            "/api/governance/external-skills/decide",
+            body={"proposal_id": priv_prop["proposal_id"], "decision": "approve_direct", "expected_sha256": priv_prop["bundle_sha256"]},
+            headers=hdrs,
+        )
+        assert st_redec == 409
+        assert body_redec["error"] == "proposal_already_decided"
     finally:
         srv.server_close()
+
+    # exclude_private=True refuses private external skill proposals with 403 and sanitizes public decision responses
+    priv_prop2 = _propose_sample_external_skill(repo, name="private-helper-2", description=f"Secret {repo}", is_private=True)
+    pub_prop2 = _propose_sample_external_skill(repo, name="public-helper-2", description=f"Public path {repo}", is_private=False)
+    srv_priv = eos_site.create_live_server(repo, host="127.0.0.1", port=0, writable=True, exclude_private=True, epic_mod=epic_mod)
+    try:
+        hdrs_p = {"X-EOS-CSRF": srv_priv.eos_csrf_token}
+        st_p_deny, body_p_deny = _dispatch(
+            srv_priv,
+            "POST",
+            "/api/governance/external-skills/decide",
+            body={"proposal_id": priv_prop2["proposal_id"], "decision": "reject", "expected_sha256": priv_prop2["bundle_sha256"]},
+            headers=hdrs_p,
+        )
+        assert st_p_deny == 403
+        assert body_p_deny["error"] == "forbidden_path"
+
+        st_p_ok, body_p_ok = _dispatch(
+            srv_priv,
+            "POST",
+            "/api/governance/external-skills/decide",
+            body={"proposal_id": pub_prop2["proposal_id"], "decision": "approve_direct", "expected_sha256": pub_prop2["bundle_sha256"]},
+            headers=hdrs_p,
+        )
+        assert st_p_ok == 200
+        assert str(repo) not in json.dumps(body_p_ok["decision"])
+    finally:
+        srv_priv.server_close()
 
 
 # ---------------------------------------------------------------------------

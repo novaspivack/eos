@@ -539,3 +539,54 @@ def test_check_mcp_sibling_configs_audit_silent_clean_and_warns_bypass(tmp_path:
     ro_srv_audit = eos_guard.check_mcp_sibling_configs(repo)
     assert ro_srv_audit["ok"] is True
     assert ro_srv_audit["findings"] == []
+
+
+def test_claude_persona_scoped_tools_and_symlinked_ancestor_rejection(tmp_path: Path) -> None:
+    repo, _ep = _init_repo(tmp_path, name="persona_sec_repo")
+    agents_dir = repo / ".claude" / "agents"
+    agents_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Scoped tools Bash(git:*) and Write(src/*) are parsed cleanly across commas inside (...) and detected as write/shell
+    scoped_p = agents_dir / "scoped-reviewer.md"
+    scoped_p.write_text(
+        "---\n"
+        "name: scoped-reviewer\n"
+        "description: Read-only scoped reviewer\n"
+        "tools: Read, Bash(git:status, git:diff), Write(src/*)\n"
+        "---\n\nScoped.\n",
+        encoding="utf-8",
+    )
+    parsed = eos_security.parse_claude_agent_persona(scoped_p, repo_root=repo)
+    assert parsed["persona"]["tools"] == ["Read", "Bash(git:status, git:diff)", "Write(src/*)"]
+    assert parsed["persona"]["can_edit_code"] is True
+    assert any("Bash" in w for w in parsed["warnings"])
+
+    # Disallowing unscoped Bash & Write removes write/bash capability
+    scoped_ro = agents_dir / "scoped-ro.md"
+    scoped_ro.write_text(
+        "---\n"
+        "name: scoped-ro\n"
+        "tools: Read, Bash(git:status, git:diff), Write(src/*)\n"
+        "disallowedTools: Bash, Write\n"
+        "---\n\nRead only.\n",
+        encoding="utf-8",
+    )
+    parsed_ro = eos_security.parse_claude_agent_persona(scoped_ro, repo_root=repo)
+    assert parsed_ro["persona"]["can_edit_code"] is False
+    assert parsed_ro["persona"]["tools"] == ["Read"]
+
+    # 2. Symlinked ancestor directory pointing outside repo MUST be rejected BEFORE resolving
+    outside_dir = tmp_path / "outside_personas"
+    outside_sub = outside_dir / "agents"
+    outside_sub.mkdir(parents=True, exist_ok=True)
+    (outside_sub / "sneak.md").write_text("---\nname: sneak\n---\nSneak.\n", encoding="utf-8")
+    sym_parent = repo / ".claude" / "linked_sub"
+    sym_parent.symlink_to(outside_dir)
+    with pytest.raises(eos_security.PersonaImportError, match="symlink"):
+        eos_security.parse_claude_agent_persona(sym_parent / "agents" / "sneak.md", repo_root=repo)
+
+    # 3. Non-regular directory path closes opened fd cleanly (no FD leak)
+    dir_target = agents_dir / "not-a-file"
+    dir_target.mkdir()
+    with pytest.raises(eos_security.PersonaImportError, match="regular file"):
+        eos_security._read_persona_file_safe(dir_target, repo_root=repo)

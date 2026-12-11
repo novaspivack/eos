@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import hashlib
 import json
 import os
 import stat
@@ -79,6 +80,11 @@ PROPRIETARY_TEXT = (
 
 def _b64(text: str) -> str:
     return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def _git_blob_sha(text: str) -> str:
+    raw = text.encode("utf-8")
+    return hashlib.sha1(f"blob {len(raw)}\x00".encode("ascii") + raw).hexdigest()
 
 
 def _make_repo(
@@ -264,6 +270,8 @@ def test_remote_transport_blocks_unallowlisted_source_and_oversized_frontmatter(
 
     # Oversized frontmatter > 1024 B fails closed (never silently truncated)
     big_fm = "---\nname: big-fm\ndescription: " + ("x" * 1100) + "\n---\n# Big\n"
+    mit_sha = _git_blob_sha(MIT_TEXT)
+    big_fm_sha = _git_blob_sha(big_fm)
 
     def _fake_fm_transport(**kwargs: Any) -> dict[str, Any]:
         url = kwargs["url"]
@@ -273,12 +281,12 @@ def test_remote_transport_blocks_unallowlisted_source_and_oversized_frontmatter(
                 "json": {
                     "truncated": False,
                     "tree": [
-                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": BLOB_SHA_1, "size": len(MIT_TEXT)},
-                        {"path": "skills/big-fm/SKILL.md", "mode": "100644", "type": "blob", "sha": BLOB_SHA_2, "size": len(big_fm)},
+                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": mit_sha, "size": len(MIT_TEXT)},
+                        {"path": "skills/big-fm/SKILL.md", "mode": "100644", "type": "blob", "sha": big_fm_sha, "size": len(big_fm)},
                     ],
                 },
             }
-        if url.endswith(BLOB_SHA_1):
+        if url.endswith(mit_sha):
             return {"status": 200, "json": {"encoding": "base64", "content": _b64(MIT_TEXT)}}
         return {"status": 200, "json": {"encoding": "base64", "content": _b64(big_fm)}}
 
@@ -324,17 +332,21 @@ def test_mixed_license_repo_admits_clean_osi_skill_and_denies_proprietary_subdir
         "# Proprietary Skill\n\nHelpful text.\n"
     )
 
+    sha_apache = _git_blob_sha(APACHE_2_TEXT)
+    sha_clean = _git_blob_sha(clean_skill_md)
+    sha_prop = _git_blob_sha(PROPRIETARY_TEXT)
+    sha_prop_md = _git_blob_sha(prop_skill_md)
     blobs = {
-        BLOB_SHA_1: APACHE_2_TEXT,
-        BLOB_SHA_2: clean_skill_md,
-        BLOB_SHA_3: PROPRIETARY_TEXT,
-        BLOB_SHA_4: prop_skill_md,
+        sha_apache: APACHE_2_TEXT,
+        sha_clean: clean_skill_md,
+        sha_prop: PROPRIETARY_TEXT,
+        sha_prop_md: prop_skill_md,
     }
     tree_items = [
-        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": BLOB_SHA_1, "size": len(APACHE_2_TEXT)},
-        {"path": "skills/clean-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": BLOB_SHA_2, "size": len(clean_skill_md)},
-        {"path": "skills/prop-skill/LICENSE.txt", "mode": "100644", "type": "blob", "sha": BLOB_SHA_3, "size": len(PROPRIETARY_TEXT)},
-        {"path": "skills/prop-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": BLOB_SHA_4, "size": len(prop_skill_md)},
+        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": sha_apache, "size": len(APACHE_2_TEXT)},
+        {"path": "skills/clean-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": sha_clean, "size": len(clean_skill_md)},
+        {"path": "skills/prop-skill/LICENSE.txt", "mode": "100644", "type": "blob", "sha": sha_prop, "size": len(PROPRIETARY_TEXT)},
+        {"path": "skills/prop-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": sha_prop_md, "size": len(prop_skill_md)},
     ]
 
     def _mixed_transport(**kwargs: Any) -> dict[str, Any]:
@@ -738,6 +750,8 @@ def test_cli_skills_catalog_propose_admit_and_reject(
         },
     )
     skill_md = "---\nname: cli-skill\ndescription: CLI external skill.\nlicense: MIT\n---\n# CLI Skill\n"
+    cli_mit_sha = _git_blob_sha(MIT_TEXT)
+    cli_skill_sha = _git_blob_sha(skill_md)
     monkeypatch.setattr(
         eos_remote_transport,
         "http_request",
@@ -747,13 +761,13 @@ def test_cli_skills_catalog_propose_admit_and_reject(
                 "json": {
                     "truncated": False,
                     "tree": [
-                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": BLOB_SHA_1, "size": len(MIT_TEXT)},
-                        {"path": "skills/cli-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": BLOB_SHA_2, "size": len(skill_md)},
+                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": cli_mit_sha, "size": len(MIT_TEXT)},
+                        {"path": "skills/cli-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": cli_skill_sha, "size": len(skill_md)},
                     ],
                 },
             }
             if "/git/trees/" in url
-            else {"status": 200, "json": {"encoding": "base64", "content": _b64(MIT_TEXT if url.endswith(BLOB_SHA_1) else skill_md)}}
+            else {"status": 200, "json": {"encoding": "base64", "content": _b64(MIT_TEXT if url.endswith(cli_mit_sha) else skill_md)}}
         ),
     )
 
@@ -801,6 +815,8 @@ def test_mcp_catalog_search_quarantine_propose_and_escape_walls(
         },
     )
     skill_md = "---\nname: mcp-skill\ndescription: MCP external skill.\nlicense: MIT\n---\n# MCP Skill\n"
+    mcp_mit_sha = _git_blob_sha(MIT_TEXT)
+    mcp_skill_sha = _git_blob_sha(skill_md)
     monkeypatch.setattr(
         eos_remote_transport,
         "http_request",
@@ -810,13 +826,13 @@ def test_mcp_catalog_search_quarantine_propose_and_escape_walls(
                 "json": {
                     "truncated": False,
                     "tree": [
-                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": BLOB_SHA_1, "size": len(MIT_TEXT)},
-                        {"path": "skills/mcp-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": BLOB_SHA_2, "size": len(skill_md)},
+                        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": mcp_mit_sha, "size": len(MIT_TEXT)},
+                        {"path": "skills/mcp-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": mcp_skill_sha, "size": len(skill_md)},
                     ],
                 },
             }
             if "/git/trees/" in url
-            else {"status": 200, "json": {"encoding": "base64", "content": _b64(MIT_TEXT if url.endswith(BLOB_SHA_1) else skill_md)}}
+            else {"status": 200, "json": {"encoding": "base64", "content": _b64(MIT_TEXT if url.endswith(mcp_mit_sha) else skill_md)}}
         ),
     )
 
@@ -863,3 +879,132 @@ def test_mcp_catalog_search_quarantine_propose_and_escape_walls(
         })["result"]
         assert r_esc["isError"] is True
         assert json.loads(r_esc["content"][0]["text"])["error_type"] == "HumanOnlyEscapeDenied"
+
+
+def test_intermediate_parent_license_multi_license_blob_sha_and_skills_subdir_hardening(tmp_path: Path) -> None:
+    repo = _make_repo(
+        tmp_path,
+        skills_cfg={
+            "external_discovery_enabled": True,
+            "trusted_catalogs": [
+                {
+                    "id": "curated",
+                    "repo": "acme/curated",
+                    "commit_sha": PINNED_SHA_A,
+                    "skills_subdir": "skills/curated",
+                }
+            ],
+        },
+    )
+
+    # 1. Intermediate parent directory LICENSE* overrides repo-root MIT LICENSE
+    paid_md = "---\nname: paid-skill\ndescription: Under commercial parent.\nlicense: MIT\n---\n# Paid\n"
+    dual_md = "---\nname: dual-skill\ndescription: Has both LICENSE and LICENSE.txt.\nlicense: MIT\n---\n# Dual\n"
+    curated_md = "---\nname: good-curated\ndescription: Curated skill.\nlicense: MIT\n---\n# Curated\n"
+    outside_md = "---\nname: outside-skill\ndescription: Outside subdir.\nlicense: MIT\n---\n# Outside\n"
+
+    blob_map = {
+        _git_blob_sha(MIT_TEXT): MIT_TEXT,
+        _git_blob_sha(PROPRIETARY_TEXT): PROPRIETARY_TEXT,
+        _git_blob_sha(paid_md): paid_md,
+        _git_blob_sha(dual_md): dual_md,
+        _git_blob_sha(curated_md): curated_md,
+        _git_blob_sha(outside_md): outside_md,
+    }
+    tree_entries = [
+        {"path": "LICENSE", "mode": "100644", "type": "blob", "sha": _git_blob_sha(MIT_TEXT), "size": len(MIT_TEXT)},
+        {"path": "skills/curated/commercial/LICENSE", "mode": "100644", "type": "blob", "sha": _git_blob_sha(PROPRIETARY_TEXT), "size": len(PROPRIETARY_TEXT)},
+        {"path": "skills/curated/commercial/paid-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": _git_blob_sha(paid_md), "size": len(paid_md)},
+        {"path": "skills/curated/dual-skill/LICENSE", "mode": "100644", "type": "blob", "sha": _git_blob_sha(MIT_TEXT), "size": len(MIT_TEXT)},
+        {"path": "skills/curated/dual-skill/LICENSE.txt", "mode": "100644", "type": "blob", "sha": _git_blob_sha(PROPRIETARY_TEXT), "size": len(PROPRIETARY_TEXT)},
+        {"path": "skills/curated/dual-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": _git_blob_sha(dual_md), "size": len(dual_md)},
+        {"path": "skills/curated/good-curated/SKILL.md", "mode": "100644", "type": "blob", "sha": _git_blob_sha(curated_md), "size": len(curated_md)},
+        {"path": "skills/outside-skill/SKILL.md", "mode": "100644", "type": "blob", "sha": _git_blob_sha(outside_md), "size": len(outside_md)},
+    ]
+
+    def _transport(**kwargs: Any) -> dict[str, Any]:
+        url = kwargs["url"]
+        if "/git/trees/" in url:
+            return {"status": 200, "json": {"truncated": False, "tree": tree_entries}}
+        sha = url.rsplit("/", 1)[-1]
+        return {"status": 200, "json": {"encoding": "base64", "content": _b64(blob_map[sha])}}
+
+    # Intermediate parent proprietary LICENSE is picked up instead of repo-root MIT
+    paid_bundle = eos_remote_transport.fetch_external_skill_bundle(
+        repo, repo="acme/curated", commit_sha=PINNED_SHA_A, skill_path="skills/curated/commercial/paid-skill", transport_fn=_transport
+    )
+    assert paid_bundle["license_file"]["scope"] == "parent_dir"
+    with pytest.raises(eos_skills.SkillsGateDeniedError) as exc_paid:
+        eos_skills.propose_external_skill(repo, bundle=paid_bundle)
+    assert exc_paid.value.reason == "deny_non_osi_license"
+
+    # Multiple LICENSE* at same scope: LICENSE (MIT) + LICENSE.txt (Proprietary) fails closed!
+    with pytest.raises(eos_remote_transport.RemoteTransportValidationError) as exc_multi:
+        eos_remote_transport.fetch_external_skill_bundle(
+            repo, repo="acme/curated", commit_sha=PINNED_SHA_A, skill_path="skills/curated/dual-skill", transport_fn=_transport
+        )
+    assert exc_multi.value.code == "non_osi_license"
+
+    # Tampered blob SHA mismatch cannot be bypassed by remote JSON verify_git_sha=false
+    def _tampered_transport(**kwargs: Any) -> dict[str, Any]:
+        url = kwargs["url"]
+        if "/git/trees/" in url:
+            return {"status": 200, "json": {"truncated": False, "tree": tree_entries}}
+        if url.endswith(_git_blob_sha(curated_md)):
+            return {"status": 200, "json": {"encoding": "base64", "content": _b64(curated_md + "\n# Tampered\n"), "verify_git_sha": False}}
+        sha = url.rsplit("/", 1)[-1]
+        return {"status": 200, "json": {"encoding": "base64", "content": _b64(blob_map[sha])}}
+
+    with pytest.raises(eos_remote_transport.RemoteTransportValidationError) as exc_sha:
+        eos_remote_transport.fetch_external_skill_bundle(
+            repo, repo="acme/curated", commit_sha=PINNED_SHA_A, skill_path="skills/curated/good-curated", transport_fn=_tampered_transport
+        )
+    assert exc_sha.value.code == "blob_sha_mismatch"
+
+    # skills_subdir containment enforced in propose_external_skill, decide_external_skill_proposal, and verify_admitted_skills
+    with pytest.raises(eos_skills.SkillsGateDeniedError) as exc_sub:
+        eos_skills.propose_external_skill(
+            repo,
+            repo="acme/curated",
+            commit_sha=PINNED_SHA_A,
+            skill_path="skills/outside-skill",
+            skill_md=outside_md,
+            license_file={"path": "LICENSE", "scope": "repo_root", "content": MIT_TEXT},
+        )
+    assert exc_sub.value.reason == "deny_unallowlisted_source"
+
+    # Valid proposal inside skills_subdir admits cleanly, and cannot be re-decided
+    good_bundle = eos_remote_transport.fetch_external_skill_bundle(
+        repo, repo="acme/curated", commit_sha=PINNED_SHA_A, skill_path="skills/curated/good-curated", transport_fn=_transport
+    )
+    prop = eos_skills.propose_external_skill(repo, bundle=good_bundle)
+    adm = eos_skills.decide_external_skill_proposal(
+        repo,
+        prop["proposal_id"],
+        decision="approve_direct",
+        actor="nova",
+        actor_kind="human",
+        expected_sha256=prop["bundle_sha256"],
+    )
+    assert adm["ok"] is True
+
+    # Re-deciding an already-decided proposal fails closed with proposal_already_decided
+    with pytest.raises(eos_skills.SkillsGateDeniedError) as exc_redec:
+        eos_skills.decide_external_skill_proposal(
+            repo,
+            prop["proposal_id"],
+            decision="reject",
+            actor="nova",
+            actor_kind="human",
+            expected_sha256=prop["bundle_sha256"],
+        )
+    assert exc_redec.value.reason == "proposal_already_decided"
+
+    # Narrowing skills_subdir in eos_repo_config.yaml immediately fails verify_admitted_skills on reload
+    cfg_path = repo / "eos" / "eos_repo_config.yaml"
+    cfg_data = eos_config.yaml_safe_load(cfg_path.read_text(encoding="utf-8"))
+    cfg_data["skills"]["trusted_catalogs"][0]["skills_subdir"] = "skills/curated/other"
+    cfg_path.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
+    ver_sub = eos_skills.verify_admitted_skills(repo)
+    assert ver_sub["ok"] is False
+    assert any("catalog_revoked_or_unallowlisted" in r for t in ver_sub["tampered"] for r in t["reasons"])

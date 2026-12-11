@@ -2597,12 +2597,28 @@ def scan_external_skill_bundle(
     }
 
 
+def _normalize_skill_rel_path_for_catalog(raw_path: str) -> str | None:
+    s = str(raw_path or "").strip().replace("\\", "/")
+    if "\x00" in s or s.startswith("/"):
+        return None
+    while s.startswith("./"):
+        s = s[2:]
+    s = re.sub(r"/+", "/", s).strip("/")
+    if not s or s == ".":
+        return ""
+    parts = s.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    return s
+
+
 def _find_active_trusted_catalog(
     skills_cfg: Mapping[str, Any],
     *,
     repo: str,
     commit_sha: str,
     catalog_id: str = "",
+    skill_path: str = "",
 ) -> dict[str, Any] | None:
     if not bool(skills_cfg.get("external_discovery_enabled")):
         return None
@@ -2611,12 +2627,18 @@ def _find_active_trusted_catalog(
     clean_id = str(catalog_id or "").strip().lower()
     if not clean_repo or not re.fullmatch(r"[0-9a-f]{40}", clean_sha):
         return None
+    norm_sp = _normalize_skill_rel_path_for_catalog(skill_path)
+    if norm_sp is None:
+        return None
     for cat in skills_cfg.get("trusted_catalogs") or ():
         if not isinstance(cat, Mapping) or not bool(cat.get("enabled", True)):
             continue
         if clean_id and str(cat.get("id") or "").strip().lower() != clean_id:
             continue
         if str(cat.get("repo") or "").strip().lower() == clean_repo and str(cat.get("commit_sha") or "").strip().lower() == clean_sha:
+            subdir = str(cat.get("skills_subdir") or "").strip().strip("/")
+            if subdir and (not norm_sp or (norm_sp != subdir and not norm_sp.startswith(subdir + "/"))):
+                continue
             return dict(cat)
     return None
 
@@ -2708,7 +2730,13 @@ def _verify_external_admitted_entry(
 
     repo_cfg = eos_config.load_repo_config(repo_root=root)
     skills_cfg = eos_config.load_skills_catalog_config(repo_cfg)
-    cat = _find_active_trusted_catalog(skills_cfg, repo=repo, commit_sha=commit_sha, catalog_id=catalog_id)
+    cat = _find_active_trusted_catalog(
+        skills_cfg,
+        repo=repo,
+        commit_sha=commit_sha,
+        catalog_id=catalog_id,
+        skill_path=skill_path,
+    )
     source_allowlisted = cat is not None
     if not source_allowlisted:
         reasons.append("catalog_revoked_or_unallowlisted")
@@ -2853,7 +2881,13 @@ def propose_external_skill(
             f"External skill commit_sha {eff_sha!r} must be an immutable 40-char SHA",
             reason="deny_unpinned_ref_or_sha256",
         )
-    cat = _find_active_trusted_catalog(skills_cfg, repo=eff_repo, commit_sha=eff_sha, catalog_id=eff_catalog_id)
+    cat = _find_active_trusted_catalog(
+        skills_cfg,
+        repo=eff_repo,
+        commit_sha=eff_sha,
+        catalog_id=eff_catalog_id,
+        skill_path=eff_skill_path,
+    )
     if cat is None:
         raise SkillsGateDeniedError(
             f"External skill source {eff_repo!r}@{eff_sha[:12]} is not in active skills.trusted_catalogs",
@@ -3024,6 +3058,13 @@ def decide_external_skill_proposal(
         if prop_entry is None or prop_idx is None:
             raise SkillsNotFoundError(f"Unknown proposal_id: {prop_id_clean!r}")
 
+        cur_status = str(prop_entry.get("status") or "").strip().lower()
+        if cur_status != "pending":
+            raise SkillsGateDeniedError(
+                f"External skill proposal {prop_id_clean!r} was already decided (status={cur_status!r})",
+                reason="proposal_already_decided",
+            )
+
         if expected_sha256 is not None:
             exp_clean = str(expected_sha256).strip().lower()
             actual_bundle_sha = str(prop_entry.get("bundle_sha256") or "").strip().lower()
@@ -3077,7 +3118,13 @@ def decide_external_skill_proposal(
 
         repo_cfg = eos_config.load_repo_config(repo_root=root)
         skills_cfg = eos_config.load_skills_catalog_config(repo_cfg, master_policy=master_policy)
-        cat = _find_active_trusted_catalog(skills_cfg, repo=repo, commit_sha=commit_sha, catalog_id=catalog_id)
+        cat = _find_active_trusted_catalog(
+            skills_cfg,
+            repo=repo,
+            commit_sha=commit_sha,
+            catalog_id=catalog_id,
+            skill_path=skill_path,
+        )
         source_allowlisted = cat is not None
 
         allow_sidecars = bool(cat.get("allow_executable_sidecars", False)) if cat else False

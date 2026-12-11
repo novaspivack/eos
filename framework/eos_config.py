@@ -352,7 +352,11 @@ def _is_private_epic_root(
                             continue
                         if not _stream_entry_is_private(item, default_private=True):
                             continue
-                        for sp in _normalized_stream_rel_paths(item):
+                        try:
+                            rel_paths = _normalized_stream_rel_paths(item)
+                        except EosConfigError:
+                            continue
+                        for sp in rel_paths:
                             cand = (rr / sp).resolve()
                             if ep_res == cand or ep_res.is_relative_to(cand):
                                 return True
@@ -969,10 +973,17 @@ def _normalized_stream_rel_paths(entry: dict[str, Any]) -> list[str]:
     seen: set[str] = set()
     for cand in raw_cands:
         norm = cand.strip().replace("\\", "/")
+        if "\x00" in norm or norm.startswith("/"):
+            raise EosConfigError(f"Unsafe stream path {cand!r}: must be repo-relative without null bytes")
         while norm.startswith("./"):
             norm = norm[2:]
-        norm = norm.strip("/")
-        if norm and norm not in seen:
+        norm = re.sub(r"/+", "/", norm).strip("/")
+        if not norm:
+            continue
+        parts = norm.split("/")
+        if any(seg in ("", ".", "..") for seg in parts):
+            raise EosConfigError(f"Unsafe stream path {cand!r}: '.' and '..' path segments are forbidden")
+        if norm not in seen:
             seen.add(norm)
             out.append(norm)
     return out
@@ -1057,6 +1068,18 @@ def load_streams_config(
     seen_ids: set[str] = set()
     primary_ids: set[str] = set()
     primary_delivery_paths: list[str] = []
+    raw_primary_streams_pre = primary.get("streams")
+    has_primary_non_custom_pre = (
+        any(isinstance(s, dict) and not bool(s.get("custom")) for s in raw_primary_streams_pre)
+        if isinstance(raw_primary_streams_pre, list)
+        else False
+    )
+    primary_site_pre = dict(primary.get("site") or {}) if isinstance(primary.get("site"), dict) else {}
+    primary_auto_discover = primary_site_pre.get("auto_discover")
+    default_discovery_applies = (
+        primary_auto_discover is True
+        or (primary_auto_discover is not False and not has_primary_non_custom_pre)
+    )
 
     def _merge_stream_list(raw_streams: Any, *, source_label: str, default_private: bool, is_local_file: bool = False) -> None:
         if raw_streams is None:
@@ -1076,12 +1099,13 @@ def load_streams_config(
                         f"{source_label}: local stream {sid!r} cannot shadow built-in or shared stream ID"
                     )
                 for lp in _normalized_stream_rel_paths(item):
-                    if lp.lower() == "specs":
+                    lp_low = lp.lower()
+                    if lp_low == "specs" or (default_discovery_applies and _paths_overlap_rel(lp_low, "specs")):
                         raise EosConfigError(
                             f"{source_label}: local stream {sid or idx!r} path {lp!r} overlaps default delivery_epic root 'specs'"
                         )
                     for dp in primary_delivery_paths:
-                        if _paths_overlap_rel(lp.lower(), dp.lower()):
+                        if _paths_overlap_rel(lp_low, dp.lower()):
                             raise EosConfigError(
                                 f"{source_label}: local stream {sid or idx!r} path {lp!r} overlaps tracked delivery_epic path {dp!r}"
                             )

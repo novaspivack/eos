@@ -370,3 +370,11 @@ def test_epic_026_aut_closed_complete_and_strict_valid() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_iter_transcript_records_bounds_deeply_nested_jsonl() -> None:
+    nested: dict[str, object] = {"type": "tool_call", "tool": "bash", "command": "echo ok"}
+    for _ in range(50):
+        nested = {"payload": nested}
+    recs = epic_mod._iter_transcript_records(nested)
+    assert isinstance(recs, list) and len(recs) == 1

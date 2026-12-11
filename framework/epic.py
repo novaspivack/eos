@@ -303,6 +303,28 @@ class PathContainmentError(EosError, ValueError):
     """Raised when a path escapes the repository root."""
 
 
+def _confined_card_path(
+    epic: Any,
+    card_id: str,
+    *,
+    require_on_disk: bool = True,
+    missing_ok: bool = False,
+) -> Path | None:
+    """Resolve ``epic.work / f'{card_id}.md'`` with strict path and symlink confinement."""
+    if not eos_config.is_safe_existing_card_id(card_id, work_dir=epic.work, require_on_disk=False):
+        raise PathContainmentError(f"Unsafe or invalid card_id {card_id!r} for {epic.display(epic.work)}")
+    clean_id = card_id.strip()
+    cpath = epic.work / f"{clean_id}.md"
+    if require_on_disk:
+        if not eos_config.is_safe_existing_card_id(clean_id, work_dir=epic.work, require_on_disk=True):
+            if cpath.is_symlink():
+                raise PathContainmentError(f"Refusing symlinked card path: {epic.display(cpath)}")
+            if missing_ok:
+                return None
+            raise EosError(f"no card {clean_id} at {epic.display(cpath)}")
+    return cpath
+
+
 class PluginPolicyError(EosError, PermissionError):
     """Raised when a configured plugin is not built-in or locally allowlisted."""
 
@@ -778,9 +800,8 @@ def pin_external_snapshot(
     attached_to_card: str | None = None
     if card_id:
         with epic_lock(epic_obj):
-            cpath = epic_obj.work / f"{card_id}.md"
-            if not cpath.is_file():
-                raise EosError(f"no card {card_id} at {epic_obj.display(cpath)}")
+            cpath = _confined_card_path(epic_obj, card_id, require_on_disk=True)
+            assert cpath is not None
             card = parse_card(cpath)
             if card.error:
                 raise EosError(f"{cpath.name}: {card.error}")
@@ -922,9 +943,8 @@ def run_card_verification(
     if not cmd:
         raise EosError("verify requires a command after `--`, e.g. `epic.py verify S1-01 --epic <DIR> -- pytest -q`")
     target_epic = resolve_shared_epic_for_claim(epic_obj)
-    cpath = target_epic.work / f"{card_id}.md"
-    if not cpath.is_file():
-        raise EosError(f"no card {card_id} at {target_epic.display(cpath)}")
+    cpath = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert cpath is not None
     pre_card = parse_card(cpath)
     if pre_card.error:
         raise EosError(f"{cpath.name}: {pre_card.error}")
@@ -5148,7 +5168,8 @@ def new_card(epic: Epic, card_id: str, title: str, stage: str, stream: str | Non
                     stream = str(privacy_res["redirected_stream_id"])
                 _locked = False
 
-    path = epic.work / f"{card_id}.md"
+    path = _confined_card_path(epic, card_id, require_on_disk=False)
+    assert path is not None
     if path.exists():
         raise EosError(f"card {card_id} already exists: {epic.display(path)}")
     today = today_et()
@@ -5546,9 +5567,8 @@ def _set_status_unlocked(epic: Epic, card_id: str, status: str, note: str, moved
         raise EosError(f"status {status!r} not in {', '.join(STATUSES)}")
     if not note.strip():
         raise EosError("--note must not be empty")
-    path = epic.work / f"{card_id}.md"
-    if not path.exists():
-        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    path = _confined_card_path(epic, card_id, require_on_disk=True)
+    assert path is not None
     card = parse_card(path)
     if card.error:
         raise EosError(f"{path.name}: {card.error}")
@@ -5852,8 +5872,8 @@ def record_card_auditor_metadata(
     if not updates:
         return None
     with epic_lock(epic):
-        path = epic.work / f"{card_id}.md"
-        if not path.is_file():
+        path = _confined_card_path(epic, card_id, require_on_disk=True, missing_ok=True)
+        if path is None:
             return None
         text = path.read_text(encoding="utf-8")
         lines = text.split("\n")
@@ -5921,8 +5941,17 @@ def _pre_mutation_skeptic_plan_for_done(
     try:
         import eos_orchestrator as _eos_orch
         eff_sk = _eos_orch.effective_skeptic_policy(repo_root, epic=target_epic, card=card)
-    except Exception:
-        return {"proceed": True, "mode": "bypass_disabled"}
+    except Exception as exc:
+        return {
+            "proceed": False,
+            "mode": "policy_error",
+            "defects": [
+                {
+                    "code": "skeptic_policy_error",
+                    "message": f"Fail-closed: Skeptic policy evaluation failed ({exc}).",
+                }
+            ],
+        }
 
     override_explicit = bool(override_skeptic)
     if not eff_sk["effective_auto_on_done"] and not override_explicit:
@@ -6191,8 +6220,8 @@ def _maybe_run_auto_skeptic_on_done(
         return None
     import eos_orchestrator as _eos_orch
 
-    card_path = epic.work / f"{card_id}.md"
-    card_obj = parse_card(card_path) if card_path.is_file() else None
+    card_path = _confined_card_path(epic, card_id, require_on_disk=True, missing_ok=True)
+    card_obj = parse_card(card_path) if card_path is not None else None
     eff_sk = _eos_orch.effective_skeptic_policy(
         repo_root,
         epic=epic,
@@ -6416,15 +6445,14 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
     prev_status_val = ""
     newly_unblocked: list[dict[str, Any]] = []
     with epic_lock(target_epic):
-        cpath_pre = target_epic.work / f"{card_id}.md"
-        if cpath_pre.exists():
-            pre_c = parse_card(cpath_pre)
-            if not pre_c.error:
-                prev_status_val = pre_c.status
+        cpath_pre = _confined_card_path(target_epic, card_id, require_on_disk=True)
+        assert cpath_pre is not None
+        pre_c = parse_card(cpath_pre)
+        if not pre_c.error:
+            prev_status_val = pre_c.status
         if status == "done":
-            cpath = target_epic.work / f"{card_id}.md"
-            if not cpath.exists():
-                raise EosError(f"no card {card_id} at {target_epic.display(cpath)}")
+            cpath = _confined_card_path(target_epic, card_id, require_on_disk=True)
+            assert cpath is not None
             cur_card = parse_card(cpath)
             if cur_card.error:
                 raise EosError(f"{cpath.name}: {cur_card.error}")
@@ -6898,9 +6926,8 @@ def approve_card(
     target_epic = resolve_shared_epic_for_claim(epic)
     repo_root = target_epic.repo_root or target_epic.root
     cfg = _effective_repo_config(repo_root)
-    path = target_epic.work / f"{card_id}.md"
-    if not path.is_file():
-        raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+    path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert path is not None
     card = parse_card(path)
     if card.error:
         raise EosError(f"{path.name}: {card.error}")
@@ -6943,9 +6970,9 @@ def _rollback_claimed_card(target_epic: Epic, card_id: str, agent: str, pre_clai
     if pre_claim_text is None:
         return
     with epic_lock(target_epic):
-        path = target_epic.work / f"{card_id}.md"
-        if not path.is_file():
+        if not eos_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
             return
+        path = target_epic.work / f"{card_id.strip()}.md"
         cur = parse_card(path)
         if not cur.error and claimed_by(cur) == agent:
             atomic_write_text(path, pre_claim_text, encoding="utf-8")
@@ -7329,7 +7356,8 @@ def claim_card(
 
     # Fast path (outside epic_lock): load device_profile only when resources:, budget:,
     # repo quotas:, multi_user, or local/global device config exists, and check approvals FIRST.
-    card_path = target_epic.work / f"{card_id}.md"
+    card_path = _confined_card_path(target_epic, card_id, require_on_disk=False)
+    assert card_path is not None
     device_profile: dict[str, Any] | None = None
     repo_quotas = repo_cfg.get("quotas") if isinstance(repo_cfg.get("quotas"), dict) else None
     has_device_cfg = (
@@ -7338,7 +7366,7 @@ def claim_card(
         or eos_device.local_profile_path(board_root).is_file()
         or eos_device.global_profile_path().is_file()
     )
-    if card_path.is_file():
+    if eos_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
         pre_card = parse_card(card_path)
         if not pre_card.error:
             if _has_resources(pre_card.resources) or _has_budget(pre_card.budget) or has_device_cfg:
@@ -7370,9 +7398,8 @@ def claim_card(
             need_profile_reload = False
             need_git_authors: list[tuple[str, Path]] = []
             with epic_lock(target_epic):
-                path = target_epic.work / f"{card_id}.md"
-                if not path.exists():
-                    raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+                path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+                assert path is not None
                 card = parse_card(path)
                 if card.error:
                     raise EosError(f"{path.name}: {card.error}")
@@ -8468,9 +8495,8 @@ def release_card(
     card_priv_rel = False
     newly_unblocked_rel: list[dict[str, Any]] = []
     with epic_lock(target_epic):
-        path = target_epic.work / f"{card_id}.md"
-        if not path.exists():
-            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+        path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+        assert path is not None
         card = parse_card(path)
         if card.error:
             raise EosError(f"{path.name}: {card.error}")
@@ -9097,8 +9123,13 @@ def _parse_transcript_exit_code(rec: dict[str, Any]) -> int | None:
     return None
 
 
-def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
+_MAX_TRANSCRIPT_RECORD_DEPTH = 16
+
+
+def _iter_transcript_records(obj: dict[str, Any], *, _depth: int = 0) -> list[dict[str, Any]]:
     """Expand nested IDE/CLI JSONL envelope objects into candidate tool/command records."""
+    if _depth >= _MAX_TRANSCRIPT_RECORD_DEPTH or not isinstance(obj, dict):
+        return [obj] if isinstance(obj, dict) else []
     records: list[dict[str, Any]] = []
     if isinstance(obj.get("functionCall"), dict):
         fc = dict(obj["functionCall"])
@@ -9124,7 +9155,7 @@ def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
             part["call_id"] = part["callID"]
         if obj.get("type") and not part.get("type"):
             part["type"] = obj["type"]
-        records.extend(_iter_transcript_records(part))
+        records.extend(_iter_transcript_records(part, _depth=_depth + 1))
 
     # Goose ``toolRequest`` / ``toolResponse`` (``toolCall`` / ``toolResult``)
     obj_type_low = str(obj.get("type") or "").strip().lower()
@@ -9258,22 +9289,22 @@ def _iter_transcript_records(obj: dict[str, Any]) -> list[dict[str, Any]]:
     if isinstance(msg, dict) and isinstance(msg.get("content"), list):
         for item in msg["content"]:
             if isinstance(item, dict):
-                records.extend(_iter_transcript_records(item))
+                records.extend(_iter_transcript_records(item, _depth=_depth + 1))
 
     if isinstance(obj.get("content"), list):
         for item in obj["content"]:
             if isinstance(item, dict):
-                records.extend(_iter_transcript_records(item))
+                records.extend(_iter_transcript_records(item, _depth=_depth + 1))
 
     if isinstance(obj.get("parts"), list):
         for item in obj["parts"]:
             if isinstance(item, dict):
-                records.extend(_iter_transcript_records(item))
+                records.extend(_iter_transcript_records(item, _depth=_depth + 1))
 
     if isinstance(obj.get("payload"), dict):
-        records.extend(_iter_transcript_records(obj["payload"]))
+        records.extend(_iter_transcript_records(obj["payload"], _depth=_depth + 1))
     if isinstance(obj.get("item"), dict):
-        records.extend(_iter_transcript_records(obj["item"]))
+        records.extend(_iter_transcript_records(obj["item"], _depth=_depth + 1))
 
     if not records:
         records.append(obj)
@@ -10169,9 +10200,8 @@ def rewind_card(
     repo_cfg = _effective_repo_config(board_root)
 
     with epic_lock(target_epic):
-        path = target_epic.work / f"{card_id}.md"
-        if not path.is_file():
-            raise EosError(f"no card {card_id} at {target_epic.display(path)}")
+        path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+        assert path is not None
         card = parse_card(path)
         if card.error:
             raise EosError(f"{card_id}.md: {card.error}")
@@ -10248,7 +10278,8 @@ def rewind_card(
     )
     injected = False
     with epic_lock(target_epic):
-        cur_path = target_epic.work / f"{card_id}.md"
+        cur_path = _confined_card_path(target_epic, card_id, require_on_disk=False)
+        assert cur_path is not None
         reset_wt_str = str(((rewind_res.get("reset_result") or {}).get("worktree")) or "").strip()
         primary_was_reset = bool(
             allow_primary_reset
@@ -11160,9 +11191,8 @@ def _mutate_card_front_matter_unlocked(
     allow_if_claimed: bool = False,
 ) -> Path:
     """Internal implementation of front-matter + History mutation (caller MUST hold ``epic_lock(epic)``)."""
-    path = epic.work / f"{card_id}.md"
-    if not path.is_file():
-        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    path = _confined_card_path(epic, card_id, require_on_disk=True)
+    assert path is not None
     card = parse_card(path)
     if card.error:
         raise EosError(f"{path.name}: {card.error}")
@@ -11254,9 +11284,8 @@ def answer_card_awaiting(epic: Epic, card_id: str, answer: str, *, author: str |
     clean = answer.strip()
     if not clean:
         raise EosError("answer must not be empty")
-    path = epic.work / f"{card_id}.md"
-    if not path.is_file():
-        raise EosError(f"no card {card_id} at {epic.display(path)}")
+    path = _confined_card_path(epic, card_id, require_on_disk=True)
+    assert path is not None
     card = parse_card(path)
     if card.error:
         raise EosError(f"{path.name}: {card.error}")
@@ -11294,9 +11323,8 @@ def wait_human_card(
 
     repo_root = epic.repo_root or epic.root
     target_epic = resolve_shared_epic(epic)
-    card_path = target_epic.work / f"{card_id}.md"
-    if not card_path.is_file():
-        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+    card_path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert card_path is not None
     pre_card = parse_card(card_path)
     if pre_card.error:
         raise EosError(f"{card_path.name}: {pre_card.error}")
@@ -11380,9 +11408,8 @@ def resume_human_card(
 
     repo_root = epic.repo_root or epic.root
     target_epic = resolve_shared_epic(epic)
-    card_path = target_epic.work / f"{card_id}.md"
-    if not card_path.is_file():
-        raise EosError(f"no card {card_id} at {target_epic.display(card_path)}")
+    card_path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert card_path is not None
     pre_card = parse_card(card_path)
     if pre_card.error:
         raise EosError(f"{card_path.name}: {pre_card.error}")
@@ -13406,8 +13433,8 @@ def resolve_card_for_usage(
             candidates.append(ep)
 
     for ep in candidates:
-        cpath = ep.work / f"{card_id}.md"
-        if cpath.is_file():
+        if eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
+            cpath = ep.work / f"{card_id.strip()}.md"
             card = parse_card(cpath)
             if not card.error:
                 return (ep, card, f"{ep.name}/{card.id}", card.id)
@@ -13573,7 +13600,8 @@ def wait_card(
     bdir = _eos_board.board_dir(board_root)
     events_path = _eos_board._events_path(bdir)
     ctrl_path = _eos_board._control_path(bdir)
-    card_path = target_epic.work / f"{card_id}.md"
+    card_path = _confined_card_path(target_epic, card_id, require_on_disk=True)
+    assert card_path is not None
 
     def _dir_sig(d: Path) -> tuple[int, int, int] | None:
         try:
@@ -14162,8 +14190,8 @@ def _update_card_meta_in_epic(
     note: str = "",
 ) -> bool:
     """Safely update card front matter & optional history note under ``epic_lock(epic)``."""
-    cpath = epic.work / f"{card_id}.md"
-    if not cpath.is_file():
+    cpath = _confined_card_path(epic, card_id, require_on_disk=True, missing_ok=True)
+    if cpath is None:
         return False
     with epic_lock(epic):
         card = parse_card(cpath)

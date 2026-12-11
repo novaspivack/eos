@@ -4972,6 +4972,11 @@ def _update_card_status_request(
     card_id = str(body.get("card_id") or body.get("card") or "").strip()
     if not epic_id or not card_id:
         return 400, {"ok": False, "error": "missing_card_ref", "message": "epic_id and card_id are required."}
+    if (
+        any(ch in card_id for ch in ("/", "\\", "..", "\x00"))
+        or not eos_config.is_safe_existing_card_id(card_id, require_on_disk=False)
+    ):
+        return 400, {"ok": False, "error": "invalid_card_id", "message": f"Invalid card_id {card_id!r}."}
 
     if callable(card_forbidden_fn):
         priv_reason = card_forbidden_fn(ctx, epic_id, card_id)
@@ -5000,7 +5005,13 @@ def _update_card_status_request(
         }
 
     cpath = ep.work / f"{card_id}.md"
-    if not cpath.is_file():
+    if (
+        ep.work.is_symlink()
+        or cpath.is_symlink()
+        or not eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=False)
+    ):
+        return 400, {"ok": False, "error": "invalid_card_id", "message": f"Unsafe card_id {card_id!r}."}
+    if not eos_config.is_safe_existing_card_id(card_id, work_dir=ep.work, require_on_disk=True):
         return 404, {"ok": False, "error": "card_not_found", "message": f"Card {card_id!r} not found in {ep.name}."}
     card_obj = epic_mod.parse_card(cpath)
     if card_obj.error:
@@ -5881,9 +5892,17 @@ def create_live_server(
             return None
         clean_epic = str(epic_id or "").strip()
         clean_card = str(card_id or "").strip()
+        if any(ch in clean_card for ch in ("\\", "..", "\x00")) or any(ch in clean_epic for ch in ("\\", "..", "\x00")):
+            return "Access to private card refused."
         if "/" in clean_card:
+            if clean_card.count("/") != 1 or clean_card.startswith("/") or clean_card.endswith("/"):
+                return "Access to private card refused."
             ep_part, card_part = clean_card.split("/", 1)
-            card_reason = _card_access_forbidden_reason(target_ctx, ep_part.strip(), card_part.strip())
+            ep_part = ep_part.strip()
+            card_part = card_part.strip()
+            if not ep_part or not card_part:
+                return "Access to private card refused."
+            card_reason = _card_access_forbidden_reason(target_ctx, ep_part, card_part)
             if card_reason:
                 return card_reason
             if not clean_epic:
@@ -5966,10 +5985,12 @@ def create_live_server(
         ep_res = ep_obj.root.resolve()
         if _is_path_in_private_scope(target_ctx, ep_res) or eos_privacy.is_epic_in_private_stream(target_ctx.repo_root, ep_res):
             return "Access to private stream card refused."
-        if clean_card and "/" not in clean_card and "\\" not in clean_card and ".." not in clean_card:
+        if clean_card:
+            if any(ch in clean_card for ch in ("/", "\\", "..", "\x00")):
+                return "Access to private card refused."
             for sub_dir in (ep_obj.work, ep_obj.root / "_eos" / "archive", ep_obj.root / "_eos" / "trash"):
                 card_file = (sub_dir / f"{clean_card}.md").resolve()
-                if card_file.is_relative_to(ep_res) and _is_path_in_private_scope(target_ctx, card_file):
+                if not card_file.is_relative_to(ep_res) or _is_path_in_private_scope(target_ctx, card_file):
                     return "Access to private card refused."
         return None
 
@@ -9316,9 +9337,24 @@ def create_live_server(
                         return
                     clean_new_id = raw_new_id.strip() or None
                     if clean_new_id is not None:
+                        dest_ep_obj = None
+                        try:
+                            dest_ep_obj = eos_control._resolve_epic_including_private(
+                                ctx.repo_root, to_epic, epic_mod, snapshot=ctx.get_snapshot(force=False, lite=True)
+                            )
+                        except eos_control.ControlError:
+                            dest_ep_obj = None
+                        dest_include_local = (
+                            bool(epic_mod._is_private_epic_context(dest_ep_obj, ctx.repo_root))
+                            if dest_ep_obj is not None
+                            else False
+                        )
+                        dest_epic_root = dest_ep_obj.root if dest_ep_obj is not None else None
                         if (
                             any(ch in clean_new_id for ch in ("/", "\\", "..", "\x00"))
-                            or not epic_mod._effective_card_id_re(ctx.repo_root).match(clean_new_id)
+                            or not epic_mod._effective_card_id_re(
+                                ctx.repo_root, include_local=dest_include_local, epic_root=dest_epic_root
+                            ).match(clean_new_id)
                             or epic_mod.D_ID_RE.match(clean_new_id)
                         ):
                             self._send_json(400, {"error": "invalid_selector", "message": "Invalid new_id selector."})
@@ -10279,6 +10315,36 @@ def create_live_server(
                         },
                     )
                     return
+                if ctx.exclude_private:
+                    try:
+                        all_ext = eos_sk_mod.list_external_skill_proposals(
+                            ctx.repo_root, exclude_private=False, include_fenced=False, limit=0
+                        )
+                        pub_ext = eos_sk_mod.list_external_skill_proposals(
+                            ctx.repo_root, exclude_private=True, include_fenced=False, limit=0
+                        )
+                    except Exception:  # noqa: BLE001 — fail closed on privacy checks
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "forbidden_path",
+                                "message": "Access to private external skill proposal refused.",
+                            },
+                        )
+                        return
+                    all_prop_ids = {str(p.get("proposal_id") or "") for p in all_ext}
+                    pub_prop_ids = {str(p.get("proposal_id") or "") for p in pub_ext}
+                    if prop_id in all_prop_ids and prop_id not in pub_prop_ids:
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "forbidden_path",
+                                "message": "Access to private external skill proposal refused.",
+                            },
+                        )
+                        return
                 try:
                     dec_res = eos_sk_mod.decide_external_skill_proposal(
                         ctx.repo_root,
@@ -10293,20 +10359,35 @@ def create_live_server(
                     self._send_json(404, {"ok": False, "error": "proposal_not_found", "message": str(exc)})
                     return
                 except eos_sk_mod.SkillsGateDeniedError as exc:
-                    status_code = 409 if exc.reason == "toctou_sha256_mismatch" else 403
+                    status_code = (
+                        409
+                        if exc.reason in ("toctou_sha256_mismatch", "proposal_already_decided")
+                        else 403
+                    )
+                    scan_rep = (
+                        _sanitize_governance_payload_for_privacy(
+                            exc.scan_report, ctx.repo_root, exclude_private=True
+                        )
+                        if (ctx.exclude_private and exc.scan_report is not None)
+                        else exc.scan_report
+                    )
                     self._send_json(
                         status_code,
                         {
                             "ok": False,
                             "error": exc.reason or "external_skill_denied",
                             "message": str(exc),
-                            "scan_report": exc.scan_report,
+                            "scan_report": scan_rep,
                         },
                     )
                     return
                 except (eos_sk_mod.SkillsError, ValueError) as exc:
                     self._send_json(400, {"ok": False, "error": "external_skill_decide_failed", "message": str(exc)})
                     return
+                if ctx.exclude_private:
+                    dec_res = _sanitize_governance_payload_for_privacy(
+                        dec_res, ctx.repo_root, exclude_private=True
+                    )
                 ctx.invalidate_cache()
                 self._send_json(200, {"ok": True, "decision": dec_res, "state": _collect_governance_state_payload(ctx)})
                 return

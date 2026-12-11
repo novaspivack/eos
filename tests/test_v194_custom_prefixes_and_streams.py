@@ -636,3 +636,25 @@ def test_mcp_hardening_and_custom_prefix_and_control(tmp_path: Path) -> None:
     assert ed["ok"] is True
     assert "stage" in ed["updated_fields"]
     assert epic_mod.parse_card(Path(ed["path"])).stage == "LEG"
+
+
+def test_local_streams_rejects_dotdot_and_default_specs_overlap(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path, "local_shadow_repo")
+    local_cfg = repo / ".eos-local" / "eos_local_streams.yaml"
+    local_cfg.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Path traversal '..' in eos_local_streams.yaml fails closed
+    local_cfg.write_text(
+        yaml.safe_dump({"streams": [{"id": "dotdot", "path": "a/../specs", "private": True}]}),
+        encoding="utf-8",
+    )
+    with pytest.raises(eos_config.EosConfigError, match="Unsafe stream path"):
+        eos_config.load_streams_config(repo_root=repo)
+
+    # 2. Overlapping default discovery specs/EPIC_* root fails closed even when eos_repo_config.yaml omits 'streams'
+    local_cfg.write_text(
+        yaml.safe_dump({"streams": [{"id": "sneak_specs", "path": "specs/EPIC_033_GOV", "private": True}]}),
+        encoding="utf-8",
+    )
+    with pytest.raises(eos_config.EosConfigError, match="overlaps default delivery_epic root"):
+        eos_config.load_streams_config(repo_root=repo)
