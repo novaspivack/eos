@@ -196,6 +196,8 @@ Changing `--agent worker-1` to `--agent reviewer-1` does not change the underlyi
 | `xai_grok` | `grok-4`, `grok-3`, `xai/*` |
 | `open_weights` | `deepseek-*`, `qwen-*`, `llama-*`, `mistral-*`, `ollama/*` |
 
+OpenRouter slugs (`openrouter:anthropic/claude-*`, `openrouter:google/gemini-*`, etc.) are unwrapped to their underlying vendor family on **every** primary and fallback hop via `eos_llm_router.resolve_model_family()`, while ambiguous `openrouter/auto` resolves to `"unknown"` and fails closed under cross-model verification.
+
 If a writer uses `claude-sonnet-4-5` and an auditor uses `claude-opus-4-5`, EOS recognizes both belong to `anthropic_claude` and blocks same-family sign-off when cross-model verification is enabled.
 
 ### Cross-Model Tool Attestation (`enforce_cross_model_attestation`)
@@ -214,6 +216,7 @@ When `enforce_cross_model_attestation` is `true` *(default)*, EOS cross-checks s
 
 | Key | Default | Meaning |
 | :--- | :--- | :--- |
+| `skeptic.scope` | `delivery_epics` | Scope of `auto_on_done`: `delivery_epics` (engineering epics only; stops false friction on non-code standing streams), `all`, or `code_cards`. |
 | `skeptic.require_different_model_family` | `false` | Enables mechanical `Writer != Auditor` model-family enforcement (also auto-enables `auto_on_done` QA on card completion). |
 | `skeptic.require_different_agent` | `false` | Requires the `--skeptic-by` auditor handle to differ from the card's worker agent handle. |
 | `skeptic.enforce_cross_model_attestation` | `true` | Rejects mismatches between a single-vendor tool (`writer_tool`/`auditor_tool`) and declared model family. |
@@ -223,8 +226,14 @@ When `enforce_cross_model_attestation` is `true` *(default)*, EOS cross-checks s
 | `skeptic.recommended_auditor_model` | `null` | Single recommended auditor model surfaced in hints whenever a self-audit or missing-metadata error occurs. |
 | `skeptic.recommended_pairings` | `{google_gemini: anthropic_claude, anthropic_claude: google_gemini, openai: anthropic_claude}` | Mapping (or list of `[writer, auditor]` pairs) suggesting the best cross-model counterpart for each writer family. |
 
-### PR Proof Packet Integration & Stale Review Clearing
+### PR Proof Packet Integration, Stream-Scoped Skeptic & 3-Tier `--override-skeptic`
 
+- **Stream-scoped `skeptic_policy` & non-overridable code guard:** Individual streams in `eos_repo_config.yaml` (or gitignored `.eos-local/eos_local_streams.yaml` for private streams) can set `skeptic_policy` to `inherit`, `require`, `skip_non_code` (default on `inbox`, `crm`, `notes`, `ideas`, `watchlist`), or `skip`. **Code-touching cards are never exempted:** any card with non-empty code `owns_paths`, git diff outside the stream's `_eos/` directory, or inside a `delivery_epic` still requires Skeptic QA (`eos_backlog.promote_card` also blocks laundering code cards into skip streams).
+- **3-tier pre-mutation `--override-skeptic` gate (`SkepticDoneGateMatrix.lean`):** Authorization executes **before** writing `status: done` (eliminating transient `done` states):
+  - **Explicit Human (Interactive CLI / CSRF+Host writable Dashboard):** Allowed with mandatory non-empty `--override-reason` unless Master Policy sets `lock_even_for_human: true`.
+  - **Mandated Orchestrator Agent:** Default DENY; allowed only when all 4 mechanical proofs hold (`allow_mandated_orchestrator_override: true`, human-activated `mandates.yaml` rule for `action: skeptic_override` matching `leader_id`, orchestrator != writer/holder, non-empty reason).
+  - **Worker Agent / MCP Client:** Unconditionally denied (`eos_override_skeptic`/`eos_skip_skeptic` are blocked in `HUMAN_ONLY_ESCAPE_TOOLS` and absent from `eos_release`).
+  - **Honest provenance:** Overrides stamp `skeptic_override_by`, `skeptic_override_actor_kind`, `skeptic_override_reason`, and `skeptic_override_at` (never forging `skeptic_by`), log to `.eos-local/flight_recorder.jsonl`, and surface transparently in `eos_proof.py`.
 - **Inherits `skeptic.require_different_model_family` automatically:** Enabling `skeptic.require_different_model_family: true` (or locking it in Master Policy) automatically sets `pr_proof.require_cross_model` to `true`, even if omitted under `pr_proof:`.
 - **`Same-Model Self-Audit` vs. hard block:** When disabled (`false`), PRs without a distinct auditor still pass if tests and scope are green, and the PR Proof Packet displays a transparent, non-blocking **`Notice — Same-Model Self-Audit`** line. When enabled (`true`), same-family or unattributed sign-offs fail closed with **`fail_cross_model_signoff`**.
 - **Automatic clearing on card reopen:** Reopening a completed card (`done` -> `todo` or `in_progress`)—whether manually or automatically by Skeptic QA—immediately clears `reviewer_model`, `auditor_model`, `auditor_model_family`, `auditor_tool`, `skeptic_by`, `completed_by`, and `evidence_hashes` so stale audit stamps can never carry over to new code.

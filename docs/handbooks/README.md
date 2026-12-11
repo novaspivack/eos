@@ -7,7 +7,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 41 Handbooks by Domain](#all-41-handbooks-by-domain)
+2. [All 42 Handbooks by Domain](#all-42-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -153,7 +153,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 41 Handbooks by Domain
+## All 42 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -162,7 +162,7 @@ python3 framework/epic.py sim-lab --json
 3. **[Terminal Control Room (`eos top`) & Empirical FinOps Handbook](TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)** — Supervise live fleets in the pure-stdlib `eos top` TUI (`--once --json`, `--status-line`, `[p]`/`[r]`/`[d]`/`[m]`/`[l]`, `--portfolio`), ingest Claude Code / Codex / OpenCode / OTLP telemetry (`eos usage ingest`, `otlp-listen`), record Devin `--acus`, override pricing, audit `DOC-15`, and compare models on cost per verified card.
 4. **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining 10-second `eos init`, parallel worktrees & Antigravity 2.39 `/fork`, `eos rewind` Negative Memory, 5-line `Verified by EOS` GitHub PR gates, `eos top` + FinOps Leaderboard, and zero-CDN `eos replay` build movies.
 5. **[Multi-User Metaswarm Admin Handbook](MULTI_USER_METASWARM_ADMIN_HANDBOOK.md)** — Sync your own second device via hidden Git sibling refs, administer teams (invites, joins, kicks), moderate peer traffic, enforce Pause/Resume, and recover stalled claims.
-6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), Codex (`--client codex`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`16` `--client` presets), VS Code/Copilot, Cursor, or custom MCP agents to one or many EOS repos using least-privilege profiles (`25`/`25`/`1`/`58`/`60` tools across `readonly`/`owner_readonly`/`inbox_only`/`cos`/`full`, including `eos_intake_add`, `eos_recall_related`, `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_card_archive`/`unarchive`/`trash`/`restore`, `eos_email_*`, and `eos_kill_switch_trigger`, plus typed `effect_class` & `outcome_state`), loopback Streamable-HTTP MCP (`eos mcp serve --transport http`), and `8` privacy-filtered `eos://` resources.
+6. **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Connect OpenClaw, Claude Desktop/Cowork, Antigravity, Cognition Devin (`--client devin`), Gemini CLI (`--client gemini-cli`), Codex (`--client codex`), OpenCode, Cline, Roo Code, Zed, Goose, Amp (`16` `--client` presets), VS Code/Copilot, Cursor, or custom MCP agents to one or many EOS repos using least-privilege profiles (`27`/`27`/`1`/`61`/`63` tools across `readonly`/`owner_readonly`/`inbox_only`/`cos`/`full`, MCP `2025-06-18` `ToolAnnotations` + `structuredContent`, multi-MCP `filesystem`/`git` guardrails), loopback Streamable-HTTP MCP (`eos mcp serve --transport http`), and `8` privacy-filtered `eos://` resources.
 7. **[Cloud Workers & Sandbox Handbook](CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md)** — Run Cognition Devin (`devin-cloud`), OpenHands (`openhands-cloud`), Cursor Cloud, Codex Cloud, GitHub Codespaces, and elastic Docker/GPU worker nodes inside hardened OCI sandboxes with kernel CFS throttling and SETI@home quotas.
 8. **[Metaswarm Master Orchestrator Handbook](METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)** — Configure the tool-agnostic outer-loop control plane, monotonic policy ceilings, recursive escalation trees terminating at the Root Human, worktree conflict adjudication, and Skeptic QA (including opt-in Cross-Model `Writer != Auditor` verification).
 9. **[Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md)** — Run an optional interactive `--role program-lead` supervisory session across `>= 2` concurrent or Sentinel-chained swarms (defaulting to keeping the planning chat on as strictly read-only `--role program-lead` when delivering 2+ Sentinel-chained `/swarm` prompts) with strict non-collision, `--to-epic` steering, zero-token `board watch --wake-on-message`, and bidirectional Chat <-> Dashboard mirroring.
@@ -183,7 +183,7 @@ python3 framework/epic.py sim-lab --json
 18. **[Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md)** — Onboard an active codebase with existing PRDs, RFCs, ADRs, and roadmaps into EOS without renaming files, plus posture-aware `.gitignore` privacy (`repo_posture`, `eos audit-public`) and safe framework upgrades.
 19. **[Rules Deep Dive & Conflict Linter Handbook](RULES_AND_CONFLICT_LINTER_HANDBOOK.md)** — Master the 4-Layer Precedence System, protect multi-user Metaswarms against conflicting personal rules, coexist with external agentic memory, and run the heuristic linter.
 20. **[Demo Project & Collision Lab Handbook](DEMO_AND_COLLISION_LAB_HANDBOOK.md)** — Tour the bundled 16-epic Demo Project, test read-only MCP safely, and run the 4-process / 6-coordinator Collision Lab and 50-epic scale benchmark.
-21. **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Instantiate `23` pure-YAML card templates, `9` governance mandate templates, `14` atomic nested-loop blueprints (including Knowledge Curator Loop, Hot-Path Speedup, Rigorous Design, Eval Regression Gate, Expand-Contract Migrations, SRE Ops/Postmortem, and Hygiene/Docs Sweep), and optional zero-CDN UI Highlight Decks.
+21. **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Instantiate `23` pure-YAML card templates, `9` governance mandate templates, `15` atomic nested-loop blueprints (including Evaluator-Optimizer, Knowledge Curator Loop, Hot-Path Speedup, Rigorous Design, Eval Regression Gate, Expand-Contract Migrations, SRE Ops/Postmortem, and Hygiene/Docs Sweep), and optional zero-CDN UI Highlight Decks.
 22. **[Custom Modules Development Handbook](CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md)** — Author, type, stage, project into snapshots, and SHA-256 package your own optional EOS modules.
 23. **[Releases & Postmortems Handbook](RELEASES_AND_POSTMORTEMS_HANDBOOK.md)** — Use `--with-module releases` for customizable release playbooks (`rel init-playbook`), `HEAD`-pinned formal QA (`rel gate-check`), release train cards, auto-changelogs, and blameless postmortems. See also **[EOS Release Playbook (Gates 0–6)](../RELEASE_PLAYBOOK.md)**.
 
@@ -216,6 +216,7 @@ python3 framework/epic.py sim-lab --json
 39. **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Operate the Two-Tier Community & Support Control Plane (Public GitHub Front Door via `github_bridge` + Private `support@epicos.dev` Back Office via `support_public_quarantined`), `PRIV-05` privacy guards, Ship-to-Notify zero-PII `promoted_from` linkage, `$0` recall draft replies, physical rate fuses, Owner Email-to-CoS, macOS `launchd` watchers (`service install-launchd`), and hardened loopback HTTP MCP (`owner_readonly`).
 40. **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — Turn scattered team know-how into Git-versioned `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*) linked to the code and decisions they govern, with non-destructive doc-rot review reminders (`valid_until`/`ttl_days` — EOS never deletes knowledge), `governs` / `impact()` checks, `O(N)` GraphRAG `eos recall`, and cycle/privacy-checked Cross-Repo Dependency Links (`eos_cross_repo.py`).
 41. **[Background Services & Auto-Start Handbook](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)** — Opt-in cross-platform non-root background services (`eos service render|install|status|uninstall`) for macOS `launchd`, Linux `systemd --user`, and Windows Task Scheduler, sleep/wake catch-up matrix, log inspection, and strict `[y/N]` consent in `eos init`.
+42. **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — Configure optional per-task LLM profiles (`12` provider presets including `$0` local, Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI, Groq, Mistral, and custom OpenAI-compatible) in `0o600` `.eos-local/models.json` (env-var refs only), ordered fallback chains, anti-escalation cost guards, OpenRouter-aware cross-model verification, hard daily/per-card USD caps with automatic `$0` fallback, and SSRF protection.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -266,6 +267,7 @@ python3 framework/epic.py sim-lab --json
 | Run the Two-Tier GitHub + `support@epicos.dev` Support Control Plane, Owner Email-to-CoS, `launchd`, or loopback HTTP MCP (`owner_readonly`) | [COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) |
 | Build a Git-native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, or Cross-Repo Dependency Links | [KNOWLEDGE_FACTORY_HANDBOOK.md](KNOWLEDGE_FACTORY_HANDBOOK.md) |
 | Install opt-in background services (`eos service`) on macOS `launchd`, Linux `systemd`, or Windows Task Scheduler | [BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) |
+| Route optional per-task LLM calls (OpenRouter, Ollama, Anthropic, OpenAI, Gemini) with fallback chains & USD caps | [MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) |
 
 ---
 

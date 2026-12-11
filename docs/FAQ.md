@@ -1,6 +1,6 @@
 # EOS — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 87 most common questions about **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.9.3` **posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `eos audit-public`, fast-path `eos new --private --auto-id` + pure-stdlib YAML fallback)**, `v1.9.1`–`v1.9.2` hardening, editorial 5-part handbooks, `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents (`60` tools, `16` presets) & `eos://` resources, 14-language RTL Dashboard (`2,229` keys/locale), webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 93 most common questions about **EOS (Epic Operating System)** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.9.4` **optional per-task Model Routing & OpenRouter (`eos models`), opt-in external skill catalogs & `.claude/agents` persona importer, stream-scoped Skeptic Governance & 3-tier `--override-skeptic`, custom `card_id_prefix`, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), Evaluator-Optimizer blueprint, and MCP `2025-06-18` `ToolAnnotations` / `structuredContent`**, alongside `v1.9.3` posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `eos audit-public`, fast-path `eos new --private --auto-id` + pure-stdlib YAML fallback), `v1.9.1`–`v1.9.2` hardening, editorial 5-part handbooks (`42` handbooks), `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default EOS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@epicos.dev` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/eos-design` & `/eos-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `eos_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios & Typed Personas, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents (`63` tools, `16` presets) & `eos://` resources, 14-language RTL Dashboard (`2,379` keys/locale), webhooks, IDE plugins, tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -106,6 +106,13 @@ Practical, code-grounded answers to the 87 most common questions about **EOS (Ep
   85. [How do the 4 repository privacy postures (`public`, `private_may_publish`, `private_team`, `local_only`) and Confidential-Split (`PRIV-06`) work?](#85-how-do-the-4-repository-privacy-postures-public-private_may_publish-private_team-local_only-and-confidential-split-priv-06-work)
   86. [How does the offline 5-plane publication audit (`eos audit-public`) protect repos before going public?](#86-how-does-the-offline-5-plane-publication-audit-eos-audit-public-protect-repos-before-going-public)
   87. [How do fast-path 1-call carding (`eos new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?](#87-how-do-fast-path-1-call-carding-eos-new---private---auto-id-stdlib-yaml-fallback-and-smart-thinking--inbox-promotion-enrichment-work)
+- **[Model Routing, External Skill Catalogs, Stream Skeptic, `wait-card` & `push_policy` (`v1.9.4`)](#model-routing-external-skill-catalogs-stream-skeptic-wait-card--push_policy-v194)**
+  88. [How do the optional Model Router (`eos models`), OpenRouter support, fallback chains, and daily USD caps work?](#88-how-do-the-optional-model-router-eos-models-openrouter-support-fallback-chains-and-daily-usd-caps-work)
+  89. [How do opt-in External Skill Catalogs (`skills.trusted_catalogs`) and the `.claude/agents/*.md` persona importer stay zero-trust?](#89-how-do-opt-in-external-skill-catalogs-skillstrusted_catalogs-and-the-claudeagentsmd-persona-importer-stay-zero-trust)
+  90. [How do custom `card_id_prefix`, per-stream `skeptic_policy`, and 3-tier `--override-skeptic` governance work?](#90-how-do-custom-card_id_prefix-per-stream-skeptic_policy-and-3-tier---override-skeptic-governance-work)
+  91. [How do `$0` `wait-card` / `--wake-on-release` and the automatic Budget Reclaim lifecycle save tokens?](#91-how-do-0-wait-card----wake-on-release-and-the-automatic-budget-reclaim-lifecycle-save-tokens)
+  92. [What are the 3 tiers of `push_policy` (`no_push` default), and what does rule linter `RL-10` catch?](#92-what-are-the-3-tiers-of-push_policy-no_push-default-and-what-does-rule-linter-rl-10-catch)
+  93. [How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?](#93-how-do-reversible-fast-delete-trash-undo-mcp-2025-06-18-openworldhintstructuredcontent-and-multi-mcp-guardrails-work)
 
 ---
 
@@ -294,7 +301,7 @@ python3 -m pytest -q
 # 2. <1s static AST and hygiene ratchets (zero-dep imports, module isolation, POST gates, XSS, Unicode tags)
 python3 scripts/check_eos_invariants.py
 
-# 3. Lean 4 formal proof sync & build (480 public zero-sorry, zero-axiom theorems across 58 modules)
+# 3. Lean 4 formal proof sync & build (524 public zero-sorry, zero-axiom theorems across 60 modules)
 python3 scripts/export_eos_tables_to_lean.py --check
 lake -d formal/lean build
 
@@ -1299,4 +1306,54 @@ python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --sco
 
 ---
 
-*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), email private support at [support@epicos.dev](mailto:support@epicos.dev), browse the 41 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*
+## Model Routing, External Skill Catalogs, Stream Skeptic, `wait-card` & `push_policy` (`v1.9.4`)
+
+### 88. How do the optional Model Router (`eos models`), OpenRouter support, fallback chains, and daily USD caps work?
+
+Core EOS stays `$0` with zero API keys required. When you opt in to AI assistance across `7` active task surfaces (`dashboard_chat`, `email_cos`, `inbox_triage`, `autopilot_reflex`, `headless_worker`, `cross_model_verifier`, `summarizer_and_digest`), `framework/eos_llm_router.py` routes calls across `12` provider presets (`local`, `ollama`, `lmstudio`, `openrouter`, `openai`, `anthropic`, `gemini`, `deepseek`, `xai`, `groq`, `mistral`, `openai_compat`) using named profiles stored in gitignored `0o600` `.eos-local/models.json` (saving **only env-var names** like `OPENROUTER_API_KEY`, never raw keys). Fallback chains (max `5` hops) block higher-cost-tier escalation unless explicitly opted in, `cross_model_verifier` resolves OpenRouter vendor slugs on every hop (`openrouter/auto` fails closed), `MAX_TOKENS` truncation fails loudly, and hard daily/per-card USD caps automatically downgrade back to `$0` local mode with a deduplicated Owner Inbox notice (see [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)).
+
+```sh
+python3 eos/epic.py models status
+python3 eos/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.50
+```
+
+---
+
+### 89. How do opt-in External Skill Catalogs (`skills.trusted_catalogs`) and the `.claude/agents/*.md` persona importer stay zero-trust?
+
+- **External Skill Catalogs (`IDE-23`, OFF by default):** Only human-configured `L0` `skills.trusted_catalogs` pinned to immutable 40-char Git commit SHAs can be searched (`eos skills catalog search`) or fetched (`eos skills propose`, MCP `eos_skills_propose_external`). Bundles are inspected via SSRF-guarded Git Trees (`api.github.com`, Markdown-only default), verified against per-skill OSI `LICENSE*` files (overriding repo root), scanned for Unicode Variation-Selector smuggling and Constitution traps, and quarantined as `EXTPROP-*` proposals requiring human TOCTOU SHA-256 admission (`eos skills admit-external` or Dashboard **Audit → Governance**).
+- **`.claude/agents/*.md` Persona Importer (`eos personas import`):** Imports agent personas into `eos_repo_config.yaml` with trap scanning, hard rejection of `permissionMode: bypassPermissions`, read-only `Bash` warnings, and direct binding to `eos_llm_router` profiles.
+
+---
+
+### 90. How do custom `card_id_prefix`, per-stream `skeptic_policy`, and 3-tier `--override-skeptic` governance work?
+
+- **Custom `card_id_prefix` (`PRIV-06`-partitioned):** Streams can declare `card_id_prefix` (2–8 uppercase alphanumeric chars, rejecting reserved prefixes) in `eos_repo_config.yaml` (public) or gitignored `.eos-local/eos_local_streams.yaml` (`L0` private). Private prefixes are excluded from public error hints and `export-public`, and `PRIV-06` blocks tracked cards from citing private-exclusive prefixes.
+- **Stream-Scoped Skeptic Governance:** `skeptic.scope` defaults to `delivery_epics`, and standing non-code streams (`inbox`, `crm`, `notes`, `ideas`, `watchlist`) default to `skeptic_policy: skip_non_code` — **never** exempting any card with code `owns_paths`, code diffs outside `_eos/`, or inside a `delivery_epic`.
+- **3-Tier Pre-Mutation `--override-skeptic`:** Authorization runs *before* mutating `status: done`: explicit humans require `--override-reason` (unless `lock_even_for_human: true`), mandated orchestrators require all 4 mechanical proofs, and workers/MCP clients (`eos_override_skeptic`, `eos_release`) are unconditionally denied.
+
+---
+
+### 91. How do `$0` `wait-card` / `--wake-on-release` and the automatic Budget Reclaim lifecycle save tokens?
+
+- **`$0` Wake-on-Release (`D-20261210-06`):** `release`, `reclaim`, and unblocking `done` transitions append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separate from `board read --unread`). Parked agents run `$0` `os.stat()` polling via `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (exit `14`) instead of burning LLM tokens polling.
+- **Budget Reclaim Lifecycle (`IDE-33`):** Raising a paused card's budget and cleanly reclaiming it (`epic.py reclaim <ID>`) automatically resolves the deduplicated `[Budget Escalation]` entry in `_eos/OWNER_INBOX.md`.
+
+---
+
+### 92. What are the 3 tiers of `push_policy` (`no_push` default), and what does rule linter `RL-10` catch?
+
+`eos_repo_config.yaml` standardizes `push_policy` into three tiers: `no_push` (default — commit locally freely, push only on explicit authorization or release), `push_on_release` (blocks Autopilot Draft PRs cleanly via `AutoPrGateMatrix.lean`), and narrowed `push_on_complete`. Rule linter check **`RL-10`** (`epic.py check-rules --strict`) scans instruction files and flags any rule telling agents to auto-push every commit or unit when `push_policy` is `no_push` or `push_on_release`, and `eos guard` warns on unapproved `git push`.
+
+---
+
+### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
+
+- **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `eos purge` remains strictly human-only.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** EOS exposes `63` typed tools (`27` `readonly` / `27` `owner_readonly` / `1` `inbox_only` / `61` `cos` / `63` `full`) with complete `ToolAnnotations` (`openWorldHint: false` on `59` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `eos doctor` (`DOC-19`) and `eos guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+
+[↑ Back to Top](#table-of-contents)
+
+---
+
+*Still have a question? Open a thread in [GitHub Discussions](https://github.com/novaspivack/eos/discussions), email private support at [support@epicos.dev](mailto:support@epicos.dev), browse the 42 step-by-step [Handbooks & Runbooks](handbooks/README.md), or read [README.md](../README.md), [QUICKSTART.md](../QUICKSTART.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md), and [SECURITY.md](../SECURITY.md).*

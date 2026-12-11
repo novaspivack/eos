@@ -193,7 +193,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `knowledge-card` | `KFL` | *(none)* | `topic="Knowledge Topic"`, `knowledge_kind="domain_knowledge"`, `valid_until="2027-12-31"`, `ttl_days="90"` | Git-native Knowledge Factory card (`skill`, `domain_knowledge`, or private `data_access`) with `governs` & `supersedes` |
 | `knowledge-flag` | `KFL` | *(none)* | `flag_subject="Stale or Candidate Knowledge"`, `knowledge_kind="domain_knowledge"`, `ttl_days="30"` | Review flag for `ttl_expired()`, `stale_governance()`, or candidate Knowledge Factory curation |
 
-### All 14 Built-In Loop Blueprints
+### All 15 Built-In Loop Blueprints
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
 | :--- | :--- | :--- | :--- |
@@ -211,6 +211,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `incident-postmortem-loop` | *(none)* | `environment="production"`, `incident_title="Service Incident"` | `sre-ops-round` → quarantine `INC-*`/`BUG-*` → fix + regression test → blameless postmortem & preventive check → `human-gate` |
 | `hygiene-and-docs-sweep` | *(none)* | `scope_label="Repository Hygiene"` | Dependency/CVE audit → dead-code & stale flags → stale evidence check → living-docs & Assistant Knowledge audit → `human-gate` |
 | `knowledge-curator-loop` | *(none)* | `scope_label="Knowledge Factory"`, `schedule="0 9 * * 1"`, `decision_id="DEC-KNOWLEDGE-CURATION"` | Scheduled TTL & stale-governance scan → `knowledge-flag` triage → `knowledge-card` curation & supersession → `decision-gate` |
+| `evaluator-optimizer` | *(none)* | `artifact="Target Artifact"`, `rubric="evals/rubric.yaml"`, `max_iterations="3"`, `min_score="0.85"` | Bounded generator → declarative weighted rubric evaluator (`eos_bakeoff` / `eos_sim`) → rewind-on-regression loop → monotonic exit `human-gate` |
 
 **Eval-Driven Feature Rule:** Never ship quality-, prompt-, or retrieval-affecting changes without pinning a frozen golden eval dataset (`eval-regression-gate` / `examples/ci/eos-eval-regression-gate.yml`) and verifying score, p95 latency, and cost bounds fail closed.
 

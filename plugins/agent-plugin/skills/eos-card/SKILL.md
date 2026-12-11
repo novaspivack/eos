@@ -12,7 +12,7 @@ Eliminate mechanical wheel-spinning (Python-env hunting, repo-wide test greps, m
 
 - **Mode 1 — Quick Inbox Capture:** Use when explicitly capturing raw links/sparks to analyze later: 1-call private drop (`--private --auto-id`) with a clear summary and `"analyze & enrich later"` acceptance.
 - **Mode 2 — Thoughtful Scoped Card (default):** For epic work and substantive backlog/analysis cards, think first: inspect target `LEDGER.md`/`DAG.md` (or targeted `eos recall`) for duplicates/overlaps/related cards, wire accurate `depends_on`/`owns_paths`/`tags`, and write crisp scope + verifiable Acceptance criteria before running ONE `--auto-id` call.
-- **Visibility:** Use `--private` for confidential, personal, internal-ops, or ambiguous items on `public` / `private_may_publish` repos (`local_private`); use `--epic <EPIC_DIR>` only for intentionally public cards (or `repo_private` cards on `private_team` / `local_only` repos).
+- **Visibility:** Use `--private` for confidential, personal, internal-ops, or ambiguous items on `public` / `private_may_publish` repos (`local_private`); use `--epic <EPIC_DIR>` only for intentionally public cards (or `repo_private` cards on `private_team` / `local_only` repos). Custom streams declare `card_id_prefix` in `eos_repo_config.yaml` (public) or `.eos-local/eos_local_streams.yaml` (private; never cite private prefixes in public cards per `PRIV-06`).
 
 ## 2. Think First & Bias Toward Safe Action
 

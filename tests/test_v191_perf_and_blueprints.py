@@ -308,7 +308,7 @@ def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path
 def test_all_40_handbooks_links_anchors_and_counts_clean() -> None:
     hb_dir = ROOT / "docs" / "handbooks"
     md_files = sorted(hb_dir.glob("*.md"))
-    assert len(md_files) == 42  # README.md + 41 handbooks
+    assert len(md_files) == 43  # README.md + 42 handbooks
 
     broken_links: list[tuple[str, str]] = []
     broken_anchors: list[tuple[str, str]] = []
@@ -347,13 +347,14 @@ def test_all_40_handbooks_links_anchors_and_counts_clean() -> None:
 
     tbd_hb = (hb_dir / "TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md").read_text(encoding="utf-8")
     assert "All 23 Built-In Card Templates" in tbd_hb
-    assert "All 14 Built-In Loop Blueprints" in tbd_hb
+    assert "All 15 Built-In Loop Blueprints" in tbd_hb
     assert "9 built-in mandate templates" in tbd_hb
     assert "knowledge-curator-loop" in tbd_hb
+    assert "evaluator-optimizer" in tbd_hb
     assert "decision-gate" in tbd_hb
 
     perf_hb = (hb_dir / "HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md").read_text(encoding="utf-8")
-    assert "`23` templates, `14` loop blueprints, and `9` mandate presets" in perf_hb
+    assert "`23` templates, `15` loop blueprints, and `9` mandate presets" in perf_hb
 
     design_hb = (hb_dir / "RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md").read_text(encoding="utf-8")
     assert "14 `/eos*` slash commands" in design_hb

@@ -149,7 +149,7 @@ Immediately before pushing:
      ```
 5. **Confirm automated PyPI & Official MCP Registry publishing succeeds:** Verify the release publish workflow uploads `epic-operating-system==X.Y.Z` to PyPI and registers `io.github.novaspivack/eos@X.Y.Z` on the Official MCP Registry.
 6. **Verify Discussion `#5` pin status (`Announcements`):**
-   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/novaspivack/eos/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block) and pinned Discussion `#5` (unpinning any superseded release thread).
+   - Confirm `.github/workflows/release.yml` posted the `vX.Y.Z` update (linking `https://github.com/novaspivack/eos/releases/tag/vX.Y.Z` + `Sync Your Fork & Upgrade` block), refreshed the idempotent `<!-- eos-latest-release:start/end -->` summary block in the Discussion `#5` body (plus title sync when `EOS_DISCUSSION_PAT` is configured, falling back with a non-fatal warning on `FORBIDDEN` if using default `GITHUB_TOKEN`), and pinned Discussion `#5` (unpinning any superseded release thread).
 7. **Update Community Tracker & Local Maintainer Workstation:**
    - Update shipped items in the community feature-request tracker when applicable.
    - Refresh the local workstation and verify zero drift:

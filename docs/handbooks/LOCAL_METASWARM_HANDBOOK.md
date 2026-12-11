@@ -712,8 +712,11 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 | Exit Code | Status | Meaning & Orchestrator Action |
 | :---: | :--- | :--- |
 | **`12`** | `NEW_BOARD_MESSAGE` | One or more unread messages addressed to `--agent`, `@all`, or `@owner` arrived (own messages and already-acked messages are ignored). Read, act/ack, and speak in chat if relevant. |
+| **`14`** | `CARD_RELEASED` | Fired by `board watch --wake-on-release` (or `$0` `epic.py wait-card <ID>`) when `.eos-board/events.jsonl` logs a metadata-only `card_freed` or `card_unblocked` event (separating machine wake signals from human `board read --unread`). |
 | **`0`** | `TIMEOUT` | `--timeout` elapsed with zero matching unread messages. Run a quiet periodic stall/CI/State-of-Play check without noisy chat chatter unless an update occurred. |
 | **`11`** | `STILL_PAUSED_TIMEOUT` | Board control transitioned to `paused` during the watch; follow pause-mode check-in rules. |
+
+EOS also supports bounded `64 KiB` JSONL transcript retry-loop stall detection across Wave-2 clients (`opencode`, `openhands`, `cline`, `roo`, and `goose`) alongside Antigravity, Claude Code, and Codex.
 
 [↑ Back to Top](#table-of-contents)
 

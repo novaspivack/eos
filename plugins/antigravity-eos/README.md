@@ -4,7 +4,7 @@ Official Google Antigravity plugin for **[EOS (Epic Operating System)](https://g
 
 ## What This Plugin Bundles
 
-- **MCP Server (`mcp_config.json`):** Connects Antigravity to the local stdio EOS MCP server (`~/.eos/bin/eos mcp serve --profile cos` — 58 Chief of Staff tools; `readonly` 25 tools, `owner_readonly` 25 tools, `inbox_only` 1 blind intake tool, and `full` 60 tools are also supported).
+- **MCP Server (`mcp_config.json`):** Connects Antigravity to the local stdio EOS MCP server (`~/.eos/bin/eos mcp serve --profile cos` — 61 Chief of Staff tools; `readonly` 27 tools, `owner_readonly` 27 tools, `inbox_only` 1 blind intake tool, and `full` 63 tools are also supported).
 - **On-Demand Workflow Skill (`skills/eos-workflow/SKILL.md`):** Teaches agents the complete EOS lifecycle (state rehydration, atomic card claims, `epic.py verify` receipts, conversation forking safety, live board directives, and strict pre-push gates) without bloating always-on context.
 - **14-Command `/eos` Slash Command Pack (`skills/eos*/SKILL.md`):** Exposes `/eos`, `/eos-status`, `/eos-next`, `/eos-card`, `/eos-bug`, `/eos-ship`, `/eos-rewind`, `/eos-top`, `/eos-plan`, `/eos-crucible`, `/eos-design`, `/eos-audit`, `/eos-harden`, and `/eos-govern` directly in Antigravity's `/` slash menu.
 - **Lean Always-On Pointer Rule (`rules/AGENTS.md`):** Lightweight repository pointer for EOS-managed repos (`specs/EOS_HOME.md`, `_eos/`, or `eos/epic.py`).

@@ -309,7 +309,7 @@ EOS pairs local browser desktop notifications with Chief of Staff mobile and ema
 
 - **Command & args:** `["~/.eos/bin/eos", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`
 - **Framing supported:** Both **line-delimited JSON-RPC 2.0** and **`Content-Length:` framed JSON-RPC** (`MAX_MCP_MESSAGE_BYTES = 4 MiB`).
-- **Protocol versions:** Negotiates `2025-06-18` (default), `2025-03-26`, and `2024-11-05` (with `Mcp-Session-Id` + SSE `GET /mcp` + JSON-RPC batch arrays over `--transport http`).
+- **Protocol versions:** Negotiates `2025-06-18` (default), `2025-03-26`, and `2024-11-05` (with `Mcp-Session-Id` + SSE `GET /mcp` + JSON-RPC batch arrays over `--transport http`). On `protocolVersion >= "2025-06-18"`, `tools/list` emits complete `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint: false` on `59` offline tools / `true` on `4` outbound tools: `eos_skills_catalog_search`, `eos_skills_propose_external`, `eos_email_send_outbound`, `eos_email_process_owner`), and `tools/call` emits `structuredContent` alongside backward-compatible `content[0].text`.
 - **Stdout guarantee:** All internal stdout is captured and redirected to `stderr` (`[eos-mcp] ...`) so `stdout` emits strictly valid JSON-RPC 2.0 frames.
 
 ### 2. Built-In MCP Resources (`8` Privacy-Filtered URIs)
@@ -342,7 +342,7 @@ EOS MCP enforces non-overridable security invariants (`framework/eos_mcp.py`, ma
 
 | Security Guarantee | Enforcement Mechanism |
 | :--- | :--- |
-| **Human-only escapes never exposed (`deny_human_only`)** | `eos_trash_purge`, `eos_policy_activate`, `eos_mandate_steer`, `eos_decision_resolve_human`, `eos_decision_rollback`, live outbound sends (`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`), `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell`/`run` are absent from `tools/list` and rejected across all 5 profiles (including `full`). |
+| **Human-only escapes never exposed (`deny_human_only`)** | `eos_trash_purge`, `eos_policy_activate`, `eos_mandate_steer`, `eos_decision_resolve_human`, `eos_decision_rollback`, `eos_override_skeptic`, `eos_skip_skeptic`, `eos_skeptic_override`, `eos_skeptic_skip`, `eos_skill_admit_external`, `eos_skill_trusted_catalog_edit`, `eos_skill_waiver_decide_human`, live outbound sends (`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`), `trust approve --allow-protected-paths`, `trust approve --allow-high-risk`, `trust allow-unsandboxed`, `--override-quota`, `team kick`, `team leave`, `accept-application`, `decline-application`, and `sandbox shell`/`run` are absent from `tools/list` and rejected across all 5 profiles (including `full`). |
 | **Zero-trust claim gates stay active in `full`** | `eos_claim` hardcodes `override_quota=False` and `accept_remote_card=False`, so `SandboxRequiredError`, `DangerousCardError`, `ConsentRequiredError`, `QuotaExceededError`, and `QueuePrecedenceError` cannot be bypassed over MCP. |
 | **Unsafe card creation blocked** | `eos_new_card` and `eos_bug` invoke `check_peer_card_safety()` with `auto_approve_dangerous=False`, blocking protected paths and high-risk payloads even in the `cos` profile. |
 | **Prompt-injection fencing preserved** | `eos_board_snapshot`, `eos_card_read`, `eos_overview`, and `eos_search` retain `<untrusted_*>` delimiters and `peer_cannot_authorize_execution: true` on non-`local_self` content and recursively strip unfenced `raw_message` fields. |
@@ -356,13 +356,17 @@ EOS splits MCP access into five least-privilege profiles so monitoring agents ca
 
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
-| **`readonly`** | `read` | `25` tools | Executive briefings, hybrid recall (`eos_recall_related`), Autopilot/Reflex/Skills inspection (`eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`), cross-repo status (`eos_cross_repo_status`), `L0..L4` mandate check (`eos_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`owner_readonly`** | `read` (incl. owner private streams) | `25` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`eos mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
+| **`readonly`** | `read` | `27` tools | Executive briefings, hybrid recall (`eos_recall_related`), model router inspection (`eos_models_status`), Autopilot/Reflex/Skills inspection (`eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, `eos_skills_catalog_search`), cross-repo status (`eos_cross_repo_status`), `L0..L4` mandate check (`eos_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
+| **`owner_readonly`** | `read` (incl. owner private streams) | `27` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`eos mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
 | **`inbox_only`** | `inbox_intake` | `1` tool | Blind write-only external intake (`eos_intake_add` only) — drops quarantined `INB-*` items into Stream #1 `Inbox` while denying all reads, `cos_write`, `execution_claim`, and `human_only_escape` |
-| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `58` tools | Chief of Staff orchestration — carding work, quarantined intake drops, atomic card promotion, safe worktree GC & `eos rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`eos_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`eos_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
-| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `60` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
+| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `61` tools | Chief of Staff orchestration — carding work, quarantined intake drops, external skill proposal quarantine (`eos_skills_propose_external`), atomic card promotion, safe worktree GC & `eos rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`eos_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`eos_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
+| **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `63` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
-#### Complete Tool Matrix (`60` Tools)
+#### Multi-MCP Composition Guardrail (`check_mcp_sibling_configs`)
+
+When running EOS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `eos doctor` (`DOC-19`) and `eos guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass EOS edit fences. Prefer scoped read-only mounts or EOS's own least-privilege MCP profiles (`readonly` / `cos`).
+
+#### Complete Tool Matrix (`63` Tools)
 
 | Tool Name | Tier | `readonly` | `owner_readonly` | `inbox_only` | `cos` | `full` | Key Parameters / Notes |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
@@ -388,7 +392,9 @@ EOS splits MCP access into five least-privilege profiles so monitoring agents ca
 | `eos_recall_related` | `read` | Yes | Yes | No | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
 | `eos_autopilot_status` | `read` | Yes | Yes | No | Yes | Yes | `profile`, `exclude_private`, `limit`, `include_inactive` (clamped profile, Green/Amber/Orange/Red budget band, kill-switch, agents, `ResultsLedger`) |
 | `eos_reflex_status` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `exclude_private`, `include_events` (`$0` reflex rules, bounded state, dry-run wakeup recommendations) |
+| `eos_models_status` | `read` | Yes | Yes | No | Yes | Yes | `surface`, `exclude_private` (effective per-task LLM router profiles, fallbacks, USD caps, and circuit breakers; never echoes raw keys) |
 | `eos_skills_status` | `read` | Yes | Yes | No | Yes | Yes | `exclude_private`, `limit` (`<untrusted_skill_observation>`-fenced observations + SHA-256-verified admitted skills) |
+| `eos_skills_catalog_search` | `read` | Yes | Yes | No | Yes | Yes | `query`, `catalog_id`, `repo`, `limit`, `exclude_private` (`openWorldHint: true`; searches SHA-pinned `skills.trusted_catalogs` when enabled) |
 | `eos_cross_repo_status` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `exclude_private` (Cross-Repo Dependency Links health & cycle/privacy status) |
 | `eos_mandate_check_change` | `read` | Yes | Yes | No | Yes | Yes | `paths`, `tier`, `layer` (`L0..L4` Self-Improvement Envelope path check) |
 | `eos_intake_add` | `inbox_intake` | No | No | Yes | Yes | Yes | `title` *(required)*, `body`, `sender`, `source_ref`, `suggested_stream`, `target_epic_hint`, `tags`, `attachments` (blind write-only quarantined `INB-*` drop in Stream #1 `Inbox`) |
@@ -423,7 +429,8 @@ EOS splits MCP access into five least-privilege profiles so monitoring agents ca
 | `eos_card_restore` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor` |
 | `eos_email_draft_outbound` | `cos_write` | No | No | No | Yes | Yes | `to`, `subject`, `body`, `thread_id` (drafts outbound email under rate/privacy guards) |
 | `eos_email_send_outbound` | `cos_write` | No | No | No | Yes | Yes | `draft_id`, `toctou_hash`, `confirm` (enforces human-approved TOCTOU digest + physical rate fuse) |
-| `eos_email_process_owner` | `cos_write` | No | No | No | Yes | Yes | `messages` / `mbox` (authenticated Owner Email-to-CoS Q&A/directive processing) |
+| `eos_email_process_owner` | `cos_write` | No | No | No | Yes | Yes | `messages` / `mbox` (`openWorldHint: true`; authenticated Owner Email-to-CoS Q&A/directive processing) |
+| `eos_skills_propose_external` | `cos_write` | No | No | No | Yes | Yes | `skill_path` *(required)*, `catalog_id`, `repo`, `commit_sha`, `exclude_private` (`openWorldHint: true`; fetches pinned bundle into quarantined `EXTPROP-*`, never admits) |
 | `eos_claim` | `execution_claim` | No | No | No | No | Yes | `card_id` *(required)*; hardcodes `override_quota=False` & `accept_remote_card=False` |
 | `eos_release` | `execution_claim` | No | No | No | No | Yes | `card_id` *(required)*, `status` (`todo`, `done`, `blocked`, `deferred`) |
 

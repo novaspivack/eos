@@ -1,6 +1,6 @@
 # EOS Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.3`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.9.4`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how EOS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -205,11 +205,11 @@ Cards support typed **Factory Personas** (e.g., read-only spec reviewers or veri
 
 EOS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v1.9.3`) |
+| Layer | Technology | Current Verified Coverage (`v1.9.4`) |
 | :--- | :--- | :--- |
 | **1. Static CI Ratchets** | `scripts/check_eos_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, constitution & anchor ratchets |
 | **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + eval suites | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, and deterministic Eval Regression Gates |
-| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **58 modules / 480 public theorems** (`433` `decide`) exported directly from live Python |
+| **3. Finite Decision Proofs** | **Lean 4** (`formal/lean/`, zero `sorry` / zero `axiom`) | **60 modules / 524 public theorems** (`446` `decide`, `678` total) exported directly from live Python |
 | **4. Concurrency Model Checking** | **TLA+ TLC** (`formal/tla/`) | **9 models / 18 configs** (`Fixed` PASS + `Buggy` FAIL counterexamples; `2,987,770` Fixed / `2,990,150` total states) |
 
 - **Learn more:** [Formal Verification Handbook](handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Verification Record](VERIFICATION.md)
@@ -288,13 +288,13 @@ Supervise single repos or multi-repo portfolios visually in the browser or headl
 
 ### 7.1 Zero-CDN 14-Language RTL Dashboard & Multi-Repo Portfolio Mode
 
-`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, Settings Privacy Posture & Human Exceptions panel, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,229` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
+`epic.py site serve` launches a strict loopback-only (`127.0.0.1` / `localhost` / `::1`) Dashboard with Live Progress Map (Subway / Grid / Gantt), Kanban with Stream #1 `Inbox` 1-Click Triage Drawer + Archive/Trash Bin + `wait-human` Attention badges, Epics & Specs, Knowledge Graph, Audit & Rules, Chronology, Board & Swarms (`#epic` Factory Rooms + `Attention` escalation inbox), FinOps, Autopilot Kill-Switch, Settings Privacy Posture, Stream Settings (`card_id_prefix`, `skeptic_policy`), Model Router & Human Exceptions panels, optional Policy Studio / Governance view, and **14-language RTL UI** (`2,379` keys/locale including Arabic & Hebrew). Multi-repo `--repos` Portfolio mode enforces per-repo CSRF tokens and startup trust downgrades.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [Architecture §3](ARCHITECTURE.md#3-dashboard-multi-repo-portfolio--public-export-boundaries)
 
 ### 7.2 Rolling Phased Chat & 4-Tier Hybrid Dashboard Chat
 
-The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local grounded mode via `EOS_ASSISTANT_KNOWLEDGE.md` + local Ollama/LM Studio detection + BYO-LLM `local` + `11` presets including OpenRouter, DeepSeek, xAI/Grok, Groq, Mistral, Gemini, OpenAI, Anthropic, and Custom via env vars only + automatic context-rollover search across `.eos-chat/`), delivering zero-API-key local answers, cross-phase memory, and `[Approve & Apply]` proposals with server-side claimed-card mutation stripping.
+The Dashboard includes an embedded **4-Tier Hybrid Dashboard Chat** (`$0` local grounded mode via `EOS_ASSISTANT_KNOWLEDGE.md` + local Ollama/LM Studio detection + BYO-LLM `local` + `11` presets (`12` total) including OpenRouter, DeepSeek, xAI/Grok, Groq, Mistral, Gemini, OpenAI, Anthropic, and Custom via env vars only, powered by the optional `framework/eos_llm_router.py` `eos models` per-task router with 5-hop fallback & FinOps caps + automatic context-rollover search across `.eos-chat/`), delivering zero-API-key local answers, cross-phase memory, and `[Approve & Apply]` proposals with server-side claimed-card mutation stripping.
 
 - **Learn more:** [User Guide](USER_GUIDE.md) · [FAQ](FAQ.md)
 
@@ -438,6 +438,6 @@ EOS enforces **4 repository postures** (`public`, `private_may_publish`, `privat
 
 ---
 
-*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 41 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (87 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
+*See also: [README](../README.md) · [Quick Start](../QUICKSTART.md) · [Comparison Matrix](COMPARISON_MATRIX.md) · [All 42 Handbooks](handbooks/README.md) · [Architecture & Limits](ARCHITECTURE.md) · [FAQ (93 Q&A)](FAQ.md) · [Verification](VERIFICATION.md)*
 
 [↑ Back to Top](#table-of-contents)

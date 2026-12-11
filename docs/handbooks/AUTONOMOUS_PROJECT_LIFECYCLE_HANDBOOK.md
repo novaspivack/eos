@@ -267,7 +267,7 @@ When multiple supervisors coexist — such as an Antigravity `/swarm` coordinato
 
 #### Policy-Sandboxed Methodologies (`framework/eos_methodologies.py`)
 
-External or community skills cannot smuggle permissions past EOS's governance layer. `build_skill_sandbox_envelope()` and `evaluate_skill_policy_sandbox_gate()` (`SkillPolicySandboxGateMatrix.lean`) clamp every skill (including locally installed `garrytan/gstack` skills with MIT attribution) into a least-privilege sandbox bounded by `L0..L4` and `HUMAN_ONLY_ESCAPE_TOOLS`. Meanwhile, `recommend_methodologies()` provides a **`$0` deterministic skill router** suggesting fitting EOS templates/blueprints (such as `crucible`, `rigorous-design-loop`, `profile-guided-speedup`, or `knowledge-curator-loop`) from card context with zero LLM calls, `eos guard check-cmd` + `eos guard freeze <path>` (`DestructiveGuardGateMatrix.lean`) guard shell commands and lock single-directory edits, and optional `review_contract:` gates ensure required specialist reviews complete before `epic.py release`.
+External or community skills cannot smuggle permissions past EOS's governance layer. `build_skill_sandbox_envelope()` and `evaluate_skill_policy_sandbox_gate()` (`SkillPolicySandboxGateMatrix.lean`) clamp every skill (including locally installed `garrytan/gstack` skills with MIT attribution) into a least-privilege sandbox bounded by `L0..L4` and `HUMAN_ONLY_ESCAPE_TOOLS`. Opt-in external skill catalogs (`skills.trusted_catalogs`, OFF by default, `L0` human-pinned 40-char commit SHAs, OSI license gate, Markdown-only default) quarantine fetched bundles as `EXTPROP-*` proposals surfaced in **Audit → Governance** for `[Approve Direct]` / `[Approve Constrained]` / `[Reject]` with TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`). For agent personas, `eos personas import <path.md>` imports `.claude/agents/*.md` files with trap scanning, `bypassPermissions` rejection, `Bash`-on-readonly warnings, and `eos_llm_router` model binding. Meanwhile, `recommend_methodologies()` provides a **`$0` deterministic skill router** suggesting fitting EOS templates/blueprints (such as `crucible`, `rigorous-design-loop`, `profile-guided-speedup`, or `knowledge-curator-loop`) from card context with zero LLM calls, `eos guard check-cmd` + `eos guard freeze <path>` (`DestructiveGuardGateMatrix.lean`) guard shell commands and lock single-directory edits, and optional `review_contract:` gates ensure required specialist reviews complete before `epic.py release`.
 
 #### `wait-human` / `resume-human` Gates & Capability Preflight (`framework/eos_human_wait.py`)
 
@@ -281,7 +281,8 @@ Long-running workflows frequently pause for human approvals, API keys, or manual
 EOS `v1.9.0` replaces risky manual file deletions with a **reversible 2-step lifecycle** (`framework/eos_card_lifecycle.py`, `CardArchiveTrashGateMatrix.lean`):
 
 - **Archive & Unarchive (`_eos/archive/`):** Move dormant or superseded cards out of active Kanban lanes with `eos archive <CARD>` and restore them anytime with `eos unarchive <CARD>`.
-- **Trash & Restore (`_eos/trash/`):** Move unwanted cards into a reversible Trash Bin with `eos trash <CARD>` and undo mistakes with `eos restore <CARD>`.
+- **Trash & Restore (`_eos/trash/`):** Move unwanted cards into a reversible Trash Bin with `eos trash <CARD>` (non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards via `CardArchiveTrashGateMatrix.lean`; Dashboard Trash/Archive toasts include a 10-second **Undo**, and every `trash`/`purge` appends to `.eos-local/flight_recorder.jsonl`), and undo mistakes with `eos restore <CARD>`.
+- **3-Tier `push_policy` Standard (`no_push` default):** `eos_repo_config.yaml` standardizes `push_policy` across `no_push` (default — commit locally freely, push only on explicit authorization or release), `push_on_release` (fails closed on Autopilot Draft PRs via `AutoPrGateMatrix.lean`), and narrowed `push_on_complete`. `RL-10` catches auto-push contradictions in rules, and `eos guard` warns on unapproved `git push`.
 - **Human-Only Permanent Purge:** `eos purge <CARD...> --confirm-purge` is strictly gated to local human CLI (`eos_trash_purge` is permanently blocked in `HUMAN_ONLY_ESCAPE_TOOLS` across all MCP profiles), ensuring no autonomous agent can ever permanently destroy project history.
 
 [↑ Back to Top](#table-of-contents)
@@ -290,10 +291,11 @@ EOS `v1.9.0` replaces risky manual file deletions with a **reversible 2-step lif
 
 ## Related Documentation
 
+- **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — `eos models` profiles, OpenRouter slugs, anti-escalation guards, and hard USD caps.
 - **[Autopilot Safety Kernel, Reflexes & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)** — Layer-1 capability profiles, Smart 3-Tier Model Routing, Green/Amber/Orange/Red budget pacing, `$0` reflexes, and `<= 5s` kill-switch details.
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@epicos.dev` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `eos recall`, and cross-repo dependencies.
 - **[Security Model](../../SECURITY.md)** — Threat model, `Layer 0.5` Constitution, and `HUMAN_ONLY_ESCAPE_TOOLS`.
-- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 58 Lean 4 modules (`480` public theorems) and 9 TLA+ models (`18` configs).
+- **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — All 60 Lean 4 modules (`524` public theorems) and 9 TLA+ models (`18` configs).
 
 [↑ Back to Top](#table-of-contents)

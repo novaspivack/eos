@@ -243,6 +243,8 @@ EOS separates untrusted raw skill observations from promoted, SHA-256-pinned adm
 1. **Stage 1 — Quarantined Observations (`eos skills observe`):** Stored in `.eos-local/skill_observations.json` (`0o600`), tagged with origin `trust_tier`, and fenced in `<untrusted_skill_observation>` blocks when read over MCP or Dashboard.
 2. **Stage 2 — Layer-1 Immutability & Trap Scanning:** `scan_skill_content()` blocks any content or `target_paths` (including directory globs like `framework/**`, `scripts/**`, `formal/**`) attempting to alter Layer-1 safety files, `master_policy.yaml`, `protected_paths`, or smuggle BiDi/ANSI traps.
 3. **Stage 3 — Evidence-Backed Admission (`eos skills admit`):** `evaluate_admitted_skill_gate()` (`AdmittedSkillPromotionGateMatrix.lean`) requires a passing `epic.py verify` receipt, positive `eos_bakeoff` improvement (`--bakeoff-delta > 0`), clean trust scan, SHA-256 content pinning in `.eos-local/admitted_skills.json`, and explicit `--human-approved` for non-local sharing.
+4. **Opt-In External Skill Catalogs (`skills.trusted_catalogs`, off by default):** When configured by a human at `L0` using immutable 40-char Git commit SHAs, `eos skills catalog list|search` and `eos skills propose` fetch bundles via SSRF-guarded Git Trees (`api.github.com`, Markdown-only by default, `64 KiB` / `1024 B` caps, Unicode Variation-Selector trap defense, and mandatory OSI license gate overriding repo-root `LICENSE`) into quarantined `EXTPROP-*` proposals. Admission (`eos skills admit-external` or **Audit → Governance** UI) requires human approval + TOCTOU SHA-256 verification (`ExternalSkillAdmissionGateMatrix.lean`), and `verify_admitted_skills()` re-verifies catalog allowlists and hashes on every load. All 15 bundled EOS skills include Agent Skills `spec/` frontmatter with `license: AGPL-3.0`.
+5. **Optional Model Router Integration (`eos models`):** Both `autopilot_reflex` and `headless_worker` route optional LLM calls through `framework/eos_llm_router.py` (`$0` local default, `0o600` `.eos-local/models.json`, hard USD caps; see [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)).
 
 ### Out-of-Process Stdio JSON-RPC Middleware SPI
 
@@ -279,7 +281,7 @@ Alongside MCP (`eos mcp serve`), EOS ships a pure-stdlib JSON-RPC 2.0 **Agent Cl
 ### Dashboard, MCP Tools, Doctor (`DOC-17`) & Formal Guarantees
 
 - **Dashboard Autopilot & Safety Module:** When `autopilot` is enabled (or Autopilot state exists), select **Modules → Autopilot** in the EOS Dashboard (`GET /api/autopilot/status`, `POST /api/autopilot/kill-switch` gated by `Host`/`CSRF`/`--writable`, zero leakage in static/public exports) to view the color-coded Green/Amber/Orange/Red pacing meter, active Agent Registry, `$0` Reflex rules, Quarantined Observations vs. Admitted Skills, `ResultsLedger`, and the 1-click **Emergency Stop (`<= 5s`)** / **Clear & Resume** controls across all 14 UI languages (including Arabic & Hebrew RTL).
-- **MCP Tools (`60` total):** `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status` (`read` tier), and `eos_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
+- **MCP Tools (`63` total):** `eos_autopilot_status`, `eos_reflex_status`, `eos_models_status`, `eos_skills_status`, `eos_skills_catalog_search` (`read` tier), `eos_skills_propose_external`, and `eos_kill_switch_trigger` (`cos_write` tier, `effect_class: "irreversible"`).
 - **Doctor (`DOC-17`):** Audits `.eos-local/` permissions (`0o600`, symlink-free), active kill-switch status, `verify_admitted_skills` SHA-256 integrity, reflex hop/state health, and orphaned `managed_by_autopilot` PIDs in `presence.json`.
 - **Formal Verification & `$0` Sim-Lab:** All 5 security decision gates are auto-exported to Lean 4 (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `0 sorry`, `0 axiom`), concurrency and kill-switch termination are modeled in `formal/tla/EOSAutopilotKillSwitch.tla` (`Fixed` + `Buggy`), and `epic.py sim-lab --json` runs Scenario 6 (`autopilot_safety_cycle`) against a real child process group at `$0.00` token cost.
 
@@ -289,6 +291,7 @@ Alongside MCP (`eos mcp serve`), EOS ships a pure-stdlib JSON-RPC 2.0 **Agent Cl
 
 ## Related Documentation
 
+- **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — `autopilot_reflex` and `headless_worker` per-task routing, OpenRouter, and hard USD caps.
 - **[Autonomous Project Lifecycle Handbook](AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)** — Autopilot v2 (`3A–3D`), Policy Studio, Layer `0.5` Constitution, `eos guard` / `/freeze`, and Causal Rollback.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — `eos_autopilot_status`, `eos_reflex_status`, `eos_skills_status`, and `eos_kill_switch_trigger`.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Isolated worktree lifecycles and Negative Memory rewind.

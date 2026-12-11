@@ -204,7 +204,7 @@ EOS keeps all token and cost records strictly local inside gitignored `.eos-loca
 
 Because model pricing changes frequently and many teams run on flat subscriptions or local GPUs, EOS never claims hardcoded fallback prices are authoritative billing truth:
 
-1. **Resolution precedence:** Per-repo **`.eos-local/pricing.json`** (`0600`) → user-global **`~/.eos/pricing.json`** (`0600`) → explicit **`DEFAULT_PRICING_FALLBACK`** (tagged `cost_source: "estimated_fallback"`).
+1. **Resolution precedence:** Per-repo **`.eos-local/pricing.json`** (`0600`) → user-global **`~/.eos/pricing.json`** (`0600`) → explicit **`DEFAULT_PRICING_FALLBACK`** (tagged `cost_source: "estimated_fallback"`, including built-in starter fallback rates for DeepSeek, xAI, Groq, Mistral, OpenRouter slugs, and GPT-4.1 models).
 2. **Billing modes:** Set `"billing_mode"` per model to `"api"` (priced per 1M input/output/cache-read tokens), `"subscription"` (tracks tokens and verified cards without misleading API dollar totals), or `"local"` (`$0.00` local inference such as Ollama/LM Studio).
 3. **Doctor `DOC-15` hygiene check:** `epic.py doctor` verifies that `.eos-local/usage_ledger.json` and `.eos-local/pricing.json` are never Git-tracked, remain gitignored with strict `0600` permissions, and warns when pricing tables exceed their `stale_after_days` window (default `90` days).
 
@@ -217,12 +217,19 @@ Because model pricing changes frequently and many teams run on flat subscription
 - **Dashboard:** Open the **FinOps** tab (with **Copy Anonymized Share Card** button and cost breakdown), or ask the `$0` local EOS Chat Assistant *"Which model has the lowest rework cost?"*.
 - **MCP (`readonly` profile):** Query the **`eos_finops_leaderboard`** tool or **`eos://finops`** read-only privacy-filtered resource.
 
+### Budget Reclaim Lifecycle & `$0` Watcher Hygiene
+
+- **Budget-breach -> Owner Inbox -> Reclaim loop:** When a card pauses or exhausts its budget, EOS opens a single deduplicated `[Budget Escalation]` entry in Owner Inbox (`_eos/OWNER_INBOX.md`). Raising the card/project budget and running `epic.py reclaim <ID>` automatically resolves that `[Budget Escalation]` entry once the card reclaims cleanly (with an optional `orchestrator tick` watchdog highlighting unclaimed raised-budget or unblocked cards when Autopilot is off).
+- **Zero-token wait & watcher hygiene:** Parked agents waiting on a sibling card or downstream `depends_on` edge should run `$0` `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (listening to `.eos-board/events.jsonl`) instead of LLM polling loops, and scheduled monitors belong in fresh, empty lightweight chats rather than heavy planning threads.
+- **Unified Model Router (`eos models`):** See the [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) for hard `max_usd_per_day` / `max_usd_per_card` caps that downgrade cleanly to `$0` deterministic mode and alert Owner Inbox.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
 
 ## Related Documentation
 
+- **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — Per-task `eos models` routing, anti-escalation guards, and hard daily/per-card USD caps
 - **[Native Git Worktrees & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — How `eos rewind` logs `rework_rewind` events and manages linked worktrees
 - **[Power Workflows Handbook](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end recipes combining `eos init`, PR Proof Packets, worktrees, `eos rewind`, and `eos top`
 - **[Hybrid Recall, `wake_on:` Triggers, Role-Stack Bake-Offs & Sim-Lab Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — `eos top --portfolio` and OTLP/OpenCode/Devin FinOps details

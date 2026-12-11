@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "epic-operating-system",
-      "version": "1.9.3",
+      "version": "1.9.4",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -30,7 +30,7 @@
         {
           "type": "named",
           "name": "--profile",
-          "description": "Least-privilege MCP profile: readonly (25 tools), owner_readonly (25 tools), inbox_only (1 blind intake tool), cos (58 tools), or full (60 tools).",
+          "description": "Least-privilege MCP profile: readonly (27 tools), owner_readonly (27 tools), inbox_only (1 blind intake tool), cos (61 tools), or full (63 tools).",
           "default": "cos",
           "choices": [
             "readonly",
@@ -51,23 +51,23 @@
         ],
         "profiles": {
           "readonly": {
-            "tools": 25,
+            "tools": 27,
             "description": "Read-only portfolio, epic, board, recall, worktree, FinOps, autopilot, reflex, skills, mandates, decisions, and doctor inspection."
           },
           "owner_readonly": {
-            "tools": 25,
-            "description": "Owner read-only surface (same 25 read-only inspection tools without mutations)."
+            "tools": 27,
+            "description": "Owner read-only surface (same 27 read-only inspection tools without mutations)."
           },
           "inbox_only": {
             "tools": 1,
             "description": "Blind write-only intake drop profile (eos_intake_add only; zero read or execution access)."
           },
           "cos": {
-            "tools": 58,
+            "tools": 61,
             "description": "Chief of Staff triage, intake, carding, board steering, rewind, worktree GC, kill-switch, mandates, decisions, and verification."
           },
           "full": {
-            "tools": 60,
+            "tools": 63,
             "description": "Full local operator surface; human-only constitutional security escapes remain excluded."
           }
         }

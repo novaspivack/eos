@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.3 capabilities."""
-    assert EOS_VERSION == "1.9.3"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.9.4 capabilities."""
+    assert EOS_VERSION == "1.9.4"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -40,18 +40,30 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "epic.py intake",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "58 Lean 4 modules with `480` public theorems",
+        "60 Lean 4 modules with `524` public theorems",
         "VisibilityExceptionGateMatrix.lean",
+        "ModelRoutingBudgetGateMatrix.lean",
+        "ExternalSkillAdmissionGateMatrix.lean",
         "repo_private_streams_always_stripped",
+        "framework/eos_llm_router.py",
         "framework/eos_secret_patterns.py",
         "framework/eos_publish_audit.py",
         "framework/eos_yaml_fallback.py",
         "epic.py audit-public",
+        "epic.py wait-card",
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,229",
-        "87` Q&A",
+        "2,379",
+        "93` Q&A",
+        "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
+        "evaluator-optimizer",
+        "eos_models_status",
+        "eos_skills_catalog_search",
+        "eos_skills_propose_external",
+        "openWorldHint",
+        "structuredContent",
+        "RL-01`..`RL-10",
         "DestructiveGuardGateMatrix.lean",
         "framework/eos_guard.py",
         "framework/eos_service.py",
@@ -150,7 +162,7 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "--client gemini-cli",
         "Default (Recommended)",
         "check_dashboard_i18n_parity()",
-        "41` step-by-step operational handbooks",
+        "42` step-by-step operational handbooks",
         "AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md",
         "COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md",
         "KNOWLEDGE_FACTORY_HANDBOOK.md",
@@ -214,9 +226,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "sentry",
         "epic.py promote",
         "DOC-01`..`DOC-19",
-        "`25` readonly / `25` owner_readonly / `1` inbox_only / `58` cos / `60` full",
-        "58 Lean 4",
-        "480",
+        "`27` readonly / `27` owner_readonly / `1` inbox_only / `61` cos / `63` full",
+        "60 Lean 4",
+        "524",
         "9 TLA+",
         "16` `--client` presets",
         "8` `eos://` resources",
@@ -228,10 +240,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "epic.py sync",
         "ForkedSessionError",
         "reclaim.retry_loop_threshold",
-        "41 operational handbooks",
+        "42 operational handbooks",
         "eos guard",
         "DestructiveGuardGateMatrix.lean",
         "BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md",
+        "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "codex",
         "Agentic Nervous System Positioning",
         "Standard 5-Part Handbook Architecture",
@@ -240,8 +253,11 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "eos_yaml_fallback.py",
-        "2,229",
-        "87 FAQs",
+        "2,379",
+        "93 FAQs",
+        "15` blueprints",
+        "wait-card",
+        "push_policy",
     ):
         assert needle in res_ver["reply"], f"What's New reply missing {needle!r}: {res_ver['reply']}"
 
@@ -363,3 +379,32 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
     )
     assert "eos_yaml_fallback.py" in res_fp["reply"]
     assert "Fast Plumbing, Smart Thinking" in res_fp["reply"]
+
+    # 12. v1.9.4 Model Router, External Skill Catalogs & Stream/Skeptic/Push Policy
+    res_mr = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do eos models, OpenRouter, fallback chains, and daily USD caps work?",
+        writable=False,
+    )
+    assert "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md" in res_mr["reply"]
+    assert "ModelRoutingBudgetGateMatrix.lean" in res_mr["reply"]
+
+    res_ext = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do skills.trusted_catalogs, EXTPROP external skills, and eos personas import work?",
+        writable=False,
+    )
+    assert "ExternalSkillAdmissionGateMatrix.lean" in res_ext["reply"]
+    assert "personas import" in res_ext["reply"]
+
+    res_sp = eos_control.handle_chat_message(
+        repo,
+        snap,
+        "How do card_id_prefix, skeptic_policy, --override-skeptic, wait-card, and push_policy work?",
+        writable=False,
+    )
+    assert "eos_local_streams.yaml" in res_sp["reply"]
+    assert "wait-card" in res_sp["reply"]
+    assert "no_push" in res_sp["reply"]
