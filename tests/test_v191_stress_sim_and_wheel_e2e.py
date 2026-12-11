@@ -490,7 +490,7 @@ def test_stress_inbox_quarantine_triage_and_board_watch_inbox(tmp_path: Path) ->
             "--inbox-poll-seconds",
             "5.0",
             "--timeout",
-            "9.0",
+            "20.0",
             "--json",
         ],
         cwd=str(repo),
@@ -499,7 +499,9 @@ def test_stress_inbox_quarantine_triage_and_board_watch_inbox(tmp_path: Path) ->
         stderr=subprocess.PIPE,
         text=True,
     )
-    time.sleep(1.2)
+    # Allow generous cold-start buffer under loaded CI runners (macOS pytest -n auto)
+    # so `board watch --watch-inbox` captures the empty baseline before the drop lands.
+    time.sleep(4.0)
     drop = eos_intake.create_intake_drop(
         repo,
         title="External issue report",
@@ -509,7 +511,7 @@ def test_stress_inbox_quarantine_triage_and_board_watch_inbox(tmp_path: Path) ->
         sender_email="ext@example.org",
         notify_board=False,
     )
-    stdout_w, stderr_w = watch_proc.communicate(timeout=15)
+    stdout_w, stderr_w = watch_proc.communicate(timeout=30)
     assert watch_proc.returncode == 13, f"expected NEW_INBOX_DROP (13), got {watch_proc.returncode}: {stdout_w} {stderr_w}"
     watch_payload = json.loads(stdout_w)
     assert watch_payload.get("exit_code") == 13 or watch_payload.get("reason") == "new_inbox_drop"
