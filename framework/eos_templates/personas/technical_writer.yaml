@@ -8,7 +8,6 @@ allowed_write_paths:
   - "README.md"
   - "QUICKSTART.md"
   - "CHANGELOG.md"
-  - "SECURITY.md"
   - "docs/i18n/**"
 recommended_model_tier: standard
 default_ac_format: freeform

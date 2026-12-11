@@ -26,6 +26,8 @@ Hard safety guardrails (fail-closed):
 
 from __future__ import annotations
 
+import hashlib
+import os
 from pathlib import Path
 import re
 from typing import Any, Sequence
@@ -50,11 +52,16 @@ try:
 except ImportError:  # pragma: no cover - package-relative fallback
     from . import eos_privacy
 
+try:
+    import eos_security
+except ImportError:  # pragma: no cover - package-relative fallback
+    from . import eos_security
+
 
 _HEADING_RE = re.compile(r"^##\s+(.+?)\s*#*\s*$")
 _PERSONA_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 _AC_FORMAT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-_DISALLOWED_BULK_STATUSES: frozenset[str] = frozenset({"done", "moved"})
+_DISALLOWED_BULK_STATUSES: frozenset[str] = frozenset({"done", "moved", "in_progress"})
 _IMMUTABLE_KEYS: frozenset[str] = frozenset({"id", "created", "evidence", "evidence_hashes"})
 _REQUIRED_NULLABLE_KEYS: frozenset[str] = frozenset({"owner", "lane", "gate"})
 
@@ -133,6 +140,35 @@ def _sanitize_history_note(text: str) -> str:
     return clean
 
 
+def _assert_no_symlink_components(
+    root: Path,
+    target: Path,
+    *,
+    em: Any,
+    raw_label: str,
+) -> None:
+    """Verify ``target`` and every unresolved ancestor under ``root`` are symlink-free."""
+    if os.path.islink(str(target)) or target.is_symlink():
+        raise em.PathContainmentError(f"Refusing symlinked epic path {raw_label!r}")
+    try:
+        rel_parts = target.relative_to(root).parts
+        cur = root
+        for part in rel_parts:
+            cur = cur / part
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                raise em.PathContainmentError(f"Refusing symlinked directory component {cur} in {raw_label!r}")
+    except ValueError:
+        # Check parent segments directly if target was not lexically relative to root
+        for parent in (target, *target.parents):
+            if parent == root or parent == parent.parent:
+                break
+            if os.path.islink(str(parent)) or parent.is_symlink():
+                raise em.PathContainmentError(f"Refusing symlinked directory component {parent} in {raw_label!r}")
+    for sub in (target / "_eos", target / "_eos" / "EPIC.md", target / "_eos" / "work"):
+        if os.path.islink(str(sub)) or sub.is_symlink():
+            raise em.PathContainmentError(f"Refusing symlinked EOS metadata path {sub}")
+
+
 def _resolve_target_epics(
     root: Path,
     em: Any,
@@ -159,31 +195,45 @@ def _resolve_target_epics(
             if not ep_str or "\x00" in ep_str:
                 raise ValueError(f"Invalid epic path {raw_ep!r}")
             cand = Path(ep_str).expanduser()
-            resolved = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
+            raw_target = cand if cand.is_absolute() else (root / cand)
+            _assert_no_symlink_components(root, raw_target, em=em, raw_label=ep_str)
+            resolved = raw_target.resolve()
             if not resolved.is_relative_to(root):
                 raise em.PathContainmentError(
                     f"Epic path {raw_ep!r} resolves outside repository root {root}"
                 )
-            if cand.is_symlink():
-                raise em.PathContainmentError(f"Refusing symlinked epic path {raw_ep!r}")
             ep_obj = eos_backlog._resolve_epic_arg(root, ep_str, em)
-            ep_res = Path(ep_obj.root).expanduser().resolve()
-            if ep_res.is_symlink() or ep_obj.work.is_symlink():
+            ep_raw_root = Path(ep_obj.root).expanduser()
+            _assert_no_symlink_components(root, ep_raw_root, em=em, raw_label=ep_str)
+            if os.path.islink(str(ep_obj.eos)) or ep_obj.eos.is_symlink() or os.path.islink(str(ep_obj.work)) or ep_obj.work.is_symlink():
                 raise em.PathContainmentError(f"Refusing symlinked epic directory {ep_obj.root}")
+            ep_res = ep_raw_root.resolve()
             if ep_res not in seen_roots:
                 seen_roots.add(ep_res)
                 epics.append(ep_obj)
 
     if all_epics:
         for ep_obj in eos_backlog._discover_all_epics(root, em):
-            ep_res = Path(ep_obj.root).expanduser().resolve()
-            if ep_res not in seen_roots and not ep_obj.work.is_symlink():
+            ep_raw_root = Path(ep_obj.root).expanduser()
+            if (
+                os.path.islink(str(ep_raw_root))
+                or ep_raw_root.is_symlink()
+                or os.path.islink(str(ep_obj.eos))
+                or ep_obj.eos.is_symlink()
+                or os.path.islink(str(ep_obj.work))
+                or ep_obj.work.is_symlink()
+            ):
+                continue
+            ep_res = ep_raw_root.resolve()
+            if ep_res not in seen_roots:
                 seen_roots.add(ep_res)
                 epics.append(ep_obj)
         if include_private:
             for ep_dir in eos_privacy._discover_epic_dirs_for_privacy(root, configured_streams, policy):
+                if os.path.islink(str(ep_dir)) or ep_dir.is_symlink():
+                    continue
                 ep_res = ep_dir.resolve()
-                if ep_res in seen_roots or ep_dir.is_symlink():
+                if ep_res in seen_roots:
                     continue
                 if not (ep_res / "_eos" / "EPIC.md").is_file() or not (ep_res / "_eos" / "work").is_dir():
                     continue
@@ -196,6 +246,7 @@ def _resolve_target_epics(
 
     if epic_paths is None and not all_epics:
         if (root / "_eos" / "EPIC.md").is_file() and (root / "_eos" / "work").is_dir():
+            _assert_no_symlink_components(root, root, em=em, raw_label=str(root))
             ep_obj = em.load_epic(root)
             epics.append(ep_obj)
         else:
@@ -436,6 +487,8 @@ def _plan_card_mutation(
     note: str,
     stamp_str: str,
     today_str: str,
+    force: bool = False,
+    repo_cfg: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Compute planned front-matter + body changes for a single card without writing."""
     updates: dict[str, Any] = {}
@@ -501,6 +554,11 @@ def _plan_card_mutation(
                 f"Refusing bulk set_status on moved card {epic.name}/{card.id}: "
                 "use epic.py status --reopen to reopen moved cards."
             )
+        if card.status == "done" and not force:
+            raise ValueError(
+                f"Refusing bulk reopening of done card {epic.name}/{card.id} "
+                f"(status='done' -> {set_status!r}): pass force=True or reopen individually via epic.py status."
+            )
         updates["status"] = set_status
         diff_summary["status"] = {"old": card.status, "new": set_status}
         summary_bits.append(f"status={set_status}")
@@ -538,10 +596,25 @@ def _plan_card_mutation(
             summary_bits.append(f"priority={set_priority}")
 
     if set_persona is not None:
+        cur_persona = card.opt("persona")
         target_persona: str | None = None if set_persona == "" else set_persona
-        if target_persona != card.opt("persona"):
+        if target_persona != cur_persona:
+            if cur_persona:
+                cur_p_obj = eos_security._lookup_exact_persona(cur_persona, repo_cfg)
+                cur_is_ro = (cur_p_obj is None) or (cur_p_obj.get("can_edit_code", True) is False)
+                if cur_is_ro:
+                    if target_persona is None:
+                        raise ValueError(
+                            f"Refusing bulk clearing of read-only persona {cur_persona!r} on {epic.name}/{card.id}."
+                        )
+                    tgt_p_obj = eos_security._lookup_exact_persona(target_persona, repo_cfg)
+                    if tgt_p_obj is None or tgt_p_obj.get("can_edit_code", True) is True:
+                        raise ValueError(
+                            f"Refusing bulk downgrade of read-only persona {cur_persona!r} "
+                            f"to {target_persona!r} on {epic.name}/{card.id}."
+                        )
             updates["persona"] = target_persona
-            diff_summary["persona"] = {"old": card.opt("persona"), "new": target_persona}
+            diff_summary["persona"] = {"old": cur_persona, "new": target_persona}
             summary_bits.append(f"persona={target_persona or 'null'}")
 
     if set_ac_format is not None:
@@ -585,6 +658,7 @@ def _plan_card_mutation(
     final_body = _append_history_line(new_body, history_entry)
 
     raw_text = card.path.read_text(encoding="utf-8")
+    orig_sha256 = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
     _fm_txt, _body_txt, fm_line_count = em.split_front_matter(raw_text)
     raw_lines = raw_text.split("\n")
     orig_fm_lines = raw_lines[1 : fm_line_count - 1]
@@ -604,6 +678,7 @@ def _plan_card_mutation(
         "card_id": card.id,
         "path": epic.display(card.path),
         "abs_path": card.path,
+        "orig_sha256": orig_sha256,
         "changes": diff_summary,
         "history_entry": history_entry,
         "new_meta": new_meta,
@@ -642,11 +717,13 @@ def run_bulk_card_operation(
     replace_text: Sequence[str | tuple[str, str]] = (),
     note: str = "",
     apply: bool = False,
+    force: bool = False,
     epic_mod: Any | None = None,
 ) -> dict[str, Any]:
     """Preview (``apply=False``) or atomically apply (``apply=True``) safe bulk card updates."""
     em = _resolve_epic_mod(epic_mod)
     root = Path(repo_root).expanduser().resolve()
+    repo_cfg = eos_config.load_repo_config(repo_root=root)
 
     # Validate mutation inputs up front (fail closed)
     clean_set_status: str | None = None
@@ -654,8 +731,8 @@ def run_bulk_card_operation(
         clean_set_status = str(set_status).strip().lower()
         if clean_set_status in _DISALLOWED_BULK_STATUSES:
             raise ValueError(
-                f"Refusing bulk set_status={clean_set_status!r}: cards must close/move individually "
-                "via epic.py status/promote/release with Skeptic and verification receipts."
+                f"Refusing bulk set_status={clean_set_status!r}: cards must transition/claim individually "
+                "via epic.py claim/status/promote/release with Skeptic and verification receipts."
             )
         if clean_set_status not in em.STATUSES:
             raise ValueError(
@@ -664,15 +741,17 @@ def run_bulk_card_operation(
 
     clean_set_owner: str | None = None
     if set_owner is not None:
-        clean_set_owner = str(set_owner).strip()
-        if "\x00" in clean_set_owner or "\n" in clean_set_owner:
+        raw_owner_s = str(set_owner)
+        if "\x00" in raw_owner_s or "\n" in raw_owner_s or "\r" in raw_owner_s:
             raise ValueError("set_owner contains invalid control characters")
+        clean_set_owner = raw_owner_s.strip()
 
     clean_set_lane: str | None = None
     if set_lane is not None:
-        clean_set_lane = str(set_lane).strip()
-        if "\x00" in clean_set_lane or "\n" in clean_set_lane:
+        raw_lane_s = str(set_lane)
+        if "\x00" in raw_lane_s or "\n" in raw_lane_s or "\r" in raw_lane_s:
             raise ValueError("set_lane contains invalid control characters")
+        clean_set_lane = raw_lane_s.strip()
 
     clean_set_stage: str | None = None
     if set_stage is not None:
@@ -686,8 +765,16 @@ def run_bulk_card_operation(
     clean_set_persona: str | None = None
     if set_persona is not None:
         clean_set_persona = str(set_persona).strip()
-        if clean_set_persona and not _PERSONA_SLUG_RE.fullmatch(clean_set_persona):
-            raise ValueError(f"Invalid set_persona {set_persona!r}")
+        if clean_set_persona:
+            if not _PERSONA_SLUG_RE.fullmatch(clean_set_persona):
+                raise ValueError(f"Invalid set_persona {set_persona!r}")
+            matched_persona = eos_security._lookup_exact_persona(clean_set_persona, repo_cfg)
+            if matched_persona is None:
+                raise ValueError(
+                    f"Persona {clean_set_persona!r} is not enabled in eos/eos_repo_config.yaml; "
+                    f"run 'epic.py personas enable {clean_set_persona}' first."
+                )
+            clean_set_persona = matched_persona["name"]
 
     clean_set_ac_format: str | None = None
     if set_ac_format is not None:
@@ -825,6 +912,8 @@ def run_bulk_card_operation(
                 note=note,
                 stamp_str=stamp_str,
                 today_str=today_str,
+                force=bool(force),
+                repo_cfg=repo_cfg,
             )
             if plan is None:
                 unchanged_count += 1
@@ -892,8 +981,15 @@ def run_bulk_card_operation(
 
                     for plan in ep_plans:
                         cpath = plan["abs_path"]
-                        if cpath.is_symlink():
+                        if os.path.islink(str(cpath)) or cpath.is_symlink() or cpath.parent.is_symlink():
                             raise em.PathContainmentError(f"Refusing symlinked card path {cpath}")
+                        current_text = cpath.read_text(encoding="utf-8")
+                        current_sha = hashlib.sha256(current_text.encode("utf-8")).hexdigest()
+                        if current_sha != plan["orig_sha256"]:
+                            raise em.EosError(
+                                f"Concurrent modification conflict on {plan['uid']}: "
+                                "card changed since planning snapshot; re-run bulk operation."
+                            )
                         fresh = em.parse_card(cpath)
                         if fresh.error:
                             raise em.EosError(f"{cpath.name}: {fresh.error}")
@@ -907,6 +1003,53 @@ def run_bulk_card_operation(
                                 "reason": "claimed concurrently before apply",
                             })
                             continue
+                        fresh_ep_is_priv = eos_backlog._is_epic_in_private_partition(
+                            ep,
+                            repo_root=root,
+                            policy=policy,
+                            configured_streams=configured_streams,
+                        )
+                        fresh_is_priv = eos_backlog._is_card_in_private_partition(
+                            fresh_ep_is_priv,
+                            fresh,
+                            policy=policy,
+                            repo_root=root,
+                        )
+                        if fresh_is_priv and not include_private:
+                            raise eos_privacy.PrivacyPolicyError(
+                                f"Concurrent privacy upgrade blocked bulk edit on {plan['uid']}.",
+                                decision="block_private_in_tracked_path",
+                                details={"uid": plan["uid"]},
+                            )
+                        if not fresh_is_priv:
+                            write_priv = eos_privacy.enforce_card_write_privacy(
+                                root,
+                                epic_root=ep.root,
+                                card_id=fresh.id,
+                                visibility=plan["new_meta"].get("visibility"),
+                                stream_id=plan["new_meta"].get("stream"),
+                                tags=plan["new_meta"].get("tags") or [],
+                            )
+                            if write_priv.get("decision") != "allow_tracked":
+                                raise eos_privacy.PrivacyPolicyError(
+                                    f"Bulk edit blocked by privacy policy on {ep.name}/{fresh.id}: "
+                                    f"{'; '.join(write_priv.get('reasons') or [str(write_priv.get('decision'))])}",
+                                    decision=str(write_priv.get("decision") or "block_private_in_tracked_path"),
+                                    details={"uid": plan["uid"], "write_privacy": write_priv},
+                                )
+                            p6_hits = eos_privacy.check_priv06_references(
+                                root,
+                                card_path=cpath,
+                                meta=plan["new_meta"],
+                                body=plan["new_body"],
+                                policy=policy,
+                            )
+                            if p6_hits:
+                                raise eos_privacy.PrivacyPolicyError(
+                                    p6_hits[0]["reason"],
+                                    decision="PRIV-06",
+                                    details={"uid": plan["uid"], "priv06": p6_hits},
+                                )
                         atomic_write_text(cpath, plan["new_text"], encoding="utf-8")
                         applied_for_ep.append({
                             "uid": plan["uid"],

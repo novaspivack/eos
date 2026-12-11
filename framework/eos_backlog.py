@@ -540,7 +540,7 @@ def promote_card(
                 )
 
         src_owns_norm = eos_board.normalize_owned_paths(src_card.lst("owns_paths"))
-        src_code_owns = [p for p in src_owns_norm if not eos_security.is_doc_or_spec_path(p)]
+        src_code_owns = [p for p in src_owns_norm if not eos_security.is_doc_or_spec_path(p, repo_root=root)]
         if src_code_owns:
             all_cfg_streams = eos_privacy._load_all_configured_streams(root)
             dest_stream_hint: dict[str, Any] | str | None = eos_privacy._resolve_stream_for_epic(

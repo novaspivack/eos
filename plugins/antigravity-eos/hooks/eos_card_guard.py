@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any
 
 # File-creation / blind-overwrite tools across Antigravity, Antigravity IDE,
@@ -82,11 +83,37 @@ def _normalize_posix(raw_path: str, cwd: str | None = None) -> str:
     return prefix + "/".join(parts)
 
 
-def _is_temp_or_test_path(norm_path: str) -> bool:
+def _is_temp_or_test_path(norm_path: str, cwd: str | None = None) -> bool:
     low = norm_path.lower()
-    if low.startswith(("/tmp/", "/private/tmp/", "/var/tmp/", "/var/folders/", "/private/var/folders/")):
+    temp_prefixes = [
+        "/tmp/",
+        "/private/tmp/",
+        "/var/tmp/",
+        "/var/folders/",
+        "/private/var/folders/",
+    ]
+    try:
+        sys_tmp = tempfile.gettempdir()
+        for cand_tmp in (sys_tmp, os.path.realpath(sys_tmp)):
+            norm_tmp = _normalize_posix(cand_tmp).rstrip("/").lower()
+            if norm_tmp and norm_tmp != "/":
+                temp_prefixes.append(norm_tmp + "/")
+    except OSError:
+        pass
+    if any(low.startswith(pfx) for pfx in temp_prefixes):
         return True
-    parts = [p for p in low.split("/") if p]
+
+    rel_low = ""
+    if cwd:
+        norm_cwd = _normalize_posix(cwd).rstrip("/").lower()
+        if norm_cwd and (low == norm_cwd or low.startswith(norm_cwd + "/")):
+            rel_low = low[len(norm_cwd) :].lstrip("/")
+    elif not low.startswith("/") and not re.match(r"^[a-z]:/", low):
+        rel_low = low
+
+    if not rel_low:
+        return False
+    parts = [p for p in rel_low.split("/") if p]
     if any(p in _TEMP_OR_TEST_SEGMENTS for p in parts):
         return True
     if any("pytest" in p or "tmp_path" in p for p in parts):
@@ -149,7 +176,7 @@ def evaluate_hook_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
     cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
     norm_path = _normalize_posix(raw_path, cwd=cwd)
-    if not norm_path or _is_temp_or_test_path(norm_path):
+    if not norm_path or _is_temp_or_test_path(norm_path, cwd=cwd):
         return {}
 
     if not _EOS_CARD_OR_EPIC_RE.search(norm_path):

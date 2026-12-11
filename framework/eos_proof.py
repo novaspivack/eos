@@ -3563,12 +3563,21 @@ def run_pr_proof_check(
         _c_agents = [
             a for a in (_c_c.opt("completed_by"), _c_c.opt("agent"), *epic_mod.agent_ids_in_history(_c_c)) if a
         ]
+        _c_persona = str(_c_c.opt("persona") or "").strip()
+        _c_persona_obj = eos_security._lookup_exact_persona(_c_persona, cfg) if _c_persona else None
         _has_ro = any(
             (eos_security.resolve_agent_persona(a, cfg) or {}).get("can_edit_code", True) is False
             for a in _c_agents
+        ) or (
+            bool(_c_persona)
+            and (_c_persona_obj is None or _c_persona_obj.get("can_edit_code", True) is False)
         )
         if not _has_ro:
-            coder_owned_patterns.extend(eos_board.normalize_owned_paths(_c_c.lst("owns_paths")))
+            _c_owns = eos_board.normalize_owned_paths(_c_c.lst("owns_paths"))
+            if _c_persona_obj is not None and "allowed_write_paths" in _c_persona_obj:
+                _c_awp = list(_c_persona_obj.get("allowed_write_paths") or ())
+                _c_owns = [p for p in _c_owns if eos_security._matches_any_allowed_write_path(p, _c_awp)]
+            coder_owned_patterns.extend(_c_owns)
     diff_non_meta_paths = [
         p
         for p in resolved_diff
@@ -3652,7 +3661,7 @@ def run_pr_proof_check(
         )
         dropped_unowned_code_diff = is_dropped and any(
             not _is_card_meta_only_path(p)
-            and not eos_security.is_doc_or_spec_path(p)
+            and not eos_security.is_doc_or_spec_path(p, repo_root=eff_root)
             and not _matches_any_pattern(p, other_done_owns, case_insensitive=case_insensitive)
             for p in resolved_diff
         )
@@ -3852,7 +3861,7 @@ def run_pr_proof_check(
                 paths_for_persona,
                 cfg,
                 card_persona=card_persona_val,
-                repo_root=root,
+                repo_root=eff_root,
             )
             if not p_chk["allowed"]:
                 card_persona_msgs.append(p_chk["reason"])

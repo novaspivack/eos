@@ -441,6 +441,11 @@ def test_persona_ac_format_and_validation_rollback(
 ) -> None:
     _ensure_v1100_schema_keys(monkeypatch)
     repo = _make_repo(tmp_path, "persona_acf")
+    (repo / "eos").mkdir(parents=True, exist_ok=True)
+    (repo / "eos" / "eos_repo_config.yaml").write_text(
+        "personas:\n  security_auditor:\n    role: auditor\n    can_edit_code: false\n    allowed_write_paths: []\n",
+        encoding="utf-8",
+    )
     ep_dir = repo / "specs" / "EPIC_001_PRS"
     epic_mod.init_epic(ep_dir, "EPIC_001_PRS", "Persona Test", scope="Test persona/ac_format")
     ep = epic_mod.load_epic(ep_dir)

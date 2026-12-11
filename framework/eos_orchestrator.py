@@ -2332,7 +2332,9 @@ def _audit_single_done_card(
     has_milestone_tag = bool(card_tags & _MILESTONE_E2E_TAGS)
     card_kind = str(card.opt("kind") or "").strip().lower()
     boundary_hits = [p for p in card_owns if _is_consumer_boundary_path(p)]
-    is_docs_only_owns = bool(card_owns) and all(_eos_security.is_doc_or_spec_path(p) for p in card_owns)
+    is_docs_only_owns = bool(card_owns) and all(
+        _eos_security.is_doc_or_spec_path(p, repo_root=repo_root) for p in card_owns
+    )
     is_pure_unit_utility = bool(card_owns) and not boundary_hits
     e2e_exempt = (not has_milestone_tag) and (
         card_kind == "chore" or is_docs_only_owns or is_pure_unit_utility
@@ -2542,7 +2544,7 @@ def detect_card_code_touching(
     reasons: list[str] = []
 
     norm_owns = eos_board.normalize_owned_paths(card.lst("owns_paths")) if card is not None else []
-    code_owns = [p for p in norm_owns if not eos_security.is_doc_or_spec_path(p)]
+    code_owns = [p for p in norm_owns if not eos_security.is_doc_or_spec_path(p, repo_root=root)]
     if code_owns:
         reasons.append(f"non_empty_code_owns_paths:{','.join(code_owns[:3])}")
 

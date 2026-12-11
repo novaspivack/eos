@@ -308,14 +308,26 @@ def test_sec01_is_doc_or_spec_path_strict_containment(tmp_path: Path) -> None:
         "docs/arch.rst",
         "docs/guide.adoc",
         "specs/EPIC/S1-01.md",
-        "specs/EPIC_001_ONR/_eos/work/S1-01.md",
         "specs/EPIC_001_ONR/SPEC.md",
     ):
         assert eos_security.is_doc_or_spec_path(ok_path, repo_root=repo) is True, ok_path
         assert eos_security.is_doc_or_spec_path(ok_path) is True, ok_path
 
-    # Rejected bypasses: .txt, code/config under docs/specs, protected/playbooks, root docs, globs, traversal
+    # Explicit card pattern allows backlog_decomposer to write _eos/work/*.md via is_safe_non_code_path
+    assert (
+        eos_security.is_safe_non_code_path(
+            "specs/EPIC_001_ONR/_eos/work/S1-01.md",
+            allowed_write_paths=["specs/**/_eos/work/*.md"],
+            repo_root=repo,
+        )
+        is True
+    )
+
+    # Rejected bypasses: _eos/ inside specs, .txt, code/config under docs/specs, protected/playbooks, root docs, globs, traversal
     for bad_path in (
+        "specs/EPIC_001_ONR/_eos/work/S1-01.md",
+        "specs/EPIC_001_ONR/_eos/DECISIONS.md",
+        "specs/EPIC_001_ONR/_eos/EPIC.md",
         "requirements.txt",
         "constraints.txt",
         "CMakeLists.txt",

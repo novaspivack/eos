@@ -288,6 +288,7 @@ def _analyze_partition(
     *,
     epics: list[Any],
     cards_by_epic: dict[str, dict[str, Any]],
+    dep_cards_by_epic: dict[str, dict[str, Any]] | None = None,
     epic_status_by_name: dict[str, str],
     root: Path,
     em: Any,
@@ -300,6 +301,7 @@ def _analyze_partition(
     """Run all deterministic hygiene checks strictly inside one isolated visibility partition."""
     findings: list[dict[str, Any]] = []
     duplicate_clusters: list[dict[str, Any]] = []
+    partition_cards_by_epic = dep_cards_by_epic if dep_cards_by_epic is not None else cards_by_epic
 
     open_entries: list[tuple[Any, Any, set[str]]] = []
     per_epic_counts: dict[str, dict[str, Any]] = {}
@@ -429,6 +431,18 @@ def _analyze_partition(
                     sev = "error"
                     if dep == c.id:
                         reason = "self_referential_dep"
+                    elif "/" in dep:
+                        tgt_ep, tgt_cid = dep.split("/", 1)
+                        tgt_ep = tgt_ep.strip()
+                        tgt_cid = tgt_cid.strip()
+                        tgt_cards = partition_cards_by_epic.get(tgt_ep) or {}
+                        if not tgt_ep or not tgt_cid or tgt_cid not in tgt_cards:
+                            reason = "missing_dep"
+                        elif tgt_ep == ep.name and tgt_cid == c.id:
+                            reason = "self_referential_dep"
+                        elif tgt_cards[tgt_cid].status == "dropped" and is_open:
+                            reason = "dropped_dep"
+                            sev = "warning"
                     elif dep not in epic_cards:
                         reason = "missing_dep"
                     elif epic_cards[dep].status == "dropped" and is_open:
@@ -577,6 +591,8 @@ def _analyze_partition(
     gherkin_failures_count = sum(1 for f in findings if f["code"] == "gherkin_ac_invalid")
     broken_deps_count = sum(1 for f in findings if f["code"] == "broken_dependency")
     missing_owns_paths_count = sum(1 for f in findings if f["code"] == "missing_owns_paths")
+    error_findings_count = sum(1 for f in findings if f.get("severity") == "error")
+    errors_count = error_findings_count + int(promotion_errors_count or 0)
 
     readiness_score = _compute_readiness_score(
         total_cards=total_cards,
@@ -600,6 +616,7 @@ def _analyze_partition(
             "gherkin_failures_count": gherkin_failures_count,
             "broken_deps_count": broken_deps_count,
             "missing_owns_paths_count": missing_owns_paths_count,
+            "errors_count": errors_count,
             "readiness_score": readiness_score,
         },
         "per_epic": [per_epic_counts[k] for k in sorted(per_epic_counts)],
@@ -703,13 +720,13 @@ def audit_backlog_hygiene(
         policy=policy,
         configured_streams=configured_streams,
     )
-    if epic_filter:
-        all_epics = [ep for ep in all_epics if _epic_matches_filter(ep, root, epic_filter)]
 
     public_epics: list[Any] = []
     private_epics: list[Any] = []
     public_cards_by_epic: dict[str, dict[str, Any]] = {}
     private_cards_by_epic: dict[str, dict[str, Any]] = {}
+    public_dep_cards_by_epic: dict[str, dict[str, Any]] = {}
+    private_dep_cards_by_epic: dict[str, dict[str, Any]] = {}
     epic_status_by_name: dict[str, str] = {}
 
     for ep in all_epics:
@@ -723,7 +740,7 @@ def audit_backlog_hygiene(
         if ep_is_priv and not show_private:
             continue
 
-        epic_status_by_name[ep.name] = eos_backlog._read_epic_status(ep, em)
+        matches_filter = (not epic_filter) or _epic_matches_filter(ep, root, epic_filter)
         cards, _load_errs = em.load_cards(ep)
         pub_cards: dict[str, Any] = {}
         priv_cards: dict[str, Any] = {}
@@ -744,11 +761,17 @@ def audit_backlog_hygiene(
                 pub_cards[cid] = c
 
         if not ep_is_priv:
-            public_epics.append(ep)
-            public_cards_by_epic[ep.name] = pub_cards
+            public_dep_cards_by_epic[ep.name] = pub_cards
+            if matches_filter:
+                epic_status_by_name[ep.name] = eos_backlog._read_epic_status(ep, em)
+                public_epics.append(ep)
+                public_cards_by_epic[ep.name] = pub_cards
         if show_private and (ep_is_priv or priv_cards):
-            private_epics.append(ep)
-            private_cards_by_epic[ep.name] = priv_cards
+            private_dep_cards_by_epic[ep.name] = priv_cards
+            if matches_filter:
+                epic_status_by_name[ep.name] = eos_backlog._read_epic_status(ep, em)
+                private_epics.append(ep)
+                private_cards_by_epic[ep.name] = priv_cards
 
     # Delegate promotion/overlap reconciliation strictly within public partition first
     pub_promo_raw = eos_backlog.audit_backlog_reconciliation(
@@ -764,6 +787,7 @@ def audit_backlog_hygiene(
     public_res = _analyze_partition(
         epics=public_epics,
         cards_by_epic=public_cards_by_epic,
+        dep_cards_by_epic=public_dep_cards_by_epic,
         epic_status_by_name=epic_status_by_name,
         root=root,
         em=em,
@@ -796,6 +820,7 @@ def audit_backlog_hygiene(
         priv_res = _analyze_partition(
             epics=private_epics,
             cards_by_epic=private_cards_by_epic,
+            dep_cards_by_epic=private_dep_cards_by_epic,
             epic_status_by_name=epic_status_by_name,
             root=root,
             em=em,

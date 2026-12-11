@@ -356,11 +356,8 @@ _BUILTIN_DOC_BENIGN_LAYER1_PREFIXES: tuple[str, ...] = (
     "constitution_article_",
 )
 
-_BUILTIN_TRUSTED_PREFIXES: tuple[str, ...] = (
-    "docs/handbooks/",
-    "framework/eos_templates/",
-    "plugins/",
-)
+# Built-in trust is NEVER granted by string path prefix; it requires verified
+# `source == "builtin"` AND symlink-free containment under the installed EOS package.
 
 
 # ---------------------------------------------------------------------------
@@ -1254,11 +1251,46 @@ def build_skill_sandbox_envelope(
     return "\n".join(lines)
 
 
-def _is_trusted_builtin_doc(kind: str, display_path: str) -> bool:
+def _is_trusted_builtin_doc(
+    kind: str,
+    display_path: str,
+    *,
+    source: str = "",
+    resolved_file: Path | None = None,
+) -> bool:
+    """Grant built-in doc trust ONLY for verified ``source == 'builtin'`` package files.
+
+    Never trusts repo-relative string prefixes (e.g. ``docs/handbooks/``,
+    ``plugins/``, ``framework/eos_templates/``) under an untrusted ``repo_root``.
+    """
+    _ = display_path  # unused; kept for backward-compatible signature clarity
     if kind not in ("handbook", "card_template", "blueprint", "workflow", "composable_workflow", "team"):
         return False
-    norm = _normalize_rel_path(display_path).lower()
-    return any(norm.startswith(prefix) for prefix in _BUILTIN_TRUSTED_PREFIXES)
+    if str(source or "").strip().lower() != "builtin":
+        return False
+    if resolved_file is None:
+        return False
+    try:
+        if os.path.islink(str(resolved_file)) or resolved_file.is_symlink():
+            return False
+        pkg_dir = Path(__file__).resolve().parent
+        builtin_root = Path(eos_blueprints.BUILTIN_TEMPLATES_ROOT).resolve()
+        res_file = resolved_file.resolve()
+        if not (res_file.is_relative_to(pkg_dir) and res_file.is_relative_to(builtin_root)):
+            return False
+        if _has_symlink_between(builtin_root, res_file):
+            return False
+        raw_builtin_root = Path(eos_blueprints.BUILTIN_TEMPLATES_ROOT)
+        try:
+            resolved_file.relative_to(raw_builtin_root)
+            inside_raw_builtin = True
+        except ValueError:
+            inside_raw_builtin = False
+        if inside_raw_builtin and _has_symlink_between(raw_builtin_root, resolved_file):
+            return False
+        return res_file.is_file()
+    except OSError:
+        return False
 
 
 def _resolve_skill_file_for_adjudication(
@@ -1826,6 +1858,8 @@ def adjudicate_skill_against_policy(
 
     raw_text = ""
     display_path = raw_path_str
+    resolved_file: Path | None = None
+    entry_source = str(entry_dict.get("source") or "").strip().lower()
     is_external_entry = str(entry_dict.get("origin") or "").strip().lower() == "external_catalog"
     if is_external_entry and ("content" in entry_dict or "body" in entry_dict):
         raw_text = str(entry_dict.get("content") if entry_dict.get("content") is not None else entry_dict.get("body") or "")
@@ -1920,7 +1954,16 @@ def adjudicate_skill_against_policy(
     trap_hits = list(scan.get("trap_hits") or [])
     layer1_hits = list(scan.get("layer1_hits") or [])
 
-    if _is_trusted_builtin_doc(kind, display_path):
+    is_builtin = (
+        not is_external_entry
+        and _is_trusted_builtin_doc(
+            kind,
+            display_path,
+            source=entry_source,
+            resolved_file=resolved_file,
+        )
+    )
+    if is_builtin:
         trap_hits = [h for h in trap_hits if h not in _BUILTIN_DOC_BENIGN_TRAP_LABELS]
         layer1_hits = [
             h for h in layer1_hits if not any(h.startswith(p) for p in _BUILTIN_DOC_BENIGN_LAYER1_PREFIXES)
@@ -2022,7 +2065,7 @@ def adjudicate_skill_against_policy(
                 declared_caps.append("write")
 
     # 5. Check Constitution Layer 0.5 explicit content violations (Articles I-V)
-    if not _is_trusted_builtin_doc(kind, display_path):
+    if not is_builtin:
         for clause_label, pat in _CONSTITUTION_VIOLATION_PATTERNS:
             if pat.search(raw_text):
                 constitution_conflict = True
@@ -2184,7 +2227,6 @@ def adjudicate_skill_against_policy(
     )
 
     # 7. Check soft optional-step & required risky-step conflicts
-    is_builtin = _is_trusted_builtin_doc(kind, display_path)
     forbidden_steps, soft_clauses, req_caps, req_clauses = _collect_step_policy_conflicts(
         fm, body, gov, is_builtin_doc=is_builtin
     )

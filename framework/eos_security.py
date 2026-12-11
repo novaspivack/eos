@@ -881,7 +881,66 @@ class PersonaImportError(ValueError):
 
 
 _SAFE_DOC_EXTENSIONS: frozenset[str] = frozenset({".md", ".rst", ".adoc"})
-_FORBIDDEN_DOC_BASENAMES_LOWER: frozenset[str] = frozenset({"agents.md", "claude.md", "gemini.md"})
+_SAFE_NON_CODE_EXTENSIONS: frozenset[str] = frozenset({
+    ".md",
+    ".rst",
+    ".adoc",
+    ".tex",
+    ".bib",
+    ".csv",
+    ".tsv",
+    ".txt",
+    ".svg",
+    ".png",
+})
+_FORBIDDEN_CODE_AND_CONFIG_EXTENSIONS: frozenset[str] = frozenset({
+    ".py",
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".js",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".rb",
+    ".go",
+    ".rs",
+    ".c",
+    ".h",
+    ".cpp",
+    ".java",
+    ".sql",
+    ".tf",
+    ".json",
+    ".toml",
+    ".ini",
+    ".env",
+    ".yaml",
+    ".yml",
+    ".ps1",
+    ".bat",
+    ".cmd",
+    ".php",
+    ".pl",
+    ".swift",
+    ".kt",
+    ".scala",
+    ".cs",
+    ".mjs",
+    ".cjs",
+    ".lock",
+    ".so",
+    ".dylib",
+    ".dll",
+    ".exe",
+    ".wasm",
+})
+_FORBIDDEN_DOC_BASENAMES_LOWER: frozenset[str] = frozenset({
+    "agents.md",
+    "claude.md",
+    "gemini.md",
+    "security.md",
+})
 _FORBIDDEN_DOC_EXACT_PATHS_LOWER: frozenset[str] = frozenset({
     "docs/qa_playbook.md",
     "docs/compliance_playbook.md",
@@ -890,26 +949,80 @@ _FORBIDDEN_DOC_EXACT_PATHS_LOWER: frozenset[str] = frozenset({
 MAX_REPO_MAP_BYTES: int = 128 * 1024
 
 
-def is_doc_or_spec_path(rel_path: str, repo_root: Path | str | None = None) -> bool:
-    """Return True iff ``rel_path`` is a safe doc/spec path (`.md`/`.rst`/`.adoc` under `docs/` or `specs/`)."""
+def _normalize_lexical_safe_rel_path(rel_path: str) -> tuple[str, tuple[str, ...]] | None:
     if not isinstance(rel_path, str):
-        return False
+        return None
     raw = rel_path.strip()
     if not raw or "\x00" in raw or raw.startswith("/") or raw.startswith("~") or re.match(r"^[A-Za-z]:", raw):
-        return False
+        return None
     if any(ch in _GLOB_META_CHARS for ch in raw):
-        return False
+        return None
     norm = _normalize_rel_path(raw)
     if not norm or norm in (".", "..") or norm.startswith("/"):
-        return False
+        return None
     parts = PurePosixPath(norm).parts
     if not parts or ".." in parts:
+        return None
+    return norm, parts
+
+
+def _check_repo_root_symlink_containment(
+    norm: str,
+    parts: tuple[str, ...],
+    repo_root: Path | str | None,
+) -> bool:
+    if repo_root is None:
+        return True
+    try:
+        rr = Path(repo_root).expanduser()
+        if os.path.islink(str(rr)) or rr.is_symlink():
+            return False
+        rr_resolved = rr.resolve()
+        cur = rr
+        for part in parts:
+            cur = cur / part
+            if os.path.islink(str(cur)) or cur.is_symlink():
+                return False
+        cand_resolved = Path(os.path.realpath(str(rr / norm)))
+        if not cand_resolved.is_relative_to(rr_resolved):
+            return False
+    except OSError:
         return False
+    return True
+
+
+def _resolve_effective_holdout_paths(
+    repo_root: Path | str | None,
+    holdout_paths: Sequence[str] | None = None,
+) -> tuple[str, ...]:
+    if holdout_paths is not None:
+        return tuple(str(x).strip() for x in holdout_paths if str(x).strip())
+    if repo_root is None:
+        return ()
+    try:
+        import eos_config  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_config  # type: ignore[no-redef]
+    try:
+        cfg = eos_config.load_repo_config(repo_root=Path(repo_root).expanduser().resolve())
+        return get_holdout_paths(cfg)
+    except Exception:
+        return ()
+
+
+def is_doc_or_spec_path(rel_path: str, repo_root: Path | str | None = None) -> bool:
+    """Return True iff ``rel_path`` is a safe doc/spec path (`.md`/`.rst`/`.adoc` under `docs/` or `specs/`, excluding `/_eos/`)."""
+    parsed = _normalize_lexical_safe_rel_path(rel_path)
+    if parsed is None:
+        return False
+    norm, parts = parsed
 
     low = norm.lower()
+    if any(seg.lower() == "_eos" for seg in parts):
+        return False
     if low in _FORBIDDEN_DOC_EXACT_PATHS_LOWER:
         return False
-    if parts[-1].lower() in _FORBIDDEN_DOC_BASENAMES_LOWER:
+    if parts[-1].lower() in _FORBIDDEN_DOC_BASENAMES_LOWER or parts[-1].lower().startswith(".env"):
         return False
     for pat in DEFAULT_PROTECTED_PATHS:
         if _matches_protected_pattern(norm, pat, case_insensitive=True):
@@ -920,23 +1033,64 @@ def is_doc_or_spec_path(rel_path: str, repo_root: Path | str | None = None) -> b
     if PurePosixPath(low).suffix not in _SAFE_DOC_EXTENSIONS:
         return False
 
-    if repo_root is not None:
-        try:
-            rr = Path(repo_root).expanduser()
-            if os.path.islink(str(rr)) or rr.is_symlink():
-                return False
-            rr_resolved = rr.resolve()
-            cur = rr
-            for part in parts:
-                cur = cur / part
-                if os.path.islink(str(cur)) or cur.is_symlink():
-                    return False
-            cand_resolved = Path(os.path.realpath(str(rr / norm)))
-            if not cand_resolved.is_relative_to(rr_resolved):
-                return False
-        except OSError:
+    return _check_repo_root_symlink_containment(norm, parts, repo_root)
+
+
+def _pattern_explicitly_allows_eos_path(norm: str, pattern: str) -> bool:
+    norm_pat = _normalize_rel_path(pattern)
+    if not norm_pat:
+        return False
+    pat_segs = [seg.lower() for seg in norm_pat.split("/") if seg]
+    if "_eos" not in pat_segs:
+        return False
+    pat_low = norm_pat.lower()
+    if pat_low == "_eos/**" or pat_low.endswith("/_eos/**"):
+        return False
+    return _matches_allowed_write_path(norm, norm_pat)
+
+
+def is_safe_non_code_path(
+    rel_path: str,
+    *,
+    allowed_write_paths: Sequence[str] = (),
+    repo_root: Path | str | None = None,
+    holdout_paths: Sequence[str] | None = None,
+) -> bool:
+    """Return True iff ``rel_path`` is a safe non-code doc/research path matching ``allowed_write_paths``."""
+    parsed = _normalize_lexical_safe_rel_path(rel_path)
+    if parsed is None:
+        return False
+    norm, parts = parsed
+    low = norm.lower()
+    basename_low = parts[-1].lower()
+
+    if low in _FORBIDDEN_DOC_EXACT_PATHS_LOWER:
+        return False
+    if basename_low in _FORBIDDEN_DOC_BASENAMES_LOWER or basename_low.startswith(".env"):
+        return False
+    for pat in DEFAULT_PROTECTED_PATHS:
+        if _matches_protected_pattern(norm, pat, case_insensitive=True):
             return False
-    return True
+
+    eff_holdout = _resolve_effective_holdout_paths(repo_root, holdout_paths)
+    if eff_holdout and matches_holdout_path(norm, eff_holdout, case_insensitive=True):
+        return False
+
+    suffix = PurePosixPath(low).suffix
+    if suffix in _FORBIDDEN_CODE_AND_CONFIG_EXTENSIONS or suffix not in _SAFE_NON_CODE_EXTENSIONS:
+        return False
+
+    eff_patterns = _normalize_str_list(allowed_write_paths, as_paths=True)
+    if not eff_patterns:
+        return False
+    if not _matches_any_allowed_write_path(norm, eff_patterns):
+        return False
+
+    if any(seg.lower() == "_eos" for seg in parts):
+        if not any(_pattern_explicitly_allows_eos_path(norm, pat) for pat in eff_patterns):
+            return False
+
+    return _check_repo_root_symlink_containment(norm, parts, repo_root)
 
 
 def _glob_match_parts(path_parts: tuple[str, ...], pat_parts: tuple[str, ...]) -> bool:
@@ -1034,13 +1188,13 @@ def resolve_agent_persona(
     agent_id: str | None,
     config: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """Match ``agent_id`` (exact name or ``<persona>-`` prefix) against ``config['personas']``."""
+    """Match ``agent_id`` (exact name or ``<persona>-`` / ``<persona>_`` prefix, stripping leading ``@``) against ``config['personas']``."""
     if not isinstance(config, dict):
         return None
     raw_personas = config.get("personas")
     if not isinstance(raw_personas, dict) or not raw_personas:
         return None
-    clean_agent = str(agent_id or "").strip().lower()
+    clean_agent = str(agent_id or "").strip().lstrip("@").strip().lower()
     if not clean_agent:
         return None
 
@@ -1058,7 +1212,7 @@ def resolve_agent_persona(
     prefix_matches = [
         (len(p_low), pname, pspec)
         for p_low, pname, pspec in normalized_entries
-        if clean_agent.startswith(p_low + "-")
+        if clean_agent.startswith(p_low + "-") or clean_agent.startswith(p_low + "_")
     ]
     if prefix_matches:
         prefix_matches.sort(key=lambda item: (-item[0], item[1]))
@@ -1115,62 +1269,118 @@ def check_persona_claim_permission(
 
     effective_can_edit_code = all(bool(p.get("can_edit_code", True)) for p in active_personas)
     restrictive_persona = next((p for p in active_personas if not bool(p.get("can_edit_code", True))), active_personas[0])
-    declared_write_lists = [
-        list(p["allowed_write_paths"])
-        for p in active_personas
-        if "allowed_write_paths" in p and p["allowed_write_paths"] is not None
-    ]
+    holdout_from_cfg = get_holdout_paths(config) if isinstance(config, dict) and isinstance(config.get("holdout"), dict) else None
 
-    code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p, repo_root=repo_root)]
+    if not effective_can_edit_code and enforce_empty_owns and not norm_owns:
+        return {
+            "allowed": False,
+            "code": "readonly_empty_owns_paths",
+            "persona": restrictive_persona,
+            "agent_persona": agent_persona,
+            "card_persona": card_persona_obj,
+            "code_paths": [],
+            "disallowed_paths": [],
+            "reason": (
+                f"Read-only persona {restrictive_persona['name']!r} "
+                f"(role={restrictive_persona['role']}, can_edit_code=false) "
+                f"cannot claim empty owns_paths when enforce_empty_owns=True."
+            ),
+        }
+
+    ro_code_paths: list[str] = []
+    out_of_scope_paths: list[str] = []
+    for p_item in norm_owns:
+        for p_obj in active_personas:
+            p_can_edit = bool(p_obj.get("can_edit_code", True))
+            has_awp = "allowed_write_paths" in p_obj and p_obj["allowed_write_paths"] is not None
+            p_awp = list(p_obj.get("allowed_write_paths") or ())
+            if not p_can_edit:
+                if has_awp:
+                    if not is_safe_non_code_path(
+                        p_item,
+                        allowed_write_paths=p_awp,
+                        repo_root=repo_root,
+                        holdout_paths=holdout_from_cfg,
+                    ):
+                        if p_item not in out_of_scope_paths:
+                            out_of_scope_paths.append(p_item)
+                        if not _matches_any_allowed_write_path(p_item, p_awp):
+                            pass
+                        elif p_item not in ro_code_paths:
+                            ro_code_paths.append(p_item)
+                else:
+                    if not is_doc_or_spec_path(p_item, repo_root=repo_root):
+                        if p_item not in ro_code_paths:
+                            ro_code_paths.append(p_item)
+            elif has_awp:
+                parsed_rel = _normalize_lexical_safe_rel_path(p_item)
+                sym_ok = parsed_rel is not None and _check_repo_root_symlink_containment(
+                    parsed_rel[0], parsed_rel[1], repo_root
+                )
+                if not sym_ok or not _matches_any_allowed_write_path(p_item, p_awp):
+                    if p_item not in out_of_scope_paths:
+                        out_of_scope_paths.append(p_item)
+
     if not effective_can_edit_code:
-        if enforce_empty_owns and not norm_owns:
-            return {
-                "allowed": False,
-                "code": "readonly_empty_owns_paths",
-                "persona": restrictive_persona,
-                "agent_persona": agent_persona,
-                "card_persona": card_persona_obj,
-                "code_paths": [],
-                "disallowed_paths": [],
-                "reason": (
-                    f"Read-only persona {restrictive_persona['name']!r} "
-                    f"(role={restrictive_persona['role']}, can_edit_code=false) "
-                    f"cannot claim empty owns_paths when enforce_empty_owns=True."
-                ),
-            }
+        # Preserve code_paths classification for callers (e.g. eos_proof) without falsely flagging safe allowed paths.
+        has_any_awp = any("allowed_write_paths" in p and p["allowed_write_paths"] is not None for p in active_personas if not bool(p.get("can_edit_code", True)))
+        if has_any_awp:
+            code_paths = list(dict.fromkeys([
+                *ro_code_paths,
+                *[
+                    p_item
+                    for p_item in out_of_scope_paths
+                    if not is_safe_non_code_path(
+                        p_item,
+                        allowed_write_paths=[p_item],
+                        repo_root=repo_root,
+                        holdout_paths=holdout_from_cfg,
+                    )
+                ],
+            ]))
+        else:
+            code_paths = list(ro_code_paths)
+    else:
+        code_paths = [p for p in norm_owns if not is_doc_or_spec_path(p, repo_root=repo_root)]
 
-        out_of_scope_paths: list[str] = []
-        if declared_write_lists and norm_owns:
-            for p_item in norm_owns:
-                if not all(_matches_any_allowed_write_path(p_item, awp) for awp in declared_write_lists):
-                    out_of_scope_paths.append(p_item)
-
-        disallowed_paths = list(dict.fromkeys([*code_paths, *out_of_scope_paths]))
-        if disallowed_paths:
-            actor_desc = (
-                f"Agent {agent_id!r} / card persona {card_persona_obj['name']!r}"
-                if card_persona_obj is not None
-                else f"Agent {agent_id!r}"
-            )
+    disallowed_paths = list(dict.fromkeys([*ro_code_paths, *out_of_scope_paths]))
+    if disallowed_paths:
+        actor_desc = (
+            f"Agent {agent_id!r} / card persona {card_persona_obj['name']!r}"
+            if card_persona_obj is not None
+            else f"Agent {agent_id!r}"
+        )
+        if not effective_can_edit_code:
             detail = (
                 "outside allowed_write_paths / non-doc paths"
                 if out_of_scope_paths
                 else "code paths"
             )
-            return {
-                "allowed": False,
-                "code": "persona_write_scope_denied" if out_of_scope_paths else "readonly_persona_code_path",
-                "persona": restrictive_persona,
-                "agent_persona": agent_persona,
-                "card_persona": card_persona_obj,
-                "code_paths": code_paths,
-                "disallowed_paths": disallowed_paths,
-                "reason": (
-                    f"{actor_desc} matches read-only persona {restrictive_persona['name']!r} "
-                    f"(role={restrictive_persona['role']}, can_edit_code=false) and cannot claim or edit "
-                    f"{detail}: {', '.join(disallowed_paths)}"
-                ),
-            }
+            reason = (
+                f"{actor_desc} matches read-only persona {restrictive_persona['name']!r} "
+                f"(role={restrictive_persona['role']}, can_edit_code=false) and cannot claim or edit "
+                f"{detail}: {', '.join(disallowed_paths)}"
+            )
+        else:
+            scoped_persona = next(
+                (p for p in active_personas if "allowed_write_paths" in p and p["allowed_write_paths"] is not None),
+                restrictive_persona,
+            )
+            reason = (
+                f"{actor_desc} matches persona {scoped_persona['name']!r} "
+                f"(role={scoped_persona['role']}) and cannot claim or edit "
+                f"outside allowed_write_paths: {', '.join(disallowed_paths)}"
+            )
+        return {
+            "allowed": False,
+            "code": "persona_write_scope_denied" if out_of_scope_paths else "readonly_persona_code_path",
+            "persona": restrictive_persona,
+            "agent_persona": agent_persona,
+            "card_persona": card_persona_obj,
+            "code_paths": code_paths,
+            "disallowed_paths": disallowed_paths,
+            "reason": reason,
+        }
 
     return {
         "allowed": True,
@@ -1932,6 +2142,7 @@ __all__ = [
     "is_broad_wildcard_pattern",
     "is_card_approved",
     "is_doc_or_spec_path",
+    "is_safe_non_code_path",
     "load_holdout_config",
     "load_local_approvals",
     "map_claude_model_to_router_profile",
