@@ -146,6 +146,7 @@ _LAYER0_NON_EXCEPTABLE_RULES: frozenset[str] = frozenset(
         "hard_never_commit",
         "raw_credential",
         "raw_credential_or_eos_local_secret",
+        "local_private_only",
         "secret",
         "eos_local_secret",
         "ssn",
@@ -155,6 +156,7 @@ _LAYER0_NON_EXCEPTABLE_RULES: frozenset[str] = frozenset(
         "priv-03",
         "priv-04",
         "priv-06",
+        "priv-08",
     }
 )
 
@@ -998,12 +1000,16 @@ def is_epic_meta_private(epic_root: Path | str) -> bool:
             return True
         if not parts[1].strip():
             return False
-        fm = yaml.safe_load(parts[1])
+        fm = eos_config.yaml_safe_load(parts[1])
         if not isinstance(fm, dict):
             return True
         if bool(fm.get("private", False)):
             return True
-        return str(fm.get("visibility") or "").strip().lower() == "private"
+        raw_vis = fm.get("visibility")
+        if raw_vis is True:
+            return True
+        vis = str(raw_vis or "").strip().lower()
+        return vis in ("private", "local_private")
     except Exception:  # noqa: BLE001 - fail closed on parse/IO errors
         return True
 
@@ -1234,25 +1240,28 @@ def _explain_private_policy_match(
                     break
 
     stype_low = str(eff_stype or "").strip().lower()
-    if stype_low and stream_vis != "public":
+    if stype_low:
         if stype_low == "triage_inbox":
             reasons.append(f"stream_type {stype_low!r} requires private isolation")
-        elif stype_low in scoped_depts:
-            if not _allowed_as_repo_private(stype_low):
-                reasons.append(f"stream_type {stype_low!r} requires private isolation")
-        else:
-            for pat in [*builtin_cats, *cfg_cats]:
-                if fnmatch.fnmatchcase(stype_low, pat) and not _allowed_as_repo_private(stype_low):
-                    reasons.append(f"stream_type {stype_low!r} matches private policy {pat!r}")
-                    break
+        elif any(fnmatch.fnmatchcase(stype_low, hc) for hc in (*hard_cats, *hard_depts)) or stype_low in _LOCAL_PRIVATE_ONLY_CATEGORIES:
+            reasons.append(f"stream_type {stype_low!r} is locked by hard floor")
+        elif stream_vis != "public":
+            if stype_low in scoped_depts:
+                if not _allowed_as_repo_private(stype_low):
+                    reasons.append(f"stream_type {stype_low!r} requires private isolation")
+            else:
+                for pat in [*builtin_cats, *cfg_cats]:
+                    if fnmatch.fnmatchcase(stype_low, pat) and not _allowed_as_repo_private(stype_low):
+                        reasons.append(f"stream_type {stype_low!r} matches private policy {pat!r}")
+                        break
 
     stream_clean = str(eff_stream or "").strip()
-    if stream_clean and stream_vis != "public":
+    if stream_clean:
         for pat in hard_streams:
             if fnmatch.fnmatchcase(stream_clean.lower(), pat):
                 reasons.append(f"stream {stream_clean!r} matches hard_floor stream pattern {pat!r}")
                 break
-        if not reasons:
+        if stream_vis != "public" and not reasons:
             for pat in eff_policy.get("force_private_streams") or []:
                 if fnmatch.fnmatchcase(stream_clean.lower(), str(pat).lower()) and not (
                     explicit_team_or_local and stream_vis == "repo_private"
@@ -1261,10 +1270,10 @@ def _explain_private_policy_match(
                     break
 
     cat_clean = str(eff_cat or "").strip().lower()
-    if cat_clean and stream_vis != "public":
+    if cat_clean:
         if any(fnmatch.fnmatchcase(cat_clean, hc) for hc in hard_cats) or cat_clean in _LOCAL_PRIVATE_ONLY_CATEGORIES:
             reasons.append(f"stream category {cat_clean!r} is locked by hard floor")
-        elif not _allowed_as_repo_private(cat_clean):
+        elif stream_vis != "public" and not _allowed_as_repo_private(cat_clean):
             matched_cat = False
             for pat in cfg_cats:
                 if fnmatch.fnmatchcase(cat_clean, pat):
@@ -1279,11 +1288,11 @@ def _explain_private_policy_match(
                         if fnmatch.fnmatchcase(cat_clean, pat):
                             reasons.append(f"stream category {cat_clean!r} matches built-in private category {pat!r}")
                             break
-    elif _inferred_category and stream_vis != "public":
+    elif _inferred_category:
         inf_low = str(_inferred_category).strip().lower()
         if any(fnmatch.fnmatchcase(inf_low, hc) for hc in hard_cats) or inf_low in _LOCAL_PRIVATE_ONLY_CATEGORIES:
             reasons.append(f"stream category {inf_low!r} is locked by hard floor")
-        elif not _allowed_as_repo_private(inf_low):
+        elif stream_vis != "public" and not _allowed_as_repo_private(inf_low):
             for pat in cfg_cats:
                 if fnmatch.fnmatchcase(inf_low, pat):
                     reasons.append(f"stream category {inf_low!r} matches force_private_categories {pat!r}")
@@ -1529,6 +1538,22 @@ def enforce_card_write_privacy(
     root = Path(repo_root).expanduser().resolve()
     ep_dir = Path(epic_root).expanduser().resolve()
     policy = load_privacy_policy(root)
+    pin_status = verify_repo_privacy_pin(root, policy)
+    if not pin_status.get("valid", True):
+        raise PrivacyPolicyError(
+            str(
+                pin_status.get("message")
+                or f"Privacy guardrail blocked card {card_id!r}: repository privacy policy pin is invalid or tampered."
+            ),
+            decision="deny_policy_pin_tampered",
+            details={
+                "card_id": card_id,
+                "reason": pin_status.get("reason", "deny_policy_pin_tampered"),
+                "expected_posture": pin_status.get("expected_posture"),
+                "actual_posture": pin_status.get("actual_posture"),
+                "ledger_path": pin_status.get("ledger_path"),
+            },
+        )
     configured_streams = _load_all_configured_streams(root)
 
     owning_stream = _resolve_stream_for_epic(ep_dir, root, configured_streams)
@@ -2036,7 +2061,7 @@ def verify_repo_privacy_pin(
         }
 
     unpinned_relaxed_remote = bool(
-        current_posture == "private_team"
+        current_posture in ("private_team", "local_only")
         and posture_info["has_remote"]
         and posture_info["source"] not in ("inferred_remote", "inferred_local")
     )
@@ -2047,7 +2072,7 @@ def verify_repo_privacy_pin(
             "pinned": False,
             "reason": "deny_policy_pin_tampered",
             "message": (
-                f"Repository {root} configures relaxed posture 'private_team' with a Git remote "
+                f"Repository {root} configures relaxed posture {current_posture!r} with a Git remote "
                 "without an out-of-band human pin in repo_privacy_ledger.json."
             ),
             "repo_posture": current_posture,
@@ -2065,7 +2090,7 @@ def verify_repo_privacy_pin(
         "privacy_policy_sha256": current_sha,
         "unpinned_relaxed_remote": unpinned_relaxed_remote,
         "warning": (
-            "Relaxed posture 'private_team' configured on repo with Git remote without an out-of-band human pin."
+            f"Relaxed posture {current_posture!r} configured on repo with Git remote without an out-of-band human pin."
             if unpinned_relaxed_remote
             else ""
         ),
@@ -2079,7 +2104,7 @@ def _is_layer0_non_exceptable_rule(rule_code: str) -> bool:
         return True
     if norm in _LAYER0_NON_EXCEPTABLE_RULES:
         return True
-    return any(tok in norm for tok in ("hard_never_commit", "raw_credential", "eos_local_secret"))
+    return any(tok in norm for tok in ("hard_never_commit", "raw_credential", "eos_local_secret", "local_private_only"))
 
 
 def add_privacy_exception(
@@ -2128,7 +2153,15 @@ def add_privacy_exception(
             decision="block_private_in_tracked_path",
             details={"rel_path": clean_rel},
         )
-    content_sha256 = hashlib.sha256(target_file.read_bytes()).hexdigest()
+    raw_bytes = target_file.read_bytes()
+    file_text = raw_bytes.decode("utf-8", errors="replace")
+    if eos_secret_patterns.has_raw_credential(file_text):
+        raise PrivacyPolicyError(
+            f"Cannot grant privacy exception for {clean_rel!r}: file contains a raw credential, secret, SSN, or payment PAN (Layer-0 hard_never_commit).",
+            decision="deny_hard_never_commit",
+            details={"rel_path": clean_rel, "rule_code": rule_code},
+        )
+    content_sha256 = hashlib.sha256(raw_bytes).hexdigest()
 
     shared_cfg = _find_shared_repo_config_path(root)
     shared_doc = _load_yaml_mapping(shared_cfg, label="eos_repo_config.yaml") if shared_cfg else {}
@@ -2292,13 +2325,19 @@ def has_valid_privacy_exception(
     return {"valid": False, "reason": "no_matching_exception", "exception": None}
 
 
-def format_posture_banner(repo_root: Path | str, policy: dict[str, Any] | None = None) -> str:
+def format_posture_banner(
+    repo_root: Path | str,
+    policy: dict[str, Any] | None = None,
+    *,
+    ledger_path: Path | None = None,
+    exceptions_path: Path | None = None,
+) -> str:
     """Return a compact 2-line active privacy policy disclosure banner."""
     root = Path(repo_root).expanduser().resolve()
     eff_policy = policy if policy is not None else load_privacy_policy(root)
     posture = str(eff_policy.get("repo_posture") or "private_may_publish")
     source = str(eff_policy.get("repo_posture_source") or "inferred")
-    pin = verify_repo_privacy_pin(root, eff_policy)
+    pin = verify_repo_privacy_pin(root, eff_policy, ledger_path=ledger_path)
     if not pin.get("valid"):
         pin_label = "tampered"
     elif pin.get("pinned"):
@@ -2306,7 +2345,7 @@ def format_posture_banner(repo_root: Path | str, policy: dict[str, Any] | None =
     else:
         pin_label = "unpinned"
     try:
-        exc_count = len(list_privacy_exceptions(root))
+        exc_count = len(list_privacy_exceptions(root, exceptions_path=exceptions_path))
     except PrivacyPolicyError:
         exc_count = 0
     if posture in ("public", "private_may_publish"):
@@ -2361,7 +2400,10 @@ def classify_content_privacy(
         for e in (eff_policy.get("allowed_public_emails") or [])
         if str(e).strip()
     }
-    clean_rel = str(rel_path or "").strip().replace("\\", "/").lstrip("./")
+    clean_rel = str(rel_path or "").strip().replace("\\", "/")
+    while clean_rel.startswith("./"):
+        clean_rel = clean_rel[2:]
+    clean_rel = clean_rel.lstrip("/")
     synthetic = eos_secret_patterns.is_synthetic_fixture_path(clean_rel)
     is_public_stream = bool(root is not None and _path_is_explicit_public_stream(clean_rel, root))
 
@@ -2405,17 +2447,16 @@ def classify_content_privacy(
         base_name == ".env"
         or base_name.startswith(".env.")
         or base_name.endswith((".pem", ".key", ".p12", ".pfx"))
-        or low_rel.startswith(".eos-local/")
+        or (low_rel.startswith(".eos-local/") and any(tok in base_name for tok in ("secret", "token", "credential")))
     ):
-        if base_name in (".env",) or base_name.startswith(".env.") or base_name.endswith((".pem", ".key", ".p12", ".pfx")):
-            hard_blocks.append(
-                {
-                    "rule_code": "hard_never_commit",
-                    "kind": "credential_file",
-                    "label": "Credential/key file",
-                    "preview": base_name,
-                }
-            )
+        hard_blocks.append(
+            {
+                "rule_code": "hard_never_commit",
+                "kind": "credential_file",
+                "label": "Credential/key/token file",
+                "preview": base_name,
+            }
+        )
 
     if any(b["rule_code"] == "hard_never_commit" for b in hard_blocks):
         return {
@@ -2428,7 +2469,7 @@ def classify_content_privacy(
 
     # Check local_private metadata / paths
     is_local_private = False
-    if low_rel.startswith(("internal/founder-private/", "internal/private/", ".eos-local/streams/", ".eos-local/private/")):
+    if low_rel.startswith(("internal/founder-private/", "internal/private/", ".eos-local/")):
         is_local_private = True
     if text.lstrip().startswith("---"):
         parts = text.split("---", 2)
@@ -2590,9 +2631,9 @@ def check_priv06_references(
     private_epic_ids: set[str] = set()
     for ep_dir in _discover_epic_dirs_for_privacy(root, configured_streams, eff_policy):
         if is_epic_in_private_stream(root, ep_dir, policy=eff_policy, configured_streams=configured_streams):
-            private_epic_ids.add(ep_dir.name)
             m = re.match(r"^(EPIC_\d+_[A-Z0-9]{3})", ep_dir.name)
             if m:
+                private_epic_ids.add(ep_dir.name)
                 private_epic_ids.add(m.group(1))
 
     hits: list[str] = []
@@ -2631,16 +2672,36 @@ def check_priv06_references(
             if hit:
                 hits.append(f"markdown link -> {hit}")
 
-        # Even inside inline code, ban actual configured private stream paths and private epic IDs
+        prose_only = _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", eff_body))
+        canonical_doc_conventions = frozenset(
+            {
+                "internal/private",
+                "internal/founder-private",
+                "internal/private/inbox",
+                ".eos-local/private",
+                ".eos-local/streams/inbox",
+            }
+        )
         for cp in configured_private_paths:
-            if len(cp) >= 4 and re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", eff_body):
+            if len(cp) < 4:
+                continue
+            if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", prose_only):
                 hits.append(f"body references configured private stream path {cp!r}")
+                continue
+            if cp.lower() not in canonical_doc_conventions:
+                if re.search(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(?:[/\s`'\"]|$)", eff_body):
+                    hits.append(f"body references configured private stream path {cp!r}")
+            else:
+                for m_cp in re.finditer(rf"(?<![A-Za-z0-9_-]){re.escape(cp)}(/[^\s`'\")]*)?", eff_body):
+                    suffix = (m_cp.group(1) or "").rstrip("/")
+                    if suffix and suffix.lower() not in ("/_eos", "/_eos/work"):
+                        hits.append(f"body references configured private stream path {cp!r}")
+                        break
         for ep_id in sorted(private_epic_ids):
             if re.search(rf"\b{re.escape(ep_id)}\b", eff_body):
                 hits.append(f"body references private epic ID {ep_id!r}")
 
         # Outside code blocks/inline code, ban private storage path literals
-        prose_only = _INLINE_CODE_RE.sub(" ", _FENCED_CODE_RE.sub(" ", eff_body))
         for pat_str in (
             r"(?:\.eos-local/(?:streams|private)/[^\s)]+)",
             r"(?:internal/(?:private|founder-private)/[^\s)]+)",
@@ -2736,16 +2797,18 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
             severity="error",
             path=".eos-local/privacy_policy.yaml",
             reason=str(pin_status.get("message") or "Repository privacy posture pin mismatch or tampered ledger."),
-            remediation="Verify `eos/eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy pin`.",
+            remediation="Verify `eos/eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
             details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
         )
     elif pin_status.get("unpinned_relaxed_remote"):
+        cur_p = str(policy.get("repo_posture") or "private_team")
+        set_hint = "private_may_publish" if cur_p == "local_only" else cur_p
         _add_finding(
             code="PRIV-07",
             severity="warning",
             path="eos/eos_repo_config.yaml",
-            reason=str(pin_status.get("warning") or "Relaxed posture 'private_team' on remote repo is not pinned."),
-            remediation="Run `eos privacy pin --posture private_team` as a human to pin this posture out-of-band.",
+            reason=str(pin_status.get("warning") or f"Relaxed posture {cur_p!r} on remote repo is not pinned."),
+            remediation=f"Run `eos privacy posture --set {set_hint}` as a human to pin this posture out-of-band.",
             details={"repo_posture": policy.get("repo_posture")},
         )
 
@@ -2966,7 +3029,27 @@ def check_privacy(repo_root: Path | str, strict: bool = False) -> dict[str, Any]
                 details={"gate_decision": decision, "card_id": rec["card_id"]},
             )
         else:
-            exc_check = has_valid_privacy_exception(root, rel_card, "PRIV-02")
+            pin_ok = bool(pin_status.get("valid", True))
+            reasons_low = " ".join(str(r).lower() for r in rec.get("reasons") or [])
+            non_exceptable_reason = any(
+                tok in reasons_low
+                for tok in (
+                    "local_private_only",
+                    "local_private",
+                    "visibility is 'private'",
+                    "visibility is \"private\"",
+                    "private_email",
+                    "hard floor",
+                    "hard_floor",
+                    "triage_inbox",
+                    "private_department",
+                )
+            )
+            exc_check = (
+                has_valid_privacy_exception(root, rel_card, "PRIV-02")
+                if (pin_ok and not non_exceptable_reason)
+                else {"valid": False}
+            )
             if exc_check["valid"]:
                 continue
             _add_finding(

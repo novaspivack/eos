@@ -4429,7 +4429,7 @@ def run_doctor(
                     "Switch to 'private_may_publish', 'public', or 'private_team' before pushing."
                 ),
                 recommendation=(
-                    "Run `python3 eos/epic.py privacy pin --posture private_may_publish` "
+                    "Run `python3 eos/epic.py privacy posture --set private_may_publish` "
                     "(or `public` / `private_team`) and run `eos audit-public`."
                 ),
                 details={"repo_posture": "local_only", "has_remote": True},
@@ -4446,7 +4446,7 @@ def run_doctor(
                         pin_status.get("message")
                         or "Repository privacy posture pin mismatch or tampered ledger (deny_policy_pin_tampered)."
                     ),
-                    recommendation="Verify `eos/eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy pin`.",
+                    recommendation="Verify `eos/eos_repo_config.yaml` and re-pin explicitly as a human via `eos privacy posture --set <posture>`.",
                     details={"decision": pin_status.get("reason", "deny_policy_pin_tampered")},
                 )
         if runtime_health["yaml_backend"] == "unavailable":

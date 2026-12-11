@@ -1674,14 +1674,16 @@ def run_repo_init(
         written_files.append(".gitignore")
 
     ledger_override: Path | None = None
+    exceptions_override: Path | None = None
     if home_dir is not None and not os.environ.get("EOS_HOME", "").strip() and not os.environ.get("EOS_GLOBAL_HOME", "").strip():
         ledger_override = Path(home_dir).expanduser().resolve() / ".eos" / "repo_privacy_ledger.json"
+        exceptions_override = Path(home_dir).expanduser().resolve() / ".eos" / "privacy_exceptions.json"
     pin_result = eos_privacy.pin_repo_privacy_posture(
         target_root,
         eff_posture,
         by="eos_init",
         ledger_path=ledger_override,
-        update_config=(explicit_posture is not None),
+        update_config=(explicit_posture is not None or posture_source == "interactive"),
     )
     posture_banner = eos_privacy.format_posture_banner(
         target_root,
@@ -1689,6 +1691,8 @@ def run_repo_init(
             "repo_posture": eff_posture,
             "repo_posture_source": posture_source,
         },
+        ledger_path=ledger_override,
+        exceptions_path=exceptions_override,
     )
 
     for dest, rel, updated_txt in prepared_rules:

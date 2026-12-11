@@ -656,3 +656,325 @@ def test_git_check_ignore_subprocess_failure_fails_closed_with_diagnostic(
     ignored, err = eos_privacy._git_check_ignored_with_error(repo, [".eos-local/streams/inbox/_eos/work/INB-001.md"])
     assert ignored == set()
     assert err is not None and "git check-ignore subprocess failed" in err
+
+
+# ---------------------------------------------------------------------------
+# 7. Gate 2 Verifier Regression Tests (P0 #1-#3, P1 #7/#9/#10/#13, P2 #14/#16)
+# ---------------------------------------------------------------------------
+
+
+def test_p0_1_public_stream_cannot_bypass_hard_floor_local_only_or_triage_inbox(tmp_path: Path) -> None:
+    repo = _init_git_repo(tmp_path, "p0_1_repo", remote_url="https://github.com/example/p0_1.git")
+    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
+    cfg["privacy"] = {"repo_posture": "private_team"}
+    cfg["streams"] = [
+        {"id": "vault-stream", "kind": "epics_dir", "category": "advisory", "path": "vault", "visibility": "public"},
+        {"id": "phi-stream", "kind": "epics_dir", "category": "personal-phi", "path": "phi", "visibility": "public"},
+        {"id": "fake-inbox", "kind": "triage_inbox", "category": "advisory", "path": "inb", "visibility": "public"},
+        {"id": "floor-cat", "kind": "epics_dir", "category": "secret-board", "path": "fcat", "visibility": "public"},
+        {"id": "real-public", "kind": "epics_dir", "category": "advisory", "path": "pub", "visibility": "public"},
+    ]
+    cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+    master_policy = {
+        "privacy": {
+            "hard_floor": {
+                "force_private_streams": ["vault-stream"],
+                "force_private_categories": ["secret-board"],
+            }
+        }
+    }
+    pol = eos_privacy.load_privacy_policy(repo, master_policy=master_policy)
+
+    assert eos_privacy.card_matches_private_policy(stream_id="vault-stream", policy=pol, repo_root=repo) is True
+    assert eos_privacy.card_matches_private_policy(stream_id="phi-stream", policy=pol, repo_root=repo) is True
+    assert eos_privacy.card_matches_private_policy(stream_id="fake-inbox", policy=pol, repo_root=repo) is True
+    assert eos_privacy.card_matches_private_policy(stream_id="floor-cat", policy=pol, repo_root=repo) is True
+    # Legitimate non-floor public stream still passes
+    assert eos_privacy.card_matches_private_policy(stream_id="real-public", policy=pol, repo_root=repo) is False
+
+
+def test_p0_2_enforce_card_write_privacy_fails_closed_on_tampered_pin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "p0_2_home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+
+    repo = _init_git_repo(tmp_path, "p0_2_repo", remote_url="https://github.com/example/p0_2.git")
+    ep_dir = repo / "specs" / "EPIC_000_EOS"
+
+    # Unpinned repo without strict_pinning still permits tracked card writes
+    ok_res = eos_privacy.enforce_card_write_privacy(repo, epic_root=ep_dir, card_id="S1-10")
+    assert ok_res["decision"] == "allow_tracked"
+
+    # Pin posture as public, then tamper eos_repo_config.yaml -> must fail closed!
+    eos_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
+    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
+    cfg["privacy"]["repo_posture"] = "private_team"
+    cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_info:
+        eos_privacy.enforce_card_write_privacy(repo, epic_root=ep_dir, card_id="S1-11")
+    assert exc_info.value.decision == "deny_policy_pin_tampered"
+
+
+def test_p0_3_layer0_rules_raw_secret_files_and_priv02_exception_walls(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "p0_3_home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+
+    repo = _init_git_repo(tmp_path, "p0_3_repo", remote_url="https://github.com/example/p0_3.git")
+    eos_privacy.pin_repo_privacy_posture(repo, "public", by="human", update_config=True)
+
+    ep_dir = repo / "specs" / "EPIC_000_EOS"
+    ep = epic_mod.load_epic(ep_dir)
+
+    # 1. priv-08 and local_private_only are non-exceptable Layer-0 rules
+    clean_doc = repo / "docs" / "clean.md"
+    clean_doc.parent.mkdir(parents=True, exist_ok=True)
+    clean_doc.write_text("# Clean\n", encoding="utf-8")
+    for l0_rule in ("priv-08", "PRIV-08", "local_private_only"):
+        with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_l0:
+            eos_privacy.add_privacy_exception(repo, "docs/clean.md", l0_rule, "Attempt bypass", caller_surface="cli_tty")
+        assert exc_l0.value.decision == "deny_hard_never_commit"
+
+    # 2. Raw-secret file cannot receive an exception from ANY surface (CLI or Dashboard)
+    secret_card = epic_mod.new_card(ep, "S1-90", "Secret Leak", "S1", scope="Ok")
+    secret_tok = "sk-proj-" + "AbCdEfGhIjKlMnOpQrStUvWxYz12"
+    secret_card.write_text(secret_card.read_text(encoding="utf-8") + f"\nTOKEN={secret_tok}\n", encoding="utf-8")
+    for surf in ("cli_tty", "dashboard_human"):
+        with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_sec:
+            eos_privacy.add_privacy_exception(
+                repo,
+                secret_card.relative_to(repo).as_posix(),
+                "PRIV-02",
+                "Try bypass secret",
+                caller_surface=surf,
+            )
+        assert exc_sec.value.decision == "deny_hard_never_commit"
+    secret_card.unlink()
+
+    # 3. Valid PRIV-02 exception works on repo_private card under valid pin
+    rp_card = ep_dir / "_eos" / "work" / "S1-91.md"
+    rp_card.write_text(
+        "---\nid: S1-91\ntitle: Repo Private Card\nstage: S1\nstatus: todo\nvisibility: repo_private\n---\n\nTeam note\n",
+        encoding="utf-8",
+    )
+    rp_rel = rp_card.relative_to(repo).as_posix()
+    exc_rp = eos_privacy.add_privacy_exception(repo, rp_rel, "PRIV-02", "Approved", caller_surface="cli_tty")
+    rep_ok = eos_privacy.check_privacy(repo, strict=True)
+    assert not any(f["code"] == "PRIV-02" and f["path"] == rp_rel for f in rep_ok["findings"])
+
+    # 4. PRIV-02 exception MUST NOT suppress visibility: private / local_private / private_email cards
+    lp_card = ep_dir / "_eos" / "work" / "S1-92.md"
+    lp_card.write_text(
+        "---\nid: S1-92\ntitle: Local Private Card\nstage: S1\nstatus: todo\nvisibility: private\n---\n\nPrivate note\n",
+        encoding="utf-8",
+    )
+    lp_rel = lp_card.relative_to(repo).as_posix()
+    eos_privacy.add_privacy_exception(repo, lp_rel, "PRIV-02", "Try bypass local_private", caller_surface="cli_tty")
+    email_card = ep_dir / "_eos" / "work" / "S1-93.md"
+    email_card.write_text(
+        "---\nid: S1-93\ntitle: Email Card\nstage: S1\nstatus: todo\nsource_visibility: private_email\n---\n\nEmail note\n",
+        encoding="utf-8",
+    )
+    email_rel = email_card.relative_to(repo).as_posix()
+    eos_privacy.add_privacy_exception(repo, email_rel, "PRIV-02", "Try bypass email", caller_surface="cli_tty")
+
+    rep_lp = eos_privacy.check_privacy(repo, strict=True)
+    assert any(f["code"] == "PRIV-02" and f["path"] == lp_rel for f in rep_lp["findings"])
+    assert any(f["code"] == "PRIV-02" and f["path"] == email_rel for f in rep_lp["findings"])
+    lp_card.unlink()
+    email_card.unlink()
+
+    # 5. Tampered pin invalidates PRIV-02 suppression even for repo_private card
+    cfg_p = repo / "eos" / "eos_repo_config.yaml"
+    cfg_p.write_text(cfg_p.read_text(encoding="utf-8").replace("repo_posture: public", "repo_posture: private_may_publish"), encoding="utf-8")
+    rep_tamper = eos_privacy.check_privacy(repo, strict=True)
+    assert any(f["code"] == "PRIV-00" for f in rep_tamper["findings"])
+    assert any(f["code"] == "PRIV-02" and f["path"] == rp_rel for f in rep_tamper["findings"])
+    eos_privacy.revoke_privacy_exception(repo, exc_rp["id"])
+
+
+def test_p1_7_priv06_ignores_bare_inbox_and_inline_doc_examples_but_catches_real_leaks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "p1_7_home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+
+    repo = _init_git_repo(tmp_path, "p1_7_repo")
+    # Configure public-repo default triage_inbox at internal/private/INBOX (bare name INBOX!)
+    inb_dir = repo / "internal" / "private" / "INBOX"
+    (inb_dir / "_eos" / "work").mkdir(parents=True)
+    (inb_dir / "_eos" / "EPIC.md").write_text("---\nid: INB\nvisibility: private\n---\n", encoding="utf-8")
+    (repo / ".eos-local").mkdir(parents=True, exist_ok=True)
+    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+        "streams:\n  - id: inbox\n    kind: triage_inbox\n    path: internal/private/INBOX\n    private: true\n",
+        encoding="utf-8",
+    )
+
+    pub_ep = epic_mod.load_epic(repo / "specs" / "EPIC_000_EOS")
+    doc_card = epic_mod.new_card(
+        pub_ep,
+        "S1-40",
+        "Inbox Docs Spec",
+        "S1",
+        scope=(
+            "The INBOX architecture uses `internal/private/INBOX/` or "
+            "`internal/private/INBOX/_eos/work/` by default."
+        ),
+    )
+    assert eos_privacy.check_priv06_references(repo, card_path=doc_card) == []
+
+    # Real leak 1: inline code pointing to a specific card inside internal/private/INBOX
+    specific_card = epic_mod.new_card(
+        pub_ep,
+        "S1-41",
+        "Leaky Inline File Ref",
+        "S1",
+        scope="See `internal/private/INBOX/_eos/work/INB-20261211-001.md` for customer details.",
+    )
+    hits_inline = eos_privacy.check_priv06_references(repo, card_path=specific_card)
+    assert hits_inline and hits_inline[0]["code"] == "PRIV-06"
+
+    # Real leak 2: prose (outside backticks) referencing internal/private/INBOX
+    prose_card = epic_mod.new_card(
+        pub_ep,
+        "S1-42",
+        "Leaky Prose Ref",
+        "S1",
+        scope="See internal/private/INBOX/_eos/work/ for raw items.",
+    )
+    hits_prose = eos_privacy.check_priv06_references(repo, card_path=prose_card)
+    assert hits_prose and hits_prose[0]["code"] == "PRIV-06"
+
+    # Real leak 3: frontmatter moved_to / spec referencing internal/private/INBOX
+    fm_card = epic_mod.new_card(
+        pub_ep,
+        "S1-43",
+        "Leaky Metadata Ref",
+        "S1",
+        spec=["internal/private/INBOX/_eos/work/INB-001.md"],
+        scope="Metadata edge.",
+    )
+    hits_fm = eos_privacy.check_priv06_references(repo, card_path=fm_card)
+    assert hits_fm and hits_fm[0]["code"] == "PRIV-06"
+
+
+def test_p1_9_is_epic_meta_private_local_private_and_safe_load(tmp_path: Path) -> None:
+    ep_local_priv = tmp_path / "EPIC_001_LP"
+    (ep_local_priv / "_eos").mkdir(parents=True)
+    (ep_local_priv / "_eos" / "EPIC.md").write_text("---\nid: EPIC_001_LP\nvisibility: local_private\n---\n", encoding="utf-8")
+    assert eos_privacy.is_epic_meta_private(ep_local_priv) is True
+
+    ep_priv = tmp_path / "EPIC_002_PR"
+    (ep_priv / "_eos").mkdir(parents=True)
+    (ep_priv / "_eos" / "EPIC.md").write_text("---\nid: EPIC_002_PR\nvisibility: private\n---\n", encoding="utf-8")
+    assert eos_privacy.is_epic_meta_private(ep_priv) is True
+
+    ep_repo_priv = tmp_path / "EPIC_003_RP"
+    (ep_repo_priv / "_eos").mkdir(parents=True)
+    (ep_repo_priv / "_eos" / "EPIC.md").write_text("---\nid: EPIC_003_RP\nvisibility: repo_private\n---\n", encoding="utf-8")
+    assert eos_privacy.is_epic_meta_private(ep_repo_priv) is False
+
+    ep_pub = tmp_path / "EPIC_004_PB"
+    (ep_pub / "_eos").mkdir(parents=True)
+    (ep_pub / "_eos" / "EPIC.md").write_text("---\nid: EPIC_004_PB\nvisibility: public\n---\n", encoding="utf-8")
+    assert eos_privacy.is_epic_meta_private(ep_pub) is False
+
+
+def test_p1_10_verify_pin_enforces_strict_pinning_on_local_only_and_private_team_with_remote(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake_home = tmp_path / "p1_10_home"
+    fake_home.mkdir()
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("EOS_GLOBAL_HOME", str(fake_home / ".eos"))
+
+    for posture in ("private_team", "local_only"):
+        repo = _init_git_repo(tmp_path, f"repo_{posture}", remote_url="https://github.com/example/r.git")
+        cfg_p = repo / "eos" / "eos_repo_config.yaml"
+        cfg = yaml.safe_load(cfg_p.read_text(encoding="utf-8"))
+        cfg["privacy"] = {"repo_posture": posture, "strict_pinning": True}
+        cfg_p.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+
+        pol = eos_privacy.load_privacy_policy(repo)
+        res = eos_privacy.verify_repo_privacy_pin(repo, pol)
+        assert res["valid"] is False
+        assert res["reason"] == "deny_policy_pin_tampered"
+        assert res["unpinned_relaxed_remote"] is True
+
+        # check_privacy remediation must reference `eos privacy posture --set` (never `eos privacy pin`)
+        rep = eos_privacy.check_privacy(repo, strict=True)
+        assert rep["ok"] is False
+        assert all("privacy pin" not in str(f.get("remediation", "")) for f in rep["findings"])
+
+
+def test_p2_14_eos_init_interactive_updates_config_and_banner_uses_ledger_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ensure EOS_GLOBAL_HOME is unset so home_dir drives ledger_override directly
+    monkeypatch.delenv("EOS_GLOBAL_HOME", raising=False)
+    monkeypatch.delenv("EOS_HOME", raising=False)
+    other_home = tmp_path / "other_env_home"
+    other_home.mkdir()
+    monkeypatch.setenv("HOME", str(other_home))
+
+    repo = tmp_path / "interactive_reinit"
+    repo.mkdir()
+    (repo / "README.md").write_text("# App\n", encoding="utf-8")
+    _git(repo, "init", "-b", "main")
+    _git(repo, "config", "user.name", "Test")
+    _git(repo, "config", "user.email", "test@example.com")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "init")
+
+    custom_home = tmp_path / "custom_home"
+    custom_home.mkdir()
+    answers = iter(["n", "Y", "n", "3"])  # private_team
+    res = eos_init.run_repo_init(
+        repo,
+        no_open=True,
+        home_dir=custom_home,
+        is_tty=True,
+        input_fn=lambda _p: next(answers),
+    )
+    assert res["ok"] is True, res
+    assert res["repo_posture"] == "private_team"
+    assert "Pin: pinned" in res["posture_banner"]
+    cfg = yaml.safe_load((repo / "eos" / "eos_repo_config.yaml").read_text(encoding="utf-8"))
+    assert cfg["privacy"]["repo_posture"] == "private_team"
+    ledger_p = custom_home / ".eos" / "repo_privacy_ledger.json"
+    assert ledger_p.is_file()
+    assert eos_privacy.verify_repo_privacy_pin(repo, ledger_path=ledger_p)["valid"] is True
+
+
+def test_p2_16_classify_content_privacy_covers_all_eos_local_paths() -> None:
+    res_pol = eos_privacy.classify_content_privacy("repo_posture: local_only\n", rel_path=".eos-local/privacy_policy.yaml")
+    assert res_pol["severity"] == "error"
+    assert res_pol["content_class"] == "local_private_only"
+    assert res_pol["suggested_tier"] == "local_private_gitignored"
+
+    res_usage = eos_privacy.classify_content_privacy('{"cost": 0.0}\n', rel_path=".eos-local/usage_ledger.json")
+    assert res_usage["severity"] == "error"
+    assert res_usage["content_class"] == "local_private_only"
+
+    res_tok = eos_privacy.classify_content_privacy('{"hashes": []}\n', rel_path=".eos-local/mcp_tokens.json")
+    assert res_tok["severity"] == "error"
+    assert res_tok["content_class"] == "raw_credential_or_eos_local_secret"
+    assert res_tok["suggested_tier"] == "hard_never_commit"
+
+    res_env = eos_privacy.classify_content_privacy("FOO=bar\n", rel_path=".env")
+    assert res_env["severity"] == "error"
+    assert res_env["content_class"] == "raw_credential_or_eos_local_secret"
+    assert res_env["suggested_tier"] == "hard_never_commit"
+
