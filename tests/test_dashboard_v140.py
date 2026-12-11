@@ -402,7 +402,7 @@ def test_privacy_streams_and_move_to_private_security_gates(tmp_path: Path) -> N
         repo,
         stream_id="fake-private-unignored",
         epic_id="EPIC_091_BAD",
-        rel_epic_dir="specs/UNIGNORED_PRIV/EPIC_091_BAD",
+        rel_epic_dir="unignored_priv/EPIC_091_BAD",
         private_flag=True,
     )
     assert unignored_ep_dir.is_dir()

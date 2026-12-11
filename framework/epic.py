@@ -16376,7 +16376,8 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         eff_sev = raw_item.get("severity") if raw_item.get("severity") is not None else (tpl_data["severity"] if tpl_data else None)
         raw_status = raw_item.get("status") or "todo"
         eff_status = raw_status if raw_status != "todo" else (tpl_data["status"] if tpl_data else "todo")
-        eff_created_by = str(raw_item.get("created_by") or getattr(args, "created_by", None) or "owner").strip() or "owner"
+        explicit_created_by = str(raw_item.get("created_by") or getattr(args, "created_by", None) or "").strip() or None
+        eff_created_by = explicit_created_by or "owner"
         is_priv_card = bool(
             item_private
             or str(eff_vis or "").strip().lower() in ("private", "local_private", "local_private_gitignored")
@@ -16397,7 +16398,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
         want_auto_link = bool(raw_item.get("auto_link", getattr(args, "auto_link", False)))
         enrichment_hint = eos_config.evaluate_card_enrichment_policy(
             stream_cfg_for_enr,
-            created_by=eff_created_by,
+            created_by=explicit_created_by,
             stage=eff_stage,
             entity_type=str(raw_item.get("entity_type") or ""),
             external_refs=eff_ext_refs,
@@ -16491,7 +16492,7 @@ def _handle_cli_new_command(args: argparse.Namespace) -> int:
             last_touch=raw_item.get("last_touch"),
             next_due=raw_item.get("next_due"),
             external_refs=eff_ext_refs,
-            created_by=eff_created_by,
+            created_by=explicit_created_by,
             priority=raw_item.get("priority"),
             insert_position=raw_item.get("insert_position"),
             handle_suffix=raw_item.get("handle_suffix"),

@@ -4217,7 +4217,7 @@ def _local_grounded_chat(
             "reply": (
                 f"**EOS v{EOS_VERSION} Quarantined `#1 Inbox`, Email Bridge & `inbox_only` MCP Profile (`framework/eos_intake.py`):**\n"
                 "- **Quarantine-First Stream #1 (`Inbox`):** Untrusted drops (`INB-YYYYMMDD-NNN.md`) land in `kind: triage_inbox` (`auto_dispatch: false`, `deletable: false`, `trust_tier: untrusted_external`) and are blocked from `ready_cards`, `claim_card`, `eos_reflex`, and `autopilot` via `evaluate_inbox_quarantine_gate()` until human triage.\n"
-                "- **Collision-Safe Intake & Blind MCP:** `eos intake add|sync-email|triage` and MCP `eos_intake_add` (behind the strictly blind write-only `inbox_only` profile: `27/27/1/61/63`) preserve `OWNER_INBOX.md` (`OI-*`) untouched.\n"
+                "- **Collision-Safe Intake & Blind MCP:** `eos intake add|sync-email|triage` and MCP `eos_intake_add` (behind the strictly blind write-only `inbox_only` profile: `33/33/1/67/69`) preserve `OWNER_INBOX.md` (`OI-*`) untouched.\n"
                 "- **Push-on-Intake + 60s `--watch-inbox` & Email Bridge:** Creates metadata-only `<untrusted_intake_notice>` `.eos-board/` notices (`10s` coalescing) + `$0` `board watch --watch-inbox` (`EXIT_NEW_INBOX_DROP = 13`, 60s `os.stat()`), with `<mailbox>+eos-inbox[-<repo>]@<domain>` Gmail/Cloudflare bridges and 1-Click Dashboard Triage (`POST /api/inbox/promote|route|drop`)."
             ),
             "proposals": [],

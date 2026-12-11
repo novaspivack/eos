@@ -109,6 +109,18 @@ def _make_repo(tmp_path: Path, name: str = "cli_repo") -> tuple[Path, Path, Path
                 "repo_id": name,
                 "approval_authority": "Project Owner",
                 "push_policy": "no_push",
+                "holdout": {
+                    "paths": ["tests/holdout/**"],
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (repo / ".eos-local").mkdir(exist_ok=True)
+    (repo / ".eos-local" / "eos_local_streams.yaml").write_text(
+        yaml.safe_dump(
+            {
                 "streams": [
                     {
                         "id": "ideas",
@@ -120,9 +132,6 @@ def _make_repo(tmp_path: Path, name: str = "cli_repo") -> tuple[Path, Path, Path
                         "auto_dispatch": False,
                     },
                 ],
-                "holdout": {
-                    "paths": ["tests/holdout/**"],
-                },
             },
             sort_keys=False,
         ),

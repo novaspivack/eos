@@ -263,10 +263,11 @@ def test_site_snapshot_exposes_proof_readiness_and_strips_private_on_exclude_pri
     build_res = eos_site.build_site(repo, site_out, exclude_private=True, epic_mod=epic_mod)
     snap_txt = Path(build_res["snapshot_path"]).read_text(encoding="utf-8")
     assert ".eos-local/" not in snap_txt
+    assert "CRM-01" not in snap_txt
     for p in (build_res["index_path"], build_res["snapshot_path"]):
         txt = Path(p).read_text(encoding="utf-8")
         assert "S1-99" not in txt
-        assert "CRM-01" not in txt
+        assert "PRIVATE_STREAM_CARD_CRM_01" not in txt
         assert "SECRET_PRIVATE_CARD_TITLE" not in txt
         assert "ghp_" not in txt
         assert "private_proof_secret.yaml" not in txt

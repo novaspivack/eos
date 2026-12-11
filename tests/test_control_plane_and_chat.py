@@ -100,19 +100,20 @@ def test_priority_and_hold_affect_epic_ready_and_claimed_cards_reject_direct_edi
     repo, _cfg = _make_control_repo(tmp_path)
     ep = epic.load_epic(repo / "specs" / "IN-PROCESS" / "EPIC_001_CTL")
 
-    # Initially S1-03 comes before S1-04
-    cards, _ = epic.load_cards(ep)
-    assert [c.id for c in epic.ready_cards(cards)] == ["S1-03", "S1-04"]
-
-    # Reprioritize S1-04 to P1 -> S1-04 moves to top of ready queue!
-    epic.set_card_priority(ep, "S1-04", 1, note="Urgent")
-    cards, _ = epic.load_cards(ep)
-    assert [c.id for c in epic.ready_cards(cards)] == ["S1-04", "S1-03"]
-
-    # Hold S1-04 -> excluded from ready queue and flagged in brief!
-    epic.set_card_hold(ep, "S1-04", True, reason="Wait for legal")
+    # S1-04 has awaiting="owner" so default ready_cards() shields it; include_awaiting=True includes both in order
     cards, _ = epic.load_cards(ep)
     assert [c.id for c in epic.ready_cards(cards)] == ["S1-03"]
+    assert [c.id for c in epic.ready_cards(cards, include_awaiting=True)] == ["S1-03", "S1-04"]
+
+    # Reprioritize S1-04 to P1 -> S1-04 moves to top of ready queue (when awaiting included)!
+    epic.set_card_priority(ep, "S1-04", 1, note="Urgent")
+    cards, _ = epic.load_cards(ep)
+    assert [c.id for c in epic.ready_cards(cards, include_awaiting=True)] == ["S1-04", "S1-03"]
+
+    # Hold S1-04 -> excluded from ready queue even with include_awaiting=True and flagged in brief!
+    epic.set_card_hold(ep, "S1-04", True, reason="Wait for legal")
+    cards, _ = epic.load_cards(ep)
+    assert [c.id for c in epic.ready_cards(cards, include_awaiting=True)] == ["S1-03"]
     brief = epic.build_brief(ep, "S1-04")
     assert "HOLD ACTIVE" in brief and "Wait for legal" in brief
 

@@ -128,7 +128,7 @@ def test_eos_check_pr_proof_profile_tier_and_verdicts(tmp_path: Path) -> None:
     assert eos_mcp.TOOL_REGISTRY["eos_check_pr_proof"].input_schema["additionalProperties"] is False
     assert eos_mcp.evaluate_mcp_tool_gate("readonly", "read") == "allow"
 
-    for prof, expected_count in (("readonly", 27), ("owner_readonly", 27), ("cos", 61), ("full", 63)):
+    for prof, expected_count in (("readonly", 33), ("owner_readonly", 33), ("cos", 67), ("full", 69)):
         srv = eos_mcp.EosMcpServer(repo, profile=prof)
         listed = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})["result"]["tools"]
         assert len(listed) == expected_count
