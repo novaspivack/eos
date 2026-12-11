@@ -3136,19 +3136,28 @@ def validate_pr_proof_config(cfg: dict[str, Any] | None) -> list[str]:
     errors: list[str] = []
     bool_keys = (
         "strict_scope",
+        "require_scope_within_owns_paths",
         "require_cross_model",
         "require_head_match",
         "allow_unlinked_prs",
         "case_insensitive",
         "require_signed_commits",
+        "require_verified",
+        "require_acceptance_unchanged",
     )
-    known_keys = set(bool_keys) | {"allowed_unowned_globs"}
+    int_keys = ("max_changed_files", "max_changed_lines")
+    known_keys = set(bool_keys) | set(int_keys) | {"allowed_unowned_globs"}
     unknown = sorted(k for k in raw if str(k) not in known_keys)
     if unknown:
         errors.append(f"pr_proof has unknown key(s): {', '.join(str(k) for k in unknown)}")
     for bk in bool_keys:
         if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
             errors.append(f"pr_proof.{bk} must be a boolean")
+    for ik in int_keys:
+        if ik in raw and raw[ik] is not None:
+            iv = raw[ik]
+            if isinstance(iv, bool) or not isinstance(iv, int) or iv < 0:
+                errors.append(f"pr_proof.{ik} must be a non-negative integer")
     if "allowed_unowned_globs" in raw and raw["allowed_unowned_globs"] is not None:
         globs = raw["allowed_unowned_globs"]
         if not isinstance(globs, list) or not all(isinstance(g, str) and g.strip() for g in globs):
@@ -4980,4 +4989,156 @@ def validate_skills_catalog_config(cfg: dict[str, Any] | None) -> list[str]:
                 for bk in ("enabled", "allow_mandated_agent_constrained", "allow_executable_sidecars"):
                     if bk in entry and entry[bk] is not None and not isinstance(entry[bk], bool):
                         errors.append(f"skills.trusted_catalogs[{idx}].{bk} must be a boolean")
+    return errors
+
+
+_SAFE_LEASE_REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+
+def _validate_safe_rel_playbook_path(raw: Any, label: str) -> str | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return f"{label} must be a non-empty repo-relative path string"
+    norm = raw.strip().replace("\\", "/")
+    if "\x00" in norm or norm.startswith("/") or norm.startswith("~") or re.match(r"^[A-Za-z]:", norm):
+        return f"{label} {raw!r} must be repo-relative without leading '/' or '~'"
+    if ".." in Path(norm).parts:
+        return f"{label} {raw!r} must not contain '..' traversal"
+    return None
+
+
+def validate_leases_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``leases:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("leases")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["leases must be a mapping"]
+
+    errors: list[str] = []
+    known = {"remote_enabled", "remote", "ttl_seconds"}
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"leases has unknown key(s): {', '.join(unknown)}")
+    if "remote_enabled" in raw and raw["remote_enabled"] is not None and not isinstance(raw["remote_enabled"], bool):
+        errors.append("leases.remote_enabled must be a boolean")
+    if "remote" in raw and raw["remote"] is not None:
+        rem = raw["remote"]
+        if not isinstance(rem, str) or not _SAFE_LEASE_REMOTE_RE.fullmatch(rem.strip()) or rem.strip() != rem or ".." in rem:
+            errors.append(f"leases.remote {rem!r} must be a valid Git remote name")
+    if "ttl_seconds" in raw and raw["ttl_seconds"] is not None:
+        ttl = raw["ttl_seconds"]
+        if isinstance(ttl, bool) or not isinstance(ttl, int) or ttl < 60 or ttl > 86400:
+            errors.append("leases.ttl_seconds must be an integer between 60 and 86400")
+    return errors
+
+
+def validate_plan_gate_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``plan_gate:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("plan_gate")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["plan_gate must be a mapping"]
+
+    errors: list[str] = []
+    bool_keys = ("enabled", "require_spec", "require_plan_and_test_plan", "lock_even_for_human")
+    list_keys = ("crucible_tags", "spec_checks", "compliance_policies")
+    known = set(bool_keys) | set(list_keys) | {"require_crucible", "playbook_path", "playbook_paths"}
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"plan_gate has unknown key(s): {', '.join(unknown)}")
+    for bk in bool_keys:
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"plan_gate.{bk} must be a boolean")
+    if "require_crucible" in raw and raw["require_crucible"] is not None:
+        rc = raw["require_crucible"]
+        if not isinstance(rc, str) or rc.strip().lower() not in ("off", "tagged", "all"):
+            errors.append("plan_gate.require_crucible must be one of off, tagged, all")
+    for lk in list_keys:
+        if lk in raw and raw[lk] is not None:
+            val = raw[lk]
+            if not isinstance(val, list) or not all(isinstance(x, str) and x.strip() for x in val):
+                errors.append(f"plan_gate.{lk} must be a list of non-empty strings")
+    if "playbook_path" in raw and raw["playbook_path"] is not None:
+        err = _validate_safe_rel_playbook_path(raw["playbook_path"], "plan_gate.playbook_path")
+        if err:
+            errors.append(err)
+    if "playbook_paths" in raw and raw["playbook_paths"] is not None:
+        pbs = raw["playbook_paths"]
+        if not isinstance(pbs, list):
+            errors.append("plan_gate.playbook_paths must be a list of repo-relative paths")
+        else:
+            for idx, pb in enumerate(pbs):
+                err = _validate_safe_rel_playbook_path(pb, f"plan_gate.playbook_paths[{idx}]")
+                if err:
+                    errors.append(err)
+    return errors
+
+
+def validate_qa_gate_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``qa_gate:`` block in ``eos_repo_config.yaml``."""
+    if cfg is None:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+    raw = cfg.get("qa_gate")
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["qa_gate must be a mapping"]
+
+    errors: list[str] = []
+    bool_keys = (
+        "enabled",
+        "lock_even_for_human",
+        "require_human_review_before_release",
+        "allow_mandated_agent_human_review",
+        "strict_human_only",
+    )
+    list_keys = (
+        "planes",
+        "required_planes",
+        "harnesses",
+        "methodologies",
+        "compliance_policies",
+        "test_plans",
+        "simulation_plans",
+    )
+    known = set(bool_keys) | set(list_keys) | {"playbook_path", "playbook_paths", "surface_rules"}
+    unknown = sorted(str(k) for k in raw if str(k) not in known)
+    if unknown:
+        errors.append(f"qa_gate has unknown key(s): {', '.join(unknown)}")
+    for bk in bool_keys:
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"qa_gate.{bk} must be a boolean")
+    for lk in list_keys:
+        if lk in raw and raw[lk] is not None:
+            val = raw[lk]
+            if not isinstance(val, list) or not all(isinstance(x, str) and x.strip() for x in val):
+                errors.append(f"qa_gate.{lk} must be a list of non-empty strings")
+    if "playbook_path" in raw and raw["playbook_path"] is not None:
+        err = _validate_safe_rel_playbook_path(raw["playbook_path"], "qa_gate.playbook_path")
+        if err:
+            errors.append(err)
+    if "playbook_paths" in raw and raw["playbook_paths"] is not None:
+        pbs = raw["playbook_paths"]
+        if not isinstance(pbs, list):
+            errors.append("qa_gate.playbook_paths must be a list of repo-relative paths")
+        else:
+            for idx, pb in enumerate(pbs):
+                err = _validate_safe_rel_playbook_path(pb, f"qa_gate.playbook_paths[{idx}]")
+                if err:
+                    errors.append(err)
+    if "surface_rules" in raw and raw["surface_rules"] is not None:
+        sr = raw["surface_rules"]
+        if not isinstance(sr, list) or not all(isinstance(r, dict) for r in sr):
+            errors.append("qa_gate.surface_rules must be a list of mappings")
     return errors

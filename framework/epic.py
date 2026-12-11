@@ -112,6 +112,12 @@ OPEN_STATUSES = frozenset({"todo", "in_progress", "blocked", "deferred"})
 MOVED_TO_RE = eos_config.moved_to_re(include_modules=False)
 EPIC_ID_RE = eos_config.epic_id_re()
 MAX_MOVED_HOPS = 5
+EXIT_OK = 0
+EXIT_ERROR = 1
+EXIT_POLICY_BLOCK = 2
+EXIT_AWAITING_HUMAN = 3
+EXIT_AWAITING_APPROVAL = 4
+EXIT_GOVERNANCE_BLOCKED = 5
 EXIT_NEW_BOARD_MESSAGE = 12
 # D is the legacy "dropped" stage of ledgers that predate EOS (legacy D-stage cards).
 # Standing ledger stages (PAP=paper/artifact claims, CRM=contacts/orgs/outreach, IDE=deferred ideas,
@@ -4154,6 +4160,12 @@ def validate(
             rep.errors.extend(eos_config.validate_push_policy_config(repo_cfg))
         if "skills" in repo_cfg and repo_cfg.get("skills") is not None:
             rep.errors.extend(eos_config.validate_skills_catalog_config(repo_cfg))
+        if "leases" in repo_cfg and repo_cfg.get("leases") is not None:
+            rep.errors.extend(eos_config.validate_leases_config(repo_cfg))
+        if "plan_gate" in repo_cfg and repo_cfg.get("plan_gate") is not None:
+            rep.errors.extend(eos_config.validate_plan_gate_config(repo_cfg))
+        if "qa_gate" in repo_cfg and repo_cfg.get("qa_gate") is not None:
+            rep.errors.extend(eos_config.validate_qa_gate_config(repo_cfg))
         if strict and eos_config.require_signed_commits(repo_cfg):
             import eos_worktree as _eos_worktree
 
@@ -16566,6 +16578,12 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     sb_run.add_argument("--network", default="none", choices=("none", "bridge"), help="container network mode (default: none)")
     sb_run.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     sb_run.add_argument("cmd_args", nargs=argparse.REMAINDER, help="command and arguments to run inside the sandbox")
+    sb_rev = sb_sub.add_parser("reviewer", help="run or preview read-only, network-denied reviewer sandbox")
+    sb_rev.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    sb_rev.add_argument("--backend", default="auto", choices=("auto", "oci", "macos"), help="sandbox backend preset (default: auto)")
+    sb_rev.add_argument("--dry-run", dest="dry_run", action="store_true", help="print reviewer sandbox command without executing")
+    sb_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+    sb_rev.add_argument("cmd_args", nargs=argparse.REMAINDER, help="optional read-only command to execute in reviewer sandbox")
 
     rec = sub.add_parser("reclaim", parents=[common], help="inspect or reclaim stalled, offline, or blocking-locked claimed cards")
     rec.add_argument("id", nargs="?", default=None, help="card ID to reclaim (omit when using --check-stalls or --sweep)")
@@ -17498,12 +17516,16 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     kn_flg.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     kn_flg.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
-    wh_p = sub.add_parser("wait-human", parents=[common], help="pause a card waiting on human permission, login, external access, or manual action")
-    wh_p.add_argument("id", help="card ID")
-    wh_p.add_argument("--kind", required=True, choices=("permission", "login", "external_access", "manual_action"), help="awaiting_kind")
-    wh_p.add_argument("--reason", required=True, help="human-readable description of what is needed")
+    wh_p = sub.add_parser("wait-human", help="pause a card waiting on human action or check awaiting status (exit 3 when awaiting human)")
+    wh_p.add_argument("id", nargs="?", default=None, help="card ID (or 'status'/'check' to inspect active human waits)")
+    wh_p.add_argument("--epic", default=None, help="epic folder or _eos/ folder (required when pausing a card)")
+    wh_p.add_argument("--kind", default=None, choices=("permission", "login", "external_access", "manual_action"), help="awaiting_kind")
+    wh_p.add_argument("--reason", default=None, help="human-readable description of what is needed")
     wh_p.add_argument("--actor", default="agent", help="requesting actor (default: agent)")
     wh_p.add_argument("--threshold-minutes", dest="threshold_minutes", type=float, default=15.0, help="single-reminder threshold in minutes (default: 15.0)")
+    wh_p.add_argument("--status", dest="check_status", action="store_true", help="check active human waits (exits 3 if awaiting human, 0 if clear)")
+    wh_p.add_argument("--check", dest="check_status", action="store_true", help="check active human waits (exits 3 if awaiting human, 0 if clear)")
+    wh_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     wh_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     wc_p = sub.add_parser("wait-card", help="$0 stat-gated wait until a claimed or blocked card frees up or unblocks (exits 0=READY/FREED/UNBLOCKED, 1=TIMEOUT, 2=CLOSED)")
@@ -17639,6 +17661,144 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_ls = prs_sub.add_parser("list", help="list configured personas in eos_repo_config.yaml")
     prs_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_p = sub.add_parser("lease", help="optional remote Git CAS leases (refs/eos/leases/<epic>/<card>)")
+    lse_sub = lse_p.add_subparsers(dest="lease_cmd", required=True)
+    lse_acq = lse_sub.add_parser("acquire", aliases=["claim"], help="atomically acquire a remote CAS lease")
+    lse_acq.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_acq.add_argument("--epic", default=None, help="epic ID or path")
+    lse_acq.add_argument("--holder", required=True, help="claiming holder/agent identifier")
+    lse_acq.add_argument("--ttl", dest="ttl_seconds", type=int, default=1800, help="lease TTL in seconds (60..86400; default: 1800)")
+    lse_acq.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_acq.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_acq.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_ren = lse_sub.add_parser("renew", help="renew an active remote CAS lease matching holder + fencing_token")
+    lse_ren.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_ren.add_argument("--epic", default=None, help="epic ID or path")
+    lse_ren.add_argument("--holder", required=True, help="lease holder identifier")
+    lse_ren.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="current positive integer fencing token")
+    lse_ren.add_argument("--ttl", dest="ttl_seconds", type=int, default=1800, help="lease TTL in seconds (60..86400; default: 1800)")
+    lse_ren.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_ren.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_ren.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_rel = lse_sub.add_parser("release", help="release an active remote CAS lease matching holder + fencing_token")
+    lse_rel.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_rel.add_argument("--epic", default=None, help="epic ID or path")
+    lse_rel.add_argument("--holder", required=True, help="lease holder identifier")
+    lse_rel.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="current positive integer fencing token")
+    lse_rel.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_rel.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_rel.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_rev = lse_sub.add_parser("revoke", help="human/maintainer-only revoke of a remote CAS lease (bumps fencing token)")
+    lse_rev.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_rev.add_argument("--epic", default=None, help="epic ID or path")
+    lse_rev.add_argument("--actor", default="human", help="revoking maintainer handle (default: human)")
+    lse_rev.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "agent"), help="actor kind (human required)")
+    lse_rev.add_argument("--reason", required=True, help="mandatory revocation rationale")
+    lse_rev.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_rev.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_rev.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_st = lse_sub.add_parser("status", help="inspect remote CAS lease status (read-only)")
+    lse_st.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_st.add_argument("--epic", default=None, help="epic ID or path")
+    lse_st.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_st.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_st.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    lse_ver = lse_sub.add_parser("verify", help="verify holder + fencing_token against remote CAS lease")
+    lse_ver.add_argument("id", help="card ID (or <EPIC>/<CARD>)")
+    lse_ver.add_argument("--epic", default=None, help="epic ID or path")
+    lse_ver.add_argument("--holder", required=True, help="expected lease holder identifier")
+    lse_ver.add_argument("--fencing-token", dest="fencing_token", type=int, required=True, help="expected positive integer fencing token")
+    lse_ver.add_argument("--remote", default="origin", help="Git remote name (default: origin)")
+    lse_ver.add_argument("--repo", type=Path, default=None, help="repository root")
+    lse_ver.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pg_p = sub.add_parser("plan-gate", help="opt-in digest-bound Spec/Plan-First Gate (.eos-local/plan_qa_receipts.json)")
+    pg_sub = pg_p.add_subparsers(dest="plan_gate_cmd", required=True)
+    for pg_name, pg_help in (
+        ("status", "show spec/plan digest approval status (exits 0=ok, 4=awaiting approval, 5=governance blocked)"),
+        ("check", "enforce spec/plan digest approval gate (exits 0=ok, 4=awaiting approval, 5=governance blocked)"),
+    ):
+        pg_c = pg_sub.add_parser(pg_name, help=pg_help)
+        pg_c.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+        pg_c.add_argument("--epic", default=None, help="optional epic ID or path")
+        pg_c.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
+        pg_c.add_argument("--plan", dest="plans", action="append", default=[], help="optional PLAN.md / TEST_PLAN.md path")
+        pg_c.add_argument("--repo", type=Path, default=None, help="repository root")
+        pg_c.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pg_app = pg_sub.add_parser("approve", help="record digest-bound spec/plan approval receipt")
+    pg_app.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    pg_app.add_argument("--epic", default=None, help="optional epic ID or path")
+    pg_app.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
+    pg_app.add_argument("--plan", dest="plans", action="append", default=[], help="optional PLAN.md / TEST_PLAN.md path")
+    pg_app.add_argument("--actor", default="human", help="approving actor handle (default: human)")
+    pg_app.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "cross_model_verifier", "agent"), help="actor kind")
+    pg_app.add_argument("--approver-model-family", dest="approver_model_family", default="", help="approver model family (for cross-model check)")
+    pg_app.add_argument("--writer-model-family", dest="writer_model_family", default="", help="writer model family (for cross-model check)")
+    pg_app.add_argument("--crucible-verdict", dest="crucible_verdict", default=None, choices=("pass", "fail"), help="optional Crucible verdict")
+    pg_app.add_argument("--override", action="store_true", help="human-only override (requires --override-reason)")
+    pg_app.add_argument("--override-reason", dest="override_reason", default="", help="mandatory reason for human override")
+    pg_app.add_argument("--repo", type=Path, default=None, help="repository root")
+    pg_app.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    pg_rec = pg_sub.add_parser("record", help="record spec-stage evaluation check receipt (coding_standards, compliance, safety, etc.)")
+    pg_rec.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    pg_rec.add_argument("--epic", default=None, help="optional epic ID or path")
+    pg_rec.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
+    pg_rec.add_argument("--plan", dest="plans", action="append", default=[], help="optional PLAN.md / TEST_PLAN.md path")
+    pg_rec.add_argument("--check", dest="check_id", required=True, help="spec check ID (e.g. coding_standards, compliance:hipaa, reuse_and_integration)")
+    pg_rec.add_argument("--pass", dest="passed", action="store_true", default=True, help="mark check passed (default)")
+    pg_rec.add_argument("--fail", dest="passed", action="store_false", help="mark check failed")
+    pg_rec.add_argument("--harness", dest="harness_id", default="", help="optional harness identifier")
+    pg_rec.add_argument("--actor", default="human", help="recording actor handle")
+    pg_rec.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "cross_model_verifier", "agent"), help="actor kind")
+    pg_rec.add_argument("--notes", default="", help="optional check notes")
+    pg_rec.add_argument("--repo", type=Path, default=None, help="repository root")
+    pg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    qg_p = sub.add_parser("qa-gate", help="opt-in monotonic pluggable pre-ship QA / Safety / Compliance gate")
+    qg_sub = qg_p.add_subparsers(dest="qa_gate_cmd", required=True)
+    for qg_name, qg_help in (
+        ("status", "show pre-ship QA gate status (exits 0=ok, 4=awaiting QA/stale, 5=governance blocked)"),
+        ("check", "enforce pre-ship QA gate (exits 0=ok, 4=awaiting QA/stale, 5=governance blocked)"),
+    ):
+        qg_c = qg_sub.add_parser(qg_name, help=qg_help)
+        qg_c.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+        qg_c.add_argument("--epic", default=None, help="optional epic ID or path")
+        qg_c.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
+        qg_c.add_argument("--repo", type=Path, default=None, help="repository root")
+        qg_c.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    qg_rec = qg_sub.add_parser("record", help="record HEAD + surface + playbook-bound QA receipt")
+    qg_rec.add_argument("id", nargs="?", default=None, help="optional card ID (or <EPIC>/<CARD>)")
+    qg_rec.add_argument("--epic", default=None, help="optional epic ID or path")
+    qg_rec.add_argument("--spec", dest="specs", action="append", default=[], help="linked repo-relative spec path")
+    qg_rec.add_argument("--check", dest="check_id", required=True, help="QA check ID (plane, methodology, harness, compliance, test_plan, simulation_plan)")
+    qg_rec.add_argument("--pass", dest="passed", action="store_true", default=True, help="mark QA check passed (default)")
+    qg_rec.add_argument("--fail", dest="passed", action="store_false", help="mark QA check failed")
+    qg_rec.add_argument("--harness", dest="harness_id", default="", help="optional QA harness identifier")
+    qg_rec.add_argument("--actor", default="human", help="recording actor handle")
+    qg_rec.add_argument("--actor-kind", dest="actor_kind", default="human", choices=("human", "mandated_agent", "cross_model_verifier", "agent"), help="actor kind")
+    qg_rec.add_argument("--notes", default="", help="optional QA notes")
+    qg_rec.add_argument("--override", action="store_true", help="human-only override (requires --override-reason)")
+    qg_rec.add_argument("--override-reason", dest="override_reason", default="", help="mandatory reason for human override")
+    qg_rec.add_argument("--repo", type=Path, default=None, help="repository root")
+    qg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
+    dg_p = sub.add_parser("digest", help="$0 offline weekly maintainer digest & merged-PR lessons extractor")
+    dg_p.add_argument("--weekly", action="store_true", help="emit weekly maintainer digest (default)")
+    dg_p.add_argument("--lessons", action="store_true", help="extract merged-PR & rewind negative-memory lessons only")
+    dg_p.add_argument("--days", type=int, default=7, help="lookback window in days (1..365; default: 7)")
+    dg_p.add_argument("--include-private", dest="include_private", action="store_true", help="include private epics/streams (default: excluded per PRIV-06)")
+    dg_p.add_argument("--summarize", action="store_true", help="optionally summarize via eos_llm_router summarizer_and_digest if configured")
+    dg_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    dg_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
     # Allow enabled optional modules to register their own CLI subcommands dynamically.
     try:
@@ -19943,6 +20103,21 @@ def main(argv: list[str] | None = None) -> int:
                     if args.as_json:
                         print(json.dumps({"returncode": rc, "repo_root": str(repo_root), "command": cmd_parts, "local_nice": bool(args.local_nice), "network": args.network}, indent=2))
                     return int(rc)
+                if args.sandbox_cmd == "reviewer":
+                    cmd_parts = list(args.cmd_args or [])
+                    if cmd_parts and cmd_parts[0] == "--":
+                        cmd_parts = cmd_parts[1:]
+                    res = eos_sandbox.run_reviewer_sandbox(
+                        repo_root,
+                        cmd_parts or None,
+                        backend=args.backend,
+                        dry_run=bool(args.dry_run),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(eos_sandbox.format_reviewer_sandbox_result(res))
+                    return int(res.get("returncode", 0))
             except (ValueError, FileNotFoundError, NotADirectoryError, OSError) as exc:
                 raise EosError(str(exc)) from exc
             return 2
@@ -20737,6 +20912,250 @@ def main(argv: list[str] | None = None) -> int:
                             )
                 return 0
             return 2
+        if args.cmd == "lease":
+            import eos_remote_leases as _eos_leases  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            raw_id = str(args.id or "").strip()
+            epic_arg = getattr(args, "epic", None)
+            card_arg = raw_id
+            if "/" in raw_id and not epic_arg:
+                epic_arg, card_arg = raw_id.split("/", 1)
+            if not epic_arg:
+                raise EosError("--epic (or <EPIC_ID>/<CARD_ID>) is required for `epic.py lease`")
+            try:
+                if args.lease_cmd in ("acquire", "claim"):
+                    res = _eos_leases.acquire_remote_lease(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        holder=args.holder,
+                        ttl_seconds=int(args.ttl_seconds),
+                        remote=args.remote,
+                    )
+                elif args.lease_cmd == "renew":
+                    res = _eos_leases.renew_remote_lease(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        holder=args.holder,
+                        fencing_token=int(args.fencing_token),
+                        ttl_seconds=int(args.ttl_seconds),
+                        remote=args.remote,
+                    )
+                elif args.lease_cmd == "release":
+                    res = _eos_leases.release_remote_lease(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        holder=args.holder,
+                        fencing_token=int(args.fencing_token),
+                        remote=args.remote,
+                    )
+                elif args.lease_cmd == "revoke":
+                    res = _eos_leases.revoke_remote_lease(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        reason=args.reason,
+                        remote=args.remote,
+                    )
+                elif args.lease_cmd == "status":
+                    res = _eos_leases.inspect_remote_lease(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        remote=args.remote,
+                    )
+                elif args.lease_cmd == "verify":
+                    res = _eos_leases.verify_fencing_token(
+                        repo_root,
+                        epic_arg,
+                        card_arg,
+                        holder=args.holder,
+                        fencing_token=int(args.fencing_token),
+                        remote=args.remote,
+                    )
+                else:
+                    return EXIT_POLICY_BLOCK
+            except _eos_leases.RemoteLeasePermissionError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": EXIT_GOVERNANCE_BLOCKED, "error": str(exc)}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return EXIT_GOVERNANCE_BLOCKED
+            except _eos_leases.RemoteLeaseError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": EXIT_ERROR, "error": str(exc), "details": exc.details}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return EXIT_ERROR
+
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                if args.lease_cmd == "status":
+                    print(f"lease {res['ref']}: status={res.get('status')} active={res.get('active_and_unexpired')} remote_enabled={res.get('remote_enabled')}")
+                elif args.lease_cmd == "verify":
+                    print(f"lease verify {res['ref']}: valid={res.get('valid')} code={res.get('code')}")
+                else:
+                    print(f"lease {args.lease_cmd} {res['ref']}: ok={res.get('ok')} decision={res.get('decision')} token={res.get('fencing_token')}")
+            return EXIT_OK if res.get("ok", True) else EXIT_ERROR
+        if args.cmd == "plan-gate":
+            import eos_plan_gate as _eos_plan_gate  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            raw_id = str(getattr(args, "id", None) or "").strip() or None
+            epic_arg = getattr(args, "epic", None)
+            card_arg = raw_id
+            if raw_id and "/" in raw_id and not epic_arg:
+                epic_arg, card_arg = raw_id.split("/", 1)
+            try:
+                if args.plan_gate_cmd in ("status", "check"):
+                    res = _eos_plan_gate.check_plan_gate(
+                        repo_root,
+                        epic_id=epic_arg,
+                        card_id=card_arg,
+                        spec_paths=list(args.specs or ()),
+                        plan_paths=list(args.plans or ()),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"plan-gate {res['uid']}: decision={res['decision']} exit_code={res['exit_code']}")
+                    return int(res["exit_code"])
+                if args.plan_gate_cmd == "approve":
+                    res = _eos_plan_gate.approve_plan_gate(
+                        repo_root,
+                        epic_id=epic_arg,
+                        card_id=card_arg,
+                        spec_paths=list(args.specs or ()),
+                        plan_paths=list(args.plans or ()),
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        approver_model_family=args.approver_model_family,
+                        writer_model_family=args.writer_model_family,
+                        crucible_verdict=args.crucible_verdict,
+                        override=bool(args.override),
+                        override_reason=args.override_reason,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"plan-gate approved {res['uid']}: digest={res['approved_digest'][:16]}")
+                    return EXIT_OK
+                if args.plan_gate_cmd == "record":
+                    res = _eos_plan_gate.record_plan_check_receipt(
+                        repo_root,
+                        epic_id=epic_arg,
+                        card_id=card_arg,
+                        spec_paths=list(args.specs or ()),
+                        plan_paths=list(args.plans or ()),
+                        check_id=args.check_id,
+                        passed=bool(args.passed),
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        harness_id=args.harness_id,
+                        notes=args.notes,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"plan-gate recorded {res['uid']} [{res['check_id']}]: passed={res['passed']}")
+                    return EXIT_OK
+            except _eos_plan_gate.PlanGatePermissionError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": EXIT_GOVERNANCE_BLOCKED, "error": str(exc)}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return EXIT_GOVERNANCE_BLOCKED
+            except _eos_plan_gate.PlanGateError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": exc.exit_code, "error": str(exc)}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return int(exc.exit_code)
+            return EXIT_POLICY_BLOCK
+        if args.cmd == "qa-gate":
+            import eos_plan_gate as _eos_plan_gate  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            raw_id = str(getattr(args, "id", None) or "").strip() or None
+            epic_arg = getattr(args, "epic", None)
+            card_arg = raw_id
+            if raw_id and "/" in raw_id and not epic_arg:
+                epic_arg, card_arg = raw_id.split("/", 1)
+            try:
+                if args.qa_gate_cmd in ("status", "check"):
+                    res = _eos_plan_gate.check_qa_gate(
+                        repo_root,
+                        epic_id=epic_arg,
+                        card_id=card_arg,
+                        spec_paths=list(args.specs or ()),
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"qa-gate {res['uid']}: decision={res['decision']} exit_code={res['exit_code']}")
+                    return int(res["exit_code"])
+                if args.qa_gate_cmd == "record":
+                    res = _eos_plan_gate.record_qa_receipt(
+                        repo_root,
+                        epic_id=epic_arg,
+                        card_id=card_arg,
+                        spec_paths=list(args.specs or ()),
+                        check_id=args.check_id,
+                        passed=bool(args.passed),
+                        actor=args.actor,
+                        actor_kind=args.actor_kind,
+                        harness_id=args.harness_id,
+                        notes=args.notes,
+                        override=bool(args.override),
+                        override_reason=args.override_reason,
+                    )
+                    if args.as_json:
+                        print(json.dumps(res, indent=2))
+                    else:
+                        print(f"qa-gate recorded {res['uid']} [{res['check_id']}]: passed={res['passed']}")
+                    return EXIT_OK
+            except _eos_plan_gate.PlanGatePermissionError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": EXIT_GOVERNANCE_BLOCKED, "error": str(exc)}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return EXIT_GOVERNANCE_BLOCKED
+            except _eos_plan_gate.PlanGateError as exc:
+                if args.as_json:
+                    print(json.dumps({"ok": False, "code": exc.code, "exit_code": exc.exit_code, "error": str(exc)}, indent=2))
+                else:
+                    print(f"ERROR: {exc}", file=sys.stderr)
+                return int(exc.exit_code)
+            return EXIT_POLICY_BLOCK
+        if args.cmd == "digest":
+            import eos_digest as _eos_digest  # noqa: PLC0415
+
+            repo_root = _resolve_cli_repo_root(getattr(args, "repo", None))
+            exclude_priv = not bool(getattr(args, "include_private", False))
+            if bool(getattr(args, "lessons", False)):
+                res = _eos_digest.extract_merged_pr_lessons(
+                    repo_root,
+                    days=int(args.days),
+                    exclude_private=exclude_priv,
+                )
+            else:
+                res = _eos_digest.build_weekly_digest(
+                    repo_root,
+                    days=int(args.days),
+                    exclude_private=exclude_priv,
+                    summarize=bool(getattr(args, "summarize", False)),
+                )
+            if args.as_json:
+                print(json.dumps(res, indent=2))
+            else:
+                sys.stdout.write(str(res.get("markdown") or ""))
+            return EXIT_OK
         if args.cmd == "kill-switch":
             import eos_board as _eos_board
 
@@ -22016,6 +22435,39 @@ def main(argv: list[str] | None = None) -> int:
                     f"{wc_payload['status']} (status={wc_payload.get('card_status')}, exit={wc_rc})"
                 )
             return int(wc_rc)
+        if args.cmd == "wait-human":
+            raw_wh_id = str(getattr(args, "id", None) or "").strip()
+            is_status_check = bool(getattr(args, "check_status", False)) or raw_wh_id.lower() in ("status", "check")
+            if is_status_check:
+                import eos_human_wait as _eos_human_wait  # noqa: PLC0415
+
+                wh_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+                active = _eos_human_wait.list_active_human_waits(wh_repo)
+                epic_filter = str(getattr(args, "epic", None) or "").strip()
+                if epic_filter:
+                    ep_name = Path(epic_filter).name if Path(epic_filter).exists() else epic_filter
+                    if ep_name == "_eos":
+                        ep_name = Path(epic_filter).parent.name
+                    active = [w for w in active if str(w.get("epic_id") or "") == ep_name]
+                if raw_wh_id and raw_wh_id.lower() not in ("status", "check"):
+                    active = [w for w in active if str(w.get("card_id") or "") == raw_wh_id]
+                rc_wh = EXIT_AWAITING_HUMAN if active else EXIT_OK
+                payload_wh = {
+                    "ok": len(active) == 0,
+                    "awaiting_human": len(active) > 0,
+                    "exit_code": rc_wh,
+                    "count": len(active),
+                    "active_waits": active,
+                }
+                if args.as_json:
+                    print(json.dumps(payload_wh, indent=2))
+                else:
+                    if active:
+                        summary = ", ".join(f"{w.get('epic_id')}/{w.get('card_id')} [{w.get('awaiting_kind')}]" for w in active)
+                        print(f"awaiting_human ({len(active)}): {summary}")
+                    else:
+                        print("awaiting_human (0): clear")
+                return rc_wh
         epic = load_epic(args.epic)
         shared_epic = resolve_shared_epic(epic)
         if args.cmd == "validate":
@@ -22638,9 +23090,12 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"WARN: {w}")
             return 1 if n_missing else 0
         if args.cmd == "wait-human":
+            raw_wh_id = str(getattr(args, "id", None) or "").strip()
+            if not raw_wh_id or not getattr(args, "kind", None) or not getattr(args, "reason", None):
+                raise EosError("wait-human requires <id>, --kind, and --reason (or --status / --check)")
             res = wait_human_card(
                 epic,
-                args.id,
+                raw_wh_id,
                 awaiting_kind=args.kind,
                 reason=args.reason,
                 actor=args.actor,
@@ -22649,7 +23104,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.as_json:
                 print(json.dumps(res, indent=2))
             else:
-                print(f"waiting_for_human {args.id} [{res['awaiting_kind']}]: {res['reason']}")
+                print(f"waiting_for_human {raw_wh_id} [{res['awaiting_kind']}]: {res['reason']}")
             return 0
         if args.cmd == "resume-human":
             res = resume_human_card(

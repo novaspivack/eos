@@ -21,6 +21,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -580,13 +581,191 @@ def run_in_sandbox(
     return int(proc.returncode)
 
 
+REVIEWER_MACOS_SEATBELT_PROFILE = """(version 1)
+(deny default)
+(allow process-exec process-fork)
+(allow sysctl-read)
+(allow mach-lookup)
+(deny network*)
+(allow file-read*)
+(deny file-write*)
+(allow file-write*
+    (subpath "/tmp")
+    (subpath "/private/tmp")
+    (literal "/dev/null")
+    (literal "/dev/stdout")
+    (literal "/dev/stderr"))
+"""
+
+_REVIEWER_BACKENDS: frozenset[str] = frozenset({"auto", "oci", "docker", "macos", "sandbox-exec"})
+
+
+def build_reviewer_sandbox_command(
+    repo_root: Path | str,
+    command: Sequence[str] | str | None = None,
+    *,
+    backend: str = "auto",
+    profile: dict[str, Any] | None = None,
+    interactive: bool = False,
+    image: str = SANDBOX_IMAGE,
+) -> dict[str, Any]:
+    """Build a read-only, network-denied reviewer sandbox command (OCI or macOS ``sandbox-exec``)."""
+    resolved_root = _validate_repo_root(repo_root)
+    raw_backend = str(backend or "auto").strip().lower()
+    if raw_backend not in _REVIEWER_BACKENDS:
+        raise ValueError(
+            f"Unsupported reviewer sandbox backend {backend!r}; expected one of auto, oci, macos"
+        )
+
+    if raw_backend == "auto":
+        if sys.platform == "darwin" and shutil.which("sandbox-exec"):
+            eff_backend = "macos"
+        else:
+            eff_backend = "oci"
+    elif raw_backend in ("oci", "docker"):
+        eff_backend = "oci"
+    else:
+        eff_backend = "macos"
+
+    cmd_parts = _normalize_command(command) or ["git", "status", "--short"]
+    eff_profile = (
+        dict(profile)
+        if isinstance(profile, dict)
+        else eos_device.load_effective_device_profile(resolved_root, allow_detect=False)
+    )
+
+    if eff_backend == "macos":
+        seatbelt_profile = REVIEWER_MACOS_SEATBELT_PROFILE.strip()
+        argv = ["sandbox-exec", "-p", seatbelt_profile, *cmd_parts]
+        return {
+            "ok": True,
+            "preset": "reviewer",
+            "backend": "macos",
+            "read_only": True,
+            "network": "none",
+            "repo_root": str(resolved_root),
+            "command": cmd_parts,
+            "argv": argv,
+            "seatbelt_profile": seatbelt_profile,
+            "env": build_resource_throttle_env(eff_profile),
+        }
+
+    image_token = _validate_cli_token(image, "image")
+    argv = ["docker", "run", "--rm"]
+    if interactive:
+        argv.extend(["-i", "-t"])
+    argv.extend(
+        [
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--pids-limit=256",
+            "--read-only",
+            "--network=none",
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=256m",
+            "--workdir",
+            "/workspace",
+            "--mount",
+            f"type=bind,src={resolved_root},dst=/workspace,readonly",
+        ]
+    )
+
+    cores = _extract_positive_int(eff_profile.get("cpu_cores"))
+    if cores is not None:
+        argv.append(f"--cpus={cores}")
+    ram_str = _format_positive_ram_gb(eff_profile.get("ram_gb"))
+    if ram_str is not None:
+        argv.append(f"--memory={ram_str}g")
+
+    argv.extend(["-e", "HOME=/tmp/eos-reviewer-home"])
+    throttle_env = build_resource_throttle_env(eff_profile)
+    for key, val in throttle_env.items():
+        argv.extend(["-e", f"{key}={val}"])
+
+    argv.append(image_token)
+    argv.extend(cmd_parts)
+    return {
+        "ok": True,
+        "preset": "reviewer",
+        "backend": "oci",
+        "read_only": True,
+        "network": "none",
+        "repo_root": str(resolved_root),
+        "command": cmd_parts,
+        "argv": argv,
+        "seatbelt_profile": None,
+        "env": throttle_env,
+    }
+
+
+def run_reviewer_sandbox(
+    repo_root: Path | str,
+    command: Sequence[str] | str | None = None,
+    *,
+    backend: str = "auto",
+    dry_run: bool = False,
+    interactive: bool = False,
+    image: str = SANDBOX_IMAGE,
+) -> dict[str, Any]:
+    """Preview (``dry_run=True``) or execute the read-only, network-denied reviewer sandbox."""
+    spec = build_reviewer_sandbox_command(
+        repo_root,
+        command,
+        backend=backend,
+        interactive=interactive,
+        image=image,
+    )
+    if dry_run:
+        return {
+            **spec,
+            "dry_run": True,
+            "executed": False,
+            "returncode": 0,
+        }
+
+    merged_env = dict(os.environ)
+    merged_env.update(spec.get("env") or {})
+    proc = subprocess.run(
+        spec["argv"],
+        cwd=spec["repo_root"],
+        env=merged_env,
+        check=False,
+    )
+    return {
+        **spec,
+        "dry_run": False,
+        "executed": True,
+        "returncode": int(proc.returncode),
+        "ok": int(proc.returncode) == 0,
+    }
+
+
+def format_reviewer_sandbox_result(res: dict[str, Any]) -> str:
+    """Format ``run_reviewer_sandbox()`` / ``build_reviewer_sandbox_command()`` for CLI display."""
+    argv_disp = " ".join(shlex.quote(str(a)) for a in (res.get("argv") or []))
+    lines = [
+        f"EOS Reviewer Sandbox ({res.get('repo_root', '')})",
+        f"  backend:   {res.get('backend')} (read_only={res.get('read_only')}, network={res.get('network')})",
+        f"  dry_run:   {bool(res.get('dry_run', False))}",
+        f"  command:   {' '.join(str(x) for x in (res.get('command') or []))}",
+        f"  argv:      {argv_disp}",
+    ]
+    if "returncode" in res:
+        lines.append(f"  exit_code: {res['returncode']}")
+    return "\n".join(lines)
+
+
 __all__ = [
+    "REVIEWER_MACOS_SEATBELT_PROFILE",
     "SANDBOX_IMAGE",
     "build_docker_run_args",
     "build_local_nice_command",
     "build_resource_throttle_env",
+    "build_reviewer_sandbox_command",
+    "format_reviewer_sandbox_result",
     "format_sandbox_status",
     "run_in_sandbox",
+    "run_reviewer_sandbox",
     "sandbox_status",
     "write_safe_devcontainer",
 ]
