@@ -268,9 +268,10 @@ def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path
         assert len(rendered["scope"]) >= 250
 
     bps = eos_blueprints.list_blueprints()
-    assert len(bps) == 14
+    assert len(bps) == 15
     bp_by_name = {b["name"]: b for b in bps}
     assert "knowledge-curator-loop" in bp_by_name
+    assert "evaluator-optimizer" in bp_by_name
 
     for bp in bps:
         raw_bp = eos_blueprints.load_blueprint(bp["name"])
