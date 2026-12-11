@@ -30,6 +30,7 @@ Choose at least **two** strategies per cycle based on the shape of the roadblock
 | **5. Anomaly-First & Minimal Counterexample** | Treat the exception or failing edge case as primary data, shrink to a minimal counterexample, and derive the theorem or invariant from what breaks | Lean 4 proofs, distributed race conditions, subtle data/model anomalies |
 | **6. Scientific Differential Debugging** | Freeze minimal deterministic repro, `git bisect`, write `>= 3` competing root-cause hypotheses + cheapest discriminating probes before touching code | Gnarly Heisenbugs, flaky CI, state/cache corruption after `>= 2` failed fixes |
 | **7. Genuine Innovation & Novelty Check** | Audit prior art & existing IP first (via `researcher` capability / `eos recall`), reject ideas that are already known (`known`/`restatement`), and generate structural novelty via **unification at a deeper level**, **abstraction at a higher level**, constraint-flipping, and cold novelty review | Inventing genuinely new algorithms, theories, architectures, protocols, or IP-clean designs |
+| **8. Multi-Round Dialectical Panel** *(Genius Team, Tiger Team, Simulated User/Consumer Panel, Historical/Iconic Thinker Lenses)* | Convene a tailored panel (**`>= 3` members, default `5`, or as many as desired**) with a **Moderator** (who introduces the panel, drives toward the goal, ensures zero dropped threads/unanswered questions, and determines the final ruling if consensus is not reached) for **3–10 consecutively numbered dialectical rounds**, preserving full round-by-round Panel Notes | Theoretical breakthroughs, high-stakes Tiger Team crises, mock-user UI/UX/spec/release feedback, and major design reviews |
 
 ---
 
@@ -64,6 +65,18 @@ python3 eos/epic.py blueprint apply breakthrough-discovery --epic specs/EPIC_001
 ```sh
 python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template breakthrough-spike --var problem="Your stalled bug or theorem" --json
 ```
+
+### Launch a Multi-Round Dialectical Panel (Genius Team, Tiger Team, or Simulated User Panel)
+
+```sh
+python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture or research question" --var panel_type=genius_team --var panelists="Physicist, Mathematician, Information Theorist, Philosopher" --var min_rounds=3 --var max_rounds=10
+```
+
+```sh
+python3 eos/epic.py new --epic specs/EPIC_001_APP --auto-id --template dialectical-panel --var topic="Onboarding & Dashboard UX Review" --var panel_type=user_panel --var panelists="First-Time User, Power User, Enterprise Security Buyer, Mobile User" --json
+```
+
+*(When modeling panelists after historical or iconic thinkers' published reasoning styles — e.g., Einstein, Heisenberg, Shannon, or Dieter Rams — label them clearly as simulated analytical lenses and evaluate every resulting claim on its own evidence.)*
 
 ### Query Recommendations Directly (`$0` Offline)
 

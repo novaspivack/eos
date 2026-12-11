@@ -8,10 +8,7 @@ _None._
 
 ## In progress
 
-- [S1-12](../work/S1-12.md) — Optional Generic SDLC Persona Catalog (7 Roles incl. Composable Researcher), Read-Only Containment Hardening (SEC-01..05), REPO_MAP Brief & product-onramp.yaml · gate G1
-- [S1-13](../work/S1-13.md) — Autopilot Persona & Model Routing, Bounded Consult-Before-Reject (--kind consult) & Opt-In Gherkin AC (plan_gate) · gate G1
-- [S1-14](../work/S1-14.md) — Pure-Stdlib $0 Offline Backlog Hygiene (framework/eos_hygiene.py) & PRIV-06 Partitioning Fix in eos_backlog.py · gate G1
-- [S1-15](../work/S1-15.md) — Safe Bulk Card Operations Engine (framework/eos_bulk.py + epic.py bulk) · gate G1
+- [S3-06](../work/S3-06.md) — Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, Assistant Knowledge, Handbooks, CHANGELOG, README/QUICKSTART & 14-File docs/i18n/ · gate G3
 - [S4-03](../work/S4-03.md) — Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag v1.10.0, PyPI/MCP/Release/Discussion #5 & Workstation Upgrade · gate G4
 
 ## Blocked
@@ -22,9 +19,7 @@ _None._
 
 ### G1
 
-Open cards on this gate: 4 of 15; open cards upstream of them: 0.
-
-Longest open chain (1 cards): S1-12 (in_progress)
+All 15 cards on this gate are done or dropped.
 
 ### G2
 
@@ -32,19 +27,19 @@ All 3 cards on this gate are done or dropped.
 
 ### G3
 
-Open cards on this gate: 1 of 6; open cards upstream of them: 4.
+Open cards on this gate: 1 of 6; open cards upstream of them: 0.
 
-Longest open chain (2 cards): S1-12 (in_progress) → S3-06 (todo)
+Longest open chain (1 cards): S3-06 (in_progress)
 
 ### G4
 
-Open cards on this gate: 1 of 3; open cards upstream of them: 5.
+Open cards on this gate: 1 of 3; open cards upstream of them: 1.
 
-Longest open chain (3 cards): S1-12 (in_progress) → S3-06 (todo) → S4-03 (in_progress)
+Longest open chain (2 cards): S3-06 (in_progress) → S4-03 (in_progress)
 
 ### Longest open chain overall
 
-3 cards: S1-12 (in_progress) → S3-06 (todo) → S4-03 (in_progress)
+2 cards: S3-06 (in_progress) → S4-03 (in_progress)
 
 ## Graph (open cards only; done and dropped cards omitted)
 
@@ -54,21 +49,11 @@ graph TD
   classDef in_progress fill:#dbeafe,stroke:#1d4ed8
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_12["S1-12 · Optional Generic SDLC Persona Catalog (7 Roles incl. Compos…"]:::in_progress
-    S1_13["S1-13 · Autopilot Persona & Model Routing, Bounded Consult-Before-R…"]:::in_progress
-    S1_14["S1-14 · Pure-Stdlib $0 Offline Backlog Hygiene (framework/eos_hygie…"]:::in_progress
-    S1_15["S1-15 · Safe Bulk Card Operations Engine (framework/eos_bulk.py + e…"]:::in_progress
-  end
   subgraph stage_S3 [S3]
-    S3_06["S3-06 · Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, As…"]:::todo
+    S3_06["S3-06 · Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, As…"]:::in_progress
   end
   subgraph stage_S4 [S4]
     S4_03["S4-03 · Gates 5 & 6 — Full Local Verification Suite, Green CI, Tag…"]:::in_progress
   end
-  S1_12 --> S3_06
-  S1_13 --> S3_06
-  S1_14 --> S3_06
-  S1_15 --> S3_06
   S3_06 --> S4_03
 ```

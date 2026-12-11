@@ -8,11 +8,11 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 0 | 4 | 0 | 11 | 0 | 0 | 0 | 15 |
+| S1 | 0 | 0 | 0 | 15 | 0 | 0 | 0 | 15 |
 | S2 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
-| S3 | 1 | 0 | 0 | 5 | 0 | 0 | 0 | 6 |
+| S3 | 0 | 1 | 0 | 5 | 0 | 0 | 0 | 6 |
 | S4 | 0 | 1 | 0 | 2 | 0 | 0 | 0 | 3 |
-| **Total** | **1** | **5** | **0** | **21** | **0** | **0** | **0** | **27** |
+| **Total** | **0** | **2** | **0** | **25** | **0** | **0** | **0** | **27** |
 
 ## Spec coverage
 
@@ -37,10 +37,10 @@
 | [S1-09](../work/S1-09.md) | GitHub-Issues-Native Turnkey Flow (gh work-issue) & Outside-Contributor Fork Mode (Per-Contributor Claim Caps + Fork Coordinator Action) | done | — | github-issues-fork | — | G1 | S1-06 |
 | [S1-10](../work/S1-10.md) | Opt-In Digest-Bound Plan-First Gate, Network-Denied Reviewer Sandbox, Standardized Exit Codes (3/4/5) & /bin/zsh Weekly Digest/Lessons | done | — | plan-sandbox-digest | — | G1 | S1-07, S1-08, S1-09 |
 | [S1-11](../work/S1-11.md) | Related Repos & External Code Catalog (eos_cross_repo.py) + Offline-First Dependency & Version Hygiene Check (eos_deps.py) | done | — | related-repos-deps | — | G1 | S1-06 |
-| [S1-12](../work/S1-12.md) | Optional Generic SDLC Persona Catalog (7 Roles incl. Composable Researcher), Read-Only Containment Hardening (SEC-01..05), REPO_MAP Brief & product-onramp.yaml | in_progress | — | personas-onramp | — | G1 | — |
-| [S1-13](../work/S1-13.md) | Autopilot Persona & Model Routing, Bounded Consult-Before-Reject (--kind consult) & Opt-In Gherkin AC (plan_gate) | in_progress | — | autopilot-consult-gherkin | — | G1 | — |
-| [S1-14](../work/S1-14.md) | Pure-Stdlib $0 Offline Backlog Hygiene (framework/eos_hygiene.py) & PRIV-06 Partitioning Fix in eos_backlog.py | in_progress | — | backlog-hygiene | — | G1 | — |
-| [S1-15](../work/S1-15.md) | Safe Bulk Card Operations Engine (framework/eos_bulk.py + epic.py bulk) | in_progress | — | bulk-ops | — | G1 | — |
+| [S1-12](../work/S1-12.md) | Optional Generic SDLC Persona Catalog (7 Roles incl. Composable Researcher), Read-Only Containment Hardening (SEC-01..05), REPO_MAP Brief & product-onramp.yaml | done | — | personas-onramp | — | G1 | — |
+| [S1-13](../work/S1-13.md) | Autopilot Persona & Model Routing, Bounded Consult-Before-Reject (--kind consult) & Opt-In Gherkin AC (plan_gate) | done | — | autopilot-consult-gherkin | — | G1 | — |
+| [S1-14](../work/S1-14.md) | Pure-Stdlib $0 Offline Backlog Hygiene (framework/eos_hygiene.py) & PRIV-06 Partitioning Fix in eos_backlog.py | done | — | backlog-hygiene | — | G1 | — |
+| [S1-15](../work/S1-15.md) | Safe Bulk Card Operations Engine (framework/eos_bulk.py + epic.py bulk) | done | — | bulk-ops | — | G1 | — |
 
 ### S2
 
@@ -59,7 +59,7 @@
 | [S3-03](../work/S3-03.md) | v1.9.4 Version Manifests, Surgical Rules Sync (Under CI Budget), MODEL_ROUTING_AND_API_KEYS_HANDBOOK + Core Handbooks, Assistant Knowledge & Docs | done | — | docs-rules-manifests | — | G3 | S1-03, S1-06, S2-01, S2-02, S3-01, S3-02 |
 | [S3-04](../work/S3-04.md) | 14-File docs/i18n/ Front-Door SHA-256 Translation Sync for EOS v1.9.4 | done | — | docs-i18n | — | G3 | S3-03 |
 | [S3-05](../work/S3-05.md) | Option C Docs, Handbooks, SECURITY.md, Assistant Knowledge, 14-File docs/i18n/ & VERIFICATION.md Sync (63 Lean 4 / 10 TLA+) | done | — | docs-option-c | — | G3 | S2-03 |
-| [S3-06](../work/S3-06.md) | Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, Assistant Knowledge, Handbooks, CHANGELOG, README/QUICKSTART & 14-File docs/i18n/ | todo | — | v1100-version-docs-i18n | — | G3 | S1-12, S1-13, S1-14, S1-15 |
+| [S3-06](../work/S3-06.md) | Promote Version 1.9.4 -> 1.10.0 Across All 13 Manifests, Assistant Knowledge, Handbooks, CHANGELOG, README/QUICKSTART & 14-File docs/i18n/ | in_progress | — | v1100-version-docs-i18n | — | G3 | S1-12, S1-13, S1-14, S1-15 |
 
 ### S4
 

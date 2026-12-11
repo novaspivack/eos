@@ -2297,10 +2297,15 @@ def recommend_methodologies(
         )
     )
 
+    panel_or_review = bool(
+        card_tags
+        & {"panel", "dialectical", "genius-team", "tiger-team", "user-panel", "debate", "brainstorm", "consensus", "ui-review", "spec-review"}
+    )
+
     combined_query = " ".join(p for p in card_parts if p).strip()
     query_tokens = _extract_tokens(combined_query)
     query_lower = _clean_single_line(query_text, max_len=160).lower()
-    if not query_tokens and not card_tags and not stuck_or_breakthrough:
+    if not query_tokens and not card_tags and not stuck_or_breakthrough and not panel_or_review:
         return []
 
     catalog = index_available_methodologies(
@@ -2312,15 +2317,18 @@ def recommend_methodologies(
     scored: list[tuple[int, int, str, str, dict[str, Any]]] = []
     for entry in catalog:
         score = _score_entry(entry, query_tokens, query_lower, card_tags, card_stage)
+        ename = str(entry.get("name") or "").strip().lower()
+        eid = str(entry.get("id") or "").strip().lower()
         if stuck_or_breakthrough:
-            ename = str(entry.get("name") or "").strip().lower()
-            eid = str(entry.get("id") or "").strip().lower()
             if (
                 "breakthrough-spike" in eid
                 or "breakthrough-discovery" in eid
                 or "breakthrough_discovery_handbook" in eid
                 or ename in ("breakthrough-spike", "breakthrough-discovery")
             ):
+                score += 6
+        if panel_or_review:
+            if "dialectical-panel" in eid or ename == "dialectical-panel":
                 score += 6
         if score <= 0:
             continue

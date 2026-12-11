@@ -1,0 +1,58 @@
+name: dialectical-panel
+title: "Multi-Round Dialectical Panel (Genius Team / Tiger Team / User & Expert Panel)"
+description: "Compose tailored domain/expert/simulated-user/historical-thinker panel -> 3-10 consecutively numbered dialectical rounds (propose, question, challenge, rebut, synthesize) -> Preserve Panel Notes, consensus & dissent -> Human Sign-Off."
+vars:
+  topic: "Target Problem, Spec, Design, UI, or Release"
+  panel_type: "genius_team"
+  moderator: "Moderator (Panel Chair)"
+  panelists: "Domain Scientist, Systems Architect, Information Theorist, Critical Skeptic, Practical Builder"
+  min_members: "3"
+  default_members: "5"
+  min_rounds: "3"
+  max_rounds: "10"
+cards:
+  - key: compose_panel
+    stage: S1
+    title: "Compose Dialectical Panel & Frame Motivating Question ({{panel_type}}): {{topic}}"
+    tags: [panel, dialectical, breakthrough, planning]
+    scope: |
+      Frame the motivating question, constraints, and evaluation bar for {{topic}}, and assemble a panel of >= {{min_members}} members (default {{default_members}}, or as many as desired; {{panel_type}}) chaired by {{moderator}}: {{panelists}}.
+      Supported archetypes:
+      - `genius_team`: multidisciplinary domain leaders (optionally modeled on historical or iconic thinkers' published reasoning frameworks — clearly labeled as simulated analytical lenses, never fabricated endorsements).
+      - `tiger_team`: high-stakes engineering/safety/security/crisis specialists.
+      - `user_panel`: simulated mock users/consumers (first-time user, power user, skeptical buyer/admin, accessibility/mobile user) for UI, onboarding, spec, or release feedback.
+      - `expert_panel`: regulatory, economic, architectural, or domain advisors.
+      Give each panelist a distinct lens and non-overlapping mandate; the **Moderator** introduces the panel, sets the goal, tracks open questions/threads so no balls are dropped, ensures deep exploration, and makes the binding synthesis/ruling if full consensus cannot be achieved.
+    acceptance: "Motivating question, evaluation criteria, panel roster with distinct lenses, and round bounds (min={{min_rounds}}, max={{max_rounds}}) documented cleanly."
+  - key: dialectical_rounds
+    stage: S1
+    title: "Run {{min_rounds}}-{{max_rounds}} Consecutively Numbered Dialectical Rounds: {{topic}}"
+    depends_on: [compose_panel]
+    tags: [panel, dialectical, debate, brainstorm, consensus]
+    scope: |
+      Execute at least {{min_rounds}} and at most {{max_rounds}} consecutively numbered rounds (Round 1 .. Round N) on {{topic}} — either via isolated `/swarm` agents collaborating on `.eos-board/` or a structured multi-persona session.
+      In every round, panelists must actively:
+      - propose new ideas (including deeper-level unification and higher-level abstraction),
+      - ask pointed questions of each other and answer directly,
+      - cross-examine, challenge, rebut, and defend assumptions,
+      - request concrete code/tests/probes to check empirical claims, and
+      - have the **Moderator** track every unanswered question/thread (zero dropped balls), steer toward the goal, and issue the decisive synthesis/ruling if full consensus cannot be achieved by Round {{max_rounds}} (preserving all minority dissents).
+    acceptance: "At least {{min_rounds}} (<= {{max_rounds}}) numbered rounds completed across >= {{min_members}} members (default {{default_members}}) with Moderator thread tracking, genuine cross-examination, and consensus or Moderator ruling + minority dissents."
+  - key: preserve_panel_notes
+    stage: S2
+    title: "Preserve Dialectical Panel Notes, Consensus, Dissent & Reproducibility: {{topic}}"
+    depends_on: [dialectical_rounds]
+    tags: [panel, dialectical, reasoning-preservation, lab-notes]
+    scope: |
+      Preserve the full reasoning chain (not only the final verdict) in durable Panel Notes / Lab Notes:
+      1. Motivating question, panel roster, and round-by-round dialectical moves (who proposed, challenged, and refined what).
+      2. What worked and what was ruled out (with concrete failure modes so future sessions never repeat dead ends).
+      3. Final consensus decision plus any unresolved minority dissents and open threads.
+      4. Inline reproducibility for any code, simulations, or checks run (exact commands, assumptions/thresholds, artifact SHA-256s).
+    acceptance: "Durable Panel Notes written with full dialectical reasoning chain, ruled-out approaches, consensus/dissent record, and concrete candidate action items or DEC-* entries."
+  - key: panel_signoff
+    stage: S3
+    template: human-gate
+    title: "Review Panel Consensus & Approve Next Action Cards: {{topic}}"
+    depends_on: [preserve_panel_notes]
+    question: "Approve the dialectical panel consensus for {{topic}} and promote its recommended decisions/action cards?"
