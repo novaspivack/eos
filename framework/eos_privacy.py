@@ -1883,13 +1883,13 @@ def compute_privacy_policy_sha256(repo_root: Path | str) -> str:
                 "path": entry.get("path"),
                 "paths": entry.get("paths"),
                 "category": entry.get("category"),
+                "stream_type": entry.get("stream_type"),
+                "type": entry.get("type"),
+                "kind": entry.get("kind"),
             }
         )
-    public_stream_overrides = [
-        s for s in norm_streams if str(s.get("visibility") or "").strip().lower() == "public"
-    ]
     canonical = json.dumps(
-        {"privacy": privacy_block, "public_stream_overrides": public_stream_overrides},
+        {"privacy": privacy_block, "streams": norm_streams},
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

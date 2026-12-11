@@ -1136,6 +1136,8 @@ def test_zero_mock_wheel_isolated_venv_stranger_e2e(tmp_path: Path) -> None:
         + "\nstreams:\n  - id: epics\n    kind: epics_dir\n    path: specs\n  - id: priv_vault\n    kind: epics_dir\n    path: .eos-local/streams/priv_vault\n    private: true\n",
         encoding="utf-8",
     )
+    # Human explicitly re-pins after hand-editing eos_repo_config.yaml streams
+    _run_eos("privacy", "posture", "--set", "local_only", "--repo", str(repo))
     priv_ep = repo / ".eos-local" / "streams" / "priv_vault" / "EPIC_900_PRV"
     _run_eos("init", "--epic", str(priv_ep), "--id", "EPIC_900_PRV", "--title", "Private Canary Epic")
     _run_eos("new", "S1-99", "--epic", str(priv_ep), "--stage", "S1", "--title", "SECRET_WHEEL_CANARY", "--scope", "Private SECRET_WHEEL_CANARY")

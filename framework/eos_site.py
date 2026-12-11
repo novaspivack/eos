@@ -2782,11 +2782,12 @@ def _collect_privacy_posture_payload(ctx: _RepoContext) -> dict[str, Any]:
 
     posture_info = eos_privacy.resolve_repo_posture(root, policy=policy)
     pin_info = dict(eos_privacy.verify_repo_privacy_pin(root, policy))
-    banner_txt = eos_privacy.format_posture_banner(root, policy)
     if ctx.exclude_private:
+        banner_txt = f"EOS Privacy Posture: {posture_info['posture']}"
         pin_info.pop("ledger_path", None)
         exceptions_out: list[dict[str, Any]] = []
     else:
+        banner_txt = eos_privacy.format_posture_banner(root, policy)
         try:
             exceptions_out = eos_privacy.list_privacy_exceptions(root)
         except eos_privacy.PrivacyPolicyError:
@@ -3822,6 +3823,7 @@ def _create_custom_stream(
             "private": is_private,
         }
         raw_list = cfg_data.get("streams")
+        pin_before = eos_privacy.verify_repo_privacy_pin(repo_root) if not is_private else {}
         streams_list = list(raw_list) if isinstance(raw_list, list) else []
         streams_list.append(stream_entry)
         cfg_data["streams"] = streams_list
@@ -3831,6 +3833,13 @@ def _create_custom_stream(
             repo_root,
             mode=0o600 if is_private else None,
         )
+        if not is_private and pin_before.get("pinned") and pin_before.get("valid"):
+            eos_privacy.pin_repo_privacy_posture(
+                repo_root,
+                str(pin_before.get("pinned_posture") or pin_before.get("actual_posture") or "private_may_publish"),
+                by="dashboard_human",
+                update_config=False,
+            )
 
         streams.clear_caches()
         ctx.invalidate_cache()
@@ -3963,14 +3972,22 @@ def _remove_stream_from_configs(
             if not (isinstance(entry, dict) and str(entry.get("id") or "").strip() == stream_id)
         ]
         if len(filtered) != len(raw_list):
-            data["streams"] = filtered
             is_priv_file = cfg_path != shared_resolved
+            pin_before = eos_privacy.verify_repo_privacy_pin(repo_root) if not is_priv_file else {}
+            data["streams"] = filtered
             _write_yaml_mapping_atomic(
                 cfg_path,
                 data,
                 repo_root,
                 mode=0o600 if is_priv_file else None,
             )
+            if not is_priv_file and pin_before.get("pinned") and pin_before.get("valid"):
+                eos_privacy.pin_repo_privacy_posture(
+                    repo_root,
+                    str(pin_before.get("pinned_posture") or pin_before.get("actual_posture") or "private_may_publish"),
+                    by="dashboard_human",
+                    update_config=False,
+                )
             removed_any = True
     return removed_any
 

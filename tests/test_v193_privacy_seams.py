@@ -697,3 +697,44 @@ def test_doctor_priv05_dedup_local_only_remote_warning_pin_tamper_and_runtime_he
     # Runtime health populated cleanly without breaking strict mode
     assert rep["runtime_health"]["python_version"]
     assert rep["runtime_health"]["yaml_backend"] in ("pyyaml", "stdlib_fallback")
+
+
+def test_privacy_posture_api_exclude_private_redacts_banner_and_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Delta Verifier P2 regression: GET /api/privacy/posture under exclude_private=True never leaks local-private paths or exception counts."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("EOS_HOME", str(home))
+    repo = tmp_path / "pub_banner_repo"
+    (repo / "eos").mkdir(parents=True)
+    (repo / "docs").mkdir()
+    (repo / "docs" / "note.md").write_text("# Note\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    (repo / "eos" / "eos_repo_config.yaml").write_text("privacy:\n  repo_posture: private_may_publish\n", encoding="utf-8")
+    eos_privacy.pin_repo_privacy_posture(repo, "private_may_publish", update_config=False)
+    eos_privacy.add_privacy_exception(repo, "docs/note.md", "PRIV-02", "human approved", caller_surface="dashboard_human")
+
+    ctx = eos_site._RepoContext(
+        repo_id="pub_banner_repo",
+        raw_repo_id="pub_banner_repo",
+        repo_name="pub_banner_repo",
+        repo_root=repo,
+        config_path=repo / "eos" / "eos_repo_config.yaml",
+        extra_streams_path=None,
+        exclude_private=True,
+        requested_writable=False,
+        forced_readonly=False,
+        trust_status="trusted",
+        trust_warnings=[],
+        csrf_token="test-csrf",
+        cache_ttl_seconds=1.0,
+        epic_mod=epic_mod,
+        is_multi_repo=False,
+    )
+    payload = eos_site._collect_privacy_posture_payload(ctx)
+    assert payload["ok"] is True
+    assert payload["exceptions"] == []
+    assert "ledger_path" not in payload["pin"]
+    assert ".eos-local/" not in payload["banner"]
+    assert "internal/private/" not in payload["banner"]
+    assert "Active exceptions" not in payload["banner"]
+    assert payload["banner"] == "EOS Privacy Posture: private_may_publish"

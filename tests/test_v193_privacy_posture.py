@@ -978,3 +978,65 @@ def test_p2_16_classify_content_privacy_covers_all_eos_local_paths() -> None:
     assert res_env["content_class"] == "raw_credential_or_eos_local_secret"
     assert res_env["suggested_tier"] == "hard_never_commit"
 
+
+
+def test_pin_blocks_visibility_false_and_private_stream_downgrade_vectors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Delta Verifier P0 regression: full stream hashing blocks visibility:false and private:true->false pin bypasses."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("EOS_HOME", str(home))
+
+    # Vector A: boolean visibility: false bypass on forced-private category stream
+    repo_a = tmp_path / "vec_a"
+    (repo_a / "eos").mkdir(parents=True)
+    (repo_a / "specs" / "legal" / "_eos" / "work").mkdir(parents=True)
+    (repo_a / "specs" / "legal" / "_eos" / "EPIC.md").write_text("---\nid: EPIC_001_LEG\n---\n", encoding="utf-8")
+    _git(repo_a, "init", "-b", "main")
+    cfg_a = repo_a / "eos" / "eos_repo_config.yaml"
+    cfg_a.write_text(
+        "privacy:\n  repo_posture: public\n  force_private_categories: [legal]\n"
+        "streams:\n  - id: legal-docs\n    path: specs/legal\n    category: legal\n",
+        encoding="utf-8",
+    )
+    eos_privacy.pin_repo_privacy_posture(repo_a, "public", update_config=False)
+    assert eos_privacy.verify_repo_privacy_pin(repo_a)["valid"] is True
+
+    # Tamper: add `visibility: false` (normalizes to "public")
+    cfg_a.write_text(
+        "privacy:\n  repo_posture: public\n  force_private_categories: [legal]\n"
+        "streams:\n  - id: legal-docs\n    path: specs/legal\n    category: legal\n    visibility: false\n",
+        encoding="utf-8",
+    )
+    pin_a = eos_privacy.verify_repo_privacy_pin(repo_a)
+    assert pin_a["valid"] is False
+    assert pin_a["reason"] == "deny_policy_pin_tampered"
+    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_a:
+        eos_privacy.enforce_card_write_privacy(repo_a, epic_root=repo_a / "specs" / "legal", card_id="LEG-01")
+    assert exc_a.value.decision == "deny_policy_pin_tampered"
+
+    # Vector B: flipping private: true -> private: false or stripping category
+    repo_b = tmp_path / "vec_b"
+    (repo_b / "eos").mkdir(parents=True)
+    (repo_b / "specs" / "board" / "_eos" / "work").mkdir(parents=True)
+    (repo_b / "specs" / "board" / "_eos" / "EPIC.md").write_text("---\nid: EPIC_001_BRD\n---\n", encoding="utf-8")
+    _git(repo_b, "init", "-b", "main")
+    cfg_b = repo_b / "eos" / "eos_repo_config.yaml"
+    cfg_b.write_text(
+        "privacy:\n  repo_posture: public\n"
+        "streams:\n  - id: board-notes\n    path: specs/board\n    private: true\n",
+        encoding="utf-8",
+    )
+    eos_privacy.pin_repo_privacy_posture(repo_b, "public", update_config=False)
+    assert eos_privacy.verify_repo_privacy_pin(repo_b)["valid"] is True
+
+    cfg_b.write_text(
+        "privacy:\n  repo_posture: public\n"
+        "streams:\n  - id: board-notes\n    path: specs/board\n    private: false\n",
+        encoding="utf-8",
+    )
+    pin_b = eos_privacy.verify_repo_privacy_pin(repo_b)
+    assert pin_b["valid"] is False
+    assert pin_b["reason"] == "deny_policy_pin_tampered"
+    with pytest.raises(eos_privacy.PrivacyPolicyError) as exc_b:
+        eos_privacy.enforce_card_write_privacy(repo_b, epic_root=repo_b / "specs" / "board", card_id="BRD-01")
+    assert exc_b.value.decision == "deny_policy_pin_tampered"
