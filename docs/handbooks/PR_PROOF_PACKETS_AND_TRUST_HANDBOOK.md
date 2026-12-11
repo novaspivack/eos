@@ -351,6 +351,7 @@ python3 eos/epic.py doctor --no-global --strict
 
 - **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Configure `Writer != Auditor` enforcement, model allowlists, enterprise policy locks, and Skeptic QA
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Install IDE plugin bundles, sync GitHub Issues & PRs, and wire `epic.py gh` workflows
+- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Approved-base monotonic PR proofs, SLSA build provenance (`gh attestation verify`), read-only `sandbox reviewer`, `plan_gate`/`qa_gate`, and fork coordinator CI
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Explore EOS's 4-layer Verification Pyramid (AST ratchets, chaos fuzzing, Lean 4 `decide` tables, TLA+)
 - **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end workflows combining `eos init`, worktrees, `eos rewind`, PR Proof, `eos top`, and `eos replay`
 

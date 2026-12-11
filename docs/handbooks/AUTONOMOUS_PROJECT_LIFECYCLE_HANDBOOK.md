@@ -298,6 +298,8 @@ EOS `v1.9.0` replaces risky manual file deletions with a **reversible 2-step lif
 ## Related Documentation
 
 - **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — `eos models` profiles, OpenRouter slugs, anti-escalation guards, and hard USD caps.
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt-in specialist personas, named teams with `human` / `human:<handle>` seats (`awaiting: human`), `autopilot.cognitive_methodologies`, and composable workflows.
+- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Symmetric `plan_gate` / `qa_gate` (`human_review`), Remote CAS Leases, `$0` backlog hygiene, and safe bulk ops.
 - **[Autopilot Safety Kernel, Reflexes & ACP Handbook](AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)** — Layer-1 capability profiles, Smart 3-Tier Model Routing, Green/Amber/Orange/Red budget pacing, `$0` reflexes, and `<= 5s` kill-switch details.
 - **[Community & Support Control Plane Handbook](COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)** — Two-Tier GitHub + `support@epicos.dev` back office, Owner Email-to-CoS, `launchd`, and loopback HTTP MCP.
 - **[Git-Native Knowledge Factory Handbook](KNOWLEDGE_FACTORY_HANDBOOK.md)** — `KFL` cards, `O(N)` GraphRAG `eos recall`, and cross-repo dependencies.

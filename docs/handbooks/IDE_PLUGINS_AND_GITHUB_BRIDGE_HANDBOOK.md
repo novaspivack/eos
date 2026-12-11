@@ -376,6 +376,8 @@ python3 eos/epic.py lease revoke S1-01 --epic specs/EPIC_001_APP --actor owner -
 ## Related Documentation
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
+- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Turnkey `epic.py gh work-issue`, `eos-fork-coordinator.yml`, `PreToolUse` card guard (`eos_card_guard.py`), and `plan_gate`/`qa_gate`.
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `/eos-panel`, `/eos-flow`, `12` opt-in specialist personas, and `4` named agent teams.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete MCP tool matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, `--client` presets, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.

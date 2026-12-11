@@ -7,7 +7,7 @@ Step-by-step, copy-pasteable operational playbooks for **EOS (Epic Operating Sys
 ## Table of Contents
 
 1. [7 Copy-Ready Quick-Start Runbooks](#7-copy-ready-quick-start-runbooks)
-2. [All 43 Handbooks by Domain](#all-43-handbooks-by-domain)
+2. [All 45 Handbooks by Domain](#all-45-handbooks-by-domain)
 3. [Quick Reference Map](#quick-reference-map)
 
 ---
@@ -153,7 +153,7 @@ python3 framework/epic.py sim-lab --json
 
 ---
 
-## All 43 Handbooks by Domain
+## All 45 Handbooks by Domain
 
 ### Metaswarms, Multi-User Admin & Chief of Staff
 
@@ -219,6 +219,11 @@ python3 framework/epic.py sim-lab --json
 42. **[Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)** — Configure optional per-task LLM profiles (`12` provider presets including `$0` local, Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI, Groq, Mistral, and custom OpenAI-compatible) in `0o600` `.eos-local/models.json` (env-var refs only), ordered fallback chains, anti-escalation cost guards, OpenRouter-aware cross-model verification, hard daily/per-card USD caps with automatic `$0` fallback, and SSRF protection.
 43. **[Breakthrough Discovery & Roadblock-Breaking Handbook](BREAKTHROUGH_DISCOVERY_HANDBOOK.md)** — Break stalled engineering roadblocks, gnarly Heisenbugs, Lean 4 proof walls, and open research questions using 8 complementary strategies (First-Principles Discovery Cycle, Blind Parallel Divergent Generation, Inversion/TRIZ, Morphological Matrix & Cross-Domain Transfer, Anomaly-First Counterexamples, Scientific Differential Debugging, Genuine Innovation/Novelty via deeper unification & higher abstraction, and Hybrid Multi-Round Dialectical Panels with live human participant seats), with automatic `$0` stuck-card/rewind recommendations (`epic.py methodology recommend`).
 
+### Composable Orchestration, Quality Gates, Remote Leases & Fork Mode (`v1.10.0`)
+
+44. **[Composable Workflows, Named Teams, Specialist Personas & Hybrid Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt into four progressive orchestration layers without adding overhead to EOS's lightweight core: `12` read-only/doc-scoped specialist personas (`is_safe_non_code_path()` containment, `product-onramp`, bounded `docs/REPO_MAP.md`), `4` named agent teams with first-class `human` / `human:<handle>` seats (`awaiting: human` Autopilot shield), Hybrid Dialectical Panels (`6` archetypes, `8` `panel_format` modes, `3` seat sources including live human Moderator/Member turns, `/eos-panel`), and pure-YAML composable workflows (`include_workflow:`, `max_depth <= 6`, `<= 40` cards, `research-to-spec` / `full-sdlc-delivery` / `iterative-refinement-loop`, `epic.py loop evaluate`, `epic.py methodology recommend`, `/eos-flow`).
+45. **[Quality Gates, Remote Leases, Fork Mode & Hygiene Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt into symmetric `plan_gate` & `qa_gate` (globally OFF by default, monotonic per-spec/surface/card escalation, SHA-256-bound QA playbooks, pluggable methodologies, Gherkin AC, human-only `human_review`, exit codes `3/4/5`), read-only network-denied `epic.py sandbox reviewer`, `approved_base_commit` monotonic PR proofs + SLSA provenance, cross-machine Remote Git CAS Leases (`epic.py lease`), turnkey `epic.py gh work-issue` + `eos-fork-coordinator.yml`, `PreToolUse` Card Guard + stream enrichment/`--auto-link`, `$0` `backlog hygiene`, dry-run `bulk`, `$0` `digest`, and `related_repos` + offline-first `deps check`.
+
 [↑ Back to Top](#table-of-contents)
 
 ---
@@ -270,6 +275,8 @@ python3 framework/epic.py sim-lab --json
 | Install opt-in background services (`eos service`) on macOS `launchd`, Linux `systemd`, or Windows Task Scheduler | [BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md](BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) |
 | Route optional per-task LLM calls (OpenRouter, Ollama, Anthropic, OpenAI, Gemini) with fallback chains & USD caps | [MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md](MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) |
 | Break hard roadblocks, stalled rewinds, or invent genuinely new designs (`breakthrough-discovery`, `breakthrough-spike`) | [BREAKTHROUGH_DISCOVERY_HANDBOOK.md](BREAKTHROUGH_DISCOVERY_HANDBOOK.md) |
+| Opt into `12` specialist personas, `4` named teams with human seats, Hybrid Dialectical Panels (`/eos-panel`), or composable workflows (`/eos-flow`) | [WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) |
+| Opt into `plan_gate`/`qa_gate`, `sandbox reviewer`, Remote CAS Leases, Fork Mode (`gh work-issue`), `$0` `backlog hygiene`/`digest`, `bulk`, or `deps check` | [QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) |
 
 ---
 

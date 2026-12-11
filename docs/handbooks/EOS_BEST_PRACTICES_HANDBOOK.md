@@ -449,6 +449,8 @@ When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-O
 - **[EOS User Guide](../USER_GUIDE.md)** — Day-to-day CLI, Dashboard, and card lifecycle walkthrough
 - **[EOS Vocabulary & Prompt Phrasebook](../VOCABULARY.md)** — Canonical definitions and quick natural-language prompts
 - **[Rigorous Design Methodology Handbook](RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)** — Closed-loop `/eos*` design, evaluation-driven builds, and verification workflows
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt-in personas, named teams with live human seats, Hybrid Dialectical Panels (`/eos-panel`), and composable workflows (`/eos-flow`)
+- **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt-in `plan_gate` / `qa_gate`, `sandbox reviewer`, Remote CAS Leases, Fork Mode, and `$0` backlog hygiene & digests
 - **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Enforcing `Writer != Auditor` across independent model families
 - **[Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)** — Coordinating parallel IDEs, worktrees, and overnight Sentinel chains
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Applying the 4-layer Verification Pyramid to critical epics
