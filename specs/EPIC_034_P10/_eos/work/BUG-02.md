@@ -6,13 +6,21 @@ severity: P1
 stage: BUG
 lane: null
 gate: null
-status: todo
+status: done
 owner: null
+completed_by: coordinator
+skeptic_by: verifier
+writer_tool: antigravity
+cross_model_attestation: transcript_corroborated
+session_tool: antigravity
+session_id: "1755de18-b7be-421b-af5d-7c26fcacef5d"
 owns_paths: ["plugins/antigravity-eos/hooks/eos_card_guard.py", "plugins/antigravity-eos/hooks/hooks.json"]
+claim_epoch: 1
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_034_P10/evidence/verify-BUG-02.log"]
+evidence_hashes: {"specs/EPIC_034_P10/evidence/verify-BUG-02.log": "sha256:12f6bc05138e70cf8adcd838392b2df65bd6e7ebc50d0e280daa8ff3b26f4f1c"}
 tags: [bug, v1.10.1, plugin, hooks, antigravity]
 created: "2026-12-11"
 created_by: owner
@@ -37,6 +45,9 @@ Repro: With EOS v1.10.0 Antigravity plugin installed (~/.gemini/config/plugins/e
 ## History
 
 - 2026-12-11 17:23 ET — created (todo).
+- 2026-12-11 19:44 ET — status todo → in_progress; agent coordinator assigned. Claimed for execution
+- 2026-12-11 19:44 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_v1101_perf_and_hook_fixes.py -k guard`: PASS (exit 0, 2.381s), receipt specs/EPIC_034_P10/evidence/verify-BUG-02.log [sha256:12f6bc05138e].
+- 2026-12-11 19:44 ET — status in_progress → done; cleared agent coordinator (started 2026-12-11 19:44). Verified in full 2775-test suite and Cold Cross-Model @verifier Round-2 PASS (0 P0, 0 P1, 0 P2) on 8123822.
 
 ## Remaining
 

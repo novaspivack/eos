@@ -6,14 +6,17 @@ severity: P0
 stage: BUG
 lane: null
 gate: null
-status: todo
+status: done
 priority: 1000
 owner: null
+completed_by: coordinator
+skeptic_by: verifier
 owns_paths: ["framework/eos_privacy.py", "framework/eos_doctor.py", "framework/streams.py", "framework/eos_site.py"]
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_034_P10/evidence/verify-BUG-01.log"]
+evidence_hashes: {"specs/EPIC_034_P10/evidence/verify-BUG-01.log": "sha256:31cbc4c9f5217a6176ef4446e10afd7cb3566f24a2b0c48563e4f4b91cdad3c3"}
 tags: [bug, v1.10.1, dashboard, perf, doctor, privacy]
 created: "2026-12-11"
 created_by: owner
@@ -40,6 +43,8 @@ Repro: Upgrade a multi-epic repo (e.g. 90+ epics) to EOS v1.10.0 and run 'epic.p
 ## History
 
 - 2026-12-11 17:23 ET — created (todo).
+- 2026-12-11 19:44 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_v1101_perf_and_hook_fixes.py`: PASS (exit 0, 10.486s), receipt specs/EPIC_034_P10/evidence/verify-BUG-01.log [sha256:31cbc4c9f521].
+- 2026-12-11 19:44 ET — status todo → done; cleared agent (none was recorded). Verified in full 2775-test suite and Cold Cross-Model @verifier Round-2 PASS (0 P0, 0 P1, 0 P2) on 8123822.
 
 ## Remaining
 

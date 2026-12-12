@@ -1,0 +1,25 @@
+EOS Verification Receipt (v1.10.1)
+Card: S1-07
+Epic: EPIC_034_P10
+Agent: coordinator
+Git HEAD: 8123822e96f3e9dc97120b833c3602d032b524d5
+Owned Files SHA-256: sha256:a2b7b3e6c9b578e4518400df7cf03740c9fb0370e882f9e0db2907221ee26a09
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_v1101_card_search_index.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-12T00:45:24Z
+Finished (UTC): 2026-12-12T00:45:26Z
+Duration (s): 2.552
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_v1101_card_search_index.py"]
+Parsed Test Summary: 18 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+..................                                                       [100%]
+18 passed in 1.91s
+
+--- STDERR ---
+

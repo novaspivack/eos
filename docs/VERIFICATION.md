@@ -1,5 +1,21 @@
 # Verification
 
+## v1.10.1 verification (Sub-3s `site serve` + `O(N)` `check_privacy` + Instant `doctor --ack`, Antigravity `PreToolUse` Allow Fix, Quiet Passive Auto-Sentinels, Default `< 1s` Fast-File & `epic.py bug` Parity + `fast_filed` Triage Stamps, Multi-IDE FinOps Stage/Unmetered/Pricing & Antigravity Transcript Ingestion, `< 100ms` SQLite `epic.py find`/`search`/`cards` Index, Recency-First Reclaim Diff Budget, & `Acked At` Unclaimed Watchdog Anchor)
+
+Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML, Node.js syntax check):
+
+- **Full Test Suite (`223` test files):** **`2,775 passed, 1 skipped, 0 failed`** (`+182` new tests vs `v1.10.0` across `tests/test_v1101_perf_and_hook_fixes.py` [45], `tests/test_v1101_sentinel_overview.py` [20], `tests/test_v1101_fast_file_and_bug_parity.py` [20], `tests/test_v1101_finops_multi_ide.py` [34], `tests/test_v1101_diff_budget.py` [38], `tests/test_v1101_card_search_index.py` [18], plus `+10` watchdog anchor tests in `tests/test_v194_budget_reclaim_and_push_policy.py`), including Gate 3B Zero-Mock Stranger CLI E2E (`tests/test_stranger_cli_e2e.py`) and `$0` Digital-Twin Sim-Lab (`6/6 passed in 7.81s`, `$0.00`).
+- **Cold Cross-Model `@verifier` Audit (`gemini-4-neon-high` auditing `claude-sonnet-5-5-high` implementation workers):**
+  - Round 1 identified `0 P0, 1 P1, 3 P2` + `2` hardening notes (`PRIV-06` private count leakage under `exclude_private=True` in `list_epics_index`/`search_cards_index`, custom public stream discovery outside `specs/`/`internal/specs/`, neutral phrasing in `BUG-01.md`, monotonic `doctorNoticeReqToken` repo-switch guard in `app.js`, `O_NOFOLLOW` in `_antigravity_transcript_in_scope()`, and fence-aware heading scan in `triage_card()`).
+  - All findings remediated in `8123822` with regression tests (`72/72` passed); Round-2 cold re-audit returned **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Formal Proofs, AST Ratchets & Strict CLI Gates:**
+  - **Lean 4 (`63` modules / `550` public theorems / `0 sorry` / `0 axiom`):** `scripts/export_eos_tables_to_lean.py --check` PASS; `lake --dir formal/lean build` (`130/130` jobs) PASS.
+  - **TLA+ / TLC (`scripts/run_tlc.py`):** `10` models / `20/20` Fixed+Buggy configs PASS (`2,992,338` Fixed / `2,994,940` total states).
+  - **Invariants & Strict CLI:** `scripts/check_eos_invariants.py` PASS (all AST, lock-order, HTTP-gate, privacy, context-budget, 14-locale `2,388`-key Dashboard UI + RTL, and all `14` `docs/i18n/` front-door SHA-256 parity checks); `epic.py check-rules --strict` (`0/0/0`); `epic.py check-privacy --strict` (`0/0`); `epic.py stale --strict --check-backlog` (`0/0`); `epic.py doctor --no-global --strict` (`0/0`); `epic.py validate --strict --epic examples/EPIC_001_DEM` PASS; `node --check framework/site_assets/app.js` PASS.
+- **Untested limits:** Local POSIX `flock`/PGID signaling and single-writer coordinated Markdown checkpoints remain local-machine assumptions; live GitHub Actions CI (`ci.yml` 5-platform matrix, `eos-pr-proof.yml`, `formal.yml`), GitHub Release `v1.10.1`, floating `v1` tag sync, Discussion `#5` refresh, PyPI OIDC publish (`epic-operating-system==1.10.1` + SLSA attestation), and Official MCP Registry publish (`io.github.novaspivack/eos@1.10.1`) execute in Gate 6.
+
+---
+
 ## v1.10.0 verification (12 Opt-In Specialist Personas, 4 Named Agent Teams with Human Seats, Composable & Bounded-Recursive Workflows, Hybrid Dialectical Panels & Breakthrough Discovery, Autopilot Persona/Model Routing & Consult, `$0` Backlog Hygiene & Safe Bulk Ops, `PreToolUse` Card Guard & `--auto-link`, Stream Governance, Model Router, External Skills, Remote CAS Leases, Approved-Base PR Proofs, Signed Provenance, Fork Mode, Plan/QA Gates, Reviewer Sandbox, `$0` Digest, `eos deps`, `63` Lean 4 `v4.14.0` Modules, `10` TLA+ Models, `69` MCP Tools & 14-Language Settings/Governance/Front-Door i18n)
 
 Verified 2026-12-11 on macOS (Lean 4 `lake build` `leanprover/lean4:v4.14.0`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML — *Full Gate 5 Local Verification PASS; Gate 6 push/tag/publish held pending explicit Project Owner release go-ahead*):

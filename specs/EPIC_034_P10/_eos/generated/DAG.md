@@ -4,18 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [BUG-01](../work/BUG-01.md) — v1.10.0 site serve hangs on first GET after upgrade (sync check_post_upgrade_notice -> O(N^2) check_privacy scan)
-- [S1-05](../work/S1-05.md) — Reclaim diff snapshot budget allocation: recency-first ordering, generated-file deprioritization & per-file backstop cap
-- [S1-06](../work/S1-06.md) — Unclaimed watchdog: anchor raised_budget_unclaimed clock on Owner Inbox Acked At
-- [S1-07](../work/S1-07.md) — Fast SQLite-backed CLI card & epic search index (eos find / search / cards)
-- [BUG-02](../work/BUG-02.md) — Antigravity PreToolUse hook eos_card_guard.py returns {} on allow, blocking all write_file calls
-- [BUG-03](../work/BUG-03.md) — Noisy passive auto-sentinels spam Dashboard Overview banner across dormant and standing streams
-- [BUG-04](../work/BUG-04.md) — Default <1s fast-file across all streams, epic.py bug parity, cross-repo auto-route & fast_filed triage stamp
-- [BUG-05](../work/BUG-05.md) — FinOps shows /bin/zsh.0000 Explicit, RELEASE stage, and antigravity/unknown with no Antigravity transcript cost ingestion
+_None._
 
 ## In progress
 
@@ -31,37 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-2 cards: BUG-01 (todo) → S2-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_05["S1-05 · Reclaim diff snapshot budget allocation: recency-first orde…"]:::todo
-    S1_06["S1-06 · Unclaimed watchdog: anchor raised_budget_unclaimed clock on…"]:::todo
-    S1_07["S1-07 · Fast SQLite-backed CLI card & epic search index (eos find /…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Sync v1.10.1 manifests, docs, 14-language UI & docs/i18n, f…"]:::todo
-  end
-  subgraph stage_BUG [BUG]
-    BUG_01["BUG-01 · v1.10.0 site serve hangs on first GET after upgrade (sync c…"]:::todo
-    BUG_02["BUG-02 · Antigravity PreToolUse hook eos_card_guard.py returns {} on…"]:::todo
-    BUG_03["BUG-03 · Noisy passive auto-sentinels spam Dashboard Overview banner…"]:::todo
-    BUG_04["BUG-04 · Default <1s fast-file across all streams, epic.py bug parit…"]:::todo
-    BUG_05["BUG-05 · FinOps shows /bin/zsh.0000 Explicit, RELEASE stage, and ant…"]:::todo
-  end
-  BUG_01 --> S2_01
-  BUG_02 --> S2_01
-  BUG_03 --> S2_01
-  BUG_04 --> S2_01
-  BUG_05 --> S2_01
-  S1_05 --> S2_01
-  S1_06 --> S2_01
-  S1_07 --> S2_01
-```
+_No open cards._

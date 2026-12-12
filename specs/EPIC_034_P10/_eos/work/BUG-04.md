@@ -6,13 +6,21 @@ severity: P1
 stage: BUG
 lane: null
 gate: null
-status: todo
+status: done
 owner: null
+completed_by: coordinator
+skeptic_by: verifier
+writer_tool: antigravity
+cross_model_attestation: transcript_corroborated
+session_tool: antigravity
+session_id: "1755de18-b7be-421b-af5d-7c26fcacef5d"
 owns_paths: ["framework/epic.py", "framework/eos_backlog.py", "framework/eos_hygiene.py", "framework/site_assets/app.js", "framework/site_assets/i18n/locales.json", "plugins/antigravity-eos/rules/AGENTS.md", "plugins/antigravity-eos/skills/eos-bug/SKILL.md", "plugins/antigravity-eos/skills/eos-card/SKILL.md", "framework/EOS_AGENT_RULES.md"]
+claim_epoch: 1
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_034_P10/evidence/verify-BUG-04.log"]
+evidence_hashes: {"specs/EPIC_034_P10/evidence/verify-BUG-04.log": "sha256:e42a1a70d40bc8f8089c8a46d1853a7375dffa218fa1cadad6a09d6366a253c6"}
 tags: [bug, v1.10.1, fast-path, cli, ux]
 created: "2026-12-11"
 created_by: owner
@@ -36,6 +44,9 @@ Upgrade epic.py bug to full fast-path parity with epic.py card (optional --epic 
 ## History
 
 - 2026-12-11 17:35 ET — created (todo).
+- 2026-12-11 19:44 ET — status todo → in_progress; agent coordinator assigned. Claimed for execution
+- 2026-12-11 19:44 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_v1101_fast_file_and_bug_parity.py`: PASS (exit 0, 23.293s), receipt specs/EPIC_034_P10/evidence/verify-BUG-04.log [sha256:e42a1a70d40b].
+- 2026-12-11 19:44 ET — status in_progress → done; cleared agent coordinator (started 2026-12-11 19:44). Verified in full 2775-test suite and Cold Cross-Model @verifier Round-2 PASS (0 P0, 0 P1, 0 P2) on 8123822.
 
 ## Remaining
 

@@ -1,7 +1,7 @@
 ---
 id: EPIC_034_P10
 title: "EOS v1.10.1 Hotfix Patch"
-status: active
+status: complete
 scope: "Tight zero-breaking-change hotfix and community-fix patch release v1.10.1: fast non-blocking site serve & doctor --ack, Antigravity PreToolUse allow fix, passive auto-sentinel Dashboard Overview decluttering, default <1s fast-file across all streams with epic.py bug parity & fast_filed triage stamp, recency-first reclaim diff snapshot budget allocation, and Acked At unclaimed watchdog anchoring."
 supersedes: []
 superseded_by: []

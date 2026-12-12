@@ -8,10 +8,10 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 3 |
-| S2 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| BUG | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| **Total** | **9** | **0** | **0** | **0** | **0** | **0** | **0** | **9** |
+| S1 | 0 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
+| S2 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| BUG | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
+| **Total** | **0** | **0** | **0** | **9** | **0** | **0** | **0** | **9** |
 
 ## Spec coverage
 
@@ -23,22 +23,22 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-05](../work/S1-05.md) | Reclaim diff snapshot budget allocation: recency-first ordering, generated-file deprioritization & per-file backstop cap | todo | — | — | — | — | — |
-| [S1-06](../work/S1-06.md) | Unclaimed watchdog: anchor raised_budget_unclaimed clock on Owner Inbox Acked At | todo | — | — | — | — | — |
-| [S1-07](../work/S1-07.md) | Fast SQLite-backed CLI card & epic search index (eos find / search / cards) | todo | — | — | — | — | — |
+| [S1-05](../work/S1-05.md) | Reclaim diff snapshot budget allocation: recency-first ordering, generated-file deprioritization & per-file backstop cap | done | — | — | — | — | — |
+| [S1-06](../work/S1-06.md) | Unclaimed watchdog: anchor raised_budget_unclaimed clock on Owner Inbox Acked At | done | — | — | — | — | — |
+| [S1-07](../work/S1-07.md) | Fast SQLite-backed CLI card & epic search index (eos find / search / cards) | done | — | — | — | — | — |
 
 ### S2
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Sync v1.10.1 manifests, docs, 14-language UI & docs/i18n, full verification, cold verifier & Gate 0-6 release | todo | — | — | — | — | BUG-01, BUG-02, BUG-03, BUG-04, BUG-05, S1-05, S1-06, S1-07 |
+| [S2-01](../work/S2-01.md) | Sync v1.10.1 manifests, docs, 14-language UI & docs/i18n, full verification, cold verifier & Gate 0-6 release | done | — | — | — | — | BUG-01, BUG-02, BUG-03, BUG-04, BUG-05, S1-05, S1-06, S1-07 |
 
 ### BUG
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-01](../work/BUG-01.md) | v1.10.0 site serve hangs on first GET after upgrade (sync check_post_upgrade_notice -> O(N^2) check_privacy scan) | todo | — | — | — | — | — |
-| [BUG-02](../work/BUG-02.md) | Antigravity PreToolUse hook eos_card_guard.py returns {} on allow, blocking all write_file calls | todo | — | — | — | — | — |
-| [BUG-03](../work/BUG-03.md) | Noisy passive auto-sentinels spam Dashboard Overview banner across dormant and standing streams | todo | — | — | — | — | — |
-| [BUG-04](../work/BUG-04.md) | Default <1s fast-file across all streams, epic.py bug parity, cross-repo auto-route & fast_filed triage stamp | todo | — | — | — | — | — |
-| [BUG-05](../work/BUG-05.md) | FinOps shows /bin/zsh.0000 Explicit, RELEASE stage, and antigravity/unknown with no Antigravity transcript cost ingestion | todo | — | — | — | — | — |
+| [BUG-01](../work/BUG-01.md) | v1.10.0 site serve hangs on first GET after upgrade (sync check_post_upgrade_notice -> O(N^2) check_privacy scan) | done | — | — | — | — | — |
+| [BUG-02](../work/BUG-02.md) | Antigravity PreToolUse hook eos_card_guard.py returns {} on allow, blocking all write_file calls | done | — | — | — | — | — |
+| [BUG-03](../work/BUG-03.md) | Noisy passive auto-sentinels spam Dashboard Overview banner across dormant and standing streams | done | — | — | — | — | — |
+| [BUG-04](../work/BUG-04.md) | Default <1s fast-file across all streams, epic.py bug parity, cross-repo auto-route & fast_filed triage stamp | done | — | — | — | — | — |
+| [BUG-05](../work/BUG-05.md) | FinOps shows /bin/zsh.0000 Explicit, RELEASE stage, and antigravity/unknown with no Antigravity transcript cost ingestion | done | — | — | — | — | — |
