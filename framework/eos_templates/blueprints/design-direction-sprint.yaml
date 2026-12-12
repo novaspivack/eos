@@ -26,7 +26,7 @@ cards:
     title: "Offline Direction Portfolio: {{surface}}"
     depends_on: [precedent_ia_audit]
     owns_paths:
-      - "{{design_dir}}/portfolio/**"
+      - "{{design_dir}}/direction_portfolio.md"
   - key: portfolio_visual_qa
     template: design-visual-review
     stage: S1
@@ -36,7 +36,7 @@ cards:
     depends_on: [direction_portfolio]
     tags: [direction-sprint, portfolio-qa]
     scope: |
-      Independent visual QA (a reviewer who did not author the portfolio) of `{{design_dir}}/portfolio/index.html` for {{surface}} before any human pick:
+      Independent visual QA (a reviewer who did not author the portfolio) of `.eos-site/design-sprint/index.html` (and `{{design_dir}}/direction_portfolio.md`) for {{surface}} before any human pick:
       1. Open the portfolio offline and confirm `0` external URLs and `0` network requests.
       2. Render Desktop (`1440x900`) and Mobile (`390x844`) across Light and Dark themes and LTR plus RTL (`dir=rtl`), for `Current (Before)` and every direction, exercising the `?theme=&vp=&v=&s=&open=&dir=rtl` deep links.
       3. Assert `0` console or JS errors, `0` horizontal overflow, no clipped text, adequate contrast and touch targets, and band-count meters that match the audit baseline.
@@ -60,7 +60,7 @@ cards:
     title: "App-Wide Pattern Spine & Shared Primitives: {{product}}"
     depends_on: [direction_pick]
     owns_paths:
-      - "{{design_dir}}/spine/**"
+      - "{{design_dir}}/pattern_spine.md"
   - key: build_handoff
     template: human-gate
     stage: S3

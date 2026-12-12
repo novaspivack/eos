@@ -521,3 +521,61 @@ def test_recommend_surfaces_mobbin_available_note_and_ignores_unrelated_queries(
         "blueprint:design-direction-sprint",
         "composable_workflow:design-to-delivery",
     }
+
+
+def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path: Path) -> None:
+    """Every product_designer card materialized by design-direction-sprint passes read-only claim containment."""
+    import eos_config  # noqa: PLC0415
+    import eos_security  # noqa: PLC0415
+    import epic  # noqa: PLC0415
+
+    repo, ep_dir = _init_repo(tmp_path, "pd_claim_ok")
+    ep = epic.load_epic(ep_dir)
+    res = eos_blueprints.apply_blueprint(
+        ep,
+        "design-direction-sprint",
+        epic_mod=epic,
+        variables={"product": "Acme", "surface": "Dashboard", "include_app_wide_spine": "true"},
+        enable_personas=True,
+        dry_run=False,
+    )
+    assert "product_designer" in res["enabled_personas"]
+    cfg = eos_config.load_repo_config(repo_root=repo)
+    ep_after = epic.load_epic(ep_dir)
+    cards_map, errs = epic.load_cards(ep_after)
+    assert errs == []
+    cards = list(cards_map.values())
+    pd_cards = [c for c in cards if c.meta.get("persona") == "product_designer"]
+    assert len(pd_cards) == 3
+    for card in pd_cards:
+        owns = card.lst("owns_paths")
+        assert owns, f"{card.id} must have explicit non-empty owns_paths"
+        chk = eos_security.check_persona_claim_permission(
+            "product_designer",
+            owns,
+            cfg,
+            card_persona="product_designer",
+            repo_root=repo,
+            enforce_empty_owns=True,
+        )
+        assert chk["allowed"] is True, f"{card.id} owns={owns} rejected: {chk}"
+
+    # Production code and raw HTML files remain strictly blocked for read-only product_designer.
+    blocked_html = eos_security.check_persona_claim_permission(
+        "product_designer",
+        ["specs/design_sprint/portfolio/index.html"],
+        cfg,
+        card_persona="product_designer",
+        repo_root=repo,
+        enforce_empty_owns=True,
+    )
+    assert blocked_html["allowed"] is False
+    blocked_py = eos_security.check_persona_claim_permission(
+        "product_designer",
+        ["framework/epic.py"],
+        cfg,
+        card_persona="product_designer",
+        repo_root=repo,
+        enforce_empty_owns=True,
+    )
+    assert blocked_py["allowed"] is False
