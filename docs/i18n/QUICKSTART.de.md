@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 5df6d53e26c34381599165ed38e2979b606f7cd175c4614a5f4548e7751a3f45 -->
+<!-- eos-i18n-source-sha256: 389023c901aa171b93a0848b71a1c5a36fc030ef21788f8a9d5440a4b9f976b1 -->
 
-# EOS-Schnellstart (2 Minuten — `v1.10.0`)
+# EOS-Schnellstart (2 Minuten — `v1.10.1`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **EOS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#1100--2026-12-11) für die Release Notes `v1.9.3` → `v1.10.0`).
+**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#1101--2026-12-11) für die Release Notes zu `v1.10.1`).
 
 > [!NOTE]
 > Die [englische Version (`QUICKSTART.md`)](../../QUICKSTART.md) ist die maßgebliche Quelle; Verbesserungen per Pull Request durch Muttersprachler sind herzlich willkommen.
