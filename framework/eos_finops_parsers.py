@@ -1451,6 +1451,129 @@ def _antigravity_transcript_in_scope(
     return False
 
 
+def _encode_claude_project_slug(path_str: str) -> str:
+    """Encode an absolute directory path the way Claude Code names ``~/.claude/projects/<slug>``."""
+    return re.sub(r"[^A-Za-z0-9-]", "-", str(path_str or "").rstrip("/\\"))
+
+
+def _path_within_scope_roots(candidate_path: str, scope_roots: Sequence[Path | str]) -> bool:
+    """Return True iff ``candidate_path`` equals or is inside one of ``scope_roots``."""
+    clean = str(candidate_path or "").strip()
+    if not clean:
+        return False
+    cand_variants: list[Path] = []
+    try:
+        p = Path(clean).expanduser()
+        cand_variants.append(p)
+        cand_variants.append(Path(os.path.realpath(str(p))))
+    except OSError:
+        return False
+    root_variants: list[Path] = []
+    for raw in scope_roots:
+        try:
+            rp = Path(raw).expanduser()
+            root_variants.append(rp)
+            root_variants.append(Path(os.path.realpath(str(rp))))
+        except OSError:
+            continue
+    for cp in cand_variants:
+        for rp in root_variants:
+            if cp == rp:
+                return True
+            try:
+                if cp.is_relative_to(rp):
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+_CWD_JSON_FIELD_RE = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)+)"')
+
+
+def _claude_or_codex_file_in_scope(
+    real_path: Path,
+    tool_name: str,
+    scope_roots: Sequence[Path | str],
+    *,
+    max_scan_lines: int = 32,
+    max_scan_bytes: int = MAX_JSONL_LINE_BYTES,
+) -> bool:
+    """Check whether a Claude Code or Codex JSONL session belongs to ``scope_roots``.
+
+    - Claude Code: rejects unrelated ``~/.claude/projects/-<encoded-path>/`` directories before
+      opening the file; inspects bounded header lines for ``cwd`` otherwise.
+    - Codex: inspects bounded header lines (``session_meta.payload.cwd`` or top-level ``cwd``),
+      handling large ``session_meta`` lines (>16 KiB) cleanly.
+    - Preserves backward compatibility for synthetic fixtures lacking ``cwd`` and encoded project
+      slugs by treating them as in-scope.
+    """
+    is_encoded_claude_dir = False
+    if tool_name == "claude":
+        parent_name = real_path.parent.name
+        if len(parent_name) > 2 and parent_name.startswith("-") and parent_name[1].isalnum():
+            is_encoded_claude_dir = True
+            slugs: set[str] = set()
+            for raw in scope_roots:
+                for variant in {str(raw), os.path.realpath(str(raw))}:
+                    slug = _encode_claude_project_slug(variant)
+                    if slug:
+                        slugs.add(slug)
+            if any(parent_name == s or parent_name.startswith(s + "-") for s in slugs):
+                return True
+            # If parent_name is NOT an ancestor of any scope root (e.g. -Users-nova-other-repo),
+            # reject immediately without opening the file.
+            if not any(s.startswith(parent_name + "-") for s in slugs):
+                return False
+
+    found_cwd: str | None = None
+    try:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(real_path), flags)
+        with os.fdopen(fd, "rb") as fh:
+            read_bytes = 0
+            for _ in range(max_scan_lines):
+                if read_bytes >= max_scan_bytes:
+                    break
+                raw_line = fh.readline(max_scan_bytes - read_bytes)
+                if not raw_line:
+                    break
+                read_bytes += len(raw_line)
+                if b"cwd" not in raw_line:
+                    continue
+                decoded = raw_line.decode("utf-8", errors="replace")
+                try:
+                    obj = json.loads(decoded)
+                except json.JSONDecodeError:
+                    obj = None
+                cand: Any = None
+                if isinstance(obj, dict):
+                    cand = obj.get("cwd")
+                    if not isinstance(cand, str) or not cand.strip():
+                        payload = obj.get("payload")
+                        if isinstance(payload, dict):
+                            cand = payload.get("cwd")
+                if not isinstance(cand, str) or not cand.strip():
+                    m_cwd = _CWD_JSON_FIELD_RE.search(decoded)
+                    if m_cwd:
+                        try:
+                            cand = json.loads('"' + m_cwd.group(1) + '"')
+                        except json.JSONDecodeError:
+                            cand = m_cwd.group(1)
+                if isinstance(cand, str) and cand.strip():
+                    found_cwd = cand.strip()
+                    break
+    except OSError:
+        return False
+
+    if found_cwd is not None:
+        return _path_within_scope_roots(found_cwd, scope_roots)
+    if is_encoded_claude_dir:
+        # Ancestor encoded dir (e.g. ~/.claude/projects/-Users-nova) with no matching repo cwd.
+        return False
+    return True
+
+
 def parse_antigravity_transcript_jsonl(
     path: Path | str,
     offset: int = 0,
@@ -3820,12 +3943,14 @@ def ingest_local_sessions(
     max_lines_per_file: int = DEFAULT_MAX_LINES_PER_FILE,
     now_epoch: float | None = None,
     scope_roots: Sequence[Path | str] | None = None,
+    repo_scoped: bool = True,
 ) -> dict[str, Any]:
     """Strictly opt-in bounded read-only ingestion of local session logs.
 
     Covers Claude Code, Codex, Antigravity (native ``transcript.jsonl`` + OTLP JSONL), and OpenCode
-    (read-only SQLite) by default. Antigravity transcripts are scoped to ``repo_root`` (plus any extra
-    ``scope_roots`` such as linked worktrees) via path mention or known card/presence session ids.
+    (read-only SQLite) by default. When ``repo_scoped=True`` (default), Claude Code, Codex, and
+    Antigravity sessions are scoped to ``repo_root`` (plus any extra ``scope_roots`` such as linked
+    worktrees) so unrelated repositories do not pollute this repository's FinOps ledger.
     """
     root = Path(repo_root).expanduser().resolve()
     scope_root_list: list[Path] = [root]
@@ -4032,6 +4157,8 @@ def ingest_local_sessions(
             transcript_files: set[Path] = set()
             if tool_name != "antigravity":
                 discovered, disc_warnings = _discover_tool_files(tool_name, tool_roots)
+                if repo_scoped and tool_name in ("claude", "codex"):
+                    tool_stats["skipped_out_of_scope"] = 0
             if tool_name == "antigravity":
                 default_brain_roots = {
                     Path(os.path.realpath(str(p))) for p in default_search_roots().get("antigravity", [])
@@ -4068,32 +4195,40 @@ def ingest_local_sessions(
                     continue
 
                 is_transcript = real_file in transcript_files
+                check_repo_scope = is_transcript or (repo_scoped and tool_name in ("claude", "codex"))
                 file_parser = parse_antigravity_transcript_jsonl if is_transcript else parser_fn
                 file_key = str(real_file)
                 prev = state_files.get(file_key) if isinstance(state_files.get(file_key), dict) else {}
                 scope_ok = True
-                if is_transcript:
+                if check_repo_scope:
                     if prev.get("scope_ok") is False:
                         if (
                             eos_finops._nonneg_int(prev.get("inode")) == int(st.st_ino)
                             and eos_finops._nonneg_int(prev.get("size")) == int(st.st_size)
                             and eos_finops._nonneg_int(prev.get("mtime_ns")) == int(st.st_mtime_ns)
                         ):
-                            tool_stats["skipped_out_of_scope"] += 1
+                            tool_stats["skipped_out_of_scope"] = int(tool_stats.get("skipped_out_of_scope") or 0) + 1
                             continue
                         prev = {}
-                    if prev.get("scope_ok") is not True:
-                        scope_ok = _antigravity_transcript_in_scope(
-                            real_file, scope_root_list, attr_index, max_scan_bytes=max_file_bytes
-                        )
+                    cached_positive = prev.get("scope_ok") is True and (is_transcript or prev.get("scope_checked") is True)
+                    if not cached_positive:
+                        if is_transcript:
+                            scope_ok = _antigravity_transcript_in_scope(
+                                real_file, scope_root_list, attr_index, max_scan_bytes=max_file_bytes
+                            )
+                        else:
+                            scope_ok = _claude_or_codex_file_in_scope(
+                                real_file, tool_name, scope_root_list
+                            )
                     if not scope_ok:
-                        tool_stats["skipped_out_of_scope"] += 1
+                        tool_stats["skipped_out_of_scope"] = int(tool_stats.get("skipped_out_of_scope") or 0) + 1
                         if not dry_run:
                             neg_rec = {
                                 "inode": int(st.st_ino),
                                 "size": int(st.st_size),
                                 "mtime_ns": int(st.st_mtime_ns),
                                 "scope_ok": False,
+                                "scope_checked": True,
                             }
                             if state_files.get(file_key) != neg_rec:
                                 state_files[file_key] = neg_rec
@@ -4233,8 +4368,9 @@ def ingest_local_sessions(
                         "session_id": parsed["context_session_id"],
                         "model": parsed["context_model"],
                     }
-                    if is_transcript:
+                    if check_repo_scope:
                         next_rec["scope_ok"] = True
+                        next_rec["scope_checked"] = True
                     if state_files.get(file_key) != next_rec:
                         state_files[file_key] = next_rec
                         state_dirty = True

@@ -20,6 +20,7 @@ import http.server
 import inspect
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -1330,6 +1331,7 @@ def render_site_html(
         "worktrees_api": f"{prefix}/worktrees" if is_live else None,
         "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
         "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
+        "finops_ingest_api": f"{prefix}/finops/ingest" if is_write else None,
         "doctor_notice_api": f"{prefix}/doctor/notice" if is_live else None,
         "recall_api": f"{prefix}/recall" if is_live else None,
         "wake_triggers_api": f"{prefix}/wake-triggers" if is_live else None,
@@ -6538,9 +6540,8 @@ def create_live_server(
             if not head_only and status != 304 and payload:
                 self.wfile.write(payload)
 
-        def _send_304(self, etag: str, *, cache_control: str = "no-store") -> None:
+        def _send_304(self, etag: str, *, cache_control: str = "no-cache") -> None:
             self.send_response(304)
-            self.send_header("Content-Length", "0")
             self.send_header("Cache-Control", cache_control)
             self.send_header("X-EOS-Boot-Id", server_boot_id)
             if etag:
@@ -9117,6 +9118,87 @@ def create_live_server(
                 self._send_json(
                     200,
                     {"ok": True, **res, "board": ctx.collect_enriched_board()},
+                )
+                return
+
+            if route_path == "/api/finops/ingest":
+                if not ctx.writable:
+                    self._send_readonly_error(ctx, "import local IDE FinOps usage telemetry")
+                    return
+                if not self._check_csrf(ctx):
+                    return
+                if eos_finops is None:
+                    self._send_json(503, {"error": "finops_module_unavailable"})
+                    return
+                body = self._read_json_body()
+                if body is None:
+                    return
+                try:
+                    import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
+                except ImportError:
+                    try:
+                        from . import eos_finops_parsers as _eos_finops_parsers  # type: ignore[no-redef] # noqa: PLC0415
+                    except ImportError:
+                        self._send_json(503, {"error": "finops_parsers_unavailable"})
+                        return
+                raw_since = body.get("since_hours")
+                since_hours: float | None = None
+                if raw_since is not None and str(raw_since).strip() != "":
+                    try:
+                        if isinstance(raw_since, bool):
+                            raise ValueError("since_hours must be a positive finite number.")
+                        since_hours = float(raw_since)
+                        if not math.isfinite(since_hours) or since_hours <= 0.0:
+                            raise ValueError("since_hours must be a positive finite number.")
+                    except (TypeError, ValueError) as exc:
+                        self._send_json(400, {"error": "invalid_since_hours", "message": str(exc)})
+                        return
+                all_repos = bool(body.get("all_repos", False))
+                epic_param = str(body.get("epic") or body.get("epic_id") or "").strip() or None
+                try:
+                    ing_res = _eos_finops_parsers.ingest_local_sessions(
+                        ctx.repo_root,
+                        tools=_eos_finops_parsers.SUPPORTED_INGEST_TOOLS,
+                        since_hours=since_hours,
+                        dry_run=False,
+                        repo_scoped=not all_repos,
+                    )
+                except ValueError as exc:
+                    self._send_json(400, {"error": "invalid_ingest_request", "message": str(exc)})
+                    return
+                ctx.invalidate_cache()
+                lb = eos_finops.compute_finops_leaderboard(
+                    ctx.repo_root,
+                    epic_filter=epic_param,
+                    include_private=not ctx.exclude_private,
+                )
+                p_status = dict(lb.get("pricing_status") or {})
+                p_status.pop("pricing_path", None)
+                warnings_out = [
+                    eos_rewind.strip_host_paths(str(w)) if eos_rewind is not None else str(w)
+                    for w in (lb.get("pricing_warnings") or [])
+                ]
+                lb_payload: dict[str, Any] = {
+                    "ok": True,
+                    "version": lb.get("version", 1),
+                    "generated_at": lb.get("generated_at", ""),
+                    "filters": lb.get("filters") or {},
+                    "rows": lb.get("rows") or [],
+                    "by_stage": lb.get("by_stage") or [],
+                    "summary": lb.get("summary") or {},
+                    "pricing_status": p_status,
+                    "pricing_warnings": warnings_out,
+                }
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "ingested_events": int(ing_res.get("ingested_events") or 0),
+                        "files_scanned": int(ing_res.get("files_scanned") or 0),
+                        "skipped_duplicates": int(ing_res.get("skipped_duplicates") or 0),
+                        "by_tool": ing_res.get("by_tool") or {},
+                        "leaderboard": lb_payload,
+                    },
                 )
                 return
 

@@ -440,6 +440,7 @@
     worktreesGcConfirmOpen: false,
     finopsData: null,
     finopsLoading: false,
+    finopsIngesting: false,
     finopsError: "",
     finopsRepo: null,
     finopsEpicFilter: "all",
@@ -22038,16 +22039,21 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (state.tab === "board") renderBoard();
   }
 
+  let boardRefreshInFlight = false;
+  let snapshotRefreshInFlight = false;
+
   async function refreshBoardLive() {
     if (!RUNTIME.board_api || !state.autoRefresh) return;
+    if (boardRefreshInFlight) return;
     if (state.isDragging) return;
     if (_HAS_DOCUMENT && document.hidden) return;
     if (inspectorDialog && inspectorDialog.open) return;
     const reqSeq = getFetchSeq();
+    boardRefreshInFlight = true;
     try {
       const headers = {};
       if (boardEtag) headers["If-None-Match"] = boardEtag;
-      const res = await fetch(RUNTIME.board_api, { cache: "no-store", headers });
+      const res = await fetch(RUNTIME.board_api, { cache: boardEtag ? "no-cache" : "no-store", headers });
       checkResponseBootAndCsrf(res, null);
       if (res.status === 304 || !res.ok) return;
       const nextEtag = res.headers && typeof res.headers.get === "function" ? res.headers.get("ETag") : "";
@@ -22067,11 +22073,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         else if (state.tab === "chronology") renderChronology();
       }
     } catch (e) {}
+    finally {
+      boardRefreshInFlight = false;
+    }
   }
 
   async function refreshSnapshot(force) {
     if (force) docCache.clear();
     if (!LIVE_API) return;
+    if (!force && snapshotRefreshInFlight) return;
     if (!force && !state.autoRefresh) return;
     if (!force && state.isDragging) return;
     if (!force && _HAS_DOCUMENT && document.hidden) return;
@@ -22081,11 +22091,12 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       if (smDlg && smDlg.open) return;
     }
     const reqSeq = getFetchSeq();
+    snapshotRefreshInFlight = true;
     try {
       const url = force ? `${LIVE_API}?refresh=1` : LIVE_API;
       const headers = {};
       if (!force && snapshotEtag) headers["If-None-Match"] = snapshotEtag;
-      const res = await fetch(url, { cache: "no-store", headers });
+      const res = await fetch(url, { cache: (!force && snapshotEtag) ? "no-cache" : "no-store", headers });
       checkResponseBootAndCsrf(res, null);
       if (res.status === 304 || !res.ok) return;
       const nextEtag = res.headers && typeof res.headers.get === "function" ? res.headers.get("ETag") : "";
@@ -22122,6 +22133,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
       }
     } catch (e) {}
+    finally {
+      snapshotRefreshInFlight = false;
+    }
   }
 
   // --- Command Palette (⌘K / Ctrl+K) ---
@@ -23338,6 +23352,48 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
   }
 
+  async function ingestFinopsTelemetry() {
+    if (!RUNTIME.finops_ingest_api || state.finopsIngesting) return;
+    const activeRepo = getActiveRepoId();
+    const epicFilter = state.finopsEpicFilter && state.finopsEpicFilter !== "all" ? state.finopsEpicFilter : "";
+    const cacheKey = `${activeRepo}|${epicFilter}`;
+    state.finopsIngesting = true;
+    if (state.tab === "finops") renderFinops({ skipFetch: true });
+    try {
+      const res = await fetch(RUNTIME.finops_ingest_api, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(RUNTIME.csrf_token ? { "X-EOS-CSRF": RUNTIME.csrf_token } : {}),
+        },
+        body: JSON.stringify({ epic: epicFilter || null }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data || !data.ok) {
+        showToast((data && data.message) || t("finops.ingest_failed"), "error");
+        return;
+      }
+      if (data.leaderboard && typeof data.leaderboard === "object") {
+        state.finopsData = data.leaderboard;
+        state.finopsRepo = cacheKey;
+        state.finopsError = "";
+      }
+      const nEv = Number(data.ingested_events || 0);
+      const nFiles = Number(data.files_scanned || 0);
+      showToast(
+        nEv > 0
+          ? t("finops.ingest_done", { count: nEv, files: nFiles })
+          : t("finops.ingest_none", { files: nFiles }),
+        "ok"
+      );
+    } catch (_err) {
+      showToast(t("finops.ingest_failed"), "error");
+    } finally {
+      state.finopsIngesting = false;
+      if (state.tab === "finops") renderFinops({ skipFetch: true });
+    }
+  }
+
   function renderFinopsLeaderboardDom(hostEl, data, opts) {
     if (!hostEl || !_HAS_DOCUMENT) return;
     const options = opts && typeof opts === "object" ? opts : {};
@@ -23389,6 +23445,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       refBtn.type = "button";
       refBtn.addEventListener("click", () => options.onRefresh());
       rightGroup.appendChild(refBtn);
+    }
+    if (RUNTIME.finops_ingest_api && typeof options.onIngest === "function") {
+      const ingBtn = _makeSafeEl(
+        "button",
+        "btn btn-sm",
+        options.ingesting ? t("finops.ingest_running") : t("finops.ingest_btn")
+      );
+      ingBtn.type = "button";
+      ingBtn.id = "finopsIngestBtn";
+      ingBtn.disabled = Boolean(options.ingesting);
+      ingBtn.addEventListener("click", () => options.onIngest());
+      rightGroup.appendChild(ingBtn);
     }
     if (RUNTIME.finops_leaderboard_api && typeof options.onCopyShare === "function") {
       const shareBtn = _makeSafeEl("button", "btn btn-sm btn-primary", t("finops.copy_share_btn"));
@@ -23455,6 +23523,19 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       );
       noticeCli.setAttribute("dir", "ltr");
       noticeBox.appendChild(noticeCli);
+      if (RUNTIME.finops_ingest_api && typeof options.onIngest === "function") {
+        const noticeIngBtn = _makeSafeEl(
+          "button",
+          "btn btn-sm btn-primary",
+          options.ingesting ? t("finops.ingest_running") : t("finops.ingest_btn")
+        );
+        noticeIngBtn.type = "button";
+        noticeIngBtn.id = "finopsNoticeIngestBtn";
+        noticeIngBtn.style.marginBlockStart = "8px";
+        noticeIngBtn.disabled = Boolean(options.ingesting);
+        noticeIngBtn.addEventListener("click", () => options.onIngest());
+        noticeBox.appendChild(noticeIngBtn);
+      }
       hostEl.appendChild(noticeBox);
     }
     const kpiGrid = _makeSafeEl("div", "finops-kpi-grid");
@@ -23619,6 +23700,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
     renderFinopsLeaderboardDom(el, state.finopsData, {
       loading: state.finopsLoading,
+      ingesting: state.finopsIngesting,
       error: state.finopsError,
       epicFilter: state.finopsEpicFilter || "all",
       shareCardMarkdown: state.finopsShareCardMarkdown,
@@ -23628,6 +23710,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         fetchFinopsLeaderboard(true);
       },
       onRefresh: () => fetchFinopsLeaderboard(true),
+      onIngest: () => ingestFinopsTelemetry(),
       onCopyShare: () => copyFinopsShareCard(),
     });
     const bakeoffHost = document.createElement("section");

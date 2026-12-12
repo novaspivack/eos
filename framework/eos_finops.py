@@ -137,6 +137,13 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_write_per_1m": 3.75,
             "billing_mode": "api",
         },
+        "claude-haiku-5-5": {
+            "input_per_1m": 1.0,
+            "output_per_1m": 5.0,
+            "cache_read_per_1m": 0.10,
+            "cache_write_per_1m": 1.25,
+            "billing_mode": "api",
+        },
         "claude-opus-4-6": {
             "input_per_1m": 5.0,
             "output_per_1m": 25.0,

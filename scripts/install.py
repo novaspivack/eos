@@ -869,6 +869,7 @@ if __name__ == '__main__':
     p.add_argument('--upgrade', action='store_true', help='atomically upgrade existing <destination>/eos while preserving project config and AGENTS.md')
     p.add_argument('--migrate-legacy', dest='migrate_legacy', action='store_true', help='with --upgrade, migrate a valid pre-manifest EOS install cleanly while still protecting active in_progress cards and tampered manifests')
     p.add_argument('--fix-gitignore', dest='fix_gitignore', action='store_true', help='with --upgrade, append missing EOS local artifact patterns to <destination>/.gitignore')
+    p.add_argument('--no-ingest', dest='no_ingest', action='store_true', help='with --upgrade, skip automatic repo-scoped FinOps usage telemetry ingestion')
     p.add_argument('--force', action='store_true', help='with --upgrade, proceed even if shipped files were locally modified or non-ledger cards are in_progress')
     p.add_argument('--refresh-guide', action='store_true', help='with --upgrade, also update AGENTS.eos.example.md (never touches AGENTS.md)')
     p.add_argument('--with-discipline', action='store_true', help='deprecated no-op (EPIC_DEVELOPMENT_DISCIPLINE.md is now installed/updated by default on --upgrade)')
@@ -903,7 +904,8 @@ if __name__ == '__main__':
             try:
                 dest_resolved = Path(args.destination).expanduser().resolve()
                 target_epic = Path(res['target']) / 'epic.py'
-                doc_cmd = [sys.executable, str(target_epic), 'doctor', '--repo', str(dest_resolved)]
+                print("Running quick post-upgrade check...", flush=True)
+                doc_cmd = [sys.executable, str(target_epic), 'doctor', '--no-epics', '--repo', str(dest_resolved)]
                 if args.fix_gitignore:
                     doc_cmd.append('--fix-gitignore')
                 if res.get('from_version'):
@@ -914,7 +916,7 @@ if __name__ == '__main__':
                     capture_output=True,
                     text=True,
                     check=False,
-                    timeout=120,
+                    timeout=45,
                 )
                 if doc_proc.stdout.strip():
                     print("")
@@ -933,8 +935,54 @@ if __name__ == '__main__':
                     err_tail = (doc_proc.stderr or '').strip().splitlines()
                     if err_tail:
                         print(f"Note: target epic validation skipped ({err_tail[-1]}); run `eos/epic.py doctor` with your project's Python.")
+                print("Tip: Run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation.", flush=True)
             except Exception as exc:  # noqa: BLE001
                 print(f"Note: post-upgrade doctor check skipped ({exc}); run `eos/epic.py doctor` manually.")
+            if not args.no_ingest and os.environ.get('EOS_SKIP_UPGRADE_INGEST') != '1':
+                try:
+                    dest_resolved = Path(args.destination).expanduser().resolve()
+                    target_epic = Path(res['target']) / 'epic.py'
+                    print("Refreshing repo-scoped FinOps usage telemetry...", flush=True)
+                    ing_proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(target_epic),
+                            'usage',
+                            'ingest',
+                            '--tool',
+                            'all',
+                            '--since-hours',
+                            '168',
+                            '--repo',
+                            str(dest_resolved),
+                            '--json',
+                        ],
+                        cwd=str(dest_resolved),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=45,
+                    )
+                    if ing_proc.returncode == 0 and ing_proc.stdout.strip():
+                        ing_data = json.loads(ing_proc.stdout)
+                        n_ev = int(ing_data.get('ingested_events') or 0)
+                        n_files = int(ing_data.get('files_scanned') or 0)
+                        tot_cost = sum(
+                            float((t_st or {}).get('cost_usd') or 0.0)
+                            for t_st in (ing_data.get('by_tool') or {}).values()
+                            if isinstance(t_st, dict)
+                        )
+                        if n_ev > 0:
+                            print(
+                                f"FinOps telemetry: ingested {n_ev} new event(s) across {n_files} session(s) "
+                                f"(${tot_cost:.2f} est., scoped to {dest_resolved.name}; pass --no-ingest to skip)."
+                            )
+                        else:
+                            print(
+                                f"FinOps telemetry: up to date ({n_files} session(s) checked, 0 new events; pass --no-ingest to skip)."
+                            )
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Note: FinOps telemetry refresh skipped ({exc}); run `python3 eos/epic.py usage ingest --tool all` anytime.")
         else:
             result = install(args.destination, with_starter=args.with_starter, modules=args.with_module)
             extra = ' and starter onboarding epic specs/EPIC_000_EOS' if args.with_starter else ''

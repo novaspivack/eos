@@ -17919,6 +17919,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_ing = usg_sub.add_parser("ingest", help="opt-in bounded read-only ingestion of local session logs (Claude Code, Codex, Antigravity, OpenCode)")
     usg_ing.add_argument("--tool", default="all", choices=("claude", "codex", "antigravity", "opencode", "all"), help="session source to ingest (default: all discoverable local tools)")
     usg_ing.add_argument("--since", "--since-hours", dest="since", type=float, default=None, help="only inspect session logs modified within the last <hours>")
+    usg_ing.add_argument("--all-repos", dest="all_repos", action="store_true", help="ingest Claude/Codex sessions across all local repos instead of scoping to --repo")
     usg_ing.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview ingested usage without writing .eos-local/usage_ledger.json")
     usg_ing.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_ing.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
@@ -21727,6 +21728,7 @@ def main(argv: list[str] | None = None) -> int:
                     since_hours=getattr(args, "since", None),
                     dry_run=bool(getattr(args, "dry_run", False)),
                     scope_roots=scope_roots,
+                    repo_scoped=not bool(getattr(args, "all_repos", False)),
                 )
                 if args.as_json:
                     print(json.dumps(ing_res, indent=2))
