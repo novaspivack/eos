@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.10.2 — 2026-12-11
+
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
+
+Ships **EOS v1.10.2** (zero-breaking-change FinOps ingestion performance & CLI ergonomics hotfix release; 100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**):
+
+### Fixed
+- **O(N) Batched Usage Ledger Ingestion (`framework/eos_device.py`, `framework/eos_finops.py`, `framework/eos_finops_parsers.py`):**
+  - Replaced the `O(N²)` per-event load/serialize/atomic-write loop on `.eos-local/usage_ledger.json` (and repeated `.eos-local/finops_rollup.json` fingerprint reads) inside `ingest_local_sessions()`, `ingest_opencode_sqlite()`, and `_record_otlp_events_to_ledger()` with a single-lock `eos_device.record_usage_events_batch()` pass and `eos_finops.load_archived_fingerprints()`. Scanning tens of thousands of Claude Code, Codex, and Antigravity events now completes in seconds with a single atomic `0600` ledger write instead of stalling.
+  - Added bounded warning deduplication (`_cap_warnings()`, preserving at least one sample of every distinct warning code plus a `warnings_truncated` summary and `total_warnings` count) so verbose historical session logs never flood JSON output with tens of thousands of repetitive `unrecognized_event` entries.
+  - Guarded unreadable/sandbox-restricted session roots in `_discover_tool_files()`, `_discover_antigravity_transcripts()`, and `_discover_opencode_sqlite_files()` against `OSError`/`PermissionError` (emitting an `unreadable_root` warning instead of aborting ingestion).
+  - Added starter fallback pricing prefixes for `gpt-6` and `codex-auto` in `DEFAULT_PRICING_FALLBACK` (overridable via `.eos-local/pricing.json` or `~/.eos/pricing.json`) while keeping unknown models honestly `unattributed`.
+
+### Added
+- **`--since-hours` CLI Alias & mtime Cutoff Skip (`framework/epic.py`, `framework/eos_finops_parsers.py`, `tests/test_v1102_batched_usage_ingest.py`):**
+  - Added `--since-hours` as an alias for `--since` on `epic.py usage ingest`, plus mtime pre-filtering when a lookback window is provided so older log files are skipped before reading.
+
 ## 1.10.1 — 2026-12-11
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**

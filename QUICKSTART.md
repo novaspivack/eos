@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.10.1`)
+# EOS Quick Start (2 Minutes — `v1.10.2`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -8,7 +8,7 @@
 > **EOS is the agentic nervous system.**
 > **A breakthrough cross-platform coordination layer for AI agents and swarms.**
 
-**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1101--2026-12-11) for `v1.10.1` release notes).
+**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1102--2026-12-11) for `v1.10.2` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
