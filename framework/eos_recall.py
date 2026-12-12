@@ -3822,7 +3822,7 @@ def format_brief_recall_footer(
 # recomputed whenever the privacy/stream configuration signature or an epic's EPIC.md changes.
 # ---------------------------------------------------------------------------
 
-CARD_INDEX_SCHEMA_VERSION = "1"
+CARD_INDEX_SCHEMA_VERSION = "2"
 CARD_INDEX_DEFAULT_LIMIT = 30
 CARD_INDEX_MAX_BODY_CHARS = 200_000
 CARD_STATUS_VALUES: tuple[str, ...] = (
@@ -3901,6 +3901,7 @@ CREATE INDEX IF NOT EXISTS idx_card_index_status ON card_index(status, severity)
 
 CREATE TABLE IF NOT EXISTS card_index_skipped (
     path TEXT PRIMARY KEY,
+    is_private INTEGER NOT NULL DEFAULT 0,
     mtime INTEGER NOT NULL,
     size INTEGER NOT NULL
 );
@@ -3974,10 +3975,30 @@ def _card_index_scope_snapshot(
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Compute the (slow, git-touching) PRIV-06 scope once; persisted in ``card_index_meta``."""
     policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
+    stream_rels: list[str] = []
+    seen_srels: set[str] = set()
+    for st in all_streams:
+        if not isinstance(st, dict):
+            continue
+        raw_paths = st.get("paths")
+        cands: list[Any] = []
+        if isinstance(raw_paths, list):
+            cands.extend(raw_paths)
+        for key in ("path", "root", "dir"):
+            if st.get(key):
+                cands.append(st.get(key))
+        for raw in cands:
+            norm = str(raw or "").replace("\\", "/").strip().strip("/")
+            if not norm or norm.startswith("/") or ".." in norm.split("/"):
+                continue
+            if norm not in seen_srels:
+                seen_srels.add(norm)
+                stream_rels.append(norm)
     snapshot = {
         "priv_names": sorted(priv_names),
         "priv_rels": [str(r) for r in priv_rels],
         "priv_dirs": sorted(str(p) for p in priv_dirs),
+        "stream_rels": sorted(stream_rels),
     }
     return snapshot, policy, all_streams
 
@@ -4213,7 +4234,8 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
         return policy, all_streams
 
     real_root = Path(os.path.realpath(str(root)))
-    epic_roots = _discover_card_index_epic_roots(root, extra_rels=priv_rels, extra_dirs=priv_dir_strs)
+    stream_rels = [str(x) for x in (scope.get("stream_rels") or [])]
+    epic_roots = _discover_card_index_epic_roots(root, extra_rels=[*priv_rels, *stream_rels], extra_dirs=priv_dir_strs)
     old_epics = {
         str(r["epic_dir"]): (int(r["mtime"]), int(r["size"]), int(r["is_private"]), str(r["stream_id"]), str(r["epic_id"]))
         for r in conn.execute("SELECT epic_dir, mtime, size, is_private, stream_id, epic_id FROM epic_index").fetchall()
@@ -4230,7 +4252,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
 
     upsert_epics: list[dict[str, Any]] = []
     upsert_cards: list[tuple[dict[str, Any], tuple[str, str, str]]] = []
-    upsert_skipped: list[tuple[str, int, int]] = []
+    upsert_skipped: list[tuple[str, int, int, int]] = []
     kept_cards: set[str] = set()
     kept_skipped: set[str] = set()
     seen_epics: set[str] = set()
@@ -4300,7 +4322,7 @@ def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: boo
             parsed += 1
             touched_epics.add(ep_rel)
             if card is None or getattr(card, "error", None):
-                upsert_skipped.append((rel_path, mtime_ns, size))
+                upsert_skipped.append((rel_path, 1 if ep_is_private else 0, mtime_ns, size))
                 kept_skipped.add(rel_path)
                 continue
             pol, _streams = _policy_ctx()
@@ -4404,11 +4426,11 @@ def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str,
                     ep["stream_kind"], ep["stream_id"], ep["mtime"], ep["size"],
                 ),
             )
-        for path, mtime_ns, size in plan["upsert_skipped"]:
+        for path, is_priv, mtime_ns, size in plan["upsert_skipped"]:
             _drop_card(path)
             conn.execute(
-                "INSERT OR REPLACE INTO card_index_skipped(path, mtime, size) VALUES (?, ?, ?)",
-                (path, mtime_ns, size),
+                "INSERT OR REPLACE INTO card_index_skipped(path, is_private, mtime, size) VALUES (?, ?, ?, ?)",
+                (path, is_priv, mtime_ns, size),
             )
         for record, (title, body, tokens_meta) in plan["upsert_cards"]:
             _drop_card(record["path"])
@@ -4724,13 +4746,19 @@ def search_cards_index(
                 item["score"] = round(-score, 4)
             matches.append(item)
         count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
-        skipped = int(conn.execute("SELECT COUNT(*) FROM card_index_skipped").fetchone()[0])
+        skipped_sql = "SELECT COUNT(*) FROM card_index_skipped" + (" WHERE is_private = 0" if exclude_private else "")
+        skipped = int(conn.execute(skipped_sql).fetchone()[0])
+        safe_stats = (
+            {"privacy_config_changed": bool(stats.get("privacy_config_changed"))}
+            if (exclude_private and stats)
+            else stats
+        )
         return {
             "matches": matches,
             "truncated": truncated,
             "indexed_cards": int(conn.execute(count_sql).fetchone()[0]),
             "skipped_invalid": skipped,
-            "refresh": stats,
+            "refresh": safe_stats,
         }
 
     out, mode, reason = _with_card_index(root, _op)
@@ -4790,33 +4818,64 @@ def list_epics_index(
             clauses.append(f"lower(status) NOT IN ({', '.join('?' for _ in closed)})")
             params.extend(closed)
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        pub_counts: dict[str, dict[str, int]] = {}
+        if exclude_private:
+            for cr in conn.execute(
+                "SELECT epic_dir, status, COUNT(*) AS cnt FROM card_index WHERE is_private = 0 GROUP BY epic_dir, status"
+            ).fetchall():
+                ed = str(cr["epic_dir"])
+                st_key = str(cr["status"]).lower()
+                cnt = int(cr["cnt"])
+                bucket = pub_counts.setdefault(ed, {"todo": 0, "in_progress": 0, "blocked": 0, "done": 0, "total": 0})
+                bucket["total"] += cnt
+                if st_key in bucket:
+                    bucket[st_key] += cnt
         epics = []
         for r in conn.execute(f"SELECT * FROM epic_index{where} ORDER BY epic_dir", params).fetchall():
-            open_n = int(r["todo_count"]) + int(r["in_progress_count"]) + int(r["blocked_count"])
+            ed = str(r["epic_dir"])
+            if exclude_private:
+                b = pub_counts.get(ed, {"todo": 0, "in_progress": 0, "blocked": 0, "done": 0, "total": 0})
+                todo_n = b["todo"]
+                ip_n = b["in_progress"]
+                blk_n = b["blocked"]
+                done_n = b["done"]
+                tot_n = b["total"]
+            else:
+                todo_n = int(r["todo_count"])
+                ip_n = int(r["in_progress_count"])
+                blk_n = int(r["blocked_count"])
+                done_n = int(r["done_count"])
+                tot_n = int(r["total_count"])
+            open_n = todo_n + ip_n + blk_n
             epics.append(
                 {
                     "epic_id": str(r["epic_id"]),
-                    "epic_dir": str(r["epic_dir"]),
+                    "epic_dir": ed,
                     "title": str(r["title"]),
                     "status": str(r["status"]),
                     "private": bool(r["is_private"]),
                     "stream_kind": str(r["stream_kind"]),
                     "stream_id": str(r["stream_id"]),
                     "open": open_n,
-                    "todo": int(r["todo_count"]),
-                    "in_progress": int(r["in_progress_count"]),
-                    "blocked": int(r["blocked_count"]),
-                    "done": int(r["done_count"]),
-                    "total": int(r["total_count"]),
+                    "todo": todo_n,
+                    "in_progress": ip_n,
+                    "blocked": blk_n,
+                    "done": done_n,
+                    "total": tot_n,
                 }
             )
         count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
         epic_count_sql = "SELECT COUNT(*) FROM epic_index" + (" WHERE is_private = 0" if exclude_private else "")
+        safe_stats = (
+            {"privacy_config_changed": bool(stats.get("privacy_config_changed"))}
+            if (exclude_private and stats)
+            else stats
+        )
         return {
             "epics": epics,
             "indexed_cards": int(conn.execute(count_sql).fetchone()[0]),
             "indexed_epics": int(conn.execute(epic_count_sql).fetchone()[0]),
-            "refresh": stats,
+            "refresh": safe_stats,
         }
 
     out, mode, reason = _with_card_index(root, _op)

@@ -11558,7 +11558,15 @@ def triage_card(
                 hist = next((i for i in range(fm_lines, len(lines)) if re.match(r"^##\s+History\s*$", lines[i], re.IGNORECASE)), len(lines))
                 lines[hist:hist] = ["## Acceptance", *block]
             else:
-                end = next((i for i in range(start + 1, len(lines)) if re.match(r"^##\s", lines[i])), len(lines))
+                end = len(lines)
+                end_fence = False
+                for i in range(start + 1, len(lines)):
+                    if is_fence(lines[i]):
+                        end_fence = not end_fence
+                        continue
+                    if not end_fence and re.match(r"^##\s", lines[i]):
+                        end = i
+                        break
                 lines[start + 1:end] = block
             atomic_write_text(path, "\n".join(lines), encoding="utf-8")
     return {

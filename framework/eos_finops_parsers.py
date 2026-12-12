@@ -1393,7 +1393,9 @@ def _antigravity_transcript_in_scope(
     scanned = 0
     tail = b""
     try:
-        with real_path.open("rb") as fh:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(real_path), flags)
+        with os.fdopen(fd, "rb") as fh:
             while scanned < max_scan_bytes:
                 chunk = fh.read(min(1024 * 1024, max_scan_bytes - scanned))
                 if not chunk:
@@ -3796,8 +3798,8 @@ def ingest_local_sessions(
                     tool=tool_name,
                     code="unknown_tool",
                     message=(
-                        f"Unsupported tool {tool_name!r}; v1 supports 'claude', 'codex', "
-                        "or explicit `eos usage record`."
+                        f"Unsupported tool {tool_name!r}; supported tools are 'claude', 'codex', "
+                        "'antigravity', 'opencode', or explicit `eos usage record`."
                     ),
                 )
                 warnings.append(warn)

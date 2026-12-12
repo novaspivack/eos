@@ -461,3 +461,48 @@ def test_scale_30_plus_epics_warm_query_is_fast(tmp_path: Path) -> None:
     t0 = time.perf_counter()
     eos_recall.list_epics_index(r)
     assert (time.perf_counter() - t0) < 1.0
+
+
+def test_exclude_private_does_not_leak_mixed_epic_or_refresh_counts(repo: Path) -> None:
+    ep = repo / "specs/EPIC_001_AAA"
+    _make_card(ep, "S1-90", title="Private card inside public epic", visibility="local_private", status="todo")
+    # Also add an invalid/malformed card inside the private stream
+    priv_ep = _make_epic(repo, ".eos-local/private/EPIC_PRIV_01", title="Private stream")
+    _write(priv_ep / "_eos/work/BROKEN-01.md", "not valid front matter at all")
+
+    pub_epics = eos_recall.list_epics_index(repo, exclude_private=True)
+    aaa = next(e for e in pub_epics["epics"] if e["epic_id"] == "EPIC_001_AAA")
+    all_epics = eos_recall.list_epics_index(repo, exclude_private=False)
+    aaa_all = next(e for e in all_epics["epics"] if e["epic_id"] == "EPIC_001_AAA")
+    # Public view must NOT count the local_private card inside EPIC_001_AAA
+    assert aaa["total"] == aaa_all["total"] - 1
+    assert aaa["open"] == aaa_all["open"] - 1
+    assert "epics_scanned" not in pub_epics["refresh"]
+    assert "cards_scanned" not in pub_epics["refresh"]
+
+    pub_search = eos_recall.search_cards_index(repo, exclude_private=True)
+    assert pub_search["skipped_invalid"] == 0
+    assert "epics_scanned" not in pub_search["refresh"]
+    assert "cards_scanned" not in pub_search["refresh"]
+
+
+def test_configured_public_stream_outside_specs_is_indexed(tmp_path: Path) -> None:
+    r = tmp_path / "custom_stream_repo"
+    _write(
+        r / "eos/eos_repo_config.yaml",
+        yaml.safe_dump(
+            {
+                "streams": [
+                    {"id": "docs_stream", "label": "Docs Stream", "path": "custom_work/EPIC_010_DOC", "visibility": "public"},
+                ]
+            }
+        ),
+    )
+    ep = _make_epic(r, "custom_work/EPIC_010_DOC", title="External Custom Public Stream")
+    _make_card(ep, "S1-01", title="Indexed outside specs dir", severity="P1")
+
+    res = eos_recall.search_cards_index(r, query="outside specs")
+    assert _uids(res) == {"EPIC_010_DOC/S1-01"}
+    epics = eos_recall.list_epics_index(r)
+    assert any(e["epic_id"] == "EPIC_010_DOC" for e in epics["epics"])
+

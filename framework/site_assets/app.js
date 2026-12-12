@@ -449,6 +449,7 @@
     doctorNoticeLoading: false,
     doctorNoticePollTimer: null,
     doctorNoticePollAttempts: 0,
+    doctorNoticeReqToken: 0,
     recallOpen: false,
     recallQuery: "",
     recallEpic: "all",
@@ -5540,6 +5541,7 @@
     state.doctorNoticeRepo = null;
     state.doctorNoticeLoading = false;
     state.doctorNoticePollAttempts = 0;
+    state.doctorNoticeReqToken = (state.doctorNoticeReqToken || 0) + 1;
     if (state.doctorNoticePollTimer) {
       clearTimeout(state.doctorNoticePollTimer);
       state.doctorNoticePollTimer = null;
@@ -23233,22 +23235,27 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
   async function fetchDoctorNoticeAsync() {
     if (!RUNTIME.doctor_notice_api || state.doctorNoticeLoading) return;
     const activeRepo = getActiveRepoId();
+    const reqToken = (state.doctorNoticeReqToken || 0) + 1;
+    state.doctorNoticeReqToken = reqToken;
     state.doctorNoticeLoading = true;
     try {
       const res = await fetch(RUNTIME.doctor_notice_api, { headers: { Accept: "application/json" } });
+      if (state.doctorNoticeReqToken !== reqToken || getActiveRepoId() !== activeRepo) return;
       if (!res.ok) {
         state.doctorNoticeRepo = activeRepo;
         state.doctorNoticeData = null;
         return;
       }
       const payload = await res.json();
-      if (getActiveRepoId() !== activeRepo) return;
+      if (state.doctorNoticeReqToken !== reqToken || getActiveRepoId() !== activeRepo) return;
       if (payload && payload.status === "pending" && state.doctorNoticePollAttempts < 30) {
         state.doctorNoticePollAttempts += 1;
         if (state.doctorNoticePollTimer) clearTimeout(state.doctorNoticePollTimer);
         state.doctorNoticePollTimer = setTimeout(() => {
           state.doctorNoticePollTimer = null;
-          fetchDoctorNoticeAsync();
+          if (state.doctorNoticeReqToken === reqToken && getActiveRepoId() === activeRepo) {
+            fetchDoctorNoticeAsync();
+          }
         }, 2000);
         return;
       }
@@ -23259,12 +23266,14 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         renderOverview();
       }
     } catch (_err) {
-      if (getActiveRepoId() === activeRepo) {
+      if (state.doctorNoticeReqToken === reqToken && getActiveRepoId() === activeRepo) {
         state.doctorNoticeRepo = activeRepo;
         state.doctorNoticeData = null;
       }
     } finally {
-      state.doctorNoticeLoading = false;
+      if (state.doctorNoticeReqToken === reqToken) {
+        state.doctorNoticeLoading = false;
+      }
     }
   }
 
