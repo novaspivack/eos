@@ -1,7 +1,7 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
+<!-- eos-i18n-source-sha256: 2a9e6c9d903d372d643c969406304fa87084358f830c68980571dd3883555178 -->
 
-# EOS-Schnellstart (2 Minuten — `v1.10.3`)
+# EOS-Schnellstart (2 Minuten — `v1.10.4`)
 
 > [!TIP]
 > **🌐 Einstiegssprachen (8):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 **Deutsch** · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -11,7 +11,7 @@
 > **EOS ist das agentische Nervensystem.**
 > **Eine bahnbrechende plattformübergreifende Koordinationsschicht für KI-Agenten und Swarms.**
 
-**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#1103--2026-12-11) für die Release Notes zu `v1.10.3`).
+**Bringe die KI-Coding-Agenten, für die du bereits bezahlst, in unter zwei Minuten auf ein neues Niveau — ohne Cloud-Server, ohne Datenbank und ohne verpflichtende API-Keys.** Deine Coding-Modelle und IDEs sind die **Gehirne**; **EOS (Epic Operating System)** verbindet sie in einfachen Git-Dateien direkt in deinem Repository und gibt isolierten Agenten über Chats, IDEs und Rechner hinweg ein gemeinsames Gedächtnis, lokale `$0`-Reflexe, kollisionsfreie Koordination und Sicherheits-Homöostase. **Schlanker Kern als Standard — alle Personas, Teams, komponierbaren Workflows, Panels, Gates und Modell-Routing sind 100 % Opt-in.** Dieser Leitfaden richtet sich sowohl an Erstnutzer, die das mitgelieferte Showcase ausprobieren möchten, als auch an Entwicklerinnen und Entwickler, die einen der sieben EOS-Workflows einrichten (siehe [CHANGELOG.md](../../CHANGELOG.md#1104--2026-12-12) für die Release Notes zu `v1.10.4`).
 
 > [!NOTE]
 > Die [englische Version (`QUICKSTART.md`)](../../QUICKSTART.md) ist die maßgebliche Quelle; Verbesserungen per Pull Request durch Muttersprachler sind herzlich willkommen.
@@ -319,7 +319,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 Erkunde das **Demo Project** mit 16 Epics, sieh dir integrierte Kartenvorlagen und Schleifen-Blueprints an, teste Live-Multi-IDE-Koordination im 30-Sekunden-**Collision Lab** oder führe die statischen AST- und formalen Verifikationsprüfungen von EOS lokal aus ([Verifikationsbericht](../../docs/VERIFICATION.md) · [Handbuch für formale Verifikation](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
-# 1. Das 16-Epic-Demo-Project erkunden sowie 25 Kartenvorlagen / 9 Mandatsvorlagen / 18 Schleifen-Blueprints / 3 Starter-Workflows / 4 Teams / 12 optionale Personas auflisten
+# 1. Das 16-Epic-Demo-Project erkunden sowie 28 Kartenvorlagen / 9 Mandatsvorlagen / 19 Schleifen-Blueprints / 4 Starter-Workflows / 5 Teams / 13 optionale Personas auflisten
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
