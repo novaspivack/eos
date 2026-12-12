@@ -2,7 +2,7 @@
 id: EPIC_038_APL
 title: "Autopilot, Panels, Teams & Workflows Live Test Lab, Circuit-Breaker Audit & UX Discovery"
 status: active
-scope: "Build a single-repo shippable Autopilot/Panels/Teams/Workflows Test Lab (examples/autopilot-lab/), run constrained deterministic and live trials across autonomy levels and research/engineering/panel/workflow/team suites, audit circuit breakers, periodic status reporting, multi-user/multi-chat/Swarm coordination, and discoverability (/eos-autopilot), and card prioritized patch vs follow-on improvements."
+scope: "Build a single-repo shippable Autopilot/Panels/Teams/Workflows Test Lab (examples/advanced-test-lab/), run constrained deterministic and live trials across autonomy levels and research/engineering/panel/workflow/team suites, audit circuit breakers, periodic status reporting, multi-user/multi-chat/Swarm coordination, and discoverability (/eos-autopilot), and card prioritized patch vs follow-on improvements."
 supersedes: []
 superseded_by: []
 corrects: []
@@ -18,14 +18,14 @@ team: research_lab
 
 ## Goal and north star
 
-Prove EOS's autonomous execution and multi-role orchestration stack end-to-end by building a reproducible, shippable, single-repo Test Lab (`examples/autopilot-lab/`, modeled after `examples/collision-lab/` with modular `--bench autopilot` and `--bench orchestration` profiles), executing constrained `$0` deterministic and budget-capped live LLM trials across all 7 suites (engineering/self-heal, theoretical research/breakthrough derivation, autonomy dials, circuit breakers/chaos/kill-switch, multi-user/multi-chat/Swarm coordination, Hybrid Dialectical Panels + 13 Personas + Methodologies, and 4 Composable Workflows + 5 Named Teams), and delivering an evidence-backed Audit & Remediation Backlog split cleanly into immediate patch fixes (`v1.10.x`) vs. next feature epic (`v1.11.0+`).
+Prove EOS's autonomous execution and multi-role orchestration stack end-to-end by building a reproducible, shippable, single-repo Test Lab (`examples/advanced-test-lab/`, modeled after `examples/collision-lab/` with modular `--bench autopilot` and `--bench orchestration` profiles), executing constrained `$0` deterministic and budget-capped live LLM trials across all 7 suites (engineering/self-heal, theoretical research/breakthrough derivation, autonomy dials, circuit breakers/chaos/kill-switch, multi-user/multi-chat/Swarm coordination, Hybrid Dialectical Panels + 13 Personas + Methodologies, and 4 Composable Workflows + 5 Named Teams), and delivering an evidence-backed Audit & Remediation Backlog split cleanly into immediate patch fixes (`v1.10.x`) vs. next feature epic (`v1.11.0+`).
 
 **Slated / Hold Until Owner Go:** Prepared and ready to operate on the board; do NOT claim or execute cards until the in-flight `v1.10.4` patch release (`EPIC_037_DDS`) finishes and the Project Owner explicitly authorizes starting `EPIC_038_APL`.
 
 ## Scope and non-goals
 
 - In scope:
-  - Shippable single-repo Test Lab under `examples/autopilot-lab/` (`create_lab.py`, `run_lab.py`, `README.md`, `suites/autopilot/`, `suites/orchestration/`, `tests/test_autopilot_lab.py`).
+  - Shippable single-repo Test Lab under `examples/advanced-test-lab/` (`create_lab.py`, `run_lab.py`, `README.md`, `suites/autopilot/`, `suites/orchestration/`, `tests/test_advanced_test_lab.py`).
   - Empirical trials (`$0` deterministic across all 7 suites + constrained live trials with hard `--budget-cap-usd`, `--max-waves`, `--max-cards`, `--timeout` stopping conditions).
   - Forensic audits & concrete designs for: (a) Periodic Status Reports & durable *"What's the status?"* Status Record; (b) Missing circuit breakers, stuck-loop guards, and non-annoying Stop-and-Ask UX; (c) Multi-user (`eos_leases`), multi-chat concurrent Autopilot, and Antigravity `/swarm` vs. cross-IDE execution; (d) Discoverability, `/eos-autopilot` slash command, `README.md`/`QUICKSTART.md`/handbooks/Dashboard.
   - Prioritized patch-vs-epic triage and durable EOS carding of every discovered defect and enhancement (`S3-01`), plus shippable lab docs sync & Cold `@verifier` gate (`S4-01`).
@@ -40,7 +40,7 @@ Prove EOS's autonomous execution and multi-role orchestration stack end-to-end b
 - Follow `AGENTS.md`, `docs/DOCS_STYLE_GUIDE.md`, `docs/RELEASE_PLAYBOOK.md` (Gates 1–4 before closing), and `framework/footers/portable.md`.
 - **DO NOT START UNTIL AUTHORIZED:** Keep all cards `todo` until the Project Owner gives the go-ahead after `v1.10.4` ships.
 - **Hard Stopping Conditions Mandatory:** Every live LLM trial MUST declare explicit `--budget-cap-usd`, `--max-waves`, `--max-cards`, and `--timeout` bounds before launch.
-- **Public-Safe Universal Fixtures (`repo_posture: public`):** Zero secrets, real user identities, or external-project data anywhere in `examples/autopilot-lab/` or `specs/EPIC_038_APL/`; verify via `epic.py audit-public`.
+- **Public-Safe Universal Fixtures (`repo_posture: public`):** Zero secrets, real user identities, or external-project data anywhere in `examples/advanced-test-lab/` or `specs/EPIC_038_APL/`; verify via `epic.py audit-public`.
 - **No Unpushed-Work Silences & No Auto-Push (`push_policy: no_push`):** Create scoped local commits; never `git push` unless explicitly authorized.
 
 ## Specs

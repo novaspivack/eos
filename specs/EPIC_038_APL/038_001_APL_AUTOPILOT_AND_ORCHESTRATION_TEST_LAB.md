@@ -8,14 +8,14 @@ created: "2026-12-12"
 
 # `038_001_APL` — Single-Repo Shippable Test Lab & Constrained Trial Methodology
 
-## 1. Design Principle: One Shippable Repo, Two Modular Benches (`examples/autopilot-lab/`)
+## 1. Design Principle: One Shippable Repo, Two Modular Benches (`examples/advanced-test-lab/`)
 
-Modeled directly after `examples/collision-lab/` (and excluded from consumer installs by `scripts/install.py`), `examples/autopilot-lab/` ships inside `novaspivack/eos` so maintainers and EOS users can reproduce every test locally in under 60 seconds.
+Modeled directly after `examples/collision-lab/` (and excluded from consumer installs by `scripts/install.py`), `examples/advanced-test-lab/` ships inside `novaspivack/eos` so maintainers and EOS users can reproduce every test locally in under 60 seconds.
 
 To preserve **single-repo simplicity** while allowing **independent execution** of Autopilot tests vs. Panels/Personas/Teams/Workflows tests (and testing their cross-seam integration!), the lab uses one generator with two clean modular bench namespaces:
 
 ```text
-examples/autopilot-lab/
+examples/advanced-test-lab/
 ├── README.md                          # Clean-room quickstart + live trial prompts (like collision-lab)
 ├── create_lab.py                      # Generates 1 disposable Git repo (+ optional local bare remote)
 ├── run_lab.py                         # Executes --mode deterministic ($0) or --mode live (capped)
@@ -31,7 +31,7 @@ examples/autopilot-lab/
         └── s7_workflows_teams.py      # EPIC_007_WFT
 ```
 
-> **Optional Split Seam:** Because `suites/autopilot/` and `suites/orchestration/` share zero hardcoded coupling, if the Project Owner prefers two standalone folders (`examples/autopilot-lab/` and `examples/orchestration-lab/`), `suites/orchestration/` can be promoted to its own folder with zero redesign. Default recommendation: keep unified so `--bench all` tests the critical integration seam (*Autopilot driving a Team's Composable Workflow that includes a Dialectical Panel and read-only Personas*).
+> **Optional Split Seam:** Because `suites/autopilot/` and `suites/orchestration/` share zero hardcoded coupling, if the Project Owner prefers two standalone folders (`examples/advanced-test-lab/` and `examples/orchestration-lab/`), `suites/orchestration/` can be promoted to its own folder with zero redesign. Default recommendation: keep unified so `--bench all` tests the critical integration seam (*Autopilot driving a Team's Composable Workflow that includes a Dialectical Panel and read-only Personas*).
 
 ---
 
@@ -63,7 +63,7 @@ Every suite defines (a) a concrete goal, (b) deterministic verification criteria
 1. **Mode 1 — `--mode deterministic` (`$0.00`, CI-Ready, `< 60s`):**
    - Uses custom local Python test runners registered strictly inside the disposable lab's `.eos-local/autopilot_runners.json` (never touching user `~/.eos/`).
    - Unlike the trivial built-in `mock` runner (which prints 1 line and makes 0 edits), the lab's deterministic runners perform **real Git worktree edits**, **real test failures on attempt 0 followed by real fixes on self-heal attempt 1**, **real mathematical verification artifact creation**, **real deliberate `owns_paths` violations**, **real hanging subprocesses for `<= 5s` kill-switch timing**, and **real `--kind consult` board replies**.
-   - Runs cleanly in `pytest` (`tests/test_autopilot_lab.py`) and in GitHub Actions with zero API keys and zero network access.
+   - Runs cleanly in `pytest` (`tests/test_advanced_test_lab.py`) and in GitHub Actions with zero API keys and zero network access.
 2. **Mode 2 — `--mode live` (Constrained Real LLM / Real IDE Bake-Off):**
    - Invokes real installed runners (`codex`, `claude-code`, `antigravity`, `opencode`, or `custom-local` e.g. Ollama/OpenRouter) against selected suites (`--suite s1_engineering_selfheal`, `--suite s2_research_breakthrough`, `--suite s6_panels_personas`, `--suite s7_workflows_teams`).
    - Enforces hard pre-flight guardrails before spawning:
@@ -75,8 +75,8 @@ Every suite defines (a) a concrete goal, (b) deterministic verification criteria
 
 ## 4. Verification & Ship Criteria (`S1-01`, `S1-02`, `S2-01`, `S4-01`)
 
-- `python3 examples/autopilot-lab/create_lab.py --output /tmp/eos-autopilot-lab` creates a clean-room repo passing `epic.py validate --strict` across all 7 lab epics.
-- `python3 examples/autopilot-lab/run_lab.py --bench all --mode deterministic --json` exits `0` in `< 60s` at `$0.00` and produces a full scorecard verifying both Autopilot and Orchestration benches.
-- `python3 -m pytest tests/test_autopilot_lab.py -q` passes 100% offline.
-- `scripts/install.py` verified to NEVER copy `examples/autopilot-lab/` into consumer repos.
+- `python3 examples/advanced-test-lab/create_lab.py --output /tmp/eos-advanced-test-lab` creates a clean-room repo passing `epic.py validate --strict` across all 7 lab epics.
+- `python3 examples/advanced-test-lab/run_lab.py --bench all --mode deterministic --json` exits `0` in `< 60s` at `$0.00` and produces a full scorecard verifying both Autopilot and Orchestration benches.
+- `python3 -m pytest tests/test_advanced_test_lab.py -q` passes 100% offline.
+- `scripts/install.py` verified to NEVER copy `examples/advanced-test-lab/` into consumer repos.
 - `S2-01` runs both Mode 1 (all 7 suites) and Mode 2 (available real runners under strict caps) and logs every finding with exact reproduction commands in `specs/EPIC_038_APL/evidence/EMPIRICAL_TRIAL_REPORT.md`.

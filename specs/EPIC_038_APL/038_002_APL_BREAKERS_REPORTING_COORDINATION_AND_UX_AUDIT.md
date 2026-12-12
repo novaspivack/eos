@@ -96,7 +96,7 @@ Audit every user-facing entry point to ensure users actually discover and trust 
    - Works cleanly in Antigravity, Claude Code, Codex, Cursor, and OpenCode.
 2. **Front-Door Docs (`README.md`, `QUICKSTART.md`, `docs/handbooks/`, `framework/EOS_ASSISTANT_KNOWLEDGE.md`):**
    - Add a scannable **"Choose Your Autonomy Level"** table (Level 0 Solo → Level 1 `/eos-next` → Level 2 `/swarm` + Teams/Panels/Workflows → Level 3 Autopilot Canary → Level 4 Bounded Multi-Wave Autopilot → Level 5 Reflex-Driven Continuous Autopilot).
-   - Add a 60-second **Try Autopilot Safely (`examples/autopilot-lab/`)** link alongside `examples/collision-lab/`.
+   - Add a 60-second **Try Autopilot Safely (`examples/advanced-test-lab/`)** link alongside `examples/collision-lab/`.
    - Audit Dashboard **Modules → Autopilot** panel to verify whether status reports, reporting cadence settings, and `why_stopped` handoffs are visible in all 14 locales.
 
 ---

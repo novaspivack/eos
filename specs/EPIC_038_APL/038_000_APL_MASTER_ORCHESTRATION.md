@@ -18,7 +18,7 @@ EOS has shipped a rich autonomous execution and multi-role orchestration stack a
 
 Yet we have **never run Autopilot, Panels, Teams, Personas, Methodologies, or Composable Workflows end-to-end on real goals outside unit tests**.
 
-**North Star:** Build a reproducible, shippable, single-repo **Test Lab** (`examples/autopilot-lab/`, modeled directly after `examples/collision-lab/`, cleanly split internally into `--bench autopilot` and `--bench orchestration` so both benches run independently or together across integration seams), execute constrained `$0` deterministic AND bounded live LLM trials with strict stopping conditions, conduct a forensic code + UX audit across four high-risk planes, and deliver an evidence-backed remediation backlog cleanly separated into **small patch fixes (`v1.10.x`)** vs. **next feature epic (`v1.11.0+`)**.
+**North Star:** Build a reproducible, shippable, single-repo **Test Lab** (`examples/advanced-test-lab/`, modeled directly after `examples/collision-lab/`, cleanly split internally into `--bench autopilot` and `--bench orchestration` so both benches run independently or together across integration seams), execute constrained `$0` deterministic AND bounded live LLM trials with strict stopping conditions, conduct a forensic code + UX audit across four high-risk planes, and deliver an evidence-backed remediation backlog cleanly separated into **small patch fixes (`v1.10.x`)** vs. **next feature epic (`v1.11.0+`)**.
 
 ---
 
@@ -49,9 +49,9 @@ Before writing this epic, we inspected the live codebase and identified **seven 
 
 Live execution state lives strictly in `_eos/STATE.md` and `_eos/work/<ID>.md` (never duplicated here).
 
-- **Stage 1 — Single-Repo Shippable Test Lab (`examples/autopilot-lab/`):**
-  - `S1-01` *(eos:work S1-01)*: Build `examples/autopilot-lab/create_lab.py` & modular 7-suite definitions (`suites/autopilot/` for Suites 1–5 + `suites/orchestration/` for Suites 6–7, optional local bare remote for multi-user/Auto-PR).
-  - `S1-02` *(eos:work S1-02)*: Build `examples/autopilot-lab/run_lab.py` (`--mode deterministic` `$0` harness + `--mode live` constrained LLM runner with hard stopping conditions & telemetry scorecard), `examples/autopilot-lab/README.md`, and `tests/test_autopilot_lab.py`.
+- **Stage 1 — Single-Repo Shippable Test Lab (`examples/advanced-test-lab/`):**
+  - `S1-01` *(eos:work S1-01)*: Build `examples/advanced-test-lab/create_lab.py` & modular 7-suite definitions (`suites/autopilot/` for Suites 1–5 + `suites/orchestration/` for Suites 6–7, optional local bare remote for multi-user/Auto-PR).
+  - `S1-02` *(eos:work S1-02)*: Build `examples/advanced-test-lab/run_lab.py` (`--mode deterministic` `$0` harness + `--mode live` constrained LLM runner with hard stopping conditions & telemetry scorecard), `examples/advanced-test-lab/README.md`, and `tests/test_advanced_test_lab.py`.
 - **Stage 2 — Empirical Real Runs & 4-Plane Forensic Audit (4 parallel tracks after `S1-02`):**
   - `S2-01` *(eos:work S2-01)*: Run full `$0` deterministic matrix across all 7 suites + constrained live trials (`--budget-cap-usd`, `--max-waves`, `--timeout`) across available runners; log every real failure & metric in `evidence/EMPIRICAL_TRIAL_REPORT.md`.
   - `S2-02` *(eos:work S2-02)*: Audit circuit breakers, stuck-loop edge cases, non-annoying escalation tiers, periodic status reporting (`on_task_complete`/`on_goal_complete`/`on_blocker_or_question`/`hourly`/`daily`/`quiet`), and durable *"What's the status?"* Status Record in `evidence/BREAKERS_AND_REPORTING_AUDIT.md`.
@@ -60,7 +60,7 @@ Live execution state lives strictly in `_eos/STATE.md` and `_eos/work/<ID>.md` (
 - **Stage 3 — Synthesis, Triage & Remediation Backlog:**
   - `S3-01` *(eos:work S3-01)*: Produce `evidence/AUTOPILOT_READINESS_VERDICT.md`, classify every finding as **Patch (`v1.10.x`)** vs. **Next Feature Epic (`v1.11.0+`)**, card every bug (`BUG-*`) and improvement durably in EOS, and surface crisp owner decisions.
 - **Stage 4 — Shippable Lab Docs Sync & Cold Verification Gate:**
-  - `S4-01` *(eos:work S4-01)*: Wire `examples/autopilot-lab/` into handbooks & `docs/VERIFICATION.md`, verify `scripts/install.py` never copies `examples/`, run `pytest`, `run_lab.py --mode deterministic`, `epic.py validate --strict`, `epic.py audit-public`, and Cold Read-Only `@verifier` (`0 P0/P1/P2`).
+  - `S4-01` *(eos:work S4-01)*: Wire `examples/advanced-test-lab/` into handbooks & `docs/VERIFICATION.md`, verify `scripts/install.py` never copies `examples/`, run `pytest`, `run_lab.py --mode deterministic`, `epic.py validate --strict`, `epic.py audit-public`, and Cold Read-Only `@verifier` (`0 P0/P1/P2`).
 
 ---
 
@@ -68,5 +68,5 @@ Live execution state lives strictly in `_eos/STATE.md` and `_eos/work/<ID>.md` (
 
 1. **Testing & Design First — No Premature Feature Creep:** `EPIC_038_APL` builds the shippable Test Lab, runs real experiments, and produces verified specs + remediation cards. Production code changes to `framework/` or `modules/autopilot/` belong in the resulting **Patch** or **Follow-On Epic** after Owner review of `S3-01` (except if an urgent P0 test-blocking bug is discovered and explicitly approved).
 2. **Strict Token & Wall-Clock Bounding:** Every live trial in `S2-01` MUST set explicit `--budget-cap-usd`, `--max-waves`, `--max-cards`, and `--timeout` stopping conditions. Never launch unbounded continuous runs during testing.
-3. **Public-Safe Repo Hygiene (`repo_posture: public`):** All lab fixtures, benchmarks, and reports under `examples/autopilot-lab/` and `specs/EPIC_038_APL/` must stay 100% synthetic/universal (zero personal credentials, tokens, private paths, or external-project data; verified via `epic.py audit-public`).
+3. **Public-Safe Repo Hygiene (`repo_posture: public`):** All lab fixtures, benchmarks, and reports under `examples/advanced-test-lab/` and `specs/EPIC_038_APL/` must stay 100% synthetic/universal (zero personal credentials, tokens, private paths, or external-project data; verified via `epic.py audit-public`).
 4. **Zero-Interference with `v1.10.4` (`EPIC_037_DDS`):** Do not modify `specs/EOS_HOME.md` or `EPIC_037_DDS` files while `v1.10.4` is in flight; update `specs/EOS_HOME.md` only when `EPIC_038_APL` is officially started.

@@ -15,6 +15,7 @@ Last checkpoint: **2026-12-12 09:12 ET** (`_eos/` created). `epic.py checkpoint`
 - **D-20261212-01**: Unified single-repo lab with modular `--bench autopilot`, `--bench orchestration`, and `--bench all` profiles (no separate second lab folder).
 - **D-20261212-02**: Mode 1 (`$0` deterministic) + pre-approved Mode 2 constrained live LLM trials under strict stopping bounds (`<= $2.00`/suite, `<= $10.00` total, `--max-waves 2`, `--timeout 180s`).
 - **D-20261212-03**: Hold `EPIC_038_APL` slated with all cards `todo` until `v1.10.4` (`EPIC_037_DDS`) ships and Project Owner authorizes starting `S1-01`.
+- **D-20261212-04**: Name the unified shippable lab `examples/advanced-test-lab/` (**EOS Advanced Test Lab**, pytest module `tests/test_advanced_test_lab.py`), paired alongside `examples/collision-lab/`.
 
 ## Rulings made under delegation, for your review
 
@@ -22,7 +23,7 @@ none yet
 
 ## Orchestrator notes
 
-Bootstrapped `EPIC_038_APL` on 2026-12-12 with 3 specs (`038_000_APL`, `038_001_APL`, `038_002_APL`) and 8 DAG-wired cards (`S1-01`..`S4-01`) covering a single-repo shippable Test Lab (`examples/autopilot-lab/` with independent `--bench autopilot` and `--bench orchestration` benches), constrained deterministic + capped live trials across Autopilot, Hybrid Dialectical Panels, 13 Specialist Personas, 5 Named Teams, 4 Composable Workflows, and 4 forensic audit planes (circuit breakers/periodic status reporting, multi-user/multi-chat/Swarm/IDE coordination, discoverability/`/eos-autopilot`, and patch-vs-epic triage). Left `specs/EOS_HOME.md` untouched to avoid merge conflicts with the in-flight `v1.10.4` (`EPIC_037_DDS`) swarm.
+Bootstrapped `EPIC_038_APL` on 2026-12-12 with 3 specs (`038_000_APL`, `038_001_APL`, `038_002_APL`) and 8 DAG-wired cards (`S1-01`..`S4-01`) covering a single-repo shippable EOS Advanced Test Lab (`examples/advanced-test-lab/` with independent `--bench autopilot` and `--bench orchestration` benches), constrained deterministic + capped live trials across Autopilot, Hybrid Dialectical Panels, 13 Specialist Personas, 5 Named Teams, 4 Composable Workflows, and 4 forensic audit planes (circuit breakers/periodic status reporting, multi-user/multi-chat/Swarm/IDE coordination, discoverability/`/eos-autopilot`, and patch-vs-epic triage). Left `specs/EOS_HOME.md` untouched to avoid merge conflicts with the in-flight `v1.10.4` (`EPIC_037_DDS`) swarm.
 
 ## Running agents
 
@@ -65,7 +66,7 @@ _No dated fixed time on or after today._
 
 ## Open questions for Project Owner
 
-1. **Lab folder & display name confirmation:** Rename `examples/autopilot-lab/` → `examples/advanced-test-lab/` (**EOS Advanced Test Lab** — covering Autopilot, Panels, Personas, Teams, Workflows, and Breakers, paired cleanly alongside `examples/collision-lab/`) before execution starts?
+none
 
 ## Next dispatches and deploys
 

@@ -57,3 +57,16 @@ Open questions for a person are not entries here: put them on the card they bloc
 - **standing:** true
 - **reviewed_by_owner:** yes
 - **source:** Chat 2026-12-12 09:25 ET
+
+## D-20261212-04 — Name the unified shippable lab `examples/advanced-test-lab/` ("EOS Advanced Test Lab")
+
+- **date/time (ET):** 2026-12-12 09:27
+- **by:** Project Owner
+- **decision:** Name the unified shippable test lab directory `examples/advanced-test-lab/` (display name: **EOS Advanced Test Lab**, pytest module `tests/test_advanced_test_lab.py`), paired alongside `examples/collision-lab/`.
+- **verbatim:** "Maybe we just call it Advanced Test Lab. What do you think? ... That's approved. Lock it in."
+- **rationale:** Accurately reflects all opt-in advanced EOS layers tested in the unified lab (Autopilot, Policy Studio/Constitution, Circuit Breakers, Hybrid Dialectical Panels, 13 Specialist Personas, 5 Named Teams, 4 Composable Workflows, and Methodologies) without implying Panels/Teams/Workflows are buried inside Autopilot.
+- **supersedes:** []
+- **amends:** D-20261212-01
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat 2026-12-12 09:27 ET

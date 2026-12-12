@@ -38,7 +38,7 @@
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Build single-repo examples/autopilot-lab/ generator and 7 modular test suites | todo | — | — | lab-build | G1-LAB-READY | — |
+| [S1-01](../work/S1-01.md) | Build single-repo examples/advanced-test-lab/ generator and 7 modular test suites | todo | — | — | lab-build | G1-LAB-READY | — |
 | [S1-02](../work/S1-02.md) | Build $0 deterministic harness, capped live LLM runner, README, and pytest suite | todo | — | — | lab-build | G1-LAB-READY | S1-01 |
 
 ### S2

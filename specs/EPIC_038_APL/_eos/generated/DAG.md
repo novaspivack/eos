@@ -8,7 +8,7 @@
 
 #### Stream lab-build
 
-- [S1-01](../work/S1-01.md) — Build single-repo examples/autopilot-lab/ generator and 7 modular test suites · gate G1-LAB-READY
+- [S1-01](../work/S1-01.md) — Build single-repo examples/advanced-test-lab/ generator and 7 modular test suites · gate G1-LAB-READY
 
 ## In progress
 
@@ -57,7 +57,7 @@ graph TD
   classDef blocked fill:#fee2e2,stroke:#b91c1c
   classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
   subgraph stage_S1 [S1]
-    S1_01["S1-01 · Build single-repo examples/autopilot-lab/ generator and 7 m…"]:::todo
+    S1_01["S1-01 · Build single-repo examples/advanced-test-lab/ generator and…"]:::todo
     S1_02["S1-02 · Build $0 deterministic harness, capped live LLM runner, REA…"]:::todo
   end
   subgraph stage_S2 [S2]
