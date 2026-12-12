@@ -1,7 +1,7 @@
 ---
 id: EPIC_037_DDS
 title: "Design Direction Sprint Methodology, Product Designer Persona & v1.10.4"
-status: active
+status: complete
 scope: "Standardize universal IDE/model-agnostic Two-Stage Design Direction Sprint (Mobbin preferred + local/first-principles fallback + modern-web-guidance), add read-only product_designer persona, FinOps KPI polish, and release v1.10.4"
 supersedes: []
 superseded_by: []

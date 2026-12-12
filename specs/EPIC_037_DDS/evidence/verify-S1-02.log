@@ -1,0 +1,25 @@
+EOS Verification Receipt (v1.10.4)
+Card: S1-02
+Epic: EPIC_037_DDS
+Agent: coordinator
+Git HEAD: dccd99ee6c8b11e7f2a0ff4c3a3177801fd60a62
+Owned Files SHA-256: sha256:8bb9b16fa6dc4faaef1cf2a94e46eaa281abeec82e6a4402640f1b05ec71bfa9
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_v1100_personas_and_onramp.py tests/test_v1100_teams.py
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-12T14:50:09Z
+Finished (UTC): 2026-12-12T14:51:32Z
+Duration (s): 83.776
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_v1100_personas_and_onramp.py", "tests/test_v1100_teams.py"]
+Parsed Test Summary: 15 passed
+Holdout Gate: NONE
+
+--- STDOUT ---
+...............                                                          [100%]
+15 passed in 83.58s (0:01:23)
+
+--- STDERR ---
+

@@ -4,12 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [S1-01](../work/S1-01.md) — Add design-direction-sprint blueprint, card templates, Mobbin-optional & modern-web-guidance methodology routing
-- [S1-02](../work/S1-02.md) — Add opt-in read-only product_designer persona, product_discovery & design_studio team linkage, and FinOps KPI responsive polish
+_None._
 
 ## In progress
 
@@ -25,27 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-3 cards: S1-01 (todo) → S1-03 (todo) → S1-04 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S1 [S1]
-    S1_01["S1-01 · Add design-direction-sprint blueprint, card templates, Mobb…"]:::todo
-    S1_02["S1-02 · Add opt-in read-only product_designer persona, product_disc…"]:::todo
-  end
-  subgraph stage_S2 [S2]
-    S1_03["S1-03 · Update /eos-design, handbooks, assistant knowledge, 13 mani…"]:::todo
-  end
-  subgraph stage_S3 [S3]
-    S1_04["S1-04 · Gate 1-6 Verification, Live Browser QA (Gate 5B), Cold @ver…"]:::todo
-  end
-  S1_01 --> S1_03
-  S1_02 --> S1_03
-  S1_03 --> S1_04
-```
+_No open cards._
