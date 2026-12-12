@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 46eeabb70d62b52c0b2d1997008e1679659ddc9dc496054e5607caac9b8ade3e -->
+<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
 
 # Démarrage rapide EOS (2 minutes — `v1.10.3`)
 
@@ -150,14 +150,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 L'ajout de `--writable` déverrouille le réordonnancement Kanban par glisser-déposer, les actions universelles sur les cartes et les verrous d'immutabilité des cartes prises en charge (`HTTP 409`). Pour une visite guidée clic par clic et le Collision Lab multi-IDE en 30 secondes, consultez le [Manuel Demo Project et Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-Pour mettre à niveau une installation existante pendant une fenêtre calme (lorsqu'aucun agent ne modifie activement `_eos/`), lancez l'outil de mise à niveau :
+Pour mettre à niveau une installation existante pendant une fenêtre calme (lorsqu'aucun agent ne modifie activement `_eos/`), récupérez la dernière version d'EOS et lancez l'outil de mise à niveau rapide en une seule commande :
 
 ```sh
-# Mettre à niveau en toute sécurité le code du framework, les ressources et les règles tout en préservant l'état du dépôt
+# 1. Récupérez la dernière version d'EOS (ou `pip install -U epic-operating-system` si installé via PyPI)
+git -C /path/to/eos pull
+
+# 2. Mettre à niveau le code du framework, les ressources, les règles, le doctor rapide et la télémétrie FinOps sur 7 jours limitée au dépôt
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Actualiser la CLI globale de confiance et les plugins IDE installés
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Redémarrez votre tableau de bord local pour charger l'UI mise à niveau et le bouton « Importer les coûts IDE » en 1 clic
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-L'outil de mise à niveau vérifie `eos/EOS_MANIFEST.json` par rapport aux modifications locales et aux prises en charge actives `in_progress` (bloquant tout écrasement risqué sauf si `--force` est fourni) et exécute automatiquement le **Post-Upgrade Doctor** en lecture seule.
+L'outil de mise à niveau vérifie `eos/EOS_MANIFEST.json` par rapport aux modifications locales et aux prises en charge actives `in_progress` (bloquant tout écrasement risqué sauf si `--force` est fourni), exécute le **Post-Upgrade Doctor** rapide avec `--no-epics` et actualise automatiquement la télémétrie d'usage FinOps limitée au dépôt (`--no-ingest` pour l'ignorer ; lancez `python3 eos/epic.py doctor` à tout moment pour une validation complète epic par epic).
 
 | Mis à jour par `--upgrade` | Strictement préservé par `--upgrade` |
 | :--- | :--- |

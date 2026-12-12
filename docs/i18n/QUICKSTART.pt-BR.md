@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 46eeabb70d62b52c0b2d1997008e1679659ddc9dc496054e5607caac9b8ade3e -->
+<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
 
 # Início rápido do EOS (2 minutos — `v1.10.3`)
 
@@ -150,14 +150,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 Adicionar `--writable` desbloqueia ordenação Kanban por arrastar e soltar, ações universais de cartão e travas de imutabilidade de cartões reivindicados (`HTTP 409`). Para um tour clique a clique além do Collision Lab multi-IDE de 30 segundos, consulte o [Manual do Demo Project e Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-Para atualizar uma instalação existente durante uma janela tranquila (quando nenhum agente estiver alterando `_eos/` ativamente), execute o atualizador:
+Para atualizar uma instalação existente durante uma janela tranquila (quando nenhum agente estiver alterando `_eos/` ativamente), baixe o EOS mais recente e execute o atualizador rápido de comando único:
 
 ```sh
-# Atualize com segurança o código do framework, ativos e regras preservando o estado do repositório
+# 1. Baixe a versão mais recente do EOS (ou `pip install -U epic-operating-system` se instalado via PyPI)
+git -C /path/to/eos pull
+
+# 2. Atualize código do framework, ativos, regras, doctor rápido e telemetria de FinOps de 7 dias restrita ao repositório
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Atualize a CLI Global Confiável e os plugins de IDE instalados
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Reinicie seu Painel local para carregar a UI atualizada e o botão "Importar Custos de IDE" em 1 clique
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-O atualizador verifica `eos/EOS_MANIFEST.json` em relação a modificações locais e reivindicações `in_progress` ativas (bloqueando sobrescritas inseguras a menos que `--force` seja passado) e executa automaticamente o **Post-Upgrade Doctor** em modo somente leitura.
+O atualizador verifica `eos/EOS_MANIFEST.json` em relação a modificações locais e reivindicações `in_progress` ativas (bloqueando sobrescritas inseguras a menos que `--force` seja passado), executa o **Post-Upgrade Doctor** rápido com `--no-epics` e atualiza automaticamente a telemetria de uso de FinOps restrita ao repositório (`--no-ingest` para pular; execute `python3 eos/epic.py doctor` a qualquer momento para a validação completa epic por epic).
 
 | Atualizado por `--upgrade` | Estritamente preservado por `--upgrade` |
 | :--- | :--- |

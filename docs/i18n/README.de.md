@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 
 # EOS: 100 % kostenloses, Git-natives Open-Source-Multi-Agenten-OS
@@ -324,11 +324,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### Sichere Upgrades
 
-EOS bewahrt deine Repo-Konfiguration, benutzerdefinierte Footer und `AGENTS.md`, blockiert unsichere Upgrades bei aktiven Übernahmen und führt automatisch den schreibgeschützten **Post-Upgrade Doctor** aus, um jede Abweichung zu melden ([Installationsleitfaden](../../docs/INSTALLATION.md)):
+Ein bestehendes Repo zu aktualisieren dauert nur Sekunden: EOS bewahrt deine Repo-Konfiguration, benutzerdefinierte Footer und `AGENTS.md`, blockiert unsicheres Überschreiben bei aktiven Übernahmen (übergib `--force` nur, wenn eine verwaiste Karte noch `in_progress` ist), führt den schnellen **Post-Upgrade Doctor** mit `--no-epics` aus und aktualisiert automatisch die Repo-bezogene 7-Tage-FinOps-Telemetrie (`--no-ingest` zum Überspringen) ([Installationsleitfaden](../../docs/INSTALLATION.md)):
 
 ```sh
+# 1. Hol dir das neueste EOS-Release (oder führe `pip install -U epic-operating-system` aus, falls per PyPI installiert)
+git -C /path/to/eos pull
+
+# 2. Aktualisiere dein Repository mit einem einzigen schnellen Befehl (schneller Doctor + Repo-bezogene FinOps-Aktualisierung inklusive)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Aktualisiere die Global Trusted CLI (`~/.eos/bin/eos`) und alle installierten IDE-Plugins
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Starte dein lokales Dashboard neu, um die aktualisierte UI zu laden (mit 1-Klick-„IDE-Kosten importieren“ in FinOps)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### Offizielle IDE-Plugins vs. Repo-Installation (Kein Konflikt)

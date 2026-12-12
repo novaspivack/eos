@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 
 # EOS: OS multiagente 100% gratuito, open source e nativo em Git
@@ -311,11 +311,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### Atualizações seguras
 
-O EOS preserva a configuração do seu repositório, rodapés personalizados e o `AGENTS.md`, bloqueia atualizações inseguras sobre reivindicações ativas e executa automaticamente o **Post-Upgrade Doctor** em modo somente leitura para sinalizar qualquer deriva ([Guia de Instalação](../../docs/INSTALLATION.md)):
+Atualizar um repositório existente leva segundos: o EOS preserva a configuração do seu repositório, rodapés personalizados e o `AGENTS.md`, bloqueia sobrescritas inseguras sobre reivindicações ativas (passe `--force` somente se um cartão abandonado ainda estiver `in_progress`), executa o **Post-Upgrade Doctor** rápido com `--no-epics` e atualiza automaticamente a telemetria de FinOps de 7 dias restrita ao repositório (`--no-ingest` para pular) ([Guia de Instalação](../../docs/INSTALLATION.md)):
 
 ```sh
+# 1. Baixe a versão mais recente do EOS (ou execute `pip install -U epic-operating-system` se instalado via PyPI)
+git -C /path/to/eos pull
+
+# 2. Atualize seu repositório com um único comando rápido (doctor rápido + atualização de FinOps restrita ao repositório incluídos)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Atualize a CLI Global Confiável (`~/.eos/bin/eos`) e quaisquer plugins de IDE instalados
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Reinicie seu Painel local para carregar a UI atualizada (com "Importar Custos de IDE" em 1 clique no FinOps)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### Plugins oficiais de IDE vs. Instalação no repositório (Zero conflito)

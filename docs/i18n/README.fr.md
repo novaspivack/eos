@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 
 # EOS : OS multi-agents 100 % gratuit, open source et natif Git
@@ -302,11 +302,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### Mises à niveau sûres
 
-EOS préserve la configuration de votre dépôt, vos pieds de page personnalisés et votre `AGENTS.md`, bloque les mises à niveau dangereuses en présence de prises en charge actives et exécute automatiquement le **Post-Upgrade Doctor** en lecture seule pour signaler toute dérive ([Guide d'installation](../../docs/INSTALLATION.md)) :
+Mettre à niveau un dépôt existant ne prend que quelques secondes : EOS préserve la configuration de votre dépôt, vos pieds de page personnalisés et votre `AGENTS.md`, bloque les écrasements dangereux en présence de prises en charge actives (ne passez `--force` que si une carte abandonnée est encore `in_progress`), exécute le **Post-Upgrade Doctor** rapide avec `--no-epics` et actualise automatiquement la télémétrie FinOps sur 7 jours limitée au dépôt (`--no-ingest` pour l'ignorer) ([Guide d'installation](../../docs/INSTALLATION.md)) :
 
 ```sh
+# 1. Récupérez la dernière version d'EOS (ou lancez `pip install -U epic-operating-system` si installé via PyPI)
+git -C /path/to/eos pull
+
+# 2. Mettez à niveau votre dépôt en une seule commande rapide (doctor rapide + actualisation FinOps limitée au dépôt incluses)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Actualisez la CLI globale de confiance (`~/.eos/bin/eos`) et les plugins IDE installés
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Redémarrez votre tableau de bord local pour charger l'UI mise à niveau (avec « Importer les coûts IDE » en 1 clic dans FinOps)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### Plugins officiels d'IDE vs installation par dépôt (zéro conflit)
