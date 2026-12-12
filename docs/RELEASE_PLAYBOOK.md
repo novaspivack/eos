@@ -131,6 +131,24 @@ Immediately before pushing:
 
 ---
 
+## Gate 5B — Mandatory Local Live E2E & Real-Browser Verification (Hard Blocker Before Gate 6)
+
+Unit tests and `--dry-run` checks are **NOT sufficient** to push or tag a release. Before executing **Gate 6 (`git push` / `git tag`)** for **any** release (including tiny hotfix patches), the coordinator MUST run the literal end-user workflow locally and verify every check passes cleanly:
+
+1. **Literal `install.py --upgrade` Timing & Zero-Hang Check:**
+   - Run `scripts/install.py --destination <disposable_multi_epic_repo> --upgrade` (e.g. a temporary copy of `examples/showcase-demo` or a multi-epic synthetic repo) and confirm it exits `0` promptly (`< 10s`), prints live progress (never sitting silent), runs the fast post-upgrade doctor check, and completes repo-scoped FinOps refresh cleanly.
+2. **Literal Live CLI & FinOps Smoke Check:**
+   - Exercise every CLI command or workflow touched in the release against a real repository (not only mocks/dry-runs), confirming expected output, repo-scoping isolation, and acceptable wall-clock latency.
+3. **Literal Live `site serve` Real-Browser QA (Automated via Built-In Browser Subagent — Zero Human Clicks Required):**
+   - Start `python3 framework/epic.py site serve --writable --port <ephemeral_port> --no-open` against the repository and inspect it directly in a real browser (`browser` subagent):
+     - Confirm initial `GET /` loads cleanly (`< 5s`) with **zero flickering, blanking, or reload loops** observed over `>= 6s` with Auto-Refresh active.
+     - Confirm **`0` browser console errors** and **`0` failed/aborted HTTP requests** (zero `4xx`, zero `5xx`, zero `net::ERR_ABORTED` on background polling).
+     - Exercise every newly added or modified UI control/tab (e.g. Overview, FinOps tab + **Import IDE Costs** button, Settings) and **visually inspect** the captured screenshot(s) directly before proceeding.
+   - Stop the temporary server cleanly and record the exact observed Gate 5B timings, console/network error counts (`0`/`0`), and inspected tabs in `docs/VERIFICATION.md`.
+   - **Hard stop rule:** If *any* Gate 5B check hangs, flickers, fails, or logs console/network errors, **STOP — do NOT push or tag** until the root cause is fixed, regression-tested, and Gate 5B passes cleanly on the final commit.
+
+---
+
 ## Gate 6 — Push, Green CI, Immutable Tag, Multi-Channel Release & Pinned Discussion
 
 1. **Push to `origin/main` (standalone command):**

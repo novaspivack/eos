@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Official EOS (Epic Operating System) marketplace for Claude Code.",
-    "version": "1.10.2"
+    "version": "1.10.3"
   },
   "plugins": [
     {
       "name": "eos",
       "source": "./",
       "description": "EOS is the agentic nervous system — a breakthrough cross-platform, Git-native coordination layer, execution memory, and Chief of Staff MCP server for AI agents and swarms.",
-      "version": "1.10.2",
+      "version": "1.10.3",
       "author": {
         "name": "Nova Spivack",
         "url": "https://github.com/novaspivack"

@@ -3,7 +3,7 @@
   "name": "io.github.novaspivack/eos",
   "title": "EOS (Epic Operating System)",
   "description": "The agentic nervous system: Git-native coordination layer and MCP server for AI agents and swarms.",
-  "version": "1.10.2",
+  "version": "1.10.3",
   "websiteUrl": "https://github.com/novaspivack/eos",
   "repository": {
     "url": "https://github.com/novaspivack/eos",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "epic-operating-system",
-      "version": "1.10.2",
+      "version": "1.10.3",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

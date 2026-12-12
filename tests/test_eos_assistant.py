@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.2 capabilities."""
-    assert EOS_VERSION == "1.10.2"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.3 capabilities."""
+    assert EOS_VERSION == "1.10.3"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -299,7 +299,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "eos_yaml_fallback.py",
-        "2,388",
+        "2,393",
+        "v1.10.3",
+        "POST /api/finops/ingest",
         "v1.10.2",
         "record_usage_events_batch",
         "v1.10.1",

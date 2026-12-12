@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.10.3 — 2026-12-11
+
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
+
+Ships **EOS v1.10.3** (zero-breaking-change single-command upgrade speed, repo-scoped FinOps, 1-click Dashboard cost import, RFC-compliant `304` polling & mandatory Gate 5B live QA release; 100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**):
+
+### Fixed
+- **Fast `< 5s` Single-Command `install.py --upgrade` (`scripts/install.py`):**
+  - Passed `--no-epics` to the post-upgrade `epic.py doctor` check with live progress output so upgrading large 90+ epic repositories completes in seconds instead of silently hanging for up to 120s running full epic-by-epic validation (users can still run `python3 eos/epic.py doctor` anytime for full validation).
+  - Automatically refreshes repo-scoped FinOps usage telemetry (7-day window, `--no-ingest` to opt out) during `--upgrade` so upgrading users no longer need a separate manual ingestion command.
+- **Repo-Scoped Claude Code & Codex Session Ingestion (`framework/eos_finops_parsers.py`, `framework/epic.py`, `framework/eos_finops.py`):**
+  - Scoped `claude` (`~/.claude/projects/<encoded-cwd>/` + header `cwd`) and `codex` (`session_meta.payload.cwd`, including `>16 KiB` `session_meta` headers) to the target repository and its linked worktrees by default (with negative `scope_ok: False` caching in `ingest_state.json`, preserving backward compatibility for cwd-less synthetic fixtures, and adding `--all-repos` opt-out on `epic.py usage ingest`) so unrelated repositories never pollute a repo's FinOps totals.
+  - Added `claude-haiku-5-5` starter fallback pricing in `DEFAULT_PRICING_FALLBACK`.
+- **RFC-Compliant `304 Not Modified` Polling & Auto-Refresh In-Flight Guards (`framework/eos_site.py`, `framework/site_assets/app.js`):**
+  - Removed `Content-Length: 0` from `_send_304()` (with `Cache-Control: no-cache`) and added in-flight polling guards (`boardRefreshInFlight` / `snapshotRefreshInFlight`) plus `cache: "no-cache"` conditional fetches in `app.js`, eliminating `net::ERR_ABORTED` background polling errors in Chromium.
+
+### Added
+- **1-Click Dashboard "Import IDE Costs" Button (`POST /api/finops/ingest`, `framework/eos_site.py`, `framework/site_assets/app.js`, all 14 UI locales):**
+  - Added CSRF-protected writable `POST /api/finops/ingest` (and Portfolio `/api/repos/<id>/finops/ingest`) returning the ingested summary and refreshed leaderboard, wired to a localized **Import IDE Costs** button (`#finopsIngestBtn` / `#finopsNoticeIngestBtn`) in the FinOps tab across all 14 Dashboard UI locales (`2,393` keys × `14` locales).
+- **Mandatory Gate 5B Live Local E2E & Real-Browser Verification (`docs/RELEASE_PLAYBOOK.md`):**
+  - Added **Gate 5B** as a hard pre-push blocker requiring literal local `install.py --upgrade` timing, real-session FinOps checks, and live `site serve` browser QA (`0` console errors, `0` failed/aborted network requests, visually inspected screenshots) before any release push or tag.
+
 ## 1.10.2 — 2026-12-11
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
