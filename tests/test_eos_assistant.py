@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.0 capabilities."""
-    assert EOS_VERSION == "1.10.0"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.1 capabilities."""
+    assert EOS_VERSION == "1.10.1"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -67,7 +67,12 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "PRIV-06",
         "private_may_publish",
         "private_team",
-        "2,379",
+        "2,388",
+        "epic.py find",
+        "GET /api/doctor/notice",
+        "repo_scan_scope",
+        "fast_filed",
+        "unclaimed_watchdog_anchor",
         "102` Q&A",
         "MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md",
         "BREAKTHROUGH_DISCOVERY_HANDBOOK.md",
@@ -294,7 +299,9 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "Posture-Aware Defensive Privacy",
         "eos audit-public",
         "eos_yaml_fallback.py",
-        "2,379",
+        "2,388",
+        "v1.10.1",
+        "epic.py find",
         "102 FAQs",
         "18` blueprints",
         "25` card templates",

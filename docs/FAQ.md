@@ -1239,7 +1239,7 @@ python3 eos/epic.py guard unfreeze
 
 ### 81. How do Always-On Per-Epic Auto-Sentinels (`eos sentinel`) enable plug-and-play downstream swarm chaining?
 
-On every `epic.py claim`, `release`, and `checkpoint`, `framework/eos_sentinel.py` automatically writes a canonical gitignored sentinel at `.eos-board/sentinels/<epic_id_lower>.json` (for example `epic_031_hrd.json`). While cards remain open (`done < total`), it keeps `status: "PENDING"` with live counts; when all cards finish (`done == total`, zero `blocked`/`in_progress`), it promotes `status: "READY"` with `head_sha` while keeping `ci_verified_green: false` until `epic.py sentinel set <slug> --status READY --ci-green` confirms green CI — so downstream swarms can chain immediately without modifying the upstream epic.
+On every `epic.py claim`, `release`, and `checkpoint` of a delivery epic, `framework/eos_sentinel.py` automatically writes a canonical gitignored sentinel at `.eos-board/sentinels/<epic_id_lower>.json` stamped with `origin: "auto"` (standing/ledger/triage streams such as `CRM`, `Ideas`, `Inbox`, `Roadmap`, `Watchlist`, and `Advisory` are skipped). While cards remain open (`done < total`), it keeps `status: "PENDING"` with live counts; when all cards finish (`done == total`, zero `blocked`/`in_progress`), it promotes `status: "READY"` with `head_sha` while keeping `ci_verified_green: false` until `epic.py sentinel set <slug> --status READY --ci-green` confirms green CI. Passive `origin: "auto"` sentinels stay quietly viewable and clearable in **Board & Swarms** without spamming the Dashboard Overview alert banner, which alerts only on `BLOCKED`, explicitly chained (`origin: "explicit"` / `next_series`), or live-swarm `PENDING` sentinels.
 
 ---
 

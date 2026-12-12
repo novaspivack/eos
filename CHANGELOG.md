@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.10.1 — 2026-12-11
+
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
+
+Ships **EOS v1.10.1** (zero-breaking-change hotfix, multi-IDE FinOps, fast search index & community-feedback patch release; 100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**):
+
+### Fixed
+- **Sub-3s Dashboard Startup (`site serve`), `O(N)` Privacy Scan & Instant `doctor --ack` (`framework/eos_privacy.py`, `framework/eos_doctor.py`, `framework/eos_site.py`, `framework/streams.py`, `framework/epic.py`, `framework/site_assets/app.js`):**
+  - Added thread-local, re-entrant `eos_privacy.repo_scan_scope()` memoizing stream maps, `_stream_paths()`, and `PRIV-06` epic scopes across a `check_privacy()` pass — cutting 100-epic privacy scans from ~51s to ~1.0s (`O(N²)` → `O(N)`).
+  - Removed synchronous `check_post_upgrade_notice()` / `run_doctor()` from `site serve` `GET /` under `build_lock` and exposed non-blocking `GET /api/doctor/notice` (and `/api/repos/<id>/doctor/notice`) backed by a 300s cached background thread + async Dashboard Overview poll, ensuring `GET /` loads in `< 3s` even on 100-epic repositories immediately after upgrade.
+  - Made plain `epic.py doctor --ack` stamp `.eos-local/last_seen_eos_version.json` instantaneously via `eos_doctor.fast_ack_report()` without forcing a full slow scan (flags like `--fix-*` or `--strict` still run the full scan).
+- **Antigravity `PreToolUse` Card-Creation Guard Allow Contract (`plugins/antigravity-eos/hooks/eos_card_guard.py`):**
+  - Fixed `eos_card_guard.py` returning `{}` on allowed Antigravity `toolCall` payloads (which Antigravity's protojson `PreToolUse` runner treated as `deny`, blocking normal `write_file` calls). Allowed Antigravity payloads now explicitly emit `{"decision": "allow"}`, blocked `_eos/EPIC.md` and `_eos/work/*.md` raw writes still emit `{"decision": "deny", "reason": "..."}`, and Claude Code / Cursor payloads retain exact `{}` / `hookSpecificOutput` compatibility.
+- **Quiet Passive Auto-Sentinels on Dashboard Overview (`framework/eos_sentinel.py`, `framework/site_assets/app.js`, 14 locales):**
+  - Updated `sync_epic_auto_sentinel()` to skip standing/ledger/triage streams (`CRM`, `Ideas`, `Inbox`, `Roadmap`, `Watchlist`, `Advisory`, `Notes`, `Bugs`) that never terminate at `done == total`, and stamped checkpoint/release markers with `origin: "auto"` (preserving `origin: "explicit"` for `sentinel set`/`wait`, `next_series`, `BLOCKED`, and operator-edited sentinels).
+  - Updated the Dashboard Overview banner to alert only on `BLOCKED`, explicitly chained, or live-swarm `PENDING` sentinels (filtering passive `origin: "auto"` and legacy `auto-sentinel` bookmarks), showing a clean localized summary count when multiple sentinels alert instead of gluing one sentinel's notes onto unrelated epics while keeping passive sentinels viewable and clearable in **Board & Swarms**.
+- **Multi-IDE FinOps Stages, Unmetered Cost Honesty, Modern Pricing & Antigravity Transcript Ingestion (`framework/eos_finops.py`, `framework/eos_finops_parsers.py`, `framework/epic.py`, `framework/site_assets/app.js`, 14 locales):**
+  - Fixed `release` and `reclaim` lifecycle markers hardcoding `stage="release"`/`"reclaim"` (which previously bucketed all verified cards under `RELEASE` instead of `S1`/`S2`/`BUG`), and updated `compute_finops_leaderboard()` so legacy `RELEASE`/`RECLAIM`/`VERIFY` stages defer to the card's actual stage.
+  - Stopped tagging zero-token lifecycle markers as `cost_source="explicit"` (`$0.0000`); propagated known tool/model metadata from cards or env vars across all IDEs; added `has_cost_telemetry`, `unmetered_cards`, and honest `—` / **No telemetry** Dashboard badges + multi-IDE `epic.py usage ingest --tool all` instructions across all 14 locales.
+  - Expanded `DEFAULT_PRICING_FALLBACK` across modern Google Gemini (`gemini-4-neon`/`hydrogen`/`carbon`, `gemini-3`/`3.1`), Anthropic Claude (`claude-opus-5-5`/`sonnet-5-5`/`4-6`), OpenAI (`gpt-5.4`/`5.2`/`o4-mini`), DeepSeek, Grok, Llama, and Mistral models with `-high`/`-medium`/`-low`/`-xhigh` effort-suffix normalization.
+  - Added bounded, read-only, metric-only Antigravity transcript ingestion (`~/.gemini/antigravity/brain/*/.system_generated/logs/transcript.jsonl`, reading only model/token/timestamp metrics with repo-path matching and idempotent fingerprint deduplication) alongside Claude Code, Codex, OpenCode, and Devin so `epic.py usage ingest --tool all` works seamlessly across every supported IDE.
+
+### Added
+- **Default `< 1s` Fast-File Across All Streams, `epic.py bug` Parity & `fast_filed` Triage Stamp (`framework/epic.py`, `framework/eos_backlog.py`, `framework/eos_hygiene.py`, `framework/streams.py`, `framework/site_assets/app.js`, rules & skills):**
+  - Upgraded `epic.py bug` to full fast-path parity with `epic.py card`/`new`: optional `--epic` (auto-routing to an active epic or default triage/private stream and never silently picking a `status: complete` epic unless passed explicitly), `--repo`, `--private`, `--batch-json`, `--acceptance`, `--render-validate` (default ON), and `--json`.
+  - Made `< 1s` 1-call fast-file the default across all streams, automatically stamping `fast_filed: true` (plus neutral basename `source_repo:` on cross-repo filing) when acceptance/spec fields are omitted, surfacing **Fast-filed · Needs Triage** in `epic.py backlog hygiene`, `epic.py promote`, `/eos-plan`, and the 14-language Dashboard Card Inspector, and clearing the stamp on `promote` or `epic.py triage ... --mark-triaged`.
+  - Documented universal 1-line cross-repo commands (`eos bug --repo <path>` / `eos card --repo <path>`) in `plugins/antigravity-eos/rules/AGENTS.md`, `instructions/EOS_AGENT_RULES.md`, and `/eos-bug` / `/eos-card` / `/eos-plan` skills.
+- **Fast `< 100ms` SQLite-Backed CLI Card & Epic Search Index (`epic.py find` / `search` / `cards`, `framework/eos_recall.py`, `instructions/AGENTS.example.md`, `plugins/antigravity-eos/rules/AGENTS.md`):**
+  - Added `epic.py find` (aliases `search`, `cards`) backed by incrementally `mtime`-refreshed `card_index` / `epic_index` / `card_fts_*` tables inside `.eos-local/recall_index.sqlite`, supporting optional full-text queries, structured filters (`--repo`, `--epic`, `--stream`, `--status open|todo|in_progress|blocked|done|...`, `--kind`, `--severity`, `--tag`, `--owner`, `--fast-filed`, `--exclude-private`, `--limit`, `--json`), compact `--epics` / `--all-epics` repo index mode, `PRIV-06` isolation, and read-only `:memory:` fallback so local and cross-repo agents never need to crawl `specs/` directories.
+- **Community Fixes — Recency-First Reclaim Diff Budget & `Acked At` Unclaimed Watchdog Anchor (`framework/eos_diff.py`, `framework/eos_orchestrator.py`, `framework/eos_config.py`):**
+  - Ordered dirty worktree files in `eos_diff.py` recency-first (descending worktree `mtime`, deterministic path tie-break) among non-generated source files, deprioritized generated/lock/minified/build files and `.gitattributes` `linguist-generated` paths to the end, and added a generous per-file backstop (`120` lines / `16 KiB`) with explicit omitted line/byte markers while preserving `24 KiB` total bounds and secret redaction.
+  - Added `orchestrator.unclaimed_watchdog_anchor: ack | escalation` (default `ack`) in `eos_orchestrator.py` so acknowledged `[Budget Escalation]` Owner Inbox entries continue watching from their existing `Acked At` timestamp (stopping cleanly on claim activity, close, or re-block) across both solo and multi-user local/shared inboxes.
+
+### Localization
+- Synchronized **14-language RTL Dashboard UI** to **`2,388` keys/locale** (`+9` keys across `en`, `es`, `fr`, `de`, `pt`, `ja`, `zh`, `zh-TW`, `ar`, `ko`, `hi`, `it`, `nl`, `he`) and all **`14` `docs/i18n/` front-door translation files** at exact SHA-256 parity.
+
 ## 1.10.0 — 2026-12-11
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
