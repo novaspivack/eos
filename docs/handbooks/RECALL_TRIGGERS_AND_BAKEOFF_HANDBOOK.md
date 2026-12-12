@@ -205,6 +205,36 @@ python3 eos/epic.py sim-lab --emit-template .eos-local/sim-lab-ci
 | `--exclude-private` | `false` | Restrict queries strictly to `fts_public` |
 | `--json` | `false` | Emit structured JSON groups and bridge paths |
 
+### Fast Card & Epic Search (`epic.py find`, aliases `search` / `cards`)
+
+Where `recall` answers *"what did we decide or ship about X?"*, `find` answers *"which cards exist that match these fields?"* in under 100 ms warm, in this repo or any other repo via `--repo`. It never crawls `specs/` on a warm call: a structured `card_index` / `epic_index` plus partitioned `card_fts_public` / `card_fts_private` FTS5 tables live inside the same gitignored `.eos-local/recall_index.sqlite`, refreshed incrementally by file `mtime_ns` + size (only changed cards are parsed; deleted cards are pruned). The tables have their own schema version, so recall migrations never touch them and existing databases upgrade in place.
+
+```sh
+# Open P0 bugs anywhere in this repo
+python3 eos/epic.py find --status open --severity P0 --kind bug
+
+# Full-text query combined with structured filters, in another repo, as JSON
+python3 eos/epic.py find "sqlite index" --repo ~/code/other-repo --status open --json
+
+# Repo map in one call: open epics with open/total card counts
+python3 eos/epic.py find --epics --repo ~/code/other-repo
+```
+
+| Flag | Default | Purpose |
+| :--- | :--- | :--- |
+| `[query]` | none | Full-text terms; every term must match title, body, ids, tags, or `owns_paths` |
+| `--status <S>` | all | `open` (`todo` + `in_progress` + `blocked`), an exact status, or a comma-separated list |
+| `--severity <P0..P3>` / `--kind <K>` / `--tag <T>` / `--owner <A>` | none | Structured filters (`--owner` matches the owner or claiming agent) |
+| `--epic <E>` / `--stream <S>` | none | Epic ID, ID prefix, or directory; stream from the card `stream:` field, else the owning epic stream |
+| `--fast-filed` | `false` | Only fast-filed cards that still need triage |
+| `--epics` / `--all-epics` | `false` | Repo map of open epics (or every epic) instead of cards |
+| `--exclude-private` | `false` | Never match, count, or rank private (PRIV-06) cards or epics |
+| `--limit <N>` | `30` | Maximum cards returned |
+| `--rebuild` | `false` | Discard incremental state and re-index every card |
+| `--json` | `false` | Emit `elapsed_ms`, `indexed_cards`, and `matches[]` |
+
+Privacy flags reuse the recall PRIV-06 helpers and are recomputed whenever the privacy or stream configuration changes. If the target repo's `.eos-local/` is not writable (for example a read-only checkout), `find` answers from a temporary in-memory index and says so in its output (`fallback_reason` in JSON). `find` is CLI-only; it adds no MCP tool.
+
 ### Mechanical `wake_on:` Conditional Triggers (`framework/eos_triggers.py`, `DOC-16`)
 
 Add an optional `wake_on:` mapping to any `status: deferred` or `hold: true` card front matter:

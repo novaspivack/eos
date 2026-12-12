@@ -18498,6 +18498,28 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     rc_p.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     rc_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    fd_p = sub.add_parser(
+        "find",
+        aliases=["search", "cards"],
+        help="fast (<100ms warm) SQLite-indexed card & epic search: structured filters + full-text, local or --repo <other repo>",
+    )
+    fd_p.add_argument("query", nargs="?", default=None, help="optional full-text query (all terms must match title/body/id/tags/owns_paths)")
+    fd_p.add_argument("--repo", type=Path, default=None, help="repository root to search (defaults to owning repo or cwd)")
+    fd_p.add_argument("--epic", default=None, help="limit to an epic ID, ID prefix, or epic directory")
+    fd_p.add_argument("--stream", default=None, help="limit to a stream id (card stream: field, else the owning epic stream)")
+    fd_p.add_argument("--status", default=None, help="open (todo+in_progress+blocked), an exact status, or a comma-separated list")
+    fd_p.add_argument("--kind", default=None, help="card kind (task, bug, chore, spike)")
+    fd_p.add_argument("--severity", default=None, type=str.upper, choices=list(SEVERITIES), help="severity P0..P3")
+    fd_p.add_argument("--tag", default=None, help="card tag")
+    fd_p.add_argument("--owner", default=None, help="owner or claiming agent handle")
+    fd_p.add_argument("--fast-filed", dest="fast_filed", action="store_true", help="only fast-filed cards that still need triage")
+    fd_p.add_argument("--epics", action="store_true", help="list the repo map of open epics & streams (open/total counts) instead of cards")
+    fd_p.add_argument("--all-epics", dest="all_epics", action="store_true", help="with --epics (implied): include complete and superseded epics")
+    fd_p.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="never return private (PRIV-06) cards or epics")
+    fd_p.add_argument("--limit", type=int, default=30, help="maximum cards to return (default: 30)")
+    fd_p.add_argument("--rebuild", action="store_true", help="discard the incremental state and re-index every card")
+    fd_p.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     bo_p = sub.add_parser("bakeoff", help="compare or run controlled role-stack bake-offs in isolated worktrees")
     bo_sub = bo_p.add_subparsers(dest="bakeoff_cmd", required=True)
     bo_cmp = bo_sub.add_parser("compare", help="grade two existing worktrees or branches sharing card_uid and base SHA")
@@ -21929,6 +21951,52 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(rc_res, indent=2))
             else:
                 print(_eos_recall.format_recall_text(rc_res))
+            return 0
+        if args.cmd in ("find", "search", "cards"):
+            import eos_recall as _eos_recall  # noqa: PLC0415
+            import eos_privacy as _eos_privacy_find  # noqa: PLC0415
+
+            fd_repo = _resolve_cli_repo_root(getattr(args, "repo", None))
+            if not fd_repo.is_dir():
+                raise EosError(f"--repo {fd_repo} is not a directory")
+            fd_epic = getattr(args, "epic", None)
+            if fd_epic:
+                cand_fe = Path(str(fd_epic)).expanduser()
+                if cand_fe.exists() and ((cand_fe / "_eos").is_dir() or cand_fe.name == "_eos"):
+                    fd_epic = load_epic(cand_fe).name
+            try:
+                if getattr(args, "epics", False) or getattr(args, "all_epics", False):
+                    fd_res = _eos_recall.list_epics_index(
+                        fd_repo,
+                        status=getattr(args, "status", None),
+                        exclude_private=bool(getattr(args, "exclude_private", False)),
+                        include_complete=bool(getattr(args, "all_epics", False)),
+                        force_refresh=bool(getattr(args, "rebuild", False)),
+                    )
+                    fd_text = _eos_recall.format_epic_index_text(fd_res)
+                else:
+                    fd_res = _eos_recall.search_cards_index(
+                        fd_repo,
+                        query=getattr(args, "query", None),
+                        epic=fd_epic,
+                        stream=getattr(args, "stream", None),
+                        status=getattr(args, "status", None),
+                        kind=getattr(args, "kind", None),
+                        severity=getattr(args, "severity", None),
+                        tag=getattr(args, "tag", None),
+                        owner=getattr(args, "owner", None),
+                        fast_filed=bool(getattr(args, "fast_filed", False)),
+                        exclude_private=bool(getattr(args, "exclude_private", False)),
+                        limit=int(getattr(args, "limit", 30) or 30),
+                        force_refresh=bool(getattr(args, "rebuild", False)),
+                    )
+                    fd_text = _eos_recall.format_card_search_text(fd_res)
+            except (_eos_recall.RecallError, _eos_privacy_find.PrivacyPolicyError, ValueError) as exc:
+                raise EosError(str(exc)) from exc
+            if args.as_json:
+                print(json.dumps(fd_res, indent=2))
+            else:
+                print(fd_text)
             return 0
         if args.cmd == "bakeoff":
             import eos_bakeoff as _eos_bakeoff  # noqa: PLC0415

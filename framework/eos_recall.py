@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from array import array
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import http.client
@@ -42,6 +42,7 @@ import socket
 import sqlite3
 import stat
 import sys
+import time
 from typing import Any, Iterator
 import urllib.parse
 
@@ -569,8 +570,16 @@ def _init_recall_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def _open_recall_db(repo_root: Path, *, create: bool = True) -> sqlite3.Connection | None:
-    """Safely open ``.eos-local/recall_index.sqlite`` with ``O_NOFOLLOW``, ``0o600``, WAL, and no extensions."""
+def _open_recall_db(
+    repo_root: Path,
+    *,
+    create: bool = True,
+    init_schema: bool = True,
+) -> sqlite3.Connection | None:
+    """Safely open ``.eos-local/recall_index.sqlite`` with ``O_NOFOLLOW``, ``0o600``, WAL, and no extensions.
+
+    ``init_schema=False`` skips the recall-corpus schema init/migration (the card index owns its own tables).
+    """
     root = _resolve_repo_root(repo_root)
     local_dir = root / ".eos-local"
     if not create and not local_dir.exists() and not os.path.islink(str(local_dir)) and not local_dir.is_symlink():
@@ -612,7 +621,7 @@ def _open_recall_db(repo_root: Path, *, create: bool = True) -> sqlite3.Connecti
             raise RecallSecurityError(f"Refusing symlinked recall sidecar file: {sc}")
         _chmod_0600_safe(sc)
 
-    if create:
+    if create and init_schema:
         _init_recall_schema(conn)
         conn.commit()
     return conn
@@ -1102,6 +1111,63 @@ def _build_owns_paths_edges_bucketed(
         _connect_bucket(docs_in_parent, parent_weight)
 
 
+def _epic_private_flag(
+    root: Path,
+    ep_root: Path,
+    epic_id: str,
+    *,
+    policy: dict[str, Any],
+    all_streams: list[dict[str, Any]],
+    priv_names: set[str],
+    priv_dirs: set[Path],
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return ``(is_private, owning_stream)`` for one epic (single source of truth for recall + card index)."""
+    ep_real = Path(os.path.realpath(str(ep_root)))
+    owning_stream = eos_privacy._resolve_stream_for_epic(ep_root, root, all_streams)
+    owning_stream_vis = str(
+        (owning_stream or {}).get("_normalized_visibility") or (owning_stream or {}).get("visibility") or ""
+    ).strip().lower()
+    is_private = bool(
+        ep_real in priv_dirs
+        or epic_id in priv_names
+        or _is_private_or_repo_private_visibility(owning_stream_vis)
+        or eos_privacy.is_epic_in_private_stream(
+            root,
+            ep_root,
+            policy=policy,
+            configured_streams=all_streams,
+        )
+    )
+    return is_private, owning_stream
+
+
+def _card_private_flag(
+    root: Path,
+    card: Any,
+    rel_path: str,
+    *,
+    ep_is_private: bool,
+    policy: dict[str, Any],
+    priv_rels: list[str],
+) -> tuple[bool, str]:
+    """Return ``(is_private, visibility)`` for one card (single source of truth for recall + card index)."""
+    vis_raw = str(card.opt("visibility") or ("private" if ep_is_private else "public")).strip().lower()
+    is_priv = bool(
+        ep_is_private
+        or _is_private_or_repo_private_visibility(vis_raw)
+        or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
+        or eos_privacy.card_matches_private_policy(
+            visibility=card.opt("visibility"),
+            stream_id=card.opt("stream"),
+            tags=card.lst("tags"),
+            card_meta=card.meta,
+            policy=policy,
+            repo_root=root,
+        )
+    )
+    return is_priv, vis_raw
+
+
 def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tuple[str, str, str, float]]]:
     """Read cards, decisions, specs, watchlists, and ledgers outside any lock."""
     root = _resolve_repo_root(repo_root)
@@ -1134,20 +1200,14 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
     for ep in epics:
         ep_real = Path(os.path.realpath(str(ep.root)))
         epic_id = ep.name
-        owning_stream = eos_privacy._resolve_stream_for_epic(ep.root, root, all_streams)
-        owning_stream_vis = str(
-            (owning_stream or {}).get("_normalized_visibility") or (owning_stream or {}).get("visibility") or ""
-        ).strip().lower()
-        ep_is_private = (
-            ep_real in priv_dirs
-            or epic_id in priv_names
-            or _is_private_or_repo_private_visibility(owning_stream_vis)
-            or eos_privacy.is_epic_in_private_stream(
-                root,
-                ep.root,
-                policy=policy,
-                configured_streams=all_streams,
-            )
+        ep_is_private, _owning_stream = _epic_private_flag(
+            root,
+            ep.root,
+            epic_id,
+            policy=policy,
+            all_streams=all_streams,
+            priv_names=priv_names,
+            priv_dirs=priv_dirs,
         )
         ep_rel = _safe_rel_posix(ep_real, root, real_root=real_root) or epic_id
         epic_by_rel.append((ep_rel, epic_id, ep_is_private))
@@ -1182,19 +1242,13 @@ def _collect_repo_corpus(repo_root: Path) -> tuple[list[dict[str, Any]], list[tu
             is_ledger = epic_mod.is_ledger_card(card, repo_root=root)
             kind = "ledger" if is_ledger else "card"
             doc_id = f"{kind}:{epic_id}/{card.id}"
-            vis_raw = str(card.opt("visibility") or ("private" if ep_is_private else "public")).strip().lower()
-            is_priv = bool(
-                ep_is_private
-                or _is_private_or_repo_private_visibility(vis_raw)
-                or _rel_matches_private_prefixes(rel_path, priv_rels, policy)
-                or eos_privacy.card_matches_private_policy(
-                    visibility=card.opt("visibility"),
-                    stream_id=card.opt("stream"),
-                    tags=card.lst("tags"),
-                    card_meta=card.meta,
-                    policy=policy,
-                    repo_root=root,
-                )
+            is_priv, vis_raw = _card_private_flag(
+                root,
+                card,
+                rel_path,
+                ep_is_private=ep_is_private,
+                policy=policy,
+                priv_rels=priv_rels,
             )
             standing_val = 1 if str(card.meta.get("standing") or "").strip().lower() in ("true", "yes", "1") else 0
             updated_raw = (
@@ -3757,7 +3811,1122 @@ def format_brief_recall_footer(
     return current_text
 
 
+# ---------------------------------------------------------------------------
+# Structured card & epic search index (``epic.py find`` / ``search`` / ``cards``)
+#
+# Lives in the same ``.eos-local/recall_index.sqlite`` file as the recall corpus but owns
+# independent tables (``card_index``, ``epic_index``, ``card_fts_public``/``card_fts_private``,
+# ``card_index_meta``) with their own schema version, so recall schema migrations never touch
+# it and existing databases upgrade in place. Refresh is stat-only (mtime_ns + size) per card
+# file; only changed cards are parsed. Privacy flags reuse the recall PRIV-06 helpers and are
+# recomputed whenever the privacy/stream configuration signature or an epic's EPIC.md changes.
+# ---------------------------------------------------------------------------
+
+CARD_INDEX_SCHEMA_VERSION = "1"
+CARD_INDEX_DEFAULT_LIMIT = 30
+CARD_INDEX_MAX_BODY_CHARS = 200_000
+CARD_STATUS_VALUES: tuple[str, ...] = (
+    "todo",
+    "in_progress",
+    "blocked",
+    "done",
+    "deferred",
+    "dropped",
+    "moved",
+)
+CARD_STATUS_ALIASES: dict[str, tuple[str, ...]] = {"open": ("todo", "in_progress", "blocked")}
+CARD_SEVERITY_VALUES: tuple[str, ...] = ("P0", "P1", "P2", "P3")
+EPIC_CLOSED_STATUSES: frozenset[str] = frozenset(
+    {"complete", "completed", "superseded", "closed", "archived", "investigation-record"}
+)
+
+_CARD_INDEX_TABLES: tuple[str, ...] = (
+    "card_fts_private",
+    "card_fts_public",
+    "card_index_skipped",
+    "card_index",
+    "epic_index",
+    "card_index_meta",
+)
+_CARD_INDEX_CFG_RELS: tuple[str, ...] = (
+    "eos/eos_repo_config.yaml",
+    "framework/eos_repo_config.yaml",
+    "eos_repo_config.yaml",
+    ".eos-local/eos_repo_config.yaml",
+    "streams.yaml",
+    "eos/eos_local_streams.yaml",
+    ".eos-local/eos_local_streams.yaml",
+    ".eos-local/privacy_policy.yaml",
+)
+_EPIC_DIR_NAME_RE = re.compile(r"^EPIC_\d+(?:_|$)", re.IGNORECASE)
+_CARD_INDEX_SKIP_DIRS: frozenset[str] = frozenset(eos_board._SCAN_SKIP_DIRS) | {"examples", "_eos"}
+
+_CARD_INDEX_DDL = """
+CREATE TABLE IF NOT EXISTS card_index_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS card_index (
+    rid INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE,
+    uid TEXT NOT NULL,
+    epic_id TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    epic_dir TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    stream TEXT NOT NULL,
+    owner TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    visibility TEXT NOT NULL,
+    is_private INTEGER NOT NULL,
+    fast_filed INTEGER NOT NULL,
+    source_repo TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    owns_paths_json TEXT NOT NULL,
+    depends_on_json TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    ord INTEGER NOT NULL DEFAULT 0,
+    mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_card_index_uid ON card_index(uid);
+CREATE INDEX IF NOT EXISTS idx_card_index_epic ON card_index(epic_dir, ord);
+CREATE INDEX IF NOT EXISTS idx_card_index_status ON card_index(status, severity);
+
+CREATE TABLE IF NOT EXISTS card_index_skipped (
+    path TEXT PRIMARY KEY,
+    mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS epic_index (
+    epic_dir TEXT PRIMARY KEY,
+    epic_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    status TEXT NOT NULL,
+    is_private INTEGER NOT NULL,
+    stream_kind TEXT NOT NULL,
+    stream_id TEXT NOT NULL,
+    todo_count INTEGER NOT NULL DEFAULT 0,
+    in_progress_count INTEGER NOT NULL DEFAULT 0,
+    blocked_count INTEGER NOT NULL DEFAULT 0,
+    done_count INTEGER NOT NULL DEFAULT 0,
+    total_count INTEGER NOT NULL DEFAULT 0,
+    mtime INTEGER NOT NULL,
+    size INTEGER NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS card_fts_public USING fts5(
+    title,
+    body,
+    tokens_meta,
+    tokenize='porter unicode61'
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS card_fts_private USING fts5(
+    title,
+    body,
+    tokens_meta,
+    tokenize='porter unicode61'
+);
+"""
+
+
+def _init_card_index_schema(conn: sqlite3.Connection) -> None:
+    """Create (or rebuild on version mismatch) the card index tables without touching recall tables."""
+    try:
+        row = conn.execute("SELECT value FROM card_index_meta WHERE key = 'schema_version'").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    if row is not None and str(row[0]) == CARD_INDEX_SCHEMA_VERSION:
+        return
+    if row is not None:
+        for tbl in _CARD_INDEX_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {tbl}")
+    conn.executescript(_CARD_INDEX_DDL)
+    conn.execute(
+        "INSERT OR REPLACE INTO card_index_meta(key, value) VALUES ('schema_version', ?)",
+        (CARD_INDEX_SCHEMA_VERSION,),
+    )
+    conn.commit()
+
+
+def _card_index_cfg_sig(root: Path) -> str:
+    """Stat-only signature of every file that can change privacy/stream/stage semantics."""
+    parts = [CARD_INDEX_SCHEMA_VERSION]
+    for rel in _CARD_INDEX_CFG_RELS:
+        try:
+            st = os.stat(str(root / rel))
+            parts.append(f"{rel}:{int(st.st_mtime_ns)}:{int(st.st_size)}")
+        except OSError:
+            parts.append(f"{rel}:-")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _card_index_scope_snapshot(
+    root: Path,
+) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+    """Compute the (slow, git-touching) PRIV-06 scope once; persisted in ``card_index_meta``."""
+    policy, priv_names, priv_rels, priv_dirs, all_streams = _collect_private_scope(root)
+    snapshot = {
+        "priv_names": sorted(priv_names),
+        "priv_rels": [str(r) for r in priv_rels],
+        "priv_dirs": sorted(str(p) for p in priv_dirs),
+    }
+    return snapshot, policy, all_streams
+
+
+def _discover_card_index_epic_roots(
+    root: Path,
+    *,
+    extra_rels: list[str],
+    extra_dirs: list[str],
+) -> list[Path]:
+    """Stat-cheap epic discovery: ``specs/``, ``internal/specs/``, root ``EPIC_*``, private-scope roots."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(cand: Path, *, trusted: bool = False) -> None:
+        """Register an epic dir; ``trusted`` = found by a non-following walk under a verified base."""
+        try:
+            if not (cand / "_eos" / "work").is_dir():
+                return
+            if trusted:
+                res = cand
+            else:
+                if os.path.islink(str(cand)):
+                    return
+                _assert_no_symlink_or_escape(cand, boundary_root=root, label=cand.name or "epic")
+                res = Path(os.path.realpath(str(cand)))
+        except (OSError, RecallSecurityError):
+            return
+        if res in seen:
+            return
+        seen.add(res)
+        found.append(res)
+
+    _add(root)
+    for raw_dir in extra_dirs:
+        _add(Path(raw_dir))
+
+    bases: list[Path] = []
+    rels: list[str] = ["specs", "internal/specs"]
+    for rel in extra_rels:
+        norm = str(rel or "").replace("\\", "/").strip("/")
+        if norm and ".." not in norm.split("/") and norm not in rels:
+            rels.append(norm)
+    try:
+        with os.scandir(str(root)) as it:
+            root_children = sorted(
+                de.name
+                for de in it
+                if de.is_dir(follow_symlinks=False) and _EPIC_DIR_NAME_RE.match(de.name)
+            )
+    except OSError:
+        root_children = []
+    for rel in (*rels, *root_children):
+        base = root / rel
+        if os.path.islink(str(base)) or not base.is_dir():
+            continue
+        if any(base == b or b in base.parents for b in bases):
+            continue
+        bases.append(base)
+
+    for base in bases:
+        try:
+            _assert_no_symlink_or_escape(base, boundary_root=root, label=base.name or "specs")
+        except (OSError, RecallSecurityError):
+            continue
+        for dirpath, dirnames, _files in os.walk(str(base), followlinks=False):
+            cur = Path(dirpath)
+            is_epic = (cur / "_eos" / "work").is_dir()
+            if is_epic:
+                _add(cur, trusted=True)
+            dirnames[:] = [
+                d
+                for d in sorted(dirnames)
+                if d not in _CARD_INDEX_SKIP_DIRS and (not is_epic or _EPIC_DIR_NAME_RE.match(d) or d == "specs")
+            ]
+    found.sort(key=lambda p: str(p))
+    return found
+
+
+def _stat_epic_md(ep_root: Path) -> tuple[int, int]:
+    try:
+        st = os.lstat(str(ep_root / "_eos" / "EPIC.md"))
+    except OSError:
+        return (0, 0)
+    return (int(st.st_mtime_ns), int(st.st_size) if stat.S_ISREG(st.st_mode) else -1)
+
+
+def _scan_epic_card_files(ep_root: Path) -> list[tuple[str, int, int]]:
+    """Return ``(filename, mtime_ns, size)`` for regular ``_eos/work/*.md`` files (stat-only)."""
+    eos_dir = ep_root / "_eos"
+    work = eos_dir / "work"
+    if os.path.islink(str(eos_dir)) or os.path.islink(str(work)):
+        return []
+    out: list[tuple[str, int, int]] = []
+    try:
+        with os.scandir(str(work)) as it:
+            for de in it:
+                if not de.name.endswith(".md"):
+                    continue
+                try:
+                    st = de.stat(follow_symlinks=False)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    out.append((de.name, int(st.st_mtime_ns), int(st.st_size)))
+    except OSError:
+        return []
+    out.sort()
+    return out
+
+
+def _epic_index_descriptor(ep_root: Path, epic_id: str) -> tuple[str, str]:
+    """Return ``(title, status)`` from ``EPIC.md`` front matter / H1 (never raises)."""
+    md = ep_root / "_eos" / "EPIC.md"
+    if os.path.islink(str(md)) or not md.is_file():
+        return epic_id, "active"
+    meta, heading, _text = _extract_md_frontmatter_and_heading(md)
+    title = str(meta.get("title") or "").strip()
+    if not title and heading and heading != md.stem:
+        title = heading
+    status = str(meta.get("status") or "active").strip().lower() or "active"
+    return (" ".join(title.split()) or epic_id), status
+
+
+def _truthy_flag(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("true", "yes", "1")
+
+
+def _build_card_index_record(
+    card: Any,
+    *,
+    root: Path,
+    epic_id: str,
+    epic_dir: str,
+    rel_path: str,
+    mtime_ns: int,
+    size: int,
+    ep_is_private: bool,
+    ep_stream_id: str,
+    policy: dict[str, Any],
+    priv_rels: list[str],
+) -> tuple[dict[str, Any], tuple[str, str, str]]:
+    is_priv, vis_raw = _card_private_flag(
+        root, card, rel_path, ep_is_private=ep_is_private, policy=policy, priv_rels=priv_rels
+    )
+    kind = (card.opt("kind") or "").strip().lower()
+    if not kind and epic_mod.is_bug_card(card):
+        kind = "bug"
+    severity = (epic_mod.bug_severity(card) or "").strip().upper()
+    tags = card.lst("tags")
+    owns_paths = eos_board.normalize_owned_paths(card.lst("owns_paths"))
+    deps = _extract_rel_list(card.meta, "depends_on")
+    owner = (card.opt("owner") or "").strip()
+    agent = (card.opt("agent") or "").strip()
+    stream = (card.opt("stream") or ep_stream_id or "").strip()
+    title = " ".join((card.title or card.id).split())
+    record = {
+        "path": rel_path,
+        "uid": f"{epic_id}/{card.id}",
+        "epic_id": epic_id,
+        "card_id": card.id,
+        "epic_dir": epic_dir,
+        "title": title,
+        "status": (card.status or "todo").strip().lower(),
+        "stage": card.stage,
+        "kind": kind,
+        "severity": severity,
+        "stream": stream,
+        "owner": owner,
+        "agent": agent,
+        "visibility": vis_raw or "public",
+        "is_private": 1 if is_priv else 0,
+        "fast_filed": 1 if _truthy_flag(card.meta.get("fast_filed")) else 0,
+        "source_repo": (card.opt("source_repo") or "").strip(),
+        "tags_json": json.dumps(tags, ensure_ascii=False),
+        "owns_paths_json": json.dumps(owns_paths, ensure_ascii=False),
+        "depends_on_json": json.dumps(deps, ensure_ascii=False),
+        "priority": (card.opt("priority") or "").strip(),
+        "updated": (card.opt("updated") or "").strip(),
+        "mtime": int(mtime_ns),
+        "size": int(size),
+    }
+    meta_tokens = " ".join(
+        str(x)
+        for x in (
+            epic_id,
+            card.id,
+            record["status"],
+            card.stage,
+            kind,
+            severity,
+            stream,
+            owner,
+            agent,
+            " ".join(tags),
+            " ".join(owns_paths),
+            " ".join(deps),
+        )
+        if x
+    )
+    body = (card.body or "")[:CARD_INDEX_MAX_BODY_CHARS]
+    return record, (title, body, meta_tokens)
+
+
+def _plan_card_index_refresh(conn: sqlite3.Connection, root: Path, *, force: bool = False) -> dict[str, Any]:
+    """Read-only diff of the live repo against the stored index (stat-only except changed cards)."""
+    cfg_sig = _card_index_cfg_sig(root)
+    meta = {str(r[0]): str(r[1]) for r in conn.execute("SELECT key, value FROM card_index_meta").fetchall()}
+    scope: dict[str, Any] | None = None
+    if not force and meta.get("cfg_sig") == cfg_sig and meta.get("scope_json"):
+        try:
+            loaded = json.loads(meta["scope_json"])
+        except ValueError:
+            loaded = None
+        scope = loaded if isinstance(loaded, dict) else None
+    cfg_changed = scope is None
+    policy: dict[str, Any] | None = None
+    all_streams: list[dict[str, Any]] | None = None
+    if scope is None:
+        scope, policy, all_streams = _card_index_scope_snapshot(root)
+    priv_names = set(scope.get("priv_names") or [])
+    priv_rels = [str(x) for x in (scope.get("priv_rels") or [])]
+    priv_dir_strs = [str(x) for x in (scope.get("priv_dirs") or [])]
+    priv_dirs = {Path(x) for x in priv_dir_strs}
+
+    def _policy_ctx() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        nonlocal policy, all_streams
+        if policy is None or all_streams is None:
+            policy = eos_privacy.load_privacy_policy(root)
+            all_streams = list(eos_privacy._load_all_configured_streams(root))
+        return policy, all_streams
+
+    real_root = Path(os.path.realpath(str(root)))
+    epic_roots = _discover_card_index_epic_roots(root, extra_rels=priv_rels, extra_dirs=priv_dir_strs)
+    old_epics = {
+        str(r["epic_dir"]): (int(r["mtime"]), int(r["size"]), int(r["is_private"]), str(r["stream_id"]), str(r["epic_id"]))
+        for r in conn.execute("SELECT epic_dir, mtime, size, is_private, stream_id, epic_id FROM epic_index").fetchall()
+    }
+    old_cards: dict[str, tuple[int, int]] = {}
+    old_card_epic: dict[str, str] = {}
+    for r in conn.execute("SELECT path, mtime, size, epic_dir FROM card_index").fetchall():
+        old_cards[str(r["path"])] = (int(r["mtime"]), int(r["size"]))
+        old_card_epic[str(r["path"])] = str(r["epic_dir"])
+    old_skipped = {
+        str(r["path"]): (int(r["mtime"]), int(r["size"]))
+        for r in conn.execute("SELECT path, mtime, size FROM card_index_skipped").fetchall()
+    }
+
+    upsert_epics: list[dict[str, Any]] = []
+    upsert_cards: list[tuple[dict[str, Any], tuple[str, str, str]]] = []
+    upsert_skipped: list[tuple[str, int, int]] = []
+    kept_cards: set[str] = set()
+    kept_skipped: set[str] = set()
+    seen_epics: set[str] = set()
+    touched_epics: set[str] = set()
+    parsed = 0
+    cards_seen = 0
+
+    for ep_root in epic_roots:
+        try:
+            ep_rel = ep_root.relative_to(real_root).as_posix()
+        except ValueError:
+            continue
+        seen_epics.add(ep_rel)
+        epic_id = eos_config.epic_display_name(ep_root)
+        md_mtime, md_size = _stat_epic_md(ep_root)
+        prev_epic = old_epics.get(ep_rel)
+        epic_changed = bool(
+            force or cfg_changed or prev_epic is None or prev_epic[0] != md_mtime or prev_epic[1] != md_size
+        )
+        if epic_changed:
+            pol, streams = _policy_ctx()
+            ep_is_private, owning_stream = _epic_private_flag(
+                root, ep_root, epic_id, policy=pol, all_streams=streams, priv_names=priv_names, priv_dirs=priv_dirs
+            )
+            stream_id = str((owning_stream or {}).get("id") or "").strip()
+            stream_kind = str((owning_stream or {}).get("kind") or "").strip()
+            title, ep_status = _epic_index_descriptor(ep_root, epic_id)
+            upsert_epics.append(
+                {
+                    "epic_dir": ep_rel,
+                    "epic_id": epic_id,
+                    "title": title,
+                    "status": ep_status,
+                    "is_private": 1 if ep_is_private else 0,
+                    "stream_kind": stream_kind,
+                    "stream_id": stream_id,
+                    "mtime": md_mtime,
+                    "size": md_size,
+                }
+            )
+            privacy_changed = prev_epic is None or bool(prev_epic[2]) != ep_is_private
+            if prev_epic is None:
+                touched_epics.add(ep_rel)
+        else:
+            assert prev_epic is not None
+            ep_is_private = bool(prev_epic[2])
+            stream_id = prev_epic[3]
+            privacy_changed = False
+
+        for name, mtime_ns, size in _scan_epic_card_files(ep_root):
+            cards_seen += 1
+            rel_path = f"{ep_rel}/_eos/work/{name}" if ep_rel != "." else f"_eos/work/{name}"
+            if _is_forbidden_recall_rel(rel_path, allow_private_stream_md=True):
+                continue
+            sig = (mtime_ns, size)
+            if not (force or cfg_changed or privacy_changed):
+                if old_cards.get(rel_path) == sig:
+                    kept_cards.add(rel_path)
+                    continue
+                if old_skipped.get(rel_path) == sig:
+                    kept_skipped.add(rel_path)
+                    continue
+            try:
+                card = epic_mod.parse_card(ep_root / "_eos" / "work" / name)
+            except (OSError, UnicodeDecodeError):
+                card = None
+            parsed += 1
+            touched_epics.add(ep_rel)
+            if card is None or getattr(card, "error", None):
+                upsert_skipped.append((rel_path, mtime_ns, size))
+                kept_skipped.add(rel_path)
+                continue
+            pol, _streams = _policy_ctx()
+            record = _build_card_index_record(
+                card,
+                root=root,
+                epic_id=epic_id,
+                epic_dir=ep_rel,
+                rel_path=rel_path,
+                mtime_ns=mtime_ns,
+                size=size,
+                ep_is_private=ep_is_private,
+                ep_stream_id=stream_id,
+                policy=pol,
+                priv_rels=priv_rels,
+            )
+            upsert_cards.append(record)
+            kept_cards.add(rel_path)
+
+    delete_cards = sorted(set(old_cards) - kept_cards)
+    delete_skipped = sorted(set(old_skipped) - kept_skipped)
+    delete_epics = sorted(set(old_epics) - seen_epics)
+    for gone in delete_cards:
+        if old_card_epic.get(gone) in seen_epics:
+            touched_epics.add(old_card_epic[gone])
+    dirty = bool(
+        upsert_epics
+        or upsert_cards
+        or upsert_skipped
+        or delete_cards
+        or delete_skipped
+        or delete_epics
+        or cfg_changed
+        or force
+    )
+    return {
+        "dirty": dirty,
+        "cfg_sig": cfg_sig,
+        "scope": scope,
+        "cfg_changed": cfg_changed,
+        "force": force,
+        "upsert_epics": upsert_epics,
+        "upsert_cards": upsert_cards,
+        "upsert_skipped": upsert_skipped,
+        "delete_cards": delete_cards,
+        "delete_skipped": delete_skipped,
+        "delete_epics": delete_epics,
+        "touched_epics": sorted(touched_epics | {e["epic_dir"] for e in upsert_epics}),
+        "stats": {
+            "epics_scanned": len(epic_roots),
+            "cards_scanned": cards_seen,
+            "cards_parsed": parsed,
+            "cards_removed": len(delete_cards),
+            "epics_removed": len(delete_epics),
+            "privacy_config_changed": bool(cfg_changed),
+        },
+    }
+
+
+def _apply_card_index_plan(conn: sqlite3.Connection, root: Path, plan: dict[str, Any]) -> None:
+    card_columns = (
+        "path", "uid", "epic_id", "card_id", "epic_dir", "title", "status", "stage", "kind", "severity",
+        "stream", "owner", "agent", "visibility", "is_private", "fast_filed", "source_repo", "tags_json",
+        "owns_paths_json", "depends_on_json", "priority", "updated", "mtime", "size",
+    )
+    insert_card_sql = (
+        f"INSERT INTO card_index ({', '.join(card_columns)}) VALUES ({', '.join('?' for _ in card_columns)})"
+    )
+
+    def _drop_card(path: str) -> None:
+        row = conn.execute("SELECT rid FROM card_index WHERE path = ?", (path,)).fetchone()
+        if row is None:
+            return
+        rid = int(row[0])
+        conn.execute("DELETE FROM card_fts_public WHERE rowid = ?", (rid,))
+        conn.execute("DELETE FROM card_fts_private WHERE rowid = ?", (rid,))
+        conn.execute("DELETE FROM card_index WHERE rid = ?", (rid,))
+
+    with conn:
+        if plan["force"]:
+            conn.execute("DELETE FROM card_fts_public")
+            conn.execute("DELETE FROM card_fts_private")
+            conn.execute("DELETE FROM card_index")
+            conn.execute("DELETE FROM card_index_skipped")
+            conn.execute("DELETE FROM epic_index")
+        for path in plan["delete_cards"]:
+            _drop_card(path)
+        for path in plan["delete_skipped"]:
+            conn.execute("DELETE FROM card_index_skipped WHERE path = ?", (path,))
+        for ep_dir in plan["delete_epics"]:
+            conn.execute("DELETE FROM epic_index WHERE epic_dir = ?", (ep_dir,))
+        for ep in plan["upsert_epics"]:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO epic_index (
+                    epic_dir, epic_id, title, status, is_private, stream_kind, stream_id, mtime, size
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ep["epic_dir"], ep["epic_id"], ep["title"], ep["status"], ep["is_private"],
+                    ep["stream_kind"], ep["stream_id"], ep["mtime"], ep["size"],
+                ),
+            )
+        for path, mtime_ns, size in plan["upsert_skipped"]:
+            _drop_card(path)
+            conn.execute(
+                "INSERT OR REPLACE INTO card_index_skipped(path, mtime, size) VALUES (?, ?, ?)",
+                (path, mtime_ns, size),
+            )
+        for record, (title, body, tokens_meta) in plan["upsert_cards"]:
+            _drop_card(record["path"])
+            conn.execute("DELETE FROM card_index_skipped WHERE path = ?", (record["path"],))
+            cur = conn.execute(insert_card_sql, tuple(record[c] for c in card_columns))
+            fts_table = "card_fts_private" if record["is_private"] else "card_fts_public"
+            conn.execute(
+                f"INSERT INTO {fts_table}(rowid, title, body, tokens_meta) VALUES (?, ?, ?, ?)",
+                (cur.lastrowid, title, body, tokens_meta),
+            )
+
+        stages = epic_mod._effective_stages(root)
+        for ep_dir in plan["touched_epics"]:
+            rows = conn.execute("SELECT rid, card_id, stage FROM card_index WHERE epic_dir = ?", (ep_dir,)).fetchall()
+
+            def _ord_key(row: sqlite3.Row) -> tuple[Any, ...]:
+                st = str(row["stage"])
+                prefix = st if st in stages else str(row["card_id"]).split("-", 1)[0]
+                rank = stages.index(prefix) if prefix in stages else len(stages)
+                return (rank, epic_mod.natural_key(str(row["card_id"])))
+
+            ordered = sorted(rows, key=_ord_key)
+            conn.executemany(
+                "UPDATE card_index SET ord = ? WHERE rid = ?",
+                [(idx, int(r["rid"])) for idx, r in enumerate(ordered)],
+            )
+            conn.execute(
+                """
+                UPDATE epic_index SET
+                    todo_count = (SELECT COUNT(*) FROM card_index c WHERE c.epic_dir = epic_index.epic_dir AND c.status = 'todo'),
+                    in_progress_count = (SELECT COUNT(*) FROM card_index c WHERE c.epic_dir = epic_index.epic_dir AND c.status = 'in_progress'),
+                    blocked_count = (SELECT COUNT(*) FROM card_index c WHERE c.epic_dir = epic_index.epic_dir AND c.status = 'blocked'),
+                    done_count = (SELECT COUNT(*) FROM card_index c WHERE c.epic_dir = epic_index.epic_dir AND c.status = 'done'),
+                    total_count = (SELECT COUNT(*) FROM card_index c WHERE c.epic_dir = epic_index.epic_dir)
+                WHERE epic_dir = ?
+                """,
+                (ep_dir,),
+            )
+        conn.execute(
+            "INSERT OR REPLACE INTO card_index_meta(key, value) VALUES ('cfg_sig', ?)", (plan["cfg_sig"],)
+        )
+        conn.execute(
+            "INSERT OR REPLACE INTO card_index_meta(key, value) VALUES ('scope_json', ?)",
+            (json.dumps(plan["scope"], sort_keys=True),),
+        )
+
+
+def _refresh_card_index(conn: sqlite3.Connection, root: Path, *, mode: str, force: bool = False) -> dict[str, Any]:
+    with eos_privacy.repo_scan_scope():
+        plan = _plan_card_index_refresh(conn, root, force=force)
+    if plan["dirty"]:
+        guard = recall_index_lock(root) if mode == "disk" else nullcontext()
+        with guard:
+            _apply_card_index_plan(conn, root, plan)
+    return dict(plan["stats"])
+
+
+def _with_card_index(root: Path, op: Any) -> tuple[Any, str, str]:
+    """Run ``op(conn, mode)`` on the on-disk index; fall back to ``:memory:`` if ``.eos-local`` is read-only.
+
+    Returns ``(result, mode, fallback_reason)``; ``mode`` is ``"disk"`` or ``"memory"``. The fallback is never
+    silent: ``fallback_reason`` carries the storage error. Symlink/escape violations still raise.
+    """
+    reason = ""
+    conn: sqlite3.Connection | None = None
+    try:
+        conn = _open_recall_db(root, create=True, init_schema=False)
+        if conn is None:  # pragma: no cover - create=True always returns a connection
+            raise OSError("recall index could not be opened")
+        _init_card_index_schema(conn)
+        return op(conn, "disk"), "disk", ""
+    except (OSError, sqlite3.DatabaseError) as exc:
+        reason = f"{type(exc).__name__}: {exc}"
+    finally:
+        if conn is not None:
+            conn.close()
+            for sc in (
+                recall_index_path(root),
+                recall_local_dir(root) / "recall_index.sqlite-wal",
+                recall_local_dir(root) / "recall_index.sqlite-shm",
+                recall_local_dir(root) / "recall_index.sqlite-journal",
+            ):
+                _chmod_0600_safe(sc)
+    mem = sqlite3.connect(":memory:")
+    mem.row_factory = sqlite3.Row
+    try:
+        _init_card_index_schema(mem)
+        return op(mem, "memory"), "memory", reason
+    finally:
+        mem.close()
+
+
+def refresh_card_index(repo_root: Path | str, *, force: bool = False) -> dict[str, Any]:
+    """Incrementally refresh the card/epic index; returns refresh stats plus ``mode``/``indexed_cards``."""
+    root = _resolve_repo_root(repo_root)
+
+    def _op(conn: sqlite3.Connection, mode: str) -> dict[str, Any]:
+        stats = _refresh_card_index(conn, root, mode=mode, force=force)
+        stats["indexed_cards"] = int(conn.execute("SELECT COUNT(*) FROM card_index").fetchone()[0])
+        stats["indexed_epics"] = int(conn.execute("SELECT COUNT(*) FROM epic_index").fetchone()[0])
+        return stats
+
+    stats, mode, reason = _with_card_index(root, _op)
+    stats["mode"] = mode
+    stats["fallback_reason"] = reason
+    return stats
+
+
+def normalize_card_status_filter(status: Any) -> list[str] | None:
+    """Expand ``open`` and comma-separated lists into exact statuses; raise ``ValueError`` on unknown values."""
+    if status is None:
+        return None
+    raw_parts = [str(s) for s in status] if isinstance(status, (list, tuple, set)) else [str(status)]
+    out: list[str] = []
+    for chunk in raw_parts:
+        for part in re.split(r"[,\s]+", chunk.strip().lower()):
+            if not part:
+                continue
+            if part in CARD_STATUS_ALIASES:
+                expanded: tuple[str, ...] = CARD_STATUS_ALIASES[part]
+            elif part in CARD_STATUS_VALUES:
+                expanded = (part,)
+            else:
+                allowed = ", ".join((*CARD_STATUS_ALIASES, *CARD_STATUS_VALUES))
+                raise ValueError(f"unknown card status {part!r}; use one of: {allowed}")
+            for s in expanded:
+                if s not in out:
+                    out.append(s)
+    return out or None
+
+
+def _like_escape(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _card_filter_sql(
+    *,
+    epic: str | None,
+    stream: str | None,
+    statuses: list[str] | None,
+    kind: str | None,
+    severity: str | None,
+    tag: str | None,
+    owner: str | None,
+    fast_filed: bool,
+    exclude_private: bool,
+) -> tuple[list[str], list[Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if epic:
+        ep = epic.strip().replace("\\", "/").rstrip("/")
+        base = ep.rsplit("/", 1)[-1]
+        esc = _like_escape(base)
+        clauses.append(
+            "(lower(c.epic_id) = lower(?) OR c.epic_dir = ? OR lower(c.epic_dir) LIKE lower(?) ESCAPE '\\' "
+            "OR lower(c.epic_id) LIKE lower(?) ESCAPE '\\')"
+        )
+        params.extend([base, ep, "%/" + esc, esc + "\\_%"])
+    if stream:
+        clauses.append("lower(c.stream) = lower(?)")
+        params.append(stream.strip())
+    if statuses:
+        clauses.append(f"c.status IN ({', '.join('?' for _ in statuses)})")
+        params.extend(statuses)
+    if kind:
+        clauses.append("c.kind = lower(?)")
+        params.append(kind.strip())
+    if severity:
+        clauses.append("c.severity = ?")
+        params.append(severity)
+    if tag:
+        clean = tag.strip().lstrip("#")
+        clauses.append("c.tags_json LIKE ? ESCAPE '\\'")
+        params.append("%" + _like_escape(json.dumps(clean, ensure_ascii=False)) + "%")
+    if owner:
+        clauses.append("(lower(c.owner) = lower(?) OR lower(c.agent) = lower(?))")
+        params.extend([owner.strip(), owner.strip()])
+    if fast_filed:
+        clauses.append("c.fast_filed = 1")
+    if exclude_private:
+        clauses.append("c.is_private = 0")
+    return clauses, params
+
+
+def _card_fts_match_expr(query: str) -> str:
+    """AND-of-prefix-terms FTS5 expression; hostile syntax is quoted away (never raises)."""
+    raw = str(query or "").strip()
+    terms: list[str] = []
+    seen: set[str] = set()
+    for part in re.split(r"\s+", raw):
+        cleaned = part.strip("\"'()[]{}*^+:")
+        if not cleaned or not re.search(r"\w", cleaned, re.UNICODE):
+            continue
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append('"' + cleaned.replace('"', '""') + '"*')
+        if len(terms) >= MAX_QUERY_TOKENS:
+            break
+    return " AND ".join(terms)
+
+
+def _card_row_to_match(row: sqlite3.Row) -> dict[str, Any]:
+    def _jl(raw: Any) -> list[str]:
+        try:
+            val = json.loads(str(raw or "[]"))
+        except ValueError:
+            return []
+        return [str(x) for x in val] if isinstance(val, list) else []
+
+    return {
+        "uid": str(row["uid"]),
+        "epic_id": str(row["epic_id"]),
+        "card_id": str(row["card_id"]),
+        "path": str(row["path"]),
+        "title": str(row["title"]),
+        "status": str(row["status"]),
+        "stage": str(row["stage"]),
+        "kind": str(row["kind"]),
+        "severity": str(row["severity"]),
+        "stream": str(row["stream"]),
+        "owner": str(row["owner"]),
+        "agent": str(row["agent"]),
+        "visibility": str(row["visibility"]),
+        "private": bool(row["is_private"]),
+        "fast_filed": bool(row["fast_filed"]),
+        "source_repo": str(row["source_repo"]),
+        "tags": _jl(row["tags_json"]),
+        "owns_paths": _jl(row["owns_paths_json"]),
+        "depends_on": _jl(row["depends_on_json"]),
+        "priority": str(row["priority"]),
+        "updated": str(row["updated"]),
+    }
+
+
+_CARD_SEVERITY_ORDER_SQL = "CASE c.severity WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 WHEN 'P3' THEN 3 ELSE 4 END"
+
+
+def search_cards_index(
+    repo_root: Path | str,
+    *,
+    query: str | None = None,
+    epic: str | None = None,
+    stream: str | None = None,
+    status: Any = None,
+    kind: str | None = None,
+    severity: str | None = None,
+    tag: str | None = None,
+    owner: str | None = None,
+    fast_filed: bool = False,
+    exclude_private: bool = False,
+    limit: int = CARD_INDEX_DEFAULT_LIMIT,
+    refresh: bool = True,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Structured + full-text card search over the incrementally refreshed local card index.
+
+    ``status`` accepts ``open`` (todo/in_progress/blocked), exact statuses, or comma-separated lists.
+    With ``exclude_private=True`` no private card (PRIV-06) is ever matched, counted, or ranked.
+    """
+    started = time.perf_counter()
+    root = _resolve_repo_root(repo_root)
+    statuses = normalize_card_status_filter(status)
+    sev = None
+    if severity:
+        sev = str(severity).strip().upper()
+        if sev not in CARD_SEVERITY_VALUES:
+            raise ValueError(f"unknown severity {severity!r}; use one of: {', '.join(CARD_SEVERITY_VALUES)}")
+    eff_limit = max(1, int(limit))
+    match_expr = _card_fts_match_expr(query) if query and str(query).strip() else ""
+    if query and str(query).strip() and not match_expr:
+        raise ValueError(f"query {query!r} contains no searchable terms")
+    clauses, params = _card_filter_sql(
+        epic=epic,
+        stream=stream,
+        statuses=statuses,
+        kind=kind,
+        severity=sev,
+        tag=tag,
+        owner=owner,
+        fast_filed=bool(fast_filed),
+        exclude_private=bool(exclude_private),
+    )
+    where_sql = (" AND " + " AND ".join(clauses)) if clauses else ""
+
+    def _op(conn: sqlite3.Connection, mode: str) -> dict[str, Any]:
+        stats = _refresh_card_index(conn, root, mode=mode, force=force_refresh) if refresh else {}
+        rows: list[tuple[float, sqlite3.Row]] = []
+        if match_expr:
+            tables = ["card_fts_public"] if exclude_private else ["card_fts_public", "card_fts_private"]
+            for tbl in tables:
+                sql = (
+                    f"SELECT c.*, bm25({tbl}) AS score FROM {tbl} "
+                    f"JOIN card_index c ON c.rid = {tbl}.rowid "
+                    f"WHERE {tbl} MATCH ?{where_sql} "
+                    f"ORDER BY score, {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord LIMIT ?"
+                )
+                for r in conn.execute(sql, [match_expr, *params, eff_limit + 1]).fetchall():
+                    rows.append((float(r["score"]), r))
+            rows.sort(key=lambda item: item[0])
+        else:
+            sql = (
+                f"SELECT c.* FROM card_index c WHERE 1=1{where_sql} "
+                f"ORDER BY {_CARD_SEVERITY_ORDER_SQL}, c.epic_dir, c.ord, c.card_id LIMIT ?"
+            )
+            rows = [(0.0, r) for r in conn.execute(sql, [*params, eff_limit + 1]).fetchall()]
+        truncated = len(rows) > eff_limit
+        matches = []
+        for score, r in rows[:eff_limit]:
+            item = _card_row_to_match(r)
+            if match_expr:
+                item["score"] = round(-score, 4)
+            matches.append(item)
+        count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
+        skipped = int(conn.execute("SELECT COUNT(*) FROM card_index_skipped").fetchone()[0])
+        return {
+            "matches": matches,
+            "truncated": truncated,
+            "indexed_cards": int(conn.execute(count_sql).fetchone()[0]),
+            "skipped_invalid": skipped,
+            "refresh": stats,
+        }
+
+    out, mode, reason = _with_card_index(root, _op)
+    out.update(
+        {
+            "repo": str(root),
+            "query": str(query or ""),
+            "filters": {
+                "epic": epic,
+                "stream": stream,
+                "status": statuses,
+                "kind": kind,
+                "severity": sev,
+                "tag": tag,
+                "owner": owner,
+                "fast_filed": bool(fast_filed),
+                "exclude_private": bool(exclude_private),
+            },
+            "limit": eff_limit,
+            "index_mode": mode,
+            "fallback_reason": reason,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+    )
+    return out
+
+
+def list_epics_index(
+    repo_root: Path | str,
+    *,
+    status: str | None = None,
+    exclude_private: bool = False,
+    include_complete: bool = False,
+    refresh: bool = True,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Compact repo map: every indexed epic with status, open/total counts, and title.
+
+    Complete/superseded epics are hidden unless ``include_complete=True``; ``status`` filters by exact epic
+    status (comma-separated list allowed) and implies ``include_complete`` for the statuses it names.
+    """
+    started = time.perf_counter()
+    root = _resolve_repo_root(repo_root)
+    wanted = [s for s in re.split(r"[,\s]+", str(status or "").strip().lower()) if s]
+
+    def _op(conn: sqlite3.Connection, mode: str) -> dict[str, Any]:
+        stats = _refresh_card_index(conn, root, mode=mode, force=force_refresh) if refresh else {}
+        clauses: list[str] = []
+        params: list[Any] = []
+        if exclude_private:
+            clauses.append("is_private = 0")
+        if wanted:
+            clauses.append(f"lower(status) IN ({', '.join('?' for _ in wanted)})")
+            params.extend(wanted)
+        elif not include_complete:
+            closed = sorted(EPIC_CLOSED_STATUSES)
+            clauses.append(f"lower(status) NOT IN ({', '.join('?' for _ in closed)})")
+            params.extend(closed)
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        epics = []
+        for r in conn.execute(f"SELECT * FROM epic_index{where} ORDER BY epic_dir", params).fetchall():
+            open_n = int(r["todo_count"]) + int(r["in_progress_count"]) + int(r["blocked_count"])
+            epics.append(
+                {
+                    "epic_id": str(r["epic_id"]),
+                    "epic_dir": str(r["epic_dir"]),
+                    "title": str(r["title"]),
+                    "status": str(r["status"]),
+                    "private": bool(r["is_private"]),
+                    "stream_kind": str(r["stream_kind"]),
+                    "stream_id": str(r["stream_id"]),
+                    "open": open_n,
+                    "todo": int(r["todo_count"]),
+                    "in_progress": int(r["in_progress_count"]),
+                    "blocked": int(r["blocked_count"]),
+                    "done": int(r["done_count"]),
+                    "total": int(r["total_count"]),
+                }
+            )
+        count_sql = "SELECT COUNT(*) FROM card_index" + (" WHERE is_private = 0" if exclude_private else "")
+        epic_count_sql = "SELECT COUNT(*) FROM epic_index" + (" WHERE is_private = 0" if exclude_private else "")
+        return {
+            "epics": epics,
+            "indexed_cards": int(conn.execute(count_sql).fetchone()[0]),
+            "indexed_epics": int(conn.execute(epic_count_sql).fetchone()[0]),
+            "refresh": stats,
+        }
+
+    out, mode, reason = _with_card_index(root, _op)
+    out.update(
+        {
+            "repo": str(root),
+            "filters": {
+                "status": wanted or None,
+                "exclude_private": bool(exclude_private),
+                "include_complete": bool(include_complete),
+            },
+            "index_mode": mode,
+            "fallback_reason": reason,
+            "elapsed_ms": round((time.perf_counter() - started) * 1000.0, 2),
+        }
+    )
+    return out
+
+
+def _clip_cell(text: Any, width: int) -> str:
+    clean = " ".join(eos_security.sanitize_untrusted_text(str(text or "")).split())
+    return clean if len(clean) <= width else clean[: max(1, width - 3)].rstrip() + "..."
+
+
+def _index_footer(result: dict[str, Any]) -> list[str]:
+    lines: list[str] = []
+    if result.get("fallback_reason"):
+        lines.append(
+            f"note: .eos-local not writable; used in-memory index ({_clip_cell(result['fallback_reason'], 120)})"
+        )
+    if result.get("skipped_invalid"):
+        lines.append(f"note: {result['skipped_invalid']} card file(s) with invalid front matter were not indexed")
+    return lines
+
+
+def format_card_search_text(result: dict[str, Any]) -> str:
+    """Scannable one-line-per-card table for ``epic.py find``."""
+    matches = result.get("matches") or []
+    head = (
+        f"eos find: {len(matches)} match(es){' (truncated)' if result.get('truncated') else ''} "
+        f"of {result.get('indexed_cards', 0)} indexed cards · {result.get('elapsed_ms', 0)} ms · "
+        f"index: {result.get('index_mode', 'disk')}"
+    )
+    if not matches:
+        return "\n".join([head, *_index_footer(result)])
+    header = ("UID", "STATUS", "SEV", "KIND", "OWNER", "TITLE", "PATH")
+    rows = []
+    for m in matches:
+        flags = (" [fast-filed]" if m.get("fast_filed") else "") + (" [private]" if m.get("private") else "")
+        rows.append(
+            (
+                _clip_cell(m["uid"], 34),
+                _clip_cell(m["status"], 11),
+                _clip_cell(m["severity"] or "-", 3),
+                _clip_cell(m["kind"] or "-", 7),
+                _clip_cell(m["agent"] or m["owner"] or "-", 14),
+                _clip_cell(m["title"], 56) + flags,
+                _clip_cell(m["path"], 120),
+            )
+        )
+    widths = [max(len(header[i]), *(len(r[i]) for r in rows)) for i in range(len(header) - 1)]
+
+    def _fmt(cells: tuple[str, ...]) -> str:
+        return "  ".join(cells[i].ljust(widths[i]) for i in range(len(widths))) + "  " + cells[-1]
+
+    return "\n".join([head, _fmt(header), *(_fmt(r) for r in rows), *_index_footer(result)])
+
+
+def format_epic_index_text(result: dict[str, Any]) -> str:
+    """Scannable repo map for ``epic.py find --epics``."""
+    epics = result.get("epics") or []
+    head = (
+        f"eos find --epics: {len(epics)} epic(s) · {result.get('indexed_cards', 0)} indexed cards · "
+        f"{result.get('elapsed_ms', 0)} ms · index: {result.get('index_mode', 'disk')}"
+    )
+    if not epics:
+        return "\n".join([head, *_index_footer(result)])
+    header = ("EPIC", "STATUS", "OPEN/TOTAL", "DIR", "TITLE")
+    rows = []
+    for e in epics:
+        flag = " [private]" if e.get("private") else ""
+        rows.append(
+            (
+                _clip_cell(e["epic_id"], 24),
+                _clip_cell(e["status"], 12),
+                f"{e['open']}/{e['total']}",
+                _clip_cell(e["epic_dir"], 60),
+                _clip_cell(e["title"], 70) + flag,
+            )
+        )
+    widths = [max(len(header[i]), *(len(r[i]) for r in rows)) for i in range(len(header) - 1)]
+
+    def _fmt(cells: tuple[str, ...]) -> str:
+        return "  ".join(cells[i].ljust(widths[i]) for i in range(len(widths))) + "  " + cells[-1]
+
+    return "\n".join([head, _fmt(header), *(_fmt(r) for r in rows), *_index_footer(result)])
+
+
 __all__ = [
+    "CARD_INDEX_SCHEMA_VERSION",
+    "CARD_SEVERITY_VALUES",
+    "CARD_STATUS_ALIASES",
+    "CARD_STATUS_VALUES",
+    "EPIC_CLOSED_STATUSES",
+    "format_card_search_text",
+    "format_epic_index_text",
+    "list_epics_index",
+    "normalize_card_status_filter",
+    "refresh_card_index",
+    "search_cards_index",
     "BRIEF_FOOTER_HEADER",
     "BRIEF_FOOTER_MAX_ANCHORS",
     "BRIEF_FOOTER_MAX_BRIDGES",

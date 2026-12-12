@@ -4675,7 +4675,7 @@ def _local_grounded_chat(
         "release.yml", "diffstat", "slash", "/eos", "eos-status", "eos-next", "eos-card",
         "eos-bug", "eos-ship", "eos-rewind", "eos-top", "eos-plan", "eos-crucible",
         "eos-audit", "eos-harden",
-        "recall", "wake_on", "snooze", "bakeoff", "bake-off", "otlp", "zed", "goose", "amp",
+        "eos find", "find cards", "card index", "search cards", "recall", "wake_on", "snooze", "bakeoff", "bake-off", "otlp", "zed", "goose", "amp",
         "sim-lab", "holdout", "persona", "factory room", "portfolio",
         "autopilot", "kill-switch", "kill switch", "budget pacing", "reflex", "admitted skills", "acp", "resultsledger", "v1.7.0",
         "v1.8.0", "intake", "triage_inbox", "inbox_only", "doc-18", "eos-design", "gemini-cli", "eos_factory", "ready --score", "merge confidence", "release playbook",
