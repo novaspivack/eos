@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +41,7 @@ EXPECTED_7_PERSONAS: tuple[str, ...] = (
     "breakthrough_strategist",
     "codebase_mapper",
     "domain_expert",
+    "product_designer",
     "program_manager",
     "requirements_analyst",
     "researcher",
@@ -150,6 +152,16 @@ def test_seven_opt_in_persona_templates_schema_safety_and_guidance() -> None:
     assert architect["role"] == "architect"
     assert architect["allowed_write_paths"] == ["specs/**", "docs/**"]
     assert architect["recommended_model_tier"] == "frontier"
+
+    designer = eos_blueprints.load_persona_template("product_designer")
+    assert designer["role"] == "designer"
+    assert designer["can_edit_code"] is False
+    assert designer["allowed_write_paths"] == ["specs/**", "docs/**"]
+    assert designer["default_ac_format"] == "gherkin"
+    assert designer["recommended_model_tier"] == "standard"
+    d_guide = designer["brief_guidance"].lower()
+    for needle in ("mobbin", "judgement:", "modern-web-guidance", "rtl", "design tokens"):
+        assert needle in d_guide, needle
 
     decomposer = eos_blueprints.load_persona_template("backlog_decomposer")
     assert decomposer["role"] == "planner"
@@ -374,6 +386,45 @@ def test_sec01_is_doc_or_spec_path_strict_containment(tmp_path: Path) -> None:
     (outside_dir / "nested.md").write_text("# Nested\n", encoding="utf-8")
     (repo / "docs" / "linked_dir").symlink_to(outside_dir)
     assert eos_security.is_doc_or_spec_path("docs/linked_dir/nested.md", repo_root=repo) is False
+
+
+def test_product_designer_read_only_containment_and_personas_cli(tmp_path: Path) -> None:
+    repo, _ep = _init_repo(tmp_path, "designer_repo")
+    epic_py = str(FRAMEWORK / "epic.py")
+
+    def _run(*args: str) -> dict[str, Any]:
+        proc = subprocess.run(
+            [sys.executable, epic_py, "personas", *args, "--repo", str(repo), "--json"],
+            capture_output=True, text=True, check=True,
+        )
+        return json.loads(proc.stdout)
+
+    cat = _run("catalog")
+    assert len(cat["catalog"]) == len(EXPECTED_7_PERSONAS) == 13
+    entry = next(it for it in cat["catalog"] if it["name"] == "product_designer")
+    assert entry["enabled"] is False
+
+    assert _run("show", "product_designer")["ok"] is True
+    en = _run("enable", "product_designer")
+    assert en["ok"] is True
+    cfg = eos_config.load_repo_config(repo_root=repo)
+    assert cfg["personas"]["product_designer"]["can_edit_code"] is False
+    assert next(it for it in _run("catalog")["catalog"] if it["name"] == "product_designer")["enabled"] is True
+
+    for code_path in ("src/app.py", "web/app.js", "web/app.ts", "docs/helper.py"):
+        denied = eos_security.check_persona_claim_permission(
+            "product_designer-1", [code_path], cfg, card_persona="product_designer", repo_root=repo
+        )
+        assert denied["allowed"] is False, code_path
+    for doc_path in ("specs/EPIC_001_ONR/DESIGN.md", "docs/DESIGN_SYSTEM.md"):
+        allowed = eos_security.check_persona_claim_permission(
+            "product_designer-1", [doc_path], cfg, card_persona="product_designer", repo_root=repo
+        )
+        assert allowed["allowed"] is True, doc_path
+
+    dis = _run("disable", "product_designer")
+    assert dis["ok"] is True
+    assert "product_designer" not in (eos_config.load_repo_config(repo_root=repo).get("personas") or {})
 
 
 def test_sec02_sec03_card_and_agent_persona_intersection_and_allowed_write_paths(tmp_path: Path) -> None:

@@ -1,0 +1,11 @@
+name: design_studio
+title: "Design Studio Team"
+description: "Opt-in UI/UX design sprint and pattern-system team pairing multi-direction visual exploration, IA simplification, requirements, research, and architecture."
+lead: product_designer
+members:
+  - product_designer
+  - requirements_analyst
+  - researcher
+  - solutions_architect
+default_workflow: design-to-delivery
+tags: [team, design, ux, ui, discovery, patterns]

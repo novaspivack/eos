@@ -28,6 +28,7 @@ import install as install_mod  # noqa: E402
 
 STARTER_TEAMS: tuple[str, ...] = (
     "core_delivery",
+    "design_studio",
     "product_discovery",
     "program_governance",
     "research_lab",
@@ -122,6 +123,16 @@ def test_list_and_load_starter_teams_and_validation(tmp_path: Path) -> None:
     assert by_name["research_lab"]["default_workflow"] == "research-to-spec"
     assert by_name["product_discovery"]["lead"] == "requirements_analyst"
     assert by_name["product_discovery"]["default_workflow"] == "product-onramp"
+    assert "product_designer" in by_name["product_discovery"]["members"]
+    assert by_name["product_discovery"]["members"][0] == "requirements_analyst"
+    assert by_name["design_studio"]["lead"] == "product_designer"
+    assert by_name["design_studio"]["members"] == [
+        "product_designer",
+        "requirements_analyst",
+        "researcher",
+        "solutions_architect",
+    ]
+    assert by_name["design_studio"]["default_workflow"] == "design-to-delivery"
     assert by_name["program_governance"]["lead"] == "program_manager"
     assert by_name["program_governance"]["default_workflow"] == "nested-program"
 

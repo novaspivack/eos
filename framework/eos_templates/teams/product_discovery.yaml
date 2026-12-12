@@ -6,6 +6,7 @@ members:
   - requirements_analyst
   - domain_expert
   - solutions_architect
+  - product_designer
   - backlog_curator
 default_workflow: product-onramp
 tags: [team, product, discovery, specs, backlog]
