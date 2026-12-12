@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 46eeabb70d62b52c0b2d1997008e1679659ddc9dc496054e5607caac9b8ade3e -->
+<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
 # EOS クイックスタート（2分で完了 — `v1.10.3`）
 
 > [!TIP]
@@ -146,14 +146,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 `--writable` を追加すると、ドラッグによるカンバン並べ替え、ユニバーサルカードアクション、クレーム済みカードの不変性ロック（`HTTP 409`）が有効になります。画面ごとの手順ガイドと 30 秒間のマルチ IDE 衝突ラボについては、[デモプロジェクト & 衝突ラボハンドブック](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md) をご覧ください。
 
-既存のインストールを静穏時（どのエージェントも `_eos/` を変更していないタイミング）にアップグレードするには、アップグレーダーを実行します。
+既存のインストールを静穏時（どのエージェントも `_eos/` を変更していないタイミング）にアップグレードするには、最新の EOS を取得して高速なワンコマンド・アップグレーダーを実行します。
 
 ```sh
-# リポジトリ状態を保持したままフレームワークコード、アセット、ルールを安全にアップグレード
+# 1. 最新の EOS リリースを取得（PyPI からインストールした場合は `pip install -U epic-operating-system` を実行）
+git -C /path/to/eos pull
+
+# 2. フレームワークコード、アセット、ルール、クイックドクター、リポジトリ単位の直近 7 日間の FinOps テレメトリーをアップグレード
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. グローバル信頼済み CLI とインストール済みの IDE プラグインを更新
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. ローカルダッシュボードを再起動してアップグレード後の UI と 1 クリックの「IDE コストを取り込む」ボタンを読み込む
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-アップグレーダーは `eos/EOS_MANIFEST.json` をローカル変更やアクティブな `in_progress` クレームと照合し（`--force` を指定しない限り危険な上書きをブロック）、読み取り専用の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を自動実行します。
+アップグレーダーは `eos/EOS_MANIFEST.json` をローカル変更やアクティブな `in_progress` クレームと照合し（`--force` を指定しない限り危険な上書きをブロック）、高速な `--no-epics` の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を実行し、リポジトリ単位の FinOps 使用テレメトリーを自動的に更新します（スキップするには `--no-ingest`。エピックごとの完全な検証は `python3 eos/epic.py doctor` をいつでも実行できます）。
 
 | `--upgrade` で更新されるもの | `--upgrade` で厳格に保持されるもの |
 | :--- | :--- |

@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 46eeabb70d62b52c0b2d1997008e1679659ddc9dc496054e5607caac9b8ade3e -->
+<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
 # EOS 快速开始（2 分钟上手 — `v1.10.3`）
 
 > [!TIP]
@@ -146,14 +146,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 添加 `--writable` 参数可解锁看板拖拽排序、通用卡片操作以及已认领卡片不可变锁（`HTTP 409`）。如需逐步界面导览及 30 秒多 IDE 碰撞实验室教程，请参阅[演示项目与碰撞实验室手册](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)。
 
-在静默窗口期（即没有任何智能体正在修改 `_eos/` 时）升级现有安装，请运行升级程序：
+在静默窗口期（即没有任何智能体正在修改 `_eos/` 时）升级现有安装，请拉取最新的 EOS 并运行快速的单命令升级程序：
 
 ```sh
-# 在保留仓库状态的同时安全升级框架代码、静态资源与规则
+# 1. 拉取最新的 EOS 版本（若通过 PyPI 安装，则运行 `pip install -U epic-operating-system`）
+git -C /path/to/eos pull
+
+# 2. 升级框架代码、静态资源、规则、快速体检与仓库范围的 7 天 FinOps 遥测数据
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. 刷新全局受信任 CLI 与已安装的 IDE 插件
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. 重启本地仪表盘以加载升级后的界面与一键“导入 IDE 成本”按钮
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-升级程序会比对 `eos/EOS_MANIFEST.json` 与本地修改及活跃的 `in_progress` 认领状态（除非显式传入 `--force`，否则会阻止不安全的覆盖），并自动运行只读的**升级后体检（Post-Upgrade Doctor）**。
+升级程序会比对 `eos/EOS_MANIFEST.json` 与本地修改及活跃的 `in_progress` 认领状态（除非显式传入 `--force`，否则会阻止不安全的覆盖），运行快速的 `--no-epics` **升级后体检（Post-Upgrade Doctor）**，并自动刷新仓库范围的 FinOps 使用遥测数据（传入 `--no-ingest` 可跳过；随时运行 `python3 eos/epic.py doctor` 可进行逐个 Epic 的完整校验）。
 
 | `--upgrade` 会更新的内容 | `--upgrade` 严格保留的内容 |
 | :--- | :--- |

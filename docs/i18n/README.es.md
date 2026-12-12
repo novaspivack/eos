@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: OS multiagente 100 % gratuito, open source y nativo en Git
 
@@ -284,11 +284,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### Actualizaciones seguras
 
-EOS preserva la configuración de tu repositorio, los pies de página personalizados y `AGENTS.md`, bloquea actualizaciones inseguras sobre reclamos activos y ejecuta automáticamente el **Post-Upgrade Doctor** de solo lectura para señalar cualquier desviación ([Guía de instalación](../../docs/INSTALLATION.md)):
+Actualizar un repositorio existente toma segundos: EOS preserva la configuración de tu repositorio, los pies de página personalizados y `AGENTS.md`, bloquea sobrescrituras inseguras sobre reclamos activos (pasa `--force` solo si una tarjeta abandonada sigue en `in_progress`), ejecuta el **Post-Upgrade Doctor** rápido con `--no-epics` y actualiza automáticamente la telemetría FinOps de los últimos 7 días a nivel de repositorio (`--no-ingest` para omitirla) ([Guía de instalación](../../docs/INSTALLATION.md)):
 
 ```sh
+# 1. Descarga la última versión de EOS (o ejecuta `pip install -U epic-operating-system` si la instalaste desde PyPI)
+git -C /path/to/eos pull
+
+# 2. Actualiza tu repositorio con un solo comando rápido (incluye el doctor rápido y la actualización de FinOps del repositorio)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Actualiza la CLI global de confianza (~/.eos/bin/eos) y los plugins de IDE instalados
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Reinicia tu panel local para cargar la interfaz actualizada (con "Importar costos del IDE" en un clic dentro de FinOps)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### Plugins oficiales de IDE frente a instalación por repositorio (cero conflictos)

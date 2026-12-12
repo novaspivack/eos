@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 免费、开源、Git 原生的多智能体操作系统
 
@@ -284,11 +284,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### 安全升级
 
-EOS 会保留你的仓库配置、自定义页脚以及 `AGENTS.md`，阻止在存在活跃认领时执行不安全的覆盖升级，并自动运行只读的**升级后体检（Post-Upgrade Doctor）**以标记任何漂移（[安装指南](../../docs/INSTALLATION.md)）：
+升级现有仓库只需几秒：EOS 会保留你的仓库配置、自定义页脚以及 `AGENTS.md`，阻止在存在活跃认领时执行不安全的覆盖（仅当某张已废弃的卡片仍处于 `in_progress` 时才传入 `--force`），运行快速的 `--no-epics` **升级后体检（Post-Upgrade Doctor）**，并自动刷新仓库范围的 7 天 FinOps 遥测数据（传入 `--no-ingest` 可跳过）（[安装指南](../../docs/INSTALLATION.md)）：
 
 ```sh
+# 1. 拉取最新的 EOS 版本（若通过 PyPI 安装，则运行 `pip install -U epic-operating-system`）
+git -C /path/to/eos pull
+
+# 2. 一条快速命令升级你的仓库（已包含快速体检与仓库范围的 FinOps 刷新）
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. 刷新全局受信任 CLI（~/.eos/bin/eos）以及已安装的 IDE 插件
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. 重启本地仪表盘以加载升级后的界面（FinOps 中新增一键“导入 IDE 成本”）
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### 官方 IDE 插件与仓库安装对比（零冲突）

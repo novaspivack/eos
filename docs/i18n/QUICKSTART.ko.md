@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 46eeabb70d62b52c0b2d1997008e1679659ddc9dc496054e5607caac9b8ade3e -->
+<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
 # EOS 빠른 시작 (2분 — `v1.10.3`)
 
 > [!TIP]
@@ -146,14 +146,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 `--writable`을 추가하면 드래그 우선순위 칸반 정렬, 범용 카드 액션, 할당된 카드 불변성 잠금(`HTTP 409`)이 활성화됩니다. 클릭별 안내와 30초 멀티 IDE 충돌 실험실은 [데모 프로젝트 및 충돌 실험실 핸드북](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)을 참고하세요.
 
-조용한 시간대(어떠한 에이전트도 `_eos/`를 활발히 수정하지 않을 때)에 기존 설치본을 업그레이드하려면 업그레이더를 실행하세요:
+조용한 시간대(어떠한 에이전트도 `_eos/`를 활발히 수정하지 않을 때)에 기존 설치본을 업그레이드하려면 최신 EOS를 가져온 뒤 빠른 단일 명령 업그레이더를 실행하세요:
 
 ```sh
-# 저장소 상태를 보존하면서 프레임워크 코드, 에셋 및 규칙을 안전하게 업그레이드
+# 1. 최신 EOS 릴리스 가져오기 (PyPI로 설치한 경우 `pip install -U epic-operating-system` 실행)
+git -C /path/to/eos pull
+
+# 2. 프레임워크 코드, 에셋, 규칙, 빠른 닥터 및 저장소 범위 최근 7일 FinOps 텔레메트리 업그레이드
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. 글로벌 신뢰 CLI와 설치된 IDE 플러그인 갱신
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. 로컬 대시보드를 다시 시작해 업그레이드된 UI와 원클릭 "IDE 비용 가져오기" 버튼 불러오기
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-업그레이더는 로컬 수정 사항 및 활성 `in_progress` 할당에 대해 `eos/EOS_MANIFEST.json`을 검증하고(`--force`가 전달되지 않는 한 안전하지 않은 덮어쓰기를 차단), 읽기 전용 **업그레이드 후 닥터(Post-Upgrade Doctor)**를 자동으로 실행합니다.
+업그레이더는 로컬 수정 사항 및 활성 `in_progress` 할당에 대해 `eos/EOS_MANIFEST.json`을 검증하고(`--force`가 전달되지 않는 한 안전하지 않은 덮어쓰기를 차단), 빠른 `--no-epics` **업그레이드 후 닥터(Post-Upgrade Doctor)**를 실행하며, 저장소 범위 FinOps 사용 텔레메트리를 자동으로 갱신합니다(건너뛰려면 `--no-ingest`, 에픽별 전체 검증은 언제든 `python3 eos/epic.py doctor` 실행).
 
 | `--upgrade`로 업데이트되는 항목 | `--upgrade`로 엄격히 보존되는 항목 |
 | :--- | :--- |

@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS: 100% 무료 오픈소스 Git 네이티브 멀티 에이전트 OS
 
@@ -284,11 +284,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### 안전한 업그레이드
 
-EOS는 저장소 설정, 사용자 지정 푸터, `AGENTS.md`를 보존하고, 활성 할당(claim)이 있는 상태에서의 안전하지 않은 업그레이드를 차단하며, 읽기 전용 **업그레이드 후 닥터(Post-Upgrade Doctor)**를 자동으로 실행해 설정 이탈(drift)을 표시합니다([설치 가이드](../../docs/INSTALLATION.md)):
+기존 저장소 업그레이드는 몇 초면 끝납니다. EOS는 저장소 설정, 사용자 지정 푸터, `AGENTS.md`를 보존하고, 활성 할당(claim)이 있는 상태에서의 안전하지 않은 덮어쓰기를 차단하며(버려진 카드가 아직 `in_progress`인 경우에만 `--force` 사용), 빠른 `--no-epics` **업그레이드 후 닥터(Post-Upgrade Doctor)**를 실행하고, 저장소 범위의 최근 7일 FinOps 텔레메트리를 자동으로 갱신합니다(건너뛰려면 `--no-ingest`)([설치 가이드](../../docs/INSTALLATION.md)):
 
 ```sh
+# 1. 최신 EOS 릴리스 가져오기 (PyPI로 설치한 경우 `pip install -U epic-operating-system` 실행)
+git -C /path/to/eos pull
+
+# 2. 명령 하나로 저장소를 빠르게 업그레이드 (빠른 닥터와 저장소 범위 FinOps 갱신 포함)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. 글로벌 신뢰 CLI(~/.eos/bin/eos)와 설치된 IDE 플러그인 갱신
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. 로컬 대시보드를 다시 시작해 업그레이드된 UI 불러오기 (FinOps의 원클릭 "IDE 비용 가져오기" 포함)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### 공식 IDE 플러그인 vs. 저장소 설치 (충돌 없음)

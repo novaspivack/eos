@@ -1,5 +1,5 @@
 <!-- eos-i18n-source: README.md -->
-<!-- eos-i18n-source-sha256: e8e8f52ee94c5b68f479e4db4d1e5151f8d24376a6f05aa0f09e747f495f8431 -->
+<!-- eos-i18n-source-sha256: de46b1af7286bfffc0d275957ec394039425a0f36c96caece0925e37333d25d4 -->
 <!-- mcp-name: io.github.novaspivack/eos -->
 # EOS：100% 無料・オープンソース・Git ネイティブなマルチエージェント OS
 
@@ -284,11 +284,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### 安全なアップグレード
 
-EOS はリポジトリ設定、カスタムフッター、`AGENTS.md` を保持したまま、アクティブなクレーム（claim）を壊す危険なアップグレードをブロックし、読み取り専用の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を自動実行して設定のズレを検出します（[インストールガイド](../../docs/INSTALLATION.md)）：
+既存リポジトリのアップグレードは数秒で完了します。EOS はリポジトリ設定、カスタムフッター、`AGENTS.md` を保持したまま、アクティブなクレーム（claim）がある状態での危険な上書きをブロックし（放棄されたカードが `in_progress` のまま残っている場合に限り `--force` を指定）、高速な `--no-epics` の**ポストアップグレード・ドクター（Post-Upgrade Doctor）**を実行し、リポジトリ単位の直近 7 日間の FinOps テレメトリーを自動的に更新します（スキップするには `--no-ingest`）（[インストールガイド](../../docs/INSTALLATION.md)）：
 
 ```sh
+# 1. 最新の EOS リリースを取得（PyPI からインストールした場合は `pip install -U epic-operating-system` を実行）
+git -C /path/to/eos pull
+
+# 2. 1 コマンドでリポジトリを高速アップグレード（クイックドクターとリポジトリ単位の FinOps 更新を含む）
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. グローバル信頼済み CLI（~/.eos/bin/eos）とインストール済みの IDE プラグインを更新
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. ローカルダッシュボードを再起動してアップグレード後の UI を読み込む（FinOps に 1 クリックの「IDE コストを取り込む」を追加）
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### 公式 IDE プラグイン vs. リポジトリインストール（競合ゼロ）
