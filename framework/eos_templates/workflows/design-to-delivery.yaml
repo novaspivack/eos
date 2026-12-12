@@ -1,0 +1,49 @@
+name: design-to-delivery
+title: "Design-to-Delivery Workflow (Direction Sprint -> Design Loop -> Harden -> Sign-Off)"
+description: "Composable workflow chaining the Design Direction Sprint through a vetted build loop, cross-seam hardening, and one final owner gate. Mobbin precedent is optional; local refs or tagged first-principles judgement work offline."
+objective: "Take a UI/UX change from precedent-grounded visual direction exploration and an owner pick, through critic-reviewed implementation and visual QA, to hardened delivery with a single final sign-off."
+team: design_studio
+vars:
+  product: "Target Product"
+  feature: "Target Feature"
+  surface: "Target UI Surface"
+  precedent_source: "auto"
+  refs_dir: ""
+  include_app_wide_spine: "true"
+  has_ui: "true"
+  mode: "visual_ui"
+  design_dir: "specs/design_sprint"
+steps:
+  - key: sprint
+    include_workflow: design-direction-sprint
+    exclude_steps: [build_handoff]
+    vars:
+      product: "{{product}}"
+      surface: "{{surface}}"
+      precedent_source: "{{precedent_source}}"
+      refs_dir: "{{refs_dir}}"
+      include_app_wide_spine: "{{include_app_wide_spine}}"
+      has_ui: "{{has_ui}}"
+      design_dir: "{{design_dir}}"
+  - key: design
+    include_workflow: rigorous-design-loop
+    exclude_steps: [brief, signoff]
+    depends_on: [sprint]
+    vars:
+      feature: "{{feature}}"
+      mode: "{{mode}}"
+      surface: "{{surface}}"
+      has_ui: "{{has_ui}}"
+  - key: harden_and_verify
+    template: cross-seam-hunt
+    stage: S2
+    depends_on: [design]
+    tags: [hardening, cross-seam, verification]
+    title: "Implementation Hardening & Cross-Seam Sweep: {{feature}}"
+  - key: delivery_gate
+    template: human-gate
+    stage: S3
+    depends_on: [harden_and_verify]
+    tags: [delivery-gate, signoff]
+    title: "Design Delivery Sign-Off: {{feature}}"
+    question: "Approve the implemented design, visual QA evidence, and cross-seam hardening results for {{feature}} for release?"

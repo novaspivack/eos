@@ -1,0 +1,26 @@
+name: design-precedent-audit
+title: "Precedent Lookup & Code-Grounded IA Noise Audit: {{surface}}"
+description: "Stage S1 read-only audit: shipped-product precedent (Mobbin when installed, else local refs or tagged first-principles judgement), design-token inventory, and an NC-01..NN noise & clutter cut list for visual direction, IA overhaul, or redesign exploration."
+stage: S1
+kind: task
+tags: [design, direction-sprint, precedent, ia-audit, mobbin, read-only]
+vars:
+  product: "Target Product"
+  surface: "Target UI Surface"
+  precedent_source: "auto"
+  refs_dir: ""
+  design_dir: "specs/design_sprint"
+scope: |
+  Run Stage S1 of the Design Direction Sprint for {{surface}} ({{product}}). This card is strictly read-only against production code: write findings only to `{{design_dir}}/precedent_audit.md`.
+  1. **Resolve the precedent tier (`precedent_source={{precedent_source}}`):**
+     - `auto`: use Tier 1 when a Mobbin MCP server, plugin, or skill (`mobbin`, `search_screens`, `search_flows`) is present in this environment; otherwise use Tier 2 when `refs_dir` is set; otherwise Tier 3.
+     - **Tier 1 (preferred, Mobbin):** ground every layout and flow decision in `>= 2` real shipped web or mobile precedents, citing the real product plus the exact screen or flow. If Mobbin is not installed, print once, non-blocking: "Tip: Install the Mobbin MCP/plugin for live shipped-product visual precedent lookup - proceeding cleanly via local references or explicit first-principles UX judgment." and continue.
+     - **Tier 2 (reference pack):** when `refs_dir="{{refs_dir}}"` is non-empty, read only that local folder (screenshots, brand kit, peer captures, design tokens, CSS) and cite files by relative path.
+     - **Tier 3 (first-principles):** when offline or neither Mobbin nor `refs_dir` is available, run the full audit from the repo's real tokens and code-grounded IA plus the active model's UX judgement. Tag every such call `Judgement:` or `First-Principles:`; never name an external product, screen, or flow you have not actually looked at.
+  2. **Compose local craft skills opportunistically:** check the `$0` local skill router (`epic.py methodology recommend`) for an installed visual craft skill such as `modern-web-guidance`, `frontend-design`, or `ui-design`; apply it when present and record its name, or record "none installed" and continue. Never hard-depend on it.
+  3. **Inventory the product's own design tokens:** list the live color, type, spacing, radius, elevation, and motion tokens (Light, Dark, and RTL variants) with `path:line` citations. All later exploration must use only these tokens.
+  4. **Author the Noise & Clutter Cut List (`NC-01..NN`):** walk the real rendered surface strip by strip (header, nav, filters, content bands, footers, overlays). For each item record the current band count, the evidence (`path:line` or captured view), the proposed cut or collapse, and the progressive-disclosure destination for anything demoted. Record the baseline `Current (Before)` band count per strip.
+  5. **Summarise direction levers:** for each strip, name 3-4 genuinely different structural moves, each backed by a Tier 1 or Tier 2 citation or an explicit `Judgement:` tag.
+acceptance: |
+  `{{design_dir}}/precedent_audit.md` exists with: the resolved precedent tier and any Mobbin install tip, `>= 2` cited shipped precedents per layout or flow decision on Tier 1 (or cited local refs on Tier 2, or explicit `Judgement:` / `First-Principles:` tags on Tier 3 with zero unverified external product claims), a live design-token inventory with `path:line` evidence, the craft-skill check result, a numbered `NC-01..NN` cut list with baseline band counts, and zero edits to production code.
+key_facts: "Template: design-precedent-audit (precedent_source={{precedent_source}}; Mobbin optional; Light/Dark/RTL tokens)"

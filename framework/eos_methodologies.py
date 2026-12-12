@@ -2353,6 +2353,163 @@ def adjudicate_skill_against_policy(
 
 
 # ---------------------------------------------------------------------------
+# 4b. Design Direction Sprint capability detection (optional precedent + craft skills)
+# ---------------------------------------------------------------------------
+
+DESIGN_SPRINT_BLUEPRINT_ID = "blueprint:design-direction-sprint"
+DESIGN_SPRINT_WORKFLOW_ID = "composable_workflow:design-to-delivery"
+DESIGN_SPRINT_MOBBIN_TIP = (
+    "Tip: Install the Mobbin MCP/plugin for live shipped-product visual precedent lookup - "
+    "proceeding cleanly via local references (refs_dir) or explicit first-principles UX judgment; "
+    "the design sprint works fully offline without it."
+)
+
+# Skill-slug fragments that mark an installed visual/frontend craft skill (never a hard dependency).
+_DESIGN_CRAFT_SKILL_HINTS: tuple[str, ...] = (
+    "modern-web-guidance",
+    "frontend-design",
+    "ui-design",
+    "ux-design",
+    "web-design",
+    "visual-design",
+    "design-system",
+)
+
+# Query phrases that should route to the design-direction sprint blueprint/workflow.
+_DESIGN_DIRECTION_QUERY_RE = re.compile(
+    r"\b(?:design|visual|ui|ux)[\s-]+(?:direction|sprint|exploration|portfolio)s?\b"
+    r"|\b(?:ia|information[\s-]+architecture)[\s-]+(?:overhaul|audit|redesign|simplification|noise|clutter)\b"
+    r"|\bredesign[\s-]+(?:exploration|direction|portfolio)s?\b"
+    r"|\bdirection[\s-]+portfolio\b"
+    r"|\bmock-?ups?\b"
+    r"|\bmobbin\b",
+    re.IGNORECASE,
+)
+_DESIGN_DIRECTION_BOOSTS: dict[str, int] = {
+    DESIGN_SPRINT_BLUEPRINT_ID: 14,
+    DESIGN_SPRINT_WORKFLOW_ID: 12,
+}
+
+
+def _expand_home_pattern_dirs(home: Path, rel_pattern: str) -> list[Path]:
+    """Expand a home-relative root pattern (single-level ``*`` allowed) without following symlinks."""
+    parts = [p for p in _normalize_rel_path(rel_pattern).split("/") if p]
+    if not parts or ".." in parts:
+        return []
+    cur_dirs: list[Path] = [home]
+    for seg in parts:
+        next_dirs: list[Path] = []
+        for cur in cur_dirs:
+            try:
+                if os.path.islink(str(cur)) or not cur.is_dir():
+                    continue
+                if "*" in seg or "?" in seg:
+                    with os.scandir(cur) as it:
+                        for entry in sorted(it, key=lambda e: e.name):
+                            if entry.is_symlink() or not entry.is_dir(follow_symlinks=False):
+                                continue
+                            if Path(entry.name).match(seg):
+                                next_dirs.append(cur / entry.name)
+                else:
+                    nxt = cur / seg
+                    if not os.path.islink(str(nxt)) and nxt.is_dir():
+                        next_dirs.append(nxt)
+            except OSError:
+                continue
+        cur_dirs = next_dirs
+    return cur_dirs
+
+
+def _design_sprint_skill_roots(
+    repo_root: Path,
+    *,
+    home_dir: Path | str | None,
+    include_user_homes: bool,
+    extra_roots: Sequence[Path | str] | None,
+) -> list[Path | str]:
+    roots: list[Path | str] = []
+    home: Path | None = None
+    if include_user_homes:
+        home = Path(home_dir).expanduser() if home_dir is not None else Path.home()
+    for pattern in DEFAULT_LOCAL_SKILL_ROOTS:
+        if pattern.startswith("~"):
+            if home is not None:
+                roots.extend(_expand_home_pattern_dirs(home, pattern[2:] if len(pattern) > 2 else ""))
+        else:
+            roots.append(pattern)
+    for extra in extra_roots or ():
+        raw = str(extra or "").strip()
+        if raw:
+            roots.append(Path(raw) if Path(raw).is_absolute() else (repo_root / raw))
+    return roots
+
+
+def _design_capabilities_from_catalog(catalog: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    mobbin: set[str] = set()
+    craft: set[str] = set()
+    for entry in catalog:
+        if str(entry.get("kind") or "") != "skill":
+            continue
+        slug = str(entry.get("id") or "").split(":", 1)[-1].lower()
+        name = str(entry.get("name") or "").strip().lower()
+        root_hint = str(entry.get("_skill_root") or "").strip()
+        plugin_dir = Path(root_hint).parent.name.lower() if root_hint else ""
+        label = slug or name
+        if any("mobbin" in s for s in (slug, name, plugin_dir)):
+            mobbin.add(label)
+        if any(h in s for h in _DESIGN_CRAFT_SKILL_HINTS for s in (slug, name)):
+            craft.add(label)
+    available = bool(mobbin)
+    return {
+        "mobbin_available": available,
+        "mobbin_skills": sorted(mobbin),
+        "craft_skills": sorted(craft),
+        "recommended_precedent_mode": "mobbin" if available else "refs_dir_or_first_principles",
+        "mobbin_install_tip": "" if available else DESIGN_SPRINT_MOBBIN_TIP,
+    }
+
+
+def detect_design_sprint_capabilities(
+    repo_root: Path | str,
+    home_dir: Path | str | None = None,
+    extra_roots: Sequence[Path | str] | None = None,
+    *,
+    include_user_homes: bool = True,
+) -> dict[str, Any]:
+    """Detect optional design-sprint helpers from local skill/plugin directories (offline, symlink-safe).
+
+    Returns ``mobbin_available`` (a skill/plugin slug contains ``mobbin``), ``craft_skills`` (installed
+    visual craft skills such as ``modern-web-guidance``), ``recommended_precedent_mode`` (``mobbin`` or
+    ``refs_dir_or_first_principles``) and ``mobbin_install_tip`` (empty when Mobbin is available). Absence of
+    either helper is never an error: the sprint always runs via ``refs_dir`` or tagged first-principles judgement.
+    """
+    raw_root = Path(repo_root).expanduser()
+    roots = _design_sprint_skill_roots(
+        raw_root,
+        home_dir=home_dir,
+        include_user_homes=bool(include_user_homes),
+        extra_roots=extra_roots,
+    )
+    catalog = _index_local_skills(
+        raw_root,
+        raw_root.resolve(),
+        skill_roots=roots,
+        include_user_homes=False,
+    )
+    caps = _design_capabilities_from_catalog(catalog)
+    caps["user_homes_scanned"] = bool(include_user_homes)
+    return caps
+
+
+def _design_capability_note(caps: Mapping[str, Any]) -> str:
+    if caps.get("mobbin_available"):
+        return "mobbin: available"
+    if not caps.get("user_homes_scanned", True):
+        return "mobbin: not in repo skills (homes unscanned; optional)"
+    return "mobbin: not found (optional; refs_dir/first-principles ok)"
+
+
+# ---------------------------------------------------------------------------
 # 5. Deterministic $0 Recommender & Compact <= 3 Line Footer
 # ---------------------------------------------------------------------------
 
@@ -2473,6 +2630,7 @@ def recommend_methodologies(
     query_lower = _clean_single_line(query_text, max_len=160).lower()
     if not query_tokens and not card_tags and not stuck_or_breakthrough and not panel_or_review:
         return []
+    design_direction_query = bool(_DESIGN_DIRECTION_QUERY_RE.search(combined_query))
 
     catalog = index_available_methodologies(
         repo_root,
@@ -2496,6 +2654,8 @@ def recommend_methodologies(
         if panel_or_review:
             if "dialectical-panel" in eid or ename == "dialectical-panel":
                 score += 6
+        if design_direction_query:
+            score += _DESIGN_DIRECTION_BOOSTS.get(eid, 0)
         if score <= 0:
             continue
         kind_rank = _KIND_ORDER.get(str(entry.get("kind") or "skill"), 9)
@@ -2505,6 +2665,7 @@ def recommend_methodologies(
 
     gov = _load_effective_gov_safe(Path(repo_root).expanduser(), governance)
     recommendations: list[dict[str, Any]] = []
+    design_caps_note: str | None = None
     for neg_score, _, _, _, entry in scored:
         adj = adjudicate_skill_against_policy(
             repo_root,
@@ -2532,6 +2693,16 @@ def recommend_methodologies(
                 "sandbox_envelope": adj["sandbox_envelope"],
             }
         )
+        if entry["id"] in _DESIGN_DIRECTION_BOOSTS:
+            if design_caps_note is None:
+                design_caps_note = _design_capability_note(
+                    detect_design_sprint_capabilities(
+                        repo_root,
+                        extra_roots=eff_skill_roots if isinstance(eff_skill_roots, (list, tuple)) else None,
+                        include_user_homes=eff_include_homes,
+                    )
+                )
+            recommendations[-1]["capability_note"] = design_caps_note
         if len(recommendations) >= eff_limit:
             break
 
@@ -2620,7 +2791,10 @@ def format_methodology_recommendations(recommendations: Sequence[Mapping[str, An
             clause_txt = _clean_single_line(clauses[0], max_len=50) if clauses else "policy_conflict"
             suffix = f" | sha256={sha_short} clause={clause_txt}"
 
-        line = f"- [{kind}] {name} ({verdict}): {desc} [{path}]{suffix}"
+        cap_note = _clean_single_line(str(rec.get("capability_note") or ""), max_len=60)
+        note_part = f" | {cap_note}" if cap_note else ""
+
+        line = f"- [{kind}] {name} ({verdict}): {desc}{note_part} [{path}]{suffix}"
         lines.append(_clean_single_line(line, max_len=260))
     return "\n".join(lines[:MAX_RECOMMEND_LIMIT])
 
@@ -2629,6 +2803,7 @@ __all__ = [
     "DEFAULT_LOCAL_SKILL_ROOTS",
     "DEFAULT_MAX_INDEX_ITEMS",
     "DEFAULT_RECOMMEND_LIMIT",
+    "DESIGN_SPRINT_MOBBIN_TIP",
     "GSTACK_SKILL_NAMES",
     "MAX_DESCRIPTION_CHARS",
     "MAX_RECOMMEND_LIMIT",
@@ -2639,6 +2814,7 @@ __all__ = [
     "adjudicate_skill_against_policy",
     "build_skill_sandbox_envelope",
     "decide_skill_waiver",
+    "detect_design_sprint_capabilities",
     "discover_gstack_skills",
     "evaluate_skill_policy_sandbox_gate",
     "format_methodology_recommendations",

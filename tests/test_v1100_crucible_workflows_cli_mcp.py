@@ -795,7 +795,7 @@ def test_mcp_6_new_tools_and_eos_new_card_extensions(tmp_path: Path) -> None:
         assert ann["destructiveHint"] is False
 
     is_err, wf_list_p, wf_list_raw = _call_mcp(ro_srv, "eos_workflows_list", {"workflows_only": True}, req_id=10)
-    assert is_err is False and wf_list_p["count"] == 3
+    assert is_err is False and wf_list_p["count"] == 4
     assert wf_list_raw["structuredContent"] == wf_list_p
 
     is_err, wf_plan_p, _ = _call_mcp(ro_srv, "eos_workflow_plan", {"name": "research-to-spec", "variables": {"topic": "MCP"}}, req_id=11)

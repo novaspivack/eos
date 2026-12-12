@@ -195,8 +195,15 @@ LIFECYCLE_PACK_PRESETS: dict[str, dict[str, Any]] = {
             "designer": {"role": "critic", "can_edit_code": False},
             "critic": {"role": "critic", "can_edit_code": False},
         },
-        "recommended_templates": ["design-brief", "design-multi-critic", "design-visual-review"],
-        "recommended_blueprints": ["rigorous-design-loop", "system-redesign-audit"],
+        "recommended_templates": [
+            "design-brief",
+            "design-multi-critic",
+            "design-visual-review",
+            "design-precedent-audit",
+            "design-direction-portfolio",
+            "design-pattern-spine",
+        ],
+        "recommended_blueprints": ["rigorous-design-loop", "design-direction-sprint", "system-redesign-audit"],
     },
     "hotpath_speedup": {
         "description": "Profile-guided Tier 0/1/2 optimization with baseline capture and owner-gated JIT/Rust eval.",

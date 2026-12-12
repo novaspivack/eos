@@ -22,6 +22,7 @@ import eos_methodologies  # noqa: E402
 import epic as epic_mod  # noqa: E402
 
 STARTER_WORKFLOWS: tuple[str, ...] = (
+    "design-to-delivery",
     "full-sdlc-delivery",
     "iterative-refinement-loop",
     "research-to-spec",

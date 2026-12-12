@@ -244,7 +244,7 @@ def test_pyproject_toml_pyyaml_and_windows_classifier() -> None:
 
 def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path) -> None:
     tpls = eos_blueprints.list_card_templates()
-    assert len(tpls) == 25
+    assert len(tpls) == 28
     tpl_by_name = {t["name"]: t for t in tpls}
 
     assert tpl_by_name["autoresearch-run"]["required_modules"] == ["experiments"]
@@ -268,7 +268,7 @@ def test_all_23_card_templates_14_blueprints_and_9_mandates_valid(tmp_path: Path
         assert len(rendered["scope"]) >= 250
 
     bps = eos_blueprints.list_blueprints()
-    assert len(bps) == 18
+    assert len(bps) == 19
     bp_by_name = {b["name"]: b for b in bps}
     assert "knowledge-curator-loop" in bp_by_name
     assert "evaluator-optimizer" in bp_by_name

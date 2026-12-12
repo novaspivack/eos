@@ -1,0 +1,20 @@
+name: design-pattern-spine
+title: "App-Wide Pattern Spine & Shared Primitives: {{product}}"
+description: "Stage S1b: weave the human-chosen direction (or hybrid) across 100% of app views and define the shared UI primitives and token contract that Stage S2 build cards will implement."
+stage: S2
+kind: task
+tags: [design, direction-sprint, pattern-spine, primitives, design-system, read-only]
+vars:
+  product: "Target Product"
+  surface: "Target UI Surface"
+  design_dir: "specs/design_sprint"
+scope: |
+  Stage S1b for {{product}}, starting from the direction the human owner picked for {{surface}} (recorded in `_eos/DECISIONS.md` or the resolved decision). Do not start until that pick is recorded. Write only under `{{design_dir}}/spine/`; make zero production code edits.
+  1. **Enumerate 100% of views:** build a view inventory from the real route, page, and component tables in code (not from memory). Every view gets one row mapping it to the chosen direction's patterns; no view may be marked "later" without a carded follow-up.
+  2. **Weave the direction app-wide:** for each view state the pattern applied (header, navigation, filters, content bands, empty/error/loading, overlays), what is cut or demoted to progressive disclosure (reference the `NC-xx` list), and any view-specific exception with its reason.
+  3. **Define the shared primitives plan:** the minimal set of reusable components or style primitives (name, props or variants, states, Light/Dark/RTL behavior, accessibility notes, and the existing code it replaces) so the direction is implemented once, not per view.
+  4. **Token contract:** list tokens each primitive consumes from the product's existing token set; flag any proposed addition separately for owner approval.
+  5. **Build handoff map:** propose an ordered, atomic Stage S2 card list (primitives first, then view groups) with disjoint `owns_paths`, `depends_on`, and acceptance criteria that each include Desktop `1440x900`, Mobile `390x844`, Light/Dark, and RTL visual QA.
+acceptance: |
+  `{{design_dir}}/spine/` contains a view inventory covering `100%` of the views found in code, a per-view pattern mapping to the chosen direction, a shared-primitives plan, a token contract with proposals clearly separated, and an ordered S2 build card proposal with disjoint ownership; production code is untouched.
+key_facts: "Template: design-pattern-spine (Stage S1b; 100% view coverage; shared primitives + token contract)"
