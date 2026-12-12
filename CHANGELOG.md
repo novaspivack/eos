@@ -14,8 +14,8 @@ Ships **EOS v1.10.2** (zero-breaking-change FinOps ingestion performance & CLI e
   - Added starter fallback pricing prefixes for `gpt-6` and `codex-auto` in `DEFAULT_PRICING_FALLBACK` (overridable via `.eos-local/pricing.json` or `~/.eos/pricing.json`) while keeping unknown models honestly `unattributed`.
 
 ### Added
-- **`--since-hours` CLI Alias & mtime Cutoff Skip (`framework/epic.py`, `framework/eos_finops_parsers.py`, `tests/test_v1102_batched_usage_ingest.py`):**
-  - Added `--since-hours` as an alias for `--since` on `epic.py usage ingest`, plus mtime pre-filtering when a lookback window is provided so older log files are skipped before reading.
+- **`--since-hours` CLI Alias (`framework/epic.py`, `tests/test_v1102_batched_usage_ingest.py`):**
+  - Added `--since-hours` as an alias for `--since` on `epic.py usage ingest` (reusing the existing mtime lookback cutoff so older log files are skipped before reading).
 
 ## 1.10.1 — 2026-12-11
 

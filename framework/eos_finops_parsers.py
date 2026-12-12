@@ -414,8 +414,11 @@ def _discover_tool_files(
     for raw_root in roots:
         root = Path(raw_root).expanduser()
         try:
-            if not root.exists() or not root.is_dir():
+            st_root = os.stat(str(root))
+            if not stat.S_ISDIR(st_root.st_mode):
                 continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except OSError as exc:
             warnings.append(
                 _make_warning(
@@ -428,7 +431,18 @@ def _discover_tool_files(
             continue
         real_root = Path(os.path.realpath(str(root)))
 
-        for dirpath_str, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False):
+        def _on_walk_error(exc: OSError, *, _tool: str = tool, _root: Path = root) -> None:
+            bad_path = str(getattr(exc, "filename", None) or _root)
+            warnings.append(
+                _make_warning(
+                    tool=_tool,
+                    code="unreadable_root",
+                    message=f"Cannot traverse {_tool} directory {Path(bad_path).name}: {exc.strerror or exc}",
+                    path=bad_path,
+                )
+            )
+
+        for dirpath_str, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False, onerror=_on_walk_error):
             dirpath = Path(dirpath_str)
             try:
                 rel_parts = dirpath.relative_to(root).parts
@@ -1321,8 +1335,11 @@ def _discover_antigravity_transcripts(
     for raw_root in roots:
         root = Path(raw_root).expanduser()
         try:
-            if not root.is_dir():
+            st_root = os.stat(str(root))
+            if not stat.S_ISDIR(st_root.st_mode):
                 continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except OSError as exc:
             warnings.append(
                 _make_warning(
@@ -2407,15 +2424,19 @@ def _cap_warnings(
     limit: int,
     tool: str,
     path: str | None = None,
+    raw_total: int | None = None,
 ) -> list[dict[str, Any]]:
     """Bound warning lists while preserving at least one sample of every distinct warning code."""
-    if len(warnings) <= limit:
+    effective_total = max(len(warnings), int(raw_total)) if raw_total is not None else len(warnings)
+    if len(warnings) <= limit and effective_total <= len(warnings):
         return warnings
     kept: list[dict[str, Any]] = []
     seen_codes: set[str] = set()
     overflow: list[dict[str, Any]] = []
     for w in warnings:
         code = str(w.get("code") or "")
+        if code == "warnings_truncated":
+            continue
         if code not in seen_codes:
             seen_codes.add(code)
             kept.append(w)
@@ -2424,7 +2445,7 @@ def _cap_warnings(
     budget = max(0, limit - len(kept))
     if budget > 0:
         kept.extend(overflow[:budget])
-    suppressed = len(warnings) - len(kept)
+    suppressed = max(0, effective_total - len(kept))
     if suppressed > 0:
         kept.append(
             _make_warning(
@@ -2450,7 +2471,6 @@ def _record_otlp_events_to_ledger(
     ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
     recorded = 0
     pending_batch: list[dict[str, Any]] = []
-    pending_acus: list[tuple[str, float]] = []
     for ev in projected_events:
         eff_tool = str(ev.get("tool_name") or ev.get("tool") or "antigravity").strip()
         eff_model = str(ev.get("model") or "").strip()
@@ -2476,7 +2496,7 @@ def _record_otlp_events_to_ledger(
         _ts_iso, ev_ts = _parse_timestamp_fields(ev.get("timestamp_utc") or ev.get("timestamp"))
         eff_ts = float(ev_ts) if ev_ts is not None else ref_epoch
         wall_s = round(eos_finops._nonneg_float(ev.get("duration_ms")) / 1000.0, 6)
-        fp = str(ev.get("source_fingerprint") or "")
+        fp = str(ev.get("source_fingerprint") or "").strip()
         pending_batch.append(
             {
                 "kind": "usage",
@@ -2499,19 +2519,12 @@ def _record_otlp_events_to_ledger(
                 "claim_epoch": 0,
                 "attempt_outcome": "active",
                 "source_fingerprint": fp,
+                "acus": acus_val,
             }
         )
-        if acus_val > 0.0:
-            pending_acus.append((fp, acus_val))
         recorded += 1
     if pending_batch:
-        written = eos_device.record_usage_events_batch(repo_root, pending_batch)
-        if pending_acus and written:
-            written_by_fp = {str(w.get("source_fingerprint") or ""): w for w in written if w.get("source_fingerprint")}
-            for fp, acus_val in pending_acus:
-                target_ev = written_by_fp.get(fp)
-                if target_ev is not None:
-                    _attach_acus_to_ledger_event(repo_root, target_ev, acus_val)
+        eos_device.record_usage_events_batch(repo_root, pending_batch)
     return recorded
 
 
@@ -3310,8 +3323,11 @@ def _discover_opencode_dbs(
     for raw_root in roots:
         root = Path(raw_root).expanduser()
         try:
-            if not root.exists() or not root.is_dir():
+            st_root = os.stat(str(root))
+            if not stat.S_ISDIR(st_root.st_mode):
                 continue
+        except (FileNotFoundError, NotADirectoryError):
+            continue
         except OSError as exc:
             warnings.append(
                 _make_warning(
@@ -3324,7 +3340,18 @@ def _discover_opencode_dbs(
             continue
         real_root = Path(os.path.realpath(str(root)))
 
-        for dirpath_str, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False):
+        def _on_oc_walk_error(exc: OSError, *, _root: Path = root) -> None:
+            bad_path = str(getattr(exc, "filename", None) or _root)
+            warnings.append(
+                _make_warning(
+                    tool="opencode",
+                    code="unreadable_root",
+                    message=f"Cannot traverse opencode directory {Path(bad_path).name}: {exc.strerror or exc}",
+                    path=bad_path,
+                )
+            )
+
+        for dirpath_str, dirnames, filenames in os.walk(str(root), topdown=True, followlinks=False, onerror=_on_oc_walk_error):
             dirpath = Path(dirpath_str)
             try:
                 rel_parts = dirpath.relative_to(root).parts
@@ -3700,7 +3727,7 @@ def ingest_opencode_sqlite(
             known_fps.add(fp)
             ingested_events += 1
         if oc_batch:
-            eos_device.record_usage_events_batch(root, oc_batch, now_epoch=ref_epoch)
+            eos_device.record_usage_events_batch(root, oc_batch, now_epoch=now_epoch)
     else:
         ingested_events = len(events)
 
@@ -4215,19 +4242,28 @@ def ingest_local_sessions(
             by_tool[tool_name] = tool_stats
 
         if not dry_run and pending_ledger_events:
-            eos_device.record_usage_events_batch(root, pending_ledger_events, now_epoch=ref_epoch)
+            eos_device.record_usage_events_batch(root, pending_ledger_events, now_epoch=now_epoch)
 
         if not dry_run and (state_dirty or not ingest_state_path(root).is_file()):
             _save_ingest_state(root, {"version": 1, "files": state_files})
 
-    capped_warnings = _cap_warnings(warnings, limit=DEFAULT_MAX_INGEST_WARNINGS, tool="ingest")
+    raw_warning_total = max(
+        len(warnings),
+        sum(int(v.get("warnings") or 0) for v in by_tool.values()),
+    )
+    capped_warnings = _cap_warnings(
+        warnings,
+        limit=DEFAULT_MAX_INGEST_WARNINGS,
+        tool="ingest",
+        raw_total=raw_warning_total,
+    )
     return {
         "ingested_events": ingested_events,
         "skipped_duplicates": skipped_duplicates,
         "files_scanned": files_scanned,
         "by_tool": by_tool,
         "warnings": capped_warnings,
-        "total_warnings": len(warnings),
+        "total_warnings": raw_warning_total,
         "pricing_warnings": pricing_warnings,
         "dry_run": bool(dry_run),
     }

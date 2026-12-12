@@ -251,3 +251,126 @@ def test_pricing_fallback_matches_gpt6_and_codex_auto_prefixes(tmp_path: Path) -
     assert est_unk["cost_usd"] == 0.0
 
 
+def test_historical_log_ingest_without_now_epoch_keeps_ledger_events(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    claude_root = tmp_path / "claude_proj"
+    claude_root.mkdir()
+    # Historical log > 30 days before current wall-clock time
+    (claude_root / "old.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "timestamp": "2026-01-10T10:00:00Z",
+                "sessionId": "hist-sess",
+                "message": {
+                    "model": "claude-sonnet-4-5",
+                    "usage": {"input_tokens": 500, "output_tokens": 100},
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    res = eos_finops_parsers.ingest_local_sessions(
+        repo,
+        tools=("claude",),
+        search_roots={"claude": [claude_root]},
+        dry_run=False,
+    )
+    assert res["ingested_events"] == 1
+    ledger = eos_device.load_usage_ledger(repo)
+    assert len(ledger["events"]) == 1
+    assert ledger["events"][0]["tokens"] == 600
+
+
+def test_otlp_batch_preserves_acus_on_pruned_historical_spans(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    projected = [
+        {
+            "tool_name": "devin",
+            "model": "devin",
+            "input_tokens": 100,
+            "output_tokens": 50,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "acus": 2.5,
+            "timestamp_utc": "2027-01-01T00:00:00Z",
+            "duration_ms": 1000,
+            "session_id": "s-old",
+            "source_fingerprint": " fp-old-acu ",
+        },
+        {
+            "tool_name": "devin",
+            "model": "devin",
+            "input_tokens": 200,
+            "output_tokens": 50,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "acus": 1.25,
+            "timestamp_utc": "2027-01-15T00:00:00Z",
+            "duration_ms": 1000,
+            "session_id": "s-new",
+            "source_fingerprint": "",  # empty fingerprint still preserves acus
+        },
+    ]
+    recorded = eos_finops_parsers._record_otlp_events_to_ledger(repo, projected, runner="otlp-test")
+    assert recorded == 2
+
+    ledger = eos_device.load_usage_ledger(repo)["events"]
+    assert len(ledger) == 1
+    assert ledger[0]["acus"] == pytest.approx(1.25)
+
+    rollup = eos_finops.load_finops_rollup(repo)
+    assert rollup["summary"]["total_acus"] == pytest.approx(2.5)
+    assert "fp-old-acu" in eos_finops.load_archived_fingerprints(repo)
+
+
+def test_total_warnings_matches_raw_by_tool_count_when_per_file_capped(tmp_path: Path) -> None:
+    repo = _make_repo(tmp_path)
+    codex_root = tmp_path / "codex_noisy"
+    codex_root.mkdir()
+    noisy_lines = [json.dumps({"type": "event_msg", "payload": {"type": "noise"}}) for _ in range(120)]
+    (codex_root / "noisy.jsonl").write_text("\n".join(noisy_lines) + "\n", encoding="utf-8")
+
+    res = eos_finops_parsers.ingest_local_sessions(
+        repo,
+        tools=("codex",),
+        search_roots={"codex": [codex_root]},
+        dry_run=True,
+    )
+    raw_by_tool = sum(int(v.get("warnings") or 0) for v in res["by_tool"].values())
+    assert raw_by_tool >= 120
+    assert res["total_warnings"] == raw_by_tool
+    assert len(res["warnings"]) <= eos_finops_parsers.DEFAULT_MAX_INGEST_WARNINGS + 1
+
+
+def test_unreadable_chmod_000_root_emits_warning_and_batch_now_epoch_parity(tmp_path: Path) -> None:
+    assert "load_archived_fingerprints" in eos_finops.__all__
+    repo = _make_repo(tmp_path)
+
+    # Batch now_epoch applies to specs that omit now_epoch
+    future_ep = 1_900_000_000.0
+    recorded = eos_device.record_usage_events_batch(
+        repo,
+        [{"kind": "usage", "tokens": 42, "cost_usd": 0.01}],
+        now_epoch=future_ep,
+    )
+    assert len(recorded) == 1
+    assert recorded[0]["ts_epoch"] == pytest.approx(future_ep)
+    assert len(eos_device.load_usage_ledger(repo)["events"]) == 1
+
+    if os.name == "posix" and os.geteuid() != 0:
+        locked = tmp_path / "locked_sessions"
+        locked.mkdir()
+        (locked / "sub.jsonl").write_text("{}\n", encoding="utf-8")
+        locked.chmod(0o000)
+        try:
+            _files, warns = eos_finops_parsers._discover_tool_files("claude", [locked])
+            assert any(w.get("code") == "unreadable_root" for w in warns), warns
+            _dbs, oc_warns = eos_finops_parsers._discover_opencode_dbs([locked])
+            assert any(w.get("code") == "unreadable_root" for w in oc_warns), oc_warns
+        finally:
+            locked.chmod(0o700)
+
+
+

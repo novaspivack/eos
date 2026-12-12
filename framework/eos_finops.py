@@ -2161,6 +2161,7 @@ __all__ = [
     "format_share_card",
     "global_pricing_path",
     "has_archived_fingerprint",
+    "load_archived_fingerprints",
     "load_finops_rollup",
     "load_pricing_table",
     "local_pricing_path",

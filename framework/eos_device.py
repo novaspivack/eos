@@ -1013,6 +1013,7 @@ def _build_usage_event(
     claim_epoch: int = 0,
     attempt_outcome: str = "active",
     source_fingerprint: str = "",
+    acus: float = 0.0,
 ) -> dict[str, Any]:
     if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
         raise ValueError("tokens must be a non-negative integer.")
@@ -1020,6 +1021,7 @@ def _build_usage_event(
         raise ValueError("cost_usd must be a non-negative finite number.")
 
     clean_wall_seconds = _validate_nonneg_float_arg(wall_seconds, "wall_seconds")
+    clean_acus = _validate_nonneg_float_arg(acus, "acus")
     clean_input_tokens = _validate_nonneg_int_arg(input_tokens, "input_tokens")
     clean_output_tokens = _validate_nonneg_int_arg(output_tokens, "output_tokens")
     clean_cache_read_tokens = _validate_nonneg_int_arg(cache_read_tokens, "cache_read_tokens")
@@ -1049,7 +1051,7 @@ def _build_usage_event(
         .isoformat()
         .replace("+00:00", "Z")
     )
-    return {
+    ev: dict[str, Any] = {
         "kind": clean_kind,
         "card_uid": str(card_uid or "").strip(),
         "tokens": int(tokens),
@@ -1072,6 +1074,9 @@ def _build_usage_event(
         "ts": ts_iso,
         "ts_epoch": ref_epoch,
     }
+    if clean_acus > 0.0:
+        ev["acus"] = round(clean_acus, 6)
+    return ev
 
 
 def record_usage_event(
@@ -1097,6 +1102,7 @@ def record_usage_event(
     claim_epoch: int = 0,
     attempt_outcome: str = "active",
     source_fingerprint: str = "",
+    acus: float = 0.0,
 ) -> dict[str, Any]:
     """Append a usage event to ``.eos-local/usage_ledger.json`` (0600) and archive/prune events > 7 days old."""
     event = _build_usage_event(
@@ -1120,6 +1126,7 @@ def record_usage_event(
         claim_epoch=claim_epoch,
         attempt_outcome=attempt_outcome,
         source_fingerprint=source_fingerprint,
+        acus=acus,
     )
     clean_fingerprint = str(event.get("source_fingerprint") or "").strip()
     ref_epoch = float(event["ts_epoch"])
@@ -1175,7 +1182,16 @@ def record_usage_events_batch(
     if now_epoch is not None and (isinstance(now_epoch, bool) or not math.isfinite(float(now_epoch))):
         raise ValueError("now_epoch must be finite.")
 
-    normalized: list[dict[str, Any]] = [_build_usage_event(**spec) for spec in event_specs]
+    normalized: list[dict[str, Any]] = [
+        _build_usage_event(
+            **(
+                {**spec, "now_epoch": now_epoch}
+                if (now_epoch is not None and spec.get("now_epoch") is None)
+                else spec
+            )
+        )
+        for spec in event_specs
+    ]
     has_any_fp = any(bool(ev.get("source_fingerprint")) for ev in normalized)
 
     with _usage_ledger_lock(repo_root):
