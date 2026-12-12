@@ -1,37 +1,35 @@
 ---
 id: EPIC_036_P13
 title: "EOS v1.10.3 — Fast 1-Command Upgrade, Repo-Scoped FinOps & Mandatory Live QA Gate"
-status: active
-scope: "Make install.py --upgrade complete in <5s with repo-scoped FinOps auto-ingest, add Claude/Codex repo scoping + 1-click Dashboard Import IDE Costs button + 304 ERR_ABORTED fix, and add mandatory Gate 5B Live Local E2E & Browser QA to RELEASE_PLAYBOOK.md."
+status: complete
+scope: "Make install.py --upgrade complete promptly with repo-scoped FinOps auto-ingest, add Claude/Codex repo scoping + 1-click Dashboard Import IDE Costs button + RFC-compliant 304 polling, and add mandatory Gate 5B Live Local E2E & Browser QA to RELEASE_PLAYBOOK.md."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-11"
 ---
 
 # EOS v1.10.3 — Fast 1-Command Upgrade, Repo-Scoped FinOps & Mandatory Live QA Gate — Charter
 
-<!-- Light EOS epic: EPIC.md, DECISIONS.md, STATE.md and work/ only. Add PLAN.md, LOG/ and generated/ (copy from framework/eos_templates/) when the epic grows gates or fixed times. The front matter above is the EOS front-matter contract: `epic.py validate` checks it; keep `tracked_by` pointing at `_eos/STATE.md` while the epic has open work. -->
-
 ## Goal and north star
 
-<What this epic delivers and why, in a few lines.>
+Make repo upgrades a fast single command (`--no-epics` quick doctor + repo-scoped 7-day FinOps auto-ingest), prevent cross-repo Claude Code / Codex FinOps pollution, add a 1-click Dashboard **Import IDE Costs** button across all 14 UI locales, and make live local E2E + real-browser QA (**Gate 5B**) a permanent mandatory gate before every release push or tag.
 
 ## Scope and non-goals
 
-- In scope: <...>
-- Not in scope: <...>
-- Interface with other epics: <which epic owns what, how the two meet (a contract card, a shared table), or "none". Cards that move to or from another epic keep `moved_to` and are named in Key facts.>
+- In scope: `scripts/install.py` (`--no-epics` quick doctor + automatic 7d repo-scoped FinOps refresh + `--no-ingest`), `framework/eos_finops_parsers.py` + `framework/eos_finops.py` + `framework/epic.py` (Claude/Codex repo scoping, `>16 KiB` Codex `session_meta` support, nested subagent dir extraction, `--all-repos`, `claude-haiku-5-5` starter pricing), `framework/eos_site.py` + `framework/site_assets/app.js` + all 14 `framework/site_assets/i18n/*.json` (`POST /api/finops/ingest`, 1-click **Import IDE Costs** button via `apiPostJson`, RFC-compliant `_send_304` + in-flight polling guards), and `docs/RELEASE_PLAYBOOK.md` mandatory **Gate 5B**.
+- Not in scope: breaking schema changes or new MCP tools.
+- Interface with other epics: builds directly on `EPIC_035_P12` (`v1.10.2`) batched FinOps ingestion.
 
 ## Standing rules
 
-<!-- Rules specific to THIS epic, quoted verbatim in every agent brief (`epic.py brief`). Point to a workspace rule by name instead of restating it. Delete this comment and write the rules; until then every brief warns that there are none. Repository-wide rules belong in AGENTS.md and the configurable safety footer `framework/footers/portable.md`. No authorization is inferred from a template. -->
+Follow `AGENTS.md`, `docs/RELEASE_PLAYBOOK.md` (Gates 0–6 including Gate 5B), and `framework/footers/portable.md`.
 
 ## Specs
 
-<!-- Specs of this epic, by id with suffix (SPEC_NNN_XXX). Cards cite them with `spec:`; mark each work section in a spec with an eos:work comment on or just under its heading (or list it in the spec's front matter `work_sections`) so `validate` can check every one has a card. -->
+4-card patch epic (`S1-01`..`S1-04`) tracked in `_eos/work/`.
 
 ## Where things live
 

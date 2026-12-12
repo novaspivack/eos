@@ -1,5 +1,28 @@
 # Verification
 
+## v1.10.3 verification (Fast Single-Command `--upgrade` With Auto-Ingest, Repo-Scoped Claude/Codex FinOps, 1-Click Dashboard "Import IDE Costs" Button, RFC-Compliant `304` Polling & Mandatory Gate 5B Live QA)
+
+Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML, Node.js syntax check, and live built-in Chromium browser QA):
+
+- **Full Test Suite (`225` test files):** **`2,793 passed, 1 skipped, 0 failed`** (`2,791` passed across 8 parallel shards + `5/5` unloaded pass on `tests/test_sim_lab_v160.py` + `36/36` targeted post-remediation pass across `tests/test_v1103_upgrade_and_finops_ux.py` [6], `tests/test_v1102_batched_usage_ingest.py` [10], `tests/test_finops_parsers.py`, and `tests/test_i18n_v110.py`).
+- **Mandatory Gate 5B Live Local E2E & Real-Browser QA (Executed Before Gate 6 Push):**
+  - **Gate 5B.1 (`install.py --upgrade --force` on a disposable 96-epic repo):** Exited `0` in **`7.29s`** (down from 120s+ silent hang), printing live progress, running fast `--no-epics` doctor, and completing repo-scoped 7-day FinOps refresh cleanly.
+  - **Gate 5B.2 (Real-machine repo-scoped FinOps ingest):** Dry-run on multi-repo sessions cleanly skipped unrelated Claude (`92`–`95`), Codex (`70`, including `>20 KiB` `session_meta` headers), and Antigravity (`523`–`568`) sessions in `1.42s`–`5.16s` with zero cross-repo pollution.
+  - **Gate 5B.3 (Live `site serve --writable` real-browser QA on `http://127.0.0.1:18766/`):**
+    - Initial `GET /` load: **`2.594s`** (`200 OK`); **9.86s** Auto-Refresh observation (`9/9` DOM samples) showed **zero flickering, blanking, or reload loops**.
+    - **`0` browser console errors**, **`0` HTTP 4xx/5xx responses** across 32 requests (`1 × 200` + `5 × 304` on `/api/board`, `1 × 200` + `2 × 304` on `/api/snapshot.json`).
+    - Live click of **Import IDE Costs** (`#finopsIngestBtn`) in the FinOps tab returned **`POST /api/finops/ingest` HTTP `200 OK`**, displayed toast `"Imported 181 usage event(s) from 257 local session(s)."`, skipped `208` unrelated Claude + `432` unrelated Codex + `1,091` unrelated Antigravity sessions, updated KPIs live (`+$19.61`), and was visually verified via direct screenshot inspection.
+- **Cold Cross-Model `@verifier` Audit (`gemini-4-neon-high` auditing `v1.10.2..HEAD`):**
+  - Round 1 identified `0 P0, 1 P1, 3 P2` (sibling-repo prefix/punctuation collision in `_claude_or_codex_file_in_scope`, nested Claude `subagents/*.jsonl` dir extraction, relative `cwd` rejection in `_path_within_scope_roots`, and routing `ingestFinopsTelemetry()` through `apiPostJson()` in `app.js`).
+  - All 4 findings remediated in `3593cde` with regression tests (`36/36` passed); Round-2 cold re-audit returned **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Formal Proofs, AST Ratchets & Strict CLI Gates:**
+  - **Lean 4 (`63` modules / `550` public theorems / `0 sorry` / `0 axiom`):** `scripts/export_eos_tables_to_lean.py --check` PASS; `lake --dir formal/lean build` (`130/130` jobs) PASS.
+  - **TLA+ / TLC (`scripts/run_tlc.py`):** `10` models / `20/20` Fixed+Buggy configs PASS (`2,992,338` Fixed / `2,994,940` total states).
+  - **Invariants & Strict CLI:** `scripts/check_eos_invariants.py` PASS (all AST, lock-order, HTTP-gate, privacy, context-budget, 14-locale `2,393`-key Dashboard UI + RTL, and all `14` `docs/i18n/` front-door SHA-256 parity checks); `epic.py check-rules --strict` (`0/0/0`); `epic.py check-privacy --strict` (`0/0`); `epic.py stale --strict --check-backlog` (`0/0`); `epic.py validate --strict --epic examples/EPIC_001_DEM` PASS; `node --check framework/site_assets/app.js` PASS.
+- **Untested limits:** Chromium's DevTools `Network.loadingFailed` observer still surfaces `net::ERR_ABORTED` on bodyless conditional `304 Not Modified` responses from Python `HTTP/1.0` `BaseHTTPRequestHandler` even though `fetch()` resolves cleanly with `status: 304` and `0` console errors; live GitHub Actions CI (`ci.yml` 5-platform matrix, `eos-pr-proof.yml`, `formal.yml`), GitHub Release `v1.10.3`, floating `v1` tag sync, Discussion `#5` refresh, PyPI OIDC publish (`epic-operating-system==1.10.3` + SLSA attestation), and Official MCP Registry publish (`io.github.novaspivack/eos@1.10.3`) execute in Gate 6.
+
+---
+
 ## v1.10.2 verification (`O(N)` Batched FinOps Usage Ingestion, Bounded Parse Warnings, Unreadable-Root Resilience, `--since-hours` Alias & `gpt-6`/`codex-auto` Starter Pricing)
 
 Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML):

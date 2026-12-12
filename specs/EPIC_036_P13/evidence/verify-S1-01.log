@@ -1,0 +1,25 @@
+EOS Verification Receipt (v1.10.3)
+Card: S1-01
+Epic: EPIC_036_P13
+Agent: coordinator
+Git HEAD: 3593cde08a9d83530d262533bd456262cf5a1726
+Owned Files SHA-256: sha256:652e9b833dd9e687483f516bf464f5c9218f76b5e30ebc961f9a8a57602574fb
+Writer Tool: antigravity
+Command: /usr/bin/python3 -m pytest -q tests/test_v1103_upgrade_and_finops_ux.py -k install_upgrade
+Status: PASS
+Exit Code: 0
+Started (UTC): 2026-12-12T03:56:16Z
+Finished (UTC): 2026-12-12T03:56:29Z
+Duration (s): 12.701
+Receipt Schema: v2
+Claim Epoch: 1
+Command Argv JSON: ["/usr/bin/python3", "-m", "pytest", "-q", "tests/test_v1103_upgrade_and_finops_ux.py", "-k", "install_upgrade"]
+Parsed Test Summary: 1 passed, 5 deselected
+Holdout Gate: NONE
+
+--- STDOUT ---
+.                                                                        [100%]
+1 passed, 5 deselected in 4.79s
+
+--- STDERR ---
+

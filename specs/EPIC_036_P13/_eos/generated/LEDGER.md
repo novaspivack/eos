@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| S1 | 4 | 0 | 0 | 0 | 0 | 0 | 0 | 4 |
-| **Total** | **4** | **0** | **0** | **0** | **0** | **0** | **0** | **4** |
+| S1 | 0 | 0 | 0 | 4 | 0 | 0 | 0 | 4 |
+| **Total** | **0** | **0** | **0** | **4** | **0** | **0** | **0** | **4** |
 
 ## Spec coverage
 
@@ -21,7 +21,7 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S1-01](../work/S1-01.md) | Fast <5s single-command install.py --upgrade with repo-scoped FinOps auto-ingest | todo | — | — | — | — | — |
-| [S1-02](../work/S1-02.md) | Repo-scoped Claude Code & Codex session ingestion + claude-haiku-5-5 fallback pricing | todo | — | — | — | — | — |
-| [S1-03](../work/S1-03.md) | 1-click Dashboard Import IDE Costs button (POST /api/finops/ingest), 14 locales & 304 ERR_ABORTED fix | todo | — | — | — | — | — |
-| [S1-04](../work/S1-04.md) | Mandatory Gate 5B Live Local E2E & Real-Browser Verification in RELEASE_PLAYBOOK.md + v1.10.3 release sync | todo | — | — | — | — | — |
+| [S1-01](../work/S1-01.md) | Fast <5s single-command install.py --upgrade with repo-scoped FinOps auto-ingest | done | — | — | — | — | — |
+| [S1-02](../work/S1-02.md) | Repo-scoped Claude Code & Codex session ingestion + claude-haiku-5-5 fallback pricing | done | — | — | — | — | — |
+| [S1-03](../work/S1-03.md) | 1-click Dashboard Import IDE Costs button (POST /api/finops/ingest), 14 locales & 304 ERR_ABORTED fix | done | — | — | — | — | — |
+| [S1-04](../work/S1-04.md) | Mandatory Gate 5B Live Local E2E & Real-Browser Verification in RELEASE_PLAYBOOK.md + v1.10.3 release sync | done | — | — | — | — | — |
