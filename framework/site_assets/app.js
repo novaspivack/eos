@@ -22051,14 +22051,17 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const reqSeq = getFetchSeq();
     boardRefreshInFlight = true;
     try {
-      const headers = {};
-      if (boardEtag) headers["If-None-Match"] = boardEtag;
-      const res = await fetch(RUNTIME.board_api, { cache: boardEtag ? "no-cache" : "no-store", headers });
+      const sep = RUNTIME.board_api.includes("?") ? "&" : "?";
+      const url = boardEtag
+        ? `${RUNTIME.board_api}${sep}if_none_match=${encodeURIComponent(boardEtag)}`
+        : RUNTIME.board_api;
+      const res = await fetch(url, { cache: "no-store" });
       checkResponseBootAndCsrf(res, null);
       if (res.status === 304 || !res.ok) return;
       const nextEtag = res.headers && typeof res.headers.get === "function" ? res.headers.get("ETag") : "";
       if (nextEtag) boardEtag = nextEtag;
       const nextBoard = await res.json();
+      if (nextBoard && nextBoard.unchanged === true) return;
       if (reqSeq !== getFetchSeq() || state.isDragging) return;
       const prevHash = SNAP.board && SNAP.board.board_hash;
       const nextHash = nextBoard && nextBoard.board_hash;
@@ -22093,15 +22096,18 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const reqSeq = getFetchSeq();
     snapshotRefreshInFlight = true;
     try {
-      const url = force ? `${LIVE_API}?refresh=1` : LIVE_API;
-      const headers = {};
-      if (!force && snapshotEtag) headers["If-None-Match"] = snapshotEtag;
-      const res = await fetch(url, { cache: (!force && snapshotEtag) ? "no-cache" : "no-store", headers });
+      let url = force ? `${LIVE_API}?refresh=1` : LIVE_API;
+      if (!force && snapshotEtag) {
+        const sep = url.includes("?") ? "&" : "?";
+        url = `${url}${sep}if_none_match=${encodeURIComponent(snapshotEtag)}`;
+      }
+      const res = await fetch(url, { cache: "no-store" });
       checkResponseBootAndCsrf(res, null);
       if (res.status === 304 || !res.ok) return;
       const nextEtag = res.headers && typeof res.headers.get === "function" ? res.headers.get("ETag") : "";
       if (nextEtag) snapshotEtag = nextEtag;
       const next = await res.json();
+      if (next && next.unchanged === true) return;
       if (!force && (reqSeq !== getFetchSeq() || state.isDragging)) return;
       handleServerVersionPayload(next);
       const prevHash = SNAP.meta && SNAP.meta.snapshot_hash;

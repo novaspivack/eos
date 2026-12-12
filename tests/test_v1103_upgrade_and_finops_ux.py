@@ -337,6 +337,23 @@ def test_dashboard_finops_ingest_endpoint_and_304_no_content_length(
         assert raw_b2 == b""
         assert "content-length" not in hdrs_b2
         assert hdrs_b2.get("cache-control") == "no-cache"
+
+        # Query-param ?if_none_match=<etag> returns compact 200 {"unchanged": true} (0 Chromium ERR_ABORTED)
+        import urllib.parse
+
+        q_inm = urllib.parse.quote(etag, safe="")
+        st_b3, _hdrs_b3, raw_b3 = _http_req(port_w, "GET", f"/api/board?if_none_match={q_inm}")
+        assert st_b3 == 200
+        assert json.loads(raw_b3.decode("utf-8")) == {"unchanged": True, "etag": etag}
+
+        st_s1, hdrs_s1, _ = _http_req(port_w, "GET", "/api/snapshot.json")
+        assert st_s1 == 200
+        s_etag = hdrs_s1.get("etag")
+        assert s_etag
+        sq_inm = urllib.parse.quote(s_etag, safe="")
+        st_s2, _hdrs_s2, raw_s2 = _http_req(port_w, "GET", f"/api/snapshot.json?if_none_match={sq_inm}")
+        assert st_s2 == 200
+        assert json.loads(raw_s2.decode("utf-8")) == {"unchanged": True, "etag": s_etag}
     finally:
         srv_w.shutdown()
         srv_w.server_close()

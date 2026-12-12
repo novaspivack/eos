@@ -282,11 +282,20 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ### Safe Upgrades
 
-EOS preserves your repo config, custom footers, and `AGENTS.md`, blocks unsafe upgrades over active claims, and automatically runs the read-only **Post-Upgrade Doctor** to flag any drift ([Installation Guide](docs/INSTALLATION.md)):
+Upgrading an existing repo takes seconds: EOS preserves your repo config, custom footers, and `AGENTS.md`, blocks unsafe overwrites over active claims (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor**, and automatically refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip) ([Installation Guide](docs/INSTALLATION.md)):
 
 ```sh
+# 1. Pull the latest EOS release (or run `pip install -U epic-operating-system` if installed from PyPI)
+git -C /path/to/eos pull
+
+# 2. Upgrade your repository in one fast command (quick doctor + repo-scoped FinOps refresh included)
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Refresh the Global Trusted CLI (~/.eos/bin/eos) and any installed IDE plugins
 python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Restart your local Dashboard to load the upgraded UI (with 1-click "Import IDE Costs" in FinOps)
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
 ### Official IDE Plugins vs. Repo Install (Zero Conflict)

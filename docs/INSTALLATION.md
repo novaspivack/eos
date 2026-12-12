@@ -160,13 +160,22 @@ python3 scripts/install_plugin.py --target antigravity
 
 ## Upgrade Safely & Uninstall Policy
 
-Run upgrades during a quiet window when no agents are actively mutating `_eos/`. Passing `--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims before updating files, and automatically runs the read-only **Post-Upgrade Doctor** (`epic.py doctor`) to flag `.gitignore` drift, stale rules, OS junk, or legacy layouts.
+Run upgrades during a quiet window when no agents are actively mutating `_eos/`. Passing `--upgrade` checks `eos/EOS_MANIFEST.json` against local edits and active `in_progress` claims before updating files (pass `--force` only if an abandoned card is still `in_progress`), runs the fast `--no-epics` **Post-Upgrade Doctor** to flag `.gitignore` drift, stale rules, OS junk, or privacy findings without hanging on large multi-epic repos, and automatically refreshes repo-scoped 7-day FinOps telemetry (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
 
 ```sh
-# Upgrade framework code, templates, assets, and standard rules safely
+# 1. Pull the latest EOS release (or run `pip install -U epic-operating-system` for PyPI installs)
+git -C /path/to/eos pull
+
+# 2. Upgrade framework code, templates, assets, and rules (includes quick doctor + FinOps refresh)
 python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade
 
-# Optional: also refresh AGENTS.eos.example.md
+# 3. Refresh Global Trusted CLI (~/.eos/bin/eos) and any installed IDE plugins
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Restart your local Dashboard to load the upgraded UI (with 1-click "Import IDE Costs" in FinOps)
+cd /path/to/project && python3 eos/epic.py site serve --writable
+
+# Optional: also refresh AGENTS.eos.example.md (or add --no-ingest to skip FinOps refresh)
 python3 /path/to/eos/scripts/install.py --destination /path/to/project --upgrade --refresh-guide
 ```
 

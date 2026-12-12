@@ -144,14 +144,23 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 Adding `--writable` unlocks drag-to-prioritize Kanban ordering, universal card actions, and claimed-card immutability locks (`HTTP 409`). For a click-by-click tour plus the 30-second multi-IDE Collision Lab, see the [Demo Project & Collision Lab Handbook](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-To upgrade an existing installation during a quiet window (when no agent is actively mutating `_eos/`), run the upgrader:
+To upgrade an existing installation during a quiet window (when no agent is actively mutating `_eos/`), pull the latest EOS and run the fast single-command upgrader:
 
 ```sh
-# Safely upgrade framework code, assets, and rules while preserving repo state
+# 1. Pull the latest EOS release (or `pip install -U epic-operating-system` if installed from PyPI)
+git -C /path/to/eos pull
+
+# 2. Upgrade framework code, assets, rules, quick doctor & repo-scoped 7-day FinOps telemetry
 python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+
+# 3. Refresh the Global Trusted CLI and installed IDE plugins
+python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+
+# 4. Restart your local Dashboard to pick up the upgraded UI & 1-click "Import IDE Costs" button
+cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 ```
 
-The upgrader verifies `eos/EOS_MANIFEST.json` against local modifications and active `in_progress` claims (blocking unsafe overwrites unless `--force` is passed) and runs the read-only **Post-Upgrade Doctor** automatically.
+The upgrader verifies `eos/EOS_MANIFEST.json` against local modifications and active `in_progress` claims (blocking unsafe overwrites unless `--force` is passed), runs the fast `--no-epics` **Post-Upgrade Doctor**, and refreshes repo-scoped FinOps usage telemetry automatically (`--no-ingest` to skip; run `python3 eos/epic.py doctor` anytime for full epic-by-epic validation).
 
 | Updated by `--upgrade` | Strictly Preserved by `--upgrade` |
 | :--- | :--- |

@@ -6904,6 +6904,11 @@ def create_live_server(
                 if _etag_matches(self.headers.get("If-None-Match"), etag):
                     self._send_304(etag)
                     return
+                qs_inm = (qs.get("if_none_match") or [""])[0].strip()
+                if qs_inm and _etag_matches(qs_inm, etag):
+                    unchanged_bytes = json.dumps({"unchanged": True, "etag": etag}, ensure_ascii=False).encode("utf-8")
+                    self._send(200, "application/json; charset=utf-8", unchanged_bytes, head_only=head_only, etag=etag)
+                    return
                 snap_payload = {
                     **snap_entry["snapshot"],
                     "eos_version": boot_eos_version,
@@ -6971,6 +6976,11 @@ def create_live_server(
                 etag = f'"{hashlib.sha256(sem_board_key).hexdigest()[:16]}"'
                 if _etag_matches(self.headers.get("If-None-Match"), etag):
                     self._send_304(etag)
+                    return
+                qs_inm = (qs.get("if_none_match") or [""])[0].strip()
+                if qs_inm and _etag_matches(qs_inm, etag):
+                    unchanged_bytes = json.dumps({"unchanged": True, "etag": etag}, ensure_ascii=False).encode("utf-8")
+                    self._send(200, "application/json; charset=utf-8", unchanged_bytes, head_only=head_only, etag=etag)
                     return
                 self._send(200, "application/json; charset=utf-8", raw_bytes, head_only=head_only, etag=etag)
                 return
