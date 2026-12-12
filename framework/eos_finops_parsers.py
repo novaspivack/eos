@@ -1457,13 +1457,15 @@ def _encode_claude_project_slug(path_str: str) -> str:
 
 
 def _path_within_scope_roots(candidate_path: str, scope_roots: Sequence[Path | str]) -> bool:
-    """Return True iff ``candidate_path`` equals or is inside one of ``scope_roots``."""
+    """Return True iff absolute ``candidate_path`` equals or is inside one of ``scope_roots``."""
     clean = str(candidate_path or "").strip()
     if not clean:
         return False
     cand_variants: list[Path] = []
     try:
         p = Path(clean).expanduser()
+        if not p.is_absolute():
+            return False
         cand_variants.append(p)
         cand_variants.append(Path(os.path.realpath(str(p))))
     except OSError:
@@ -1491,27 +1493,49 @@ def _path_within_scope_roots(candidate_path: str, scope_roots: Sequence[Path | s
 _CWD_JSON_FIELD_RE = re.compile(r'"cwd"\s*:\s*"((?:[^"\\]|\\.)+)"')
 
 
+def _extract_claude_project_dir_name(real_path: Path, allowed_root: Path | None) -> str:
+    """Return the Claude ``~/.claude/projects/<encoded-slug>`` directory name even for nested subagents."""
+    if allowed_root is not None:
+        try:
+            real_root = Path(os.path.realpath(str(allowed_root)))
+            rel_parts = real_path.relative_to(real_root).parts
+            if len(rel_parts) >= 2:
+                return rel_parts[0]
+        except (OSError, ValueError):
+            pass
+    parts = real_path.parts
+    for idx in range(len(parts) - 2, 0, -1):
+        if parts[idx - 1] == "projects" and len(parts[idx]) > 2 and parts[idx].startswith("-"):
+            return parts[idx]
+    return real_path.parent.name
+
+
 def _claude_or_codex_file_in_scope(
     real_path: Path,
     tool_name: str,
     scope_roots: Sequence[Path | str],
     *,
+    allowed_root: Path | None = None,
     max_scan_lines: int = 32,
     max_scan_bytes: int = MAX_JSONL_LINE_BYTES,
 ) -> bool:
     """Check whether a Claude Code or Codex JSONL session belongs to ``scope_roots``.
 
-    - Claude Code: rejects unrelated ``~/.claude/projects/-<encoded-path>/`` directories before
-      opening the file; inspects bounded header lines for ``cwd`` otherwise.
+    - Claude Code: rejects unrelated ``~/.claude/projects/-<encoded-path>/`` directories (including
+      nested ``subagents/*.jsonl`` files) before opening; when the encoded directory matches or is
+      a prefix/ancestor, still inspects bounded header lines for ``cwd`` so sibling repos with
+      shared prefixes or punctuation (e.g. ``eos`` vs ``eos-docs`` or ``my-repo`` vs ``my_repo``)
+      do not falsely match.
     - Codex: inspects bounded header lines (``session_meta.payload.cwd`` or top-level ``cwd``),
       handling large ``session_meta`` lines (>16 KiB) cleanly.
     - Preserves backward compatibility for synthetic fixtures lacking ``cwd`` and encoded project
       slugs by treating them as in-scope.
     """
     is_encoded_claude_dir = False
+    claude_dir_matches_slug = False
     if tool_name == "claude":
-        parent_name = real_path.parent.name
-        if len(parent_name) > 2 and parent_name.startswith("-") and parent_name[1].isalnum():
+        proj_dir = _extract_claude_project_dir_name(real_path, allowed_root)
+        if len(proj_dir) > 2 and proj_dir.startswith("-") and proj_dir[1].isalnum():
             is_encoded_claude_dir = True
             slugs: set[str] = set()
             for raw in scope_roots:
@@ -1519,11 +1543,10 @@ def _claude_or_codex_file_in_scope(
                     slug = _encode_claude_project_slug(variant)
                     if slug:
                         slugs.add(slug)
-            if any(parent_name == s or parent_name.startswith(s + "-") for s in slugs):
-                return True
-            # If parent_name is NOT an ancestor of any scope root (e.g. -Users-nova-other-repo),
-            # reject immediately without opening the file.
-            if not any(s.startswith(parent_name + "-") for s in slugs):
+            claude_dir_matches_slug = any(proj_dir == s or proj_dir.startswith(s + "-") for s in slugs)
+            is_ancestor_slug = any(s.startswith(proj_dir + "-") for s in slugs)
+            # Fast-reject unrelated project directories without opening the file.
+            if not claude_dir_matches_slug and not is_ancestor_slug:
                 return False
 
     found_cwd: str | None = None
@@ -1569,8 +1592,8 @@ def _claude_or_codex_file_in_scope(
     if found_cwd is not None:
         return _path_within_scope_roots(found_cwd, scope_roots)
     if is_encoded_claude_dir:
-        # Ancestor encoded dir (e.g. ~/.claude/projects/-Users-nova) with no matching repo cwd.
-        return False
+        # When cwd is absent, trust exact/child slug match and reject bare ancestor dirs.
+        return claude_dir_matches_slug
     return True
 
 
@@ -4218,7 +4241,7 @@ def ingest_local_sessions(
                             )
                         else:
                             scope_ok = _claude_or_codex_file_in_scope(
-                                real_file, tool_name, scope_root_list
+                                real_file, tool_name, scope_root_list, allowed_root=allowed_root
                             )
                     if not scope_ok:
                         tool_stats["skipped_out_of_scope"] = int(tool_stats.get("skipped_out_of_scope") or 0) + 1

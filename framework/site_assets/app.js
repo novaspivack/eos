@@ -23360,16 +23360,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     state.finopsIngesting = true;
     if (state.tab === "finops") renderFinops({ skipFetch: true });
     try {
-      const res = await fetch(RUNTIME.finops_ingest_api, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(RUNTIME.csrf_token ? { "X-EOS-CSRF": RUNTIME.csrf_token } : {}),
-        },
-        body: JSON.stringify({ epic: epicFilter || null }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data || !data.ok) {
+      const { res, data } = await apiPostJson(RUNTIME.finops_ingest_api, { epic: epicFilter || null });
+      if (!res.ok || !data || data.ok === false) {
         showToast((data && data.message) || t("finops.ingest_failed"), "error");
         return;
       }

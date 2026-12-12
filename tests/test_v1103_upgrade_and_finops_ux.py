@@ -358,3 +358,65 @@ def test_finops_ingest_i18n_keys_present_across_all_14_locales() -> None:
         catalog = json.loads((i18n_dir / f"{code}.json").read_text(encoding="utf-8"))
         missing = required - set(catalog.keys())
         assert not missing, f"Locale {code} missing keys: {missing}"
+
+
+def test_claude_scoping_blocks_sibling_prefix_collision_nested_subagents_and_relative_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_eos = tmp_path / "eos"
+    repo_eos_docs = tmp_path / "eos-docs"
+    repo_other = tmp_path / "other_proj"
+    for r in (repo_eos, repo_eos_docs, repo_other):
+        (r / "specs").mkdir(parents=True)
+
+    claude_root = tmp_path / "claude_projects"
+    slug_docs = eos_finops_parsers._encode_claude_project_slug(str(repo_eos_docs.resolve()))
+    slug_other = eos_finops_parsers._encode_claude_project_slug(str(repo_other.resolve()))
+
+    # 1. Sibling prefix collision: eos-docs slug starts with eos slug + "-", MUST be rejected via cwd!
+    (claude_root / slug_docs).mkdir(parents=True)
+    (claude_root / slug_docs / "docs_sess.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-11T12:00:00Z",
+                "sessionId": "docs-1",
+                "cwd": str(repo_eos_docs.resolve()),
+                "message": {"model": "claude-haiku-5-5", "usage": {"input_tokens": 500, "output_tokens": 50}},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # 2. Nested Claude subagent log under unrelated repo without cwd -> MUST be rejected via ancestor project slug!
+    sub_dir = claude_root / slug_other / "sess-xyz" / "subagents"
+    sub_dir.mkdir(parents=True)
+    (sub_dir / "agent-1.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "timestamp": "2026-12-11T12:00:00Z",
+                "sessionId": "sub-1",
+                "message": {"model": "claude-haiku-5-5", "usage": {"input_tokens": 700, "output_tokens": 70}},
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    # 3. Relative cwd must NOT resolve against process cwd (even when os.getcwd() == repo_eos!)
+    monkeypatch.chdir(repo_eos)
+    assert eos_finops_parsers._path_within_scope_roots(".", [repo_eos]) is False
+    assert eos_finops_parsers._path_within_scope_roots("specs", [repo_eos]) is False
+    assert eos_finops_parsers._path_within_scope_roots(str(repo_eos / "specs"), [repo_eos]) is True
+
+    res = eos_finops_parsers.ingest_local_sessions(
+        repo_eos,
+        tools=("claude",),
+        search_roots={"claude": [claude_root]},
+        dry_run=True,
+    )
+    assert res["ingested_events"] == 0
+    assert res["by_tool"]["claude"]["skipped_out_of_scope"] == 2
+
