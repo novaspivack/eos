@@ -23200,6 +23200,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (src === "explicit") return { label: t("finops.source_explicit"), cls: "pill-ready" };
     if (src === "user_pricing_table") return { label: t("finops.source_user_table"), cls: "pill-live" };
     if (src === "estimated_fallback") return { label: t("finops.source_fallback"), cls: "pill-held" };
+    if (src === "unmetered") return { label: t("finops.source_unmetered"), cls: "pill-mono" };
     return { label: t("finops.source_unattributed"), cls: "pill-mono" };
   }
 
@@ -23365,12 +23366,30 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     }
 
     const sum = lb.summary || {};
+    const rowsForTelemetry = Array.isArray(lb.rows) ? lb.rows : [];
+    // Zero-telemetry ledgers (lifecycle markers only) must not masquerade as a real $0.0000 spend.
+    const noTelemetry =
+      sum.has_cost_telemetry === false && (Number(sum.total_verified_cards || 0) > 0 || rowsForTelemetry.length > 0);
+    const kpiUsd = (v) => (noTelemetry ? "—" : formatFinopsUsd(v || 0));
+    if (noTelemetry) {
+      const noticeBox = _makeSafeEl("div", "finops-advisory-banner finops-no-telemetry-notice");
+      noticeBox.appendChild(_makeSafeEl("strong", "", t("finops.unmetered_title")));
+      noticeBox.appendChild(_makeSafeEl("p", "replay-modal-desc", t("finops.unmetered_body")));
+      const noticeCli = _makeSafeEl(
+        "pre",
+        "finops-cli-snippet",
+        "python3 eos/epic.py usage ingest --tool all\npython3 eos/epic.py usage record --tool <tool> --model <model> --input-tokens <n> --output-tokens <n> --card <EPIC>/<CARD>"
+      );
+      noticeCli.setAttribute("dir", "ltr");
+      noticeBox.appendChild(noticeCli);
+      hostEl.appendChild(noticeBox);
+    }
     const kpiGrid = _makeSafeEl("div", "finops-kpi-grid");
     [
       { label: t("finops.kpi_verified_cards"), val: String(Number(sum.total_verified_cards || 0)) },
-      { label: t("finops.kpi_verified_cost"), val: formatFinopsUsd(sum.verified_cost_usd || 0) },
-      { label: t("finops.kpi_rework_cost"), val: formatFinopsUsd(sum.rework_cost_usd || 0) },
-      { label: t("finops.kpi_unattributed_cost"), val: formatFinopsUsd(sum.unattributed_cost_usd || 0) },
+      { label: t("finops.kpi_verified_cost"), val: kpiUsd(sum.verified_cost_usd) },
+      { label: t("finops.kpi_rework_cost"), val: kpiUsd(sum.rework_cost_usd) },
+      { label: t("finops.kpi_unattributed_cost"), val: kpiUsd(sum.unattributed_cost_usd) },
       { label: t("finops.kpi_first_pass"), val: formatFinopsRate(sum.first_pass_verify_rate) },
       { label: t("finops.kpi_retry_loop"), val: formatFinopsRate(sum.retry_loop_rate) },
       { label: t("finops.kpi_median_cycle"), val: formatFinopsDuration(sum.median_cycle_seconds) },
@@ -23437,12 +23456,15 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         }
         tr.appendChild(tdVer);
 
+        const rowUnmetered = r.has_cost_telemetry === false;
         const tdCpvc = document.createElement("td");
-        tdCpvc.appendChild(_makeSafeEl("strong", "", formatFinopsUsd(r.cost_per_verified_card_usd)));
+        tdCpvc.appendChild(_makeSafeEl("strong", "", rowUnmetered ? "—" : formatFinopsUsd(r.cost_per_verified_card_usd)));
         tr.appendChild(tdCpvc);
 
         const tdBreak = document.createElement("td");
-        tdBreak.textContent = `${formatFinopsUsd(r.verified_cost_usd)} / ${formatFinopsUsd(r.rework_cost_usd)} / ${formatFinopsUsd(r.unattributed_cost_usd)}`;
+        tdBreak.textContent = rowUnmetered
+          ? "—"
+          : `${formatFinopsUsd(r.verified_cost_usd)} / ${formatFinopsUsd(r.rework_cost_usd)} / ${formatFinopsUsd(r.unattributed_cost_usd)}`;
         tr.appendChild(tdBreak);
 
         tr.appendChild(_makeSafeEl("td", "", formatFinopsRate(r.first_pass_verify_rate)));
@@ -23450,7 +23472,9 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         tr.appendChild(_makeSafeEl("td", "", formatFinopsDuration(r.median_cycle_seconds)));
 
         const tdSrc = document.createElement("td");
-        const primarySrc = (r.cost_source_summary && r.cost_source_summary.primary) || "unattributed";
+        const primarySrc = rowUnmetered
+          ? "unmetered"
+          : (r.cost_source_summary && r.cost_source_summary.primary) || "unattributed";
         const srcInfo = formatFinopsSourceBadge(primarySrc);
         tdSrc.appendChild(_makeSafeEl("span", `pill ${srcInfo.cls}`, srcInfo.label));
         tr.appendChild(tdSrc);
@@ -23487,8 +23511,8 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         const str = document.createElement("tr");
         str.appendChild(_makeSafeEl("td", "", String(st.stage || "")));
         str.appendChild(_makeSafeEl("td", "", String(Number(st.verified_cards || 0))));
-        str.appendChild(_makeSafeEl("td", "", formatFinopsUsd(st.verified_cost_usd || 0)));
-        str.appendChild(_makeSafeEl("td", "", formatFinopsUsd(st.rework_cost_usd || 0)));
+        str.appendChild(_makeSafeEl("td", "", kpiUsd(st.verified_cost_usd)));
+        str.appendChild(_makeSafeEl("td", "", kpiUsd(st.rework_cost_usd)));
         str.appendChild(_makeSafeEl("td", "", formatFinopsRate(st.first_pass_verify_rate)));
         str.appendChild(_makeSafeEl("td", "", formatFinopsDuration(st.median_cycle_seconds)));
         sBody.appendChild(str);

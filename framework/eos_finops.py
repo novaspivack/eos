@@ -122,6 +122,143 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_write_per_1m": 1.00,
             "billing_mode": "api",
         },
+        # Starter estimates for newer multi-provider models (override via pricing.json).
+        "claude-opus-5-5": {
+            "input_per_1m": 5.0,
+            "output_per_1m": 25.0,
+            "cache_read_per_1m": 0.50,
+            "cache_write_per_1m": 6.25,
+            "billing_mode": "api",
+        },
+        "claude-sonnet-5-5": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.30,
+            "cache_write_per_1m": 3.75,
+            "billing_mode": "api",
+        },
+        "claude-opus-4-6": {
+            "input_per_1m": 5.0,
+            "output_per_1m": 25.0,
+            "cache_read_per_1m": 0.50,
+            "cache_write_per_1m": 6.25,
+            "billing_mode": "api",
+        },
+        "claude-sonnet-4-6": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.30,
+            "cache_write_per_1m": 3.75,
+            "billing_mode": "api",
+        },
+        "gpt-5.4": {
+            "input_per_1m": 2.50,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.25,
+            "billing_mode": "api",
+        },
+        "gpt-5.2": {
+            "input_per_1m": 1.75,
+            "output_per_1m": 14.0,
+            "cache_read_per_1m": 0.175,
+            "billing_mode": "api",
+        },
+        "gpt-5-mini": {
+            "input_per_1m": 0.25,
+            "output_per_1m": 2.0,
+            "cache_read_per_1m": 0.025,
+            "billing_mode": "api",
+        },
+        "o4-mini": {
+            "input_per_1m": 1.10,
+            "output_per_1m": 4.40,
+            "cache_read_per_1m": 0.275,
+            "billing_mode": "api",
+        },
+        "gemini-3.1-pro": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-3-pro": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-3-flash": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-neon": {
+            "input_per_1m": 2.0,
+            "output_per_1m": 12.0,
+            "cache_read_per_1m": 0.20,
+            "billing_mode": "api",
+        },
+        "gemini-4-hydrogen": {
+            "input_per_1m": 0.50,
+            "output_per_1m": 3.0,
+            "cache_read_per_1m": 0.05,
+            "billing_mode": "api",
+        },
+        "gemini-4-carbon": {
+            "input_per_1m": 1.25,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.125,
+            "billing_mode": "api",
+        },
+        "deepseek-v3.2": {
+            "input_per_1m": 0.28,
+            "output_per_1m": 0.42,
+            "cache_read_per_1m": 0.028,
+            "billing_mode": "api",
+        },
+        "deepseek-r1": {
+            "input_per_1m": 0.55,
+            "output_per_1m": 2.19,
+            "cache_read_per_1m": 0.14,
+            "billing_mode": "api",
+        },
+        "grok-4": {
+            "input_per_1m": 3.0,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.75,
+            "billing_mode": "api",
+        },
+        "grok-code-fast-1": {
+            "input_per_1m": 0.20,
+            "output_per_1m": 1.50,
+            "cache_read_per_1m": 0.02,
+            "billing_mode": "api",
+        },
+        "llama-4-maverick": {
+            "input_per_1m": 0.27,
+            "output_per_1m": 0.85,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
+        "llama-4-scout": {
+            "input_per_1m": 0.18,
+            "output_per_1m": 0.59,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
+        "codestral-latest": {
+            "input_per_1m": 0.30,
+            "output_per_1m": 0.90,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
+        "mistral-medium-latest": {
+            "input_per_1m": 0.40,
+            "output_per_1m": 2.0,
+            "cache_read_per_1m": 0.0,
+            "billing_mode": "api",
+        },
         "gpt-5": {
             "input_per_1m": 1.25,
             "output_per_1m": 10.0,
@@ -216,6 +353,9 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
 }
 
 _CARD_ID_STAGE_RE = re.compile(r"^([A-Za-z0-9]+)-")
+# Legacy lifecycle markers stamped ``stage=release|reclaim`` instead of the card's real stage.
+# These are never card stages, so a known card's own stage (or the card-id prefix) wins.
+LIFECYCLE_MARKER_STAGES: frozenset[str] = frozenset({"RELEASE", "RECLAIM", "VERIFY"})
 _HISTORY_LINE_RE = re.compile(
     r"^\s*[-*]\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?(?:\s*(?:ET|EST|EDT|UTC|Z))?)?)\s*(?:—|--|-|:)\s*(.+?)\s*$"
 )
@@ -596,6 +736,45 @@ def check_pricing_staleness(
     }
 
 
+_EFFORT_SUFFIX_RE = re.compile(r"[-_](?:xhigh|x-high|high|medium|low|minimal|max|none|thinking)$")
+
+
+def _strip_effort_suffixes(name: str) -> str:
+    """Strip trailing reasoning-effort tags (``-high``, ``-xhigh``, ``-low`` ...) from a model slug."""
+    out = str(name or "").strip().lower()
+    for _ in range(3):
+        nxt = _EFFORT_SUFFIX_RE.sub("", out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
+def _pricing_name_candidates(raw_model: str) -> list[str]:
+    """Ordered, de-duplicated lookup names: raw, provider-stripped, effort-stripped, dot-normalized."""
+    clean = str(raw_model or "").strip().lower()
+    if not clean:
+        return []
+    base_names = [clean]
+    if "/" in clean:
+        base_names.append(clean.split("/", 1)[-1])
+    bare_slug = clean.rsplit("/", 1)[-1]
+    if ":" in bare_slug:
+        bare_slug = bare_slug.split(":", 1)[0]
+    base_names.append(bare_slug)
+    out: list[str] = []
+    for nm in base_names:
+        stripped = _strip_effort_suffixes(nm)
+        for cand in (nm, stripped):
+            variants = [cand]
+            if cand.startswith("claude"):
+                variants.append(re.sub(r"(\d)\.(\d)", r"\1-\2", cand))
+            for v in variants:
+                if v and v not in out:
+                    out.append(v)
+    return out
+
+
 def _match_pricing_model(
     models: dict[str, dict[str, Any]],
     *,
@@ -605,27 +784,15 @@ def _match_pricing_model(
     clean_model = str(model or "").strip().lower()
     clean_tool = str(tool or "").strip().lower()
     if clean_model:
-        if clean_model in models:
-            return clean_model, models[clean_model]
-        # Strip provider prefix like "anthropic/claude-sonnet-4-5" or "openrouter:openai/gpt-4.1-mini:free"
-        bare_slug = clean_model.rsplit("/", 1)[-1]
-        if ":" in bare_slug:
-            bare_slug = bare_slug.split(":", 1)[0]
-        if "/" in clean_model:
-            short = clean_model.split("/", 1)[-1]
-            if short in models:
-                return short, models[short]
-        if bare_slug in models:
-            return bare_slug, models[bare_slug]
+        candidates_names = _pricing_name_candidates(clean_model)
+        # Exact match across raw, provider-stripped, and effort-stripped slugs
+        # (e.g. "anthropic/claude-sonnet-4-5", "gemini-4-neon-high" -> "gemini-4-neon").
+        for cand_name in candidates_names:
+            if cand_name in models:
+                return cand_name, models[cand_name]
         # Longest prefix match (e.g. "claude-sonnet-4-5-20250929" -> "claude-sonnet-4-5")
         candidates = sorted(
-            (
-                k
-                for k in models
-                if clean_model.startswith(k)
-                or ("/" in clean_model and clean_model.split("/", 1)[-1].startswith(k))
-                or bare_slug.startswith(k)
-            ),
+            {k for k in models for cand_name in candidates_names if cand_name.startswith(k)},
             key=len,
             reverse=True,
         )
@@ -1340,6 +1507,24 @@ def _resolve_event_group(rec: dict[str, Any], card: dict[str, Any] | None) -> tu
     return (tool, model, family)
 
 
+def _event_has_cost_telemetry(rec: dict[str, Any]) -> bool:
+    """True when an event carries any token, USD, or ACU telemetry (zero-telemetry markers do not)."""
+    return bool(
+        _nonneg_int(rec.get("tokens")) > 0
+        or _nonneg_float(rec.get("cost_usd")) > 0.0
+        or _nonneg_float(rec.get("acus")) > 0.0
+    )
+
+
+def _resolve_event_stage(rec: dict[str, Any], card: dict[str, Any] | None, raw_uid: str) -> str:
+    """Resolve an event's stage; legacy lifecycle-marker stages defer to the card's real stage."""
+    raw_stage = str(rec.get("stage") or "").strip().upper()
+    card_stage = (card["stage"] if card else "") or _infer_stage_from_card_id(raw_uid)
+    if raw_stage and raw_stage not in LIFECYCLE_MARKER_STAGES:
+        return raw_stage
+    return card_stage or raw_stage
+
+
 def compute_finops_leaderboard(
     repo_root: Path | str,
     epic_filter: str | None = None,
@@ -1414,6 +1599,10 @@ def compute_finops_leaderboard(
                 "first_pass_cards": set(),
                 "cycle_times": [],
                 "cost_source_counts": collections.Counter(),
+                "metered_source_counts": collections.Counter(),
+                "metered_events": 0,
+                "unmetered_events": 0,
+                "metered_cards": set(),
                 "explicit_usd": 0.0,
                 "estimated_usd": 0.0,
             }
@@ -1447,6 +1636,9 @@ def compute_finops_leaderboard(
     summary_claims = 0
     summary_stalls = 0
     summary_cards_touched: set[str] = set()
+    summary_metered_cards: set[str] = set()
+    summary_metered_events = 0
+    summary_unmetered_events = 0
 
     for rec in resolved_records:
         card = rec["_card"]
@@ -1478,7 +1670,7 @@ def compute_finops_leaderboard(
             continue
 
         gk = _resolve_event_group(rec, card)
-        st_name = rec["stage"].upper() if rec["stage"] else (card["stage"] if card else _infer_stage_from_card_id(raw_uid))
+        st_name = _resolve_event_stage(rec, card, raw_uid)
         grp = _get_group(gk)
         stg = _get_stage(st_name)
 
@@ -1499,6 +1691,16 @@ def compute_finops_leaderboard(
             summary_stalls += rec["event_count"]
 
         grp["cost_source_counts"][cs] += rec["event_count"]
+        if _event_has_cost_telemetry(rec):
+            grp["metered_events"] += rec["event_count"]
+            grp["metered_source_counts"][cs] += rec["event_count"]
+            summary_metered_events += rec["event_count"]
+            if card_key:
+                grp["metered_cards"].add(card_key)
+                summary_metered_cards.add(card_key)
+        else:
+            grp["unmetered_events"] += rec["event_count"]
+            summary_unmetered_events += rec["event_count"]
         if cost_source_known:
             grp["explicit_usd"] += ev_cost
         else:
@@ -1615,12 +1817,18 @@ def compute_finops_leaderboard(
         med_cycle = round(float(statistics.median(grp["cycle_times"])), 3) if grp["cycle_times"] else None
 
         counts = dict(grp["cost_source_counts"])
-        if len(counts) == 1:
-            primary_source = next(iter(counts.keys()))
-        elif counts:
-            primary_source = "mixed"
+        metered_counts = dict(grp["metered_source_counts"])
+        row_has_telemetry = grp["metered_events"] > 0
+        if counts and not row_has_telemetry:
+            primary_source = "unmetered"
         else:
-            primary_source = "unattributed"
+            primary_counts = metered_counts or counts
+            if len(primary_counts) == 1:
+                primary_source = next(iter(primary_counts.keys()))
+            elif primary_counts:
+                primary_source = "mixed"
+            else:
+                primary_source = "unattributed"
         sample_warning = (
             f"Low sample size (n={v_cards} verified cards; recommend n>={DEFAULT_MIN_SAMPLE_CARDS})"
             if v_cards < DEFAULT_MIN_SAMPLE_CARDS
@@ -1642,6 +1850,9 @@ def compute_finops_leaderboard(
             "first_pass_verify_rate": fp_rate,
             "retry_loop_rate": retry_rate,
             "median_cycle_seconds": med_cycle,
+            "has_cost_telemetry": row_has_telemetry,
+            "unmetered_cards": len(grp["cards_touched"] - grp["metered_cards"]),
+            "unmetered_events": grp["unmetered_events"],
             "cost_source_summary": {
                 "primary": primary_source,
                 "counts": counts,
@@ -1699,6 +1910,9 @@ def compute_finops_leaderboard(
         "redacted_private_events": redacted_private_events,
         "archived_events_count": archived_count,
         "live_events_count": live_count,
+        "has_cost_telemetry": summary_metered_events > 0,
+        "unmetered_cards": len(summary_cards_touched - summary_metered_cards),
+        "unmetered_events": summary_unmetered_events,
     }
 
     return {
@@ -1872,6 +2086,7 @@ def record_explicit_usage(
     source_fingerprint: str = "",
     acus: float = 0.0,
     now_epoch: float | None = None,
+    cost_source: str | None = None,
 ) -> dict[str, Any]:
     """Record an explicit FinOps usage event (including finite ``acus >= 0``)."""
     _validate_nonneg_finite_acus(acus)
@@ -1901,6 +2116,7 @@ def record_explicit_usage(
         source_fingerprint=source_fingerprint,
         acus=acus,
         now_epoch=now_epoch,
+        cost_source=cost_source,
     )
 
 

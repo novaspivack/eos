@@ -7288,6 +7288,50 @@ def _maybe_record_claim_usage(
         )
 
 
+_LIFECYCLE_MARKER_MODEL_ENV_VARS: tuple[str, ...] = (
+    "EOS_MODEL",
+    "ANTHROPIC_MODEL",
+    "CLAUDE_MODEL",
+    "OPENAI_MODEL",
+    "CODEX_MODEL",
+    "GEMINI_MODEL",
+    "GOOGLE_MODEL",
+)
+
+
+def _lifecycle_marker_attribution(
+    card_uid: str,
+    card_meta: dict[str, Any] | None,
+    stage: str = "",
+) -> dict[str, str]:
+    """Resolve the real card stage plus known ``tool``/``model``/``model_family`` for a lifecycle marker.
+
+    Works for every IDE/agent tool: the card's recorded writer/session metadata wins, then
+    ``EOS_TOOL`` / ``EOS_MODEL`` (and vendor ``*_MODEL``) environment variables. Nothing is
+    guessed when neither source names a tool or model.
+    """
+    meta = card_meta if isinstance(card_meta, dict) else {}
+
+    def _s(key: str) -> str:
+        return str(meta.get(key) or "").strip()
+
+    eff_stage = _s("stage").upper() or str(stage or "").strip().upper()
+    if not eff_stage:
+        tail = str(card_uid or "").rsplit("/", 1)[-1].strip()
+        m_stage = re.match(r"^([A-Za-z0-9]+)-", tail)
+        eff_stage = m_stage.group(1).upper() if m_stage else ""
+    tool = _s("writer_tool") or _s("session_tool") or str(os.environ.get("EOS_TOOL") or "").strip()
+    model = _s("writer_model")
+    if not model:
+        for env_key in _LIFECYCLE_MARKER_MODEL_ENV_VARS:
+            env_val = str(os.environ.get(env_key) or "").strip()
+            if env_val:
+                model = env_val
+                break
+    family = _s("writer_model_family") or _s("model_family")
+    return {"stage": eff_stage, "tool": tool, "model": model, "model_family": family}
+
+
 def _record_lifecycle_usage_marker(
     board_root: Path,
     *,
@@ -7295,9 +7339,14 @@ def _record_lifecycle_usage_marker(
     actor: str,
     claim_epoch: int,
     attempt_outcome: str,
-    stage: str,
+    stage: str = "",
+    card_meta: dict[str, Any] | None = None,
 ) -> None:
-    """Best-effort FinOps lifecycle marker (skipped in synthetic non-git dirs without a ledger)."""
+    """Best-effort FinOps lifecycle marker (skipped in synthetic non-git dirs without a ledger).
+
+    Markers carry zero token/cost telemetry, so they are tagged ``cost_source='unattributed'``
+    (never ``explicit`` $0) and keep the card's real stage and known tool/model attribution.
+    """
     has_ledger = eos_device.usage_ledger_path(board_root).is_file()
     has_git = eos_worktree.resolve_git_common_dir(board_root) is not None
     if not has_ledger and not has_git:
@@ -7305,14 +7354,19 @@ def _record_lifecycle_usage_marker(
     try:
         import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
+        attrib = _lifecycle_marker_attribution(card_uid, card_meta, stage)
         _eos_finops_parsers.record_explicit_usage(
             board_root,
             kind="usage",
             card_uid=card_uid,
             tokens=0,
             cost_usd=0.0,
+            cost_source="unattributed",
             actor=actor,
-            stage=stage,
+            tool=attrib["tool"],
+            model=attrib["model"],
+            model_family=attrib["model_family"],
+            stage=attrib["stage"],
             claim_epoch=max(0, int(claim_epoch or 0)),
             attempt_outcome=attempt_outcome,
         )
@@ -8914,7 +8968,8 @@ def release_card(
             actor=rel_agent or "",
             claim_epoch=cur_epoch,
             attempt_outcome="verified_done",
-            stage="release",
+            stage=str(card.meta.get("stage") or ""),
+            card_meta=dict(card.meta),
         )
         try:
             import eos_board as _eos_board
@@ -10299,7 +10354,8 @@ def reclaim_card(
         actor=holder or actor,
         claim_epoch=old_epoch,
         attempt_outcome="rework_reclaim",
-        stage="reclaim",
+        stage=str(card_meta_copy.get("stage") or ""),
+        card_meta=card_meta_copy,
     )
     if dest_status == "todo":
         _emit_wake_events_best_effort(
@@ -17852,8 +17908,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     usg_rec.add_argument("--override-quota", action="store_true", help="human-only override: record usage without failing if per-card budget is exceeded")
     usg_rec.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     usg_rec.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
-    usg_ing = usg_sub.add_parser("ingest", help="opt-in bounded ingestion of local Claude Code / Codex JSONL session logs")
-    usg_ing.add_argument("--tool", default="all", choices=("claude", "codex", "all"), help="session source to ingest (default: all)")
+    usg_ing = usg_sub.add_parser("ingest", help="opt-in bounded read-only ingestion of local session logs (Claude Code, Codex, Antigravity, OpenCode)")
+    usg_ing.add_argument("--tool", default="all", choices=("claude", "codex", "antigravity", "opencode", "all"), help="session source to ingest (default: all discoverable local tools)")
     usg_ing.add_argument("--since", type=float, default=None, help="only inspect session logs modified within the last <hours>")
     usg_ing.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview ingested usage without writing .eos-local/usage_ledger.json")
     usg_ing.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
@@ -21633,12 +21689,14 @@ def main(argv: list[str] | None = None) -> int:
                 import eos_finops_parsers as _eos_finops_parsers  # noqa: PLC0415
 
                 primary_root = eos_worktree.resolve_primary_repo_root(repo_root)
-                tools_sel = ("claude", "codex") if args.tool == "all" else (args.tool,)
+                tools_sel = _eos_finops_parsers.SUPPORTED_INGEST_TOOLS if args.tool == "all" else (args.tool,)
+                scope_roots = [repo_root] if Path(repo_root).resolve() != Path(primary_root).resolve() else []
                 ing_res = _eos_finops_parsers.ingest_local_sessions(
                     primary_root,
                     tools=tools_sel,
                     since_hours=getattr(args, "since", None),
                     dry_run=bool(getattr(args, "dry_run", False)),
+                    scope_roots=scope_roots,
                 )
                 if args.as_json:
                     print(json.dumps(ing_res, indent=2))

@@ -111,7 +111,7 @@ python3 eos/epic.py usage record \
 # 2. Preview what local session logs would be ingested without writing .eos-local/usage_ledger.json
 python3 eos/epic.py usage ingest --tool all --since 24 --dry-run
 
-# 3. Ingest recent Claude Code & Codex session usage into the local ledger
+# 3. Ingest recent Claude Code, Codex, Antigravity & OpenCode session usage into the local ledger
 python3 eos/epic.py usage ingest --tool all --since 48
 ```
 
@@ -197,7 +197,9 @@ Every interactive mutation in `eos top` passes through the Lean 4–verified **`
 EOS keeps all token and cost records strictly local inside gitignored `.eos-local/usage_ledger.json` (`0600`)—never in tracked Git files and never transmitted over the network.
 
 - **Strictly opt-in & read-only on logs:** `eos usage ingest` never runs automatically in the background and never modifies IDE session files.
-- **Content-safe & bounded:** Parses token usage metadata only (never prompt/response prose), enforces file-size/line/count caps (`16 MiB` / `50,000` lines / `2,000` files), deduplicates via bounded cursor hashes (`512`), and **never touches binary `.pb` or SQLite files** (Antigravity `.pb` and OpenCode SQLite emit a structured `parse_warnings` note recommending `eos usage record` instead).
+- **Content-safe & bounded:** Parses token usage metadata only (never prompt/response prose), enforces file-size/line/count caps (`16 MiB` / `50,000` lines / `2,000` files), deduplicates via bounded cursor hashes (`512`), and **never touches binary `.pb` files** (they emit a structured `parse_warnings` note recommending `eos usage record` instead) and opens SQLite only through the isolated read-only OpenCode helper.
+- **Every IDE, one command:** `--tool all` covers Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`), Antigravity (native `transcript.jsonl` under `~/.gemini/antigravity/brain`, plus OTLP JSONL), and OpenCode (read-only SQLite). Antigravity transcripts are read for metrics only (`model`, token counts, timestamp, conversation ID) and are scoped to this repository by path mention or a known card/presence session ID. Other tools (Cursor, Windsurf, Cline, Roo, Devin) use `eos usage record`.
+- **Honest when there is no telemetry:** Lifecycle markers written by `release`/`reclaim` carry the card's real stage and are tagged `unattributed` with zero tokens. When a row has no token, cost, or ACU data at all, the Dashboard and leaderboard show `—` and `No telemetry` instead of a fake `$0.0000 Explicit` (`has_cost_telemetry: false`, `unmetered_cards`).
 - **ACUs & Loopback OTLP:** `eos usage record` accepts `--acus <N>` for Devin ACU accounting, and `eos usage otlp-listen` provides an opt-in loopback-only (`127.0.0.1`/`::1`) OTLP HTTP/JSON receiver.
 
 ### Pricing Precedence, Billing Modes & `DOC-15` Hygiene

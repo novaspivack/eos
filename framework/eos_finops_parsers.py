@@ -23,6 +23,7 @@ import inspect
 import json
 import math
 import os
+import re
 import secrets
 import socket
 import socketserver
@@ -192,11 +193,16 @@ def otlp_token_path(repo_root: Path | str) -> Path:
 
 
 def default_search_roots() -> dict[str, list[Path]]:
-    """Return default local session directories for v1 supported tools."""
+    """Return default local session directories for every locally-ingestable tool."""
     home = Path.home()
     return {
         "claude": [home / ".claude" / "projects"],
         "codex": [home / ".codex" / "sessions"],
+        "antigravity": [home / ".gemini" / "antigravity" / "brain"],
+        "opencode": [
+            home / ".local" / "share" / "opencode",
+            home / "Library" / "Application Support" / "opencode",
+        ],
     }
 
 
@@ -1262,6 +1268,250 @@ def parse_codex_jsonl(
         "lines_read": read_res["lines_read"],
         "parse_warnings": warnings,
         "context_session_id": ctx_sid,
+        "context_model": ctx_model,
+    }
+
+
+ANTIGRAVITY_TRANSCRIPT_FILENAME: str = "transcript.jsonl"
+_ANTIGRAVITY_TOKEN_KEYS: tuple[str, ...] = ("input_tokens", "cache_read_tokens", "output_tokens")
+
+
+def is_antigravity_transcript_path(path: Path | str) -> bool:
+    """True for ``<brain>/<conversation-id>/.system_generated/logs/transcript.jsonl`` (never ``transcript_full``)."""
+    parts = Path(path).parts
+    return (
+        len(parts) >= 4
+        and parts[-1] == ANTIGRAVITY_TRANSCRIPT_FILENAME
+        and parts[-2] == "logs"
+        and parts[-3] == ".system_generated"
+    )
+
+
+def _antigravity_conversation_id(path: Path | str) -> str:
+    parts = Path(path).parts
+    return parts[-4] if is_antigravity_transcript_path(path) else ""
+
+
+def _discover_antigravity_transcripts(
+    roots: Sequence[Path],
+    *,
+    max_files: int = DEFAULT_MAX_FILES_PER_TOOL,
+) -> tuple[list[tuple[Path, Path]], list[dict[str, Any]]]:
+    """Discover native Antigravity transcripts without walking the whole ``brain`` tree.
+
+    Looks only at ``<root>/<conversation-id>/.system_generated/logs/transcript.jsonl`` (and the same
+    layout when ``root`` is itself a conversation directory), with symlink/containment validation.
+    """
+    found: list[tuple[Path, Path]] = []
+    warnings: list[dict[str, Any]] = []
+    seen_real: set[Path] = set()
+    for raw_root in roots:
+        root = Path(raw_root).expanduser()
+        if not root.is_dir():
+            continue
+        candidates: list[Path] = [root / ".system_generated" / "logs" / ANTIGRAVITY_TRANSCRIPT_FILENAME]
+        try:
+            conv_dirs = sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+        except OSError as exc:
+            conv_dirs = []
+            warnings.append(
+                _make_warning(
+                    tool="antigravity",
+                    code="unreadable_root",
+                    message=f"Cannot list antigravity transcript root {root.name}: {exc.strerror or exc}",
+                    path=str(root),
+                )
+            )
+        candidates.extend(c / ".system_generated" / "logs" / ANTIGRAVITY_TRANSCRIPT_FILENAME for c in conv_dirs)
+        for cand in candidates:
+            if not cand.exists() and not cand.is_symlink():
+                continue
+            ok, real_cand, reason = _validate_contained_path(cand, root)
+            if not ok or real_cand is None:
+                warnings.append(
+                    _make_warning(
+                        tool="antigravity",
+                        code="symlink_rejected",
+                        message=f"Rejected antigravity transcript ({reason}): {cand.parent.parent.parent.name}",
+                        path=str(cand),
+                    )
+                )
+                continue
+            if real_cand in seen_real:
+                continue
+            seen_real.add(real_cand)
+            found.append((real_cand, root))
+            if len(found) >= max_files:
+                warnings.append(
+                    _make_warning(
+                        tool="antigravity",
+                        code="max_files_reached",
+                        message=f"Stopped antigravity transcript discovery at max_files={max_files}",
+                        path=str(root),
+                    )
+                )
+                return found, warnings
+    return found, warnings
+
+
+def _antigravity_scope_pattern(scope_roots: Sequence[Path | str]) -> "re.Pattern[bytes] | None":
+    needles: list[bytes] = []
+    for raw in scope_roots:
+        for variant in {str(raw), os.path.realpath(str(raw))}:
+            variant = variant.rstrip("/\\")
+            if not variant:
+                continue
+            for form in (variant, variant.replace("/", "\\/"), variant.replace("\\", "\\\\")):
+                enc = re.escape(form.encode("utf-8"))
+                if enc not in needles:
+                    needles.append(enc)
+    if not needles:
+        return None
+    return re.compile(b"(?:" + b"|".join(needles) + b")(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_])")
+
+
+def _antigravity_transcript_in_scope(
+    real_path: Path,
+    scope_roots: Sequence[Path | str],
+    attr_index: dict[str, Any],
+    *,
+    max_scan_bytes: int = DEFAULT_MAX_FILE_BYTES,
+) -> bool:
+    """Scope a transcript to the target repo without retaining any transcript text.
+
+    In scope when the conversation id is a known card/presence session id, or when the resolved
+    repo root (or a linked worktree root) is mentioned anywhere in the first ``max_scan_bytes``.
+    The scan only tests membership; matched bytes are discarded immediately.
+    """
+    conv = _antigravity_conversation_id(real_path)
+    if conv and (conv in (attr_index.get("sid_to_uids") or {}) or conv in (attr_index.get("sid_to_actors") or {})):
+        return True
+    pattern = _antigravity_scope_pattern(scope_roots)
+    if pattern is None:
+        return False
+    overlap = 4096
+    scanned = 0
+    tail = b""
+    try:
+        with real_path.open("rb") as fh:
+            while scanned < max_scan_bytes:
+                chunk = fh.read(min(1024 * 1024, max_scan_bytes - scanned))
+                if not chunk:
+                    break
+                scanned += len(chunk)
+                window = tail + chunk
+                if pattern.search(window):
+                    return True
+                tail = window[-overlap:]
+    except OSError:
+        return False
+    return False
+
+
+def parse_antigravity_transcript_jsonl(
+    path: Path | str,
+    offset: int = 0,
+    *,
+    max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_lines_per_file: int = DEFAULT_MAX_LINES_PER_FILE,
+    allowed_root: Path | str | None = None,
+    initial_session_id: str = "",
+    initial_model: str = "",
+) -> dict[str, Any]:
+    """Read-only, metric-only parse of a native Antigravity ``transcript.jsonl``.
+
+    Only ``model``, ``input_tokens``, ``cache_read_tokens``, ``output_tokens``, ``created_at``,
+    ``step_index`` and the conversation id (``session_id``) are read from ``MODEL``/
+    ``PLANNER_RESPONSE`` turns. Prompt, reply, thinking, and tool text are never copied into events.
+    """
+    target = Path(path)
+    read_res = _iter_bounded_jsonl_lines(
+        target,
+        tool="antigravity",
+        offset=offset,
+        max_file_bytes=max_file_bytes,
+        max_lines_per_file=max_lines_per_file,
+        allowed_root=Path(allowed_root) if allowed_root is not None else None,
+    )
+    warnings: list[dict[str, Any]] = list(read_res["warnings"])
+    events: list[dict[str, Any]] = []
+    real_path_str = read_res["path"]
+    conv_id = _antigravity_conversation_id(real_path_str) or str(initial_session_id or "").strip()
+    ctx_model = str(initial_model or "").strip()
+
+    for rec in read_res["records"]:
+        obj: dict[str, Any] = rec["obj"]
+        line_no: int = rec["line_number"]
+        model = str(obj.get("model") or "").strip()
+        if model:
+            ctx_model = model
+        if str(obj.get("source") or "").strip().upper() != "MODEL":
+            continue
+        if str(obj.get("type") or "").strip().upper() != "PLANNER_RESPONSE":
+            continue
+        if not any(k in obj for k in _ANTIGRAVITY_TOKEN_KEYS):
+            continue
+
+        vals = {k: _nonneg_strict_int(obj.get(k)) for k in _ANTIGRAVITY_TOKEN_KEYS}
+        invalid = [k for k in _ANTIGRAVITY_TOKEN_KEYS if obj.get(k) is not None and vals[k] is None]
+        if invalid:
+            warnings.append(
+                _make_warning(
+                    tool="antigravity",
+                    code="invalid_usage_fields",
+                    message=(
+                        f"Antigravity transcript line {line_no} had non-integer/negative field(s) "
+                        f"{', '.join(invalid)}; skipped without fabrication"
+                    ),
+                    path=real_path_str,
+                    line=line_no,
+                )
+            )
+            continue
+        eff_in = vals["input_tokens"] or 0
+        eff_cr = vals["cache_read_tokens"] or 0
+        eff_out = vals["output_tokens"] or 0
+        total_tok = eff_in + eff_cr + eff_out
+        if total_tok <= 0:
+            continue
+
+        eff_model = model or ctx_model
+        raw_ts = obj.get("created_at")
+        ts_iso, ts_epoch = _parse_timestamp_fields(raw_ts)
+        step_raw = obj.get("step_index")
+        step_index = int(step_raw) if isinstance(step_raw, int) and not isinstance(step_raw, bool) and step_raw >= 0 else -1
+        fp_material = "\n".join(
+            ("antigravity", conv_id, str(step_index), ts_iso, eff_model, str(eff_in), str(eff_cr), str(eff_out))
+        )
+        events.append({
+            "tool": "antigravity",
+            "model": eff_model,
+            "model_family": eos_finops._normalize_model_family(eff_model or "antigravity"),
+            "session_id": conv_id,
+            "timestamp": ts_iso,
+            "ts_epoch": ts_epoch,
+            "step_index": step_index,
+            "input_tokens": eff_in,
+            "output_tokens": eff_out,
+            "cache_read_tokens": eff_cr,
+            "cache_creation_tokens": 0,
+            "tokens": total_tok,
+            "line_number": line_no,
+            "byte_offset": rec["byte_offset"],
+            "source_fingerprint": f"sha256:{hashlib.sha256(fp_material.encode('utf-8')).hexdigest()}",
+        })
+
+    return {
+        "tool": "antigravity",
+        "path": real_path_str,
+        "events": events,
+        "new_offset": read_res["new_offset"],
+        "inode": read_res["inode"],
+        "mtime_ns": read_res["mtime_ns"],
+        "size": read_res["size"],
+        "lines_read": read_res["lines_read"],
+        "parse_warnings": warnings,
+        "context_session_id": conv_id,
         "context_model": ctx_model,
     }
 
@@ -3445,7 +3695,7 @@ def _known_fingerprints(repo_root: Path) -> set[str]:
 
 def ingest_local_sessions(
     repo_root: Path | str,
-    tools: Sequence[str] | str = ("claude", "codex"),
+    tools: Sequence[str] | str = SUPPORTED_INGEST_TOOLS,
     since_hours: float | None = None,
     search_roots: dict[str, Any] | None = None,
     dry_run: bool = False,
@@ -3453,9 +3703,19 @@ def ingest_local_sessions(
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
     max_lines_per_file: int = DEFAULT_MAX_LINES_PER_FILE,
     now_epoch: float | None = None,
+    scope_roots: Sequence[Path | str] | None = None,
 ) -> dict[str, Any]:
-    """Strictly opt-in bounded ingestion of local Claude Code & Codex JSONL session logs."""
+    """Strictly opt-in bounded read-only ingestion of local session logs.
+
+    Covers Claude Code, Codex, Antigravity (native ``transcript.jsonl`` + OTLP JSONL), and OpenCode
+    (read-only SQLite) by default. Antigravity transcripts are scoped to ``repo_root`` (plus any extra
+    ``scope_roots`` such as linked worktrees) via path mention or known card/presence session ids.
+    """
     root = Path(repo_root).expanduser().resolve()
+    scope_root_list: list[Path] = [root]
+    for extra_scope in scope_roots or ():
+        if str(extra_scope or "").strip():
+            scope_root_list.append(Path(extra_scope).expanduser())
     ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
     if not math.isfinite(ref_epoch):
         raise ValueError("now_epoch must be finite.")
@@ -3649,7 +3909,27 @@ def ingest_local_sessions(
                 by_tool[tool_name] = tool_stats
                 continue
 
-            discovered, disc_warnings = _discover_tool_files(tool_name, tool_roots)
+            discovered: list[tuple[Path, Path]] = []
+            disc_warnings: list[dict[str, Any]] = []
+            transcript_files: set[Path] = set()
+            if tool_name != "antigravity":
+                discovered, disc_warnings = _discover_tool_files(tool_name, tool_roots)
+            if tool_name == "antigravity":
+                default_brain_roots = {
+                    Path(os.path.realpath(str(p))) for p in default_search_roots().get("antigravity", [])
+                }
+                otlp_roots = [
+                    r for r in tool_roots if Path(os.path.realpath(str(r))) not in default_brain_roots
+                ]
+                discovered, disc_warnings = _discover_tool_files(tool_name, otlp_roots)
+                discovered = [
+                    (rf, ar) for rf, ar in discovered if ".system_generated" not in rf.parts
+                ]
+                transcripts, tr_warnings = _discover_antigravity_transcripts(tool_roots)
+                disc_warnings = list(disc_warnings) + list(tr_warnings)
+                transcript_files = {rf for rf, _ar in transcripts}
+                discovered = list(discovered) + transcripts
+                tool_stats["skipped_out_of_scope"] = 0
             if disc_warnings:
                 warnings.extend(disc_warnings)
                 tool_stats["warnings"] += len(disc_warnings)
@@ -3669,10 +3949,41 @@ def ingest_local_sessions(
                 if cutoff_epoch is not None and float(st.st_mtime) < cutoff_epoch:
                     continue
 
-                files_scanned += 1
-                tool_stats["files_scanned"] += 1
+                is_transcript = real_file in transcript_files
+                file_parser = parse_antigravity_transcript_jsonl if is_transcript else parser_fn
                 file_key = str(real_file)
                 prev = state_files.get(file_key) if isinstance(state_files.get(file_key), dict) else {}
+                scope_ok = True
+                if is_transcript:
+                    if prev.get("scope_ok") is False:
+                        if (
+                            eos_finops._nonneg_int(prev.get("inode")) == int(st.st_ino)
+                            and eos_finops._nonneg_int(prev.get("size")) == int(st.st_size)
+                            and eos_finops._nonneg_int(prev.get("mtime_ns")) == int(st.st_mtime_ns)
+                        ):
+                            tool_stats["skipped_out_of_scope"] += 1
+                            continue
+                        prev = {}
+                    if prev.get("scope_ok") is not True:
+                        scope_ok = _antigravity_transcript_in_scope(
+                            real_file, scope_root_list, attr_index, max_scan_bytes=max_file_bytes
+                        )
+                    if not scope_ok:
+                        tool_stats["skipped_out_of_scope"] += 1
+                        if not dry_run:
+                            neg_rec = {
+                                "inode": int(st.st_ino),
+                                "size": int(st.st_size),
+                                "mtime_ns": int(st.st_mtime_ns),
+                                "scope_ok": False,
+                            }
+                            if state_files.get(file_key) != neg_rec:
+                                state_files[file_key] = neg_rec
+                                state_dirty = True
+                        continue
+
+                files_scanned += 1
+                tool_stats["files_scanned"] += 1
 
                 prev_inode = eos_finops._nonneg_int(prev.get("inode"))
                 prev_offset = eos_finops._nonneg_int(prev.get("offset"))
@@ -3695,7 +4006,7 @@ def ingest_local_sessions(
                 if prev and prev_inode == cur_inode and cur_size == start_offset and prev_mtime_ns == cur_mtime_ns:
                     continue
 
-                parsed = parser_fn(
+                parsed = file_parser(
                     real_file,
                     offset=start_offset,
                     max_file_bytes=max_file_bytes,
@@ -3797,6 +4108,8 @@ def ingest_local_sessions(
                         "session_id": parsed["context_session_id"],
                         "model": parsed["context_model"],
                     }
+                    if is_transcript:
+                        next_rec["scope_ok"] = True
                     if state_files.get(file_key) != next_rec:
                         state_files[file_key] = next_rec
                         state_dirty = True
@@ -3840,8 +4153,13 @@ def record_explicit_usage(
     source_fingerprint: str = "",
     acus: float = 0.0,
     now_epoch: float | None = None,
+    cost_source: str | None = None,
 ) -> dict[str, Any]:
-    """Explicit ``eos usage record`` helper resolving optional pricing & model metadata cleanly."""
+    """Explicit ``eos usage record`` helper resolving optional pricing & model metadata cleanly.
+
+    ``cost_source`` may override the default ``explicit`` tag when ``cost_usd`` is supplied
+    (e.g. ``unattributed`` for zero-telemetry lifecycle markers).
+    """
     root = Path(repo_root).expanduser().resolve()
     clean_in = eos_device._validate_nonneg_int_arg(input_tokens, "input_tokens")
     clean_out = eos_device._validate_nonneg_int_arg(output_tokens, "output_tokens")
@@ -3869,6 +4187,13 @@ def record_explicit_usage(
     if cost_usd is not None:
         eff_cost = eos_device._validate_nonneg_float_arg(cost_usd, "cost_usd")
         eff_cost_source = "explicit"
+        if cost_source is not None and str(cost_source).strip():
+            eff_cost_source = str(cost_source).strip().lower()
+            if eff_cost_source not in eos_finops.VALID_COST_SOURCES:
+                raise ValueError(
+                    f"Invalid cost_source {eff_cost_source!r} (expected one of "
+                    f"{', '.join(eos_finops.VALID_COST_SOURCES)})"
+                )
     else:
         est = eos_finops.estimate_event_cost(
             root,
