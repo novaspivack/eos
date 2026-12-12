@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
-# EOS 快速开始（2 分钟上手 — `v1.10.3`）
+<!-- eos-i18n-source-sha256: 2a9e6c9d903d372d643c969406304fa87084358f830c68980571dd3883555178 -->
+# EOS 快速开始（2 分钟上手 — `v1.10.4`）
 
 > [!TIP]
 > **🌐 入口语言（8 种）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 **简体中文** · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **EOS 是智能体神经系统。**
 > **突破性的跨平台 AI 智能体与集群协同层。**
 
-**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**EOS（Epic Operating System）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 EOS 七大工作流之一的工程师（`v1.10.3` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#1103--2026-12-11)）。
+**在两分钟内为你在用的 AI 编程智能体全面赋能——零云服务器、零数据库、无需强制 API 密钥。** 你的编程模型与 IDE 是**大脑**；**EOS（Epic Operating System）**则在你的仓库内部通过纯 Git 文件将它们连接起来，为跨对话、跨 IDE、跨机器的孤立智能体赋予共享记忆、`$0` 本地反射机制、防碰撞协同以及安全稳态。**默认采用轻量核心——所有专家人格（Personas）、团队、可组合工作流、辩证小组（Panels）、门控与模型路由均为 100% 按需启用（opt-in）。** 本指南同时适用于先体验内置演示项目的首次评估者，以及准备配置 EOS 七大工作流之一的工程师（`v1.10.4` 发布说明见 [CHANGELOG.md](../../CHANGELOG.md#1104--2026-12-12)）。
 
 > **前置条件：** 你的项目必须是一个运行在 macOS 或 Linux 上、配备 **Python 3.10+** 与 `PyYAML` 的 **Git 仓库**（`git init`）。
 
@@ -315,7 +315,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 探索包含 16 个 Epic 的**演示项目（Demo Project）**，查看内置卡片模板与循环蓝图，在 30 秒**碰撞实验室（Collision Lab）**中压测跨 IDE 协同，或在本地运行 EOS 的静态 AST 与形式化验证检查（[验证报告](../../docs/VERIFICATION.md) · [形式化验证手册](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
 
 ```sh
-# 1. 游览包含 16 个 Epic 的演示项目（Demo Project），并查看 25 个卡片模板 / 9 个治理授权模板 / 18 个循环蓝图 / 3 个起始工作流 / 4 个团队 / 12 个可选人格
+# 1. 游览包含 16 个 Epic 的演示项目（Demo Project），并查看 28 个卡片模板 / 9 个治理授权模板 / 19 个循环蓝图 / 4 个起始工作流 / 5 个团队 / 13 个可选人格
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json

@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
-# EOS クイックスタート（2分で完了 — `v1.10.3`）
+<!-- eos-i18n-source-sha256: 2a9e6c9d903d372d643c969406304fa87084358f830c68980571dd3883555178 -->
+# EOS クイックスタート（2分で完了 — `v1.10.4`）
 
 > [!TIP]
 > **🌐 フロントドア言語（8 言語）：** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 **日本語** · 🇰🇷 [한국어](QUICKSTART.ko.md) · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **EOS はエージェント型神経系（Agentic Nervous System）です。**
 > **AI エージェントとスウォームのための画期的なクロスプラットフォーム協調レイヤー。**
 
-**すでにお使いの AI コーディングエージェントを 2 分以内に超強化 — クラウドサーバー不要、データベース不要、必須 API キーもゼロです。** お使いのコーディングモデルと IDE が**頭脳**であり、**EOS（Epic Operating System）**はリポジトリ内のプレーンな Git ファイルでそれらを結び、チャット・IDE・マシンをまたいで孤立していたエージェントに共有メモリ、`$0` ローカル反射神経、衝突防止型の協調、そして安全ホメオスタシスをもたらします。**デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。** このガイドは、同梱ショーケースを試す初めての方から、EOS の 7 つのワークフローのいずれかを構築するエンジニアまでを対象としています（`v1.10.3` のリリースノートは [CHANGELOG.md](../../CHANGELOG.md#1103--2026-12-11) をご覧ください）。
+**すでにお使いの AI コーディングエージェントを 2 分以内に超強化 — クラウドサーバー不要、データベース不要、必須 API キーもゼロです。** お使いのコーディングモデルと IDE が**頭脳**であり、**EOS（Epic Operating System）**はリポジトリ内のプレーンな Git ファイルでそれらを結び、チャット・IDE・マシンをまたいで孤立していたエージェントに共有メモリ、`$0` ローカル反射神経、衝突防止型の協調、そして安全ホメオスタシスをもたらします。**デフォルトは軽量コア — すべてのペルソナ、チーム、コンポーザブルワークフロー、パネル、ゲート、モデルルーティングは 100% オプトインです。** このガイドは、同梱ショーケースを試す初めての方から、EOS の 7 つのワークフローのいずれかを構築するエンジニアまでを対象としています（`v1.10.4` のリリースノートは [CHANGELOG.md](../../CHANGELOG.md#1104--2026-12-12) をご覧ください）。
 
 > **前提条件：** プロジェクトが **Git リポジトリ**（`git init`）であり、macOS または Linux 上で **Python 3.10+** と `PyYAML` が動作している必要があります。
 
@@ -315,7 +315,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 16 エピックの **Demo Project** を探索したり、組み込みカードテンプレートやループブループリントを確認したり、30 秒の **Collision Lab** でライブマルチ IDE 協調のストレステストを行ったり、EOS の静的 AST・形式的検証チェックをローカルで実行したりできます（[検証レポート](../../docs/VERIFICATION.md) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）。
 
 ```sh
-# 1. 16 エピックの Demo Project を体験し、25 個のカードテンプレート / 9 個のガバナンステンプレート / 18 個のループブループリント / 3 個のスターターワークフロー / 4 チーム / 12 個のオプションペルソナを確認
+# 1. 16 エピックの Demo Project を体験し、28 個のカードテンプレート / 9 個のガバナンステンプレート / 19 個のループブループリント / 4 個のスターターワークフロー / 5 チーム / 13 個のオプションペルソナを確認
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json

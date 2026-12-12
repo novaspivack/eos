@@ -1,6 +1,6 @@
 <!-- eos-i18n-source: QUICKSTART.md -->
-<!-- eos-i18n-source-sha256: 3be18df85de24068e389906d219617e808472b8c01d06f2e29d68956fa62ed90 -->
-# EOS 빠른 시작 (2분 — `v1.10.3`)
+<!-- eos-i18n-source-sha256: 2a9e6c9d903d372d643c969406304fa87084358f830c68980571dd3883555178 -->
+# EOS 빠른 시작 (2분 — `v1.10.4`)
 
 > [!TIP]
 > **🌐 프론트 도어 언어 (8개):** 🇺🇸 [English](../../QUICKSTART.md) · 🇨🇳 [简体中文](QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](QUICKSTART.ja.md) · 🇰🇷 **한국어** · 🇪🇸 [Español](QUICKSTART.es.md) · 🇧🇷 [Português](QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](QUICKSTART.de.md) · 🇫🇷 [Français](QUICKSTART.fr.md)
@@ -10,7 +10,7 @@
 > **EOS는 에이전틱 신경계(Agentic Nervous System)입니다.**
 > **AI 에이전트와 스웜을 위한 획기적인 크로스 플랫폼 협업 레이어입니다.**
 
-**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **EOS(Epic Operating System)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 EOS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v1.10.3` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#1103--2026-12-11) 참고).
+**이미 비용을 지불하고 있는 AI 코딩 에이전트를 2분 이내에 초강력하게 업그레이드하세요 — 클라우드 서버도, 데이터베이스도, 필수 API 키도 필요 없습니다.** 여러분의 코딩 모델과 IDE가 **두뇌**라면, **EOS(Epic Operating System)**는 저장소 내부의 순수 Git 파일로 이들을 연결하여 채팅, IDE, 머신 전반에 흩어진 고립된 에이전트들에게 공유 메모리, `$0` 로컬 반사 신경, 충돌 방지 조율, 안전 항상성(safety homeostasis)을 부여합니다. **기본은 경량 코어입니다 — 모든 페르소나, 팀, 조합형 워크플로, 패널, 게이트 및 모델 라우팅은 100% 선택 사항(opt-in)입니다.** 이 가이드는 번들 쇼케이스를 처음 체험해 보는 평가자와 EOS의 7가지 워크플로 중 하나를 설정하려는 엔지니어 모두를 위한 문서입니다(`v1.10.4` 릴리스 노트는 [CHANGELOG.md](../../CHANGELOG.md#1104--2026-12-12) 참고).
 
 > **사전 요구 사항:** 프로젝트가 macOS 또는 Linux 환경에서 **Python 3.10+** 및 `PyYAML`을 실행하는 **Git 저장소**(`git init`)여야 합니다.
 
@@ -315,7 +315,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 16-에픽 **데모 프로젝트(Demo Project)**를 둘러보고, 내장 카드 템플릿과 루프 블루프린트를 살펴보며, 30초 **충돌 실험실(Collision Lab)**에서 실시간 멀티 IDE 조율을 스트레스 테스트하거나 EOS의 정적 AST 및 정형 검증 검사를 로컬에서 실행해 보세요([검증 보고서](../../docs/VERIFICATION.md) · [정형 검증 핸드북](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
-# 1. 16-에픽 데모 프로젝트 둘러보기 및 25개 카드 템플릿 / 9개 거버넌스 템플릿 / 18개 루프 블루프린트 / 3개 스타터 워크플로 / 4개 팀 / 12개 선택적 페르소나 점검
+# 1. 16-에픽 데모 프로젝트 둘러보기 및 28개 카드 템플릿 / 9개 거버넌스 템플릿 / 19개 루프 블루프린트 / 4개 스타터 워크플로 / 5개 팀 / 13개 선택적 페르소나 점검
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json
