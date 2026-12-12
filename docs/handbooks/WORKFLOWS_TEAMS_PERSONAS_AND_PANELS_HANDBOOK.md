@@ -32,7 +32,7 @@ When a project grows beyond a single developer or simple task loop, you can sele
 | **Layer 1: Specialist Persona** | Scopes one card or session to a non-code or read-only specialty with enforced `allowed_write_paths` | `epic.py personas enable <slug>` or `--persona <slug>` | Security reviews, specs, research spikes, docs sync, or repo mapping | Small code tasks where one coding agent handles code + tests directly |
 | **Layer 2: Named Agent Team** | Bundles a cohesive roster (AI specialists + `human:<handle>` seats) as a reusable default for an epic or workflow | `epic.py teams enable <slug>` or `team: <slug>` | Multi-role product discovery, SDLC delivery, R&D labs, or cross-epic governance | Ad-hoc 1–2 card epics where team attribution adds no clarity |
 | **Layer 3: Dialectical Panel** | Runs `3–10` moderated rounds across `>= 3` seats (catalog, ad-hoc, and/or live human) to stress-test hard choices | `/eos-panel` or `epic.py panel apply` | Architectural forks, Tiger Team crises, board/management reviews, or UX panels | Straightforward decisions settled in a single spec or `DEC-*` note |
-| **Layer 4: Composable Workflow** | Expands nested pure-YAML DAGs (`include_workflow:`) and bounded `loop:` gates into dependency-wired EOS cards | `/eos-flow` or `epic.py workflow apply` | Repeatable multi-stage pipelines (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) | One-off features where `epic.py new` (2–5 manual cards) is faster |
+| **Layer 4: Composable Workflow** | Expands nested pure-YAML DAGs (`include_workflow:`) and bounded `loop:` gates into dependency-wired EOS cards | `/eos-flow` or `epic.py workflow apply` | Repeatable multi-stage pipelines (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) | One-off features where `epic.py new` (2–5 manual cards) is faster |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -71,7 +71,7 @@ Suppose a team needs to design, stress-test, and ship a new multi-tenant rate li
 Inspect the catalog first (100% read-only), review a persona's `allowed_write_paths` and model tier, and enable only the roles you want in `eos/eos_repo_config.yaml`:
 
 ```bash
-# List all 12 built-in specialist personas (plus any repo-local personas)
+# List all 13 built-in specialist personas (plus any repo-local personas)
 python3 eos/epic.py personas catalog
 
 # Inspect a specific persona definition and containment rules
@@ -95,7 +95,7 @@ python3 eos/epic.py personas disable security_auditor
 Named Teams let you enable a cohesive set of catalog personas in one step and attach a default team roster to epics, workflows, or individual steps:
 
 ```bash
-# List the 4 built-in teams (and any custom teams under eos/templates/teams/)
+# List the 5 built-in teams (and any custom teams under eos/templates/teams/)
 python3 eos/epic.py teams list
 
 # Inspect a team's lead, members, and default workflow
@@ -143,6 +143,9 @@ python3 eos/epic.py workflow plan full-sdlc-delivery --epic specs/EPIC_001_APP -
 # Dry-run apply first, then materialize atomically under epic_lock
 python3 eos/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --dry-run
 python3 eos/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --enable-personas
+
+# Design-led UI/UX work: direction sprint -> owner pick -> design loop -> hardening -> sign-off
+python3 eos/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --var surface="Quota Dashboard" --team design_studio
 ```
 
 ### Step 5: Evaluate Bounded Loops and `$0` Methodology Recommendations
@@ -167,9 +170,9 @@ python3 eos/epic.py methodology recommend --epic specs/EPIC_001_APP --card S1-03
 
 ## 5. Full Technical Specification & Reference Details
 
-### 5.1 The `12` Opt-In Specialist Personas & Read-Only Containment
+### 5.1 The `13` Opt-In Specialist Personas & Read-Only Containment
 
-All 12 built-in personas in `framework/eos_templates/personas/*.yaml` set `can_edit_code: false`. File-write containment is enforced mechanically across `claim`, `release`, `epic.py check-pr`, and Autopilot via `is_safe_non_code_path()` in `framework/eos_security.py`, and the assigned `persona` slug is bound inside `canonical_card_execution_hash()`.
+All 13 built-in personas in `framework/eos_templates/personas/*.yaml` set `can_edit_code: false`. File-write containment is enforced mechanically across `claim`, `release`, `epic.py check-pr`, and Autopilot via `is_safe_non_code_path()` in `framework/eos_security.py`, and the assigned `persona` slug is bound inside `canonical_card_execution_hash()`.
 
 | Persona Slug | Role | `can_edit_code` | `allowed_write_paths` | Recommended Tier | Key Behavioral Contract |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -178,6 +181,7 @@ All 12 built-in personas in `framework/eos_templates/personas/*.yaml` set `can_e
 | `breakthrough_strategist` | `strategist` | `false` | `["docs/research/**", "specs/**/reports/**"]` | `frontier` | Runs Discovery (4-bin foundations, Assumption Ledger, kill tests), Scientific Debugging, or Innovation novelty checks (`composable_capability: true`) |
 | `codebase_mapper` | `mapper` | `false` | `["docs/REPO_MAP.md"]` | `standard` | Documents modules, entrypoints, configs, and test suites strictly in `docs/REPO_MAP.md` |
 | `domain_expert` | `specialist` | `false` | `["docs/**", "specs/**"]` | `frontier` | Evaluates domain invariants, terminology, regulatory constraints, and edge cases (`composable_capability: true`) |
+| `product_designer` | `designer` | `false` | `["specs/**", "docs/**"]` | `standard` | Runs multi-direction visual and IA exploration (`design-direction-sprint`): precedent lookup (Mobbin when installed, else local `refs_dir`, else tagged `Judgement:`), code-grounded noise audit, offline direction portfolio, and app-wide pattern spine; writes design contracts only and never edits production code |
 | `program_manager` | `coordinator` | `false` | `["specs/**", "docs/**"]` | `frontier` | Coordinates cross-epic DAGs, sentinel waves, milestones, safe bulk updates, and weekly digests |
 | `requirements_analyst` | `analyst` | `false` | `["specs/**"]` | `standard` | Captures user stories, non-goals, and testable Gherkin `Given/When/Then` criteria (`default_ac_format: gherkin`) |
 | `researcher` | `researcher` | `false` | `["docs/research/**", "specs/**/reports/**"]` | `standard` | Composable on-demand researcher (`composable_capability: true`) governed by `research_access` (`local_only` default, `related_repos`, or `web_and_apis`) |
@@ -216,16 +220,17 @@ python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP --no-repo-map
 
 ---
 
-### 5.2 The `4` Named Agent Teams & First-Class Human Seats
+### 5.2 The `5` Named Agent Teams & First-Class Human Seats
 
 Built-in teams live in `framework/eos_templates/teams/*.yaml`:
 
 | Team Slug | Lead | Members | Default Workflow / Blueprint | Best For |
 | :--- | :--- | :--- | :--- | :--- |
 | `core_delivery` | `solutions_architect` | `solutions_architect`, `requirements_analyst`, `backlog_decomposer`, `security_auditor`, `technical_writer` | `full-sdlc-delivery` | End-to-end engineering delivery alongside coding workers |
-| `product_discovery` | `requirements_analyst` | `requirements_analyst`, `domain_expert`, `solutions_architect`, `backlog_curator` | `product-onramp` | Turning open-ended product goals into verified specs and curated DAGs |
+| `product_discovery` | `requirements_analyst` | `requirements_analyst`, `domain_expert`, `solutions_architect`, `product_designer`, `backlog_curator` | `product-onramp` | Turning open-ended product goals into verified specs and curated DAGs |
 | `program_governance` | `program_manager` | `program_manager`, `security_auditor`, `backlog_curator`, `technical_writer` | `nested-program` | Multi-epic portfolio coordination, hygiene, releases, and docs stewardship |
 | `research_lab` | `scientist` | `scientist`, `researcher`, `breakthrough_strategist`, `domain_expert` | `research-to-spec` | Theoretical, empirical, and breakthrough R&D campaigns |
+| `design_studio` | `product_designer` | `product_designer`, `requirements_analyst`, `researcher`, `solutions_architect` | `design-to-delivery` | UI/UX direction exploration, IA overhauls, and app-wide pattern systems from precedent through hardened delivery |
 
 #### Attaching Teams Across Epics, Workflows & Steps
 
@@ -330,13 +335,14 @@ A workflow YAML (`framework/eos_templates/workflows/*.yaml` or `eos/templates/wo
 - **Conditional steps (`when: "var=value"` or `!=`):** Prune optional branches statically at plan/apply time.
 - **Scoped variable passing (`vars:`):** Pass parent variables into child workflows with `{{var}}` substitution.
 
-#### Built-In Starter Workflows (`3`)
+#### Built-In Starter Workflows (`4`)
 
 | Workflow Slug | Team Default | Composed Pipeline |
 | :--- | :--- | :--- |
 | `research-to-spec` | `research_lab` | `breakthrough-discovery` → `dialectical-panel` → `spec_lock` → `plan_gate` |
 | `full-sdlc-delivery` | `core_delivery` | `product-onramp` (excl. `signoff`) → `rigorous-design-loop` (excl. `signoff`) → `cross-seam-hunt` → `docs_sync` → `qa_gate` |
 | `iterative-refinement-loop` | *(none)* | Bounded `loop:` (`max_iterations: 3`, `evaluator-optimizer` excl. `monotonic_exit`) → `stall_escalation_check` (`on_stall: dialectical-panel`) → `monotonic_exit` |
+| `design-to-delivery` | `design_studio` | `design-direction-sprint` (excl. `build_handoff`) → `rigorous-design-loop` (excl. `brief`, `signoff`) → `cross-seam-hunt` → `delivery_gate` (`human-gate`) |
 
 #### Static Cycle, Depth, Card, Loop & Security Guards
 
@@ -410,7 +416,7 @@ Cards created from a `loop:` workflow carry structured `loop_contract` metadata 
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full catalog of `25` card templates, `9` mandate templates, `18` nested-loop blueprints, and UI Highlight Decks
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — Full catalog of `28` card templates, `9` mandate templates, `19` nested-loop blueprints, and UI Highlight Decks
 - **[Breakthrough Discovery & Roadblock-Breaking Handbook](BREAKTHROUGH_DISCOVERY_HANDBOOK.md)** — Deep dive into the 8 roadblock-breaking strategies and `breakthrough-discovery`
 - **[Rigorous Design Methodology (`/eos-design`) Handbook](RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)** — Multi-critic design loops and live Visual QA
 - **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt-in `plan_gate`, `qa_gate`, Gherkin AC enforcement, Reviewer Sandbox, and Remote CAS Leases

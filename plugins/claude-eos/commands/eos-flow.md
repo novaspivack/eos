@@ -14,7 +14,7 @@ Workflow slug, topic, or options (optional): `$ARGUMENTS`
    python3 eos/epic.py workflow list
    python3 eos/epic.py workflow plan <workflow-slug> --var topic="<topic>"
    ```
-   Starter workflows: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`. Optional named teams (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`): `python3 eos/epic.py teams list`.
+   Starter workflows: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`. Optional named teams (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`, `design_studio`): `python3 eos/epic.py teams list`.
 2. **Apply atomically under `epic_lock` (cycle-checked, bounded depth/cards/loops):**
    ```sh
    python3 eos/epic.py workflow apply <workflow-slug> --epic <EPIC_DIR> --var topic="<topic>" --dry-run

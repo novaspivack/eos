@@ -1,4 +1,4 @@
-# EOS Quick Start (2 Minutes — `v1.10.3`)
+# EOS Quick Start (2 Minutes — `v1.10.4`)
 
 > [!TIP]
 > **🌐 Front-Door Languages (8):** 🇺🇸 **English** · 🇨🇳 [简体中文](docs/i18n/QUICKSTART.zh-CN.md) · 🇯🇵 [日本語](docs/i18n/QUICKSTART.ja.md) · 🇰🇷 [한국어](docs/i18n/QUICKSTART.ko.md) · 🇪🇸 [Español](docs/i18n/QUICKSTART.es.md) · 🇧🇷 [Português](docs/i18n/QUICKSTART.pt-BR.md) · 🇩🇪 [Deutsch](docs/i18n/QUICKSTART.de.md) · 🇫🇷 [Français](docs/i18n/QUICKSTART.fr.md)
@@ -8,7 +8,7 @@
 > **EOS is the agentic nervous system.**
 > **A breakthrough cross-platform coordination layer for AI agents and swarms.**
 
-**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1103--2026-12-11) for `v1.10.3` release notes).
+**Supercharge the AI coding agents you already pay for in under two minutes — with zero cloud server, zero database, and zero mandatory API keys.** Your coding models and IDEs are the **brains**; **EOS (Epic Operating System)** connects them in plain Git files inside your repository, giving isolated agents across chats, IDEs, and machines shared memory, `$0` local reflexes, collision-proof coordination, and safety homeostasis. **Lightweight core by default — all personas, teams, composable workflows, panels, gates, and model routing are 100% opt-in.** This guide is for both first-time evaluators trying the bundled showcase and engineers setting up any of EOS's seven workflows (see [CHANGELOG.md](CHANGELOG.md#1104--2026-12-12) for `v1.10.4` release notes).
 
 > **Prerequisite:** Your project must be a **Git repository** (`git init`) running **Python 3.10+** with `PyYAML` on macOS or Linux.
 
@@ -314,7 +314,7 @@ python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writabl
 Explore the 16-epic **Demo Project**, inspect built-in card templates and loop blueprints, stress-test live multi-IDE coordination in a 30-second **Collision Lab**, or run EOS's static AST and formal verification checks locally ([Verification Report](docs/VERIFICATION.md) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)).
 
 ```sh
-# 1. Tour the 16-epic Demo Project and inspect 25 card templates / 9 mandate templates / 18 loop blueprints / 3 starter workflows / 4 teams / 12 optional personas
+# 1. Tour the 16-epic Demo Project and inspect 28 card templates / 9 mandate templates / 19 loop blueprints / 4 starter workflows / 5 teams / 13 optional personas
 python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 python3 framework/epic.py template list
 python3 framework/epic.py mandate templates --json

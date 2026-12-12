@@ -256,7 +256,7 @@ The bundled `rules/AGENTS.md` pointer rule stays ultra-lean (4 short rules) and 
 | **`/eos-plan`** | Turn a goal into a numbered `EPIC_<EEE>_<XXX>` with Master Orchestration, child specs, DAG-wired cards, and `validate --strict` |
 | **`/eos-crucible`** | Multi-angle Adversarial Crucible — parallel read-only specialist review, Round-2 cross-examination, durable cards, and numbered decisions |
 | **`/eos-panel`** | Multi-round Dialectical Panel (`3–10` moderated rounds, `>= 3` members, default `5`) with catalog, ad-hoc, and live human participant seats (`human_role`, `turn_mode`) |
-| **`/eos-flow`** | Preview and apply opt-in composable & bounded-recursive workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) + named teams |
+| **`/eos-flow`** | Preview and apply opt-in composable & bounded-recursive workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) + named teams |
 | **`/eos-audit`** | Cold read-only Cross-Seam Bug Hunt, Skeptic QA, and Cold-Eye/Align audit citing `path:line` (`P0`/`P1`/`P2`) |
 | **`/eos-harden`** | Architectural Hardening & Formal Verification pass — single-owner state machines, AST ratchets, stdlib chaos fuzzing, Lean 4 / TLA+ |
 | **`/eos-design`** | Rigorous multi-domain design loop (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`) with `>= 2` cold role-matched critics and optional `modern-web-guidance` |
@@ -377,7 +377,7 @@ python3 eos/epic.py lease revoke S1-01 --epic specs/EPIC_001_APP --actor owner -
 
 - **[Webhooks, Automation Bridges & Mobile Relay Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed webhooks (`epic.py notify`), inbound `eos-intake`, Zapier/IFTTT/n8n, and mobile approval relays.
 - **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Turnkey `epic.py gh work-issue`, `eos-fork-coordinator.yml`, `PreToolUse` card guard (`eos_card_guard.py`), and `plan_gate`/`qa_gate`.
-- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `/eos-panel`, `/eos-flow`, `12` opt-in specialist personas, and `4` named agent teams.
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `/eos-panel`, `/eos-flow`, `13` opt-in specialist personas, and `5` named agent teams.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Complete MCP tool matrix, profiles (`readonly`/`cos`/`full`), `8` `eos://` resources, `--client` presets, and CoS prompts.
 - **[Installation & Upgrade Guide](../INSTALLATION.md)** — Global Trusted CLI setup, `.gitignore` rules, and CI validation templates.
 - **[Agent Terminal Permissions](../AGENT_PERMISSIONS.md)** — Defensive Allow/Deny presets for Antigravity, Claude Code, Codex, Grok Build, and Grok Bot.

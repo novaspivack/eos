@@ -8086,7 +8086,7 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
             name="eos_personas_catalog",
             tier="read",
             effect_class="read",
-            description="List the 12-persona opt-in specialist catalog and enabled status in eos_repo_config.yaml (strictly read-only).",
+            description="List the 13-persona opt-in specialist catalog and enabled status in eos_repo_config.yaml (strictly read-only).",
             input_schema=_schema({}),
             handler=_tool_personas_catalog,
         ),

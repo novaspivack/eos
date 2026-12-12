@@ -1,6 +1,6 @@
 # EOS Platform Architecture & Capabilities Map
 
-A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.10.3`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
+A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.10.4`** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — organizing every subsystem, guardrail, integration, workflow methodology, optional module, and operational handbook into one scannable tree. Lightweight core by default (`epic.py new -> claim -> verify -> release -> checkpoint`, zero daemons, zero DBs, pure stdlib + `PyYAML`), with every advanced layer below **100% opt-in**. Use the Table of Contents below to jump straight to any layer of the platform.
 
 > Looking for low-level storage semantics and concurrency limits? See [docs/ARCHITECTURE.md](ARCHITECTURE.md). Looking for how EOS compares with hosted software factories, agent harnesses, and orchestration frameworks? See [docs/COMPARISON_MATRIX.md](COMPARISON_MATRIX.md).
 
@@ -60,8 +60,8 @@ A complete, numbered hierarchical guide to **EOS (Epic Operating System) `v1.10.
     - [10.1 Rigorous Design Methodology (`/eos-design`) & Adversarial Crucibles](#101-rigorous-design-methodology-eos-design--adversarial-crucibles)
     - [10.2 Hot-Path Profiling & Language-Agnostic Speedup Methodology](#102-hot-path-profiling--language-agnostic-speedup-methodology)
     - [10.3 Customizable Release Playbooks, Formal QA & SRE Incident Ops](#103-customizable-release-playbooks-formal-qa--sre-incident-ops)
-    - [10.4 `25` Card Templates, `9` Mandate Templates, `18` Blueprints & UI Highlight Decks](#104-25-card-templates-9-mandate-templates-18-blueprints--ui-highlight-decks)
-    - [10.5 4-Layer Opt-In Stack: `12` Personas, `4` Named Teams, Hybrid Panels & Composable Workflows](#105-4-layer-opt-in-stack-12-personas-4-named-teams-hybrid-panels--composable-workflows)
+    - [10.4 `28` Card Templates, `9` Mandate Templates, `19` Blueprints & UI Highlight Decks](#104-28-card-templates-9-mandate-templates-19-blueprints--ui-highlight-decks)
+    - [10.5 4-Layer Opt-In Stack: `13` Personas, `5` Named Teams, Hybrid Panels & Composable Workflows](#105-4-layer-opt-in-stack-13-personas-5-named-teams-hybrid-panels--composable-workflows)
 11. [Security, Zero-Trust Sandboxing, Privacy & Governance](#11-security-zero-trust-sandboxing-privacy--governance)
     - [11.1 Out-of-Repo Trusted Runtime (`~/.eos/trusted/`) & Supply-Chain Verification](#111-out-of-repo-trusted-runtime-eostrusted--supply-chain-verification)
     - [11.2 Asymmetric OCI Sandboxes, Cloud Workers & 24h Quotas](#112-asymmetric-oci-sandboxes-cloud-workers--24h-quotas)
@@ -217,7 +217,7 @@ In EOS, "done" is a cryptographically pinned receipt — never an agent's self-r
 
 ### 4.3 Skeptic QA, Typed Personas & Cross-Model Verification (`Writer != Auditor`)
 
-Cards support **12 opt-in Specialist Personas** (`framework/eos_templates/personas/*.yaml`, `epic.py personas`, with read-only containment via `is_safe_non_code_path` + `SEC-01..05` across `claim`/`release`/PR Proof/Autopilot), stream-scoped Skeptic QA gates (`skeptic.scope: delivery_epics` default, `skip_non_code` for non-code streams, and 3-tier pre-mutation `--override-skeptic`), and opt-in mechanical **Cross-Model Verification** enforcing `Writer Model Family != Auditor Model Family` with transcript corroboration and monotonic `master_policy.yaml` locks.
+Cards support **13 opt-in Specialist Personas** (`framework/eos_templates/personas/*.yaml`, `epic.py personas`, with read-only containment via `is_safe_non_code_path` + `SEC-01..05` across `claim`/`release`/PR Proof/Autopilot), stream-scoped Skeptic QA gates (`skeptic.scope: delivery_epics` default, `skip_non_code` for non-code streams, and 3-tier pre-mutation `--override-skeptic`), and opt-in mechanical **Cross-Model Verification** enforcing `Writer Model Family != Auditor Model Family` with transcript corroboration and monotonic `master_policy.yaml` locks.
 
 - **Learn more:** [Cross-Model Verification & Skeptic Handbook](handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)
 
@@ -225,7 +225,7 @@ Cards support **12 opt-in Specialist Personas** (`framework/eos_templates/person
 
 EOS's core security and concurrency invariants are verified across four stacked layers:
 
-| Layer | Technology | Current Verified Coverage (`v1.10.3`) |
+| Layer | Technology | Current Verified Coverage (`v1.10.4`) |
 | :--- | :--- | :--- |
 | **1. Static CI Ratchets** | `scripts/check_eos_invariants.py` | Zero `shell=True`, zero `framework -> modules`, i18n parity, privacy (`PRIV-05`/`PRIV-06`), context-budget ceilings, guard/except-pass, constitution & anchor ratchets |
 | **2. Seeded Chaos Fuzzing & Eval Gates** | Pure Python stdlib property/chaos + `2,593` tests | Multi-process claim races, corruption recovery, symlink/traversal, mandate/rollback/privacy-posture fuzzing, and deterministic Eval Regression Gates |
@@ -431,20 +431,20 @@ Measure-first Tier 0/1/2 performance optimization loops across Python (`cProfile
 
 - **Learn more:** [Releases & Postmortems Handbook](handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [SRE & Incident Operations Handbook](handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)
 
-### 10.4 `25` Card Templates, `9` Mandate Templates, `18` Blueprints & UI Highlight Decks
+### 10.4 `28` Card Templates, `9` Mandate Templates, `19` Blueprints & UI Highlight Decks
 
-Instantiate **25 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`, incl. `breakthrough-spike` and `dialectical-panel`), **9 governance mandate templates** (`epic.py mandate templates`), **18 atomic multi-card loop blueprints** (`epic.py blueprint apply`, incl. `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, and `evaluator-optimizer`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
+Instantiate **28 pure-YAML card templates** (`epic.py template list` + `epic.py new --template <name>`, incl. `breakthrough-spike` and `dialectical-panel`), **9 governance mandate templates** (`epic.py mandate templates`), **19 atomic multi-card loop blueprints** (`epic.py blueprint apply`, incl. `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, and `evaluator-optimizer`), and zero-CDN UI Highlight Decks (`eos_showcase.py`).
 
 - **Learn more:** [Templates, Blueprints & UI Highlight Decks Handbook](handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Breakthrough Discovery Handbook](handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)
 
-### 10.5 4-Layer Opt-In Stack: `12` Personas, `4` Named Teams, Hybrid Panels & Composable Workflows
+### 10.5 4-Layer Opt-In Stack: `13` Personas, `5` Named Teams, Hybrid Panels & Composable Workflows
 
 All four cognitive and orchestration layers in `framework/eos_blueprints.py` are **100% opt-in** above EOS's lightweight core:
 
-1. **Layer 1 — `12` Specialist Personas (`framework/eos_templates/personas/*.yaml`, `epic.py personas catalog|show|enable|disable`):** `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `program_manager`, `requirements_analyst`, composable `researcher` (`research_access`), `scientist`, `security_auditor`, `solutions_architect`, and `technical_writer` — with read-only containment via `is_safe_non_code_path` + `SEC-01..05` across `claim`, `release`, PR Proof, and Autopilot, plus `product-onramp` (`has_existing_code`, `include_security_precheck`) and bounded `docs/REPO_MAP.md` briefs.
-2. **Layer 2 — `4` Named Agent Teams (`framework/eos_templates/teams/*.yaml`, `epic.py teams list|show|enable`):** `core_delivery`, `research_lab`, `product_discovery`, and `program_governance` — supporting first-class **human participant seats** (`human` / `human:<handle>` as `member` or `lead`).
+1. **Layer 1 — `13` Specialist Personas (`framework/eos_templates/personas/*.yaml`, `epic.py personas catalog|show|enable|disable`):** `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `product_designer`, `program_manager`, `requirements_analyst`, composable `researcher` (`research_access`), `scientist`, `security_auditor`, `solutions_architect`, and `technical_writer` — with read-only containment via `is_safe_non_code_path` + `SEC-01..05` across `claim`, `release`, PR Proof, and Autopilot, plus `product-onramp` (`has_existing_code`, `include_security_precheck`) and bounded `docs/REPO_MAP.md` briefs.
+2. **Layer 2 — `5` Named Agent Teams (`framework/eos_templates/teams/*.yaml`, `epic.py teams list|show|enable`):** `core_delivery`, `research_lab`, `product_discovery`, `program_governance`, and `design_studio` — supporting first-class **human participant seats** (`human` / `human:<handle>` as `member` or `lead`).
 3. **Layer 3 — Hybrid Dialectical Panels & Breakthrough Discovery (`epic.py panel formats|plan|apply`, `/eos-panel`):** `>= 3` members (default `5`), Moderator chair, `3–10` consecutively numbered rounds across 3 seat sources (Catalog Personas, Ad-Hoc Seats, and **Live Human Participant** with `human_role: observer|member|moderator` and `turn_mode: interactive|autonomous`), paired with `breakthrough-discovery`, `$0` `epic.py methodology list|recommend`, Autopilot `cognitive_methodologies`, and `awaiting:` human-gate shields.
-4. **Layer 4 — Composable & Bounded-Recursive Workflows (`epic.py workflow list|show|plan|apply`, `/eos-flow`):** `3` starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) with `include_workflow:` automatic DAG entry/exit wiring, `max_depth <= 6`, `<= 40` cards, `200`-step expansion cap, structured `loop_contract` + deterministic `epic.py loop evaluate <CARD> --passed|--stalled` (bounded DAG-acyclic iteration expansion & guarded `on_stall`), and fail-closed `PRIV-06`/anti-shadowing/repo-local template scans.
+4. **Layer 4 — Composable & Bounded-Recursive Workflows (`epic.py workflow list|show|plan|apply`, `/eos-flow`):** `4` starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) with `include_workflow:` automatic DAG entry/exit wiring, `max_depth <= 6`, `<= 40` cards, `200`-step expansion cap, structured `loop_contract` + deterministic `epic.py loop evaluate <CARD> --passed|--stalled` (bounded DAG-acyclic iteration expansion & guarded `on_stall`), and fail-closed `PRIV-06`/anti-shadowing/repo-local template scans.
 
 - **Learn more:** [Workflows, Teams, Personas & Panels Handbook](handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [Breakthrough Discovery Handbook](handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)
 

@@ -101,7 +101,7 @@ python3 eos/epic.py methodology recommend "blocked after 2 rewinds on distribute
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `25` card templates, `18` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), `3` composable starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`), `4` named agent teams, and `12` optional specialist personas.
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — All `28` card templates, `19` loop blueprints (`breakthrough-discovery`, `dialectical-panel`), `4` composable starter workflows (`research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`), `5` named agent teams, and `13` optional specialist personas.
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, dependency waves, Cold-Eye & Align audits, and backlog hygiene.
 - **[Worktree & `eos rewind` Handbook](WORKTREE_AND_REWIND_HANDBOOK.md)** — Negative Memory archives that feed `breakthrough-discovery` Dead Lists.
 - **[Hybrid Recall, `wake_on:` Triggers & Bake-Off Handbook](RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)** — Searching past lessons via `eos recall` and comparing candidate approaches via `eos bakeoff`.

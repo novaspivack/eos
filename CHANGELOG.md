@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.10.4 — 2026-12-12
+
+**EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**
+
+Ships **EOS v1.10.4** (zero-breaking-change Design Direction Sprint, read-only `product_designer` persona, `design_studio` team, silent Dashboard auto-refresh polling & tighter Safe Upgrades docs release; 100% Free / AGPL-3.0, pure Python 3.10+ stdlib + `PyYAML`, **lightweight core by default**):
+
+### Added
+- **Design Direction Sprint (`design-direction-sprint` blueprint, `design-to-delivery` composable workflow, 3 new card templates):** A two-stage, IDE-agnostic and model-agnostic methodology for comparing several visual directions or overhauling a cluttered information architecture before anything is built.
+  - Stage 1 runs a precedent lookup and a code-grounded IA noise audit (`NC-01..NN` cut list, `design-precedent-audit`), builds one offline interactive HTML direction portfolio comparing `Current (Before)` with 3–4 distinct directions using only the product's own design tokens (`design-direction-portfolio`, strip-by-strip band-count meters, Light/Dark/RTL toggles, deep links `?theme=&vp=&v=&s=&open=&dir=rtl`), and runs independent Desktop/Mobile/Light/Dark/RTL visual QA.
+  - A **human direction pick** gates everything after it: no production code changes before the pick. Stage 1b (`design-pattern-spine`, `include_app_wide_spine=true`) then weaves the chosen direction across every app view and defines shared primitives.
+  - **Mobbin is the preferred precedent source** when its MCP/plugin is installed; when absent, a single polite non-blocking install tip is shown and the sprint continues via `--var precedent_source=auto|mobbin|refs_dir|first_principles` and `--var refs_dir="..."` (local screenshots, brand kit, tokens) or transparent model judgement tagged `Judgement:` / `First-Principles:`. External citations are never fabricated.
+  - **Opportunistic craft-skill composition:** `detect_design_sprint_capabilities()` surfaces locally installed craft skills such as `modern-web-guidance` across IDE skill roots (`.agents/skills`, `.claude/skills`, `~/.gemini/config/skills`, `~/.codex/skills`, `~/.cursor/skills`) without hard-depending on them.
+  - `/eos-design` gains a **Design Mode Selector** routing multi-direction exploration and IA overhauls to the sprint alongside `rigorous-design-loop` and `system-redesign-audit` (Antigravity, portable agent plugin, and Claude Code command), and `/eos-flow` lists `design-to-delivery`.
+- **Opt-in read-only `product_designer` persona and `design_studio` team:** `product_designer` (`can_edit_code: false`, `allowed_write_paths: ["specs/**", "docs/**"]`) is seated in `product_discovery`, and the new fifth named team `design_studio` (`lead: product_designer`, `default_workflow: design-to-delivery`) bundles it for design-led work. EOS now ships **13** optional specialist personas, **5** named agent teams, **4** composable starter workflows, **19** loop blueprints, and **28** card templates; `epic.py personas` and `epic.py teams` help text and the assistant knowledge reflect the new catalog.
+
+### Fixed
+- **Silent Chromium Dashboard auto-refresh polling:** `/api/board` and `/api/snapshot.json` accept `?if_none_match=<etag>` and answer unchanged state with a compact `200 {"unchanged": true, "etag": ...}` (standard `If-None-Match` still returns `304`), so Chromium DevTools no longer logs `net::ERR_ABORTED` for bodyless `HTTP/1.0` `304` polls.
+- **FinOps KPI cards at narrow widths and RTL:** Scoped `.finops-kpi-grid` responsive `clamp(...)` sizing, `tabular-nums`, and logical inline padding keep large dollar values readable at `1280px` and in right-to-left layouts.
+
+### Changed
+- **Tighter `Safe Upgrades` walkthrough:** `README.md`, `QUICKSTART.md`, and `docs/INSTALLATION.md` now present safe upgrades as four short steps, and the localized front-door pages are re-synced.
+- **Docs, handbooks & assistant knowledge:** `docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md` documents the sprint, the 3-tier precedent ladder, craft-skill composition, and `product_designer` / `design_studio` usage with runnable commands; the Workflows/Teams/Personas and Templates/Blueprints handbooks, FAQ, Vocabulary, Architecture, Platform Architecture Map, Comparison Matrix, Verification report, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and the `$0` Dashboard chat assistant carry the updated counts.
+
 ## 1.10.3 — 2026-12-11
 
 **EOS is the agentic nervous system — a breakthrough cross-platform coordination layer for AI agents and swarms.**

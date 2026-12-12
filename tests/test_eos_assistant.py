@@ -25,8 +25,8 @@ def _git(repo: Path, *args: str) -> None:
 
 
 def test_assistant_knowledge_contains_v130_surfaces() -> None:
-    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.3 capabilities."""
-    assert EOS_VERSION == "1.10.3"
+    """EOS_ASSISTANT_KNOWLEDGE.md stays synchronized with EOS_VERSION and v1.10.4 capabilities."""
+    assert EOS_VERSION == "1.10.4"
     knowledge = (FRAMEWORK / "EOS_ASSISTANT_KNOWLEDGE.md").read_text(encoding="utf-8")
     for needle in (
         f"**EOS Version:** `{EOS_VERSION}`",
@@ -89,11 +89,11 @@ def test_assistant_knowledge_contains_v130_surfaces() -> None:
         "ac-format gherkin",
         "--kind consult",
         "docs/REPO_MAP.md",
-        "25` card templates",
-        "18` loop blueprints",
-        "3` composable & bounded-recursive starter workflows",
-        "4` named agent teams",
-        "12` optional specialist personas",
+        "28` card templates",
+        "19` loop blueprints",
+        "4` composable & bounded-recursive starter workflows",
+        "5` named agent teams",
+        "13` optional specialist personas",
         "evaluator-optimizer",
         "eos_models_status",
         "eos_skills_catalog_search",
@@ -301,17 +301,21 @@ def test_local_eos_chat_assistant_answers_v130_version_and_feature_queries(tmp_p
         "eos_yaml_fallback.py",
         "2,393",
         "v1.10.3",
+        "v1.10.4",
+        "design-direction-sprint",
+        "product_designer",
+        "design_studio",
         "POST /api/finops/ingest",
         "v1.10.2",
         "record_usage_events_batch",
         "v1.10.1",
         "epic.py find",
         "102 FAQs",
-        "18` blueprints",
-        "25` card templates",
-        "12` optional specialist personas",
-        "4` named teams",
-        "3` composable starter workflows",
+        "19` blueprints",
+        "28` card templates",
+        "13` optional specialist personas",
+        "5` named teams",
+        "4` composable starter workflows",
         "lightweight core by default",
         "wait-card",
         "push_policy",

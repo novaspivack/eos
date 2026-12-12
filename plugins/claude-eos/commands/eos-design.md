@@ -6,7 +6,8 @@ description: Run EOS Rigorous Design Loop — anti-bloat triage (<30 LOC skip), 
 
 Target design/feature/surface: `$ARGUMENTS`
 
-1. **Step 0a — Anti-Bloat Triage Gate:** If the change is `< 30 LOC` (copy tweak, minor polish, zero new UI/API/schema), skip the multi-critic loop and execute directly as a normal scoped card. Otherwise continue (or apply `rigorous-design-loop` / `system-redesign-audit` via `epic.py blueprint apply`).
+1. **Step 0a — Anti-Bloat Triage Gate:** If the change is `< 30 LOC` (copy tweak, minor polish, zero new UI/API/schema), skip the multi-critic loop and execute directly as a normal scoped card. Otherwise continue (or apply `rigorous-design-loop` / `system-redesign-audit` / `design-direction-sprint` via `epic.py blueprint apply`).
+   **Design Mode Selector:** one agreed design -> `rigorous-design-loop`; audit an existing system -> `system-redesign-audit`; compare several visual directions or overhaul an IA before building -> `design-direction-sprint` (or `design-to-delivery` through build and hardening). The sprint prefers live Mobbin precedent when installed (otherwise mention once that installing it enables shipped-product lookup, then continue), falls back to local `--var refs_dir="<dir>"` references or tagged first-principles `Judgement:` calls, opportunistically uses an installed craft skill such as `modern-web-guidance`, stops at a human direction pick after Stage S1, then weaves the chosen direction app-wide (Stage S1b, `include_app_wide_spine=true`).
 2. **Step 0b — 4-Mode Classification:** Classify into `visual_ui`, `product_workflow`, `system_api_data`, or `redesign_audit`.
 3. **Step 0c — Optional Host Design Skill Offer:** Opportunistically offer/load an available host visual design skill (e.g., `modern-web-guidance`) for UI modes — zero hard dependency.
 4. **Step 1 — Role-Matched Cold Critics (`>= 2`):** Run at least 2 independent read-only cold critics matching the mode:

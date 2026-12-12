@@ -19077,8 +19077,8 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
 
     prs = sub.add_parser(
         "personas",
-        help="manage opt-in 12-persona specialist catalog (catalog, show, enable, disable, list) and zero-trust .claude/agents/*.md import",
-        description="Manage EOS's 12-persona opt-in specialist catalog (catalog, show, enable, disable, list) alongside zero-trust .claude/agents/*.md import.",
+        help="manage opt-in 13-persona specialist catalog (catalog, show, enable, disable, list) and zero-trust .claude/agents/*.md import",
+        description="Manage EOS's 13-persona opt-in specialist catalog (catalog, show, enable, disable, list) alongside zero-trust .claude/agents/*.md import.",
     )
     prs_sub = prs.add_subparsers(dest="personas_cmd", required=True)
     prs_imp = prs_sub.add_parser(
@@ -19098,11 +19098,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     prs_cat.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_cat.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     prs_sh = prs_sub.add_parser("show", help="inspect a specialist persona template and enabled configuration")
-    prs_sh.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer)")
+    prs_sh.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, product_designer)")
     prs_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     prs_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     prs_en = prs_sub.add_parser("enable", help="enable one or all optional specialist personas in eos/eos_repo_config.yaml")
-    prs_en.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, breakthrough_strategist) or 'all'")
+    prs_en.add_argument("name", help="persona slug (e.g. security_auditor, researcher, technical_writer, breakthrough_strategist, product_designer) or 'all'")
     prs_en.add_argument("--model-profile", dest="model_profile", default=None, help="optional explicit model router profile override")
     prs_en.add_argument("--research-access", dest="research_access", choices=("local_only", "related_repos", "web_and_apis"), default=None, help="optional research_access scope override (for researcher persona)")
     prs_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview persona config without writing eos_repo_config.yaml")
@@ -19124,11 +19124,11 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     tms_ls.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     tms_ls.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     tms_sh = tms_sub.add_parser("show", help="inspect a Named Agent Team roster")
-    tms_sh.add_argument("name", help="team slug (e.g. core_delivery, research_lab, product_discovery, program_governance)")
+    tms_sh.add_argument("name", help="team slug (e.g. core_delivery, research_lab, product_discovery, program_governance, design_studio)")
     tms_sh.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     tms_sh.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
     tms_en = tms_sub.add_parser("enable", help="enable a Named Agent Team's catalog persona members in eos/eos_repo_config.yaml")
-    tms_en.add_argument("name", help="team slug (e.g. core_delivery, research_lab)")
+    tms_en.add_argument("name", help="team slug (e.g. core_delivery, research_lab, design_studio)")
     tms_en.add_argument("--dry-run", dest="dry_run", action="store_true", help="preview team persona enablement without writing eos_repo_config.yaml")
     tms_en.add_argument("--force", action="store_true", help="overwrite existing configured persona entries")
     tms_en.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")

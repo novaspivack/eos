@@ -1,5 +1,17 @@
 # Verification
 
+## v1.10.4 verification (Design Direction Sprint, `product_designer` Persona, `design_studio` Team, Silent Auto-Refresh Polling & Tighter Safe Upgrades Docs)
+
+Documentation, manifest, and assistant-knowledge sync verified 2026-12-12 on macOS (Python 3.9.6 / pytest, PyYAML); release-gate evidence (full suite, formal proofs, cold `@verifier`, live browser QA) is recorded by the release gates, not by this section.
+
+- **Version sync:** all version manifests read `1.10.4` (`framework/eos_version.py`, `eos_pkg/__init__.py`, `pyproject.toml`, `server.json` x2, `.claude-plugin/marketplace.json` x2, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `plugins/claude-eos`, `plugins/antigravity-eos`, `plugins/agent-plugin`, `plugins/hermes-eos/plugin.yaml` + `__init__.py`, plus `examples/integrations/hermes-plugin-catalog-eos.yaml`).
+- **Counts re-derived from `framework/eos_templates/`:** `13` personas, `5` teams, `4` workflows, `19` blueprints, `28` card templates; the README, QUICKSTART, handbooks, FAQ, Vocabulary, Architecture, Platform Architecture Map, Comparison Matrix, `framework/EOS_ASSISTANT_KNOWLEDGE.md`, and the `$0` Dashboard chat assistant (`framework/eos_control.py`) all carry them.
+- **Documented commands executed:** `blueprint apply design-direction-sprint --dry-run` (with and without `include_app_wide_spine=false`, and with `precedent_source=refs_dir` + `refs_dir`) and `workflow plan design-to-delivery --team design_studio` ran cleanly on a disposable epic and expanded to the expected card DAGs.
+- **Targeted tests:** `171 passed, 3 deselected` across README/QUICKSTART anchors and runbook-command parsing, the v1.10.4 sprint suite, personas/teams/composable-workflow suites, `/eos-design` slash-command parity, assistant knowledge and chat-count assertions, handbook link/anchor/count checks, IDE plugin, release-workflow, and upgrade-safety suites. The `3` deselected tests are the two front-door `docs/i18n/` SHA-256 parity checks (which pass once the localized pages are re-synced to the new `README.md` / `QUICKSTART.md`) and one loopback-HTTP test that cannot bind sockets in the sandbox.
+- **Invariants:** `scripts/check_eos_invariants.py` reported only the expected front-door `docs/i18n/` SHA-256 drift until the localized pages are re-synced; every other ratchet passed.
+- **Untested limits:** the loopback-HTTP Dashboard tests (`POST /api/finops/ingest`, Policy Studio) and live-browser QA were not run in this documentation pass.
+
+
 ## v1.10.3 verification (Fast Single-Command `--upgrade` With Auto-Ingest, Repo-Scoped Claude/Codex FinOps, 1-Click Dashboard "Import IDE Costs" Button, RFC-Compliant `304` Polling & Mandatory Gate 5B Live QA)
 
 Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML, Node.js syntax check, and live built-in Chromium browser QA):

@@ -21,7 +21,8 @@ python3 eos/epic.py workflow plan <workflow-slug> --var topic="<topic>"
 - **`research-to-spec`:** Composes `breakthrough-discovery` -> `dialectical-panel` -> spec lock + `plan_gate`.
 - **`full-sdlc-delivery`:** Composes `product-onramp` -> `rigorous-design-loop` -> hardened delivery + `docs_sync` + `qa_gate`.
 - **`iterative-refinement-loop`:** Bounded `loop:` (`max_iterations: 3`, `evaluator-optimizer`, `on_stall: dialectical-panel`).
-- **Named Teams:** Optionally pair workflows or steps with reusable rosters (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`) via `python3 eos/epic.py teams list`.
+- **`design-to-delivery`:** Composes `design-direction-sprint` (precedent + IA audit, offline direction portfolio, owner pick, app-wide spine) -> `rigorous-design-loop` -> `cross-seam-hunt` -> owner delivery sign-off (`design_studio` team).
+- **Named Teams:** Optionally pair workflows or steps with reusable rosters (`core_delivery`, `research_lab`, `product_discovery`, `program_governance`, `design_studio`) via `python3 eos/epic.py teams list`.
 
 ## 3. Apply Atomically Under `epic_lock`
 

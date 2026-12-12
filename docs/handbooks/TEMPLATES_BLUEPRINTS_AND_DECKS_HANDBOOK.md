@@ -19,11 +19,11 @@ Instantiate proven single-card engineering or research checklists, atomic multi-
 
 EOS separates **durable execution state** (the work cards inside an epic's `_eos/work/` directory) from **reusable engineering and research methodologies**. In lightweight core mode, **none** of these layers are required—solo builders can stick to plain `epic.py new` → `claim` → `verify` → `release`. When you want repeatable structure, EOS ships declarative opt-in building blocks:
 
-- **25 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, and `decision-gate` / Knowledge Factory cards.
-- **18 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
-- **3 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/eos-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
-- **4 Opt-In Named Agent Teams:** Reusable multi-role rosters (`epic.py teams list|show|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`) supporting catalog personas and first-class `human` / `human:<handle>` members or leads.
-- **12 Built-In Optional Specialist Personas:** Opt-in SDLC, governance, and discovery personas (`epic.py personas catalog|enable`: `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `program_manager`, `requirements_analyst`, `researcher`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with read-only containment where appropriate.
+- **28 Built-In Card Templates:** Pure-YAML single-card blueprints (`epic.py new --template`) covering architecture Crucibles, formal verification, Cold-Eye reviews, migrations, eval gates, `breakthrough-spike`, `dialectical-panel`, `decision-gate` / Knowledge Factory cards, and the three design-sprint cards (`design-precedent-audit`, `design-direction-portfolio`, `design-pattern-spine`).
+- **19 Built-In Loop Blueprints:** Atomic multi-card dependency graphs (`epic.py blueprint apply`) that wire entire workflows—from `hardened-epic`, `product-onramp`, `breakthrough-discovery`, `dialectical-panel`, `rigorous-design-loop`, `design-direction-sprint`, and `knowledge-curator-loop` to `evaluator-optimizer`—under a single lock.
+- **4 Composable & Bounded-Recursive Starter Workflows:** Pure-YAML workflows (`epic.py workflow list|plan|apply`, `/eos-flow`: `research-to-spec`, `full-sdlc-delivery`, `iterative-refinement-loop`, `design-to-delivery`) that compose blueprints, named teams, and bounded `loop:` blocks (`max_depth <= 6`, `<= 40` cards, `max_iterations <= 10`, `epic.py loop evaluate`).
+- **5 Opt-In Named Agent Teams:** Reusable multi-role rosters (`epic.py teams list|show|enable`: `core_delivery`, `product_discovery`, `program_governance`, `research_lab`, `design_studio`) supporting catalog personas and first-class `human` / `human:<handle>` members or leads.
+- **13 Built-In Optional Specialist Personas:** Opt-in SDLC, governance, and discovery personas (`epic.py personas catalog|enable`: `backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `product_designer`, `program_manager`, `requirements_analyst`, `researcher`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with read-only containment where appropriate.
 - **9 Built-In Mandate Templates:** Policy Studio governance presets (`eos/mandates.yaml`) bundling 8 operational dials, enforcement modes (`shadow` vs `enforced`), self-improvement ceilings (`L1..L3`), and deterministic AST rules.
 - **Optional Zero-CDN UI Highlight Decks:** Single-file offline HTML visual evolution decks (`epic.py showcase build`) compiled strictly on demand for UI-facing epics.
 
@@ -168,7 +168,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 
 ## 5. Full Technical Specification & Reference Details
 
-### All 25 Built-In Card Templates
+### All 28 Built-In Card Templates
 
 | Template | Default Stage | Module Requirement | Variables (with Defaults) | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
@@ -189,6 +189,9 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `design-brief` | `S1` | *(none)* | `feature="Target Feature"`, `mode="product_workflow"` | `/eos-design` anti-bloat triage (`<30 LOC` skip) and 4-mode design brief |
 | `design-multi-critic` | `S1` | *(none)* | `feature="Target Feature"` | Role-matched cold critics (`>=2`: Principal Designer/Architect + First-Time Clueless User) |
 | `design-visual-review` | `S2` | *(none)* | `surface="UI Surface"` | Desktop (`1440×900`), Mobile (`390×844`), Light/Dark, and RTL (`ar`/`he`) visual verification |
+| `design-precedent-audit` | `S1` | *(none)* | `product="Target Product"`, `surface="Target UI Surface"`, `precedent_source="auto"` *(`auto \| mobbin \| refs_dir \| first_principles`)*, `refs_dir=""` | Read-only precedent lookup (Mobbin when installed, else local refs, else tagged `Judgement:`) plus a code-grounded IA noise audit (`NC-01..NN` cut list) |
+| `design-direction-portfolio` | `S1` | *(none)* | `product="Target Product"`, `surface="Target UI Surface"`, `precedent_source="auto"` | One offline interactive HTML portfolio: `Current (Before)` versus 3-4 distinct directions built only from the product's own design tokens, with Light/Dark/RTL toggles |
+| `design-pattern-spine` | `S2` | *(none)* | `product="Target Product"`, `surface="Target UI Surface"`, `design_dir="specs/design_sprint"` | Weaves the human-chosen direction across every app view and defines the shared UI primitives and token contract that build cards implement |
 | `eval-regression-gate` | `S2` | *(none)* | `eval_suite="evals/run_golden_eval.py"`, `baseline_ref="HEAD~1"` | Fail-closed frozen golden eval quality, p95 latency, and cost regression gate |
 | `migration-safety` | `S2` | *(none)* | `migration_name="Schema Migration"` | Expand-contract phasing, lock-timeout/non-blocking indexes, backfill parity, and tested rollback |
 | `sre-ops-round` | `S2` | *(none)* | `environment="staging+prod"` | Strictly read-only multi-plane SRE health round quarantining net-new anomalies into `INC-*`/`BUG-*` |
@@ -198,7 +201,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `breakthrough-spike` | `S1` | *(none)* | `problem="Stalled Problem or Open Question"` | Single-card multi-strategy breakthrough cycle for stalled engineering problems, theoretical roadblocks, or repeated `eos rewind` loops |
 | `dialectical-panel` | `S1` | *(none)* | `topic="Target Problem..."`, `panel_type="genius_team"`, `moderator="Moderator (Panel Chair)"`, `panelists="..."`, `min_rounds="3"`, `max_rounds="10"` | `3–10` round multi-persona dialectical panel (`>= 3` members, default `5`) with Moderator chair and preserved Panel Notes |
 
-### All 18 Built-In Loop Blueprints
+### All 19 Built-In Loop Blueprints
 
 | Blueprint | Required Modules | Template Variables (with Defaults) | Card Topology |
 | :--- | :--- | :--- | :--- |
@@ -211,6 +214,7 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | `verified-release` | `releases` | `release_tag="v1.0.0"`, `previous_tag="v0.9.0"`, **`has_ui="false"`** *(gate: `visual_qa`)*, `rollback_plan="Revert release tag..."` | Changelog & doc sync → `security-audit-sweep` + conditional `visual-qa` (`when: has_ui=true`) → `cold-eye-align` → `release-formal-qa` → `human-gate` |
 | `rigorous-design-loop` | *(none)* | `feature="Target Feature"`, `mode="product_workflow"` *(`visual_ui \| product_workflow \| system_api_data \| redesign_audit`)*, `surface="Target UI Surface"`, **`has_ui="true"`** *(gate: `visual_review`)* | `design-brief` → `design-multi-critic` → scoped build → conditional `design-visual-review` (`when: has_ui=true`) → `cold-eye-align` → `human-gate` |
 | `system-redesign-audit` | *(none)* | `system="Target System"`, `mode="redesign_audit"`, `surface="Target UI Surface"`, **`has_ui="false"`** *(gate: `visual_review`)* | `design-brief` → `design-multi-critic` → `cross-seam-hunt` → conditional `design-visual-review` (`when: has_ui=true`) → prioritized remediation plan → `human-gate` *(read-only audit; no code mutation card)* |
+| `design-direction-sprint` | *(none)* | `product="Target Product"`, `surface="Target UI Surface"`, `precedent_source="auto"`, `refs_dir=""`, **`include_app_wide_spine="true"`** *(gate: `app_wide_pattern_spine`)*, **`has_ui="true"`** *(gate: `portfolio_visual_qa`)*, `design_dir="specs/design_sprint"` | `design-precedent-audit` → `design-direction-portfolio` → conditional independent `design-visual-review` → owner `human-gate` direction pick → conditional `design-pattern-spine` → owner build-handoff `human-gate` *(no production code change before the pick)* |
 | `eval-driven-feature` | *(none)* | `feature="AI Feature"`, `eval_suite="evals/run_golden_eval.py"`, `baseline_ref="HEAD~1"` | Baseline golden eval pin → implementation → `eval-regression-gate` → `cold-eye-align` → `human-gate` |
 | `expand-contract-migration` | *(none)* | `migration_name="Schema Migration"` | Expand schema + dual-write → backfill & parity verification → `migration-safety` → contract old column/path → `human-gate` |
 | `incident-postmortem-loop` | *(none)* | `environment="production"`, `incident_title="Service Incident"` | `sre-ops-round` → quarantine `INC-*`/`BUG-*` → fix + regression test → blameless postmortem & preventive check → `human-gate` |
@@ -230,9 +234,10 @@ python3 eos/epic.py showcase build --history --repo . --out .eos-site/showcase-h
 | **Break a hard architecture or research deadlock before writing a spec** | `research-to-spec` *(composable workflow)* | Pairs `breakthrough-discovery` → `dialectical-panel` → spec lock, whereas `breakthrough-discovery` alone ends at candidate judgment. |
 | **Debate a high-stakes decision with multiple viewpoints or live human seat** | `dialectical-panel` (`epic.py panel`, `/eos-panel`) | Runs `3–10` moderated rounds where every question must be answered; use `crucible` for single-pass read-only security/scale review. |
 | **Iteratively refine a single deliverable against a weighted rubric** | `iterative-refinement-loop` *(workflow)* or `evaluator-optimizer` *(blueprint)* | Use `iterative-refinement-loop` for bounded `loop:` + `on_stall: dialectical-panel` via `epic.py loop evaluate`; use `autoresearch` for metric-driven code sweeps (`modules/experiments`). |
+| **Explore several visual directions or overhaul a cluttered IA before building** | `design-direction-sprint` *(blueprint)*, or `design-to-delivery` *(composable workflow)* to continue through build and hardening | `rigorous-design-loop` refines one agreed design; `system-redesign-audit` audits a system without proposing alternatives. Use the sprint when the owner needs to compare directions and pick one first. |
 | **Run multi-wave cross-epic coordination with sentinel handoffs** | `nested-program` *(blueprint)* | Designed for multi-wave sentinel handoffs rather than single-epic feature delivery (`hardened-epic`). |
 
-### Composable & Bounded-Recursive Workflows (`3` Starter Workflows) & Named Teams (`4` Teams)
+### Composable & Bounded-Recursive Workflows (`4` Starter Workflows) & Named Teams (`5` Teams)
 
 Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`, `/eos-flow`) and reusable rosters (`epic.py teams list|show|enable`)—every nested `include_workflow:` is cycle-checked and bounded (`max_depth <= 6`, `<= 40` cards, `loop.max_iterations <= 10`):
 
@@ -241,10 +246,12 @@ Opt into pure-YAML workflow composition (`epic.py workflow list|show|plan|apply`
 | `research-to-spec` | Composable Workflow | `research_lab` | `breakthrough-discovery` → `dialectical-panel` → spec lock + `plan_gate` |
 | `full-sdlc-delivery` | Composable Workflow | `core_delivery` | `product-onramp` → `rigorous-design-loop` → hardened delivery + `docs_sync` + `qa_gate` |
 | `iterative-refinement-loop` | Bounded-Recursive Workflow | *(optional)* | Bounded `loop:` (`max_iterations: 3`, `evaluator-optimizer`, `on_stall: dialectical-panel`, driven by `epic.py loop evaluate`) |
+| `design-to-delivery` | Composable Workflow | `design_studio` | `design-direction-sprint` → `rigorous-design-loop` → `cross-seam-hunt` → owner delivery sign-off |
 | `core_delivery` | Named Agent Team | `solutions_architect` | `solutions_architect`, `requirements_analyst`, `backlog_decomposer`, `security_auditor`, `technical_writer` |
-| `product_discovery` | Named Agent Team | `requirements_analyst` | `requirements_analyst`, `domain_expert`, `solutions_architect`, `backlog_curator` |
+| `product_discovery` | Named Agent Team | `requirements_analyst` | `requirements_analyst`, `domain_expert`, `solutions_architect`, `product_designer`, `backlog_curator` |
 | `program_governance` | Named Agent Team | `program_manager` | `program_manager`, `security_auditor`, `backlog_curator`, `technical_writer` |
 | `research_lab` | Named Agent Team | `scientist` | `scientist`, `researcher`, `breakthrough_strategist`, `domain_expert` |
+| `design_studio` | Named Agent Team | `product_designer` | `product_designer`, `requirements_analyst`, `researcher`, `solutions_architect` |
 
 *(Teams also support first-class `human` / `human:<handle>` members or leads, and Dialectical Panels accept `--human-role observer|member|moderator` and `--turn-mode interactive|autonomous` via `epic.py panel formats|plan|apply`.)*
 

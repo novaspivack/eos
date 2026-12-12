@@ -760,7 +760,7 @@ def test_cli_shortcuts_brief_and_schema_checks(tmp_path: Path, capsys: pytest.Ca
     qg_help = subprocess.run([sys.executable, epic_py, "qa-gate", "record", "--help"], capture_output=True, text=True, check=True).stdout
     assert "docs_sync" in qg_help
     prs_help = subprocess.run([sys.executable, epic_py, "personas", "--help"], capture_output=True, text=True, check=True).stdout
-    assert "12-persona" in prs_help
+    assert "13-persona" in prs_help
 
 
 # ---------------------------------------------------------------------------

@@ -85,6 +85,9 @@ python3 eos/epic.py blueprint apply rigorous-design-loop --epic specs/EPIC_001_U
 
 # 2. Audit and simplify an existing cluttered surface
 python3 eos/epic.py blueprint apply system-redesign-audit --epic specs/EPIC_001_UX --var system="Settings Modal" --var mode="redesign_audit" --var surface="Settings Dialog" --var has_ui="true"
+
+# 3. Compare several visual directions before building (see "Design Direction Sprint" in section 5)
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
 ```
 
 ### Step 3: Dispatch Cold Critics (`>= 2`) and Lock the Design Contract
@@ -185,6 +188,83 @@ Whenever a design touches user-facing UI (`has_ui="true"`):
 2. **Direct screenshot inspection:** Open and visually inspect captured PNGs directly (`read_file` / browser inspection) rather than relying solely on unit tests.
 3. **Owner & Skeptic sign-off:** Record resolved contracts in `_eos/DECISIONS.md`, regenerate the DAG (`epic.py render`), run `epic.py verify` + `epic.py orchestrator skeptic --solo`, and surface any remaining product/UX tradeoffs under `## Decisions for you`.
 
+### Design Direction Sprint (`design-direction-sprint`) & `design-to-delivery`
+
+Use the sprint when the owner needs to **compare several visual directions or overhaul a cluttered IA before anything is built**. It is a two-stage, IDE-agnostic and model-agnostic methodology; `rigorous-design-loop` still refines one agreed design, and `system-redesign-audit` still audits without proposing alternatives.
+
+| Stage | What happens | Gate |
+| :--- | :--- | :--- |
+| **S1** | `design-precedent-audit` (precedent lookup, design-token inventory, code-grounded IA noise cut list `NC-01..NN`) → `design-direction-portfolio` (one offline interactive HTML file: `Current (Before)` plus 3-4 distinct directions, strip-by-strip band-count meters, Light/Dark/RTL toggles, deep links `?theme=&vp=&v=&s=&open=&dir=rtl`) → independent Desktop/Mobile/Light/Dark/RTL visual QA | `human-gate` direction pick: no production code changes before it |
+| **S1b** | `design-pattern-spine` weaves the chosen direction (or hybrid) across 100% of app views and defines shared primitives and the token contract (`include_app_wide_spine=true`, the default) | Owner build-handoff `human-gate` |
+
+Preview and apply it as a standalone blueprint:
+
+```bash
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --dry-run
+```
+
+```bash
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
+```
+
+Skip the app-wide weaving when only one surface is in scope:
+
+```bash
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var include_app_wide_spine=false
+```
+
+To continue past the owner pick through the design loop, cross-seam hardening, and one final sign-off, use the composable workflow and its team:
+
+```bash
+python3 eos/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --team design_studio
+```
+
+```bash
+python3 eos/epic.py workflow apply design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --enable-personas
+```
+
+#### 3-Tier Precedent Ladder (`precedent_source`)
+
+`--var precedent_source=auto|mobbin|refs_dir|first_principles` (default `auto`) picks the highest tier available and records it in `precedent_audit.md`:
+
+| Tier | Source | When it is used |
+| :--- | :--- | :--- |
+| 1 | **Mobbin** (preferred): live shipped-product precedent when the Mobbin MCP/plugin is installed | `auto` finds it. If it is absent, the sprint prints a single non-blocking tip that installing it enables shipped-product lookup, then continues. |
+| 2 | **Local references (`refs_dir`)**: your screenshots, brand kit, or design tokens | `--var refs_dir="design/refs"` |
+| 3 | **Transparent model judgement**: the audit runs from the repo's real tokens and IA | Offline, or neither of the first two is available. Every such call is tagged `Judgement:` or `First-Principles:`; external citations are never fabricated. |
+
+```bash
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=refs_dir --var refs_dir="design/refs"
+```
+
+```bash
+python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=first_principles
+```
+
+#### Opportunistic Craft Skills (`modern-web-guidance`)
+
+EOS detects locally installed craft skills (for example `modern-web-guidance`) across IDE skill roots (`.agents/skills`, `.claude/skills`, `~/.gemini/config/skills`, `~/.codex/skills`, `~/.cursor/skills`) and surfaces them in methodology recommendations so the portfolio and pattern spine can use them. They are never a hard dependency: the sprint works identically without them.
+
+```bash
+python3 eos/epic.py methodology recommend --epic specs/EPIC_001_UX "compare visual directions for the orders dashboard"
+```
+
+#### `product_designer` Persona & `design_studio` Team
+
+`product_designer` is an opt-in, read-only persona (`can_edit_code: false`, `allowed_write_paths: ["specs/**", "docs/**"]`): it writes design contracts only and never edits production code. `design_studio` (lead `product_designer`; members `requirements_analyst`, `researcher`, `solutions_architect`; default workflow `design-to-delivery`) bundles it for design-led work, and `product_discovery` also seats `product_designer`.
+
+```bash
+python3 eos/epic.py personas show product_designer
+```
+
+```bash
+python3 eos/epic.py teams enable design_studio --dry-run
+```
+
+```bash
+python3 eos/epic.py teams enable design_studio
+```
+
 ### Troubleshooting
 
 | Issue | Likely Cause | Fix |
@@ -199,8 +279,9 @@ Whenever a design touches user-facing UI (`has_ui="true"`):
 
 ## Related Documentation
 
-- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `23` templates, `15` blueprints, and `9` mandates.
+- **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `28` templates, `19` blueprints (including `design-direction-sprint`), and `9` mandates.
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `14` native `/eos*` slash commands (`15` skills) across IDEs.
 - **[EOS Best Practices Handbook](EOS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
+- **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `product_designer`, the `design_studio` team, and the `design-to-delivery` workflow.
 
 [↑ Back to Top](#table-of-contents)
