@@ -151,6 +151,18 @@ DEFAULT_PRICING_FALLBACK: dict[str, Any] = {
             "cache_write_per_1m": 3.75,
             "billing_mode": "api",
         },
+        "gpt-6": {
+            "input_per_1m": 2.50,
+            "output_per_1m": 15.0,
+            "cache_read_per_1m": 0.25,
+            "billing_mode": "api",
+        },
+        "codex-auto": {
+            "input_per_1m": 1.50,
+            "output_per_1m": 10.0,
+            "cache_read_per_1m": 0.15,
+            "billing_mode": "api",
+        },
         "gpt-5.4": {
             "input_per_1m": 2.50,
             "output_per_1m": 15.0,
@@ -990,14 +1002,24 @@ def load_finops_rollup(repo_root: Path | str) -> dict[str, Any]:
     }
 
 
+def load_archived_fingerprints(repo_root: Path | str) -> set[str]:
+    """Return the set of archived ``source_fingerprint`` tokens from ``finops_rollup.json``."""
+    rollup = load_finops_rollup(repo_root)
+    out: set[str] = set()
+    for raw in rollup.get("archived_event_ids") or []:
+        if isinstance(raw, str) and raw.startswith("fp:"):
+            fp = raw[3:].strip()
+            if fp:
+                out.add(fp)
+    return out
+
+
 def has_archived_fingerprint(repo_root: Path | str, source_fingerprint: str) -> bool:
     """Return True if ``source_fingerprint`` has already been archived in ``finops_rollup.json``."""
     clean_fp = str(source_fingerprint or "").strip()
     if not clean_fp:
         return False
-    rollup = load_finops_rollup(repo_root)
-    target = f"fp:{clean_fp}"
-    return target in set(rollup.get("archived_event_ids") or [])
+    return clean_fp in load_archived_fingerprints(repo_root)
 
 
 def _canonical_event_hash(ev: dict[str, Any]) -> str:

@@ -951,6 +951,15 @@ def _archive_pruned_finops_events(
     _eos_finops.archive_pruned_events(repo_root, pruned_events)
 
 
+def _load_archived_finops_fingerprints(repo_root: Path | str) -> set[str]:
+    """Return the set of archived ``source_fingerprint`` strings from ``finops_rollup.json``."""
+    try:
+        import eos_finops as _eos_finops
+    except ImportError:  # pragma: no cover - package-relative fallback
+        from . import eos_finops as _eos_finops
+    return _eos_finops.load_archived_fingerprints(repo_root)
+
+
 def _has_archived_finops_fingerprint(
     repo_root: Path | str,
     source_fingerprint: str,
@@ -958,11 +967,7 @@ def _has_archived_finops_fingerprint(
     """Return True if ``source_fingerprint`` was already archived in ``finops_rollup.json``."""
     if not source_fingerprint:
         return False
-    try:
-        import eos_finops as _eos_finops
-    except ImportError:  # pragma: no cover - package-relative fallback
-        from . import eos_finops as _eos_finops
-    return _eos_finops.has_archived_fingerprint(repo_root, source_fingerprint)
+    return str(source_fingerprint).strip() in _load_archived_finops_fingerprints(repo_root)
 
 
 def _validate_nonneg_int_arg(value: Any, field_name: str) -> int:
@@ -986,8 +991,7 @@ def _validate_nonneg_float_arg(value: Any, field_name: str) -> float:
     return float(value)
 
 
-def record_usage_event(
-    repo_root: Path | str,
+def _build_usage_event(
     *,
     kind: str = "claim",
     card_uid: str = "",
@@ -1010,7 +1014,6 @@ def record_usage_event(
     attempt_outcome: str = "active",
     source_fingerprint: str = "",
 ) -> dict[str, Any]:
-    """Append a usage event to ``.eos-local/usage_ledger.json`` (0600) and archive/prune events > 7 days old."""
     if isinstance(tokens, bool) or not isinstance(tokens, int) or tokens < 0:
         raise ValueError("tokens must be a non-negative integer.")
     if isinstance(cost_usd, bool) or not isinstance(cost_usd, (int, float)) or not math.isfinite(float(cost_usd)) or float(cost_usd) < 0.0:
@@ -1046,7 +1049,7 @@ def record_usage_event(
         .isoformat()
         .replace("+00:00", "Z")
     )
-    event: dict[str, Any] = {
+    return {
         "kind": clean_kind,
         "card_uid": str(card_uid or "").strip(),
         "tokens": int(tokens),
@@ -1069,6 +1072,57 @@ def record_usage_event(
         "ts": ts_iso,
         "ts_epoch": ref_epoch,
     }
+
+
+def record_usage_event(
+    repo_root: Path | str,
+    *,
+    kind: str = "claim",
+    card_uid: str = "",
+    tokens: int = 0,
+    cost_usd: float = 0.0,
+    actor: str = "",
+    now_epoch: float | None = None,
+    tool: str = "",
+    model: str = "",
+    model_family: str = "",
+    runner: str = "",
+    wall_seconds: float = 0.0,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    cache_read_tokens: int = 0,
+    cost_source: str = "explicit",
+    stage: str = "",
+    session_id: str = "",
+    claim_epoch: int = 0,
+    attempt_outcome: str = "active",
+    source_fingerprint: str = "",
+) -> dict[str, Any]:
+    """Append a usage event to ``.eos-local/usage_ledger.json`` (0600) and archive/prune events > 7 days old."""
+    event = _build_usage_event(
+        kind=kind,
+        card_uid=card_uid,
+        tokens=tokens,
+        cost_usd=cost_usd,
+        actor=actor,
+        now_epoch=now_epoch,
+        tool=tool,
+        model=model,
+        model_family=model_family,
+        runner=runner,
+        wall_seconds=wall_seconds,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cost_source=cost_source,
+        stage=stage,
+        session_id=session_id,
+        claim_epoch=claim_epoch,
+        attempt_outcome=attempt_outcome,
+        source_fingerprint=source_fingerprint,
+    )
+    clean_fingerprint = str(event.get("source_fingerprint") or "").strip()
+    ref_epoch = float(event["ts_epoch"])
 
     with _usage_ledger_lock(repo_root):
         ledger = load_usage_ledger(repo_root)
@@ -1101,6 +1155,78 @@ def record_usage_event(
             {"version": int(ledger.get("version") or 1), "events": kept},
         )
     return event
+
+
+def record_usage_events_batch(
+    repo_root: Path | str,
+    event_specs: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+    *,
+    now_epoch: float | None = None,
+) -> list[dict[str, Any]]:
+    """Atomically append a batch of usage events in O(N) with a single lock and single ledger write.
+
+    Validates all events upfront before acquiring the lock, deduplicates against both live ledger
+    and archived rollup fingerprints (loaded once), archives events older than 7 days in one rollup
+    write, and writes ``.eos-local/usage_ledger.json`` (0600) once.
+    """
+    if not event_specs:
+        return []
+
+    if now_epoch is not None and (isinstance(now_epoch, bool) or not math.isfinite(float(now_epoch))):
+        raise ValueError("now_epoch must be finite.")
+
+    normalized: list[dict[str, Any]] = [_build_usage_event(**spec) for spec in event_specs]
+    has_any_fp = any(bool(ev.get("source_fingerprint")) for ev in normalized)
+
+    with _usage_ledger_lock(repo_root):
+        ledger = load_usage_ledger(repo_root)
+        existing_events = ledger.get("events") or []
+
+        seen_fps: set[str] = {
+            str(ev.get("source_fingerprint") or "").strip()
+            for ev in existing_events
+            if str(ev.get("source_fingerprint") or "").strip()
+        }
+        archived_fps: set[str] = _load_archived_finops_fingerprints(repo_root) if has_any_fp else set()
+
+        new_events: list[dict[str, Any]] = []
+        for ev in normalized:
+            fp = str(ev.get("source_fingerprint") or "").strip()
+            if fp:
+                if fp in seen_fps or fp in archived_fps:
+                    continue
+                seen_fps.add(fp)
+            new_events.append(ev)
+
+        if not new_events:
+            return []
+
+        max_new_ts = max(float(ev["ts_epoch"]) for ev in new_events)
+        retention_ref = max(float(now_epoch), max_new_ts) if now_epoch is not None else max_new_ts
+        retention_cutoff = retention_ref - float(USAGE_LEDGER_RETENTION_SECONDS)
+
+        kept: list[dict[str, Any]] = []
+        pruned: list[dict[str, Any]] = []
+        for ev in existing_events:
+            ev_ts = _event_epoch(ev)
+            if ev_ts is not None and ev_ts >= retention_cutoff:
+                kept.append(ev)
+            else:
+                pruned.append(ev)
+        for ev in new_events:
+            if float(ev["ts_epoch"]) >= retention_cutoff:
+                kept.append(ev)
+            else:
+                pruned.append(ev)
+
+        if pruned:
+            _archive_pruned_finops_events(repo_root, pruned)
+
+        _write_ledger_atomically(
+            usage_ledger_path(repo_root),
+            {"version": int(ledger.get("version") or 1), "events": kept},
+        )
+    return new_events
 
 
 def summarize_rolling_24h_usage(
@@ -1890,6 +2016,7 @@ __all__ = [
     "load_usage_ledger",
     "local_profile_path",
     "record_usage_event",
+    "record_usage_events_batch",
     "reset_usage_ledger",
     "resolve_effective_card_budget",
     "save_device_profile",

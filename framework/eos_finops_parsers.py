@@ -82,6 +82,8 @@ DEFAULT_MAX_FILE_BYTES: int = 16 * 1024 * 1024
 DEFAULT_MAX_LINES_PER_FILE: int = 50_000
 DEFAULT_MAX_FILES_PER_TOOL: int = 2000
 DEFAULT_MAX_CURSOR_HASHES: int = 512
+DEFAULT_MAX_PARSE_WARNINGS_PER_FILE: int = 25
+DEFAULT_MAX_INGEST_WARNINGS: int = 100
 MAX_JSONL_LINE_BYTES: int = 256 * 1024
 
 OTLP_MAX_PAYLOAD_BYTES: int = 512 * 1024
@@ -411,7 +413,18 @@ def _discover_tool_files(
 
     for raw_root in roots:
         root = Path(raw_root).expanduser()
-        if not root.exists() or not root.is_dir():
+        try:
+            if not root.exists() or not root.is_dir():
+                continue
+        except OSError as exc:
+            warnings.append(
+                _make_warning(
+                    tool=tool,
+                    code="unreadable_root",
+                    message=f"Cannot access {tool} root {root.name}: {exc.strerror or exc}",
+                    path=str(root),
+                )
+            )
             continue
         real_root = Path(os.path.realpath(str(root)))
 
@@ -1307,7 +1320,18 @@ def _discover_antigravity_transcripts(
     seen_real: set[Path] = set()
     for raw_root in roots:
         root = Path(raw_root).expanduser()
-        if not root.is_dir():
+        try:
+            if not root.is_dir():
+                continue
+        except OSError as exc:
+            warnings.append(
+                _make_warning(
+                    tool="antigravity",
+                    code="unreadable_root",
+                    message=f"Cannot access antigravity transcript root {root.name}: {exc.strerror or exc}",
+                    path=str(root),
+                )
+            )
             continue
         candidates: list[Path] = [root / ".system_generated" / "logs" / ANTIGRAVITY_TRANSCRIPT_FILENAME]
         try:
@@ -2377,6 +2401,42 @@ def parse_otlp_jsonl(
     }
 
 
+def _cap_warnings(
+    warnings: list[dict[str, Any]],
+    *,
+    limit: int,
+    tool: str,
+    path: str | None = None,
+) -> list[dict[str, Any]]:
+    """Bound warning lists while preserving at least one sample of every distinct warning code."""
+    if len(warnings) <= limit:
+        return warnings
+    kept: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+    overflow: list[dict[str, Any]] = []
+    for w in warnings:
+        code = str(w.get("code") or "")
+        if code not in seen_codes:
+            seen_codes.add(code)
+            kept.append(w)
+        else:
+            overflow.append(w)
+    budget = max(0, limit - len(kept))
+    if budget > 0:
+        kept.extend(overflow[:budget])
+    suppressed = len(warnings) - len(kept)
+    if suppressed > 0:
+        kept.append(
+            _make_warning(
+                tool=tool,
+                code="warnings_truncated",
+                message=f"Suppressed {suppressed} additional repetitive warning(s) to keep output bounded.",
+                path=path,
+            )
+        )
+    return kept
+
+
 def _record_otlp_events_to_ledger(
     repo_root: Path,
     projected_events: Sequence[dict[str, Any]],
@@ -2389,6 +2449,8 @@ def _record_otlp_events_to_ledger(
     pricing_table = eos_finops.load_pricing_table(repo_root)
     ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
     recorded = 0
+    pending_batch: list[dict[str, Any]] = []
+    pending_acus: list[tuple[str, float]] = []
     for ev in projected_events:
         eff_tool = str(ev.get("tool_name") or ev.get("tool") or "antigravity").strip()
         eff_model = str(ev.get("model") or "").strip()
@@ -2414,32 +2476,42 @@ def _record_otlp_events_to_ledger(
         _ts_iso, ev_ts = _parse_timestamp_fields(ev.get("timestamp_utc") or ev.get("timestamp"))
         eff_ts = float(ev_ts) if ev_ts is not None else ref_epoch
         wall_s = round(eos_finops._nonneg_float(ev.get("duration_ms")) / 1000.0, 6)
-        ledger_ev = eos_device.record_usage_event(
-            repo_root,
-            kind="usage",
-            card_uid="",
-            tokens=total_tok,
-            cost_usd=float(est["cost_usd"]),
-            actor="",
-            now_epoch=eff_ts,
-            tool=eff_tool,
-            model=eff_model,
-            model_family=eos_finops._normalize_model_family(eff_model or eff_tool),
-            runner=runner,
-            wall_seconds=wall_s,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-            cache_read_tokens=cr_tok,
-            cost_source=str(est["cost_source"]),
-            stage="",
-            session_id=str(ev.get("session_id") or ""),
-            claim_epoch=0,
-            attempt_outcome="active",
-            source_fingerprint=str(ev.get("source_fingerprint") or ""),
+        fp = str(ev.get("source_fingerprint") or "")
+        pending_batch.append(
+            {
+                "kind": "usage",
+                "card_uid": "",
+                "tokens": total_tok,
+                "cost_usd": float(est["cost_usd"]),
+                "actor": "",
+                "now_epoch": eff_ts,
+                "tool": eff_tool,
+                "model": eff_model,
+                "model_family": eos_finops._normalize_model_family(eff_model or eff_tool),
+                "runner": runner,
+                "wall_seconds": wall_s,
+                "input_tokens": in_tok,
+                "output_tokens": out_tok,
+                "cache_read_tokens": cr_tok,
+                "cost_source": str(est["cost_source"]),
+                "stage": "",
+                "session_id": str(ev.get("session_id") or ""),
+                "claim_epoch": 0,
+                "attempt_outcome": "active",
+                "source_fingerprint": fp,
+            }
         )
         if acus_val > 0.0:
-            _attach_acus_to_ledger_event(repo_root, ledger_ev, acus_val)
+            pending_acus.append((fp, acus_val))
         recorded += 1
+    if pending_batch:
+        written = eos_device.record_usage_events_batch(repo_root, pending_batch)
+        if pending_acus and written:
+            written_by_fp = {str(w.get("source_fingerprint") or ""): w for w in written if w.get("source_fingerprint")}
+            for fp, acus_val in pending_acus:
+                target_ev = written_by_fp.get(fp)
+                if target_ev is not None:
+                    _attach_acus_to_ledger_event(repo_root, target_ev, acus_val)
     return recorded
 
 
@@ -3237,7 +3309,18 @@ def _discover_opencode_dbs(
 
     for raw_root in roots:
         root = Path(raw_root).expanduser()
-        if not root.exists() or not root.is_dir():
+        try:
+            if not root.exists() or not root.is_dir():
+                continue
+        except OSError as exc:
+            warnings.append(
+                _make_warning(
+                    tool="opencode",
+                    code="unreadable_root",
+                    message=f"Cannot access opencode root {root.name}: {exc.strerror or exc}",
+                    path=str(root),
+                )
+            )
             continue
         real_root = Path(os.path.realpath(str(root)))
 
@@ -3559,6 +3642,7 @@ def ingest_opencode_sqlite(
         pricing_table = eos_finops.load_pricing_table(root)
         attr_index = _build_session_attribution_index(root)
         ref_epoch = float(now_epoch) if now_epoch is not None else time.time()
+        oc_batch: list[dict[str, Any]] = []
         for ev in events:
             fp = str(ev["source_fingerprint"])
             if fp in known_fps:
@@ -3589,31 +3673,34 @@ def ingest_opencode_sqlite(
                 ev_cost = float(est["cost_usd"])
                 ev_cost_source = str(est["cost_source"])
             ev_ts = ev["ts_epoch"] if ev["ts_epoch"] is not None else ref_epoch
-            eos_device.record_usage_event(
-                root,
-                kind="usage",
-                card_uid=card_uid,
-                tokens=ev["tokens"],
-                cost_usd=ev_cost,
-                actor=actor,
-                now_epoch=float(ev_ts),
-                tool="opencode",
-                model=ev["model"],
-                model_family=ev["model_family"],
-                runner="opencode-sqlite-ro",
-                wall_seconds=ev["wall_seconds"],
-                input_tokens=ev["input_tokens"],
-                output_tokens=ev["output_tokens"],
-                cache_read_tokens=ev["cache_read_tokens"],
-                cost_source=ev_cost_source,
-                stage=stage,
-                session_id=ev["session_id"],
-                claim_epoch=claim_epoch,
-                attempt_outcome="active",
-                source_fingerprint=fp,
+            oc_batch.append(
+                {
+                    "kind": "usage",
+                    "card_uid": card_uid,
+                    "tokens": ev["tokens"],
+                    "cost_usd": ev_cost,
+                    "actor": actor,
+                    "now_epoch": float(ev_ts),
+                    "tool": "opencode",
+                    "model": ev["model"],
+                    "model_family": ev["model_family"],
+                    "runner": "opencode-sqlite-ro",
+                    "wall_seconds": ev["wall_seconds"],
+                    "input_tokens": ev["input_tokens"],
+                    "output_tokens": ev["output_tokens"],
+                    "cache_read_tokens": ev["cache_read_tokens"],
+                    "cost_source": ev_cost_source,
+                    "stage": stage,
+                    "session_id": ev["session_id"],
+                    "claim_epoch": claim_epoch,
+                    "attempt_outcome": "active",
+                    "source_fingerprint": fp,
+                }
             )
             known_fps.add(fp)
             ingested_events += 1
+        if oc_batch:
+            eos_device.record_usage_events_batch(root, oc_batch, now_epoch=ref_epoch)
     else:
         ingested_events = len(events)
 
@@ -3746,6 +3833,7 @@ def ingest_local_sessions(
         state_files: dict[str, dict[str, Any]] = dict(state.get("files") or {})
         known_fps = _known_fingerprints(root)
         state_dirty = False
+        pending_ledger_events: list[dict[str, Any]] = []
 
         for tool_name in requested_tools:
             if tool_name in DEFERRED_INGEST_TOOLS:
@@ -3879,28 +3967,29 @@ def ingest_local_sessions(
                         ev_tokens = eos_finops._nonneg_int(ev.get("tokens"))
                         ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
                         if not dry_run:
-                            eos_device.record_usage_event(
-                                root,
-                                kind="usage",
-                                card_uid="",
-                                tokens=ev_tokens,
-                                cost_usd=ev_cost,
-                                actor="",
-                                now_epoch=float(ev_ts),
-                                tool="opencode",
-                                model=str(ev.get("model") or ""),
-                                model_family=str(ev.get("model_family") or ""),
-                                runner="opencode-sqlite-ro",
-                                wall_seconds=eos_finops._nonneg_float(ev.get("wall_seconds")),
-                                input_tokens=eos_finops._nonneg_int(ev.get("input_tokens")),
-                                output_tokens=eos_finops._nonneg_int(ev.get("output_tokens")),
-                                cache_read_tokens=eos_finops._nonneg_int(ev.get("cache_read_tokens")),
-                                cost_source=str(est["cost_source"]),
-                                stage="",
-                                session_id=str(ev.get("session_id") or ""),
-                                claim_epoch=0,
-                                attempt_outcome="active",
-                                source_fingerprint=fp,
+                            pending_ledger_events.append(
+                                {
+                                    "kind": "usage",
+                                    "card_uid": "",
+                                    "tokens": ev_tokens,
+                                    "cost_usd": ev_cost,
+                                    "actor": "",
+                                    "now_epoch": float(ev_ts),
+                                    "tool": "opencode",
+                                    "model": str(ev.get("model") or ""),
+                                    "model_family": str(ev.get("model_family") or ""),
+                                    "runner": "opencode-sqlite-ro",
+                                    "wall_seconds": eos_finops._nonneg_float(ev.get("wall_seconds")),
+                                    "input_tokens": eos_finops._nonneg_int(ev.get("input_tokens")),
+                                    "output_tokens": eos_finops._nonneg_int(ev.get("output_tokens")),
+                                    "cache_read_tokens": eos_finops._nonneg_int(ev.get("cache_read_tokens")),
+                                    "cost_source": str(est["cost_source"]),
+                                    "stage": "",
+                                    "session_id": str(ev.get("session_id") or ""),
+                                    "claim_epoch": 0,
+                                    "attempt_outcome": "active",
+                                    "source_fingerprint": fp,
+                                }
                             )
                         if fp:
                             known_fps.add(fp)
@@ -4018,7 +4107,13 @@ def ingest_local_sessions(
                     initial_model=init_model,
                 )
                 if parsed["parse_warnings"]:
-                    warnings.extend(parsed["parse_warnings"])
+                    capped_pw = _cap_warnings(
+                        list(parsed["parse_warnings"]),
+                        limit=DEFAULT_MAX_PARSE_WARNINGS_PER_FILE,
+                        tool=tool_name,
+                        path=str(real_file),
+                    )
+                    warnings.extend(capped_pw)
                     tool_stats["warnings"] += len(parsed["parse_warnings"])
 
                 new_hashes = list(prev_hashes)
@@ -4067,28 +4162,29 @@ def ingest_local_sessions(
                     ev_ts = ev.get("ts_epoch") if ev.get("ts_epoch") is not None else ref_epoch
 
                     if not dry_run:
-                        eos_device.record_usage_event(
-                            root,
-                            kind="usage",
-                            card_uid=card_uid,
-                            tokens=ev_tokens,
-                            cost_usd=ev_cost,
-                            actor=actor,
-                            now_epoch=float(ev_ts),
-                            tool=tool_name,
-                            model=str(ev.get("model") or ""),
-                            model_family=str(ev.get("model_family") or ""),
-                            runner="local-session-log",
-                            wall_seconds=0.0,
-                            input_tokens=eos_finops._nonneg_int(ev.get("input_tokens")),
-                            output_tokens=eos_finops._nonneg_int(ev.get("output_tokens")),
-                            cache_read_tokens=eos_finops._nonneg_int(ev.get("cache_read_tokens")),
-                            cost_source=str(est["cost_source"]),
-                            stage=stage,
-                            session_id=str(ev.get("session_id") or ""),
-                            claim_epoch=claim_epoch,
-                            attempt_outcome="active",
-                            source_fingerprint=fp,
+                        pending_ledger_events.append(
+                            {
+                                "kind": "usage",
+                                "card_uid": card_uid,
+                                "tokens": ev_tokens,
+                                "cost_usd": ev_cost,
+                                "actor": actor,
+                                "now_epoch": float(ev_ts),
+                                "tool": tool_name,
+                                "model": str(ev.get("model") or ""),
+                                "model_family": str(ev.get("model_family") or ""),
+                                "runner": "local-session-log",
+                                "wall_seconds": 0.0,
+                                "input_tokens": eos_finops._nonneg_int(ev.get("input_tokens")),
+                                "output_tokens": eos_finops._nonneg_int(ev.get("output_tokens")),
+                                "cache_read_tokens": eos_finops._nonneg_int(ev.get("cache_read_tokens")),
+                                "cost_source": str(est["cost_source"]),
+                                "stage": stage,
+                                "session_id": str(ev.get("session_id") or ""),
+                                "claim_epoch": claim_epoch,
+                                "attempt_outcome": "active",
+                                "source_fingerprint": fp,
+                            }
                         )
                     if fp:
                         known_fps.add(fp)
@@ -4118,15 +4214,20 @@ def ingest_local_sessions(
 
             by_tool[tool_name] = tool_stats
 
+        if not dry_run and pending_ledger_events:
+            eos_device.record_usage_events_batch(root, pending_ledger_events, now_epoch=ref_epoch)
+
         if not dry_run and (state_dirty or not ingest_state_path(root).is_file()):
             _save_ingest_state(root, {"version": 1, "files": state_files})
 
+    capped_warnings = _cap_warnings(warnings, limit=DEFAULT_MAX_INGEST_WARNINGS, tool="ingest")
     return {
         "ingested_events": ingested_events,
         "skipped_duplicates": skipped_duplicates,
         "files_scanned": files_scanned,
         "by_tool": by_tool,
-        "warnings": warnings,
+        "warnings": capped_warnings,
+        "total_warnings": len(warnings),
         "pricing_warnings": pricing_warnings,
         "dry_run": bool(dry_run),
     }
