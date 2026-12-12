@@ -8,8 +8,8 @@
 
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| BUG | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **1** | **0** | **0** | **0** | **0** | **0** | **0** | **1** |
+| BUG | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **1** | **0** | **0** | **0** | **1** |
 
 ## Spec coverage
 
@@ -21,4 +21,4 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [BUG-01](../work/BUG-01.md) | O(N^2) per-event usage_ledger.json rewrite during eos usage ingest | todo | — | — | — | — | — |
+| [BUG-01](../work/BUG-01.md) | O(N^2) per-event usage_ledger.json rewrite during eos usage ingest | done | — | — | — | — | — |

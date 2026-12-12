@@ -1,37 +1,35 @@
 ---
 id: EPIC_035_P12
 title: "EOS v1.10.2 — O(N) Batched Usage Ingestion Hotfix"
-status: active
-scope: "Replace O(N^2) per-event atomic rewrites of .eos-local/usage_ledger.json during eos usage ingest with O(N) single-lock batched writes (record_usage_events_batch), add --since-hours alias + mtime pre-filter, and ship v1.10.2."
+status: complete
+scope: "Replace O(N^2) per-event atomic rewrites of .eos-local/usage_ledger.json during eos usage ingest with O(N) single-lock batched writes (record_usage_events_batch), add --since-hours alias, bound parse warnings, harden unreadable-root discovery, and ship v1.10.2."
 supersedes: []
 superseded_by: []
 corrects: []
 tracked_by: ["_eos/STATE.md"]
-open_items: ["execution state: see _eos/STATE.md and the cards in _eos/work/ (open work is not restated here)"]
+open_items: []
 created: "2026-12-11"
 ---
 
 # EOS v1.10.2 — O(N) Batched Usage Ingestion Hotfix — Charter
 
-<!-- Light EOS epic: EPIC.md, DECISIONS.md, STATE.md and work/ only. Add PLAN.md, LOG/ and generated/ (copy from framework/eos_templates/) when the epic grows gates or fixed times. The front matter above is the EOS front-matter contract: `epic.py validate` checks it; keep `tracked_by` pointing at `_eos/STATE.md` while the epic has open work. -->
-
 ## Goal and north star
 
-<What this epic delivers and why, in a few lines.>
+Eliminate the `O(N²)` per-event rewrite bottleneck during `eos usage ingest --tool all` on multi-IDE session histories while improving CLI ergonomics (`--since-hours`), warning bounds, sandbox/unreadable-root resilience, and starter pricing coverage for `v1.10.2`.
 
 ## Scope and non-goals
 
-- In scope: <...>
-- Not in scope: <...>
-- Interface with other epics: <which epic owns what, how the two meet (a contract card, a shared table), or "none". Cards that move to or from another epic keep `moved_to` and are named in Key facts.>
+- In scope: `eos_device.record_usage_events_batch()` (with direct `acus` support and batch `now_epoch` fallback), `eos_finops.load_archived_fingerprints()`, batched ingestion in `eos_finops_parsers.py` across Claude Code/Codex/OpenCode/OTLP/Antigravity, `_cap_warnings()` with exact `total_warnings`, `os.stat`/`os.walk(onerror=)` unreadable-root resilience, `--since-hours` alias on `epic.py usage ingest`, `gpt-6`/`codex-auto` starter pricing prefixes, regression tests, and `v1.10.2` release/docs/i18n sync.
+- Not in scope: breaking schema changes, new MCP tools, or non-FinOps feature work.
+- Interface with other epics: builds directly on `EPIC_034_P10` (`v1.10.1`) FinOps multi-IDE ingestion.
 
 ## Standing rules
 
-<!-- Rules specific to THIS epic, quoted verbatim in every agent brief (`epic.py brief`). Point to a workspace rule by name instead of restating it. Delete this comment and write the rules; until then every brief warns that there are none. Repository-wide rules belong in AGENTS.md and the configurable safety footer `framework/footers/portable.md`. No authorization is inferred from a template. -->
+Follow `AGENTS.md`, `docs/RELEASE_PLAYBOOK.md` (Gates 0–6), and `framework/footers/portable.md`.
 
 ## Specs
 
-<!-- Specs of this epic, by id with suffix (SPEC_NNN_XXX). Cards cite them with `spec:`; mark each work section in a spec with an eos:work comment on or just under its heading (or list it in the spec's front matter `work_sections`) so `validate` can check every one has a card. -->
+Single-card hotfix epic (`BUG-01`) tracked in `_eos/work/BUG-01.md`.
 
 ## Where things live
 

@@ -6,23 +6,22 @@ severity: P0
 stage: BUG
 lane: null
 gate: null
-status: in_progress
+status: done
 priority: 1000
 owner: null
-agent: coordinator
+completed_by: coordinator
+skeptic_by: verifier
 writer_tool: antigravity
 cross_model_attestation: transcript_corroborated
 session_tool: antigravity
 session_id: "1755de18-b7be-421b-af5d-7c26fcacef5d"
-claimed_session_id: "1755de18-b7be-421b-af5d-7c26fcacef5d"
 owns_paths: ["framework/eos_device.py", "framework/eos_finops.py", "framework/eos_finops_parsers.py", "framework/epic.py", "tests/test_v1102_batched_usage_ingest.py"]
-started: "2026-12-11 21:04"
-claimed_at: "2026-12-12T02:04:20Z"
 claim_epoch: 1
 depends_on: []
 decisions: []
 spec: []
-evidence: []
+evidence: ["specs/EPIC_035_P12/evidence/verify-BUG-01.log"]
+evidence_hashes: {"specs/EPIC_035_P12/evidence/verify-BUG-01.log": "sha256:8fcfb1bae336a9d4b67d20b8fddda29aab7a18b1d338e0f7381e19d65835be57"}
 tags: [bug, v1.10.2, finops, perf]
 created: "2026-12-11"
 created_by: owner
@@ -47,6 +46,8 @@ Replace O(N^2) per-event load/serialize/atomic-write of .eos-local/usage_ledger.
 
 - 2026-12-11 20:52 ET — created (todo).
 - 2026-12-11 21:04 ET — status todo → in_progress; agent coordinator assigned. Claimed for execution
+- 2026-12-11 21:25 ET — verified via `/usr/bin/python3 -m pytest -q tests/test_v1102_batched_usage_ingest.py tests/test_v1101_finops_multi_ide.py tests/test_finops_ledger.py tests/test_finops_parsers.py tests/test_finops_otlp_v160.py tests/test_device_capacity.py tests/test_readme_and_quickstart.py`: PASS (exit 0, 17.46s), receipt specs/EPIC_035_P12/evidence/verify-BUG-01.log [sha256:8fcfb1bae336].
+- 2026-12-11 21:25 ET — status in_progress → done; cleared agent coordinator (started 2026-12-11 21:04). Shipped O(N) batched usage ledger ingestion (record_usage_events_batch), direct batch acus preservation, bounded _cap_warnings with exact total_warnings, os.stat+os.walk(onerror=) unreadable-root resilience, --since-hours CLI alias, and gpt-6/codex-auto starter fallback pricing. Cold cross-model @verifier-p12 (gemini-4-neon-high) Round-2 VERDICT: PASS (0 P0, 0 P1, 0 P2) on 4db52da.
 
 ## Remaining
 

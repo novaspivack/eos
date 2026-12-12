@@ -1,5 +1,22 @@
 # Verification
 
+## v1.10.2 verification (`O(N)` Batched FinOps Usage Ingestion, Bounded Parse Warnings, Unreadable-Root Resilience, `--since-hours` Alias & `gpt-6`/`codex-auto` Starter Pricing)
+
+Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML):
+
+- **Full Test Suite (`224` test files):** **`2,787 passed, 1 skipped, 0 failed`** (`2,782` passed in full 8-shard run before 1-line `test_readme_and_quickstart.py` update + `92/92` targeted post-remediation run across `tests/test_v1102_batched_usage_ingest.py` [10], `tests/test_v1101_finops_multi_ide.py` [34], `tests/test_finops_ledger.py`, `tests/test_finops_parsers.py`, `tests/test_finops_otlp_v160.py`, `tests/test_device_capacity.py`, and `tests/test_readme_and_quickstart.py` [9]), plus `$0` Extended Digital-Twin Sim-Lab (`12/12 passed in 26.93s`, `$0.00`).
+- **Real-Machine Live Benchmark:** `epic.py usage ingest --tool all --dry-run --json` scanned `892` local session files (`65,231` events across Claude Code, Codex, and Antigravity) in `13.92s` with bounded warning output (`38 KB` JSON vs `351k` raw lines previously).
+- **Cold Cross-Model `@verifier` Audit (`gemini-4-neon-high` auditing `v1.10.1..HEAD`):**
+  - Round 1 identified `0 P0, 2 P1, 3 P2` + `1` changelog wording note (`now_epoch` retention parity in `ingest_opencode_sqlite`/`ingest_local_sessions`, direct `acus` support in `record_usage_events_batch` preventing silent ACU loss on >7d-pruned OTLP spans, accurate `total_warnings` vs `by_tool[*]["warnings"]`, `os.stat` + `os.walk(..., onerror=...)` for `chmod 000` roots, and batch `now_epoch` fallback + `load_archived_fingerprints` in `eos_finops.__all__`).
+  - All 5 findings remediated in `4db52da` with 5 new regression tests (`92/92` passed); Round-2 cold re-audit returned **`VERDICT: PASS (0 P0, 0 P1, 0 P2)`**.
+- **Formal Proofs, AST Ratchets & Strict CLI Gates:**
+  - **Lean 4 (`63` modules / `550` public theorems / `0 sorry` / `0 axiom`):** `scripts/export_eos_tables_to_lean.py --check` PASS; `lake --dir formal/lean build` (`130/130` jobs) PASS.
+  - **TLA+ / TLC (`scripts/run_tlc.py`):** `10` models / `20/20` Fixed+Buggy configs PASS (`2,992,338` Fixed / `2,994,940` total states).
+  - **Invariants & Strict CLI:** `scripts/check_eos_invariants.py` PASS (all AST, lock-order, HTTP-gate, privacy, context-budget, 14-locale `2,388`-key Dashboard UI + RTL, and all `14` `docs/i18n/` front-door SHA-256 parity checks); `epic.py check-rules --strict` (`0/0/0`); `epic.py check-privacy --strict` (`0/0`); `epic.py stale --strict --check-backlog` (`0/0`); `epic.py validate --strict --epic examples/EPIC_001_DEM` PASS.
+- **Untested limits:** Local POSIX `flock`/PGID signaling and single-writer coordinated Markdown checkpoints remain local-machine assumptions; live GitHub Actions CI (`ci.yml` 5-platform matrix, `eos-pr-proof.yml`, `formal.yml`), GitHub Release `v1.10.2`, floating `v1` tag sync, Discussion `#5` refresh, PyPI OIDC publish (`epic-operating-system==1.10.2` + SLSA attestation), and Official MCP Registry publish (`io.github.novaspivack/eos@1.10.2`) execute in Gate 6.
+
+---
+
 ## v1.10.1 verification (Sub-3s `site serve` + `O(N)` `check_privacy` + Instant `doctor --ack`, Antigravity `PreToolUse` Allow Fix, Quiet Passive Auto-Sentinels, Default `< 1s` Fast-File & `epic.py bug` Parity + `fast_filed` Triage Stamps, Multi-IDE FinOps Stage/Unmetered/Pricing & Antigravity Transcript Ingestion, `< 100ms` SQLite `epic.py find`/`search`/`cards` Index, Recency-First Reclaim Diff Budget, & `Acked At` Unclaimed Watchdog Anchor)
 
 Verified 2026-12-11 on macOS (Lean 4 `lake build`, TLA+ TLC `v1.7.4`, Python 3.9.6 / pytest, PyYAML, Node.js syntax check):

@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream (no stream)
-
-- [BUG-01](../work/BUG-01.md) — O(N^2) per-event usage_ledger.json rewrite during eos usage ingest
+_None._
 
 ## In progress
 
@@ -24,17 +20,8 @@ _No card names a gate._
 
 ### Longest open chain overall
 
-1 cards: BUG-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_BUG [BUG]
-    BUG_01["BUG-01 · O(N^2) per-event usage_ledger.json rewrite during eos usage…"]:::todo
-  end
-```
+_No open cards._
