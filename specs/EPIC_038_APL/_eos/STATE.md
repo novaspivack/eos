@@ -12,7 +12,9 @@ Last checkpoint: **2026-12-12 09:12 ET** (`_eos/` created). `epic.py checkpoint`
 
 ## STANDING RULINGS OF PROJECT OWNER
 
-- **Hold Until Go-Ahead:** `EPIC_038_APL` is fully planned, researched, and DAG-wired on the board, but execution is intentionally held until the in-flight `v1.10.4` patch release (`EPIC_037_DDS`) finishes and Project Owner explicitly authorizes starting `S1-01`.
+- **D-20261212-01**: Unified single-repo lab with modular `--bench autopilot`, `--bench orchestration`, and `--bench all` profiles (no separate second lab folder).
+- **D-20261212-02**: Mode 1 (`$0` deterministic) + pre-approved Mode 2 constrained live LLM trials under strict stopping bounds (`<= $2.00`/suite, `<= $10.00` total, `--max-waves 2`, `--timeout 180s`).
+- **D-20261212-03**: Hold `EPIC_038_APL` slated with all cards `todo` until `v1.10.4` (`EPIC_037_DDS`) ships and Project Owner authorizes starting `S1-01`.
 
 ## Rulings made under delegation, for your review
 
@@ -63,8 +65,7 @@ _No dated fixed time on or after today._
 
 ## Open questions for Project Owner
 
-1. **Unified single-repo lab vs. two separate labs:** Keep Panels/Personas/Teams/Workflows inside `examples/autopilot-lab/` as independent `--bench orchestration` alongside `--bench autopilot` (recommended — enables `--bench all` cross-seam integration testing with zero infra duplication) OR split into two sibling folders (`examples/autopilot-lab/` and `examples/orchestration-lab/`)?
-2. **Live trial runner & budget cap (`S2-01`):** Approve capped live trials (e.g., `<= $2.00` per suite using available local runners like `codex` / `claude-code` / `custom-local`), or run Mode 1 (`$0` deterministic) first and approve Mode 2 after reviewing deterministic results?
+1. **Lab folder & display name confirmation:** Rename `examples/autopilot-lab/` → `examples/advanced-test-lab/` (**EOS Advanced Test Lab** — covering Autopilot, Panels, Personas, Teams, Workflows, and Breakers, paired cleanly alongside `examples/collision-lab/`) before execution starts?
 
 ## Next dispatches and deploys
 

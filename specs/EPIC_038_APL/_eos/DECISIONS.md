@@ -20,3 +20,40 @@ Append-only. One entry per ruling, newest last: `## D-YYYYMMDD-NN — title`, th
 Optional fields, written the same way: `amends`, `standing: true` (a freeze, an approved architecture, or a spending line) and `reviewed_by_owner: yes` (Project Owner has accepted a delegated change to a standing ruling). Before appending by hand, read the real last lines of the file and add after the final line; searching for the last `## D-` heading and inserting after its last matched field splits the previous entry and reads as an edit of a committed decision.
 
 Open questions for a person are not entries here: put them on the card they block (`awaiting: owner` and a `question` line), where `STATE.md` shows them.
+
+
+## D-20261212-01 — Unified single-repo lab with modular Autopilot and Orchestration benches
+
+- **date/time (ET):** 2026-12-12 09:25
+- **by:** Project Owner
+- **decision:** Keep Autopilot tests (Suites 1–5) and Orchestration tests (Panels, Personas, Methodologies, Teams, Workflows — Suites 6–7) inside one unified shippable lab directory with independent `--bench autopilot`, `--bench orchestration`, and `--bench all` modes rather than two separate lab folders.
+- **verbatim:** "Yeah, the single lab is fine."
+- **rationale:** Eliminates harness/generator duplication while preserving standalone bench execution and enabling cross-seam `--bench all` integration testing (Autopilot dispatching Team Workflows with Dialectical Panels and read-only Personas).
+- **supersedes:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat 2026-12-12 09:25 ET
+
+## D-20261212-02 — Approve Mode 1 deterministic plus capped Mode 2 live LLM trials in S2-01
+
+- **date/time (ET):** 2026-12-12 09:25
+- **by:** Project Owner
+- **decision:** Run Mode 1 (`$0` deterministic) across all 7 suites first, and pre-authorize Mode 2 constrained live LLM trials under hard stopping conditions (`--budget-cap-usd <= 2.00` per suite, `<= $10.00` total, `--max-waves 2`, `--timeout 180s`, `--max-cards 3`) without requiring another mid-epic budget approval pause (pausing only if Mode 1 uncovers a P0 blocker).
+- **verbatim:** "I also approve of mode 2 and timing."
+- **rationale:** Enables real-world empirical validation of built-in runners, auth/env scrubbing, self-heal, research derivation, panels, teams, and workflows with strictly bounded token/USD spend.
+- **supersedes:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat 2026-12-12 09:25 ET
+
+## D-20261212-03 — Hold EPIC_038_APL execution until Owner go-ahead after v1.10.4
+
+- **date/time (ET):** 2026-12-12 09:25
+- **by:** Project Owner
+- **decision:** Keep `EPIC_038_APL` slated on the board with all cards `todo` and unclaimed until `v1.10.4` (`EPIC_037_DDS`) finishes and Project Owner explicitly authorizes starting execution.
+- **verbatim:** "We're just going to hold it until I'm ready to do it."
+- **rationale:** Prevents interference with the in-flight `v1.10.4` patch release.
+- **supersedes:** []
+- **standing:** true
+- **reviewed_by_owner:** yes
+- **source:** Chat 2026-12-12 09:25 ET
