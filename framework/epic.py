@@ -6856,7 +6856,7 @@ def _git_modified_files(checkout_dir: Path | None) -> list[str]:
         return []
     try:
         proc = subprocess.run(
-            ["git", "-C", str(checkout_dir), "status", "--porcelain"],
+            ["git", "-C", str(checkout_dir), "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
             capture_output=True,
             text=True,
             check=False,

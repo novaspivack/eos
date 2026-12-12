@@ -2439,8 +2439,16 @@ def _design_sprint_skill_roots(
             roots.append(pattern)
     for extra in extra_roots or ():
         raw = str(extra or "").strip()
-        if raw:
-            roots.append(Path(raw) if Path(raw).is_absolute() else (repo_root / raw))
+        if not raw:
+            continue
+        if raw.startswith("~"):
+            if home is not None:
+                roots.extend(_expand_home_pattern_dirs(home, raw[2:] if len(raw) > 2 else ""))
+        elif Path(raw).is_absolute():
+            roots.append(Path(raw))
+        else:
+            # Keep relative entries raw so _expand_skill_root_patterns enforces '..' and symlink containment.
+            roots.append(raw)
     return roots
 
 
@@ -2695,13 +2703,7 @@ def recommend_methodologies(
         )
         if entry["id"] in _DESIGN_DIRECTION_BOOSTS:
             if design_caps_note is None:
-                design_caps_note = _design_capability_note(
-                    detect_design_sprint_capabilities(
-                        repo_root,
-                        extra_roots=eff_skill_roots if isinstance(eff_skill_roots, (list, tuple)) else None,
-                        include_user_homes=eff_include_homes,
-                    )
-                )
+                design_caps_note = _design_capability_note(_design_capabilities_from_catalog(catalog))
             recommendations[-1]["capability_note"] = design_caps_note
         if len(recommendations) >= eff_limit:
             break

@@ -579,3 +579,109 @@ def test_product_designer_can_claim_every_design_direction_sprint_card(tmp_path:
         enforce_empty_owns=True,
     )
     assert blocked_py["allowed"] is False
+
+
+def test_detect_design_sprint_capabilities_blocks_traversal_and_symlink_extra_roots(tmp_path: Path) -> None:
+    """Relative '..' traversal and intermediate symlinks in extra_roots cannot escape repo_root."""
+    outside = tmp_path / "outside"
+    _write_skill(outside / "skills", "mobbin-leak")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    link_parent = repo / "link_parent"
+    try:
+        link_parent.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks unsupported on this filesystem")
+
+    caps_trav = eos_methodologies.detect_design_sprint_capabilities(
+        repo,
+        extra_roots=["../outside/skills"],
+        include_user_homes=False,
+    )
+    assert caps_trav["mobbin_available"] is False
+    assert caps_trav["mobbin_skills"] == []
+
+    caps_sym = eos_methodologies.detect_design_sprint_capabilities(
+        repo,
+        extra_roots=["link_parent/skills"],
+        include_user_homes=False,
+    )
+    assert caps_sym["mobbin_available"] is False
+    assert caps_sym["mobbin_skills"] == []
+
+    # recommend_methodologies with untrusted repo-configured skill_roots must also block escape.
+    (repo / "eos").mkdir(parents=True, exist_ok=True)
+    (repo / "eos" / "eos_repo_config.yaml").write_text(
+        "methodologies:\n  skill_roots:\n    - ../outside/skills\n    - link_parent/skills\n",
+        encoding="utf-8",
+    )
+    recs = eos_methodologies.recommend_methodologies(
+        repo,
+        "run a design sprint visual direction",
+        include_user_homes=False,
+    )
+    notes = {r["capability_note"] for r in recs if "capability_note" in r}
+    assert notes and all("not found" in n for n in notes), notes
+
+
+def test_product_designer_git_claim_write_release_new_subdir_and_blocks_code(tmp_path: Path) -> None:
+    """Real git repo: product_designer can claim, write untracked specs/design_sprint/*.md, and release."""
+    import subprocess  # noqa: PLC0415
+    import eos_security  # noqa: PLC0415
+    import epic  # noqa: PLC0415
+
+    repo, ep_dir = _init_repo(tmp_path, "pd_git_release")
+    subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test User"], check=True)
+    (repo / ".gitignore").write_text(".eos-board/\n.eos-site/\n.eos-local/\n", encoding="utf-8")
+
+    ep = epic.load_epic(ep_dir)
+    eos_blueprints.apply_blueprint(
+        ep,
+        "design-direction-sprint",
+        epic_mod=epic,
+        variables={"product": "Acme", "surface": "Dashboard", "include_app_wide_spine": "true"},
+        enable_personas=True,
+        dry_run=False,
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "init"], check=True)
+
+    ep_live = epic.load_epic(ep_dir)
+    cards_map, _ = epic.load_cards(ep_live)
+    audit_card = next(c for c in cards_map.values() if "Precedent Lookup" in c.title)
+
+    epic.claim_card(ep_live, audit_card.id, agent="product_designer")
+
+    # Write the new untracked markdown deliverable inside a brand-new specs/design_sprint/ subdir
+    # PLUS a gitignored offline HTML portfolio preview under .eos-site/design-sprint/index.html.
+    audit_file = repo / "specs" / "design_sprint" / "precedent_audit.md"
+    audit_file.parent.mkdir(parents=True, exist_ok=True)
+    audit_file.write_text("# Precedent Audit\n\nJudgement: baseline audit.\n", encoding="utf-8")
+    preview_html = repo / ".eos-site" / "design-sprint" / "index.html"
+    preview_html.parent.mkdir(parents=True, exist_ok=True)
+    preview_html.write_text("<!doctype html><title>Portfolio</title>", encoding="utf-8")
+
+    # Release succeeds cleanly because git status --porcelain -uall expands the untracked .md file!
+    epic.release_card(
+        epic.load_epic(ep_dir),
+        audit_card.id,
+        agent="product_designer",
+        status="done",
+        note="Precedent audit written.",
+    )
+
+    # Now verify an untracked .html file inside tracked specs/design_sprint/ IS caught and blocked on release.
+    portfolio_card = next(c for c in cards_map.values() if "Offline Direction Portfolio" in c.title)
+    epic.claim_card(epic.load_epic(ep_dir), portfolio_card.id, agent="product_designer")
+    bad_html = repo / "specs" / "design_sprint" / "leak.html"
+    bad_html.write_text("<script>alert(1)</script>", encoding="utf-8")
+    with pytest.raises(eos_security.PersonaPermissionError):
+        epic.release_card(
+            epic.load_epic(ep_dir),
+            portfolio_card.id,
+            agent="product_designer",
+            status="done",
+            note="Should fail on raw HTML",
+        )
