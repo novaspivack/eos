@@ -444,6 +444,11 @@
     finopsRepo: null,
     finopsEpicFilter: "all",
     finopsShareCardMarkdown: "",
+    doctorNoticeData: null,
+    doctorNoticeRepo: null,
+    doctorNoticeLoading: false,
+    doctorNoticePollTimer: null,
+    doctorNoticePollAttempts: 0,
     recallOpen: false,
     recallQuery: "",
     recallEpic: "all",
@@ -5531,6 +5536,14 @@
     state.finopsRepo = null;
     state.finopsError = "";
     state.finopsShareCardMarkdown = "";
+    state.doctorNoticeData = null;
+    state.doctorNoticeRepo = null;
+    state.doctorNoticeLoading = false;
+    state.doctorNoticePollAttempts = 0;
+    if (state.doctorNoticePollTimer) {
+      clearTimeout(state.doctorNoticePollTimer);
+      state.doctorNoticePollTimer = null;
+    }
     state.recallQuery = "";
     state.recallEpic = "all";
     state.recallNoDecay = false;
@@ -13422,7 +13435,20 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
         </button>`
       : "";
 
-    const postUpgradeNotice = SNAP.meta && SNAP.meta.post_upgrade_notice ? SNAP.meta.post_upgrade_notice : null;
+    const postUpgradeNotice =
+      (SNAP.meta && SNAP.meta.post_upgrade_notice)
+        ? SNAP.meta.post_upgrade_notice
+        : (state.doctorNoticeRepo === getActiveRepoId() ? state.doctorNoticeData : null);
+    if (
+      !postUpgradeNotice &&
+      SNAP.meta &&
+      SNAP.meta.post_upgrade_notice_deferred &&
+      RUNTIME.doctor_notice_api &&
+      state.doctorNoticeRepo !== getActiveRepoId() &&
+      !state.doctorNoticeLoading
+    ) {
+      fetchDoctorNoticeAsync();
+    }
     const postUpgradePillHtml = postUpgradeNotice
       ? `<button type="button" class="overview-sentinel-alert" data-kpi-jump="audit" title="${esc(t("overview.post_upgrade_title"))}">
           <span>
@@ -23202,6 +23228,44 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     if (src === "estimated_fallback") return { label: t("finops.source_fallback"), cls: "pill-held" };
     if (src === "unmetered") return { label: t("finops.source_unmetered"), cls: "pill-mono" };
     return { label: t("finops.source_unattributed"), cls: "pill-mono" };
+  }
+
+  async function fetchDoctorNoticeAsync() {
+    if (!RUNTIME.doctor_notice_api || state.doctorNoticeLoading) return;
+    const activeRepo = getActiveRepoId();
+    state.doctorNoticeLoading = true;
+    try {
+      const res = await fetch(RUNTIME.doctor_notice_api, { headers: { Accept: "application/json" } });
+      if (!res.ok) {
+        state.doctorNoticeRepo = activeRepo;
+        state.doctorNoticeData = null;
+        return;
+      }
+      const payload = await res.json();
+      if (getActiveRepoId() !== activeRepo) return;
+      if (payload && payload.status === "pending" && state.doctorNoticePollAttempts < 30) {
+        state.doctorNoticePollAttempts += 1;
+        if (state.doctorNoticePollTimer) clearTimeout(state.doctorNoticePollTimer);
+        state.doctorNoticePollTimer = setTimeout(() => {
+          state.doctorNoticePollTimer = null;
+          fetchDoctorNoticeAsync();
+        }, 2000);
+        return;
+      }
+      state.doctorNoticeRepo = activeRepo;
+      state.doctorNoticeData = (payload && payload.status === "ready" && payload.notice) ? payload.notice : null;
+      state.doctorNoticePollAttempts = 0;
+      if (state.doctorNoticeData && state.tab === "overview") {
+        renderOverview();
+      }
+    } catch (_err) {
+      if (getActiveRepoId() === activeRepo) {
+        state.doctorNoticeRepo = activeRepo;
+        state.doctorNoticeData = null;
+      }
+    } finally {
+      state.doctorNoticeLoading = false;
+    }
   }
 
   async function fetchFinopsLeaderboard(force) {

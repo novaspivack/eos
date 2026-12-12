@@ -1330,6 +1330,7 @@ def render_site_html(
         "worktrees_api": f"{prefix}/worktrees" if is_live else None,
         "worktrees_gc_api": f"{prefix}/worktrees/gc" if is_write else None,
         "finops_leaderboard_api": f"{prefix}/finops/leaderboard" if is_live else None,
+        "doctor_notice_api": f"{prefix}/doctor/notice" if is_live else None,
         "recall_api": f"{prefix}/recall" if is_live else None,
         "wake_triggers_api": f"{prefix}/wake-triggers" if is_live else None,
         "card_wake_api": f"{prefix}/card/wake" if is_write else None,
