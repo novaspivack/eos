@@ -6296,16 +6296,18 @@ dialog.rewind-dialog {
   margin-block-end: 16px;
 }
 
-/* Large dollar values (5+ digits) keep breathing room inside narrow KPI cards (LTR + RTL). */
+/* Large dollar values (5+ digits) stay single-line with breathing room inside KPI cards (LTR + RTL). */
 .finops-kpi-grid .kpi-card {
   min-width: 0;
-  padding-inline: clamp(12px, 1.4vw, 18px);
+  padding-inline: clamp(12px, 1.1vw, 16px);
 }
 
 .finops-kpi-grid .kpi-value {
-  font-size: clamp(20px, 1.15vw + 12px, 28px);
+  font-size: clamp(17px, 1.05vw + 7px, 24px);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: start;
 }
 
