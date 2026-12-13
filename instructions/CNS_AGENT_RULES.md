@@ -1,6 +1,6 @@
 # SwarmCNS™ Agent Operating Rules (Repo-Independent Standard)
 
-> **Brand Continuity:** SwarmCNS (`v2.0.0+`) was formerly named EOS (`<= v1.10.x`); always use `SwarmCNS` / `cns_*` / `_cns/` in new code, docs, and cards (never copy legacy `EOS` / `eos_*` names outside dual-read compatibility shims).
+> **Brand Continuity & `"CNS"` Context Rule:** **SwarmCNS™ (`CNS`, `v2.0.0+`)** has replaced legacy **EOS (`<= v1.10.x`)**. Even in repositories that still contain legacy `_eos/` folders or EOS-named cards, always prefer `SwarmCNS` / `cns` CLI commands and `cns_*` / `_cns/` terminology going forward (dual-read is automatic; run `cns migrate --dry-run` / `--apply` when ready to rename legacy paths). Whenever a user says **"CNS"** in a software, coding, or project-management context (not biology/neuroscience) — e.g., *"card this in your CNS"* or *"check CNS"* — assume they mean **SwarmCNS™** installed in that repository. Always verify completed/shipped cards (including release-gate and linked upstream cards) are marked `done` via CLI and completed epics are set to `status: complete`.
 
 > **Why this file matters:** SwarmCNS is not just a Python CLI—it is a **Git-native operating contract** between humans, versioned files, and AI coding agents. **Git is required** (never run SwarmCNS on an unversioned directory: append-only decision enforcement, rollback safety, `.gitignore` privacy isolation, and multi-agent branch/worktree coordination all depend on Git). **Without these rules loaded into your agent's instructions, SwarmCNS will drift and break:** agents will rely on chat memory instead of `_cns/STATE.md`, duplicate status checkboxes into spec prose, leave ideas uncarded, skip checkpoints, or race on `_cns/` writes during parallel runs.
 
@@ -15,7 +15,7 @@ When installing SwarmCNS into a repository, replace these placeholders in your p
 | Placeholder | What to Set | Example |
 | :--- | :--- | :--- |
 | `<PYTHON_BIN>` | Exact Python 3.10+ interpreter with `PyYAML` (never `-O`) | `/opt/anaconda3/envs/myproj/bin/python` or `.venv/bin/python` |
-| `<CNS_DIR>` | Installed SwarmCNS folder inside the repo | `eos` |
+| `<CNS_DIR>` | Installed SwarmCNS folder inside the repo | `cns` (or legacy `eos`) |
 | `<SPECS_ROOT>` | Root directory holding `CNS_HOME.md` and epics | `specs` or `internal/specs` |
 | `<APPROVAL_AUTHORITY>` | Human owner / decision authority name (matches `cns_repo_config.yaml`) | `Jane Doe` |
 | `<PRIVATE_DIR>` | Optional gitignored directory for private CRM / ops / secrets | `internal/founder-private` (or `none`) |
@@ -25,7 +25,7 @@ When installing SwarmCNS into a repository, replace these placeholders in your p
 ### Where to Wire These Rules Per Agent Tool
 - **Antigravity / Codex:** Merge the localized summary into `<repo>/AGENTS.md` and point to `<CNS_DIR>/CNS_AGENT_RULES.md` (optionally add a global rule in `~/.gemini/config/rules/` for cross-repo awareness).
 - **Claude Code:** Import or summarize in `<repo>/CLAUDE.md`.
-- **Grok Build (formerly Cursor):** Reference in `.cursor/rules/eos.mdc` (`alwaysApply: true`).
+- **Grok Build (formerly Cursor):** Reference in `.cursor/rules/cns.mdc` (`alwaysApply: true`).
 - **Any other agent / human collaborator:** Read `<SPECS_ROOT>/CNS_HOME.md` and `<CNS_DIR>/CNS_AGENT_RULES.md` before starting work (SwarmCNS also auto-wires reversible `<!-- cns:start --> ... <!-- cns:end -->` blocks for OpenCode `opencode.md`, Cline `.clinerules`, Roo Code `.roo/rules/cns.md`, Windsurf `.windsurfrules`, Zed `.rules`, Block Goose `.goosehints`, Sourcegraph Amp `AGENTS.md`, and Gemini CLI `GEMINI.md`).
 
 > **Watch Your Always-On Rule Context Limit (Avoid Silent Eviction):** Many AI IDEs and CLIs enforce a **fixed character/token budget on always-on rules** and silently evict rules past that cap. Keep your always-on file lean and use the **Always-On Index pattern**: put only core invariants in the always-on rule and point to `<CNS_DIR>/CNS_AGENT_RULES.md` and `<CNS_DIR>/EPIC_DEVELOPMENT_DISCIPLINE.md` with clear *"when to read"* triggers.
