@@ -7,7 +7,7 @@
 ## Gate 0 — SemVer Policy & Immutability
 
 1. **Default to Patch `.releases` (`vX.Y.(Z+1)`):** Always cut a patch release (e.g., `v1.3.2`, `v1.3.3`) unless the Project Owner explicitly authorizes a minor or major version bump (`v1.4.0` / `v2.0.0`).
-2. **Never re-tag an already-published version:** Once `vX.Y.Z` is tagged, published to GitHub Releases / PyPI / Official MCP Registry, or hashed into `~/.eos/trusted/OFFICIAL_MANIFEST.json`, the tag is permanently immutable. Any post-release fix requires a new patch version (`vX.Y.(Z+1)`).
+2. **Never re-tag an already-published version:** Once `vX.Y.Z` is tagged, published to GitHub Releases / PyPI / Official MCP Registry, or hashed into `~/.cns/trusted/OFFICIAL_MANIFEST.json`, the tag is permanently immutable. Any post-release fix requires a new patch version (`vX.Y.(Z+1)`).
 
 ---
 
@@ -72,7 +72,7 @@ python3 -m pytest -q tests/test_stranger_cli_e2e.py
 python3 framework/epic.py sim-lab --json
 ```
 
-Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / `rewind`), worktree interop, `eos top --once --json`, `usage`, `recall`, `wake_on:` triggers, `bakeoff`, `check-pr --strict`, and external action/package ref resolution all pass cleanly against realistic user configs. *(Optional Tier-B pre-tag live smoke check: build a wheel via `python3 -m build` and run `eos sim-lab --json` from an isolated clean venv before pushing a release tag.)*
+Confirm that fresh-repo setup, card lifecycle (`claim` / `verify` / `release` / `rewind`), worktree interop, `cns top --once --json`, `usage`, `recall`, `wake_on:` triggers, `bakeoff`, `check-pr --strict`, and external action/package ref resolution all pass cleanly against realistic user configs. *(Optional Tier-B pre-tag live smoke check: build a wheel via `python3 -m build` and run `cns sim-lab --json` from an isolated clean venv before pushing a release tag.)*
 
 ---
 

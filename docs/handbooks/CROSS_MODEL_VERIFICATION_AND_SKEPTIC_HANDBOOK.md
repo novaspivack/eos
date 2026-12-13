@@ -36,7 +36,7 @@ Think of cross-model verification as **two-person integrity across model archite
 - **Writer vs. Auditor:** The **Writer** claims, implements, and verifies the card (`--model-family`); the **Auditor** inspects and signs off at release or Skeptic QA time (`--skeptic-by`, `--auditor-model-family`).
 - **Canonical Model Family:** SwarmCNS normalizes raw model names (such as `claude-sonnet-4-5` and `claude-opus-4-5`) into five canonical families (`anthropic_claude`, `google_gemini`, `openai`, `xai_grok`, `open_weights`) so two models from the same vendor cannot approve each other when cross-model mode is enabled.
 - **Cross-Model Attestation:** Single-vendor CLI tools (such as `claude-code`, `codex`, or `gemini-cli`) are pinned to their vendor family so an agent cannot spoof a different model family.
-- **Monotonic Master Policy:** An organization or workstation policy (`~/.eos/master_policy.yaml`) can lock cross-model enforcement (`locked_true`) so child repos and `--skip-cross-model` flags can never weaken it.
+- **Monotonic Master Policy:** An organization or workstation policy (`~/.cns/master_policy.yaml`) can lock cross-model enforcement (`locked_true`) so child repos and `--skip-cross-model` flags can never weaken it.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -47,8 +47,8 @@ Think of cross-model verification as **two-person integrity across model archite
 | Stakeholder | Default / Mode | Value Delivered |
 | :--- | :--- | :--- |
 | **Solo Developers** | Default **OFF** (`require_different_model_family: false`) | Zero friction while prototyping; PR Proof Packets still show a friendly, non-blocking `Same-Model Self-Audit` notice as a reminder |
-| **Multi-Agent Teams** | 1-line opt-in (`true` in `eos/cns_repo_config.yaml`) | Catches correlated LLM blind spots automatically before `done` transitions or PR merges |
-| **Enterprises & Regulated Orgs** | Monotonic `~/.eos/master_policy.yaml` (`locked_true`) | Prevents any repo or agent from bypassing `Writer != Auditor` with `--skip-cross-model` or `--skip-skeptic` |
+| **Multi-Agent Teams** | 1-line opt-in (`true` in `cns/cns_repo_config.yaml`) | Catches correlated LLM blind spots automatically before `done` transitions or PR merges |
+| **Enterprises & Regulated Orgs** | Monotonic `~/.cns/master_policy.yaml` (`locked_true`) | Prevents any repo or agent from bypassing `Writer != Auditor` with `--skip-cross-model` or `--skip-skeptic` |
 | **Security & Audit Teams** | Allowlists + tool attestation + Lean 4 gate proofs | Enforces approved writer/auditor models, detects tool-vs-model spoofing, and audits a formally verified 128-state decision gate |
 
 [↑ Back to Top](#table-of-contents)
@@ -57,7 +57,7 @@ Think of cross-model verification as **two-person integrity across model archite
 
 ## 3. Concrete High-Level Worked Example
 
-Suppose your team enables `require_different_model_family: true` in `eos/cns_repo_config.yaml` and needs to ship an authentication fix on card `S1-01` (`src/auth/`):
+Suppose your team enables `require_different_model_family: true` in `cns/cns_repo_config.yaml` and needs to ship an authentication fix on card `S1-01` (`src/auth/`):
 
 1. **Writer claims and implements:** An agent running Gemini (`ag-writer`, `--model-family gemini-2.5-pro`) claims `S1-01`, edits `src/auth/`, and runs real tests via `epic.py verify S1-01 --model-family gemini-2.5-pro`.
 2. **Same-family self-audit is blocked:** If another Gemini session attempts to release `S1-01` as `done` (or if `ag-writer` omits independent auditor attribution), SwarmCNS resolves both to `google_gemini` and rejects the release (`same_model_family_denied` or `missing_model_family_metadata`), surfacing the recommended counterpart from `recommended_pairings` (`anthropic_claude`).
@@ -71,12 +71,12 @@ Suppose your team enables `require_different_model_family: true` in `eos/cns_rep
 
 ## 4. Step-by-Step Setup & Implementation Guide
 
-### Step 1: Enable Cross-Model Verification in `eos/cns_repo_config.yaml`
+### Step 1: Enable Cross-Model Verification in `cns/cns_repo_config.yaml`
 
 For most teams, a single line under `skeptic:` enables automatic `Writer != Auditor` enforcement on every `done` transition and PR Proof check:
 
 ```yaml
-# eos/cns_repo_config.yaml
+# cns/cns_repo_config.yaml
 skeptic:
   require_different_model_family: true
 ```
@@ -84,7 +84,7 @@ skeptic:
 To specify approved models, pairing suggestions, and attestation rules, add the full optional configuration block:
 
 ```yaml
-# eos/cns_repo_config.yaml
+# cns/cns_repo_config.yaml
 skeptic:
   auto_on_done: true
   require_different_agent: true
@@ -106,10 +106,10 @@ skeptic:
 
 ### Step 2: Lock Policy Monotonically for Teams or Enterprises *(Optional)*
 
-To ensure no repository, branch, or agent can disable cross-model verification or pass `--skip-cross-model`, lock it at the workstation or parent-policy level in `~/.eos/master_policy.yaml`:
+To ensure no repository, branch, or agent can disable cross-model verification or pass `--skip-cross-model`, lock it at the workstation or parent-policy level in `~/.cns/master_policy.yaml`:
 
 ```yaml
-# ~/.eos/master_policy.yaml
+# ~/.cns/master_policy.yaml
 enabled: true
 root_human_handle: alice
 skeptic:
@@ -123,7 +123,7 @@ Inspect the merged `Master -> Parent -> Project` policy and `upstream_locked_tru
 
 ```sh
 # Inspect merged Master -> Parent -> Project policy and upstream_locked_true keys
-python3 eos/epic.py orchestrator policy --json
+python3 cns/epic.py orchestrator policy --json
 ```
 
 ### Step 3: Claim & Verify as the Writer Model
@@ -132,14 +132,14 @@ Pass `--model-family` when claiming and verifying the card as the Writer:
 
 ```sh
 # 1. Writer claims the card and records its model family
-python3 eos/epic.py claim S1-01 \
+python3 cns/epic.py claim S1-01 \
   --agent ag-writer \
   --model-family gemini-2.5-pro \
   --epic specs/EPIC_001_APP \
   --owns-paths src/auth/
 
 # 2. Writer runs real tests through epic.py verify (optionally stamping --model-family)
-python3 eos/epic.py verify S1-01 \
+python3 cns/epic.py verify S1-01 \
   --epic specs/EPIC_001_APP \
   --model-family gemini-2.5-pro \
   -- python3 -m pytest -q tests/test_auth.py
@@ -151,7 +151,7 @@ Have an Auditor from a different model family verify and release the card as `do
 
 ```sh
 # 1. Independent Auditor (different model family) verifies and releases the card as done
-python3 eos/epic.py release S1-01 \
+python3 cns/epic.py release S1-01 \
   --agent ag-writer \
   --status done \
   --skeptic-by claude-auditor \
@@ -161,7 +161,7 @@ python3 eos/epic.py release S1-01 \
   --epic specs/EPIC_001_APP
 
 # 2. Or run solo Skeptic QA across done cards with explicit auditor attribution
-python3 eos/epic.py orchestrator skeptic \
+python3 cns/epic.py orchestrator skeptic \
   --solo \
   --by claude-auditor \
   --auditor-model-family anthropic_claude \
@@ -175,7 +175,7 @@ Verify locally that your branch satisfies cross-model PR Proof requirements befo
 
 ```sh
 # Enforce cross-model sign-off during a local PR Proof check
-python3 eos/epic.py check-pr --base main --head HEAD --require-cross-model --strict
+python3 cns/epic.py check-pr --base main --head HEAD --require-cross-model --strict
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -209,7 +209,7 @@ When `enforce_cross_model_attestation` is `true` *(default)*, SwarmCNS cross-che
 
 ### Monotonic Policy Engine & Formally Verified Gate Logic
 
-- **Monotonic `Master -> Parent -> Project` hierarchy:** Child `eos/cns_repo_config.yaml` files can **tighten** rules further, but can **never** disable `require_different_model_family` or grant `--skip-cross-model` (`locked_true`) once locked upstream in `~/.eos/master_policy.yaml`.
+- **Monotonic `Master -> Parent -> Project` hierarchy:** Child `cns/cns_repo_config.yaml` files can **tighten** rules further, but can **never** disable `require_different_model_family` or grant `--skip-cross-model` (`locked_true`) once locked upstream in `~/.cns/master_policy.yaml`.
 - **Formally verified 128-state gate:** `evaluate_cross_model_audit_gate()` in `framework/cns_orchestrator.py` is exported into `formal/lean/CnsFormal/CrossModelAuditGateMatrix.lean` and verified at SwarmCNS build time with 8 public `decide` theorems (`0 sorry`, `0 axiom`)—proving that missing metadata, attestation conflicts, same-family pairs, and locked skips always fail closed. *(End users never install Lean 4; everything runs in pure Python.)*
 
 ### Configuration Key Reference (`skeptic.*`)
@@ -228,12 +228,12 @@ When `enforce_cross_model_attestation` is `true` *(default)*, SwarmCNS cross-che
 
 ### PR Proof Packet Integration, Stream-Scoped Skeptic & 3-Tier `--override-skeptic`
 
-- **Stream-scoped `skeptic_policy` & non-overridable code guard:** Individual streams in `cns_repo_config.yaml` (or gitignored `.eos-local/cns_local_streams.yaml` for private streams) can set `skeptic_policy` to `inherit`, `require`, `skip_non_code` (default on `inbox`, `crm`, `notes`, `ideas`, `watchlist`), or `skip`. **Code-touching cards are never exempted:** any card with non-empty code `owns_paths`, git diff outside the stream's `_eos/` directory, or inside a `delivery_epic` still requires Skeptic QA (`cns_backlog.promote_card` also blocks laundering code cards into skip streams).
+- **Stream-scoped `skeptic_policy` & non-overridable code guard:** Individual streams in `cns_repo_config.yaml` (or gitignored `.cns-local/cns_local_streams.yaml` for private streams) can set `skeptic_policy` to `inherit`, `require`, `skip_non_code` (default on `inbox`, `crm`, `notes`, `ideas`, `watchlist`), or `skip`. **Code-touching cards are never exempted:** any card with non-empty code `owns_paths`, git diff outside the stream's `_cns/` directory, or inside a `delivery_epic` still requires Skeptic QA (`cns_backlog.promote_card` also blocks laundering code cards into skip streams).
 - **3-tier pre-mutation `--override-skeptic` gate (`SkepticDoneGateMatrix.lean`):** Authorization executes **before** writing `status: done` (eliminating transient `done` states):
   - **Explicit Human (Interactive CLI / CSRF+Host writable Dashboard):** Allowed with mandatory non-empty `--override-reason` unless Master Policy sets `lock_even_for_human: true`.
   - **Mandated Orchestrator Agent:** Default DENY; allowed only when all 4 mechanical proofs hold (`allow_mandated_orchestrator_override: true`, human-activated `mandates.yaml` rule for `action: skeptic_override` matching `leader_id`, orchestrator != writer/holder, non-empty reason).
   - **Worker Agent / MCP Client:** Unconditionally denied (`cns_override_skeptic`/`cns_skip_skeptic` are blocked in `HUMAN_ONLY_ESCAPE_TOOLS` and absent from `cns_release`).
-  - **Honest provenance:** Overrides stamp `skeptic_override_by`, `skeptic_override_actor_kind`, `skeptic_override_reason`, and `skeptic_override_at` (never forging `skeptic_by`), log to `.eos-local/flight_recorder.jsonl`, and surface transparently in `cns_proof.py`.
+  - **Honest provenance:** Overrides stamp `skeptic_override_by`, `skeptic_override_actor_kind`, `skeptic_override_reason`, and `skeptic_override_at` (never forging `skeptic_by`), log to `.cns-local/flight_recorder.jsonl`, and surface transparently in `cns_proof.py`.
 - **Inherits `skeptic.require_different_model_family` automatically:** Enabling `skeptic.require_different_model_family: true` (or locking it in Master Policy) automatically sets `pr_proof.require_cross_model` to `true`, even if omitted under `pr_proof:`.
 - **`Same-Model Self-Audit` vs. hard block:** When disabled (`false`), PRs without a distinct auditor still pass if tests and scope are green, and the PR Proof Packet displays a transparent, non-blocking **`Notice — Same-Model Self-Audit`** line. When enabled (`true`), same-family or unattributed sign-offs fail closed with **`fail_cross_model_signoff`**.
 - **Automatic clearing on card reopen:** Reopening a completed card (`done` -> `todo` or `in_progress`)—whether manually or automatically by Skeptic QA—immediately clears `reviewer_model`, `auditor_model`, `auditor_model_family`, `auditor_tool`, `skeptic_by`, `completed_by`, and `evidence_hashes` so stale audit stamps can never carry over to new code.
@@ -257,16 +257,16 @@ Cross-model verification works best when combined with SwarmCNS's full engineeri
 | **`missing_model_family_metadata`** | `require_different_model_family` is `true`, but `--model-family` on claim or `--skeptic-by` / `--auditor-model-family` on release was omitted or unknown | Stamp `--model-family` on claim/verify and pass `--skeptic-by` + `--auditor-model-family` on release. |
 | **`cross_model_attestation_conflict`** | A single-vendor CLI tool (`--session-tool claude-code`, `--auditor-tool codex`) conflicts with the declared model family | Pass the real model matching the tool, or use a multi-model tool name (`opencode`, `cursor`, `cline`, `roo`, `devin`). |
 | **`self_audit_not_allowed`** | `skeptic.require_different_agent` is `true` and `--skeptic-by` was omitted or matches the card's worker agent | Pass a distinct `--skeptic-by <verifier-agent>` handle on `release` or `orchestrator skeptic`. |
-| **`disallowed_writer_model`** / **`disallowed_auditor_model`** | The declared writer or auditor model is not listed in `allowed_writer_models` / `allowed_auditor_models` | Use an approved model from your `eos/cns_repo_config.yaml` allowlist. |
+| **`disallowed_writer_model`** / **`disallowed_auditor_model`** | The declared writer or auditor model is not listed in `allowed_writer_models` / `allowed_auditor_models` | Use an approved model from your `cns/cns_repo_config.yaml` allowlist. |
 | **Stale `reviewer_model` disappeared after reopen** | Expected safety behavior: reopening a `done` card to `todo` or `in_progress` clears `reviewer_model` and `auditor_*` fields | Re-run tests (`epic.py verify`) and record a fresh independent audit when the updated work finishes. |
-| **`skip_cross_model_denied`** / **`skip_skeptic_denied`** | `--skip-cross-model` or `--skip-skeptic` was passed while locked by `~/.eos/master_policy.yaml` or Parent Policy (`locked_true`) | Complete the real cross-model audit instead of skipping (or ask the workstation/org owner to review `master_policy.yaml`). |
+| **`skip_cross_model_denied`** / **`skip_skeptic_denied`** | `--skip-cross-model` or `--skip-skeptic` was passed while locked by `~/.cns/master_policy.yaml` or Parent Policy (`locked_true`) | Complete the real cross-model audit instead of skipping (or ask the workstation/org owner to review `master_policy.yaml`). |
 
 ```sh
 # 1. Check effective policy and whether Master Policy locked cross-model verification
-python3 eos/epic.py orchestrator policy --json
+python3 cns/epic.py orchestrator policy --json
 
 # 2. Release a card cleanly with an independent cross-model auditor
-python3 eos/epic.py release S1-01 \
+python3 cns/epic.py release S1-01 \
   --agent ag-writer \
   --status done \
   --skeptic-by claude-auditor \
@@ -274,7 +274,7 @@ python3 eos/epic.py release S1-01 \
   --epic specs/EPIC_001_APP
 
 # 3. Verify the full PR Proof Gate passes cross-model sign-off locally
-python3 eos/epic.py check-pr --base main --head HEAD --strict
+python3 cns/epic.py check-pr --base main --head HEAD --strict
 ```
 
 [↑ Back to Top](#table-of-contents)

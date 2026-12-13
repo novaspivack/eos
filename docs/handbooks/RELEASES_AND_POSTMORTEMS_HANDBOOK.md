@@ -60,7 +60,7 @@ Think of `modules/releases/` as a **mechanical flight-readiness checklist wired 
 Suppose a team is shipping `v1.0.0` from `specs/EPIC_002_REL` after fixing a webhook outage:
 
 1. **Incident & root-cause tracking:** During `v0.9.8`, a webhook worker 502 spike occurs. The on-call engineer opens `INC-01` (`stage: INC`, `incident_severity: SEV1`), fixes the underlying defect in `BUG-14`, records two preventive `action_items`, and closes `INC-01` as `done` after passing `epic.py verify` on `BUG-14`.
-2. **Release gate check:** The release lead initializes a `standard` release playbook in `eos/cns_repo_config.yaml` and runs `epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook`. SwarmCNS verifies that `S2-01` and `S2-02` are `done`, zero `P0`/`P1` bugs or `SEV0`/`SEV1` incidents remain open, `rollback_plan` is filled out, the working tree is clean, and verification receipts match current `Git HEAD`.
+2. **Release gate check:** The release lead initializes a `standard` release playbook in `cns/cns_repo_config.yaml` and runs `epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook`. SwarmCNS verifies that `S2-01` and `S2-02` are `done`, zero `P0`/`P1` bugs or `SEV0`/`SEV1` incidents remain open, `rollback_plan` is filled out, the working tree is clean, and verification receipts match current `Git HEAD`.
 3. **Changelog & postmortem export:** Before tagging `v1.0.0`, the maintainer runs `epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md` and exports `docs/postmortems/INC-01.md` via `epic.py rel postmortem`.
 4. **Final validation & Dashboard inspection:** `epic.py validate --strict --epic specs/EPIC_002_REL` exits `0`, and **Modules ▾ → Releases** in the SwarmCNS Dashboard displays the green release gate alongside `INC-01` and `REL-01`.
 
@@ -79,15 +79,15 @@ Enable `modules/releases/` only in repositories that cut versioned releases, enf
 python3 scripts/install.py --destination /path/to/repo --upgrade --with-module releases
 ```
 
-This copies `eos/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `eos/cns_repo_config.yaml`, activates the `REL` and `INC` card stages, and registers `epic.py rel ...` alongside `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the SwarmCNS Dashboard).
+This copies `cns/modules/releases/` (`RELEASES_RULES.md`, `releases.py`, `hooks.py`), adds `releases` to `cns/cns_repo_config.yaml`, activates the `REL` and `INC` card stages, and registers `epic.py rel ...` alongside `snapshot["modules"]["releases"]` (**Modules ▾ → Releases** in the SwarmCNS Dashboard).
 
 ### Step 2: Configure Your Consumer `release_playbook:` *(Optional)*
 
-Initialize a customizable release playbook (`minimal`, `standard`, or `high_assurance`) in `eos/cns_repo_config.yaml`:
+Initialize a customizable release playbook (`minimal`, `standard`, or `high_assurance`) in `cns/cns_repo_config.yaml`:
 
 ```sh
-# Preview or write a release_playbook section into eos/cns_repo_config.yaml
-python3 eos/epic.py rel init-playbook --profile standard --write --json
+# Preview or write a release_playbook section into cns/cns_repo_config.yaml
+python3 cns/epic.py rel init-playbook --profile standard --write --json
 ```
 
 ### Step 3: Author `REL-*` and `INC-*` Cards
@@ -130,13 +130,13 @@ Verify all gates, draft your structured changelog from completed work, and valid
 
 ```sh
 # 1. Run mandatory gate checks on REL-01 (exits 0 when ready, 1 when blocked)
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
 
 # 2. Generate a structured CHANGELOG.md draft from done cards and decisions since v0.9.0
-python3 eos/epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md
+python3 cns/epic.py rel draft --tag v1.0.0 --since v0.9.0 --out CHANGELOG.md
 
 # 3. Validate the epic strictly before cutting the Git tag
-python3 eos/epic.py validate --strict --epic specs/EPIC_002_REL
+python3 cns/epic.py validate --strict --epic specs/EPIC_002_REL
 ```
 
 ### Step 5: Export Blameless Postmortems (`INC-*`)
@@ -145,7 +145,7 @@ Render a clean Markdown postmortem report directly from any incident card:
 
 ```sh
 # Render a structured postmortem document from INC-01
-python3 eos/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/postmortems/INC-01.md
+python3 cns/epic.py rel postmortem INC-01 --epic specs/EPIC_002_REL --out docs/postmortems/INC-01.md
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -185,7 +185,7 @@ Both `epic.py validate` and `epic.py rel gate-check <REL-ID>` block marking a `R
 
 ### Customizing `release_playbook:` (`minimal` | `standard` | `high_assurance`)
 
-Consumer repositories can configure a minimal 4-gate release playbook (plus opt-in `formal_qa`, `visual_qa`, `i18n_sync`, and `publish_channels`) in `eos/cns_repo_config.yaml` via `epic.py rel init-playbook`:
+Consumer repositories can configure a minimal 4-gate release playbook (plus opt-in `formal_qa`, `visual_qa`, `i18n_sync`, and `publish_channels`) in `cns/cns_repo_config.yaml` via `epic.py rel init-playbook`:
 
 ```yaml
 release_playbook:

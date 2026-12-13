@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Cross-IDE PreToolUse mechanical guard blocking raw hand-written EOS cards & epics.
+"""Cross-IDE PreToolUse mechanical guard blocking raw hand-written SwarmCNS cards & epics.
 
 Supports both Antigravity (`toolCall.name` + `toolCall.args` -> protojson
 `{"decision": "deny", "reason": "..."}`) and Claude Code / Cursor
 (`tool_name` + `tool_input` -> `hookSpecificOutput.permissionDecision`).
 
 Pure Python 3 stdlib only (zero network, zero PyYAML, zero subprocesses).
-Always fails open (exit `0`) on malformed input, non-EOS files, edit tools on
+Always fails open (exit `0`) on malformed input, non-SwarmCNS files, edit tools on
 existing cards, or temporary/test fixture directories. Antigravity payloads
 allow with `{"decision": "allow"}` (an empty object is read as DENY by
 Antigravity); Claude Code / Cursor and malformed input allow with `{}`.

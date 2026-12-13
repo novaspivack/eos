@@ -16,7 +16,7 @@ Connect **Google Workspace Gemini** (`workspace.google.com/gemini` — Workspace
 
 | Pattern | Source in Google Workspace | SwarmCNS Entrypoint | Trust & Quarantine Model |
 | :--- | :--- | :--- | :--- |
-| **A. Email-to-Inbox Bridge** | Workspace Studio Flows, Gems, or scheduled Gmail summaries | `<mailbox>+cns-inbox[-<repo>]@<domain>` -> `eos intake sync-email` | Quarantined `#1 Inbox` (`INB-*`, `auto_dispatch: false`, `trust_tier: untrusted_external`, `<untrusted_external>` fencing) |
+| **A. Email-to-Inbox Bridge** | Workspace Studio Flows, Gems, or scheduled Gmail summaries | `<mailbox>+cns-inbox[-<repo>]@<domain>` -> `cns intake sync-email` | Quarantined `#1 Inbox` (`INB-*`, `auto_dispatch: false`, `trust_tier: untrusted_external`, `<untrusted_external>` fencing) |
 | **B. Snapshot Provenance** | Workspace Gemini-authored Docs, Sheets, or Drive exports | `epic.py snapshot <name> --from-file ... --source workspace-gemini` | SHA-256 pinned in `<epic>/evidence/snapshots/` and linked to card `evidence:` |
 | **C. GitHub `repository_dispatch`** | Google Apps Script / Workspace automation webhook | `examples/ci/cns-intake.yml` (`event_type: cns-intake`) | Cloud-to-repo intake when workstation is offline; sanitized `<untrusted_external_intake>` |
 
@@ -29,19 +29,19 @@ Use a **Google Workspace Studio Flow** or **Gem** (`workspace.google.com/gemini`
 - **Primary repo:** `<mailbox>+cns-inbox@<domain>`
 - **Multi-repo:** `<mailbox>+cns-inbox-<repo>@<domain>`
 
-1. Configure `.eos-local/inbox_bridge.yaml` (`0600`, gitignored) with `expected_recipient_alias`, `sender_allowlist`, `require_dkim_and_spf_or_dmarc: true`, and `account_profile`.
+1. Configure `.cns-local/inbox_bridge.yaml` (`0600`, gitignored) with `expected_recipient_alias`, `sender_allowlist`, `require_dkim_and_spf_or_dmarc: true`, and `account_profile`.
 2. **Account Isolation:** Keep personal/research Workspace accounts strictly separated from corporate/org domains using distinct mailboxes and `sender_allowlist` entries.
 3. Pull and triage locally into quarantined `#1 Inbox`:
 
 ```sh
 # Pull verified Workspace Gemini emails into quarantined INB-* cards
-python3 eos/epic.py intake sync-email --json
+python3 cns/epic.py intake sync-email --json
 
 # Review suggest-only stream routing hints (never auto-dispatched to code streams)
-python3 eos/epic.py intake triage --json
+python3 cns/epic.py intake triage --json
 ```
 
-New drops post a strictly **metadata-only** `<untrusted_intake_notice>` to `.eos-board/` (and wake `epic.py board watch --wake-on-message --watch-inbox` with exit `13`) without ever leaking raw email body text into cross-chat hooks.
+New drops post a strictly **metadata-only** `<untrusted_intake_notice>` to `.cns-board/` (and wake `epic.py board watch --wake-on-message --watch-inbox` with exit `13`) without ever leaking raw email body text into cross-chat hooks.
 
 ---
 
@@ -50,7 +50,7 @@ New drops post a strictly **metadata-only** `<untrusted_intake_notice>` to `.eos
 When Workspace Gemini helps draft a product brief in **Google Docs** or an evaluation table in **Google Sheets**, export the file (`md`, `csv`, `json`, or `txt`) locally and pin a cryptographic SHA-256 snapshot into your epic before referencing it:
 
 ```sh
-python3 eos/epic.py snapshot workspace-gemini-brief \
+python3 cns/epic.py snapshot workspace-gemini-brief \
   --epic specs/EPIC_001_APP \
   --from-file ~/Downloads/gemini-brief.md \
   --format text \
@@ -105,15 +105,15 @@ function sendToEosIntake() {
 For local **Google Gemini CLI** (`~/.gemini/settings.json` + repo `GEMINI.md`), use SwarmCNS's Global Trusted CLI and native `--client gemini-cli` preset:
 
 ```sh
-# 1. Install the Global Trusted CLI (~/.eos/trusted/ + ~/.eos/bin/eos) once
-python3 /path/to/eos/scripts/install_global.py
+# 1. Install the Global Trusted CLI (~/.cns/trusted/ + ~/.cns/bin/cns) once
+python3 /path/to/swarmcns/scripts/install_global.py
 
 # 2. Generate ~/.gemini/settings.json mcpServers.eos config (Chief of Staff profile)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client gemini-cli --agent gemini-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client gemini-cli --agent gemini-cos
 
 # 3. Or use the strictly blind write-only inbox_only profile for untrusted drop bots
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile inbox_only --client gemini-cli --agent gemini-intake-bot
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile inbox_only --client gemini-cli --agent gemini-intake-bot
 ```
 
-- Run `eos init` in your repo to inject reversible SwarmCNS rule markers cleanly into `GEMINI.md`.
-- Keep `.gemini/settings.json` in your user home (`~/.gemini/settings.json`) rather than committing executable MCP commands into shared repos (`eos verify-repo --strict` flags repo-local `.gemini/settings.json` host-exec traps).
+- Run `cns init` in your repo to inject reversible SwarmCNS rule markers cleanly into `GEMINI.md`.
+- Keep `.gemini/settings.json` in your user home (`~/.gemini/settings.json`) rather than committing executable MCP commands into shared repos (`cns verify-repo --strict` flags repo-local `.gemini/settings.json` host-exec traps).

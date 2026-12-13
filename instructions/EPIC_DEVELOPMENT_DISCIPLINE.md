@@ -9,7 +9,7 @@
 SwarmCNS manages **execution truth** (who owns what, what is blocked, what decisions were made, and what evidence was verified). A spec-first engineering discipline manages **design truth** (what we are building, why, schemas, APIs, UI flows, edge cases) and **agent safety** (preventing silent fallbacks, dropped ripples, and destructive accidents).
 
 Keeping them cleanly separated gives AI coding agents superpowers:
-- **Cards stay compact and scannable** — an agent can read `_eos/STATE.md`, `DAG.md`, and the active card list in a few thousand tokens without context rot.
+- **Cards stay compact and scannable** — an agent can read `_cns/STATE.md`, `DAG.md`, and the active card list in a few thousand tokens without context rot.
 - **Deep design lives in linked specs** — each card's `spec: [...]` field points to the exact document(s) the agent should open only when working on that card.
 - **Zero duplicated live state** — design docs describe *what to build*; SwarmCNS cards track *whether it is done*. Two copies of status checkboxes can never drift out of sync.
 
@@ -40,7 +40,7 @@ specs/
 │   │       ├── specs/
 │   │       │   ├── 001_001_CFG_MONOREPO_SETUP.md     # Detailed child spec #1
 │   │       │   └── 001_002_RLS_DATABASE_SCHEMA.md    # Detailed child spec #2
-│   │       └── _eos/
+│   │       └── _cns/
 │   │           ├── EPIC.md                      # Charter & acceptance boundaries
 │   │           ├── DECISIONS.md                 # Append-only rulings
 │   │           ├── STATE.md                     # Live orchestrator handoff
@@ -50,7 +50,7 @@ specs/
 │   └── DEFERRED/
 │       └── EPIC_049_IDE/                        # Optional standing Deferred Ideas Backlog
 └── COMPLETE/
-    └── EPIC_000_EOS/                            # Archived finished epics
+    └── EPIC_000_CNS/                            # Archived finished epics
 ```
 
 ### Why the `NNN_XXX_NAME.md` Numbering Works So Well
@@ -67,7 +67,7 @@ For any non-trivial feature or multi-part build:
 
 1. **Draft faithful specs before coding:** Ground the Master Orchestration doc and child specs in the live codebase, existing architecture, and governing `docs/000.*` rules. Trace cross-surface integration ripples upfront (APIs, UI, workers, CLI/MCP tools, auth/RBAC, migrations, tests, docs).
 2. **Run at least one pre-code adversarial spec review:** Before locking specs for implementation, review them adversarially for missing edge cases, race conditions, security gaps, simpler alternatives, and missed touchpoints — then refine.
-3. **Card the work cleanly in SwarmCNS:** Create compact `_eos/work/<ID>.md` cards pointing to the locked specs (`spec: [...]`), wiring `depends_on: [...]`, and recording architectural rulings in `_eos/DECISIONS.md`.
+3. **Card the work cleanly in SwarmCNS:** Create compact `_cns/work/<ID>.md` cards pointing to the locked specs (`spec: [...]`), wiring `depends_on: [...]`, and recording architectural rulings in `_cns/DECISIONS.md`.
 4. **Build real code (register every mock/flag):** Implement real feature-flagged production code by default. Whenever a capability must be temporarily mocked or gated behind a feature flag, mark it visibly in the UI (if mocked) and record it in a Mock/Feature-Flag Registry card/spec so it is never forgotten.
 5. **Adversarial edge-case sweep & real-path verification:** Run categorized tests (`unit`, `integration`, `security`, `e2e`), verify fixes through the real consumer API/UI/CLI read path (not only raw database queries), and visually inspect rendered UI/charts/PDFs/screenshots before claiming completion.
 
@@ -92,7 +92,7 @@ For high-stakes decisions — new architectures, pricing/unit economics, multi-t
 Before closing a major phase gate or cutting a release *(skip on routine edits)*, run complementary fresh-context read-only audits:
 
 - **Cold-Eye Audit:** A fresh-context reviewer walks the repository strictly as a first-time engineer/user starting from tracked `README.md`, `docs/`, and the live UI/CLI. Catches onboarding blind spots, broken commands, undocumented env vars, and UX friction insiders stop seeing.
-- **Align Check:** Compares implemented code, migrations, config, and tests directly against the owning specs, card acceptance criteria, and `_eos/DECISIONS.md` to catch silent scope drift or half-wired surfaces.
+- **Align Check:** Compares implemented code, migrations, config, and tests directly against the owning specs, card acceptance criteria, and `_cns/DECISIONS.md` to catch silent scope drift or half-wired surfaces.
 - **Cross-Seam Bug Hunt:** Systematically inverts checks across subsystem boundaries (new invariants vs. legacy readers, auth/RLS role asymmetry, frontend↔backend JSON contracts, cache/lifecycle leaks, and outbound/AI boundaries), sweeps any discovered defect class repo-wide, and ratchets it in CI.
 
 ### Architectural Hardening, Formal Verification & CI Ratchets (Optional, Post-Wave / Pre-Launch)
@@ -205,7 +205,7 @@ These turn-end engineering habits prevent doc rot, missed integration ripples, a
    - **(1) Do it now** (and verify),
    - **(2) Card it durably in SwarmCNS** (active epic with `depends_on`, or `DEFERRED/EPIC_<EEE>_IDE` ideas backlog with searchable `tags` and revisit trigger), or
    - **(3) Explicitly mark it `dropped`** with rationale agreed by the project owner.
-   When a deferred idea is promoted into an active epic, close the backlog card natively with `eos/epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never delete it) and re-checkpoint.
+   When a deferred idea is promoted into an active epic, close the backlog card natively with `cns/epic.py status <ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD>` (never delete it) and re-checkpoint.
 4. **End Substantial Turns With `## Follow-on tasks (explicit + implied)`:** At the end of any substantial task or subagent report, always include a brief `## Follow-on tasks (explicit + implied)` section listing:
    - (a) explicit next steps or newly carded follow-ons,
    - (b) implied ripple checks (stale caches, sibling call sites, docs/translations/tests needing sync), and
@@ -216,7 +216,7 @@ These turn-end engineering habits prevent doc rot, missed integration ripples, a
    - Treat mid-task clarifications or additions as **amendments**, not scope resets — complete the original checklist alongside the addition unless explicitly told to drop it.
    - At major phase boundaries (research/design → implementation → release) or long threads, **checkpoint SwarmCNS (`STATE.md`, `DECISIONS.md`, `CNS_HOME.md`) and start a clean fresh session from files** rather than relying on lossy mid-task chat compaction.
    - **Tool-Agnostic Ready-to-Paste Launch Prompts & Sentinel-Chained Sequencing:** Once planning, epics, or cards are locked and ready to build, proactively output clean, copy-ready fresh-session launch prompt(s) tailored to the user's tool (plain English for Claude Code, Cursor, Codex, Windsurf, Cline, or any IDE/CLI; `/swarm` or `/boost` prefixes when in Antigravity). Keep small tasks in one chat; for large multi-wave roadmaps (`>= 3` epics or distinct major phases), structure 2–3+ fresh prompts chained by `epic.py sentinel` (`READY`/`BLOCKED` + CI verification) alongside an effortless 1-chat override if the user prefers pasting everything into one session.
-   - **Proactive IDE-Agnostic Automation Recommendations & Read-Only Executive Chain Watcher:** Proactively suggest recurring automations when valuable — always asking for user approval first, wiring via the native scheduler of the user's tool (Antigravity Automations/`/schedule`, Claude scheduled tasks, OpenClaw cron, GitHub Actions `schedule:`, or local cron/`launchd`), and logging active IDs in `_eos/AUTOMATIONS.md`. When chaining 2–3+ Sentinel chats, offer a strictly **read-only ~10-minute Executive Chain Watcher** (monitoring Sentinels, Board status, epic progress, and CI without touching files or Git, and auto-stopping on final green completion; skip for single standalone swarms). Also suggest Master Orchestrator `epic.py orchestrator tick` watchdogs, community PR/Discussion stewards, and morning `ops due` / `cos_daily_briefing` digests when relevant.
+   - **Proactive IDE-Agnostic Automation Recommendations & Read-Only Executive Chain Watcher:** Proactively suggest recurring automations when valuable — always asking for user approval first, wiring via the native scheduler of the user's tool (Antigravity Automations/`/schedule`, Claude scheduled tasks, OpenClaw cron, GitHub Actions `schedule:`, or local cron/`launchd`), and logging active IDs in `_cns/AUTOMATIONS.md`. When chaining 2–3+ Sentinel chats, offer a strictly **read-only ~10-minute Executive Chain Watcher** (monitoring Sentinels, Board status, epic progress, and CI without touching files or Git, and auto-stopping on final green completion; skip for single standalone swarms). Also suggest Master Orchestrator `epic.py orchestrator tick` watchdogs, community PR/Discussion stewards, and morning `ops due` / `cos_daily_briefing` digests when relevant.
 
 ---
 
@@ -258,7 +258,7 @@ If you are setting up your agent rules from scratch across multiple projects, th
 - **`repo-boundaries.md`** — Active repository only (sibling repos are read-only unless authorized); explicit approval gate before external side effects (emails, public PRs/issues, billed APIs, cloud infra mutations).
 
 #### Layer 2 — Conditional / On-Demand Global Sub-Rules *(0 always-on cost; loaded only when relevant)*
-- **`eos-operating-system.md`** — Triggered when creating a repo, installing/upgrading SwarmCNS, or operating inside `_eos/` (install/upgrade commands, capability-gated `claim`/`release`, Owner Inbox, visual Dashboard, and Ideas Backlog promotion sync).
+- **`eos-operating-system.md`** — Triggered when creating a repo, installing/upgrading SwarmCNS, or operating inside `_cns/` (install/upgrade commands, capability-gated `claim`/`release`, Owner Inbox, visual Dashboard, and Ideas Backlog promotion sync).
 - **`app-architecture-and-resilience.md`** — Triggered when designing/refactoring apps or cloud services (monorepo process boundaries, 3-layer separation, one writer per row family, no God files, role-based naming, centralized config, cloud/pod resilience, horizontal scalability, exponential backoff with jitter, transactional outbox/checkpointing, and MIT Axiomatic Design).
 - **`database-and-query-safety.md`** — Triggered when writing SQL migrations or schemas (immutable forward migrations, explicit transactions, fresh-DB testing, least-privilege / RLS checks).
 - **`ai-gateway-and-cost-tracking.md`** — Triggered when building/auditing LLM integrations (single `AIGateway`, append-only usage ledger, `AI_KILL_SWITCH`, `call_kind`/`app_surface` attribution, calibrated classifiers over verbose JSON).
@@ -266,7 +266,7 @@ If you are setting up your agent rules from scratch across multiple projects, th
 - **`formal-verification-and-hardening.md`** *(or reusable skill)* — Triggered post-wave or pre-launch (single-owner CAS state machines, discriminated-union frontend reducers, TLA+ with failing `*_Buggy*.cfg`, Lean 4 over exported tables, chaos fuzzing, AST CI ratchets, cold 5-lens audit).
 
 #### Layer 3 — Thin Repo-Local Instructions (`AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`)
-- Keep repo-local instructions short and strictly **repo-specific**: runtime environment (Python/Conda/Node), local DB and categorized test commands, repo-specific privacy/gitignore rules, SwarmCNS rehydration order, and 1-line on-demand pointers to `eos/CNS_AGENT_RULES.md`, `eos/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `docs/000.*`.
+- Keep repo-local instructions short and strictly **repo-specific**: runtime environment (Python/Conda/Node), local DB and categorized test commands, repo-specific privacy/gitignore rules, SwarmCNS rehydration order, and 1-line on-demand pointers to `cns/CNS_AGENT_RULES.md`, `cns/EPIC_DEVELOPMENT_DISCIPLINE.md`, and `docs/000.*`.
 
 #### Where These Layers Live Per Tool
 | Tool | Layer 1 (Always-On Global) | Layer 2 (On-Demand Conditional) | Layer 3 (Repo-Local) |
@@ -283,5 +283,5 @@ If you are setting up your agent rules from scratch across multiple projects, th
 Already have PRDs, RFCs, ADRs, or a `design/` directory? **Keep them.**
 
 - Point card `spec: [...]` paths directly at your existing files (e.g., `spec: [docs/rfcs/014-billing.md]`), or skip `spec:` entirely (`spec: []`) for lightweight tasks.
-- Register existing Markdown notes or watchlists as Dashboard streams in `eos/cns_repo_config.yaml` (`kind: markdown_dir` or `kind: markdown_table`) so everything appears together in the SwarmCNS Dashboard without renaming a single file.
+- Register existing Markdown notes or watchlists as Dashboard streams in `cns/cns_repo_config.yaml` (`kind: markdown_dir` or `kind: markdown_table`) so everything appears together in the SwarmCNS Dashboard without renaming a single file.
 - To bring an existing repository into SwarmCNS cleanly without bloating it with historical tickets, use the copy-paste 3-phase onboarding prompt in [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](ADOPT_EXISTING_REPO_PROMPT.md).

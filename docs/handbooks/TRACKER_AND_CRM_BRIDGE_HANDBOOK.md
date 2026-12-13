@@ -91,10 +91,10 @@ Like all optional SwarmCNS domain modules, `trackers` is **opt-in** and disabled
 
 ```sh
 # 1. Install or upgrade SwarmCNS in your repository with the optional trackers module
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module trackers
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade --with-module trackers
 
 # 2. Verify repository health and strict module registration
-python3 eos/epic.py doctor --no-global --strict
+python3 cns/epic.py doctor --no-global --strict
 ```
 
 ### Step 2: Export a Narrow Working Set from Your Provider
@@ -116,8 +116,8 @@ curl -sS --fail \
   -o /tmp/jira-working-set.json
 
 # 2. Preview drift and gate checks, then import into specs/EPIC_001_APP
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json
-python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json
+python3 cns/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
 ```
 
 For automated scheduled and manual runs in GitHub Actions, copy [examples/integrations/jira-jql-cns-sync.yml](../../examples/integrations/jira-jql-cns-sync.yml) into `.github/workflows/`.
@@ -132,7 +132,7 @@ curl -sS --fail https://api.linear.app/graphql \
   -H "Authorization: ${LINEAR_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"query":"query { issues(first: 25, filter: { labels: { name: { eq: \"eos-ready\" } }, state: { type: { nin: [\"completed\", \"canceled\"] } } }) { nodes { identifier title description priority priorityLabel url state { name type } labels { nodes { name } } } } }"}' \
-  | python3 eos/epic.py sync import --provider linear --epic specs/EPIC_001_APP --stdin --limit 25
+  | python3 cns/epic.py sync import --provider linear --epic specs/EPIC_001_APP --stdin --limit 25
 ```
 
 #### 3. Trello (List / Card Subset Export)
@@ -142,7 +142,7 @@ Export a single Trello board subset containing only `lists` and open `cards` (or
 ```sh
 # Export open cards from one Trello list and import into SwarmCNS
 curl -sS --fail "https://api.trello.com/1/lists/${TRELLO_LIST_ID}/cards?key=${TRELLO_KEY}&token=${TRELLO_TOKEN}&fields=id,name,desc,closed,labels,shortUrl,idList" \
-  | python3 eos/epic.py sync import --provider trello --epic specs/EPIC_001_APP --stdin --limit 25
+  | python3 cns/epic.py sync import --provider trello --epic specs/EPIC_001_APP --stdin --limit 25
 ```
 
 #### 4. Notion (Database Query JSON Export)
@@ -158,8 +158,8 @@ curl -sS --fail -X POST "https://api.notion.com/v1/databases/${NOTION_DATABASE_I
   -d '{"page_size": 25, "filter": {"property": "SwarmCNS Sync", "checkbox": {"equals": true}}}' \
   > /tmp/notion-working-set.json
 
-python3 eos/epic.py sync plan --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json
-python3 eos/epic.py sync import --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json --limit 25
+python3 cns/epic.py sync plan --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json
+python3 cns/epic.py sync import --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json --limit 25
 ```
 
 #### 5. Salesforce / HubSpot CRM (Sanitized Working Sets & Private-Stream Rules)
@@ -167,15 +167,15 @@ python3 eos/epic.py sync import --provider notion --epic specs/EPIC_001_APP --fr
 CRM records frequently contain customer names, email addresses, phone numbers, and street addresses. SwarmCNS treats CRM payloads strictly according to where they land:
 
 - **Public or Git-tracked epics:** Select only sanitized fields (`Id`, `Name`/`Subject`, `StageName`/`Status`, `Priority`, `Account.Name`, and scrubbed `Description` with zero `Email`, `Phone`, `MailingStreet`, or API tokens). Any unredacted PII fails closed with `deny_pii_or_secret`.
-- **Private gitignored streams (when contact details are needed locally):** Store the target epic under an ignored path such as `internal/founder-private/EPIC_002_CRM`, register it in `eos/cns_local_streams.yaml` (see the [CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and pass `--allow-pii-private` explicitly.
+- **Private gitignored streams (when contact details are needed locally):** Store the target epic under an ignored path such as `internal/founder-private/EPIC_002_CRM`, register it in `cns/cns_local_streams.yaml` (see the [CRM & Business Operations Handbook](CRM_OUTREACH_AND_OPS_HANDBOOK.md#3-private-team-sharing-private_team-vs-gitignored-local-streams-local_private)), and pass `--allow-pii-private` explicitly.
 - **HubSpot CRM:** Map exported HubSpot deals or tickets into a lightweight JSON array (`id`, `title`, `description`, `status`, `priority`, `url`, `tags`) and ingest with `--provider generic` (or normalize into `salesforce`-shaped `records[]` if mapping `CRM` stage defaults).
 
 ```sh
 # Safe public-stream import using sanitized SOQL fields (zero email/phone/address fields)
-python3 eos/epic.py sync import --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json --stage CRM --limit 25
+python3 cns/epic.py sync import --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json --stage CRM --limit 25
 
 # Private gitignored stream import when unredacted contact info is authorized locally
-python3 eos/epic.py sync import --provider salesforce --epic internal/founder-private/EPIC_002_CRM --from-file /tmp/salesforce-private.json --allow-pii-private
+python3 cns/epic.py sync import --provider salesforce --epic internal/founder-private/EPIC_002_CRM --from-file /tmp/salesforce-private.json --allow-pii-private
 ```
 
 #### 6. Generic JSON (Custom Scripts, HubSpot, or Internal Trackers)
@@ -184,7 +184,7 @@ For any internal tracker, spreadsheet script, or HubSpot export, emit a JSON arr
 
 ```sh
 # Import normalized items from any custom JSON producer
-python3 eos/epic.py sync import --provider generic --epic specs/EPIC_001_APP --from-file /tmp/custom-items.json --limit 25
+python3 cns/epic.py sync import --provider generic --epic specs/EPIC_001_APP --from-file /tmp/custom-items.json --limit 25
 ```
 
 See [examples/integrations/trello-linear-salesforce-sync.md](../../examples/integrations/trello-linear-salesforce-sync.md) for exact copy-ready synthetic JSON payloads for Trello, Linear, Notion, and Salesforce.
@@ -195,16 +195,16 @@ Every `epic.py sync` workflow follows the same three-step loop:
 
 ```sh
 # 1. Read-only preview: classify to_create, already_linked, status_drift, blocked_pii, over_limit
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --json
-cat linear-working-set.json | python3 eos/epic.py sync plan --provider linear --epic specs/EPIC_001_APP --stdin
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --json
+cat linear-working-set.json | python3 cns/epic.py sync plan --provider linear --epic specs/EPIC_001_APP --stdin
 
 # 2. Dry-run first to inspect generated card IDs and stages, then import
-python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --dry-run --json
-python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
+python3 cns/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --dry-run --json
+python3 cns/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json --limit 25
 
 # 3. Export compact status and SHA-256 verification receipts
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --cards S1-01,BUG-02 --json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --cards S1-01,BUG-02 --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -215,7 +215,7 @@ python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
 
 ### Module Architecture & Zero-Network Guarantee
 
-Enabling `trackers` copies [modules/trackers/](../../modules/trackers/bridge.py) (`TRACKERS_RULES.md`, `__init__.py`, `bridge.py`, and `hooks.py`) into `eos/modules/trackers/`, adds `trackers` to `modules:` in `eos/cns_repo_config.yaml`, registers the `epic.py sync` subcommand family, enables duplicate-link and PII validation in `epic.py validate`, and populates `snapshot["modules"]["trackers"]` in the Dashboard.
+Enabling `trackers` copies [modules/trackers/](../../modules/trackers/bridge.py) (`TRACKERS_RULES.md`, `__init__.py`, `bridge.py`, and `hooks.py`) into `cns/modules/trackers/`, adds `trackers` to `modules:` in `cns/cns_repo_config.yaml`, registers the `epic.py sync` subcommand family, enables duplicate-link and PII validation in `epic.py validate`, and populates `snapshot["modules"]["trackers"]` in the Dashboard.
 
 The module is built with **100% pure Python 3.10+ stdlib and `PyYAML`** and contains **zero network imports** (enforced continuously by SwarmCNS static AST checks). All `epic.py sync` commands read JSON strictly from `--from-file` or `--stdin`, making local tests and CI runs completely offline-deterministic.
 
@@ -285,7 +285,7 @@ Core SwarmCNS stays deliberately **local-first, offline-deterministic, and zero-
 - **In open-source core (`modules/trackers/`):** Normalization, ADF/Notion/CRM parsing, PII/secret scanning, batch-limit enforcement, `<untrusted_external>` fencing, idempotent dedup, `validate`, Dashboard snapshot summaries, and status/receipt export — all with zero network calls and zero OAuth state.
 - **Outside core SwarmCNS (CI, n8n/Zapier, MCP, or optional hosted relays):** OAuth token refresh, SaaS API pagination, rate-limit retries, and webhook delivery secrets stay in GitHub Actions Secrets, your automation platform, or your IDE's provider MCP servers.
 
-This separation keeps your repository portable, keeps third-party tokens out of `.eos-board/` and Git history, and lets you switch SaaS trackers or automation tools without touching SwarmCNS core.
+This separation keeps your repository portable, keeps third-party tokens out of `.cns-board/` and Git history, and lets you switch SaaS trackers or automation tools without touching SwarmCNS core.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -295,7 +295,7 @@ This separation keeps your repository portable, keeps third-party tokens out of 
 
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Official IDE bundles and two-way GitHub Issues/PR verification receipts (`epic.py gh`).
 - **[Webhooks & Automation Bridges Handbook](WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)** — Outbound signed `X-SwarmCNS-Signature-256` webhooks, GitHub `repository_dispatch` intake, Zapier, IFTTT, n8n, and Make.
-- **[CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Standing `CRM`/`WCH` ledgers, `eos/cns_local_streams.yaml`, and private gitignored streams.
+- **[CRM & Business Operations](CRM_OUTREACH_AND_OPS_HANDBOOK.md)** — Standing `CRM`/`WCH` ledgers, `cns/cns_local_streams.yaml`, and private gitignored streams.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Tool profiles (`readonly`/`cos`/`full`) and pairing SwarmCNS MCP with external provider MCPs.
 - **[Security Policy](../../SECURITY.md)** — Threat model, `<untrusted_external>` prompt-injection fencing, and `multi_user` canonical SHA-256 consent.
 - **[SwarmCNS FAQ](../FAQ.md)** — Common questions on zero-trust boundaries, multi-IDE coordination, and ecosystem bridges.

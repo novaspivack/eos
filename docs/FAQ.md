@@ -1,6 +1,6 @@
 # SwarmCNS™ — Frequently Asked Questions (FAQ)
 
-Practical, code-grounded answers to the 102 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`eos models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`69` tools across `5` profiles, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `eos audit-public`, fast-path `eos new --private --auto-id`), `45` operational handbooks, `eos guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`eos/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/cns-design` & `/cns-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `eos skills`, `eos acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `eos rewind`, `eos top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `eos replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard (`2,379` keys/locale), webhooks, IDE plugins (`16` slash commands / `17` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
+Practical, code-grounded answers to the 102 most common questions about **SwarmCNS** — **the agentic nervous system**, a breakthrough cross-platform coordination layer for AI agents and swarms — covering `v1.10.0` **lightweight core by default + 100% opt-in 4-Layer Stack (`13` Specialist Personas with read-only containment & `product-onramp`, `5` Named Agent Teams with human participant seats, Hybrid Dialectical Panels `/cns-panel` & `8`-strategy Breakthrough Discovery, and Composable & Bounded-Recursive Workflows `/cns-flow` + `loop evaluate`), `PreToolUse` `cns_card_guard.py` + `stream_settings.<stream>.enrichment` + `$0` `--auto-link`, opt-in symmetric `plan_gate` & `qa_gate` (exit codes `3/4/5`), Remote Git CAS Leases (`epic.py lease`), Approved-Base Monotonic PR Proof + SLSA Build Provenance, GitHub Issues `gh work-issue` & Outside-Contributor Fork Mode (`--fork`), read-only `sandbox reviewer`, `$0` `backlog hygiene`, dry-run `bulk` ops, `$0` `digest`, `related_repos` & offline-first `deps check`, Autopilot persona/model/methodology routing & bounded `--kind consult`, optional Gherkin AC, optional per-task Model Routing (`cns models` + OpenRouter), opt-in External Skill Catalogs, `$0` `wait-card` / `--wake-on-release`, budget-reclaim lifecycle, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), and MCP `2025-06-18` (`69` tools across `5` profiles, `ToolAnnotations` + `structuredContent`)**, alongside posture-aware privacy (`repo_posture`, `PRIV-06` Confidential-Split, `cns audit-public`, fast-path `cns new --private --auto-id`), `45` operational handbooks, `cns guard` & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, Non-Autopilot Zero-Tax defaults, the Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`cns/mandates.yaml`, 8 dials, Shadow mode), Autopilot v2 (`3A–3D` self-healing & guarded Auto-PR), Causal Decision Rollback (`DEC-*`), Two-Tier Community & Support Control Plane (`support@swarmcns.ai` + `PRIV-05` + loopback HTTP MCP `owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Links), `wait-human` gates, reversible Archive/Trash, quarantined `#1 Inbox` & Dual Email Bridge, Doctor `DOC-01`..`DOC-19`, customizable Release Playbooks, `/cns-design` & `/cns-govern`, Hot-Path Speedup, Eval Gates, Expand-Contract Migrations & SRE Ops, `ready --score`, Merge Confidence, `cns_factory.yaml`, Google Workspace Gemini & `--client gemini-cli`, collisions, crash and retry-loop recovery, conversation forking safety, Layer-1 safety kernel (`<= 5s` kill-switch, `$0` reflexes, `cns skills`, `cns acp serve`), mechanical `wake_on:` triggers, role-stack bake-offs, Holdout Scenarios, live `#epic` Factory Rooms, `$0` Sim-Lab, native Git worktrees, `cns rewind`, `cns top --portfolio`, empirical FinOps v2, PR Proof Packets, 10-second onboarding, `cns replay`, Cross-Model verification, privacy guardrails, Chief of Staff MCP agents & `cns://` resources, 14-language RTL Dashboard (`2,379` keys/locale), webhooks, IDE plugins (`16` slash commands / `17` `Apache-2.0` skills), tracker/GitHub sync, cost, and licensing. Written for both new evaluators and experienced operators running multi-agent swarms.
 
 ## Table of Contents
 
@@ -59,55 +59,55 @@ Practical, code-grounded answers to the 102 most common questions about **SwarmC
   45. [How do I inspect uncommitted work left behind when a card is reclaimed (`epic.py diff`)?](#45-how-do-i-inspect-uncommitted-work-left-behind-when-a-card-is-reclaimed-epicpy-diff)
   46. [How does SwarmCNS integrate with Cognition Devin and keep promoted backlog cards in sync?](#46-how-does-swarmcns-integrate-with-cognition-devin-and-keep-promoted-backlog-cards-in-sync)
   47. [How do SwarmCNS Proof Packets and the 5-line `Verified by SwarmCNS` GitHub PR Check work?](#47-how-do-swarmcns-proof-packets-and-the-5-line-verified-by-swarmcns-github-pr-check-work)
-  48. [How does 10-second onboarding (`eos init`) work safely without clobbering existing files?](#48-how-does-10-second-onboarding-eos-init-work-safely-without-clobbering-existing-files)
-  49. [How do Zero-CDN Animated Build Replays (`eos replay`) and privacy-filtered `cns://` MCP resources protect sensitive data?](#49-how-do-zero-cdn-animated-build-replays-eos-replay-and-privacy-filtered-cns-mcp-resources-protect-sensitive-data)
+  48. [How does 10-second onboarding (`cns init`) work safely without clobbering existing files?](#48-how-does-10-second-onboarding-cns-init-work-safely-without-clobbering-existing-files)
+  49. [How do Zero-CDN Animated Build Replays (`cns replay`) and privacy-filtered `cns://` MCP resources protect sensitive data?](#49-how-do-zero-cdn-animated-build-replays-cns-replay-and-privacy-filtered-cns-mcp-resources-protect-sensitive-data)
   50. [How does Cross-Model Adversarial Verification (`Writer != Auditor`) work, and how do I import Sentry, Datadog, or CI logs?](#50-how-does-cross-model-adversarial-verification-writer--auditor-work-and-how-do-i-import-sentry-datadog-or-ci-logs)
-- **[Native Worktrees, `eos rewind`, `eos top` & Empirical FinOps](#native-worktrees-eos-rewind-eos-top--empirical-finops)**
-  51. [How do native Git worktrees and IDE auto-discovery (`eos worktree`) prevent split-brain state?](#51-how-do-native-git-worktrees-and-ide-auto-discovery-eos-worktree-prevent-split-brain-state)
-  52. [How does `eos rewind` roll back failed attempts and build Negative Memory safely?](#52-how-does-eos-rewind-roll-back-failed-attempts-and-build-negative-memory-safely)
-  53. [What is `eos top` and how does it run without extra dependencies or LLM tokens?](#53-what-is-eos-top-and-how-does-it-run-without-extra-dependencies-or-llm-tokens)
-  54. [How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?](#54-how-does-empirical-finops-eos-usage-work-and-how-do-i-override-pricing-or-use-subscriptionlocal-modes)
+- **[Native Worktrees, `cns rewind`, `cns top` & Empirical FinOps](#native-worktrees-cns-rewind-cns-top--empirical-finops)**
+  51. [How do native Git worktrees and IDE auto-discovery (`cns worktree`) prevent split-brain state?](#51-how-do-native-git-worktrees-and-ide-auto-discovery-cns-worktree-prevent-split-brain-state)
+  52. [How does `cns rewind` roll back failed attempts and build Negative Memory safely?](#52-how-does-cns-rewind-roll-back-failed-attempts-and-build-negative-memory-safely)
+  53. [What is `cns top` and how does it run without extra dependencies or LLM tokens?](#53-what-is-cns-top-and-how-does-it-run-without-extra-dependencies-or-llm-tokens)
+  54. [How does Empirical FinOps (`cns usage`) work, and how do I override pricing or use subscription/local modes?](#54-how-does-empirical-finops-cns-usage-work-and-how-do-i-override-pricing-or-use-subscriptionlocal-modes)
   55. [How does opt-in signed commit verification work?](#55-how-does-opt-in-signed-commit-verification-work)
   56. [What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?](#56-what-are-count-only-diffstats-on-reclaim-and-rewind-and-why-do-they-omit-filenames)
 - **[Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab](#hybrid-recall-wake_on-triggers-bake-offs-factory-rooms--sim-lab)**
-  57. [How does `eos recall` find past decisions and negative memory without leaking private streams?](#57-how-does-eos-recall-find-past-decisions-and-negative-memory-without-leaking-private-streams)
+  57. [How does `cns recall` find past decisions and negative memory without leaking private streams?](#57-how-does-cns-recall-find-past-decisions-and-negative-memory-without-leaking-private-streams)
   58. [Can `wake_on:` triggers auto-claim or mutate cards without human approval?](#58-can-wake_on-triggers-auto-claim-or-mutate-cards-without-human-approval)
-  59. [How does `eos bakeoff` compare two models or role stacks fairly?](#59-how-does-eos-bakeoff-compare-two-models-or-role-stacks-fairly)
+  59. [How does `cns bakeoff` compare two models or role stacks fairly?](#59-how-does-cns-bakeoff-compare-two-models-or-role-stacks-fairly)
   60. [How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?](#60-how-do-holdout-scenarios-typed-personas-and-live-epic-factory-rooms-work)
-  61. [What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?](#61-what-do-0-eos-sim-lab-eos-top---portfolio-and-otlpopencodedevin-finops-add)
+  61. [What do `$0` `cns sim-lab`, `cns top --portfolio`, and OTLP/OpenCode/Devin FinOps add?](#61-what-do-0-cns-sim-lab-cns-top---portfolio-and-otlpopencodedevin-finops-add)
 - **[Autopilot Safety Kernel, `$0` Reflexes, Admitted Skills & ACP (`v1.7.0`)](#autopilot-safety-kernel-0-reflexes-admitted-skills--acp-v170)**
-  62. [Is SwarmCNS Autopilot (`eos dispatch`) enabled by default, and how do I stop it in an emergency?](#62-is-swarmcns-autopilot-eos-dispatch-enabled-by-default-and-how-do-i-stop-it-in-an-emergency)
+  62. [Is SwarmCNS Autopilot (`cns dispatch`) enabled by default, and how do I stop it in an emergency?](#62-is-swarmcns-autopilot-cns-dispatch-enabled-by-default-and-how-do-i-stop-it-in-an-emergency)
   63. [How do the Layer-1 Safety Kernel, Green/Amber/Orange/Red budget pacing, and stdio SPI plugins enforce limits?](#63-how-do-the-layer-1-safety-kernel-greenamberorangered-budget-pacing-and-stdio-spi-plugins-enforce-limits)
-  64. [What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?](#64-what-are-the-0-reactive-reflex-tree-eos-reflex-and-admitted-skill-library-eos-skills)
-  65. [What is the native ACP adapter (`eos acp serve`), and how does SwarmCNS work alongside SuperPlane or hosted CI pipelines?](#65-what-is-the-native-acp-adapter-eos-acp-serve-and-how-does-swarmcns-work-alongside-superplane-or-hosted-ci-pipelines)
+  64. [What are the `$0` Reactive Reflex Tree (`cns reflex`) and Admitted Skill Library (`cns skills`)?](#64-what-are-the-0-reactive-reflex-tree-cns-reflex-and-admitted-skill-library-cns-skills)
+  65. [What is the native ACP adapter (`cns acp serve`), and how does SwarmCNS work alongside SuperPlane or hosted CI pipelines?](#65-what-is-the-native-acp-adapter-cns-acp-serve-and-how-does-swarmcns-work-alongside-superplane-or-hosted-ci-pipelines)
 - **[Quarantined `#1 Inbox`, `DOC-18`, Release Playbooks, Methodology Packs & Factory-as-Code (`v1.8.0`)](#quarantined-1-inbox-doc-18-release-playbooks-methodology-packs--factory-as-code-v180)**
-  66. [How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?](#66-how-do-stream-1-inbox-eos-intake-blind-inbox_only-mcp-and-topbar-attention-keep-external-drops-quarantined)
+  66. [How do Stream #1 `Inbox` (`cns intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?](#66-how-do-stream-1-inbox-cns-intake-blind-inbox_only-mcp-and-topbar-attention-keep-external-drops-quarantined)
   67. [How do the Dual Email Bridge (`<mailbox>+cns-inbox[-<repo>]@<domain>`), Push-on-Intake notices, and `$0` 60s `--watch-inbox` work?](#67-how-do-the-dual-email-bridge-mailboxcns-inbox-repodomain-push-on-intake-notices-and-0-60s---watch-inbox-work)
   68. [How does Doctor `DOC-18` (`--fix-stale-locks`) safely remove stale `.git/*.lock` files without corrupting concurrent Git writes?](#68-how-does-doctor-doc-18---fix-stale-locks-safely-remove-stale-gitlock-files-without-corrupting-concurrent-git-writes)
   69. [How do customizable consumer Release Playbooks (`epic.py rel init-playbook`) and `HEAD`-pinned formal QA (`rel gate-check`) work?](#69-how-do-customizable-consumer-release-playbooks-epicpy-rel-init-playbook-and-head-pinned-formal-qa-rel-gate-check-work)
   70. [How do `/cns-design`, Hot-Path Speedup (`profile-guided-speedup`), Golden Eval Gates, Expand-Contract Migrations, and SRE Ops Rounds work?](#70-how-do-cns-design-hot-path-speedup-profile-guided-speedup-golden-eval-gates-expand-contract-migrations-and-sre-ops-rounds-work)
-  71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `cns_factory.yaml` (`eos factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-cns_factoryyaml-eos-factory-exportplanapply-add)
+  71. [What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `cns_factory.yaml` (`cns factory export|plan|apply`) add?](#71-what-do-epicpy-ready---score-pr-proof-merge-confidence-and-cns_factoryyaml-cns-factory-exportplanapply-add)
   72. [How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with SwarmCNS?](#72-how-do-google-workspace-gemini-workspacegooglecomgemini-and-standalone---client-gemini-cli-integrate-with-swarmcns)
 - **[Autonomous Lifecycle, AI Constitution, Two-Tier Support & Knowledge Factory (`v1.9.0`)](#autonomous-lifecycle-ai-constitution-two-tier-support--knowledge-factory-v190)**
   73. [Does `v1.9.0` governance or Autopilot v2 add overhead if I only want solo coding or manual swarms?](#73-does-v190-governance-or-autopilot-v2-add-overhead-if-i-only-want-solo-coding-or-manual-swarms)
   74. [What is the Default SwarmCNS AI Constitution (`Layer 0.5`), and can agents ever edit or weaken it?](#74-what-is-the-default-swarmcns-ai-constitution-layer-05-and-can-agents-ever-edit-or-weaken-it)
-  75. [How do the 3-Choice Policy Studio (`eos/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?](#75-how-do-the-3-choice-policy-studio-eosmandatesyaml-8-dials-shadow-mode-and-l0l4-self-improvement-envelope-work)
-  76. [How do blocking `DEC-*` decisions and Causal Decision Rollback (`eos decide rollback`) handle human commits and diamond dependencies?](#76-how-do-blocking-dec--decisions-and-causal-decision-rollback-eos-decide-rollback-handle-human-commits-and-diamond-dependencies)
+  75. [How do the 3-Choice Policy Studio (`cns/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?](#75-how-do-the-3-choice-policy-studio-cnsmandatesyaml-8-dials-shadow-mode-and-l0l4-self-improvement-envelope-work)
+  76. [How do blocking `DEC-*` decisions and Causal Decision Rollback (`cns decide rollback`) handle human commits and diamond dependencies?](#76-how-do-blocking-dec--decisions-and-causal-decision-rollback-cns-decide-rollback-handle-human-commits-and-diamond-dependencies)
   77. [How does Autopilot v2 (`3A–3D`) prevent phantom exit-0 wins, retry churn, and unsafe Auto-PRs?](#77-how-does-autopilot-v2-3a3d-prevent-phantom-exit-0-wins-retry-churn-and-unsafe-auto-prs)
   78. [How do the Two-Tier Community & Support Control Plane (`support@swarmcns.ai`), `PRIV-05`, Owner Email-to-CoS, and Loopback HTTP MCP (`owner_readonly`) work?](#78-how-do-the-two-tier-community--support-control-plane-supportswarmcnsai-priv-05-owner-email-to-cos-and-loopback-http-mcp-owner_readonly-work)
-  79. [How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?](#79-how-do-the-git-native-knowledge-factory-kfldec-on-graphrag-eos-recall-cross-repo-links-wait-human-and-reversible-archivetrash-work)
+  79. [How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `cns recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?](#79-how-do-the-git-native-knowledge-factory-kfldec-on-graphrag-cns-recall-cross-repo-links-wait-human-and-reversible-archivetrash-work)
 - **[Safety Guards, Auto-Sentinels, Background Services, Turnstile Intake & `gstack` Interop (`v1.9.1`)](#safety-guards-auto-sentinels-background-services-turnstile-intake--gstack-interop-v191)**
-  80. [How do `eos guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?](#80-how-do-eos-guard-destructive-command-guard-and-freeze-protect-against-unsafe-shell-commands-and-out-of-scope-edits)
-  81. [How do Always-On Per-Epic Auto-Sentinels (`eos sentinel`) enable plug-and-play downstream swarm chaining?](#81-how-do-always-on-per-epic-auto-sentinels-eos-sentinel-enable-plug-and-play-downstream-swarm-chaining)
-  82. [How does cross-platform `eos service` install opt-in background services on macOS, Linux, and Windows?](#82-how-does-cross-platform-eos-service-install-opt-in-background-services-on-macos-linux-and-windows)
+  80. [How do `cns guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?](#80-how-do-cns-guard-destructive-command-guard-and-freeze-protect-against-unsafe-shell-commands-and-out-of-scope-edits)
+  81. [How do Always-On Per-Epic Auto-Sentinels (`cns sentinel`) enable plug-and-play downstream swarm chaining?](#81-how-do-always-on-per-epic-auto-sentinels-cns-sentinel-enable-plug-and-play-downstream-swarm-chaining)
+  82. [How does cross-platform `cns service` install opt-in background services on macOS, Linux, and Windows?](#82-how-does-cross-platform-cns-service-install-opt-in-background-services-on-macos-linux-and-windows)
   83. [How does the Cloudflare Turnstile Web Contact & Support Form feed quarantined `#1 Inbox`?](#83-how-does-the-cloudflare-turnstile-web-contact--support-form-feed-quarantined-1-inbox)
-  84. [How does `garrytan/gstack` MIT-attributed interop integrate with SwarmCNS methodologies, `eos skills context-bill`, and `review_contract`?](#84-how-does-garrytangstack-mit-attributed-interop-integrate-with-swarmcns-methodologies-eos-skills-context-bill-and-review_contract)
+  84. [How does `garrytan/gstack` MIT-attributed interop integrate with SwarmCNS methodologies, `cns skills context-bill`, and `review_contract`?](#84-how-does-garrytangstack-mit-attributed-interop-integrate-with-swarmcns-methodologies-cns-skills-context-bill-and-review_contract)
 - **[Posture-Aware Privacy, `audit-public` & Fast-Path Carding (`v1.9.3`)](#posture-aware-privacy-audit-public--fast-path-carding-v193)**
   85. [How do the 4 repository privacy postures (`public`, `private_may_publish`, `private_team`, `local_only`) and Confidential-Split (`PRIV-06`) work?](#85-how-do-the-4-repository-privacy-postures-public-private_may_publish-private_team-local_only-and-confidential-split-priv-06-work)
-  86. [How does the offline 5-plane publication audit (`eos audit-public`) protect repos before going public?](#86-how-does-the-offline-5-plane-publication-audit-eos-audit-public-protect-repos-before-going-public)
-  87. [How do fast-path 1-call carding (`eos new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?](#87-how-do-fast-path-1-call-carding-eos-new---private---auto-id-stdlib-yaml-fallback-and-smart-thinking--inbox-promotion-enrichment-work)
+  86. [How does the offline 5-plane publication audit (`cns audit-public`) protect repos before going public?](#86-how-does-the-offline-5-plane-publication-audit-cns-audit-public-protect-repos-before-going-public)
+  87. [How do fast-path 1-call carding (`cns new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?](#87-how-do-fast-path-1-call-carding-cns-new---private---auto-id-stdlib-yaml-fallback-and-smart-thinking--inbox-promotion-enrichment-work)
 - **[Model Routing, External Skill Catalogs, Stream Skeptic, `wait-card` & `push_policy` (`v1.9.4`)](#model-routing-external-skill-catalogs-stream-skeptic-wait-card--push_policy-v194)**
-  88. [How do the optional Model Router (`eos models`), OpenRouter support, fallback chains, and daily USD caps work?](#88-how-do-the-optional-model-router-eos-models-openrouter-support-fallback-chains-and-daily-usd-caps-work)
+  88. [How do the optional Model Router (`cns models`), OpenRouter support, fallback chains, and daily USD caps work?](#88-how-do-the-optional-model-router-cns-models-openrouter-support-fallback-chains-and-daily-usd-caps-work)
   89. [How do opt-in External Skill Catalogs (`skills.trusted_catalogs`) and the `.claude/agents/*.md` persona importer stay zero-trust?](#89-how-do-opt-in-external-skill-catalogs-skillstrusted_catalogs-and-the-claudeagentsmd-persona-importer-stay-zero-trust)
   90. [How do custom `card_id_prefix`, per-stream `skeptic_policy`, and 3-tier `--override-skeptic` governance work?](#90-how-do-custom-card_id_prefix-per-stream-skeptic_policy-and-3-tier---override-skeptic-governance-work)
   91. [How do `$0` `wait-card` / `--wake-on-release` and the automatic Budget Reclaim lifecycle save tokens?](#91-how-do-0-wait-card----wake-on-release-and-the-automatic-budget-reclaim-lifecycle-save-tokens)
@@ -134,7 +134,7 @@ SwarmCNS enforces four mechanical layers of collision prevention rather than rel
 
 1. **Advisory POSIX `flock` & atomic writes (`framework/_atomic.py`):** Every `claim`, `release`, Kanban reorder, and board write acquires an OS-level lock and writes via same-directory `mkstemp` + `fsync` + `os.replace`. Even if two agents race on the same millisecond, only one wins.
 2. **Monotonic compare-and-swap (`claim_epoch` & `expected_queue_rev`):** Stale claims or stale Kanban drag-reorders fail closed instead of silently overwriting newer state.
-3. **Active file-scope reservations (`owns_paths`):** Claiming a card registers its declared file and directory paths on `.eos-board/`. Any second agent trying to claim overlapping paths is blocked by default.
+3. **Active file-scope reservations (`owns_paths`):** Claiming a card registers its declared file and directory paths on `.cns-board/`. Any second agent trying to claim overlapping paths is blocked by default.
 4. **Claimed-card immutability:** Once a card is `in_progress` with an active `agent:`, humans and peer agents cannot edit its scope mid-flight (the Dashboard returns `HTTP 409`, and the CLI refuses direct edits).
 
 On a single machine (including across `git worktree`s), these invariants are machine-checked in TLA+ (`CnsClaimReorder.tla`, `11,448` distinct states, `0` violations) and verified by a 6-process OS chaos simulator. **Honest boundary:** across *separate* machines over Git-ref sync (see [#3](#3-how-does-coordination-work-across-two-of-my-own-devices-vs-with-other-people)), locking is asynchronous/eventual — offline duplicate claims are detected and surfaced deterministically on the next sync rather than silently clobbering work.
@@ -145,7 +145,7 @@ On a single machine (including across `git worktree`s), these invariants are mac
 
 **No — zero invites and zero extra setup.**
 
-On a single device, every chat and coding tool (such as two Antigravity `/swarm` sessions plus Claude Code, Codex, and Cursor) points at the same local checkout. Even across separate `git worktree`s, SwarmCNS resolves `.eos-board/` via `git rev-parse --git-common-dir` so every session shares one unified live board and lock space:
+On a single device, every chat and coding tool (such as two Antigravity `/swarm` sessions plus Claude Code, Codex, and Cursor) points at the same local checkout. Even across separate `git worktree`s, SwarmCNS resolves `.cns-board/` via `git rev-parse --git-common-dir` so every session shares one unified live board and lock space:
 
 - **Chat A** runs `epic.py ready`, picks the top unblocked card (`S1-01`), and runs `epic.py claim`, locking the card and reserving its `owns_paths`.
 - **Chat B** runs `epic.py ready`, immediately sees `S1-01` and its paths are reserved, and pulls the next non-overlapping ready card (`S1-02`).
@@ -172,7 +172,7 @@ For teams needing millisecond real-time cross-host locking instead of Git-ref sy
 
 **No — it is optional for simple async Git PRs, but strongly recommended for active multi-user Metaswarms.**
 
-If teammates already share Git push/pull access and run SwarmCNS in default `solo` mode without invites, their agents can still read `_eos/work/<ID>.md` statuses and `_eos/DECISIONS.md` whenever they pull and push `main`. However, skipping `team invite` → `team join` loses four key multi-user safeguards:
+If teammates already share Git push/pull access and run SwarmCNS in default `solo` mode without invites, their agents can still read `_cns/work/<ID>.md` statuses and `_cns/DECISIONS.md` whenever they pull and push `main`. However, skipping `team invite` → `team join` loses four key multi-user safeguards:
 
 - **Per-user identities & Team Roster:** No online human roster, no 1-click `Message @<handle>`, and no attribution of which human owns which running agent.
 - **Isolated SSH-signed Git shards:** Everyone shares an unsigned board ref instead of isolated `refs/eos/users/<handle>` shards that block spoofing and overwrites.
@@ -190,35 +190,35 @@ See the [Multi-User Metaswarm Admin Handbook](handbooks/MULTI_USER_METASWARM_ADM
 Only the specific card claimed by that agent (and its declared `owns_paths`) stays held while the session is silent; every other agent continues claiming unblocked cards normally. To recover an orphaned card without race-corrupting a still-running agent, SwarmCNS checks **4 liveness signals** (`epic.py reclaim`):
 
 1. **Claim age** (time elapsed since `claim`).
-2. **Board presence heartbeat** (time since the agent's last `.eos-board/` check-in).
+2. **Board presence heartbeat** (time since the agent's last `.cns-board/` check-in).
 3. **Transcript activity** (freshness of the local IDE/CLI session log, if local).
 4. **OS process liveness (`owner_pid`)** (whether the claiming process is still alive).
 
-In addition, `.eos-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes), and `epic.py release` (plus MCP `cns_release`) fails closed if another agent holds the lock (`CardClaimedError`). Running `reclaim --check-stalls` **only inspects** liveness without modifying any card; running `reclaim --sweep` (or `reclaim <CARD_ID>`) performs the recovery — returning clean stalls to `todo`, moving dirty working-tree stalls to `blocked` so uncommitted edits are never overwritten, clearing stale reservations, bumping the monotonic `claim_epoch` (fencing out any dormant session with `StaleClaimEpochError`), and appending the handoff to `## History`.
+In addition, `.cns-board/` file reservations carry a finite TTL (default `1800s` / 30 minutes), and `epic.py release` (plus MCP `cns_release`) fails closed if another agent holds the lock (`CardClaimedError`). Running `reclaim --check-stalls` **only inspects** liveness without modifying any card; running `reclaim --sweep` (or `reclaim <CARD_ID>`) performs the recovery — returning clean stalls to `todo`, moving dirty working-tree stalls to `blocked` so uncommitted edits are never overwritten, clearing stale reservations, bumping the monotonic `claim_epoch` (fencing out any dormant session with `StaleClaimEpochError`), and appending the handoff to `## History`.
 
 ```sh
 # 1. Inspect stalled claims across all 4 liveness signals (read-only; modifies nothing)
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 
 # 2. Sweep all confirmed stalls (clean -> todo, dirty -> blocked, bumps claim_epoch)
-python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP --by leader-handle
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP --by leader-handle
 
 # 3. Or reclaim one specific orphaned card manually
-python3 eos/epic.py reclaim S1-01 --by leader-handle --reason "Worker laptop offline" --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim S1-01 --by leader-handle --reason "Worker laptop offline" --epic specs/EPIC_001_APP
 ```
 
 ---
 
 ### 6. Can another agent work on the same files while a card is claimed or stalled?
 
-- **Same checkout while active:** **No by default.** `epic.py claim` checks `.eos-board/` reservations and rejects overlapping `owns_paths` so parallel agents cannot overwrite each other's working tree.
-- **Separate `git worktree`s & conflict adjudication:** Across separate worktrees, overlapping `owns_paths` emit a warning by default so parallel branches proceed smoothly — or you can enable `strict_path_locks: true` in `eos/cns_repo_config.yaml` (or pass `--strict-paths`) to hard-refuse overlaps everywhere. When parallel branches *do* collide, `epic.py orchestrator adjudicate` (or MCP `cns_adjudicate_conflict`) picks the lead branch deterministically (`dependency order -> priority -> diff blast radius -> claim age`) and posts a rebase directive, escalating semantic ties via `escalation_target`.
+- **Same checkout while active:** **No by default.** `epic.py claim` checks `.cns-board/` reservations and rejects overlapping `owns_paths` so parallel agents cannot overwrite each other's working tree.
+- **Separate `git worktree`s & conflict adjudication:** Across separate worktrees, overlapping `owns_paths` emit a warning by default so parallel branches proceed smoothly — or you can enable `strict_path_locks: true` in `cns/cns_repo_config.yaml` (or pass `--strict-paths`) to hard-refuse overlaps everywhere. When parallel branches *do* collide, `epic.py orchestrator adjudicate` (or MCP `cns_adjudicate_conflict`) picks the lead branch deterministically (`dependency order -> priority -> diff blast radius -> claim age`) and posts a rebase directive, escalating semantic ties via `escalation_target`.
 - **After release, reclaim, or TTL expiry:** Reservations release automatically and the paths become claimable immediately.
 - **Explicit human override:** When two cards must intentionally touch overlapping paths in the same checkout, pass `--allow-overlap` to log an explicit override:
 
 ```sh
 # Explicitly override an active file-scope overlap warning in the same tree
-python3 eos/epic.py claim S1-02 --agent agent-2 --epic specs/EPIC_001_APP --owns-paths src/app.py --allow-overlap
+python3 cns/epic.py claim S1-02 --agent agent-2 --epic specs/EPIC_001_APP --owns-paths src/app.py --allow-overlap
 ```
 
 ---
@@ -230,7 +230,7 @@ SwarmCNS does **not** replace Antigravity `/swarm`, Claude Code subagents, or Cu
 | Mode | Scope | Where State Lives |
 | :--- | :--- | :--- |
 | **Single-app Swarm / Teamwork** *(e.g., Antigravity `/swarm` or `/teamwork`)* | Multiple subagents inside **one chat session** in **one tool** | Ephemeral in-memory session context |
-| **SwarmCNS Metaswarm** | A **swarm of swarms** coordinating across **separate chats**, **different coding tools** (Antigravity, Claude Code, Codex, Cursor), **multiple devices / cloud nodes**, and **multiple humans** | Durable Git-versioned Markdown/YAML (`_eos/`) + live `.eos-board/` + hidden Git sibling refs |
+| **SwarmCNS Metaswarm** | A **swarm of swarms** coordinating across **separate chats**, **different coding tools** (Antigravity, Claude Code, Codex, Cursor), **multiple devices / cloud nodes**, and **multiple humans** | Durable Git-versioned Markdown/YAML (`_cns/`) + live `.cns-board/` + hidden Git sibling refs |
 
 See [SwarmCNS Vocabulary](VOCABULARY.md) for the full glossary.
 
@@ -242,20 +242,20 @@ See [SwarmCNS Vocabulary](VOCABULARY.md) for the full glossary.
 
 ### 8. How safe is it to join someone else's swarm, and how can I verify a repo before trusting it?
 
-Never blindly open an untrusted repository in an AI IDE — malicious repositories can hide autorun traps in `.git/config`, `.vscode/tasks.json`, `.mcp.json`, `.devcontainer/`, or repo-local agent rules. SwarmCNS gives you an **out-of-repo Trusted Base** (`~/.eos/trusted/` at mode `0444`, launcher `~/.eos/bin/eos`) so you can verify any external checkout *before* opening it or running its code:
+Never blindly open an untrusted repository in an AI IDE — malicious repositories can hide autorun traps in `.git/config`, `.vscode/tasks.json`, `.mcp.json`, `.devcontainer/`, or repo-local agent rules. SwarmCNS gives you an **out-of-repo Trusted Base** (`~/.cns/trusted/` at mode `0444`, launcher `~/.cns/bin/cns`) so you can verify any external checkout *before* opening it or running its code:
 
 ```sh
 # 1. Install the global read-only CLI once from official swarmcns/swarmcns
-python3 /path/to/eos/scripts/install_global.py
+python3 /path/to/swarmcns/scripts/install_global.py
 
 # 2. Clone with hooks disabled and run strict verification (exit code 3 = TamperedRepoError)
 git clone -c core.hooksPath=/dev/null https://github.com/org/target-repo target-repo
-~/.eos/bin/eos verify-repo --repo target-repo --strict
+~/.cns/bin/cns verify-repo --repo target-repo --strict
 ```
 
 | Inspection Surface | What `verify-repo --strict` Checks |
 | :--- | :--- |
-| **SwarmCNS Runtime Manifest** | Cross-verifies every `<repo>/eos/*.py` SHA-256 hash in `CNS_MANIFEST.json` against `~/.eos/trusted/OFFICIAL_MANIFEST.json` (catching modified files or deleted manifests). |
+| **SwarmCNS Runtime Manifest** | Cross-verifies every `<repo>/cns/*.py` SHA-256 hash in `CNS_MANIFEST.json` against `~/.cns/trusted/OFFICIAL_MANIFEST.json` (catching modified files or deleted manifests). |
 | **Git Hooks & Config** | Scans `.git/config` (`core.fsmonitor`, `core.hooksPath`, `[include*]`, `credential.helper`, custom filters), executable `.git/hooks/*`, and `.gitattributes` drivers. |
 | **IDE & DevContainers** | Scans `.vscode/tasks.json` (`folderOpen` autoruns including JSONC comments and `\u` escapes) and `.devcontainer/devcontainer.json` (`initializeCommand`, `privileged: true`, `docker.sock`, `$HOME`/`~/.ssh` mounts). |
 | **Repo MCP & Rules** | Scans `.mcp.json`, `.cursor/mcp.json`, `.codex/config.toml`, `.claude/settings.local.json`, and instruction files for rule overrides and invisible Unicode tag characters (`U+E0000..U+E007F`). |
@@ -268,8 +268,8 @@ See [SECURITY.md](../SECURITY.md) for the complete threat model.
 
 SwarmCNS layers **five independent barriers** against hostile peer content in `multi_user` mode:
 
-1. **Mandatory Joiner Container Sandbox:** Non-leader joiners cannot claim cards on bare metal (`SandboxRequiredError`) unless running inside a verified OCI container (`--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--network=none`, `--pids-limit=256`, `.eos-local/` mounted read-only) or explicitly opting out via human-only CLI (`eos trust allow-unsandboxed --ack-host-risk`).
-2. **`DangerousCardError` hard block:** Peer cards targeting any of 23 protected paths (`AGENTS.md`, `CLAUDE.md`, `.cursor/`, `.git/`, `.github/workflows/`, `eos/`, `cns_repo_config.yaml`, etc.) or containing high-risk shell patterns fail automatically at claim time.
+1. **Mandatory Joiner Container Sandbox:** Non-leader joiners cannot claim cards on bare metal (`SandboxRequiredError`) unless running inside a verified OCI container (`--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--network=none`, `--pids-limit=256`, `.cns-local/` mounted read-only) or explicitly opting out via human-only CLI (`cns trust allow-unsandboxed --ack-host-risk`).
+2. **`DangerousCardError` hard block:** Peer cards targeting any of 23 protected paths (`AGENTS.md`, `CLAUDE.md`, `.cursor/`, `.git/`, `.github/workflows/`, `cns/`, `cns_repo_config.yaml`, etc.) or containing high-risk shell patterns fail automatically at claim time.
 3. **Canonical SHA-256 card approvals:** In `multi_user` mode, peer-authored cards (and forged YAML `created_by:` fields) require local human approval pinned to the card's canonical SHA-256 hash before claiming. Any later peer edit invalidates the hash and blocks execution.
 4. **Prompt-injection fencing:** Peer board messages, cards, moderation items, and decisions are stripped of hidden terminal/Unicode tricks and wrapped in `<untrusted_peer_content>` / `<untrusted_card_content>` fences with `peer_cannot_authorize_execution: true`.
 5. **No remote security escapes:** No peer message, card, or MCP tool can toggle sandbox opt-out, protected-path overrides, quota overrides, or `team kick`.
@@ -278,16 +278,16 @@ SwarmCNS layers **five independent barriers** against hostile peer content in `m
 
 ### 10. How do I keep someone else's Metaswarm from burning all my AI tokens or maxing out my CPU/RAM?
 
-SwarmCNS includes **SETI@home-style local contribution quotas** and **OS-level compute throttles** stored outside Git in `0600` `.eos-local/usage_ledger.json` and `.eos-local/device_profile.json` so you stay in full control of local spend and hardware:
+SwarmCNS includes **SETI@home-style local contribution quotas** and **OS-level compute throttles** stored outside Git in `0600` `.cns-local/usage_ledger.json` and `.cns-local/device_profile.json` so you stay in full control of local spend and hardware:
 
-- **Rolling 24h contribution quotas (`eos usage` + Dashboard → Governance):** Enforce hard local caps on `max_concurrent_agents` (joiner default `1`), `max_subagents_per_card` (default `2`), `max_cards_per_day` (default `5`), `max_daily_tokens`, `max_daily_cost_usd`, plus per-card ceilings (`max_tokens_per_card`, `max_cost_usd_per_card`, `max_wall_minutes_per_card`). Breaches raise `QuotaExceededError` or `CardBudgetExceededError` (only local human CLI `--override-quota` can bypass; never over MCP).
+- **Rolling 24h contribution quotas (`cns usage` + Dashboard → Governance):** Enforce hard local caps on `max_concurrent_agents` (joiner default `1`), `max_subagents_per_card` (default `2`), `max_cards_per_day` (default `5`), `max_daily_tokens`, `max_daily_cost_usd`, plus per-card ceilings (`max_tokens_per_card`, `max_cost_usd_per_card`, `max_wall_minutes_per_card`). Breaches raise `QuotaExceededError` or `CardBudgetExceededError` (only local human CLI `--override-quota` can bypass; never over MCP).
 - **Per-Card Budgets (`budget:` YAML front matter):** Cards can declare their own budget (`max_tokens`, `max_cost_usd`, `max_wall_minutes`, `on_exceed: pause_and_escalate`), enforced monotonically: a card or repo config can tighten your local cap but never weaken it (`on_exceed: warn` on a peer card never overrides a breached local cap). SwarmCNS warns at `>= 80%`, fails closed + escalates to Owner Inbox at `>= 100%` while leaving worktree edits untouched on disk, and renders a color-coded **Card Budget** bar in the Dashboard.
-- **Hard CPU, Memory & Thread-Pool Caps (`eos sandbox`):** Enforces kernel CFS `--cpus`, `--memory`, and `--pids-limit=256` container limits plus `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `RAYON_NUM_THREADS`, and `GOMAXPROCS` so runaway jobs cannot freeze your workstation.
+- **Hard CPU, Memory & Thread-Pool Caps (`cns sandbox`):** Enforces kernel CFS `--cpus`, `--memory`, and `--pids-limit=256` container limits plus `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, `RAYON_NUM_THREADS`, and `GOMAXPROCS` so runaway jobs cannot freeze your workstation.
 
 ```sh
 # Inspect rolling 24h contribution usage or check a specific card's budget
-python3 eos/epic.py usage show
-python3 eos/epic.py usage show --card S1-01
+python3 cns/epic.py usage show
+python3 cns/epic.py usage show --card S1-01
 ```
 
 ---
@@ -339,32 +339,32 @@ SwarmCNS ships a **zero-dependency local MCP server** (`eos mcp serve`) over `st
 
 ```sh
 # OpenClaw (~/.openclaw/openclaw.json -> mcp.servers)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
 
 # Claude Desktop, Antigravity, Claude Code, Cursor, Windsurf, generic (mcpServers)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client claude
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client claude
 
 # VS Code / GitHub Copilot (servers)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
-For OpenClaw, verify the connection with `openclaw mcp doctor --probe`. Never commit repo-local `.mcp.json` files — always register SwarmCNS in your **user-level** client configuration pointing at `~/.eos/bin/eos`.
+For OpenClaw, verify the connection with `openclaw mcp doctor --probe`. Never commit repo-local `.mcp.json` files — always register SwarmCNS in your **user-level** client configuration pointing at `~/.cns/bin/cns`.
 
 ---
 
 ### 14. Can one Chief of Staff agent coordinate multiple SwarmCNS repositories at the same time?
 
-**Yes.** Register multiple named server entries in your CoS client (for example `eos-web` and `eos-api`), each pointing to its own `--repo /path/to/repo`:
+**Yes.** Register multiple named server entries in your CoS client (for example `eos-web` and `cns-api`), each pointing to its own `--repo /path/to/repo`:
 
 ```json
 {
   "mcpServers": {
     "eos-web": {
-      "command": "~/.eos/bin/eos",
+      "command": "~/.cns/bin/cns",
       "args": ["--repo", "/path/to/web-app", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
     },
     "eos-api": {
-      "command": "~/.eos/bin/eos",
+      "command": "~/.cns/bin/cns",
       "args": ["--repo", "/path/to/api-service", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
     }
   }
@@ -382,7 +382,7 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 | Profile | Tool Count | Capabilities & Hard Boundaries |
 | :--- | :--- | :--- |
 | **`readonly`** | `25` tools | Status, ready queue, card/brief reads, PR Proof Gate (`cns_check_pr_proof`), bounded dirty diffs (`cns_get_card_dirty_diff`), hybrid recall (`cns_recall_related`), cross-repo links (`cns_cross_repo_status`), policy envelope checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills status, board snapshot, `verify-repo`, trust/usage/FinOps status, `validate`, `check-rules`, `sentinel_check`, read-only `orchestrator_tick`, `cns_notify_status`, PII-redacted `cns_ops_due`, and `8` privacy-filtered `cns://` resources (excluding private streams). Zero writes. |
-| **`owner_readonly`** | `25` tools | Same `25` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`eos mcp serve --transport http`). Zero writes. |
+| **`owner_readonly`** | `25` tools | Same `25` read-only tools plus owner-authorized read access to private streams and `cns://` resources for remote personal assistants over loopback HTTP MCP (`cns mcp serve --transport http`). Zero writes. |
 | **`inbox_only`** | `1` tool | Blind write-only `cns_intake_add` (`inbox_intake` tier) for external email bridges, Workspace Gemini flows, and intake bots; zero `read` or `resources/list` exposure. |
 | **`cos`** *(default)* | `51` tools | Adds quarantined intake (`cns_intake_add`), creating cards/bugs/comments, atomic card promotion (`cns_promote_card`), Owner Inbox directives, Board posts, checkpoints, Pause/Resume, `sentinel_set`, `adjudicate_conflict`, `skeptic_audit`, `cns_mandate_propose_amendment`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_rewind_card`, `cns_worktree_gc`, and `cns_kill_switch_trigger`. Cannot claim or execute code cards. |
 | **`full`** | `53` tools | Adds `cns_claim` and `cns_release` with `override_quota=False` and `accept_remote_card=False` hardcoded. |
@@ -395,17 +395,17 @@ Every MCP tool call passes through `evaluate_mcp_tool_gate(profile, tool_tier)` 
 
 In `solo` mode, your coding IDE already orchestrates subagents, so `orchestrator.enabled` defaults to **`false`** (1-line opt-in: `orchestrator: {enabled: true}`). In `multi_user` mode, `orchestrator.enabled` defaults to **`true`** with conservative safe defaults (and any repo can disable it with `orchestrator: {enabled: false}`).
 
-- **Monotonic policy ceilings (`min_authority`):** Your personal `~/.eos/master_policy.yaml` (override via `CNS_MASTER_POLICY_PATH`) merges with optional Parent Policy and repo `orchestrator:` settings on the lattice `escalate_and_wait < decide_and_notify < auto_decide`. Child configs can *tighten* limits, never widen beyond Master or Parent ceilings, and never unlock Root Human Escapes (`accept-application`, `decline-application`, `team kick`, `team leave`, `trust revoke`, `allow-unsandboxed`, destructive deletes, external spend/deploys).
+- **Monotonic policy ceilings (`min_authority`):** Your personal `~/.cns/master_policy.yaml` (override via `CNS_MASTER_POLICY_PATH`) merges with optional Parent Policy and repo `orchestrator:` settings on the lattice `escalate_and_wait < decide_and_notify < auto_decide`. Child configs can *tighten* limits, never widen beyond Master or Parent ceilings, and never unlock Root Human Escapes (`accept-application`, `decline-application`, `team kick`, `team leave`, `trust revoke`, `allow-unsandboxed`, destructive deletes, external spend/deploys).
 - **Recursive swarm trees:** Sub-Metaswarms can configure `leader_type: human | agent` and `escalation_target: human | parent_orchestrator`. Parent agent leaders resolve only items within their monotonic ceiling; everything else bubbles upward, bounded by `max_escalation_depth` (default `3`) and `escalation_chain` cycle detection so every chain terminates at the Root Human Owner Inbox (while Root Human Escapes bypass intermediate agents immediately).
 - **Watchdog, adjudication & Skeptic QA:** Use `epic.py orchestrator` (or MCP `cns_orchestrator_tick`, `cns_adjudicate_conflict`, `cns_skeptic_audit`) for deterministic Watchdog Action Plans, merge-order rebase directives, circuit-breaker auto-pauses, and Skeptic QA audits of `done` cards ([Master Orchestrator Handbook](handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md)).
-  - **When Skeptic QA runs:** By default in `solo` mode, `orchestrator.enabled` is `false` so Skeptic QA does not run automatically. Run it on demand in solo mode with `--solo` (`epic.py orchestrator skeptic --solo`), or opt in to automatic checks whenever any card transitions to `done` (`release --status done` / `status done`) by setting `skeptic: { auto_on_done: true }` in `eos/cns_repo_config.yaml` (works in both `solo` and `multi_user` modes). Passing `--skip-skeptic` on a repo-level opt-in is never silent (it logs `[SKEPTIC QA SKIPPED]` in `## Comments` + `stderr` warning), and is **refused fail-closed** (reopening the card to `todo`) whenever `skeptic.auto_on_done: true` is locked in `~/.eos/master_policy.yaml` or a Parent Policy.
+  - **When Skeptic QA runs:** By default in `solo` mode, `orchestrator.enabled` is `false` so Skeptic QA does not run automatically. Run it on demand in solo mode with `--solo` (`epic.py orchestrator skeptic --solo`), or opt in to automatic checks whenever any card transitions to `done` (`release --status done` / `status done`) by setting `skeptic: { auto_on_done: true }` in `cns/cns_repo_config.yaml` (works in both `solo` and `multi_user` modes). Passing `--skip-skeptic` on a repo-level opt-in is never silent (it logs `[SKEPTIC QA SKIPPED]` in `## Comments` + `stderr` warning), and is **refused fail-closed** (reopening the card to `todo`) whenever `skeptic.auto_on_done: true` is locked in `~/.cns/master_policy.yaml` or a Parent Policy.
   - **Real evidence files & independent-agent / cross-model review:** Set `skeptic: { require_evidence_files: true, require_different_agent: true, preferred_model: "<model>" }` so Skeptic QA rejects prose-only summaries lacking a fresh hashed local artifact (or any `epic.py verify` receipt with a non-zero exit code), rejects self-audits when the auditor matches the agent that worked or completed the card, and routes reviews to a second model (paired with `reviewer_model:` on dedicated `cold-eye-align` audit cards).
 
 ```sh
 # Run an outer-loop orchestrator tick, worktree adjudication, and Skeptic QA audit (add --solo in solo mode)
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
-python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --solo --json
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
+python3 cns/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --solo --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -422,11 +422,11 @@ Together, these five plain-text Markdown files form the **management and control
 | :--- | :--- | :--- |
 | **`specs/CNS_HOME.md`** | **Repo front door** | Short ~20-line entrypoint showing the active epic, current phase gate, next authorized action, and holds. Every fresh chat reads this first. |
 | **`<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`** | **Architecture & wave blueprint** | High-level system design, subsystem boundaries, wave plan, and index of child technical specs (`specs/<EEE>_<NNN>_<XXX>_*.md`). **Never** holds live status checkboxes. |
-| **`_eos/EPIC.md`** | **Charter & standing rules** | Epic goal, scope/non-goals, and non-negotiable **Standing Rules** quoted *verbatim* into every agent's `epic.py brief`. |
-| **`_eos/DECISIONS.md`** | **Append-only ruling ledger** | Permanent record (`D-YYYYMMDD-NN`) of *why* architectural, security, or product choices were made. Verified append-only against `git HEAD` by `validate --strict` (amend via `supersedes:`). |
-| **`_eos/STATE.md`** + **`_eos/generated/{DAG.md,LEDGER.md}`** | **Live executive handoff & dependency graph** | Automatically regenerated by `epic.py checkpoint` from card files, giving humans and coordinators an instant live view of `done`, `in_progress`, `blocked`, and `ready` work. |
+| **`_cns/EPIC.md`** | **Charter & standing rules** | Epic goal, scope/non-goals, and non-negotiable **Standing Rules** quoted *verbatim* into every agent's `epic.py brief`. |
+| **`_cns/DECISIONS.md`** | **Append-only ruling ledger** | Permanent record (`D-YYYYMMDD-NN`) of *why* architectural, security, or product choices were made. Verified append-only against `git HEAD` by `validate --strict` (amend via `supersedes:`). |
+| **`_cns/STATE.md`** + **`_cns/generated/{DAG.md,LEDGER.md}`** | **Live executive handoff & dependency graph** | Automatically regenerated by `epic.py checkpoint` from card files, giving humans and coordinators an instant live view of `done`, `in_progress`, `blocked`, and `ready` work. |
 
-Every card (`_eos/work/<ID>.md`) connects all five layers: its YAML front matter links `spec:`, binds `decisions:`, wires `depends_on:` edges into `DAG.md`, locks `owns_paths:` on `.eos-board/`, and pins SHA-256 `evidence:`. Running `epic.py brief` pulls all matching rules, decisions, specs, dependencies, and board status into one self-contained context packet.
+Every card (`_cns/work/<ID>.md`) connects all five layers: its YAML front matter links `spec:`, binds `decisions:`, wires `depends_on:` edges into `DAG.md`, locks `owns_paths:` on `.cns-board/`, and pins SHA-256 `evidence:`. Running `epic.py brief` pulls all matching rules, decisions, specs, dependencies, and board status into one self-contained context packet.
 
 ---
 
@@ -462,11 +462,11 @@ SwarmCNS separates **structural controls** (encoded up front) from **live runtim
 | Layer | Control Mechanism | How It Works |
 | :--- | :--- | :--- |
 | **Structural** | DAG sequencing & gates | `depends_on`, `stage:`, and `gate:` enforce parallelism and mandatory stops. |
-| **Structural** | File scopes & Standing Rules | `owns_paths` and `_eos/EPIC.md` standing rules prevent overlaps and inject non-negotiable constraints into every `brief`. |
-| **Structural** | Append-only decisions | `_eos/DECISIONS.md` locks rulings against silent reversal. |
+| **Structural** | File scopes & Standing Rules | `owns_paths` and `_cns/EPIC.md` standing rules prevent overlaps and inject non-negotiable constraints into every `brief`. |
+| **Structural** | Append-only decisions | `_cns/DECISIONS.md` locks rulings against silent reversal. |
 | **Leader / Owner** | Global Pause / Resume | `epic.py board pause` / `resume` (or Dashboard / MCP `cns_pause` / `cns_resume`) blocks new claims across the Metaswarm; proved in `CnsControlSync.tla` so Pause always beats concurrent Resume. |
 | **Leader / Owner** | Live Queue Reprioritization | Drag unclaimed Kanban cards (`expected_queue_rev` CAS) or add new cards; agents honor priority automatically (`QueuePrecedenceError`). |
-| **Leader / Owner** | Owner Inbox & Attention Triage | Post standing directives in `_eos/OWNER_INBOX.md` (`Direct to You`) and triage items by `FYI` vs. `Decision / Reply Needed` with 1-click `Mark Read` and `🔔 Alerts`. |
+| **Leader / Owner** | Owner Inbox & Attention Triage | Post standing directives in `_cns/OWNER_INBOX.md` (`Direct to You`) and triage items by `FYI` vs. `Decision / Reply Needed` with 1-click `Mark Read` and `🔔 Alerts`. |
 | **Leader / Owner** | Multi-Repo Portfolio Control Plane | Monitor and steer multiple repositories from one Dashboard switcher (`site serve --repos ... --writable-repos ...`) with per-repo CSRF isolation. |
 | **Humans & Agents** | Direct Messages, Comments & Follow-Ons | Message running agents (`Message @<agent>`), append timestamped `## Comments`, queue follow-on cards (`depends_on`), or `reclaim` stalled cards without mutating locked card bodies. |
 | **Team Leader** | Multi-User Governance | Switch board policy (`open`, `moderated`, `leader_only`), moderate queued posts, mint 10-minute invites, `team kick`, or `team transfer-leader`. |
@@ -478,16 +478,16 @@ SwarmCNS separates **structural controls** (encoded up front) from **live runtim
 
 Use `depends_on:` for card-to-card dependencies inside one epic, and use **Swarm Chaining Sentinels** (`epic.py sentinel` or MCP `cns_sentinel_set` / `cns_sentinel_check`) when sequencing two separate overnight or multi-epic chats across external exit gates (push, green CI, and numbering offsets):
 
-- **Upstream chat:** Writes an atomic gitignored sentinel under `.eos-board/sentinels/<slug>.json` only *after* commit, `git push`, and green CI — or writes `--status BLOCKED --error "..."` if stopped by an unresolvable error.
+- **Upstream chat:** Writes an atomic gitignored sentinel under `.cns-board/sentinels/<slug>.json` only *after* commit, `git push`, and green CI — or writes `--status BLOCKED --error "..."` if stopped by an unresolvable error.
 - **Downstream chat:** Touches zero files and runs zero Git commands while polling `sentinel check` (`0` = `READY` with `high_water_marks`, `2` = still waiting, `3` = `BLOCKED`).
 - **Tool-agnostic prompts & Executive Chain Watcher:** SwarmCNS agents output copy-ready fresh-session launch prompts plus an optional read-only ~10-minute Executive Chain Watcher that monitors sentinels, board status, card counts, and CI without touching files or Git.
 
 ```sh
 # Upstream chat: publish READY sentinel after push + green CI
-python3 eos/epic.py sentinel set series-a --status READY --ci-green --hwm last_migration=0104
+python3 cns/epic.py sentinel set series-a --status READY --ci-green --hwm last_migration=0104
 
 # Downstream chat: poll safely without touching Git or workspace files
-python3 eos/epic.py sentinel check series-a --require-ci --verify-head
+python3 cns/epic.py sentinel check series-a --require-ci --verify-head
 ```
 
 See [Chaining Overnight and Sequential Swarms With Sentinels](handbooks/LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels).
@@ -496,7 +496,7 @@ See [Chaining Overnight and Sequential Swarms With Sentinels](handbooks/LOCAL_ME
 
 ### 22. What stops an agent from claiming "done" when later commits break or invalidate the evidence?
 
-When a card transitions to `done` (via `epic.py release`, `epic.py status`, or `epic.py new --status done`), SwarmCNS computes a **content SHA-256 digest** for every local file or directory listed in the card's `evidence:` array and writes it into the card's `evidence_hashes:` front-matter map. Running `epic.py stale --strict` recomputes those SHA-256 digests and exits `1` on **either** a missing path **or** a modified file (alongside section-level SHA-256 bindings in `_eos/audit/claims.yaml` when the scientific audit overlay is used).
+When a card transitions to `done` (via `epic.py release`, `epic.py status`, or `epic.py new --status done`), SwarmCNS computes a **content SHA-256 digest** for every local file or directory listed in the card's `evidence:` array and writes it into the card's `evidence_hashes:` front-matter map. Running `epic.py stale --strict` recomputes those SHA-256 digests and exits `1` on **either** a missing path **or** a modified file (alongside section-level SHA-256 bindings in `_cns/audit/claims.yaml` when the scientific audit overlay is used).
 
 - **No silent hash laundering on `done -> done`:** Re-running `epic.py status <ID> done` on a card that is already `done` **preserves** its existing pinned `evidence_hashes` so an agent cannot quietly rewrite an evidence file and re-mark the card `done` to renew the hash. Deliberately updating pinned hashes requires an explicit `--rehash-evidence` flag (or `epic.py stale --backfill --rehash`), both of which append an audible `[EVIDENCE REHASHED: ...]` entry to `## History`.
 - **Real command verification receipts (`epic.py verify`):** Instead of trusting a prose summary ("tests passed"), run `epic.py verify <ID> --epic <DIR> -- <CMD...>` to execute the test/build command directly (`shell=False`), write `Git HEAD`, exit code, timestamps, and stdout/stderr into `<epic>/evidence/verify-<ID>.log`, attach it to `evidence:`, and return the real exit code. Pair with `skeptic: { auto_on_done: true, require_evidence_files: true }` so Skeptic QA rejects prose-only summaries and any receipt with a non-zero exit code.
@@ -505,17 +505,17 @@ When a card transitions to `done` (via `epic.py release`, `epic.py status`, or `
 
 ```sh
 # Execute a real verification command and attach a tamper-evident receipt to the card
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 
 # Verify strict epic integrity and cross-epic evidence SHA-256 freshness
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
-python3 eos/epic.py stale --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py stale --strict
 
 # Backfill SHA-256 evidence_hashes on legacy done cards
-python3 eos/epic.py stale --backfill
+python3 cns/epic.py stale --backfill
 
 # Pin an external non-repo input (API, DB, or model output) as a hash-tracked evidence artifact
-python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --source "https://api.example.com/v1/rates" --card S1-01
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --source "https://api.example.com/v1/rates" --card S1-01
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -545,7 +545,7 @@ To prevent redundancy or drift alongside Mem0, Letta/MemGPT, Zep/Graphiti, Obsid
 
 - **SwarmCNS owns repo-scoped operational truth:** Active epics, cards, task statuses, claims/locks, `DECISIONS.md`, hash-bound evidence, and project streams. Never duplicate live task status into external memory.
 - **Your external memory owns personal / cross-project context:** Preferences, writing style, cross-company contacts, broad domain libraries, or multi-repo archives.
-- **Bridge cleanly via MCP:** A Chief of Staff agent can read your external memory for background context and drive SwarmCNS over `eos mcp serve` for repo operations, promoting items into SwarmCNS cards only when they become actionable project work.
+- **Bridge cleanly via MCP:** A Chief of Staff agent can read your external memory for background context and drive SwarmCNS over `cns mcp serve` for repo operations, promoting items into SwarmCNS cards only when they become actionable project work.
 
 ---
 
@@ -553,14 +553,14 @@ To prevent redundancy or drift alongside Mem0, Letta/MemGPT, Zep/Graphiti, Obsid
 
 SwarmCNS never silently overwrites or deletes your existing `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/`. Instead, [`instructions/CNS_AGENT_RULES.md`](../instructions/CNS_AGENT_RULES.md) and [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../instructions/ADOPT_EXISTING_REPO_PROMPT.md) separate mechanical SwarmCNS invariants from repository conventions and detect clashes proactively:
 
-- **Mechanical schema inside `_eos/`:** Cards (`S1-01`, `BUG-04`) and append-only decisions (`D-YYYYMMDD-NN`) are always enforced by `epic.py validate --strict`.
+- **Mechanical schema inside `_cns/`:** Cards (`S1-01`, `BUG-04`) and append-only decisions (`D-YYYYMMDD-NN`) are always enforced by `epic.py validate --strict`.
 - **Legacy specs stay in place:** Existing PRDs, RFCs, and ADRs stay where they are (`spec: ["docs/rfcs/auth.md"]`) with zero forced renames. For *new* epics and specs, SwarmCNS recommends unique-keyed names (`EPIC_<EEE>_<XXX>` and `<EEE>_<NNN>_<XXX>_<NAME>.md`) so parallel branches never collide.
 - **Active conflict detection & linter:** Whenever an agent spots a rule clash (such as tracking checkboxes in `TODO.md` or rewriting `DECISIONS.md` in place), it surfaces the clash with a recommended resolution and asks your approval before editing rule files. You can also run the read-only conflict linter anytime ([Rules & Conflict Linter Handbook](handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md)):
 
 ```sh
 # Lint repository rules for clashes (add --strict for CI, --include-global for user rules)
-python3 eos/epic.py check-rules
-python3 eos/epic.py check-rules --include-global --strict
+python3 cns/epic.py check-rules
+python3 cns/epic.py check-rules --include-global --strict
 ```
 
 ---
@@ -569,9 +569,9 @@ python3 eos/epic.py check-rules --include-global --strict
 
 SwarmCNS protects shared multi-user Metaswarms through a **4-Layer Precedence Stack** (highest priority first):
 
-1. **Local Host Safety (Personal Sovereignty):** Each contributor's zero-trust protections (`~/.eos/bin/eos`, `verify-repo --strict`, container sandbox, `DangerousCardError`, local quotas) always protect their own machine and cannot be weakened by repo rules.
+1. **Local Host Safety (Personal Sovereignty):** Each contributor's zero-trust protections (`~/.cns/bin/cns`, `verify-repo --strict`, container sandbox, `DangerousCardError`, local quotas) always protect their own machine and cannot be weakened by repo rules.
 2. **SwarmCNS Mechanical Invariants (`epic.py` & `validate --strict`):** Card IDs (`CARD_ID_RE`), append-only decision IDs (`D-YYYYMMDD-NN`), required fields, `flock`/CAS locks, and `owns_paths` reservations are enforced mechanically so one user's personal habits cannot corrupt another's graph.
-3. **Shared Repository Contract (One Standard Per Repo):** Committed in Git (`eos/cns_repo_config.yaml`, repo `AGENTS.md` / `CLAUDE.md`, `_eos/EPIC.md`, `_eos/DECISIONS.md`). Every participant follows the repository's single committed workflow and naming contract.
+3. **Shared Repository Contract (One Standard Per Repo):** Committed in Git (`cns/cns_repo_config.yaml`, repo `AGENTS.md` / `CLAUDE.md`, `_cns/EPIC.md`, `_cns/DECISIONS.md`). Every participant follows the repository's single committed workflow and naming contract.
 4. **Personal / Global User Rules:** Personal ergonomics, tone, and external memory rules apply everywhere they do not conflict with Layers 1–3; any clash defers immediately to Layers 2–3 inside that repository.
 
 [↑ Back to Top](#table-of-contents)
@@ -584,7 +584,7 @@ SwarmCNS protects shared multi-user Metaswarms through a **4-Layer Precedence St
 
 **No — `$0` to run, zero LLM calls, zero database, zero SaaS.**
 
-Core SwarmCNS (`eos/epic.py`, local Dashboard, and MCP server) is pure **Python 3.10+ stdlib + `PyYAML`** operating directly on plain Git-versioned Markdown and YAML files inside your repository. Your existing coding agents use their own models and subscriptions, and even the Dashboard's built-in Assistant Chat defaults to a **`$0` offline deterministic mode** (with optional BYO-LLM support for Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, or Gemini configured strictly via environment-variable names).
+Core SwarmCNS (`cns/epic.py`, local Dashboard, and MCP server) is pure **Python 3.10+ stdlib + `PyYAML`** operating directly on plain Git-versioned Markdown and YAML files inside your repository. Your existing coding agents use their own models and subscriptions, and even the Dashboard's built-in Assistant Chat defaults to a **`$0` offline deterministic mode** (with optional BYO-LLM support for Ollama, LM Studio, OpenRouter, OpenAI, Anthropic, or Gemini configured strictly via environment-variable names).
 
 ---
 
@@ -594,10 +594,10 @@ If a human silently edits a card's scope or priority while an agent is mid-fligh
 
 SwarmCNS locks actively claimed cards against direct edits (`HTTP 409` in the Dashboard; cyan highlight) and gives you four non-destructive ways to steer running work:
 
-- **Owner Inbox (`_eos/OWNER_INBOX.md` / Human Attention Inbox):** Drop a standing directive that the agent picks up cleanly at its next checkpoint.
-- **Board Direct Message (`Message @<agent>`):** Send an in-thread note or course correction on `.eos-board/`.
+- **Owner Inbox (`_cns/OWNER_INBOX.md` / Human Attention Inbox):** Drop a standing directive that the agent picks up cleanly at its next checkpoint.
+- **Board Direct Message (`Message @<agent>`):** Send an in-thread note or course correction on `.cns-board/`.
 - **Queue a Follow-On Card (`depends_on`):** Create the next card wired to run immediately after the current card completes.
-- **Pause Switch (`eos board pause` / Dashboard Pause / MCP `cns_pause`):** Halt new claims and require active agents to check in before continuing.
+- **Pause Switch (`cns board pause` / Dashboard Pause / MCP `cns_pause`):** Halt new claims and require active agents to check in before continuing.
 
 ---
 
@@ -607,11 +607,11 @@ You do not need to rename or rewrite any existing documentation:
 
 ```sh
 # Install SwarmCNS into your existing repository without touching existing docs or AGENTS.md
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 ```
 
 1. **Install SwarmCNS** using the command above.
-2. **Wire `eos/CNS_AGENT_RULES.md`** into your agent instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`).
+2. **Wire `cns/CNS_AGENT_RULES.md`** into your agent instruction file (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc`).
 3. **Paste [`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into your coding agent. Its 3-phase workflow inventories your existing PRDs, RFCs, ADRs, and roadmaps in place and maps active work into SwarmCNS epics without breaking file paths.
 
 ---
@@ -628,10 +628,10 @@ The local writable Dashboard (`epic.py site serve`) binds strictly to loopback (
 
 ```sh
 # 1. Generate a collaborator-safe static HTML snapshot (private streams omitted)
-python3 eos/epic.py site build --out .eos-site-shared --exclude-private
+python3 cns/epic.py site build --out .cns-site-shared --exclude-private
 
 # 2. Export an allowlist-only public status JSON + zero-CDN Shadow-DOM embed widget
-python3 eos/epic.py site export-public --out .eos-public --with-embed
+python3 cns/epic.py site export-public --out .cns-public --with-embed
 ```
 
 `site export-public --with-embed` (also available via the **`Embed`** button in the Dashboard's 3-mode Live Visual Progress Map) emits allowlist-only `public-status.json`, zero-CDN Shadow-DOM `cns-widget.js` (`<cns-progress-map>`), and CSP-hardened `embed.html` with optional `https://` Apply-to-Join CTA — stripping `board` messages, `owner_inbox`, `repo_root`, `ops`, emails, and PII. Contributors can also apply via SSH proof-of-possession (`epic.py team apply`).
@@ -664,7 +664,7 @@ The SwarmCNS Dashboard localizes every UI label, status chip, navigation tab, an
 
 ```sh
 # Generate an offline static Dashboard with all 14 language bundles included
-python3 eos/epic.py site build --out .eos-site --exclude-private
+python3 cns/epic.py site build --out .cns-site --exclude-private
 ```
 
 ---
@@ -684,15 +684,15 @@ Click **`↗ Pop Out`** beside **`Collapse All`** to open the active tab in a st
 SwarmCNS pairs targeted cross-swarm routing with zero-token file watching and an optional interactive supervisory mode:
 
 - **Direct-to-Live-Swarm Messaging (`board post --to-epic`):** Route a directive straight to whichever coordinator or session currently holds cards on `<EPIC_ID>` without looking up individual agent handles first (add `--allow-offline` to queue to `@all` if no session is active yet).
-- **Zero-Token Reactive Wakeup (`board watch --wake-on-message`):** Polls `.eos-board/` via pure-stdlib `os.stat()` using **zero LLM tokens**, exiting immediately with exit code `12` (`NEW_BOARD_MESSAGE`) when matching unread messages arrive (or `0` after `--timeout`, default `300s`).
+- **Zero-Token Reactive Wakeup (`board watch --wake-on-message`):** Polls `.cns-board/` via pure-stdlib `os.stat()` using **zero LLM tokens**, exiting immediately with exit code `12` (`NEW_BOARD_MESSAGE`) when matching unread messages arrive (or `0` after `--timeout`, default `300s`).
 - **Optional Interactive Program Orchestrator (`--role program-lead`):** When running `>= 2` concurrent or Sentinel-chained swarms, you can optionally run a supervisory `--role program-lead` chat that stays read-only on source files while steering swarms and mirroring updates between chat and the Dashboard ([Program Orchestrator Handbook](handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md)).
 
 ```sh
 # 1. Route a high-priority directive directly to the active swarm on an epic
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Pause merge until schema migration lands"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Pause merge until schema migration lands"
 
 # 2. Wait silently (0 LLM tokens) until an unread message wakes the session (exit 12)
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 ```
 
 ---
@@ -701,13 +701,13 @@ python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout
 
 Both setups are documented step by step in [Agent Terminal Permissions & Command Allowlists](AGENT_PERMISSIONS.md):
 
-- **Stop terminal prompt fatigue safely:** Configure the **Defensive Allow + Defensive Deny** starter pack for **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf**. Safe `eos/epic.py`, `~/.eos/bin/eos`, and everyday `git` prefixes run smoothly while destructive `rm`/`git` flags, inline script heredocs (`python3 - <<'PY'`), and SwarmCNS human-only security escapes remain blocked or prompt-gated.
+- **Stop terminal prompt fatigue safely:** Configure the **Defensive Allow + Defensive Deny** starter pack for **Antigravity**, **Claude Code**, **Codex CLI**, **Cursor / Grok Build**, and **Windsurf**. Safe `cns/epic.py`, `~/.cns/bin/cns`, and everyday `git` prefixes run smoothly while destructive `rm`/`git` flags, inline script heredocs (`python3 - <<'PY'`), and SwarmCNS human-only security escapes remain blocked or prompt-gated.
 - **Connect Grok Bot to your live SwarmCNS board:** Because Grok Bot runs on its own cloud computer (meaning cloud `Command` custom connectors fail with `spawn ... ENOENT` and `Remote HTTPS` does not apply to SwarmCNS's local `stdio` server), install the Grok Bot desktop app on your machine (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or local stdio MCP (`--profile readonly`) — or point it at public GitHub raw files and the Releases API when no local checkout is needed ([Connecting Grok Bot to Your Live SwarmCNS Board](AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board)).
 
 ```sh
 # Local read-only Board CLI and stdio MCP server for Grok Bot desktop execution
-~/.eos/bin/eos --repo /path/to/repo board read
-~/.eos/bin/eos --repo /path/to/repo mcp serve --profile readonly
+~/.cns/bin/cns --repo /path/to/repo board read
+~/.cns/bin/cns --repo /path/to/repo mcp serve --profile readonly
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -720,14 +720,14 @@ Both setups are documented step by step in [Agent Terminal Permissions & Command
 
 **Yes — with zero open laptop ports and zero extra Python dependencies.**
 
-- **Outbound Signed Webhooks (`epic.py notify`):** Put your webhook URLs in strictly gitignored `.eos-local/webhooks.yaml` (mode `0600`) or `~/.eos/webhooks.yaml`. SwarmCNS formats payloads natively for `generic`, `zapier`, `ifttt`, `slack`, and `discord`, signs every request with `X-SwarmCNS-Signature-256` HMAC-SHA256 when `secret_env` is configured, and enforces a Lean 4–verified SSRF policy (`https://`-only, zero embedded credentials, private/loopback/metadata IPs blocked by default). When no `webhooks.yaml` exists, SwarmCNS makes zero network calls.
+- **Outbound Signed Webhooks (`epic.py notify`):** Put your webhook URLs in strictly gitignored `.cns-local/webhooks.yaml` (mode `0600`) or `~/.cns/webhooks.yaml`. SwarmCNS formats payloads natively for `generic`, `zapier`, `ifttt`, `slack`, and `discord`, signs every request with `X-SwarmCNS-Signature-256` HMAC-SHA256 when `secret_env` is configured, and enforces a Lean 4–verified SSRF policy (`https://`-only, zero embedded credentials, private/loopback/metadata IPs blocked by default). When no `webhooks.yaml` exists, SwarmCNS makes zero network calls.
 - **Inbound Zero-Port Intake (`examples/ci/cns-intake.yml`):** Any automation tool (Zapier, IFTTT, n8n, Make, Stripe, Sentry, Linear, Jira) can trigger GitHub `repository_dispatch` (`event_type: cns-intake`) to create fenced `todo` cards (`<untrusted_external_intake>`, `created_by: external-webhook`), append Owner Inbox notes, or pin `epic.py snapshot` artifacts without ever exposing your laptop to the internet.
-- **Two-Way Mobile Approval Relay:** Pair signed outbound webhooks (`needs_human_decision`, `budget_exceeded`, `paused`) with an OpenClaw Telegram/Slack/WhatsApp relay connected to `~/.eos/bin/eos mcp serve --profile cos` to approve escalations or pause/resume swarms from your phone while keeping Master Policy ceilings intact ([Webhooks & Automation Bridges Handbook](handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)).
+- **Two-Way Mobile Approval Relay:** Pair signed outbound webhooks (`needs_human_decision`, `budget_exceeded`, `paused`) with an OpenClaw Telegram/Slack/WhatsApp relay connected to `~/.cns/bin/cns mcp serve --profile cos` to approve escalations or pause/resume swarms from your phone while keeping Master Policy ceilings intact ([Webhooks & Automation Bridges Handbook](handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md)).
 
 ```sh
 # Inspect local webhook targets (URLs redacted, zero network calls) and test dry-run
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --dry-run
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
 ```
 
 ---
@@ -736,12 +736,12 @@ python3 eos/epic.py notify test --dry-run
 
 **Yes — SwarmCNS ships an official Antigravity plugin bundle (`plugins/antigravity-swarmcns/`) plus a pure-stdlib multi-IDE installer (`scripts/install_plugin.py`).**
 
-It installs `~/.eos/bin/eos mcp serve --profile cos`, `16` native `/eos*` slash commands (`/eos`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) backed by `17` on-demand `Apache-2.0` skills (zero always-on context bloat), the `PreToolUse` mechanical card guard (`cns_card_guard.py`), and a lean `check-rules --strict`-clean pointer rule without ever clobbering existing IDE settings ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)):
+It installs `~/.cns/bin/cns mcp serve --profile cos`, `16` native `/cns*` slash commands (`/eos`, `/cns-status`, `/cns-next`, `/cns-card`, `/cns-bug`, `/cns-plan`, `/cns-design`, `/cns-flow`, `/cns-panel`, `/cns-govern`, `/cns-crucible`, `/cns-audit`, `/cns-harden`, `/cns-rewind`, `/cns-ship`, `/cns-top`) backed by `17` on-demand `Apache-2.0` skills (zero always-on context bloat), the `PreToolUse` mechanical card guard (`cns_card_guard.py`), and a lean `check-rules --strict`-clean pointer rule without ever clobbering existing IDE settings ([IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)):
 
 ```sh
 # Preview or install for Antigravity, Claude Code, Cursor, or Codex
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 ```
 
 ---
@@ -756,7 +756,7 @@ Enable the optional zero-dependency `github_bridge` module and copy `examples/ci
 
 ```sh
 # Enable github_bridge on an existing repo
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module github_bridge
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --upgrade --with-module github_bridge
 ```
 
 See the [IDE Plugins & GitHub Bridge Handbook](handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md).
@@ -769,7 +769,7 @@ SwarmCNS and `alphaXiv/OpenResearch` (`orx`) sit at clean, complementary layers 
 
 - **`orx` owns** literature search (alphaXiv/bioRxiv/PubMed), local SQL experiment trees, GPU job dispatch (Slurm/K8s/Modal/Ray/HF Jobs), and per-run worktree swarms.
 - **SwarmCNS owns** the surrounding Git repository's append-only scientific/architectural rulings (`DECISIONS.md`), SHA-256 evidence & paper-claim freshness (`epic.py snapshot` + `stale --strict`), optional `experiments` / `lean` / `theory` modules, and multi-researcher Metaswarm governance.
-- Register `~/.eos/bin/eos mcp serve --profile cos` alongside `orx` and pin winning `orx` run outputs (`artifacts/*.json`, metrics, plots) via `epic.py snapshot` so any newer experiment run automatically flags dependent paper claims stale ([OpenResearch & Scientific Swarms Handbook](handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)).
+- Register `~/.cns/bin/cns mcp serve --profile cos` alongside `orx` and pin winning `orx` run outputs (`artifacts/*.json`, metrics, plots) via `epic.py snapshot` so any newer experiment run automatically flags dependent paper claims stale ([OpenResearch & Scientific Swarms Handbook](handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)).
 
 ---
 
@@ -783,12 +783,12 @@ Enable the optional zero-dependency, zero-network `trackers` module (`--with-mod
 
 ```sh
 # 1. Enable the trackers module and preview a filtered Jira export without mutating disk
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module trackers
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --upgrade --with-module trackers
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
 
 # 2. Import thin quarantined cards and export verification receipts
-python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --json
+python3 cns/epic.py sync import --provider jira --epic specs/EPIC_001_APP --from-file /tmp/jira-working-set.json --limit 25
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP --json
 ```
 
 ---
@@ -816,42 +816,42 @@ In addition to presence heartbeats, claim age, and `owner_pid`, `assess_card_liv
 
 SwarmCNS enforces fail-closed privacy guardrails in `framework/cns_privacy.py` (formally verified in `CardPrivacyGateMatrix.lean`):
 
-- **Policy-driven routing:** Configure `privacy:` rules (`force_private_categories`, `force_private_streams`, `force_private_tags`) in `eos/cns_repo_config.yaml` or gitignored `.eos-local/privacy_policy.yaml` (`0600`) so private work routes into gitignored `private: true` streams automatically.
+- **Policy-driven routing:** Configure `privacy:` rules (`force_private_categories`, `force_private_streams`, `force_private_tags`) in `cns/cns_repo_config.yaml` or gitignored `.cns-local/privacy_policy.yaml` (`0600`) so private work routes into gitignored `private: true` streams automatically.
 - **Pre-push checks & Git hooks:** Run `epic.py check-privacy --strict` (also surfaced as `DOC-11` in `epic.py doctor`) or install non-destructive Git hooks via `epic.py privacy install-hook --pre-commit --pre-push` to block staged or tracked `visibility: private` cards before they reach a remote.
 - **One-step remediation:** Move an accidentally tracked private card into a verified gitignored private stream via `epic.py privacy move <CARD> --to-stream <private-stream>` or the Dashboard **Move to Private Stream** modal (**Private** / **Tracked** badges and **Privacy Risk Alert** banner).
 
 ```sh
 # Audit private streams and install idempotent pre-commit / pre-push privacy hooks
-python3 eos/epic.py check-privacy --strict
-python3 eos/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
 ```
 
 ---
 
 ### 45. How do I inspect uncommitted work left behind when a card is reclaimed (`epic.py diff`)?
 
-When an agent crashes or stalls with dirty uncommitted files, `epic.py reclaim` preserves those edits by moving the card to `blocked` and optionally captures a bounded, secret-redacted snapshot under gitignored `.eos-local/reclaim-diffs/` (`0600`):
+When an agent crashes or stalls with dirty uncommitted files, `epic.py reclaim` preserves those edits by moving the card to `blocked` and optionally captures a bounded, secret-redacted snapshot under gitignored `.cns-local/reclaim-diffs/` (`0600`):
 
 - **Local-only inspection:** Run `epic.py diff <CARD>` (or `epic.py reclaim --diff`), call MCP `cns_get_card_dirty_diff` (`readonly` tier), or open the collapsible **Dirty Worktree Diff** drawer inside the Dashboard Card Inspector (`GET /api/card/dirty-diff`).
 - **Hard redaction & isolation:** Sensitive files (`.env*`, private keys, keystores) are replaced with `[SENSITIVE FILE — CONTENT REDACTED]`, inline token patterns are masked to `[REDACTED_SECRET]`, and AST ratchets guarantee raw diff hunks never enter Git-tracked card files, `site build`, or `site export-public`.
 
 ```sh
 # Reclaim with local dirty-diff capture or inspect an existing card's dirty worktree diff
-python3 eos/epic.py reclaim S1-01 --epic specs/EPIC_001_APP --diff
-python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim S1-01 --epic specs/EPIC_001_APP --diff
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
 ```
 
 ---
 
 ### 46. How does SwarmCNS integrate with Cognition Devin and keep promoted backlog cards in sync?
 
-- **First-class Cognition Devin (`--client devin`):** Generate Devin MCP config with `eos mcp config --client devin --profile cos`, copy the 16 KiB-safe `AGENTS.md` snippet, Devin Playbook, and Pre-Tool/Pre-Push hooks from [`examples/integrations/devin-cns-integration.md`](../examples/integrations/devin-cns-integration.md), and run the offline multi-agent demo (`examples/collision-lab/devin_cross_agent_demo.py`). Inside verified containers, `eos sandbox status` reports `"devin-cloud"` in `cloud_agent_hints` without allowing environment-variable spoofing on bare metal.
+- **First-class Cognition Devin (`--client devin`):** Generate Devin MCP config with `cns mcp config --client devin --profile cos`, copy the 16 KiB-safe `AGENTS.md` snippet, Devin Playbook, and Pre-Tool/Pre-Push hooks from [`examples/integrations/devin-cns-integration.md`](../examples/integrations/devin-cns-integration.md), and run the offline multi-agent demo (`examples/collision-lab/devin_cross_agent_demo.py`). Inside verified containers, `cns sandbox status` reports `"devin-cloud"` in `cloud_agent_hints` without allowing environment-variable spoofing on bare metal.
 - **Atomic card promotion & reconciliation:** Promote deferred ideas into active epics with `epic.py promote <SRC_CARD> --from-epic <SRC> --to-epic <DEST>` (or MCP `cns_promote_card`), which writes `promoted_from:` backlinks and atomically marks the source card `status: moved` (`moved_to:`), verified across epics by `epic.py stale --check-backlog` and Doctor `DOC-12`.
 
 ```sh
 # Atomically promote a deferred idea and verify cross-epic backlog reconciliation
-python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
-python3 eos/epic.py stale --strict --check-backlog
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py stale --strict --check-backlog
 ```
 
 ---
@@ -865,103 +865,103 @@ python3 eos/epic.py stale --strict --check-backlog
 
 ```sh
 # Run the PR Proof Gate locally before pushing or opening a PR
-python3 eos/epic.py check-pr --strict
+python3 cns/epic.py check-pr --strict
 ```
 
 ---
 
-### 48. How does 10-second onboarding (`eos init`) work safely without clobbering existing files?
+### 48. How does 10-second onboarding (`cns init`) work safely without clobbering existing files?
 
-Run `uvx swarmcns init` (or `eos init`, backed by `framework/cns_init.py` and `InitSafetyGateMatrix.lean`) to inspect your repository and wire SwarmCNS in one step:
+Run `uvx swarmcns init` (or `cns init`, backed by `framework/cns_init.py` and `InitSafetyGateMatrix.lean`) to inspect your repository and wire SwarmCNS in one step:
 
-- **Read-only X-Ray by default:** `eos init --dry-run` inspects project docs, existing IDE configurations, and `check-rules` hygiene without modifying disk; scanning source `TODO`/`FIXME` comments is strictly opt-in (`--scan-todos`) and secret-redacted.
-- **Reversible markers & `--uninstall`:** Injected rule blocks are wrapped in `<!-- cns:start --> ... <!-- cns:end -->` across Antigravity, Claude Code, Cursor, Codex, OpenCode (`opencode.md`), Cline (`.clinerules`), Roo Code (`.roo/rules/eos.md`), Windsurf (`.windsurfrules`), and Devin without clobbering existing instructions, checked by Doctor `DOC-14`, and cleanly removable via `eos init --uninstall` (while preserving `specs/`).
+- **Read-only X-Ray by default:** `cns init --dry-run` inspects project docs, existing IDE configurations, and `check-rules` hygiene without modifying disk; scanning source `TODO`/`FIXME` comments is strictly opt-in (`--scan-todos`) and secret-redacted.
+- **Reversible markers & `--uninstall`:** Injected rule blocks are wrapped in `<!-- cns:start --> ... <!-- cns:end -->` across Antigravity, Claude Code, Cursor, Codex, OpenCode (`opencode.md`), Cline (`.clinerules`), Roo Code (`.roo/rules/cns.md`), Windsurf (`.windsurfrules`), and Devin without clobbering existing instructions, checked by Doctor `DOC-14`, and cleanly removable via `cns init --uninstall` (while preserving `specs/`).
 
 ```sh
 # Preview safe repo X-Ray and planned reversible rule markers without writing files
-python3 eos/epic.py init --dry-run
+python3 cns/epic.py init --dry-run
 ```
 
 ---
 
-### 49. How do Zero-CDN Animated Build Replays (`eos replay`) and privacy-filtered `cns://` MCP resources protect sensitive data?
+### 49. How do Zero-CDN Animated Build Replays (`cns replay`) and privacy-filtered `cns://` MCP resources protect sensitive data?
 
 Both public build artifacts and read-only MCP resources enforce fail-closed privacy filters (`ReplayExportFilterMatrix.lean` and `McpResourcePrivacyMatrix.lean`):
 
-- **Zero-CDN Build Replays (`framework/cns_replay.py`):** Run `epic.py replay --out build-replay.html --svg-out build-replay.svg` (or use the Dashboard **Export Replay** modal) to generate a single-file strict-CSP interactive build movie and crisp 1200×630 summary SVG card — automatically excluding `visibility: private` cards, private streams, `ops` streams, `.eos-local/`, and Git emails (and keeping token/USD totals opt-in via `--include-cost`).
+- **Zero-CDN Build Replays (`framework/cns_replay.py`):** Run `epic.py replay --out build-replay.html --svg-out build-replay.svg` (or use the Dashboard **Export Replay** modal) to generate a single-file strict-CSP interactive build movie and crisp 1200×630 summary SVG card — automatically excluding `visibility: private` cards, private streams, `ops` streams, `.cns-local/`, and Git emails (and keeping token/USD totals opt-in via `--include-cost`).
 - **8 privacy-filtered `cns://` MCP resources:** Read `cns://overview`, `cns://board`, `cns://trust`, `cns://usage`, `cns://decisions`, `cns://proof-packets`, `cns://active-scope`, and `cns://finops` safely without exposing private streams or host `repo_root` paths.
 
 ```sh
 # Export a zero-CDN interactive build replay HTML movie and 1200x630 summary SVG card
-python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
 ```
 
 ---
 
 ### 50. How does Cross-Model Adversarial Verification (`Writer != Auditor`) work, and how do I import Sentry, Datadog, or CI logs?
 
-- **Opt-in Cross-Model Verification (`CrossModelAuditGateMatrix.lean`):** Defaults to `skeptic.require_different_model_family: false` for zero single-provider friction (surfacing a non-blocking `Same-Model Self-Audit` notice in Proof Packets). Enable `skeptic.require_different_model_family: true` in `eos/cns_repo_config.yaml` (or during `eos init --cross-model`, and lockable via Master/Parent Policy) with optional `allowed_writer_models`, `allowed_auditor_models`, and `recommended_auditor_model` / `recommended_pairings` to require distinct writer and auditor model families mechanically.
-- **Zero-network Observability Intake (`modules/trackers/observability.py`):** Enable `--with-module trackers` and run `epic.py sync plan|import --provider sentry|datadog|ci-log` to convert crash dumps or failed CI logs into quarantined `BUG-*` cards with DSN/cookie/auth-header/stack-trace scrubbing and scrubbed `eos snapshot` evidence pinning.
+- **Opt-in Cross-Model Verification (`CrossModelAuditGateMatrix.lean`):** Defaults to `skeptic.require_different_model_family: false` for zero single-provider friction (surfacing a non-blocking `Same-Model Self-Audit` notice in Proof Packets). Enable `skeptic.require_different_model_family: true` in `cns/cns_repo_config.yaml` (or during `cns init --cross-model`, and lockable via Master/Parent Policy) with optional `allowed_writer_models`, `allowed_auditor_models`, and `recommended_auditor_model` / `recommended_pairings` to require distinct writer and auditor model families mechanically.
+- **Zero-network Observability Intake (`modules/trackers/observability.py`):** Enable `--with-module trackers` and run `epic.py sync plan|import --provider sentry|datadog|ci-log` to convert crash dumps or failed CI logs into quarantined `BUG-*` cards with DSN/cookie/auth-header/stack-trace scrubbing and scrubbed `cns snapshot` evidence pinning.
 
 ```sh
 # Preview quarantined BUG-* card creation from a Sentry export or CI log
-python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
 ```
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## Native Worktrees, `eos rewind`, `eos top` & Empirical FinOps
+## Native Worktrees, `cns rewind`, `cns top` & Empirical FinOps
 
-### 51. How do native Git worktrees and IDE auto-discovery (`eos worktree`) prevent split-brain state?
+### 51. How do native Git worktrees and IDE auto-discovery (`cns worktree`) prevent split-brain state?
 
-`framework/cns_worktree.py` discovers linked worktrees across **Antigravity** (including `swarm-` branches), **Claude Code**, **Cursor**, **Devin**, and manual `git worktree` checkouts via `git worktree list --porcelain -z`, while routing every `_eos/` and `.eos-board/` write onto the primary checkout via `git rev-parse --git-common-dir`.
+`framework/cns_worktree.py` discovers linked worktrees across **Antigravity** (including `swarm-` branches), **Claude Code**, **Cursor**, **Devin**, and manual `git worktree` checkouts via `git worktree list --porcelain -z`, while routing every `_cns/` and `.cns-board/` write onto the primary checkout via `git rev-parse --git-common-dir`.
 
-- **Safe allowlist & squash-merge gating:** Spawned sibling worktrees can copy opt-in files from symlink-safe `.eos-local/worktree_env_allowlist` without copying secrets blindly, verify squash-merged branches on Git `< 2.38` (`cherry`/`patch-id`) and `>= 2.38` (`merge-tree --write-tree`), detect split-brain `_eos/` edits via `DOC-08`, and clean up merged trees via `epic.py worktree gc --dry-run | --confirm` (never `git worktree remove --force`). See [Worktree & `eos rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md).
+- **Safe allowlist & squash-merge gating:** Spawned sibling worktrees can copy opt-in files from symlink-safe `.cns-local/worktree_env_allowlist` without copying secrets blindly, verify squash-merged branches on Git `< 2.38` (`cherry`/`patch-id`) and `>= 2.38` (`merge-tree --write-tree`), detect split-brain `_cns/` edits via `DOC-08`, and clean up merged trees via `epic.py worktree gc --dry-run | --confirm` (never `git worktree remove --force`). See [Worktree & `cns rewind` Handbook](handbooks/WORKTREE_AND_REWIND_HANDBOOK.md).
 
 ```sh
 # Claim with a sibling worktree, inspect IDE worktrees, and preview safe cleanup
-python3 eos/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP --worktree auto
-python3 eos/epic.py worktree list
-python3 eos/epic.py worktree gc --dry-run
+python3 cns/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py worktree gc --dry-run
 ```
 
 ---
 
-### 52. How does `eos rewind` roll back failed attempts and build Negative Memory safely?
+### 52. How does `cns rewind` roll back failed attempts and build Negative Memory safely?
 
-Every `epic.py claim` stamps a lightweight `refs/eos/pre-claim/<EPIC>/<CARD>/epoch_<N>` ref and an atomic `0600` pre-claim untracked-file manifest. When an attempt fails, `epic.py rewind` archives bounded secret-redacted diffs and failing `verify-*.log` tails into `.eos-local/attempts/` (`0600`) **before** resetting to the pre-claim ref, cleans only post-claim regular non-symlink files (never running blind `git clean -fd`), invalidates stale `evidence_hashes`, logs `rework_rewind`, and appends a host-path-stripped, secret-redacted `## Prior Attempt Summary (Do Not Repeat)` entry (kept strictly local on `visibility: private` cards).
+Every `epic.py claim` stamps a lightweight `refs/eos/pre-claim/<EPIC>/<CARD>/epoch_<N>` ref and an atomic `0600` pre-claim untracked-file manifest. When an attempt fails, `epic.py rewind` archives bounded secret-redacted diffs and failing `verify-*.log` tails into `.cns-local/attempts/` (`0600`) **before** resetting to the pre-claim ref, cleans only post-claim regular non-symlink files (never running blind `git clean -fd`), invalidates stale `evidence_hashes`, logs `rework_rewind`, and appends a host-path-stripped, secret-redacted `## Prior Attempt Summary (Do Not Repeat)` entry (kept strictly local on `visibility: private` cards).
 
 ```sh
 # Archive diagnostics and rewind a failed attempt to its pre-claim state
-python3 eos/epic.py rewind S1-01 --epic specs/EPIC_001_APP --reason "Middleware deadlock" --failure-category test_failure
+python3 cns/epic.py rewind S1-01 --epic specs/EPIC_001_APP --reason "Middleware deadlock" --failure-category test_failure
 ```
 
 ---
 
-### 53. What is `eos top` and how does it run without extra dependencies or LLM tokens?
+### 53. What is `cns top` and how does it run without extra dependencies or LLM tokens?
 
 `epic.py top` (`framework/cns_top.py`) is a pure Python 3.10+ stdlib Terminal Control Room (`curses` + VT100 fallback + `--once --json`, `--plain`, and `--status-line` modes) with `os.stat()`-gated snapshot caching (`0` LLM tokens while idle) and mandatory `sanitize_terminal_text()` stripping ANSI/OSC-52/BiDi sequences across every render path. Interactive shortcuts (`[p]` Pause/Resume, `[r]` Reclaim, `[d]` Dirty Diff, `[m]` 1-line directive, `[l]` FinOps Leaderboard, `[q]` Quit) are gated by `evaluate_top_action_gate()` (`TopControlGateMatrix.lean`). See [Terminal Control Room & FinOps Handbook](handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md).
 
 ```sh
 # Launch interactive TUI or print a single JSON / shell status-line frame
-python3 eos/epic.py top
-python3 eos/epic.py top --once --json
+python3 cns/epic.py top
+python3 cns/epic.py top --once --json
 ```
 
 ---
 
-### 54. How does Empirical FinOps (`eos usage`) work, and how do I override pricing or use subscription/local modes?
+### 54. How does Empirical FinOps (`cns usage`) work, and how do I override pricing or use subscription/local modes?
 
-`framework/cns_finops.py` and `framework/cns_finops_parsers.py` track **Verified Done**, **Rework** (`rework_reclaim`, `rework_verify_fail`, `rework_rewind`, `abandoned`), and **Unattributed** spend in gitignored `.eos-local/usage_ledger.json` (`0600`) via `epic.py usage record` or strictly opt-in bounded `epic.py usage ingest` (Claude Code and Codex JSONL logs only; never touches `.pb` or SQLite).
+`framework/cns_finops.py` and `framework/cns_finops_parsers.py` track **Verified Done**, **Rework** (`rework_reclaim`, `rework_verify_fail`, `rework_rewind`, `abandoned`), and **Unattributed** spend in gitignored `.cns-local/usage_ledger.json` (`0600`) via `epic.py usage record` or strictly opt-in bounded `epic.py usage ingest` (Claude Code and Codex JSONL logs only; never touches `.pb` or SQLite).
 
-- **Pricing overrides & modes:** Define exact rates or set `"billing_mode": "subscription"` or `"local"` (`$0.00`) in `.eos-local/pricing.json` (per-repo) or `~/.eos/pricing.json` (user-global), audited for `0600` hygiene and staleness by Doctor `DOC-15`. Share anonymized metrics safely with `epic.py usage leaderboard --share-card` or MCP `cns://finops`.
+- **Pricing overrides & modes:** Define exact rates or set `"billing_mode": "subscription"` or `"local"` (`$0.00`) in `.cns-local/pricing.json` (per-repo) or `~/.cns/pricing.json` (user-global), audited for `0600` hygiene and staleness by Doctor `DOC-15`. Share anonymized metrics safely with `epic.py usage leaderboard --share-card` or MCP `cns://finops`.
 
 ```sh
 # Opt in to ingesting recent local logs and inspect the FinOps leaderboard
-python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
-python3 eos/epic.py usage leaderboard --share-card
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage leaderboard --share-card
 ```
 
 ---
@@ -974,7 +974,7 @@ Both `security.require_signed_commits` and `pr_proof.require_signed_commits` def
 
 ### 56. What are count-only diffstats on `reclaim` and `rewind`, and why do they omit filenames?
 
-When `epic.py reclaim` or `epic.py rewind` logs recovery history in a Git-tracked card, it appends a 1-line count-only summary such as `diffstat: 3 files changed, +42/-18`. Omitting filenames and raw diff hunks prevents sensitive local file names or secrets from leaking into committed `_eos/work/` files, while full secret-redacted diffs remain accessible locally via `epic.py diff`, `.eos-local/attempts/`, and `eos top` (`[d]`).
+When `epic.py reclaim` or `epic.py rewind` logs recovery history in a Git-tracked card, it appends a 1-line count-only summary such as `diffstat: 3 files changed, +42/-18`. Omitting filenames and raw diff hunks prevents sensitive local file names or secrets from leaking into committed `_cns/work/` files, while full secret-redacted diffs remain accessible locally via `epic.py diff`, `.cns-local/attempts/`, and `cns top` (`[d]`).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -982,13 +982,13 @@ When `epic.py reclaim` or `epic.py rewind` logs recovery history in a Git-tracke
 
 ## Hybrid Recall, `wake_on:` Triggers, Bake-Offs, Factory Rooms & Sim-Lab
 
-### 57. How does `eos recall` find past decisions and negative memory without leaking private streams?
+### 57. How does `cns recall` find past decisions and negative memory without leaking private streams?
 
-`framework/cns_recall.py` maintains a local-only SQLite FTS5 index (`.eos-local/recall_index.sqlite`, `0o600`, symlink-guarded with `O_NOFOLLOW`) partitioned into separate `fts_public` and `fts_private` tables, paired with 45-day recency decay (`--no-decay` to disable) and bounded 2-hop graph traversal. When `exclude_private=True` is active (including `cns_recall_related` MCP calls and `--exclude-private`), queries only touch `fts_public`, re-check live `privacy_policy.yaml` rules, and strip private vertices before BFS so `A(pub) -> B(priv) -> C(pub)` never leaks private BM25 IDF weights, snippets, or intermediate nodes ([Recall, Triggers & Bake-Off Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)).
+`framework/cns_recall.py` maintains a local-only SQLite FTS5 index (`.cns-local/recall_index.sqlite`, `0o600`, symlink-guarded with `O_NOFOLLOW`) partitioned into separate `fts_public` and `fts_private` tables, paired with 45-day recency decay (`--no-decay` to disable) and bounded 2-hop graph traversal. When `exclude_private=True` is active (including `cns_recall_related` MCP calls and `--exclude-private`), queries only touch `fts_public`, re-check live `privacy_policy.yaml` rules, and strip private vertices before BFS so `A(pub) -> B(priv) -> C(pub)` never leaks private BM25 IDF weights, snippets, or intermediate nodes ([Recall, Triggers & Bake-Off Handbook](handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)).
 
 ```sh
 # Query local recall across Shipped, Active, Waiting, Standing Decisions & Negative Memory
-python3 eos/epic.py recall "auth token" --limit 12
+python3 cns/epic.py recall "auth token" --limit 12
 ```
 
 ---
@@ -999,35 +999,35 @@ python3 eos/epic.py recall "auth token" --limit 12
 
 ---
 
-### 59. How does `eos bakeoff` compare two models or role stacks fairly?
+### 59. How does `cns bakeoff` compare two models or role stacks fairly?
 
-`framework/cns_bakeoff.py` supports both zero-runner grading (`eos bakeoff compare <run_a> <run_b>`) across existing worktrees/branches sharing `card_uid` and base SHA, and sequential isolated execution (`eos bakeoff run`) from the exact same `--base-ref`. Runner environments strip host credentials (`GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`), `BakeoffDispatchGateMatrix.lean` blocks private cards from external runners, and outputs render as privacy-scrubbed `1200×630` dark-mode SVG and Markdown scorecards stored in `.eos-local/bakeoffs/` (`0o600`).
+`framework/cns_bakeoff.py` supports both zero-runner grading (`cns bakeoff compare <run_a> <run_b>`) across existing worktrees/branches sharing `card_uid` and base SHA, and sequential isolated execution (`cns bakeoff run`) from the exact same `--base-ref`. Runner environments strip host credentials (`GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID`), `BakeoffDispatchGateMatrix.lean` blocks private cards from external runners, and outputs render as privacy-scrubbed `1200×630` dark-mode SVG and Markdown scorecards stored in `.cns-local/bakeoffs/` (`0o600`).
 
 ```sh
 # Compare two isolated role-stack worktrees from the same base commit
-python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
 ```
 
 ---
 
 ### 60. How do Holdout Scenarios, Typed Personas, and Live `#epic` Factory Rooms work?
 
-- **Holdout Scenarios (`holdout:` + `verify --holdout`):** Declare read-only evaluation paths under `holdout.paths` in `eos/cns_repo_config.yaml`. `epic.py verify --holdout` stamps `Holdout Gate: PASS` into `Receipt Schema: v2`, and Skeptic QA + `epic.py check-pr --strict` reject any PR or commit that tampered with holdout test files.
+- **Holdout Scenarios (`holdout:` + `verify --holdout`):** Declare read-only evaluation paths under `holdout.paths` in `cns/cns_repo_config.yaml`. `epic.py verify --holdout` stamps `Holdout Gate: PASS` into `Receipt Schema: v2`, and Skeptic QA + `epic.py check-pr --strict` reject any PR or commit that tampered with holdout test files.
 - **Typed Personas (`personas:`):** Setting `can_edit_code: false` on reviewer/planner personas blocks code claims (`PersonaPermissionError`) and PR code edits (`fail_persona_violation`) while still permitting `docs/`, `specs/`, `*.md`, and `*.txt`.
-- **Live `#epic` Factory Rooms:** The Dashboard **Board & Swarms** tab provides Discord-style `#all` + `#EPIC_...` channels over `.eos-board/messages.jsonl` with 1-click `@agent` quick-reply chips, clickable card-ID badges, and `to_epic` routing (`exclude_private` enforced).
+- **Live `#epic` Factory Rooms:** The Dashboard **Board & Swarms** tab provides Discord-style `#all` + `#EPIC_...` channels over `.cns-board/messages.jsonl` with 1-click `@agent` quick-reply chips, clickable card-ID badges, and `to_epic` routing (`exclude_private` enforced).
 
 ---
 
-### 61. What do `$0` `eos sim-lab`, `eos top --portfolio`, and OTLP/OpenCode/Devin FinOps add?
+### 61. What do `$0` `cns sim-lab`, `cns top --portfolio`, and OTLP/OpenCode/Devin FinOps add?
 
 - **`$0` Digital-Twin Sim-Lab (`epic.py sim-lab`):** Executes 6 real-process end-to-end scenarios (`claim_contention`, `rewind_negative_memory`, `board_pause_and_budget`, `pr_proof_scope_creep`, `recall_triggers_and_bakeoff`, `autopilot_safety_cycle`) in `< 15s` at `$0.00` AI token cost from both source checkouts and `pip`/`uvx` wheels.
-- **Multi-Repo `eos top --portfolio`:** Monitors multiple local repositories in one pure-stdlib terminal cockpit (`--repos ...`, respecting `exclude_private` and `sanitize_terminal_text()`).
+- **Multi-Repo `cns top --portfolio`:** Monitors multiple local repositories in one pure-stdlib terminal cockpit (`--repos ...`, respecting `exclude_private` and `sanitize_terminal_text()`).
 - **FinOps v2 (OTLP, OpenCode & Devin):** Adds opt-in loopback-only OTLP HTTP/JSON reception (`epic.py usage otlp-listen`, `127.0.0.1`/`::1`, bearer auth, `512 KiB` / `500`-span / `60 rps` limits, PII scrubbing), isolated OpenCode read-only SQLite ingestion (`?mode=ro` + `PRAGMA query_only=ON`), and explicit Cognition Devin `--acus` recording.
 
 ```sh
 # Run the built-in $0 Digital-Twin Sim-Lab or inspect multi-repo terminal status
-python3 eos/epic.py sim-lab --json
-python3 eos/epic.py top --portfolio --once --plain
+python3 cns/epic.py sim-lab --json
+python3 cns/epic.py top --portfolio --once --plain
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -1036,18 +1036,18 @@ python3 eos/epic.py top --portfolio --once --plain
 
 ## Autopilot Safety Kernel, `$0` Reflexes, Admitted Skills & ACP (`v1.7.0`)
 
-### 62. Is SwarmCNS Autopilot (`eos dispatch`) enabled by default, and how do I stop it in an emergency?
+### 62. Is SwarmCNS Autopilot (`cns dispatch`) enabled by default, and how do I stop it in an emergency?
 
-**No — Autopilot is strictly opt-in and off by default.** `modules/autopilot/` only activates if you explicitly install it (`--with-module autopilot`) and enable `autopilot` in `eos/cns_repo_config.yaml` ([Autopilot & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+**No — Autopilot is strictly opt-in and off by default.** `modules/autopilot/` only activates if you explicitly install it (`--with-module autopilot`) and enable `autopilot` in `cns/cns_repo_config.yaml` ([Autopilot & ACP Handbook](handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
 
 To halt all running Autopilot workers immediately (via CLI, MCP `cns_kill_switch_trigger`, or the Dashboard **Modules → Autopilot** **Emergency Stop** button):
 
 ```sh
-# Pause the board, write .eos-local/kill_switch.json, and SIGTERM->SIGKILL managed PGIDs in <= 5s
-python3 eos/epic.py kill-switch trigger --actor owner --reason "Emergency stop" --json
+# Pause the board, write .cns-local/kill_switch.json, and SIGTERM->SIGKILL managed PGIDs in <= 5s
+python3 cns/epic.py kill-switch trigger --actor owner --reason "Emergency stop" --json
 ```
 
-Dirty worktrees are archived to `.eos-local/attempts/` via `eos rewind` before reset so no local progress is lost.
+Dirty worktrees are archived to `.cns-local/attempts/` via `cns rewind` before reset so no local progress is lost.
 
 ---
 
@@ -1055,20 +1055,20 @@ Dirty worktrees are archived to `.eos-local/attempts/` via `eos rewind` before r
 
 `framework/cns_autopilot_kernel.py` enforces **Layer-1 mechanical gates** (`AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`) that runners, reflexes, and skills can never bypass:
 
-- **Monotonic capability clamping:** `basic` and `engineer` profiles (plus local custom profiles) are monotonically clamped by `~/.eos/master_policy.yaml`, `protected_paths`, `holdout.paths`, and `HUMAN_ONLY_CAPABILITIES`. Explicit `allow: []` in `master_policy.yaml` fails closed to zero allowed capabilities.
+- **Monotonic capability clamping:** `basic` and `engineer` profiles (plus local custom profiles) are monotonically clamped by `~/.cns/master_policy.yaml`, `protected_paths`, `holdout.paths`, and `HUMAN_ONLY_CAPABILITIES`. Explicit `allow: []` in `master_policy.yaml` fails closed to zero allowed capabilities.
 - **Green / Amber / Orange / Red pacing:** `<60%` daily budget allows full workers (`green`), `60–80%` downshifts to `1` worker (`amber`), `80–95%` freezes all new launches (`orange`), and `>=95%` or kill-switch/cap breach triggers an immediate `hard_halt` (`red`).
 - **Out-of-process stdio JSON-RPC SPI:** Custom lifecycle hooks (`on_wakeup`, `before_tool`, `after_tool`, `on_obstacle`, `on_finish`) run in isolated subprocesses wrapped by non-removable Layer-1 bookends with scrubbed `FORBIDDEN_CREDENTIAL_ENVS`, bounded streaming readers, and zero in-process `importlib` plugin loading.
 
 ---
 
-### 64. What are the `$0` Reactive Reflex Tree (`eos reflex`) and Admitted Skill Library (`eos skills`)?
+### 64. What are the `$0` Reactive Reflex Tree (`cns reflex`) and Admitted Skill Library (`cns skills`)?
 
 - **Zero-Token Reactive Reflex Tree (`framework/cns_reflex.py`):** Evaluates ready cards, unread `@mentions`, verify/CI failures, and budget alerts locally at `$0.00` token cost. LLMs wake only on `addressed` or `failed` events (`approval` routes strictly to Owner Inbox; `local_noop` noise is suppressed) under `evaluate_reflex_dispatch_gate()` (cooldown, hop cap, per-batch `slot_cap`, and `master_policy.yaml` clamps).
-- **Admitted Skill & Rule Library (`framework/cns_skills.py`):** Raw observations (`eos skills observe`) stay quarantined in `.eos-local/skill_observations.json` (`0o600`, fenced in `<untrusted_skill_observation>`). Promotion via `eos skills admit` requires a passing `epic.py verify` receipt, positive `eos bakeoff` improvement, clean trap/BiDi scan, and SHA-256 content pinning, while hard-blocking any target path (including directory globs like `framework/**`) touching Layer-1 safety files or `protected_paths`.
+- **Admitted Skill & Rule Library (`framework/cns_skills.py`):** Raw observations (`cns skills observe`) stay quarantined in `.cns-local/skill_observations.json` (`0o600`, fenced in `<untrusted_skill_observation>`). Promotion via `cns skills admit` requires a passing `epic.py verify` receipt, positive `cns bakeoff` improvement, clean trap/BiDi scan, and SHA-256 content pinning, while hard-blocking any target path (including directory globs like `framework/**`) touching Layer-1 safety files or `protected_paths`.
 
 ---
 
-### 65. What is the native ACP adapter (`eos acp serve`), and how does SwarmCNS work alongside SuperPlane or hosted CI pipelines?
+### 65. What is the native ACP adapter (`cns acp serve`), and how does SwarmCNS work alongside SuperPlane or hosted CI pipelines?
 
 - **Native SwarmCNS ACP Adapter (`framework/cns_acp.py`):** Serves Agent Client Protocol (`stdio` JSON-RPC 2.0) alongside MCP (`eos mcp serve`) for Zed and ACP-compatible editors with least-privilege `--mode readonly|cos|full` session clamps and `--exclude-private` isolation.
 - **SuperPlane & hosted workflow integration:** SwarmCNS is local, Fair Source (`FSL-1.1-Apache-2.0` Core + `Apache-2.0` Edge), and Git-native — it coordinates the agents you already run inside your repo without a server or database. If your team uses **SuperPlane 1.1** (or GitHub Actions) for hosted PR pipelines, you can wire **`Verified by SwarmCNS`** (`eos-pr-proof`) directly as a required check in `.superplane/main.yml` — see [SuperPlane × Verified by SwarmCNS](../examples/integrations/superplane-verified-by-cns.md).
@@ -1079,9 +1079,9 @@ Dirty worktrees are archived to `.eos-local/attempts/` via `eos rewind` before r
 
 ## Quarantined `#1 Inbox`, `DOC-18`, Release Playbooks, Methodology Packs & Factory-as-Code (`v1.8.0`)
 
-### 66. How do Stream #1 `Inbox` (`eos intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?
+### 66. How do Stream #1 `Inbox` (`cns intake`), blind `inbox_only` MCP, and topbar `Attention` keep external drops quarantined?
 
-SwarmCNS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic.py inbox` / `cns_inbox_add`) completely separate from external drops (`INB-YYYYMMDD-NNN.md` via `eos intake add|sync-email|triage` / `cns_intake_add`):
+SwarmCNS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic.py inbox` / `cns_inbox_add`) completely separate from external drops (`INB-YYYYMMDD-NNN.md` via `cns intake add|sync-email|triage` / `cns_intake_add`):
 
 - **Stream #1 `Inbox` & topbar `Attention`:** Built-in Stream #1 (`kind: triage_inbox`, `auto_dispatch: false`, `deletable: false`) owns untriaged external drops (`visibility: private`, `trust_tier: untrusted_external`), while the topbar `#topInboxBtn` button is visibly labeled **Attention** across all 14 locales.
 - **Hard quarantine across all dispatch paths:** `evaluate_inbox_quarantine_gate()` (`InboxQuarantineGateMatrix.lean`) blocks coding workers in `ready_cards`, `claim_card`, `cns_reflex`, and `autopilot` from auto-claiming or dispatching `INB-*` items until a human triages them (`promote --confirm`, `route`, or `drop` via CLI or Dashboard).
@@ -1091,9 +1091,9 @@ SwarmCNS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic
 
 ### 67. How do the Dual Email Bridge (`<mailbox>+cns-inbox[-<repo>]@<domain>`), Push-on-Intake notices, and `$0` 60s `--watch-inbox` work?
 
-- **Official address convention:** Route primary-repo drops to `<mailbox>+cns-inbox@<domain>` and multi-repo drops to `<mailbox>+cns-inbox-<repo>@<domain>` (keeping personal/research and organization/work accounts strictly separated in `0o600` `.eos-local/inbox_bridge.yaml`).
-- **Dual zero-server transports:** **Transport A** (`eos intake sync-email`) pulls `.eml`, `.mbox`, JSON, `stdin`, or local `pull_command_argv` (`shell=False`) enforcing `dkim=pass` AND (`spf=pass` OR `dmarc=pass`), sender allowlist, `<= 32 KiB` sanitization, and `4096`-ID dedup (`EmailIntakeGateMatrix.lean`). **Transport B** ([Cloudflare Email Worker](../examples/integrations/cloudflare-email-to-cns-inbox/README.md)) strips HTML/beacons at the edge and signs HMAC-SHA256 payloads (`<= 300s` replay window).
-- **Push-on-Intake + `$0` 60s fallback:** Every `INB-*` drop posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.eos-board/` (zero raw body text, `10s` coalescing) for instant `PreInvocation` pickup, backed by `$0` `eos board watch --wake-on-message --watch-inbox --inbox-poll-seconds 60` (`EXIT_NEW_INBOX_DROP = 13`, zero subprocesses). See the [Inbox Triage & Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).
+- **Official address convention:** Route primary-repo drops to `<mailbox>+cns-inbox@<domain>` and multi-repo drops to `<mailbox>+cns-inbox-<repo>@<domain>` (keeping personal/research and organization/work accounts strictly separated in `0o600` `.cns-local/inbox_bridge.yaml`).
+- **Dual zero-server transports:** **Transport A** (`cns intake sync-email`) pulls `.eml`, `.mbox`, JSON, `stdin`, or local `pull_command_argv` (`shell=False`) enforcing `dkim=pass` AND (`spf=pass` OR `dmarc=pass`), sender allowlist, `<= 32 KiB` sanitization, and `4096`-ID dedup (`EmailIntakeGateMatrix.lean`). **Transport B** ([Cloudflare Email Worker](../examples/integrations/cloudflare-email-to-cns-inbox/README.md)) strips HTML/beacons at the edge and signs HMAC-SHA256 payloads (`<= 300s` replay window).
+- **Push-on-Intake + `$0` 60s fallback:** Every `INB-*` drop posts a strictly **metadata-only** fenced `<untrusted_intake_notice>` onto `.cns-board/` (zero raw body text, `10s` coalescing) for instant `PreInvocation` pickup, backed by `$0` `cns board watch --wake-on-message --watch-inbox --inbox-poll-seconds 60` (`EXIT_NEW_INBOX_DROP = 13`, zero subprocesses). See the [Inbox Triage & Email Bridge Handbook](handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md).
 
 ---
 
@@ -1106,12 +1106,12 @@ SwarmCNS keeps high-trust human directives (`OI-*` in `OWNER_INBOX.md` via `epic
 
 ### 69. How do customizable consumer Release Playbooks (`epic.py rel init-playbook`) and `HEAD`-pinned formal QA (`rel gate-check`) work?
 
-Enable `--with-module releases` and generate a tailored `release_playbook:` block (`minimal`, `standard`, or `high_assurance`) in `eos/cns_repo_config.yaml`:
+Enable `--with-module releases` and generate a tailored `release_playbook:` block (`minimal`, `standard`, or `high_assurance`) in `cns/cns_repo_config.yaml`:
 
 ```sh
 # Preview or write a release playbook, then verify clean tree + HEAD-pinned receipts
-python3 eos/epic.py rel init-playbook --profile standard --write --json
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
+python3 cns/epic.py rel init-playbook --profile standard --write --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-playbook
 ```
 
 `epic.py rel gate-check` calls `cns_proof.check_receipt_head_freshness()` (`ReleaseGateDriftMatrix.lean`), failing closed on dirty trees, missing/tampered SHA-256 receipts, post-verify `Git HEAD` drift, open `P0`/`P1` bugs or `SEV0`/`SEV1` incidents, missing `rollback_plan`, or missing cross-model sign-off when configured. See the [Releases & Postmortems Handbook](handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md).
@@ -1123,23 +1123,23 @@ python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-pla
 `v1.8.0` rounds out the 10-phase factory lifecycle with pure-YAML templates (`10 -> 20`), loop blueprints (`5 -> 13`), and zero extra runtime dependencies:
 
 - **`/cns-design` (13th native slash command):** Skips `< 30 LOC` low-risk tweaks automatically, classifies non-trivial work (`visual_ui`, `product_workflow`, `system_api_data`, `redesign_audit`), opportunistically uses host UI skills if present, and runs `>= 2` role-matched cold critics ([Rigorous Design Handbook](handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)).
-- **Hot-Path Speedup (`profile-guided-speedup`):** Pairs `eos init` multi-language profiler hints (`cProfile`, `cargo-flamegraph`, `pprof`, `--cpu-prof`, `perf`) with measure-first Tier 0/1 optimization and quantitative Tier 2 Rust/JIT gating (`ast_purity == pure_cpu` and `self_cpu >= 10%`; [Hot-Path Speedup Handbook](handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)).
+- **Hot-Path Speedup (`profile-guided-speedup`):** Pairs `cns init` multi-language profiler hints (`cProfile`, `cargo-flamegraph`, `pprof`, `--cpu-prof`, `perf`) with measure-first Tier 0/1 optimization and quantitative Tier 2 Rust/JIT gating (`ast_purity == pure_cpu` and `self_cpu >= 10%`; [Hot-Path Speedup Handbook](handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)).
 - **Eval Gates, Expand-Contract Migrations, SRE Ops & Hygiene:** `eval-driven-feature` + [`cns-eval-regression-gate.yml`](../examples/ci/cns-eval-regression-gate.yml), `expand-contract-migration` + `migration-safety`, `incident-postmortem-loop` + [SRE & Incident Ops Handbook](handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), and `hygiene-and-docs-sweep` + [`cns-hygiene-docs-sweep.yml`](../examples/ci/cns-hygiene-docs-sweep.yml).
 
 ---
 
-### 71. What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `cns_factory.yaml` (`eos factory export|plan|apply`) add?
+### 71. What do `epic.py ready --score`, PR Proof `Merge Confidence`, and `cns_factory.yaml` (`cns factory export|plan|apply`) add?
 
 - **`epic.py ready --score` (`0–100`):** Deterministic `$0` readiness score (`owns_paths` +25, `## Acceptance` +25, resolved `depends_on` +20, zero `protected_paths`/`holdout.paths` conflict +15, zero recent verify-fail/rewind history +15) surfaced as `high` / `medium` / `draft` micro-pills on unclaimed `todo` cards in the Dashboard.
 - **PR Proof 1-line `Merge Confidence`:** Renders `Merge Confidence: HIGH|MEDIUM|LOW` in PR Proof comments, JSON (`cns_check_pr_proof`), and the Dashboard Card Inspector.
-- **Declarative `cns_factory.yaml` (`framework/cns_factory.py`):** `eos factory export|plan|apply` compiles single-file `cns_factory.yaml` (with `lifecycle_packs:` presets) atomically into `eos/cns_repo_config.yaml` with zero runtime dual-config drift and strict subordination to `~/.eos/master_policy.yaml` (`FactoryApplyPolicyMatrix.lean`).
+- **Declarative `cns_factory.yaml` (`framework/cns_factory.py`):** `cns factory export|plan|apply` compiles single-file `cns_factory.yaml` (with `lifecycle_packs:` presets) atomically into `cns/cns_repo_config.yaml` with zero runtime dual-config drift and strict subordination to `~/.cns/master_policy.yaml` (`FactoryApplyPolicyMatrix.lean`).
 
 ---
 
 ### 72. How do Google Workspace Gemini (`workspace.google.com/gemini`) and standalone `--client gemini-cli` integrate with SwarmCNS?
 
 - **Google Workspace Gemini (`workspace.google.com/gemini`):** Wire Studio Flows and Gems into quarantined `#1 Inbox` via `<mailbox>+cns-inbox[-<repo>]@<domain>`, pin Workspace Docs/Sheets/Drive artifacts with `epic.py snapshot`, or trigger cloud-to-repo `repository_dispatch` from Google Apps Script ([Google Workspace Gemini Guide](../examples/integrations/google-workspace-gemini-cns.md)).
-- **Standalone Google Gemini CLI (`--client gemini-cli`):** One of `16` `--client` presets (`13` detected clients), generating `~/.gemini/settings.json` (`cos` or blind `inbox_only`) pointing to `~/.eos/bin/eos` plus reversible `<!-- cns:start -->` markers in `GEMINI.md` via `eos init`.
+- **Standalone Google Gemini CLI (`--client gemini-cli`):** One of `16` `--client` presets (`13` detected clients), generating `~/.gemini/settings.json` (`cos` or blind `inbox_only`) pointing to `~/.cns/bin/cns` plus reversible `<!-- cns:start -->` markers in `GEMINI.md` via `cns init`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1149,7 +1149,7 @@ python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_002_REL --strict-pla
 
 ### 73. Does `v1.9.0` governance or Autopilot v2 add overhead if I only want solo coding or manual swarms?
 
-**No — SwarmCNS strictly enforces a Non-Autopilot Zero-Tax invariant.** When `eos/mandates.yaml`, `governance:` in `eos/cns_repo_config.yaml`, and `--with-module autopilot` are not configured, SwarmCNS shows zero governance modals, zero policy friction on `claim`/`release`, and Doctor **`DOC-19`** stays completely silent (`0` findings). Governance activates strictly on opt-in via `/cns-govern` or `epic.py mandate`.
+**No — SwarmCNS strictly enforces a Non-Autopilot Zero-Tax invariant.** When `cns/mandates.yaml`, `governance:` in `cns/cns_repo_config.yaml`, and `--with-module autopilot` are not configured, SwarmCNS shows zero governance modals, zero policy friction on `claim`/`release`, and Doctor **`DOC-19`** stays completely silent (`0` findings). Governance activates strictly on opt-in via `/cns-govern` or `epic.py mandate`.
 
 ---
 
@@ -1159,34 +1159,34 @@ Every governed repository inherits the **Default SwarmCNS AI Constitution (`Laye
 
 - **Article I (Beneficial Impact & Non-Harm + Legal & Ethical Fair-Competition Clause):** Prevents physical, legal, financial, privacy, or security harm while explicitly affirming bold product building, honest benchmarking, and authorized defensive security auditing.
 - **Articles II–V:** Protect human rights/privacy/fairness (**II**), epistemic honesty and evidence verification (**III**), human agency and causal reversibility (**IV**), and safety-bounded self-improvement (**V**).
-- **Unconditionally immutable to agents:** Agents can never modify `eos/constitution.yaml` or `eos/constitution.md`, disable Articles I–V, or disable `fair_competition_clause`. Human owners can extend it additively in `eos/constitution.yaml` (preserved across `install.py --upgrade`), inspect it via `epic.py mandate constitution`, and optionally pin its SHA-256 in `~/.eos/master_policy.yaml`.
+- **Unconditionally immutable to agents:** Agents can never modify `cns/constitution.yaml` or `cns/constitution.md`, disable Articles I–V, or disable `fair_competition_clause`. Human owners can extend it additively in `cns/constitution.yaml` (preserved across `install.py --upgrade`), inspect it via `epic.py mandate constitution`, and optionally pin its SHA-256 in `~/.cns/master_policy.yaml`.
 
 ---
 
-### 75. How do the 3-Choice Policy Studio (`eos/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?
+### 75. How do the 3-Choice Policy Studio (`cns/mandates.yaml`), 8 dials, Shadow Mode, and `L0..L4` Self-Improvement Envelope work?
 
-The **3-Choice Policy Studio** lets you **(1) pick from `9` governance mandate templates** (`solo-builder`, `full-team-engineering`, `oss-maintainer-community`, `community-support`, `docs-knowledge-factory`, `executive-private-backoffice`, `research-formal-methods`, `security-appsec`, `sre-operations`), **(2) tune pure-AST rules and 8 monotonic operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), and **(3) test in Shadow Mode** (`eos mandate simulate` + `.eos-local/shadow_audit.jsonl`) before TOCTOU-guarded activation (`--expected-epoch` + `--expected-sha256` + `--confirm`, archiving up to `50` prior policy epochs). The **`L0..L4` Self-Improvement Envelope** (`PolicyAmendmentGateMatrix.lean`) keeps `L0` constitutional files frozen, restricts `L1`/`L3` edits to scoped cards, limits `L2` to proposal drafts, and reserves `L4` live activation strictly to humans.
+The **3-Choice Policy Studio** lets you **(1) pick from `9` governance mandate templates** (`solo-builder`, `full-team-engineering`, `oss-maintainer-community`, `community-support`, `docs-knowledge-factory`, `executive-private-backoffice`, `research-formal-methods`, `security-appsec`, `sre-operations`), **(2) tune pure-AST rules and 8 monotonic operational dials** (`daily_cap_usd`, `spend_cap_hourly_usd`, `max_workers`, `max_waves`, `max_self_heal_retries`, `max_runner_invocations_per_hour`, `max_reflex_wakes_per_minute`, `auto_pr`), and **(3) test in Shadow Mode** (`cns mandate simulate` + `.cns-local/shadow_audit.jsonl`) before TOCTOU-guarded activation (`--expected-epoch` + `--expected-sha256` + `--confirm`, archiving up to `50` prior policy epochs). The **`L0..L4` Self-Improvement Envelope** (`PolicyAmendmentGateMatrix.lean`) keeps `L0` constitutional files frozen, restricts `L1`/`L3` edits to scoped cards, limits `L2` to proposal drafts, and reserves `L4` live activation strictly to humans.
 
 ```sh
 # List the 9 governance templates, simulate a policy, and check L0..L4 path boundaries
-python3 eos/epic.py mandate templates --json
-python3 eos/epic.py mandate simulate --file eos/mandates.yaml --json
-python3 eos/epic.py mandate check-change --paths src/app.py --tier L1 --json
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate simulate --file cns/mandates.yaml --json
+python3 cns/epic.py mandate check-change --paths src/app.py --tier L1 --json
 ```
 
 ---
 
-### 76. How do blocking `DEC-*` decisions and Causal Decision Rollback (`eos decide rollback`) handle human commits and diamond dependencies?
+### 76. How do blocking `DEC-*` decisions and Causal Decision Rollback (`cns decide rollback`) handle human commits and diamond dependencies?
 
-`DecisionBlockGateMatrix.lean` and `CnsPolicyEpochDecisionBlock.tla` enforce **unconditional blocking**: any card linked to an unresolved `DEC-*` decision (`eos decide register`) is blocked from `claim` and `dispatch` until resolved (`eos decide resolve`, optionally `--save-rule`). When a resolved decision must be unwound:
+`DecisionBlockGateMatrix.lean` and `CnsPolicyEpochDecisionBlock.tla` enforce **unconditional blocking**: any card linked to an unresolved `DEC-*` decision (`cns decide register`) is blocked from `claim` and `dispatch` until resolved (`cns decide resolve`, optionally `--save-rule`). When a resolved decision must be unwound:
 
-- **`--dry-run` + `--confirm-sha`:** `eos decide rollback <DEC-ID> --dry-run` computes the causal downstream card lineage and TOCTOU `--confirm-sha` required for live rollback.
+- **`--dry-run` + `--confirm-sha`:** `cns decide rollback <DEC-ID> --dry-run` computes the causal downstream card lineage and TOCTOU `--confirm-sha` required for live rollback.
 - **Human-Commit Guard & Diamond Preservation:** Automatic rollback halts on cards containing human-authored commits (`human_commit_conflicts`) and preserves ancestor context on cards depending on another kept decision (`diamond_conflicts`).
 - **Non-Destructive `main` Revert:** Shipped commits on `main` use non-destructive `git revert`, open Autopilot PRs are quarantined, and `ResultsLedger` stamps `tombstoned_by_rollback`.
 
 ```sh
 # Preview causal rollback blast radius and TOCTOU confirm digest
-python3 eos/epic.py decide rollback DEC-042 --dry-run --reason "Revert OAuth policy" --json
+python3 cns/epic.py decide rollback DEC-042 --dry-run --reason "Revert OAuth policy" --json
 ```
 
 ---
@@ -1204,18 +1204,18 @@ Autopilot v2 (`modules/autopilot/` + `framework/cns_autopilot_kernel.py`, verifi
 
 ### 78. How do the Two-Tier Community & Support Control Plane (`support@swarmcns.ai`), `PRIV-05`, Owner Email-to-CoS, and Loopback HTTP MCP (`owner_readonly`) work?
 
-- **Two-Tier Community & Support Control Plane:** Public GitHub Issues/Discussions sync through `--with-module github_bridge` (`eos gh sync-community`, `eos intake sync-github`), while private inquiries sent to **`support@swarmcns.ai`** route via `support_public_quarantined` (Cloudflare Email Worker HMAC verification or local `.eml`/`.mbox`) strictly into gitignored `#1 Inbox` (`INB-*`) cards.
-- **`PRIV-05` & Ship-to-Notify:** `epic.py check-privacy --strict` and Doctor `DOC-19` block private-department policies or raw sender PII from entering Git. Promoting an `INB-*` card to a public `BUG-*` records only `promoted_from: INB-...`, letting local Ship-to-Notify draft a `$0` `eos recall` reply (`eos intake reply-draft`) gated by human TOCTOU `--toctou-hash` (`OutboundReplyGateMatrix.lean`) and physical rate fuses (`cns_remote_transport.py`).
-- **Owner Email-to-CoS, `launchd` & Loopback HTTP MCP:** Authenticated owner emails (`SPF`+`DKIM`+`DMARC`+allowlist via `cns_email_cos.py`) drive CoS summaries, `eos service install-launchd` manages macOS background services, and `eos mcp serve --transport http --profile owner_readonly` serves hashed `0o600` bearer-authenticated Streamable-HTTP MCP strictly on loopback (`127.0.0.1`/`::1`) behind zero-open-port Cloudflare Tunnels (`McpHttpAuthGateMatrix.lean`). See [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md).
+- **Two-Tier Community & Support Control Plane:** Public GitHub Issues/Discussions sync through `--with-module github_bridge` (`cns gh sync-community`, `cns intake sync-github`), while private inquiries sent to **`support@swarmcns.ai`** route via `support_public_quarantined` (Cloudflare Email Worker HMAC verification or local `.eml`/`.mbox`) strictly into gitignored `#1 Inbox` (`INB-*`) cards.
+- **`PRIV-05` & Ship-to-Notify:** `epic.py check-privacy --strict` and Doctor `DOC-19` block private-department policies or raw sender PII from entering Git. Promoting an `INB-*` card to a public `BUG-*` records only `promoted_from: INB-...`, letting local Ship-to-Notify draft a `$0` `cns recall` reply (`cns intake reply-draft`) gated by human TOCTOU `--toctou-hash` (`OutboundReplyGateMatrix.lean`) and physical rate fuses (`cns_remote_transport.py`).
+- **Owner Email-to-CoS, `launchd` & Loopback HTTP MCP:** Authenticated owner emails (`SPF`+`DKIM`+`DMARC`+allowlist via `cns_email_cos.py`) drive CoS summaries, `cns service install-launchd` manages macOS background services, and `cns mcp serve --transport http --profile owner_readonly` serves hashed `0o600` bearer-authenticated Streamable-HTTP MCP strictly on loopback (`127.0.0.1`/`::1`) behind zero-open-port Cloudflare Tunnels (`McpHttpAuthGateMatrix.lean`). See [Community & Support Control Plane Handbook](handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md).
 
 ---
 
-### 79. How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?
+### 79. How do the Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `cns recall`, Cross-Repo Links, `wait-human`, and Reversible Archive/Trash work?
 
-- **Git-Native Knowledge Factory (`KFL`/`DEC`):** Organize *Skills*, *Domain Knowledge*, and *Data Access* (`visibility: private` fail-closed) with `knowledge-card` / `knowledge-flag` / `decision-gate` / `human-gate` templates and the `knowledge-curator-loop` blueprint. Audit freshness and downstream blast radius via `eos knowledge check` (`ttl_expired()`, `stale_governance()`) and `eos knowledge impact <ID>`.
-- **`O(N)` GraphRAG `eos recall` (`SCHEMA_VERSION = 2`):** Uses inverted path-bucket edge building (`O(N)`), partitioned `doc_chunks`/`doc_chunks_private` FTS5 tables, pre-redirection `is_private = 0` stripping, weighted bounded PPR, `ResultsLedger` tombstone salience, and tunable `--graph-weight`.
-- **Cross-Repo Dependency Links (`cns_cross_repo.py`):** Express `<repo-slug>:<CARD_ID>` dependencies via a symlink-free local repo registry (`~/.eos/repos.yaml`) with cycle/depth validation and privacy redaction (`CrossRepoLinkGateMatrix.lean`).
-- **`wait-human` & Reversible Archive/Trash:** `eos wait-human` / `resume-human` pause card budget clocks and exempt cards from stall reclaim while waiting on human permissions (`cns_human_wait.py`), while `eos archive` / `unarchive` and `eos trash` / `restore` make card cleanup reversible (reserving `eos purge --confirm-purge` strictly for human CLI). See [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md).
+- **Git-Native Knowledge Factory (`KFL`/`DEC`):** Organize *Skills*, *Domain Knowledge*, and *Data Access* (`visibility: private` fail-closed) with `knowledge-card` / `knowledge-flag` / `decision-gate` / `human-gate` templates and the `knowledge-curator-loop` blueprint. Audit freshness and downstream blast radius via `cns knowledge check` (`ttl_expired()`, `stale_governance()`) and `cns knowledge impact <ID>`.
+- **`O(N)` GraphRAG `cns recall` (`SCHEMA_VERSION = 2`):** Uses inverted path-bucket edge building (`O(N)`), partitioned `doc_chunks`/`doc_chunks_private` FTS5 tables, pre-redirection `is_private = 0` stripping, weighted bounded PPR, `ResultsLedger` tombstone salience, and tunable `--graph-weight`.
+- **Cross-Repo Dependency Links (`cns_cross_repo.py`):** Express `<repo-slug>:<CARD_ID>` dependencies via a symlink-free local repo registry (`~/.cns/repos.yaml`) with cycle/depth validation and privacy redaction (`CrossRepoLinkGateMatrix.lean`).
+- **`wait-human` & Reversible Archive/Trash:** `cns wait-human` / `resume-human` pause card budget clocks and exempt cards from stall reclaim while waiting on human permissions (`cns_human_wait.py`), while `cns archive` / `unarchive` and `cns trash` / `restore` make card cleanup reversible (reserving `cns purge --confirm-purge` strictly for human CLI). See [Knowledge Factory Handbook](handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1223,35 +1223,35 @@ Autopilot v2 (`modules/autopilot/` + `framework/cns_autopilot_kernel.py`, verifi
 
 ## Safety Guards, Auto-Sentinels, Background Services, Turnstile Intake & `gstack` Interop (`v1.9.1`)
 
-### 80. How do `eos guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?
+### 80. How do `cns guard` (destructive-command guard) and `/freeze` protect against unsafe shell commands and out-of-scope edits?
 
 `framework/cns_guard.py` provides a pure-stdlib shell command analyzer and temporary edit-scope freeze backed by Lean 4 module #57 (`DestructiveGuardGateMatrix.lean`, `48` finite states, `0 sorry`):
 
-- **Destructive-command detection (`eos guard check-cmd`):** Inspects shell pipelines and wrappers (including `bash -lc`/`sh -ec`, `find -delete`/`-exec`, broad `rm -rf`, `/tmp/../` traversals, `git reset --hard`, `git push --force`, `git clean -fdx`, `DROP TABLE`, and protected-path edits) with `100%` destructive recall and `0%` false positives on normal development commands.
-- **Directory `/freeze` (`eos guard freeze <path>`):** Locks edits to a single directory in gitignored `.eos-local/guard_freeze.json` during sensitive debugging until `eos guard unfreeze` is run.
+- **Destructive-command detection (`cns guard check-cmd`):** Inspects shell pipelines and wrappers (including `bash -lc`/`sh -ec`, `find -delete`/`-exec`, broad `rm -rf`, `/tmp/../` traversals, `git reset --hard`, `git push --force`, `git clean -fdx`, `DROP TABLE`, and protected-path edits) with `100%` destructive recall and `0%` false positives on normal development commands.
+- **Directory `/freeze` (`cns guard freeze <path>`):** Locks edits to a single directory in gitignored `.cns-local/guard_freeze.json` during sensitive debugging until `cns guard unfreeze` is run.
 
 ```sh
 # Check a shell command and temporarily freeze edits to one directory
-python3 eos/epic.py guard check-cmd "pytest -q" --json
-python3 eos/epic.py guard freeze src/ --reason "Isolate auth fix"
-python3 eos/epic.py guard unfreeze
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Isolate auth fix"
+python3 cns/epic.py guard unfreeze
 ```
 
 ---
 
-### 81. How do Always-On Per-Epic Auto-Sentinels (`eos sentinel`) enable plug-and-play downstream swarm chaining?
+### 81. How do Always-On Per-Epic Auto-Sentinels (`cns sentinel`) enable plug-and-play downstream swarm chaining?
 
-On every `epic.py claim`, `release`, and `checkpoint` of a delivery epic, `framework/cns_sentinel.py` automatically writes a canonical gitignored sentinel at `.eos-board/sentinels/<epic_id_lower>.json` stamped with `origin: "auto"` (standing/ledger/triage streams such as `CRM`, `Ideas`, `Inbox`, `Roadmap`, `Watchlist`, and `Advisory` are skipped). While cards remain open (`done < total`), it keeps `status: "PENDING"` with live counts; when all cards finish (`done == total`, zero `blocked`/`in_progress`), it promotes `status: "READY"` with `head_sha` while keeping `ci_verified_green: false` until `epic.py sentinel set <slug> --status READY --ci-green` confirms green CI. Passive `origin: "auto"` sentinels stay quietly viewable and clearable in **Board & Swarms** without spamming the Dashboard Overview alert banner, which alerts only on `BLOCKED`, explicitly chained (`origin: "explicit"` / `next_series`), or live-swarm `PENDING` sentinels.
+On every `epic.py claim`, `release`, and `checkpoint` of a delivery epic, `framework/cns_sentinel.py` automatically writes a canonical gitignored sentinel at `.cns-board/sentinels/<epic_id_lower>.json` stamped with `origin: "auto"` (standing/ledger/triage streams such as `CRM`, `Ideas`, `Inbox`, `Roadmap`, `Watchlist`, and `Advisory` are skipped). While cards remain open (`done < total`), it keeps `status: "PENDING"` with live counts; when all cards finish (`done == total`, zero `blocked`/`in_progress`), it promotes `status: "READY"` with `head_sha` while keeping `ci_verified_green: false` until `epic.py sentinel set <slug> --status READY --ci-green` confirms green CI. Passive `origin: "auto"` sentinels stay quietly viewable and clearable in **Board & Swarms** without spamming the Dashboard Overview alert banner, which alerts only on `BLOCKED`, explicitly chained (`origin: "explicit"` / `next_series`), or live-swarm `PENDING` sentinels.
 
 ---
 
-### 82. How does cross-platform `eos service` install opt-in background services on macOS, Linux, and Windows?
+### 82. How does cross-platform `cns service` install opt-in background services on macOS, Linux, and Windows?
 
-`framework/cns_service.py` adds pure-stdlib, non-root service management across **macOS (`launchd`)**, **Linux (`systemd --user` with `Persistent=true` catch-up timers)**, and **Windows (least-privilege Task Scheduler XML)** for four workloads (`watcher`, `reflex`, `dashboard`, `mcp_http`). Interactive `eos init` strictly defaults to `[y/N]` (`No`), and non-interactive/--yes runs never install OS services without explicit `--install-services`. See the [Background Services & Auto-Start Handbook](handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md).
+`framework/cns_service.py` adds pure-stdlib, non-root service management across **macOS (`launchd`)**, **Linux (`systemd --user` with `Persistent=true` catch-up timers)**, and **Windows (least-privilege Task Scheduler XML)** for four workloads (`watcher`, `reflex`, `dashboard`, `mcp_http`). Interactive `cns init` strictly defaults to `[y/N]` (`No`), and non-interactive/--yes runs never install OS services without explicit `--install-services`. See the [Background Services & Auto-Start Handbook](handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md).
 
 ```sh
 # Preview OS service definitions without mutating host files
-python3 eos/epic.py service render --json
+python3 cns/epic.py service render --json
 ```
 
 ---
@@ -1262,12 +1262,12 @@ python3 eos/epic.py service render --json
 
 ---
 
-### 84. How does `garrytan/gstack` MIT-attributed interop integrate with SwarmCNS methodologies, `eos skills context-bill`, and `review_contract`?
+### 84. How does `garrytan/gstack` MIT-attributed interop integrate with SwarmCNS methodologies, `cns skills context-bill`, and `review_contract`?
 
 Inspired by [`garrytan/gstack`](https://github.com/garrytan/gstack) (MIT) and implemented in 100% pure Python stdlib with zero Bun/Node dependencies:
 
 - **Policy-sandboxed `gstack` discovery (`framework/cns_methodologies.py`):** Discovers locally installed `gstack` skills (`/review`, `/qa`, `/office-hours`, `/careful`, `/test-audit`, `/ci-audit`, `/deslop-shared-libs`) at `$0` strictly inside SwarmCNS's `L0..L4` Layer-1 Policy Sandbox.
-- **Quality gates & context budget (`eos skills context-bill`, `review_contract`, `/cns-audit`, `/cns-plan`):** Audits passive skill frontmatter footprint (`eos skills context-bill --json`), enforces opt-in `review_contract:` release gates on `epic.py release`, adds `[AUTO-FIX]`/`[ASK]` triage to `/cns-audit`, and adds `/office-hours` premise interrogation to `/cns-plan` and `/cns-crucible`.
+- **Quality gates & context budget (`cns skills context-bill`, `review_contract`, `/cns-audit`, `/cns-plan`):** Audits passive skill frontmatter footprint (`cns skills context-bill --json`), enforces opt-in `review_contract:` release gates on `epic.py release`, adds `[AUTO-FIX]`/`[ASK]` triage to `/cns-audit`, and adds `/office-hours` premise interrogation to `/cns-plan` and `/cns-crucible`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1277,41 +1277,41 @@ Inspired by [`garrytan/gstack`](https://github.com/garrytan/gstack) (MIT) and im
 
 ### 85. How do the 4 repository privacy postures (`public`, `private_may_publish`, `private_team`, `local_only`) and Confidential-Split (`PRIV-06`) work?
 
-SwarmCNS configures `privacy.repo_posture` (`framework/cns_privacy.py`, pinned out-of-band in `~/.eos/repo_privacy_ledger.json` `0o600` so repo edits cannot silently weaken it) across four explicit postures and four storage tiers:
+SwarmCNS configures `privacy.repo_posture` (`framework/cns_privacy.py`, pinned out-of-band in `~/.cns/repo_privacy_ledger.json` `0o600` so repo edits cannot silently weaken it) across four explicit postures and four storage tiers:
 
 - **`public` & `private_may_publish` *(fail-safe default when a Git remote exists)*:** Allow only `public_tracked` (`visibility: public`) in Git; `.gitignored` `local_private` streams stay local-only.
 - **`private_team`:** Allows `public_tracked` and `repo_private_tracked` (`visibility: repo_private` / `tracked`) in private Git for shared team CRM, ops, strategy, and Knowledge Factory cards (`export-public` and `replay` strip `repo_private` automatically, proven in `PublicExportFilterMatrix.lean`).
 - **`local_only` *(default with no Git remote)*:** Allows `public` and `repo_private` locally while `DOC-11` warns if a Git remote is later added.
-- **Layer-0 `hard_never_commit` & Human Exceptions:** `framework/cns_secret_patterns.py` blocks raw API keys, PEMs, JWTs, DB URLs, SSNs, and PANs across all 4 postures with zero exception bypass; human-only TOCTOU exceptions (`~/.eos/privacy_exceptions.json`, `VisibilityExceptionGateMatrix.lean` `384` states) exist for non-credential warnings only and are never exposed via MCP.
+- **Layer-0 `hard_never_commit` & Human Exceptions:** `framework/cns_secret_patterns.py` blocks raw API keys, PEMs, JWTs, DB URLs, SSNs, and PANs across all 4 postures with zero exception bypass; human-only TOCTOU exceptions (`~/.cns/privacy_exceptions.json`, `VisibilityExceptionGateMatrix.lean` `384` states) exist for non-credential warnings only and are never exposed via MCP.
 - **Confidential-Split (`PRIV-06`):** Enforces strict one-way `Private -> Public` links (`public_ref: <PUBLIC_EPIC>/<CARD>`) — zero private paths, private card/epic IDs, or `public -> private` edges in public files.
 
 ```sh
-python3 eos/epic.py privacy posture --json
-python3 eos/epic.py privacy posture --set private_team --by owner
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py privacy posture --set private_team --by owner
 ```
 
 ---
 
-### 86. How does the offline 5-plane publication audit (`eos audit-public`) protect repos before going public?
+### 86. How does the offline 5-plane publication audit (`cns audit-public`) protect repos before going public?
 
-Before flipping a private repository public (or auditing a public OSS repo), `framework/cns_publish_audit.py` runs an offline, zero-network, read-only 5-plane scan (`epic.py audit-public --strict`, alias `epic.py privacy audit-publish`) and writes a prioritized `P0`/`P1`/`P2` punch list (`0o600`) to `.eos-local/publish_audit_<ts>.md`:
+Before flipping a private repository public (or auditing a public OSS repo), `framework/cns_publish_audit.py` runs an offline, zero-network, read-only 5-plane scan (`epic.py audit-public --strict`, alias `epic.py privacy audit-publish`) and writes a prioritized `P0`/`P1`/`P2` punch list (`0o600`) to `.cns-local/publish_audit_<ts>.md`:
 
 1. Scans working tree, Git index, and historical Git blobs for credentials, PII, local home paths, and private files (`internal/`, `.eos-local/`, `.env`, `*.pem`).
 2. Checks `repo_posture`, pin integrity (`deny_policy_pin_tampered`), `PRIV-05`/`PRIV-06` split violations, and `.gitignore` coverage without modifying Git objects or rewriting history autonomously.
 
 ```sh
-python3 eos/epic.py audit-public --strict --json
+python3 cns/epic.py audit-public --strict --json
 ```
 
 ---
 
-### 87. How do fast-path 1-call carding (`eos new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?
+### 87. How do fast-path 1-call carding (`cns new --private --auto-id`), stdlib YAML fallback, and Smart Thinking / Inbox Promotion Enrichment work?
 
 - **1-Call Fast-Path Plumbing (`< 3s`):** `epic.py new --private --auto-id` (and `--batch-json` for multi-card drops) auto-assigns the next sequential ID, routes to the verified `.gitignored` private stream, renders `LEDGER.md`/`DAG.md`/`STATE.md`, and runs `validate --strict` in a single call, backed by pure-stdlib `framework/cns_yaml_fallback.py` when `PyYAML` is unavailable in sandboxed Python interpreters (`DOC-11` reports fallback health).
-- **Fast Plumbing, Smart Thinking (`/cns-card`):** Mode 1 (**Quick Inbox Capture**) drops raw sparks cleanly into private Inbox; Mode 2 (**Thoughtful Scoped Card**, default) checks target `LEDGER.md`/`DAG.md` or `eos recall` for duplicates/relationships and writes crisp scope + Acceptance criteria before firing the single `--auto-id` call. When promoting Inbox items to working streams, agents must enrich them (validity, deeper spec/Crucible needs, `depends_on`/overlaps, and `PRIV-06` split) rather than rubber-stamping raw notes.
+- **Fast Plumbing, Smart Thinking (`/cns-card`):** Mode 1 (**Quick Inbox Capture**) drops raw sparks cleanly into private Inbox; Mode 2 (**Thoughtful Scoped Card**, default) checks target `LEDGER.md`/`DAG.md` or `cns recall` for duplicates/relationships and writes crisp scope + Acceptance criteria before firing the single `--auto-id` call. When promoting Inbox items to working streams, agents must enrich them (validity, deeper spec/Crucible needs, `depends_on`/overlaps, and `PRIV-06` split) rather than rubber-stamping raw notes.
 
 ```sh
-python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Enrich on promotion" --json
+python3 cns/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Enrich on promotion" --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -1320,49 +1320,49 @@ python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --sco
 
 ## Model Routing, External Skill Catalogs, Stream Skeptic, `wait-card` & `push_policy` (`v1.9.4`)
 
-### 88. How do the optional Model Router (`eos models`), OpenRouter support, fallback chains, and daily USD caps work?
+### 88. How do the optional Model Router (`cns models`), OpenRouter support, fallback chains, and daily USD caps work?
 
 Core SwarmCNS stays `$0` with zero API keys required. When you opt in to AI assistance across `7` active task surfaces (`dashboard_chat`, `email_cos`, `inbox_triage`, `autopilot_reflex`, `headless_worker`, `cross_model_verifier`, `summarizer_and_digest`), `framework/cns_llm_router.py` routes calls across OpenRouter + `11` provider presets (`12` total: `local`, `ollama`, `lmstudio`, `openrouter`, `openai`, `anthropic`, `gemini`, `deepseek`, `xai`, `groq`, `mistral`, `openai_compat`) using named profiles stored in gitignored `0o600` `.eos-local/models.json` (saving **only env-var names** like `OPENROUTER_API_KEY`, never raw keys). Fallback chains (max `5` hops) block higher-cost-tier escalation unless explicitly opted in, `cross_model_verifier` resolves OpenRouter vendor slugs on every hop (`openrouter/auto` fails closed), `MAX_TOKENS` truncation fails loudly, and hard daily/per-card USD caps automatically downgrade back to `$0` local mode with a deduplicated Owner Inbox notice — formally proved across all `256` states in Lean 4 `#59` `ModelRoutingBudgetGateMatrix.lean` (see [Optional Per-Task Model Routing, OpenRouter & API Keys Handbook](handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)).
 
 ```sh
-python3 eos/epic.py models status
-python3 eos/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.50
+python3 cns/epic.py models status
+python3 cns/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.50
 ```
 
 ---
 
 ### 89. How do opt-in External Skill Catalogs (`skills.trusted_catalogs`) and the `.claude/agents/*.md` persona importer stay zero-trust?
 
-- **External Skill Catalogs (OFF by default):** Only human-configured `L0` `skills.trusted_catalogs` pinned to immutable 40-char Git commit SHAs can be searched (`eos skills catalog search`) or fetched (`eos skills propose`, MCP `cns_skills_propose_external`). Bundles are inspected via SSRF-guarded Git Trees (`api.github.com`, Markdown-only default), verified against per-skill OSI `LICENSE*` files (overriding repo root), scanned for Unicode Variation-Selector smuggling, companion files, and Constitution traps, and quarantined as `EXTPROP-*` proposals requiring human TOCTOU SHA-256 admission (`allow_mandated_agent_constrained: false` by default; `eos skills admit-external` or Dashboard **Audit → Governance**, proved in Lean 4 `#60` `ExternalSkillAdmissionGateMatrix.lean`).
-- **`.claude/agents/*.md` Persona Importer (`eos personas import`):** Imports agent personas into `cns_repo_config.yaml` with trap scanning, hard rejection of `permissionMode: bypassPermissions`, read-only `Bash` warnings, and direct binding to `cns_llm_router` profiles.
+- **External Skill Catalogs (OFF by default):** Only human-configured `L0` `skills.trusted_catalogs` pinned to immutable 40-char Git commit SHAs can be searched (`cns skills catalog search`) or fetched (`cns skills propose`, MCP `cns_skills_propose_external`). Bundles are inspected via SSRF-guarded Git Trees (`api.github.com`, Markdown-only default), verified against per-skill OSI `LICENSE*` files (overriding repo root), scanned for Unicode Variation-Selector smuggling, companion files, and Constitution traps, and quarantined as `EXTPROP-*` proposals requiring human TOCTOU SHA-256 admission (`allow_mandated_agent_constrained: false` by default; `cns skills admit-external` or Dashboard **Audit → Governance**, proved in Lean 4 `#60` `ExternalSkillAdmissionGateMatrix.lean`).
+- **`.claude/agents/*.md` Persona Importer (`cns personas import`):** Imports agent personas into `cns_repo_config.yaml` with trap scanning, hard rejection of `permissionMode: bypassPermissions`, read-only `Bash` warnings, and direct binding to `cns_llm_router` profiles.
 
 ---
 
 ### 90. How do custom `card_id_prefix`, per-stream `skeptic_policy`, and 3-tier `--override-skeptic` governance work?
 
-- **Custom `card_id_prefix` (`PRIV-06`-partitioned):** Streams can declare `card_id_prefix` (2–8 uppercase alphanumeric chars, rejecting reserved prefixes) in `cns_repo_config.yaml` (public) or gitignored `.eos-local/cns_local_streams.yaml` (`L0` private). Private prefixes are excluded from public error hints and `export-public`, and `PRIV-06` blocks tracked cards from citing private-exclusive prefixes.
-- **Stream-Scoped Skeptic Governance:** `skeptic.scope` defaults to `delivery_epics`, and standing non-code streams (`inbox`, `crm`, `notes`, `ideas`, `watchlist`) default to `skeptic_policy: skip_non_code` — **never** exempting any card with code `owns_paths`, code diffs outside `_eos/`, or inside a `delivery_epic`.
+- **Custom `card_id_prefix` (`PRIV-06`-partitioned):** Streams can declare `card_id_prefix` (2–8 uppercase alphanumeric chars, rejecting reserved prefixes) in `cns_repo_config.yaml` (public) or gitignored `.cns-local/cns_local_streams.yaml` (`L0` private). Private prefixes are excluded from public error hints and `export-public`, and `PRIV-06` blocks tracked cards from citing private-exclusive prefixes.
+- **Stream-Scoped Skeptic Governance:** `skeptic.scope` defaults to `delivery_epics`, and standing non-code streams (`inbox`, `crm`, `notes`, `ideas`, `watchlist`) default to `skeptic_policy: skip_non_code` — **never** exempting any card with code `owns_paths`, code diffs outside `_cns/`, or inside a `delivery_epic`.
 - **3-Tier Pre-Mutation `--override-skeptic`:** Authorization runs *before* mutating `status: done`: explicit humans require `--override-reason` (unless `lock_even_for_human: true`), mandated orchestrators require all 4 mechanical proofs, and workers/MCP clients (`cns_override_skeptic`, `cns_release`) are unconditionally denied.
 
 ---
 
 ### 91. How do `$0` `wait-card` / `--wake-on-release` and the automatic Budget Reclaim lifecycle save tokens?
 
-- **`$0` Wake-on-Release:** `release`, `reclaim`, and unblocking `done` transitions append compact metadata-only `card_freed` / `card_unblocked` events to `.eos-board/events.jsonl` (strictly separate from `board read --unread`). Parked agents run `$0` `os.stat()` polling via `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (exit `14`) instead of burning LLM tokens polling.
-- **Budget Reclaim Lifecycle:** Raising a paused card's budget and cleanly reclaiming it (`epic.py reclaim <ID>`) automatically resolves the deduplicated `[Budget Escalation]` entry in `_eos/OWNER_INBOX.md`.
+- **`$0` Wake-on-Release:** `release`, `reclaim`, and unblocking `done` transitions append compact metadata-only `card_freed` / `card_unblocked` events to `.cns-board/events.jsonl` (strictly separate from `board read --unread`). Parked agents run `$0` `os.stat()` polling via `epic.py wait-card <ID>` or `epic.py board watch --wake-on-release` (exit `14`) instead of burning LLM tokens polling.
+- **Budget Reclaim Lifecycle:** Raising a paused card's budget and cleanly reclaiming it (`epic.py reclaim <ID>`) automatically resolves the deduplicated `[Budget Escalation]` entry in `_cns/OWNER_INBOX.md`.
 
 ---
 
 ### 92. What are the 3 tiers of `push_policy` (`no_push` default), and what does rule linter `RL-10` catch?
 
-`cns_repo_config.yaml` standardizes `push_policy` into three tiers: `no_push` (default — commit locally freely, push only on explicit authorization or release), `push_on_release` (blocks Autopilot Draft PRs cleanly via `AutoPrGateMatrix.lean`), and narrowed `push_on_complete`. Rule linter check **`RL-10`** (`epic.py check-rules --strict`) scans instruction files and flags any rule telling agents to auto-push every commit or unit when `push_policy` is `no_push` or `push_on_release`, and `eos guard` warns on unapproved `git push`.
+`cns_repo_config.yaml` standardizes `push_policy` into three tiers: `no_push` (default — commit locally freely, push only on explicit authorization or release), `push_on_release` (blocks Autopilot Draft PRs cleanly via `AutoPrGateMatrix.lean`), and narrowed `push_on_complete`. Rule linter check **`RL-10`** (`epic.py check-rules --strict`) scans instruction files and flags any rule telling agents to auto-push every commit or unit when `push_policy` is `no_push` or `push_on_release`, and `cns guard` warns on unapproved `git push`.
 
 ---
 
 ### 93. How do reversible fast-delete Trash (`Undo`), MCP `2025-06-18` `openWorldHint`/`structuredContent`, and multi-MCP guardrails work?
 
-- **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `eos purge` remains strictly human-only.
-- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `69` typed tools (`33` `readonly` / `33` `owner_readonly` / `1` `inbox_only` / `67` `cos` / `69` `full`) with complete `ToolAnnotations` (`openWorldHint: false` on `65` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `eos doctor` (`DOC-19`) and `eos guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
+- **Reversible Fast-Delete & Agent-Trash Protection:** Deleting or trashing cards never triggers Skeptic QA; the Dashboard offers a 10-second **Undo** toast on Trash/Archive and quick `🗑` on unclaimed Inbox cards, while non-human agents are blocked from trashing `done`, verified, `BUG`, or audit cards (`CardArchiveTrashGateMatrix.lean`) and `cns purge` remains strictly human-only.
+- **MCP `2025-06-18` & Multi-MCP Guardrail:** SwarmCNS exposes `69` typed tools (`33` `readonly` / `33` `owner_readonly` / `1` `inbox_only` / `67` `cos` / `69` `full`) with complete `ToolAnnotations` (`openWorldHint: false` on `65` offline tools / `true` on `4` outbound tools) and `structuredContent` alongside `content[0].text`. `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` to warn if a repo `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -1376,14 +1376,14 @@ python3 eos/epic.py models set --preset local_first_3_tier --max-usd-per-day 2.5
 
 ```sh
 # Lightweight core loop with zero personas, panels, gates, or model APIs required
-python3 eos/epic.py new S1-01 --title "Add feature" --stage S1 --epic specs/EPIC_001_APP
-python3 eos/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
-python3 eos/epic.py release S1-01 --status done --epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py new S1-01 --title "Add feature" --stage S1 --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent worker-1 --epic specs/EPIC_001_APP
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 cns/epic.py release S1-01 --status done --epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
-Every `v1.10.0` capability — Specialist Personas, Named Teams, Hybrid Dialectical Panels, Composable Workflows, `plan_gate`/`qa_gate`, Remote CAS Leases, and Model Routing — is **100% opt-in**. Meanwhile, the pure-stdlib cross-IDE `PreToolUse` hook (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`) blocks raw blind file creation under `_eos/EPIC.md` or `_eos/work/*.md` so new cards enter via `epic.py new` (supporting policy-driven `stream_settings.<stream>.enrichment` and `$0` `--auto-link` recall relationships) while still permitting targeted edits on existing cards.
+Every `v1.10.0` capability — Specialist Personas, Named Teams, Hybrid Dialectical Panels, Composable Workflows, `plan_gate`/`qa_gate`, Remote CAS Leases, and Model Routing — is **100% opt-in**. Meanwhile, the pure-stdlib cross-IDE `PreToolUse` hook (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`) blocks raw blind file creation under `_cns/EPIC.md` or `_cns/work/*.md` so new cards enter via `epic.py new` (supporting policy-driven `stream_settings.<stream>.enrichment` and `$0` `--auto-link` recall relationships) while still permitting targeted edits on existing cards.
 
 ---
 
@@ -1396,9 +1396,9 @@ Every `v1.10.0` capability — Specialist Personas, Named Teams, Hybrid Dialecti
 
 ```sh
 # Browse the 13 opt-in personas, inspect one, and enable it in cns_repo_config.yaml
-python3 eos/epic.py personas catalog
-python3 eos/epic.py personas show security_auditor
-python3 eos/epic.py personas enable security_auditor
+python3 cns/epic.py personas catalog
+python3 cns/epic.py personas show security_auditor
+python3 cns/epic.py personas enable security_auditor
 ```
 
 ---
@@ -1409,9 +1409,9 @@ python3 eos/epic.py personas enable security_auditor
 
 ```sh
 # List the 5 built-in teams, inspect a roster, and enable its persona seats
-python3 eos/epic.py teams list
-python3 eos/epic.py teams show core_delivery
-python3 eos/epic.py teams enable core_delivery
+python3 cns/epic.py teams list
+python3 cns/epic.py teams show core_delivery
+python3 cns/epic.py teams enable core_delivery
 ```
 
 Human seats never auto-dispatch to headless workers — cards assigned to human seats stay cleanly shielded behind `awaiting:` human-gate checks across `ready`, `claim`, and Autopilot until a human acts.
@@ -1425,8 +1425,8 @@ Human seats never auto-dispatch to headless workers — cards assigned to human 
 
 ```sh
 # List supported dialectical panel formats and preview a 5-member panel DAG
-python3 eos/epic.py panel formats
-python3 eos/epic.py panel plan --epic specs/EPIC_001_APP --topic "Auth Architecture" --type genius_team
+python3 cns/epic.py panel formats
+python3 cns/epic.py panel plan --epic specs/EPIC_001_APP --topic "Auth Architecture" --type genius_team
 ```
 
 ---
@@ -1441,9 +1441,9 @@ python3 eos/epic.py panel plan --epic specs/EPIC_001_APP --topic "Auth Architect
 
 ```sh
 # List starter workflows, preview an expanded DAG, or evaluate a loop iteration
-python3 eos/epic.py workflow list
-python3 eos/epic.py workflow plan full-sdlc-delivery --epic specs/EPIC_001_APP
-python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan full-sdlc-delivery --epic specs/EPIC_001_APP
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed
 ```
 
 ---
@@ -1458,9 +1458,9 @@ python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed
 
 ```sh
 # Check plan/qa gate status or preview the read-only network-denied reviewer sandbox
-python3 eos/epic.py plan-gate status --spec specs/EPIC_001_APP/spec.md
-python3 eos/epic.py qa-gate status --epic specs/EPIC_001_APP
-python3 eos/epic.py sandbox reviewer --dry-run
+python3 cns/epic.py plan-gate status --spec specs/EPIC_001_APP/spec.md
+python3 cns/epic.py qa-gate status --epic specs/EPIC_001_APP
+python3 cns/epic.py sandbox reviewer --dry-run
 ```
 
 ---
@@ -1473,8 +1473,8 @@ python3 eos/epic.py sandbox reviewer --dry-run
 
 ```sh
 # Inspect a remote CAS lease or start work on a GitHub issue as a claimed SwarmCNS card
-python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --dry-run
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --dry-run
 ```
 
 ---
@@ -1488,10 +1488,10 @@ python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --dry-run
 
 ```sh
 # Audit backlog hygiene at $0, preview a bulk tag update, and check dependencies offline
-python3 eos/epic.py backlog hygiene --strict
-python3 eos/epic.py bulk --epic specs/EPIC_001_APP --status todo --add-tag reviewed
-python3 eos/epic.py digest --weekly
-python3 eos/epic.py deps check
+python3 cns/epic.py backlog hygiene --strict
+python3 cns/epic.py bulk --epic specs/EPIC_001_APP --status todo --add-tag reviewed
+python3 cns/epic.py digest --weekly
+python3 cns/epic.py deps check
 ```
 
 ---

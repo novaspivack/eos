@@ -33,11 +33,11 @@ Hardcoding domain-specific card fields, stage prefixes, and CLI commands into co
 
 Every optional module connects to core SwarmCNS exclusively through a single entrypoint file (`hooks.py`) inside `modules/<name>/` and obeys five hard invariants enforced by automated tests and AST ratchets:
 
-1. **100% Opt-In & Invisible When Disabled:** A module is imported **only** when listed under `modules:` in `eos/cns_repo_config.yaml`. When disabled, zero module code executes and core schemas, stages, and Dashboard tabs remain unchanged.
+1. **100% Opt-In & Invisible When Disabled:** A module is imported **only** when listed under `modules:` in `cns/cns_repo_config.yaml`. When disabled, zero module code executes and core schemas, stages, and Dashboard tabs remain unchanged.
 2. **Zero External Dependencies:** Modules may use only the Python 3.10+ standard library, `PyYAML`, and core `framework/` helpers. Never add third-party packages to `framework/` or `modules/`.
 3. **One-Way Dependency Boundary:** Core `framework/` files NEVER directly import `modules/*`, and modules NEVER directly import sibling modules (`modules/A` must never import `modules/B`).
 4. **Multi-Repo Hook Isolation:** `cns_config._MODULE_HOOKS` caches hooks by `(resolved_module_dir, name)` so a multi-repo Dashboard or MCP server never leaks one repository's module hooks into another.
-5. **Trusted Runtime SHA-256 Integrity:** Under `CNS_TRUSTED_RUNTIME=1` (`~/.eos/bin/eos`), modules load **only** from read-only `0444` `~/.eos/trusted/modules/<name>/` after verifying every `.py` file's SHA-256 against `OFFICIAL_MANIFEST.json`.
+5. **Trusted Runtime SHA-256 Integrity:** Under `CNS_TRUSTED_RUNTIME=1` (`~/.cns/bin/cns`), modules load **only** from read-only `0444` `~/.cns/trusted/modules/<name>/` after verifying every `.py` file's SHA-256 against `OFFICIAL_MANIFEST.json`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -208,7 +208,7 @@ Modules add domain-specific card stages and front-matter fields declaratively so
 
 #### Automatic Regex & Stage Propagation
 
-When a module is enabled in `eos/cns_repo_config.yaml`, `EXTRA_STAGES` automatically extends SwarmCNS's stage helpers so cards like `EXP-01` or `LN-P-01` work everywhere out of the box:
+When a module is enabled in `cns/cns_repo_config.yaml`, `EXTRA_STAGES` automatically extends SwarmCNS's stage helpers so cards like `EXP-01` or `LN-P-01` work everywhere out of the box:
 
 - **Core stage registry:** `cns_config.all_stages()` includes your custom stage prefixes.
 - **Card & migration IDs:** `cns_config.card_id_re()` and `cns_config.moved_to_re()` accept your stage prefixes during `new`, `validate`, and `moved_to`.
@@ -230,11 +230,11 @@ Pass `parents=[common_parent]` on leaf subcommands so standard flags like `--rep
 
 ### Zero-Trust Packaging, SHA-256 Pinning & AST Ratchets
 
-When a module ships as an official SwarmCNS module, it participates in SwarmCNS's global trusted runtime and supply-chain verification. Every official module file is hashed into `OFFICIAL_MANIFEST.json` so `eos verify-repo --strict` and `CNS_TRUSTED_RUNTIME=1` reject tampered code automatically.
+When a module ships as an official SwarmCNS module, it participates in SwarmCNS's global trusted runtime and supply-chain verification. Every official module file is hashed into `OFFICIAL_MANIFEST.json` so `cns verify-repo --strict` and `CNS_TRUSTED_RUNTIME=1` reject tampered code automatically.
 
 1. **Register the official module slug:** Add the module name to `cns_config.KNOWN_MODULES` (the single source of truth consumed by `scripts/install.py`).
 2. **Add an agent rule pointer:** Register a one-line rule pointer in `scripts/install.py` (`MODULE_POINTERS[name]`).
-3. **Verify global trusted installation:** Confirm `scripts/install_global.py` copies `modules/<name>/` into read-only `0444` `~/.eos/trusted/modules/<name>/` and pins every file's SHA-256 in `OFFICIAL_MANIFEST.json`.
+3. **Verify global trusted installation:** Confirm `scripts/install_global.py` copies `modules/<name>/` into read-only `0444` `~/.cns/trusted/modules/<name>/` and pins every file's SHA-256 in `OFFICIAL_MANIFEST.json`.
 4. **Pass AST & security ratchets:** Ensure `scripts/check_cns_invariants.py` passes with zero non-stdlib/PyYAML imports, zero banned APIs (`eval`, `exec`, `pickle`, `shell=True`, raw `yaml.load`), zero cross-module imports, and zero leaked secrets or local paths.
 
 ### Verification Checklist & Composition Testing
@@ -245,9 +245,9 @@ Always test multi-module composition in a temporary repository by enabling your 
 
 | Issue | Likely Cause | Fix |
 | :--- | :--- | :--- |
-| Module stage IDs (e.g., `EXP-01`) rejected by `validate` | Module not listed under `modules:` in `eos/cns_repo_config.yaml` or `EXTRA_STAGES` missing | Add the module slug to `cns_repo_config.yaml` and verify `EXTRA_STAGES` in `hooks.py` |
+| Module stage IDs (e.g., `EXP-01`) rejected by `validate` | Module not listed under `modules:` in `cns/cns_repo_config.yaml` or `EXTRA_STAGES` missing | Add the module slug to `cns_repo_config.yaml` and verify `EXTRA_STAGES` in `hooks.py` |
 | `scripts/check_cns_invariants.py` fails on import | Module imported a sibling module (`modules/B`) or a third-party package outside stdlib/`PyYAML` | Move shared logic into core `framework/` or pure Python stdlib inside `modules/<name>/` |
-| Module works locally but fails under `~/.eos/bin/eos` | Global trusted copy `~/.eos/trusted/` is stale relative to repo `modules/<name>/` | Re-run `python3 scripts/install_global.py --upgrade` to refresh `0444` trusted modules and `OFFICIAL_MANIFEST.json` |
+| Module works locally but fails under `~/.cns/bin/cns` | Global trusted copy `~/.cns/trusted/` is stale relative to repo `modules/<name>/` | Re-run `python3 scripts/install_global.py --upgrade` to refresh `0444` trusted modules and `OFFICIAL_MANIFEST.json` |
 | Dashboard shows raw text or breaks offline | `site_snapshot()` returned non-JSON objects or HTML markup | Return strictly JSON primitives (`dict`, `list`, `str`, `int`, `float`, `bool`, `None`) |
 
 [↑ Back to Top](#table-of-contents)

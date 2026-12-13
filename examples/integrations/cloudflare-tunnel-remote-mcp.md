@@ -10,7 +10,7 @@ Expose your local SwarmCNS™ board, `#1 Inbox` triage queue, and coordinator me
 | :--- | :--- | :--- |
 | **1. Edge Identity** | Cloudflare Access Service Token (`CF-Access-Client-Id` + `CF-Access-Client-Secret`) | Unauthenticated Internet traffic is blocked at Cloudflare's edge before reaching your machine. |
 | **2. Zero-Port Tunnel** | Outbound-only `cloudflared` tunnel to `http://127.0.0.1:8766` | No public IP exposure, no router port-forwarding, and `cns_mcp_http` unconditionally refuses `0.0.0.0` or LAN binds. |
-| **3. Loopback Transport Auth** | `0o600` `.eos-local/mcp_http_tokens.json` (SHA-256 + `hmac.compare_digest`), `60 req/min` per-token rate limiter, `0o600` `.eos-local/mcp_http_audit.jsonl` | Missing/bad bearer returns `401`; burst overflow returns `429` with `Retry-After`; raw tokens never hit disk logs. |
+| **3. Loopback Transport Auth** | `0o600` `.cns-local/mcp_http_tokens.json` (SHA-256 + `hmac.compare_digest`), `60 req/min` per-token rate limiter, `0o600` `.cns-local/mcp_http_audit.jsonl` | Missing/bad bearer returns `401`; burst overflow returns `429` with `Retry-After`; raw tokens never hit disk logs. |
 | **4. Least-Privilege Profile** | `owner_readonly` (or `readonly` for public-only assistants) | Allows read-only tools/resources only; denies `cos_write`, `inbox_intake`, `execution_claim`, and all `human_only_escape` tools. |
 
 ---
@@ -22,7 +22,7 @@ Run from your EOS-managed repository root (Python 3.9+):
 ```sh
 python3 -c '
 import sys
-sys.path.insert(0, "/path/to/eos/framework")
+sys.path.insert(0, "/path/to/swarmcns/framework")
 import cns_mcp_http
 res = cns_mcp_http.ensure_mcp_http_token(".", label="remote-owner-assistant", profile="owner_readonly")
 print("fingerprint:", res["fingerprint"])
@@ -30,9 +30,9 @@ print("token (save once, never stored in plaintext):", res["token"])
 '
 ```
 
-Store the printed `token` in your password manager (it is hashed with SHA-256 in `.eos-local/mcp_http_tokens.json` with `0o600` permissions and cannot be recovered later).
+Store the printed `token` in your password manager (it is hashed with SHA-256 in `.cns-local/mcp_http_tokens.json` with `0o600` permissions and cannot be recovered later).
 
-- Use `--profile owner_readonly` for **your own trusted assistants** that need opt-in local `#1 Inbox` and `.eos-board/` visibility.
+- Use `--profile owner_readonly` for **your own trusted assistants** that need opt-in local `#1 Inbox` and `.cns-board/` visibility.
 - Use `--profile readonly` for **public-only or external assistants** to enforce `exclude_private=true`.
 
 ---
@@ -42,7 +42,7 @@ Store the printed `token` in your password manager (it is hashed with SHA-256 in
 Start the server bound strictly to `127.0.0.1:8766`:
 
 ```sh
-python3 /path/to/eos/framework/epic.py mcp serve --transport http --host 127.0.0.1 --port 8766 --profile owner_readonly
+python3 /path/to/swarmcns/framework/epic.py mcp serve --transport http --host 127.0.0.1 --port 8766 --profile owner_readonly
 ```
 
 Or launch directly via `cns_mcp_http.serve_mcp_http`:
@@ -50,7 +50,7 @@ Or launch directly via `cns_mcp_http.serve_mcp_http`:
 ```sh
 python3 -c '
 import sys
-sys.path.insert(0, "/path/to/eos/framework")
+sys.path.insert(0, "/path/to/swarmcns/framework")
 import cns_mcp_http
 cns_mcp_http.serve_mcp_http(".", host="127.0.0.1", port=8766, profile="owner_readonly", rate_limit_per_min=60)
 '
@@ -182,7 +182,7 @@ curl -fsS -X POST https://mcp.swarmcns.ai/mcp \
 3. Inspect the `0o600` append-only audit log (only the 12-char SHA-256 fingerprint is logged, never the raw token):
 
 ```sh
-tail -n 10 .eos-local/mcp_http_audit.jsonl
+tail -n 10 .cns-local/mcp_http_audit.jsonl
 ```
 
 ---
@@ -194,7 +194,7 @@ Rotate the bearer token immediately if a remote connector is decommissioned or s
 ```sh
 python3 -c '
 import sys
-sys.path.insert(0, "/path/to/eos/framework")
+sys.path.insert(0, "/path/to/swarmcns/framework")
 import cns_mcp_http
 res = cns_mcp_http.ensure_mcp_http_token(".", label="remote-owner-assistant", profile="owner_readonly", rotate=True)
 print("new fingerprint:", res["fingerprint"])

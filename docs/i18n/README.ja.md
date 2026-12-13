@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: README.md -->
-<!-- cns-i18n-source-sha256: cebca185b3a38dbabcc7e693a4e70000862a195d16e254939f4db37ddb476385 -->
+<!-- cns-i18n-source-sha256: 95f770d33505217a6b91485f87ab5c7f34811e61d063c58f4fcf5a2a401f9267 -->
 <!-- mcp-name: ai.swarmcns/swarmcns -->
 # SwarmCNS™：Fair Source・Git ネイティブなマルチエージェント OS
 
@@ -46,14 +46,14 @@ AI コーディングエージェント（**Antigravity、Claude Code、Codex、
 - **マルチエージェントと人間の衝突：** 並列セッションが同じファイルを上書きしたり、エージェントの編集中に人間が作業の優先度を組み替えたりします。
 - **孤立したチャットとツールロックイン：** 別々のチャット、異なる IDE、外部 PM SaaS ツールの間には、ファイル所有権を交渉したり、クリーンに一時停止したり、Git 内に状態を保持したりする共通手段がありません。
 
-SwarmCNS は、Cursor、Claude Code、Codex、Antigravity をまたいで約 **1,500 万行のエージェントコード** を書いた実戦経験から直接生まれました（[誕生の経緯を読む](#swarmcns-はどのように作られたか)）。お使いのコーディングモデルと IDE が**頭脳**であり、SwarmCNS はそれらをつなぐ **Git ネイティブ神経系**です — 共有メモリ（`DECISIONS.md`、GraphRAG `eos recall`、`eos rewind` ネガティブメモリ）、LLM を起こす前に動く `$0` ローカル反射神経、協調とシグナル伝達（`.eos-board/`、アトミックロック、ファイルスコープ予約）、そして安全ホメオスタシス（憲法ガードレール、予算ペーシング、`<= 5s` キルスイッチ、改ざん耐性検証レシート）を提供します。
+SwarmCNS は、Cursor、Claude Code、Codex、Antigravity をまたいで約 **1,500 万行のエージェントコード** を書いた実戦経験から直接生まれました（[誕生の経緯を読む](#swarmcns-はどのように作られたか)）。お使いのコーディングモデルと IDE が**頭脳**であり、SwarmCNS はそれらをつなぐ **Git ネイティブ神経系**です — 共有メモリ（`DECISIONS.md`、GraphRAG `cns recall`、`cns rewind` ネガティブメモリ）、LLM を起こす前に動く `$0` ローカル反射神経、協調とシグナル伝達（`.cns-board/`、アトミックロック、ファイルスコープ予約）、そして安全ホメオスタシス（憲法ガードレール、予算ペーシング、`<= 5s` キルスイッチ、改ざん耐性検証レシート）を提供します。
 
 ### なぜ SwarmCNS は内蔵 IDE スウォームを超強化するのか（重複ではない理由）
 
 Antigravity、Claude Code、Codex、Cursor に内蔵されたスウォームは、1 つのチャット内で並列サブエージェントを立ち上げるのに優れています — しかしそれらのワーカーは一時的で単一ツールに閉じており、1 セッションに限定されます。SwarmCNS はその下に共通の Git ネイティブ・コントロールプレーンとして座り、あらゆる内蔵スウォームの信頼性を劇的に高めます：
 
 - **クロス IDE Metaswarm：** 孤立した単一 IDE スウォームを協調動作する **Metaswarm** へと変え、Antigravity、Claude Code、Codex、Cursor が 1 つのリポジトリ上でライブプレゼンス、ファイルスコープ・ロック、スレッド化されたボードメッセージを共有できるようにします。
-- **コンパクション耐性 Git メモリ + `eos rewind` ネガティブメモリ：** 決定・計画・カード状態がチャットのリセットを超えて Git に生き残り、失敗した試行はクリーンにアーカイブされてネガティブメモリとして記録されるため、次のエージェントが同じ行き止まりを繰り返しません。
+- **コンパクション耐性 Git メモリ + `cns rewind` ネガティブメモリ：** 決定・計画・カード状態がチャットのリセットを超えて Git に生き残り、失敗した試行はクリーンにアーカイブされてネガティブメモリとして記録されるため、次のエージェントが同じ行き止まりを繰り返しません。
 - **衝突防止 Worktree + 改ざん耐性 PR Proof Packets：** 重複するファイル編集をマージコンフリクト発生前にブロックし、出荷されるすべての PR に正確な `HEAD` コミットへリンクされた SHA-256 検証レシートを添付します。
 - **オプションの憲法 Autopilot：** 連続的な無人実行を望む場合は、`$0` 決定論的反射（Reflexes）、因果決定ロールバック、および `<= 5s` キルスイッチを備えたポリシー境界付き Autopilot をオプトインできます。
 
@@ -115,15 +115,15 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 ### 1. 単一 IDE での日常的なコーディング
 
-開発者 1 人・IDE 1 つ（**Antigravity、Claude Code、Codex、または Cursor**）であっても、SwarmCNS は壊れやすいチャットメモリをスペック駆動カード、アトミッククレーム、リンク済み Git worktree、そして `eos rewind` ネガティブメモリへと置き換えます。コードベースが成長するにつれて、設計判断・過去の修正（`eos recall`）・検証レシートがスレッドのコンパクションで消えることなく Git 内に蓄積されます — そして同じ IDE 内で 2〜3 個の並列チャットを開いても、SwarmCNS が宣言済み `owns_paths` をロックするため並列セッション同士がファイルを上書きすることは決してありません（[ユーザーガイド](../../docs/USER_GUIDE.md) · [Worktree & `eos rewind` ハンドブック](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)）。
+開発者 1 人・IDE 1 つ（**Antigravity、Claude Code、Codex、または Cursor**）であっても、SwarmCNS は壊れやすいチャットメモリをスペック駆動カード、アトミッククレーム、リンク済み Git worktree、そして `cns rewind` ネガティブメモリへと置き換えます。コードベースが成長するにつれて、設計判断・過去の修正（`cns recall`）・検証レシートがスレッドのコンパクションで消えることなく Git 内に蓄積されます — そして同じ IDE 内で 2〜3 個の並列チャットを開いても、SwarmCNS が宣言済み `owns_paths` をロックするため並列セッション同士がファイルを上書きすることは決してありません（[ユーザーガイド](../../docs/USER_GUIDE.md) · [Worktree & `cns rewind` ハンドブック](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)）。
 
 ### 2. 複数 IDE を同時に使った日常的なコーディング
 
-1 台のマシン上で同じリポジトリに対して **Antigravity、Claude Code、Codex、Cursor** を招待もサーバーもなしで並走させます。各セッションは `owns_paths` ロック付きで自身のカードをクレームし、ローカルのクロスセッションボード（`.eos-board/`）でコントラクトを協調し、フォークされたセッションの衝突（`ForkedSessionError`）から保護され、ローカルのループバックダッシュボードへ進捗をリアルタイム表示します（[ローカル Metaswarm ハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
+1 台のマシン上で同じリポジトリに対して **Antigravity、Claude Code、Codex、Cursor** を招待もサーバーもなしで並走させます。各セッションは `owns_paths` ロック付きで自身のカードをクレームし、ローカルのクロスセッションボード（`.cns-board/`）でコントラクトを協調し、フォークされたセッションの衝突（`ForkedSessionError`）から保護され、ローカルのループバックダッシュボードへ進捗をリアルタイム表示します（[ローカル Metaswarm ハンドブック](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)）。
 
 ### 3. Metaswarm（チャット・IDE・マシンを横断するスウォームのスウォーム）
 
-**Metaswarm** は、別々の IDE チャット、CLI セッション、チームメイトのノート PC、またはクラウドワーカーコンテナ上の複数の独立したスウォームを 1 つの統制されたチームとして協調させます。組み込みの **Swarm Chaining Sentinels** により、複数波の夜間実行が上流コミットの CI 通過までクリーンに待機でき、オプションの**プログラムオーケストレーター**（`--role program-lead`）と**マスターオーケストレーター**がマルチ worktree 実行を監督します。外部コントリビューターやマルチデバイス同期に向けて、SwarmCNS はリポジトリ外のサプライチェーン検証（`~/.eos/bin/eos verify-repo`）、強化 OCI サンドボックス、PII ゼロの公開ポータル（**Community Team Swarm**）を強制します。
+**Metaswarm** は、別々の IDE チャット、CLI セッション、チームメイトのノート PC、またはクラウドワーカーコンテナ上の複数の独立したスウォームを 1 つの統制されたチームとして協調させます。組み込みの **Swarm Chaining Sentinels** により、複数波の夜間実行が上流コミットの CI 通過までクリーンに待機でき、オプションの**プログラムオーケストレーター**（`--role program-lead`）と**マスターオーケストレーター**がマルチ worktree 実行を監督します。外部コントリビューターやマルチデバイス同期に向けて、SwarmCNS はリポジトリ外のサプライチェーン検証（`~/.cns/bin/cns verify-repo`）、強化 OCI サンドボックス、PII ゼロの公開ポータル（**Community Team Swarm**）を強制します。
 
 プロンプト内でメッセージボードに一切言及せずに起動した 2 つの独立した Antigravity `/swarm` セッション（`S4-01` と `S4-02`）が、双方とも `AGENTS.md` を通じて互いの存在を発見し、ファイルスコープをロックし、5 通のスレッドメッセージで共通コントラクトを交渉し、結合テスト 107/107 に合格して順次コミットをクリーンに着地させた実例です：
 
@@ -131,11 +131,11 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 ### 4. オプションのインテリジェント憲法自律実行（Autopilot）
 
-単純なヘッドレスループは闇雲にトークンを消費し、終了コード `0` を盲信します。SwarmCNS のオプトイン **Autopilot v2**（`--with-module autopilot`）は、境界付き `eos dispatch` 実行とエージェント不変の**デフォルト SwarmCNS AI 憲法（`Layer 0.5`）**、**3 択ポリシースタジオ**内の **8 つの調整可能な自律ダイヤル**（厳格な制約から創造的な目標探索まで）、**`$0` 決定論的 Reflexes**、**`<= 5s` グローバルキルスイッチ**、そして人間のコミットで停止し菱形依存関係を保持する**因果意思決定ロールバック（Causal Decision Rollback）**を組み合わせます（[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
+単純なヘッドレスループは闇雲にトークンを消費し、終了コード `0` を盲信します。SwarmCNS のオプトイン **Autopilot v2**（`--with-module autopilot`）は、境界付き `cns dispatch` 実行とエージェント不変の**デフォルト SwarmCNS AI 憲法（`Layer 0.5`）**、**3 択ポリシースタジオ**内の **8 つの調整可能な自律ダイヤル**（厳格な制約から創造的な目標探索まで）、**`$0` 決定論的 Reflexes**、**`<= 5s` グローバルキルスイッチ**、そして人間のコミットで停止し菱形依存関係を保持する**因果意思決定ロールバック（Causal Decision Rollback）**を組み合わせます（[自律プロジェクトライフサイクルハンドブック](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
 
 > [!TIP]
 > **スマート 3 層モデルルーティング（連続実行を高速かつ低コストに）：** 常にあなたの選択です — アーキテクチャやレビューの厳密さを損なうことなく無人の Autopilot 実行を高速かつ費用対効果高く保つため：
-> 1. **`$0` 決定論的レイヤー：** ポーリング、受信箱フィルタリング、イベントトリアージには `eos reflex` と `wake_on:` トリガーを使用します（`$0` LLM トークン）。
+> 1. **`$0` 決定論的レイヤー：** ポーリング、受信箱フィルタリング、イベントトリアージには `cns reflex` と `wake_on:` トリガーを使用します（`$0` LLM トークン）。
 > 2. **連続ループ向けローカル／コスト最適化ホストモデル：** 長時間の無人 Autopilot ループは、高価なフロンティアモデルではなくローカルホストモデル（**Ollama**、**LM Studio**、**vLLM**）またはコスト最適化ホストモデル（**DeepSeek**、**OpenRouter** Flash/mini）へルーティングすることを推奨します。
 > 3. **高度な判断にフロンティアモデル：** フロンティアモデルは設計（`/cns-design`）、複雑な複数ファイルデバッグ、独立したクロスモデル `@verifier` 監査（`Writer != Auditor`）に温存します。
 
@@ -143,8 +143,8 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 SwarmCNS のコアはプレーンな Git ネイティブカード、ストリーム、機械的検証ゲートで構成されているため、同じエンジンがオプションの依存ゼロモジュールとブループリントを通じて特化型ワークフローを駆動します：
 
-- **ソフトウェアファクトリー：** 検疫された `#1 Inbox` 投入物（`eos intake`、メールブリッジ、Turnstile フォーム、Jira/Linear/GitHub 同期）を、`Verified by SwarmCNS` 証明パケットと Merge Confidence を備えたレビュー・テスト済み PR へ変換します（[受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [PR 証明パケットハンドブック](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)）。
-- **ナレッジファクトリー：** 散在するチームノウハウを、統治対象のコードや決定事項にリンクされた Git バージョン管理の `KFL`/`DEC` ナレッジカード（*Skills*、*Domain Knowledge*、*Data Access*）へ整理し、`O(N)` GraphRAG `eos recall` で検索可能にします。**SwarmCNS がナレッジを削除・消去・サイレント期限切れにすることは決してありません** — 有効期限（`valid_until`、`ttl_days`）は厳格に非破壊なドキュメント陳腐化レビュー通知としてのみ機能します（[Git ネイティブ・ナレッジファクトリーハンドブック](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
+- **ソフトウェアファクトリー：** 検疫された `#1 Inbox` 投入物（`cns intake`、メールブリッジ、Turnstile フォーム、Jira/Linear/GitHub 同期）を、`Verified by SwarmCNS` 証明パケットと Merge Confidence を備えたレビュー・テスト済み PR へ変換します（[受信箱 & メールブリッジハンドブック](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [PR 証明パケットハンドブック](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)）。
+- **ナレッジファクトリー：** 散在するチームノウハウを、統治対象のコードや決定事項にリンクされた Git バージョン管理の `KFL`/`DEC` ナレッジカード（*Skills*、*Domain Knowledge*、*Data Access*）へ整理し、`O(N)` GraphRAG `cns recall` で検索可能にします。**SwarmCNS がナレッジを削除・消去・サイレント期限切れにすることは決してありません** — 有効期限（`valid_until`、`ttl_days`）は厳格に非破壊なドキュメント陳腐化レビュー通知としてのみ機能します（[Git ネイティブ・ナレッジファクトリーハンドブック](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)）。
 - **理論研究：** 数学、物理学、研究プログラム全体で仮説、導出、反証、および `stale_premise` アラートを追跡します（[研究 & 理論ハンドブック](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)）。
 - **Lean 4 証明スウォーム：** 凍結された定義と互いに素なリーフ証明ファイルに対して 5〜100+ 体の並列エージェントによる Lean 4 定理証明を協調させ、自動 `#print axioms` チェックを実行します（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)）。
 - **CRM と業務運用（CRM & Business Operations）：** 厳格な PII コミット防止ガードを備えた gitignore 済みプライベートストリームで、パートナー／投資家パイプライン、アウトリーチ周期、ウォッチリストを管理します — DevOps/SRE とは明確に区別されています（[CRM と業務運用ハンドブック](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)）。
@@ -172,31 +172,31 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 - **`v1.10.3`：** 高速な `< 5s` のシングルコマンド `install.py --upgrade`（リポジトリ単位の FinOps 自動取り込み付き）、リポジトリ単位の Claude Code / Codex セッションログ、全 14 UI ロケール対応のダッシュボードのワンクリック**IDE コストをインポート**ボタン、RFC 準拠の `304` ポーリング、そしてすべてのプッシュ前に必須となる実ブラウザ QA（[`CHANGELOG.md#1103--2026-12-11`](../../CHANGELOG.md#1103--2026-12-11)）。
 - **`v1.10.2`：** `O(N)` シングルロックによるバッチ FinOps 使用量台帳取り込み（`record_usage_events_batch()`、`load_archived_fingerprints()`、バッチ直接 `acus`）、上限付き `_cap_warnings()`、読み取り不可ルートに対する `os.stat`/`os.walk(onerror=)` の耐性、`--since-hours` エイリアス、`gpt-6` / `codex-auto` スターター料金（[`CHANGELOG.md#1102--2026-12-11`](../../CHANGELOG.md#1102--2026-12-11)）。
 - **`v1.10.1`：** 3 秒未満の `site serve`（`GET /api/doctor/notice`）+ `O(N)` `check_privacy()` + 即時 `doctor --ack`、Antigravity `PreToolUse` の明示的な `{"decision": "allow"}` 修正、静かな受動的自動センチネル、既定の `< 1s` ファストファイル + `epic.py bug` パリティ + `fast_filed` トリアージスタンプ、`< 100ms` SQLite `epic.py find` / `search` / `cards` インデックス、マルチ IDE FinOps のステージ／未計測／料金および Antigravity トランスクリプト取り込みの修正、新しい順の reclaim 差分スナップショット、`Acked At` 予算ウォッチドッグのアンカー（[`CHANGELOG.md#1101--2026-12-11`](../../CHANGELOG.md#1101--2026-12-11)）。
-- **`v1.10.0`：** 名前付きエージェントチーム（`4` つ）、オプトインの `12` 個の専門ペルソナ、コンポーザブル＆有界再帰ワークフロー（`/cns-flow`）、ハイブリッド弁証法パネル（`/cns-panel`）、オプションのタスク別モデルルーター（`eos models`）、オプトイン外部スキルカタログ、ストリーム単位の Skeptic ＆ `--override-skeptic`、`$0` バックログ整理 ＆ dry-run 一括操作、リモート Git CAS リース、承認済みベース PR 証明、SLSA 来歴、コントリビューター向けフォークモード、オプトイン Plan/QA ゲート、レビュアーサンドボックス、`$0` ダイジェスト、`eos deps check`、`69` MCP ツール（`2025-06-18`）、`63` Lean 4 モジュール（`550` 公開定理）、`10` TLA+ モデル（[`CHANGELOG.md#1100--2026-12-11`](../../CHANGELOG.md#1100--2026-12-11)）。
-- **`v1.9.3`：** ポスチャ認識型の防御的プライバシー保護（`public`/`private_may_publish`/`private_team`/`local_only`）、オフライン 5 プレーン `eos audit-public`、`< 3s` ファストパス・カード作成 + 純粋標準ライブラリ `eos_yaml_fallback.py`、コンテキスト予算 CI ラチェット、14 言語設定のプライバシー UI（[`CHANGELOG.md#193--2026-12-10`](../../CHANGELOG.md#193--2026-12-10)）。
+- **`v1.10.0`：** 名前付きエージェントチーム（`4` つ）、オプトインの `12` 個の専門ペルソナ、コンポーザブル＆有界再帰ワークフロー（`/cns-flow`）、ハイブリッド弁証法パネル（`/cns-panel`）、オプションのタスク別モデルルーター（`cns models`）、オプトイン外部スキルカタログ、ストリーム単位の Skeptic ＆ `--override-skeptic`、`$0` バックログ整理 ＆ dry-run 一括操作、リモート Git CAS リース、承認済みベース PR 証明、SLSA 来歴、コントリビューター向けフォークモード、オプトイン Plan/QA ゲート、レビュアーサンドボックス、`$0` ダイジェスト、`cns deps check`、`69` MCP ツール（`2025-06-18`）、`63` Lean 4 モジュール（`550` 公開定理）、`10` TLA+ モデル（[`CHANGELOG.md#1100--2026-12-11`](../../CHANGELOG.md#1100--2026-12-11)）。
+- **`v1.9.3`：** ポスチャ認識型の防御的プライバシー保護（`public`/`private_may_publish`/`private_team`/`local_only`）、オフライン 5 プレーン `cns audit-public`、`< 3s` ファストパス・カード作成 + 純粋標準ライブラリ `eos_yaml_fallback.py`、コンテキスト予算 CI ラチェット、14 言語設定のプライバシー UI（[`CHANGELOG.md#193--2026-12-10`](../../CHANGELOG.md#193--2026-12-10)）。
 
 <details>
 <summary><b>`v1.10.0`、`v1.9.3`、`v1.9.2`、`v1.9.1`、`v1.9.0` およびそれ以前のリリースの新機能を見る</b></summary>
 
-- **`v1.10.0` — 名前付きエージェントチーム、`12` 個の専門ペルソナ、コンポーザブルワークフロー（`/cns-flow`）、ハイブリッド弁証法パネル（`/cns-panel`）、モデルルーティング（`eos models`）、ストリームガバナンス、リモート CAS リース ＆ オプトイン Plan/QA ゲート（[`CHANGELOG.md#1100--2026-12-11`](../../CHANGELOG.md#1100--2026-12-11) · [ワークフロー・チーム・ペルソナ＆パネル](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [品質ゲート・リモートリース＆フォークモード](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)）：** オプトインの名前付きエージェントチーム `4` つ + オプトインの専門ペルソナ `12` 個（`eos personas`/`teams`）、コンポーザブルなスターターワークフロー `3` つ（`eos workflow`/`loop evaluate`、`/cns-flow`）、ライブ人間席付きハイブリッド弁証法パネル（`eos panel`、`/cns-panel`）、`breakthrough-discovery`、Autopilot ペルソナ／モデル／手法ルーティング + `--kind consult` + Gherkin AC + `docs_sync`、`$0` `backlog hygiene` ＆ dry-run `bulk`、`PreToolUse` カードガード、`eos models`（`12` プリセット + OpenRouter）、オプトイン `skills.trusted_catalogs`、ストリーム単位の Skeptic + 3 層 `--override-skeptic` + 10 秒ゴミ箱 Undo、`$0` `wait-card`、リモート Git CAS リース（`eos lease`）、承認済みベース単調 PR 証明 + SLSA PyPI 証明書、`gh work-issue` + フォークモード、オプトイン `plan-gate`/`qa-gate`、`eos sandbox reviewer`、`$0` `eos digest`、`eos deps check`、`69` MCP ツール（`33/33/1/67/69`、`2025-06-18`）、`16` スラッシュコマンド / `17` スキル、`63` Lean 4 モジュール（`550` 公開定理）、`10` TLA+ モデル（`20` 設定）。
+- **`v1.10.0` — 名前付きエージェントチーム、`12` 個の専門ペルソナ、コンポーザブルワークフロー（`/cns-flow`）、ハイブリッド弁証法パネル（`/cns-panel`）、モデルルーティング（`cns models`）、ストリームガバナンス、リモート CAS リース ＆ オプトイン Plan/QA ゲート（[`CHANGELOG.md#1100--2026-12-11`](../../CHANGELOG.md#1100--2026-12-11) · [ワークフロー・チーム・ペルソナ＆パネル](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [品質ゲート・リモートリース＆フォークモード](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)）：** オプトインの名前付きエージェントチーム `4` つ + オプトインの専門ペルソナ `12` 個（`cns personas`/`teams`）、コンポーザブルなスターターワークフロー `3` つ（`cns workflow`/`loop evaluate`、`/cns-flow`）、ライブ人間席付きハイブリッド弁証法パネル（`cns panel`、`/cns-panel`）、`breakthrough-discovery`、Autopilot ペルソナ／モデル／手法ルーティング + `--kind consult` + Gherkin AC + `docs_sync`、`$0` `backlog hygiene` ＆ dry-run `bulk`、`PreToolUse` カードガード、`cns models`（`12` プリセット + OpenRouter）、オプトイン `skills.trusted_catalogs`、ストリーム単位の Skeptic + 3 層 `--override-skeptic` + 10 秒ゴミ箱 Undo、`$0` `wait-card`、リモート Git CAS リース（`cns lease`）、承認済みベース単調 PR 証明 + SLSA PyPI 証明書、`gh work-issue` + フォークモード、オプトイン `plan-gate`/`qa-gate`、`cns sandbox reviewer`、`$0` `cns digest`、`cns deps check`、`69` MCP ツール（`33/33/1/67/69`、`2025-06-18`）、`16` スラッシュコマンド / `17` スキル、`63` Lean 4 モジュール（`550` 公開定理）、`10` TLA+ モデル（`20` 設定）。
 
-- **`v1.9.3` — ポスチャ認識型の防御的プライバシー保護、5 プレーン `eos audit-public`、`< 3s` ファストパス・カード作成 & コンテキスト予算 CI ラチェット（[`CHANGELOG.md#193--2026-12-10`](../../CHANGELOG.md#193--2026-12-10) · [セキュリティモデル](../../SECURITY.md)）：** 4 つのリポジトリポスチャ（`public`、`private_may_publish`、`private_team`、`local_only`）、帯域外の人間によるピン留め、人間専用の TOCTOU 例外（`VisibilityExceptionGateMatrix.lean`）、`PRIV-06` 片方向 `Private -> Public` 分割、オフライン 5 プレーン `eos audit-public`、`PyYAML` 不在時の純粋標準ライブラリ YAML フォールバック付き `< 3s` `eos new --private --auto-id`、CI での常時ルールコンテキスト予算ラチェット、および `58` Lean 4 モジュール / `480` 公開定理。
+- **`v1.9.3` — ポスチャ認識型の防御的プライバシー保護、5 プレーン `cns audit-public`、`< 3s` ファストパス・カード作成 & コンテキスト予算 CI ラチェット（[`CHANGELOG.md#193--2026-12-10`](../../CHANGELOG.md#193--2026-12-10) · [セキュリティモデル](../../SECURITY.md)）：** 4 つのリポジトリポスチャ（`public`、`private_may_publish`、`private_team`、`local_only`）、帯域外の人間によるピン留め、人間専用の TOCTOU 例外（`VisibilityExceptionGateMatrix.lean`）、`PRIV-06` 片方向 `Private -> Public` 分割、オフライン 5 プレーン `cns audit-public`、`PyYAML` 不在時の純粋標準ライブラリ YAML フォールバック付き `< 3s` `cns new --private --auto-id`、CI での常時ルールコンテキスト予算ラチェット、および `58` Lean 4 モジュール / `480` 公開定理。
 
 - **`v1.9.2` — 編集・ポジショニング刷新、全 41 ガイドへの標準 5 部構成ハンドブックアーキテクチャ適用 & スマートモデルルーティング指針（[`CHANGELOG.md#192--2026-12-10`](../../CHANGELOG.md#192--2026-12-10) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md)）：** ブレイクスルー優先の**エージェント型神経系**＆**「冗長ではなく超強化」**ポジショニング、目次の前面配置、平易な言葉による 5 つの *SwarmCNS の使い方*、インライン 2 スウォーム実証、全 `41` ハンドブックへの統一 5 部構成アーキテクチャ適用、ナレッジファクトリーの非破壊的陳腐化通知の明確化、`CRM & Business Operations` の再定義、スマート 3 層モデルルーティング指針、および 14 ファイルの `docs/i18n/` SHA-256 同期。
 
-- **`v1.9.1` — フルスタックのセキュリティ・制御強化、破壊的コマンド保護（`eos guard`）、常時自動センチネル、クロスプラットフォーム・バックグラウンドサービス & Turnstile 取り込み（[`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [バックグラウンドサービスハンドブック](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)）：** Lean 4 モジュール #57（`DestructiveGuardGateMatrix.lean`）に裏付けられた純粋 Python `eos guard check-cmd` + `/freeze`、受動的 `eos skills context-bill`、機械的 `review_contract` ゲート、および `garrytan/gstack` MIT 連携を追加。エピックごとの自動 `.eos-board/sentinels/` 維持、クロスプラットフォーム非 root `eos service`（`launchd`、`systemd --user`、Windows タスクスケジューラ）、Cloudflare Turnstile Web コンタクトフォーム、DeepSeek・xAI/Grok・Groq・Mistral LLM プリセット（`local` + `11` プリセット）、`--client codex`（`16` MCP プリセット）、`60` MCP ツール（`25/25/1/58/60`、MCP `2025-06-18`）、`2×+` 高速なコールドスナップショット索引、および `24` 件のクロスシームセキュリティ／制御修正（`57` Lean 4 モジュール / `471` 定理、`9` TLA+ モデル、`41` ハンドブック、`84` FAQ、`2,178` UI キー × 14 言語、`12` シナリオ Sim-Lab）。
+- **`v1.9.1` — フルスタックのセキュリティ・制御強化、破壊的コマンド保護（`cns guard`）、常時自動センチネル、クロスプラットフォーム・バックグラウンドサービス & Turnstile 取り込み（[`CHANGELOG.md#191--2026-12-10`](../../CHANGELOG.md#191--2026-12-10) · [バックグラウンドサービスハンドブック](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)）：** Lean 4 モジュール #57（`DestructiveGuardGateMatrix.lean`）に裏付けられた純粋 Python `cns guard check-cmd` + `/freeze`、受動的 `cns skills context-bill`、機械的 `review_contract` ゲート、および `garrytan/gstack` MIT 連携を追加。エピックごとの自動 `.cns-board/sentinels/` 維持、クロスプラットフォーム非 root `cns service`（`launchd`、`systemd --user`、Windows タスクスケジューラ）、Cloudflare Turnstile Web コンタクトフォーム、DeepSeek・xAI/Grok・Groq・Mistral LLM プリセット（`local` + `11` プリセット）、`--client codex`（`16` MCP プリセット）、`60` MCP ツール（`25/25/1/58/60`、MCP `2025-06-18`）、`2×+` 高速なコールドスナップショット索引、および `24` 件のクロスシームセキュリティ／制御修正（`57` Lean 4 モジュール / `471` 定理、`9` TLA+ モデル、`41` ハンドブック、`84` FAQ、`2,178` UI キー × 14 言語、`12` シナリオ Sim-Lab）。
 
-- **`v1.9.0` — 自律プロジェクトライフサイクル、デフォルト AI 憲法（`Layer 0.5`）、2 層サポート（`support@swarmcns.ai`）＆ Git ネイティブ・ナレッジファクトリー（[`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)）：** 非 Autopilot ゼロ税デフォルト、エージェント不変 5 条項デフォルト SwarmCNS AI 憲法（`Layer 0.5`）、3 択ポリシースタジオ（`9` テンプレート、`8` ダイヤル、Shadow Mode）、Autopilot v2（`3A–3D`）、因果意思決定ロールバック、2 層サポート（`support@swarmcns.ai`）+ ループバック HTTP MCP（`owner_readonly`）、Git ネイティブ・ナレッジファクトリー（`KFL`/`DEC`）、`O(N)` GraphRAG `eos recall`、クロスリポジトリリンク、`wait-human`、可逆アーカイブ／ゴミ箱、`DOC-19`、`/cns-govern`。
+- **`v1.9.0` — 自律プロジェクトライフサイクル、デフォルト AI 憲法（`Layer 0.5`）、2 層サポート（`support@swarmcns.ai`）＆ Git ネイティブ・ナレッジファクトリー（[`CHANGELOG.md#190--2026-12-09`](../../CHANGELOG.md#190--2026-12-09)）：** 非 Autopilot ゼロ税デフォルト、エージェント不変 5 条項デフォルト SwarmCNS AI 憲法（`Layer 0.5`）、3 択ポリシースタジオ（`9` テンプレート、`8` ダイヤル、Shadow Mode）、Autopilot v2（`3A–3D`）、因果意思決定ロールバック、2 層サポート（`support@swarmcns.ai`）+ ループバック HTTP MCP（`owner_readonly`）、Git ネイティブ・ナレッジファクトリー（`KFL`/`DEC`）、`O(N)` GraphRAG `cns recall`、クロスリポジトリリンク、`wait-human`、可逆アーカイブ／ゴミ箱、`DOC-19`、`/cns-govern`。
 
-- **`v1.8.0` — Inbox-to-Ship AI ファクトリー、メール取り込みブリッジ、厳密 `/cns-design` & リリースプレイブック自動化（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)）：** 検疫済み Stream #1 `Inbox`（`eos intake`）+ ブラインド `inbox_only` MCP + デュアルメールブリッジ、Doctor `DOC-18`（`--fix-stale-locks`）、カスタマイズ可能なリリースプレイブック（`rel init-playbook`/`gate-check`）、`/cns-design`、`ready --score`、PR 証明 `Merge Confidence`、`cns_factory.yaml`、独立 `--client gemini-cli`。
+- **`v1.8.0` — Inbox-to-Ship AI ファクトリー、メール取り込みブリッジ、厳密 `/cns-design` & リリースプレイブック自動化（[`CHANGELOG.md#180--2026-12-09`](../../CHANGELOG.md#180--2026-12-09)）：** 検疫済み Stream #1 `Inbox`（`cns intake`）+ ブラインド `inbox_only` MCP + デュアルメールブリッジ、Doctor `DOC-18`（`--fix-stale-locks`）、カスタマイズ可能なリリースプレイブック（`rel init-playbook`/`gate-check`）、`/cns-design`、`ready --score`、PR 証明 `Merge Confidence`、`cns_factory.yaml`、独立 `--client gemini-cli`。
 
-- **`v1.7.0` — オプトイン Autopilot & Layer-1 セーフティカーネル（[`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Autopilot & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）：** オプトイン `eos dispatch` Autopilot（`modules/autopilot/`）、Layer-1 不変 `allow:`/`deny:` ケイパビリティ格子、Green/Amber/Orange/Red 予算ペーシング、`<= 5s` グローバルキルスイッチ（`os.killpg` + ボード一時停止）、`$0.00` `eos reflex` 反応型ツリー、SHA-256 固定 `eos skills`、ネイティブ `eos acp serve` JSON-RPC 2.0 アダプター、SuperPlane × `Verified by SwarmCNS` 連携。
+- **`v1.7.0` — オプトイン Autopilot & Layer-1 セーフティカーネル（[`CHANGELOG.md#170--2026-12-09`](../../CHANGELOG.md#170--2026-12-09) · [Autopilot & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）：** オプトイン `cns dispatch` Autopilot（`modules/autopilot/`）、Layer-1 不変 `allow:`/`deny:` ケイパビリティ格子、Green/Amber/Orange/Red 予算ペーシング、`<= 5s` グローバルキルスイッチ（`os.killpg` + ボード一時停止）、`$0.00` `cns reflex` 反応型ツリー、SHA-256 固定 `cns skills`、ネイティブ `cns acp serve` JSON-RPC 2.0 アダプター、SuperPlane × `Verified by SwarmCNS` 連携。
 
-- **`v1.6.0` — オープンソース AI ソフトウェアファクトリー・コントロールプレーン（[`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)）：** ローカルハイブリッド `eos recall`（2 表 FTS5＋45 日減衰＋2 ホップグラフ橋渡し）、読み取り専用 `wake_on:` 条件トリガー（`DOC-16`）、2 ロールスタック `eos bakeoff`（`1200×630` SVG スコアカード）、Holdout Scenarios（`verify --holdout`）、型付きペルソナ（`can_edit_code: false`）、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `eos sim-lab`、`eos top --portfolio`、OTLP/OpenCode/Devin FinOps、`zed`/`goose`/`amp` プリセット。
+- **`v1.6.0` — オープンソース AI ソフトウェアファクトリー・コントロールプレーン（[`CHANGELOG.md#160--2026-12-09`](../../CHANGELOG.md#160--2026-12-09)）：** ローカルハイブリッド `cns recall`（2 表 FTS5＋45 日減衰＋2 ホップグラフ橋渡し）、読み取り専用 `wake_on:` 条件トリガー（`DOC-16`）、2 ロールスタック `cns bakeoff`（`1200×630` SVG スコアカード）、Holdout Scenarios（`verify --holdout`）、型付きペルソナ（`can_edit_code: false`）、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `cns sim-lab`、`cns top --portfolio`、OTLP/OpenCode/Devin FinOps、`zed`/`goose`/`amp` プリセット。
 
-- **`v1.5.0`–`v1.5.2` — セキュリティ監査・ユニバーサル `Verified by SwarmCNS` バッジ & パワーフリートパック（[`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)）：** 全体横断の `exclude_private` 統一、直接プッシュ＆リリース向け `Verified by SwarmCNS` バッジ、ネイティブ Git worktree（`claim --worktree`）、`eos rewind` ネガティブメモリ、`eos top` ターミナルコントロールルーム、実証 FinOps リーダーボード、ネイティブ `/eos*` スラッシュコマンド。
+- **`v1.5.0`–`v1.5.2` — セキュリティ監査・ユニバーサル `Verified by SwarmCNS` バッジ & パワーフリートパック（[`CHANGELOG.md#152--2026-12-09`](../../CHANGELOG.md#152--2026-12-09)）：** 全体横断の `exclude_private` 統一、直接プッシュ＆リリース向け `Verified by SwarmCNS` バッジ、ネイティブ Git worktree（`claim --worktree`）、`cns rewind` ネガティブメモリ、`cns top` ターミナルコントロールルーム、実証 FinOps リーダーボード、ネイティブ `/cns*` スラッシュコマンド。
 
-- **`v1.0.0`–`v1.4.0` — PR 証明パケット・`eos init`・`eos replay`・クロスモデルゲート・トラッカー & 14 言語 RTL UI（[`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)）：** 5 行の `Verified by SwarmCNS` PR 証明アクション、10 秒 `uvx swarmcns init`、ゼロ CDN `eos replay` ビルドムービー、オプトイン `Writer != Auditor`、PyPI パッケージ + マーケットプレイスバンドル、Jira/Linear/Trello/Notion/Salesforce/Sentry 同期、`/fork` 安全性（`ForkedSessionError`）、14 言語 RTL ダッシュボード。
+- **`v1.0.0`–`v1.4.0` — PR 証明パケット・`cns init`・`cns replay`・クロスモデルゲート・トラッカー & 14 言語 RTL UI（[`CHANGELOG.md#140--2026-12-09`](../../CHANGELOG.md#140--2026-12-09)）：** 5 行の `Verified by SwarmCNS` PR 証明アクション、10 秒 `uvx swarmcns init`、ゼロ CDN `cns replay` ビルドムービー、オプトイン `Writer != Auditor`、PyPI パッケージ + マーケットプレイスバンドル、Jira/Linear/Trello/Notion/Salesforce/Sentry 同期、`/fork` 安全性（`ForkedSessionError`）、14 言語 RTL ダッシュボード。
 
 技術詳細とリリース履歴の全文：**[CHANGELOG.md](../../CHANGELOG.md)** · **[最新リリース](https://github.com/swarmcns/swarmcns/releases/latest)**
 
@@ -212,9 +212,9 @@ SwarmCNS のコアはプレーンな Git ネイティブカード、ストリー
 
 ### 方法 B：手動セットアップ（ステップバイステップ CLI）
 
-#### 1. プロジェクトへ SwarmCNS をインストールする（10 秒 `eos init` または PyPI / `install.py`）
+#### 1. プロジェクトへ SwarmCNS をインストールする（10 秒 `cns init` または PyPI / `install.py`）
 
-`uvx swarmcns init`（`eos init` — 安全な読み取り専用リポジトリ X-Ray、`gemini-cli` を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--uninstall`）で任意の Git リポジトリを 10 秒でブートストラップするか、PyPI から `eos` および `cns-mcp` をグローバルインストール（`pip install swarmcns`）するか、既存の `AGENTS.md` を一切上書きせずに完全な自己完結型 SwarmCNS ランタイムをリポジトリへコピーできます：
+`uvx swarmcns init`（`cns init` — 安全な読み取り専用リポジトリ X-Ray、`gemini-cli` を含む 13 クライアント対応の可逆 `<!-- eos:start -->` マーカー、`--uninstall`）で任意の Git リポジトリを 10 秒でブートストラップするか、PyPI から `eos` および `cns-mcp` をグローバルインストール（`pip install swarmcns`）するか、既存の `AGENTS.md` を一切上書きせずに完全な自己完結型 SwarmCNS ランタイムをリポジトリへコピーできます：
 
 ```sh
 # 10 秒オンボーディング（まず読み取り専用 X-Ray をプレビューするか、PyPI からスタンドアロン CLI を導入）
@@ -224,45 +224,45 @@ pip install swarmcns
 
 ```sh
 # プレーンインストール — 完全な SwarmCNS ランタイムのみ、サンプルカードなし（既存リポジトリに推奨）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 
-# スターターインストール — 4枚のオンボーディング用サンプルエピック（specs/EPIC_000_EOS + specs/CNS_HOME.md）を追加
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+# スターターインストール — 4枚のオンボーディング用サンプルエピック（specs/EPIC_000_CNS + specs/CNS_HOME.md）を追加
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # オプションのドメインモジュール（複数指定可: autopilot, experiments, github_bridge, lean, ops, releases, theory, trackers）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 
-# オプションのグローバルトラスト CLI（~/.eos/bin/eos）と IDE プラグインバンドル（antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp | gemini）
-python3 /path/to/eos/scripts/install_global.py
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+# オプションのグローバルトラスト CLI（~/.cns/bin/cns）と IDE プラグインバンドル（antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp | gemini）
+python3 /path/to/swarmcns/scripts/install_global.py
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 ```
 
-SwarmCNS が生成するローカルファイルを `.gitignore` に追加します（または `python3 eos/epic.py doctor --fix-gitignore` を実行します）。
+SwarmCNS が生成するローカルファイルを `.gitignore` に追加します（または `python3 cns/epic.py doctor --fix-gitignore` を実行します）。
 
 ```gitignore
-.eos-site/
-.eos-chat/
-.eos-board/
-.eos-local/
-**/.eos.lock
-eos/eos_local_streams.yaml
+.cns-site/
+.cns-chat/
+.cns-board/
+.cns-local/
+**/.cns.lock
+cns/cns_local_streams.yaml
 ```
 
 #### 2. 1 日目の基本ワークフロー（インストール後）
 
-低レベルなカードコマンドを手打ちして SwarmCNS を管理する必要はありません。`eos/CNS_AGENT_RULES.md` をツール（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc`）に組み込めば、コーディングエージェントが `claim`、`release`、`comment`、`validate` を自動で実行します：
+低レベルなカードコマンドを手打ちして SwarmCNS を管理する必要はありません。`cns/CNS_AGENT_RULES.md` をツール（`AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/cns.mdc`）に組み込めば、コーディングエージェントが `claim`、`release`、`comment`、`validate` を自動で実行します：
 
 1. **既存リポジトリへの導入 — またはエージェントとの新規プロジェクト計画：**
    - **既存コードベース：** コーディングエージェントに **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** を貼り付けると、既存の PRD・ロードマップ・コードを読み取り、既存ドキュメントをリネームせずにアクティブな作業を SwarmCNS エピックへ整理します（[既存リポジトリ導入ハンドブック](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
    - **新規プロジェクト：** 作りたいものをコーディングエージェントに伝え、最初のエピック・スペック・作業カードを作成させます。設計の重要度が高い場合は **Crucible**（並列スペシャリストによるセキュリティ／アーキテクチャ／UX レビュー）や組み込みの `hardened-epic` ブループリントを呼び出します（[ベストプラクティス & Crucible ハンドブック](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)）。
-2. **ライブダッシュボードを開く：** ローカルの書き込み可能ダッシュボード（または `scripts/install_global.py` 実行後に `~/.eos/bin/eos` 経由でマルチリポジトリ・ポートフォリオモード）を起動し、サブウェイマップの確認、ドラッグ操作によるカンバンキューの優先順位付け、保留中の判断（Decisions）の承認を行います：
+2. **ライブダッシュボードを開く：** ローカルの書き込み可能ダッシュボード（または `scripts/install_global.py` 実行後に `~/.cns/bin/cns` 経由でマルチリポジトリ・ポートフォリオモード）を起動し、サブウェイマップの確認、ドラッグ操作によるカンバンキューの優先順位付け、保留中の判断（Decisions）の承認を行います：
 
 ```sh
 # 単一リポジトリのダッシュボード（ループバック 127.0.0.1 専用）
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # マルチリポジトリ・ポートフォリオダッシュボード（scripts/install_global.py が必要）
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
 3. **コーディングエージェントまたは並列エージェントを起動する：** コーディングエージェント — あるいは並列マルチエージェントタスク（Claude Code / Codex / Cursor のサブエージェント、Antigravity `/swarm`、マルチ IDE の Metaswarm など） — に、`specs/CNS_HOME.md` から着手可能な作業を取りに行くよう指示します。SwarmCNS が裏側でアトミックなカードロック、宣言済みファイルスコープ、追記専用の決定記録、ハッシュ結合された証跡、厳格な検証を自動的に処理します。
@@ -290,16 +290,16 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 ```sh
 # 1. 最新の SwarmCNS リリースを取得（PyPI からインストールした場合は `pip install -U swarmcns` を実行）
-git -C /path/to/eos pull
+git -C /path/to/swarmcns pull
 
 # 2. 1 コマンドでリポジトリを高速アップグレード（クイックドクターとリポジトリ単位の FinOps 更新を含む）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
 
-# 3. グローバル信頼済み CLI（~/.eos/bin/eos）とインストール済みの IDE プラグインを更新
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+# 3. グローバル信頼済み CLI（~/.cns/bin/cns）とインストール済みの IDE プラグインを更新
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins
 
 # 4. ローカルダッシュボードを再起動してアップグレード後の UI を読み込む（FinOps に 1 クリックの「IDE コストを取り込む」を追加）
-cd /path/to/your-repo && python3 eos/epic.py site serve --writable
+cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 ```
 
 ### 公式 IDE プラグイン vs. リポジトリインストール（競合ゼロ）
@@ -308,23 +308,23 @@ SwarmCNS は重複しない 3 つの独立したレイヤーで構成されて�
 
 | レイヤー | 場所 | 提供されるもの | アップグレード方法 |
 | :--- | :--- | :--- | :--- |
-| **1. リポジトリごとのランタイム** | `<repo>/eos/` | リポジトリローカルの CLI、ルール（`eos/CNS_AGENT_RULES.md`）、テンプレート、ブループリント、ローカルダッシュボード | `scripts/install.py --destination <repo> --upgrade` |
-| **2. グローバルトラスト CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
-| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/eos/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.amp/`） | SwarmCNS の 67 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**16 個のネイティブ `/eos*` スラッシュコマンド**（`/cns-panel`、`/cns-flow`、`/cns-design`、`/cns-govern` 含む） + **`17` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
+| **1. リポジトリごとのランタイム** | `<repo>/cns/` | リポジトリローカルの CLI、ルール（`cns/CNS_AGENT_RULES.md`）、テンプレート、ブループリント、ローカルダッシュボード | `scripts/install.py --destination <repo> --upgrade` |
+| **2. グローバルトラスト CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | マルチリポジトリ・ポートフォリオダッシュボード、外部リポジトリのゼロトラスト検証、ライブ MCP サーバーバイナリ | `scripts/install_global.py --upgrade` |
+| **3. 公式 IDE プラグイン** *（任意・推奨）* | `~/.gemini/config/plugins/cns/`（または `~/.claude/`、`~/.cursor/`、`~/.codex/`、`~/.config/opencode/`、`~/.cline/`、`~/.roo/`、`~/.config/zed/`、`~/.config/goose/`、`~/.amp/`） | SwarmCNS の 67 ツール（`cos`）構成 **参謀長 MCP** サーバーをすべてのワークスペースに自動登録し、**16 個のネイティブ `/cns*` スラッシュコマンド**（`/cns-panel`、`/cns-flow`、`/cns-design`、`/cns-govern` 含む） + **`17` 個のスキル**（常時コンテキスト肥大化ゼロ）と 8 行のポインタルールを追加 | `scripts/install_plugin.py --target all --upgrade` *（または `install_global.py` に `--upgrade-plugins` を指定）* |
 
-- **すでにリポジトリごとに SwarmCNS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `eos/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code、Zed、Goose、Amp、または Hermes** に `~/.eos/bin/eos mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な SwarmCNS チェックリストをオンデマンドで読み込みます。
+- **すでにリポジトリごとに SwarmCNS をインストールしているのにプラグインも入れる理由は？** リポジトリインストールはプロジェクト内のローカル `cns/` ファイルをエージェントに提供します。一方プラグインは、*すべての*リポジトリを横断して **Antigravity、Claude Code、Cursor（Grok Build）、Codex、OpenCode、Cline、Roo Code、Zed、Goose、Amp、または Hermes** に `~/.cns/bin/cns mcp serve --profile cos` を自動接続し、各ターンの前に未読の Antigravity ボード指示を自動プッシュするとともに、常時読み込みのグローバルルール予算を消費する代わりに詳細な SwarmCNS チェックリストをオンデマンドで読み込みます。
 - **6 エコシステムのマーケットプレイス & レジストリ対応：** ローカルインストーラー（`scripts/install_plugin.py`）に加え、SwarmCNS は **Antigravity**、**Claude Code**（`/plugin marketplace add swarmcns/swarmcns`）、**Cursor / Grok Build**（[.cursor-plugin/plugin.json](../../.cursor-plugin/plugin.json)）、**OpenAI Codex / `skills.sh`**（`npx skills add swarmcns/swarmcns`）、**Nous Research Hermes**（[plugins/hermes-swarmcns/README.md](../../plugins/hermes-swarmcns/README.md)）、および **Official MCP Registry**（[server.json](../../server.json)）向けのネイティブマニフェストを同梱しています。
-- **プラグインを更新する前にリポジトリ／グローバル CLI をアップデートした場合は？** 何も壊れません — プラグインの MCP 設定は `~/.eos/bin/eos` をライブ実行し、8 行のポインタルールは各リポジトリ自身の `eos/CNS_AGENT_RULES.md` へ直接委譲します。古くなり得るのは任意の `eos-workflow` スキルコピーだけであり、`epic.py doctor` の **`DOC-10`**（および `install_global.py --upgrade`）がインストール済み IDE 全体で更新可能になったことを自動通知します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
+- **プラグインを更新する前にリポジトリ／グローバル CLI をアップデートした場合は？** 何も壊れません — プラグインの MCP 設定は `~/.cns/bin/cns` をライブ実行し、8 行のポインタルールは各リポジトリ自身の `cns/CNS_AGENT_RULES.md` へ直接委譲します。古くなり得るのは任意の `eos-workflow` スキルコピーだけであり、`epic.py doctor` の **`DOC-10`**（および `install_global.py --upgrade`）がインストール済み IDE 全体で更新可能になったことを自動通知します（[IDE プラグイン & GitHub ブリッジハンドブック](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)）。
 
 ```sh
-# 1. グローバルトラスト CLI（~/.eos/bin/eos）を一度インストール
-python3 /path/to/eos/scripts/install_global.py
+# 1. グローバルトラスト CLI（~/.cns/bin/cns）を一度インストール
+python3 /path/to/swarmcns/scripts/install_global.py
 
 # 2. お使いのツール向け IDE プラグインをインストール（antigravity | claude | cursor | codex）
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 
 # 3. その後、導入済みのすべての IDE プラグインを 1 コマンドで更新（未使用の IDE には一切触れません）
-python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
+python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### ワークフローを選ぶ（7 つのクイックスタート・ランブック）
@@ -379,23 +379,23 @@ SwarmCNS はプレーンな Git ファイルで構成されているため、**A
 
 ```sh
 # 1. エピック番号や未作成のファイルパスをアトミックに予約
-python eos/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
-python eos/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer"
+python cns/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
+python cns/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer"
 
 # 2. 宣言したファイルスコープとともにカードをアトミックにクレーム
-python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
-python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
+python cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
+python cns/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
 
 # 3. チャットや IDE を横断してスレッド付きメッセージで協調
-python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload?"
-python eos/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — frozen on feat/s1-02."
-python eos/epic.py board read --for antigravity-1 --unread --kind answer
+python cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload?"
+python cns/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — frozen on feat/s1-02."
+python cns/epic.py board read --for antigravity-1 --unread --kind answer
 
 # 4. main に触れずにノート PC 間でプレゼンスとメッセージを同期
-python eos/epic.py board sync
+python cns/epic.py board sync
 
 # 5. 完了したらクリーンにリリース
-python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 ```
 
 ### 並列協調が安全に保たれる仕組み
@@ -424,18 +424,18 @@ python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Ver
 python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 # 2. AI IDE で開く・Metaswarm に参加する「前」に外部リポジトリを検証
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 3. リーダーの招待で参加（保守的な上限 + コンテナサンドボックスを設定）し、内部で安全に作業
-~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
-~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
-~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+~/.cns/bin/cns team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.cns/bin/cns sandbox init-devcontainer --repo /path/to/external-repo
+~/.cns/bin/cns sandbox shell --repo /path/to/external-repo
 
 # 4. 直近 24 時間の貢献使用量と予算を確認
-~/.eos/bin/eos usage show --repo /path/to/external-repo
+~/.cns/bin/cns usage show --repo /path/to/external-repo
 ```
 
-- **信頼できないリポジトリのコードは絶対に実行しない：** 読み取り専用のグローバルインストールから `~/.eos/bin/eos` を実行することで、開く前に SwarmCNS がリポジトリのマニフェストハッシュを検証し、Git フック、IDE タスク、DevContainer、MCP 設定、ルールファイルに隠れた罠がないかスキャンします（[セキュリティモデル](../../SECURITY.md)）。
+- **信頼できないリポジトリのコードは絶対に実行しない：** 読み取り専用のグローバルインストールから `~/.cns/bin/cns` を実行することで、開く前に SwarmCNS がリポジトリのマニフェストハッシュを検証し、Git フック、IDE タスク、DevContainer、MCP 設定、ルールファイルに隠れた罠がないかスキャンします（[セキュリティモデル](../../SECURITY.md)）。
 - **参加者にはデフォルトでコンテナサンドボックスを有効化：** 人間が明示的にオプトアウトしない限り、協力者のタスクは堅牢化されリソース制限された Docker / DevContainer サンドボックス内で実行されます（Cognition Devin、OpenHands、Cursor Cloud Agents、Codex Cloud、GitHub Codespaces、クラウド GPU ポッドも自動検出）（[クラウドワーカー & サンドボックスハンドブック](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [サンドボックス例](../../examples/zero-trust-sandbox/README.md)）。
 - **組み込みのフリーロード防止 & カード単位の予算管理：** 同時稼働エージェント数、カード数、トークン数、ドル支出の 24 時間ローリング上限をカード単位予算と併用して強制し、共有スウォームがアカウント予算を意図せず使い切るのを防ぎます。
 
@@ -445,7 +445,7 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 ## ネイティブ MCP サーバー・マスターオーケストレーター・アラート連携
 
-SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバー**（`eos mcp serve`）と、オプションの **Metaswarm マスターオーケストレーター** が同梱されています。Node やサードパーティ SDK なしで、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**OpenAI Codex**、**Gemini CLI**（メール取り込み経由の Google Workspace Gemini 含む）、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、あるいはカスタムフレームワーク（**Factory**、**Google Jules**、**LangGraph**、**CrewAI**、**PydanticAI**、**Repomix**、**DeepWiki**、**Alook/Discord**、**The Harness**）など、MCP 対応の任意のアシスタントやエージェントハブを、1 つまたは複数のリポジトリを統括する**参謀長（Chief of Staff, CoS）**として接続できます。
+SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバー**（`cns mcp serve`）と、オプションの **Metaswarm マスターオーケストレーター** が同梱されています。Node やサードパーティ SDK なしで、**OpenClaw**、**Claude Desktop / Cowork**、**Antigravity**、**Claude Code**、**OpenAI Codex**、**Gemini CLI**（メール取り込み経由の Google Workspace Gemini 含む）、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**VS Code / GitHub Copilot**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、あるいはカスタムフレームワーク（**Factory**、**Google Jules**、**LangGraph**、**CrewAI**、**PydanticAI**、**Repomix**、**DeepWiki**、**Alook/Discord**、**The Harness**）など、MCP 対応の任意のアシスタントやエージェントハブを、1 つまたは複数のリポジトリを統括する**参謀長（Chief of Staff, CoS）**として接続できます。
 
 - **リアルタイムデスクトップ・Webhook・モバイルアラート：** ダッシュボードヘッダーの **`🔔 Alerts`** を有効にするとブラウザデスクトップ通知を受け取れます。さらに、Zapier / IFTTT / n8n / Make / Slack / Discord / PagerDuty 向けのローカル専用・署名付きアウトバウンド Webhook（`epic.py notify`）を設定したり、OpenClaw の Telegram / WhatsApp / Slack / Discord リレーと SwarmCNS MCP を組み合わせて双方向モバイル承認を実現したりできます（[Webhooks & 自動化ブリッジハンドブック](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [参謀長 MCP ハンドブック](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)）。
 
@@ -455,11 +455,11 @@ SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバ
 | :--- | :--- | :--- |
 | **常駐型・参謀長ハブ** | **OpenClaw** *（Telegram、WhatsApp、Slack、Discord、Web UI から 24/7 で SwarmCNS を操作）* | `--client openclaw` → `~/.openclaw/openclaw.json`（`mcp.servers`） |
 | **デスクトップ・エグゼクティブアシスタント** | **Claude Desktop / Claude Cowork**、**Antigravity** *（運用チャット + `/schedule`）* | `--client claude` または `--client antigravity`（`mcpServers`） |
-| **エージェント型コーディング IDE / CLI** | **Claude Code**、**Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、**VS Code / GitHub Copilot**、**OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode`（Gemini CLI は `~/.gemini/settings.json`、VS Code は `servers`、Codex は `~/.codex/config.toml` の `[mcp_servers.eos]`） |
+| **エージェント型コーディング IDE / CLI** | **Claude Code**、**Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*、**Gemini CLI**、**Grok Build（Cursor）**、**OpenCode**、**Cline**、**Roo Code**、**Windsurf**、**Zed**、**Block Goose**、**Sourcegraph Amp**、**VS Code / GitHub Copilot**、**OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode`（Gemini CLI は `~/.gemini/settings.json`、VS Code は `servers`、Codex は `~/.codex/config.toml` の `[mcp_servers.cns]`） |
 | **カスタムエージェントフレームワーク** | **LangGraph**、**CrewAI**、**PydanticAI**、**OpenAI / Anthropic Agent SDK**、社内オーケストレーター | `--client generic`（標準ローカル `stdio` JSON-RPC 2.0） |
 
 > [!TIP]
-> **マルチリポジトリ参謀長コントロールプレーン：** 同じクライアントに複数の名前付き MCP エントリ（例：`eos-app`、`eos-api`、`eos-research`）を登録すると、1 人のエグゼクティブアシスタントが 1 つのチャットからポートフォリオ全体の状況把握、バグ起票、スウォーム調整を行えます。
+> **マルチリポジトリ参謀長コントロールプレーン：** 同じクライアントに複数の名前付き MCP エントリ（例：`cns-app`、`cns-api`、`cns-research`）を登録すると、1 人のエグゼクティブアシスタントが 1 つのチャットからポートフォリオ全体の状況把握、バグ起票、スウォーム調整を行えます。
 
 ### 参謀長 & マスターオーケストレーターができること
 
@@ -472,25 +472,25 @@ SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバ
 
 ```sh
 # 標準 mcpServers JSON（Claude Desktop、Antigravity、Claude Code、Cursor、Windsurf、generic）
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos
 
 # Cognition Devin、Gemini CLI、Codex、OpenCode、Cline、Roo Code、Zed、Goose、または Amp
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client zed
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client goose
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client amp
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client codex
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client zed
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client goose
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client amp
 
 # 専用の書き込み専用ブラインド受信プロファイル（1 ツール：eos_intake_add、読み取り・リソース面 0）
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
 
 # OpenClaw（~/.openclaw/openclaw.json -> transport: "stdio" 付き mcp.servers）
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
 
 # VS Code / GitHub Copilot（ユーザー mcp.json -> type: "stdio" 付き servers）
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
 生成されたブロックをユーザーレベルの MCP クライアント設定に貼り付けます：
@@ -498,8 +498,8 @@ SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバ
 ```json
 {
   "mcpServers": {
-    "eos": {
-      "command": "~/.eos/bin/eos",
+    "cns": {
+      "command": "~/.cns/bin/cns",
       "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
     }
   }
@@ -513,12 +513,12 @@ SwarmCNS には **依存関係ゼロの Model Context Protocol（MCP）サーバ
 | プロファイル | 許可されるツール階層 | 想定ロール |
 | :--- | :--- | :--- |
 | **`readonly`** | `read`（`eos_overview`, `eos_ready`, `eos_card_read`, `eos_search`, `eos_recall_related`, `eos_autopilot_status`, `eos_backlog_hygiene`, `eos_bulk_preview`, `eos_reflex_status`, `eos_models_status`, `eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`, `eos_skills_status`, `eos_skills_catalog_search`, `eos_cross_repo_status`, `eos_mandate_check_change`, `eos_board_snapshot`, `eos_verify_repo`, `eos_trust_status`, `eos_usage_show`, `eos_validate`, `eos_check_rules`, `eos_sentinel_check`, `eos_orchestrator_tick`, `eos_ops_due`, `eos_notify_status`, `eos_get_card_dirty_diff`, `eos_check_pr_proof`, `eos_list_worktrees`, `eos_worktree_status`, `eos_finops_leaderboard`）＋ `8` つのプライバシーフィルタ済み `eos://` リソース | ステータスダッシュボード、`O(N)` GraphRAG 検索（`eos_recall_related`）、バックログ整理＆一括プレビュー（`eos_backlog_hygiene`, `eos_bulk_preview`）、ペルソナ／チーム／ワークフロー検査（`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`）、モデルルーター検査（`eos_models_status`）、クロスリポジトリ状態（`eos_cross_repo_status`）、`L0..L4` ポリシーチェック（`eos_mandate_check_change`）、Autopilot／反応ツリー／スキル／カタログ検査、PR 証明準備状況、リンク済み worktree 検査、FinOps リーダーボード、ダーティ worktree 差分検査、Webhook ステータス、ルール／センチネル／オーケストレーター監視、読み取り専用監査（`33` ツール） |
-| **`owner_readonly`** | `read`（同一の `33` 読み取り専用ツール）＋オーナー承認済みプライベートストリーム読み取りアクセス & `8` `eos://` リソース | 強化ループバック HTTP MCP（`eos mcp serve --transport http`）+ ゼロオープンポート Cloudflare Tunnel 経由のリモート個人アシスタント向け（`33` ツール；書き込みゼロ） |
+| **`owner_readonly`** | `read`（同一の `33` 読み取り専用ツール）＋オーナー承認済みプライベートストリーム読み取りアクセス & `8` `eos://` リソース | 強化ループバック HTTP MCP（`cns mcp serve --transport http`）+ ゼロオープンポート Cloudflare Tunnel 経由のリモート個人アシスタント向け（`33` ツール；書き込みゼロ） |
 | **`inbox_only`** | `inbox_write`（`eos_intake_add` のみ、`eos://` リソース 0 件） | Cloudflare Email Worker、`support@swarmcns.ai` バックオフィス、Google Workspace Gemini、Webhook リレー向けの書き込み専用ブラインド受信 — リポジトリ読み取り表面積ゼロ（`1` ツール） |
 | **`cos`** *（デフォルト）* | `read` + `cos_write` + `inbox_write`（`eos_intake_add`, `eos_new_card`, `eos_bug`, `eos_comment`, `eos_inbox_add`, `eos_inbox_ack`, `eos_board_post`, `eos_pause`, `eos_resume`, `eos_checkpoint`, `eos_usage_record`, `eos_sentinel_set`, `eos_adjudicate_conflict`, `eos_skeptic_audit`, `eos_promote_card`, `eos_worktree_gc`, `eos_rewind_card`, `eos_kill_switch_trigger`, `eos_reflex_tick`, `eos_knowledge_flag`, `eos_mandate_propose_amendment`, `eos_mandate_decide`, `eos_mandate_cosign`, `eos_decision_resolve`, `eos_request_human_permission`, `eos_intake_reply_draft`, `eos_card_archive`, `eos_card_unarchive`, `eos_card_trash`, `eos_card_restore`, `eos_email_draft_outbound`, `eos_email_send_outbound`, `eos_email_process_owner`, `eos_skills_propose_external`） | 参謀長オーケストレーション — カード起票、ブラインド受信、検疫済み外部スキル提案（`EXTPROP-*`）、アトミックなバックログ昇格、worktree GC、リセット前アーカイブ付きリワインド、可逆カードアーカイブ／ゴミ箱、受信箱指示、ボード投稿、一時停止／再開、`<= 5s` キルスイッチ、ポリシー提案、`DEC-*` 解決、`wait-human`、`$0` 返信ドラフト、Owner Email-to-CoS、センチネル、競合裁定、スケプティック QA（`67` ツール） |
 | **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim`（`eos_claim`, `eos_release`） | 認可済みワークスペース内の実行エージェント（`69` ツール；`openWorldHint` + `structuredContent` 付き MCP `2025-06-18` `ToolAnnotations`、型付き `effect_class` + `outcome_state`、すべての安全・憲法・クオータゲートを適用） |
 
-- **ユーザー登録のみ & 強化ループバック HTTP：** SwarmCNS MCP は常に個人用クライアント設定へ `~/.eos/bin/eos` を指す形で登録し、信頼できない `.mcp.json` を自動実行しないでください（`/freeze` や読み取り専用ペルソナの横でルート書き込み権限のある `filesystem`/`git` サーバーを兄弟 `.mcp.json` が同時マウントしている場合、`eos doctor` / `eos guard` が警告します）。リモート個人アシスタントには `eos mcp serve --transport http`（厳格ループバックバインド + `0o600` SHA-256 Bearer トークン + `60 req/min` レート制限）を使用してください。
+- **ユーザー登録のみ & 強化ループバック HTTP：** SwarmCNS MCP は常に個人用クライアント設定へ `~/.cns/bin/cns` を指す形で登録し、信頼できない `.mcp.json` を自動実行しないでください（`/freeze` や読み取り専用ペルソナの横でルート書き込み権限のある `filesystem`/`git` サーバーを兄弟 `.mcp.json` が同時マウントしている場合、`cns doctor` / `cns guard` が警告します）。リモート個人アシスタントには `cns mcp serve --transport http`（厳格ループバックバインド + `0o600` SHA-256 Bearer トークン + `60 req/min` レート制限）を使用してください。
 - **人間専用の憲法・安全回避操作は非公開（`HUMAN_ONLY_ESCAPE_TOOLS`）：** `eos_trash_purge`、`eos_policy_activate`、`eos_mandate_steer`、`eos_decision_resolve_human`、`eos_decision_rollback`、`eos_override_skeptic`、`eos_skip_skeptic`、`eos_skill_admit_external`、ライブ送信（`eos_intake_reply_send`, `eos_github_reply_send`, `eos_email_send`）、サンドボックス解除、クオータ上書き、危険カード承認、チーム除名は `tools/list` から除外され、全 `5` プロファイルで無条件拒否されます（`eos_release` はオーバーライド引数を一切受け付けません）。
 
 [↑ 目次へ戻る](#目次)
@@ -615,7 +615,7 @@ python3 framework/epic.py site serve --repo examples/showcase-demo --port 8766
 
 </details>
 
-### 設定（Settings）、ストリームガバナンス & オプションのモデルルーティング（`eos models`）
+### 設定（Settings）、ストリームガバナンス & オプションのモデルルーティング（`cns models`）
 SwarmCNS 組み込みの `$0` オフラインローカルモードを使うか、生の API キーではなく環境変数名のみを使用して Ollama、LM Studio（1 クリックモデル検出付き）、OpenRouter、OpenAI、Anthropic、Gemini、DeepSeek、xAI / Grok、Groq、Mistral、またはカスタム OpenAI 互換エンドポイント（`12` プリセット）にまたがるオプションのタスク別ルーティングを構成できます（[モデルルーティング & API キーハンドブック](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [ユーザーガイド](../../docs/USER_GUIDE.md)）。**設定 → ストリーム（Settings → Streams）** でストリーム単位のプレフィックス（`card_id_prefix`）と品質チェック（`skeptic_policy`）を管理できます。
 
 ![SwarmCNS ダッシュボード 設定とモデル構成](../../docs/images/dashboard-settings.png)
@@ -636,7 +636,7 @@ SwarmCNS 組み込みの `$0` オフラインローカルモードを使うか�
 
 ## 形式的検証とエンジニアリングガードレール
 
-**インストールされた利用者側 `eos/` コピーは、厳格に依存関係ゼロ（Python 3.10+ 標準ライブラリ + `PyYAML` のみ）を維持します。** 一方 SwarmCNS ソースリポジトリ内部では、すべての重要なロック、並行処理プロトコル、セキュリティゲートが CI 上の 4 つの層で機械的に検証されています（[.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）：
+**インストールされた利用者側 `cns/` コピーは、厳格に依存関係ゼロ（Python 3.10+ 標準ライブラリ + `PyYAML` のみ）を維持します。** 一方 SwarmCNS ソースリポジトリ内部では、すべての重要なロック、並行処理プロトコル、セキュリティゲートが CI 上の 4 つの層で機械的に検証されています（[.github/workflows/formal.yml](../../.github/workflows/formal.yml) · [形式的検証ハンドブック](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)）：
 
 - **TLA+ 並行処理モデル（`formal/tla/`）：** 10 個の網羅的 TLC モデル（`20` 個の Fixed+Buggy 設定、`2,992,338` Fixed 状態 / `2,994,940` 総状態）がデッドロックフリーのロッキング、クレーム不変性、一時停止／再開の因果的優位性、招待取り消し、クロスリポジトリ CSRF 分離、worktree/リワインド事前クレームエポック安全性、Autopilot キルスイッチ & 有界自己修復ループ（`EOSAutopilotSelfHealLoop.tla`）、古いロック修復（`EOSStaleLockRace.tla`）、ポリシーエポック／決定ブロック（`EOSPolicyEpochDecisionBlock.tla`）、およびリモート Git CAS リースフェンシング（`EOSRemoteCasLease.tla`）を検証 — それぞれ実際のバグを捕捉できることを証明する意図的に壊された `_Buggy` 反例と対になっています。
 - **Lean 4 決定マトリクス証明（`formal/lean/`）：** 稼働中の Python セキュリティ・ガバナンス・認可テーブルが **63 個の Lean 4 モジュール（`550` の公開定理**、`462` `decide`、`164` 非公開、`714` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）へ自動エクスポートされ、PR ごとに乖離を検査します。
@@ -650,7 +650,7 @@ SwarmCNS 組み込みの `$0` オフラインローカルモードを使うか�
 | :--- | :--- | :--- |
 | **TLA+ / TLC 並行処理モデル** | [`formal/tla/`](../../formal/tla/) + [`scripts/run_tlc.py`](../../scripts/run_tlc.py)（`EOSClaimReorder.tla`, `EOSControlSync.tla`, `EOSCommunityApplicationFlow.tla`, `EOSPortfolioCsrfIsolation.tla`, `EOSWorktreeRewind.tla`, `EOSAutopilotKillSwitch.tla`, `EOSStaleLockRace.tla`, `EOSAutopilotSelfHealLoop.tla`, `EOSPolicyEpochDecisionBlock.tla`, `EOSRemoteCasLease.tla`） | **`EOSClaimReorder_Fixed.cfg`：** `11,448` 状態 **PASS**（`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`）；`_Buggy` は `22` 状態で `NoNestedLockDeadlock` を捕捉。<br>**`EOSControlSync_Fixed.cfg`：** `2,922,408` 状態 **PASS**（`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`）；`_Buggy` は `1,824` 状態で `PauseBeatsConcurrentResume` を捕捉。<br>**`EOSCommunityApplicationFlow_Fixed.cfg`：** `401` 状態 **PASS**；`_Buggy` は `192` 状態で `RevokedNeverReplaysInvite` を捕捉。<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`：** `270` 状態 **PASS**；`_Buggy` は `39` 状態で `NoCrossRepoCsrfMutation` を捕捉。<br>**`EOSRemoteCasLease_Fixed.cfg`：** `4,568` 状態 **PASS**；`_Buggy` は `24` 状態で `InvSingleActiveFencedWriter` 違反を捕捉。<br>**`EOSWorktreeRewind_Fixed.cfg`**、**`EOSAutopilotKillSwitch_Fixed.cfg`**、**`EOSStaleLockRace_Fixed.cfg`**、**`EOSAutopilotSelfHealLoop_Fixed.cfg`**、および **`EOSPolicyEpochDecisionBlock_Fixed.cfg`：** すべて **PASS**（失敗する `_Buggy` 反例付き、**`10` モデル / `20` 設定、計 `2,992,338` Fixed 状態 / `2,994,940` 総状態**）。 |
 | **Lean 4 有限決定マトリクス証明** | [`formal/lean/`](../../formal/lean/) + [`scripts/export_cns_tables_to_lean.py`](../../scripts/export_cns_tables_to_lean.py)（`63` モジュール、`lake build`） | 稼働中 Python テーブルから自動エクスポート（`0` 乖離）、**`550` の公開定理**（`462` `decide`、`164` 非公開、`714` 総定理、`0 sorry`、`0 axiom`、Mathlib ゼロ）：`GovernanceMatrix.lean`、`ControlLattice.lean`、`ZeroTrustClaimMatrix.lean`、`McpProfileMatrix.lean`（`owner_readonly` 含む `25` 状態）、`CommunityMembershipMatrix.lean`、`PublicExportFilterMatrix.lean`（`repo_private_streams_always_stripped` を証明する `288` 状態）、`PortfolioHttpGateMatrix.lean`、`LeanProofAuditMatrix.lean`、`OrchestratorAuthorityMatrix.lean`、`WebhookSsrfMatrix.lean`、`SkepticDoneGateMatrix.lean`、`TrackerImportGateMatrix.lean`、`ForkedSessionGateMatrix.lean`、`RetryLoopStallGateMatrix.lean`、`CardPrivacyGateMatrix.lean`、`DirtyDiffGateMatrix.lean`、`BacklogPromotionGateMatrix.lean`、`CrossModelAuditGateMatrix.lean`、`PrProofGateMatrix.lean`、`InitSafetyGateMatrix.lean`、`ReplayExportFilterMatrix.lean`、`McpResourcePrivacyMatrix.lean`、`WorktreeReleaseGateMatrix.lean`、`RewindGateMatrix.lean`、`TopControlGateMatrix.lean`、`FinopsAttributionGateMatrix.lean`、`RecallPrivacyBridgeMatrix.lean`、`RecallEmbeddingSsrfMatrix.lean`、`WakeOnTriggerGateMatrix.lean`、`BakeoffDispatchGateMatrix.lean`、`OtlpReceiverGateMatrix.lean`、`AutopilotCapabilityGateMatrix.lean`、`BudgetPacingBandGateMatrix.lean`、`ReflexDispatchGateMatrix.lean`、`AdmittedSkillPromotionGateMatrix.lean`、`AutopilotDispatchGateMatrix.lean`、`InboxQuarantineGateMatrix.lean`、`EmailIntakeGateMatrix.lean`、`StaleLockRemediationGateMatrix.lean`、`ReleaseGateDriftMatrix.lean`、`FactoryApplyPolicyMatrix.lean`、`MandateEnforcementGateMatrix.lean`、`PolicyAmendmentGateMatrix.lean`、`DecisionBlockGateMatrix.lean`、`SelfHealRetryGateMatrix.lean`、`AutoPrGateMatrix.lean`、`OutboundReplyGateMatrix.lean`、`CrossRepoLinkGateMatrix.lean`、`KnowledgeCurationGateMatrix.lean`、`ControlLoopAuthorityGateMatrix.lean`、`SkillPolicySandboxGateMatrix.lean`、`HumanWaitGateMatrix.lean`、`CapabilityPreflightGateMatrix.lean`、`McpHttpAuthGateMatrix.lean`、`CardArchiveTrashGateMatrix.lean`、`OwnerEmailCosGateMatrix.lean`、`DestructiveGuardGateMatrix.lean`、`VisibilityExceptionGateMatrix.lean`（`384` 状態）、`ModelRoutingBudgetGateMatrix.lean`（`256` 状態）、`ExternalSkillAdmissionGateMatrix.lean`（`192` 状態）、`RemoteCasLeaseGateMatrix.lean`（`256` 状態）、`ForkContributorClaimGateMatrix.lean`（`128` 状態）、および `PlanAndQaGateMatrix.lean`（`256` 状態）。 |
-| **静的 AST & 衛生ラチェット** | [`scripts/check_cns_invariants.py`](../../scripts/check_cns_invariants.py) | `<1s` で stdlib+PyYAML 純粋性、厳格なモジュール分離、`spec_from_file_location` / `importlib` 許可リスト、禁止 LLM SDK ゼロ、危険 API 禁止、`epic_lock`+`board_lock` ネストゼロ（`_repo_claim_lock -> epic_lock`）、ガード／セキュリティ経路での無言 `except Exception: pass` ゼロ、必須 HTTP `POST` セキュリティゲート、SSRF 安全リモート転送 & ループバック OTLP/埋め込み/HTTP-MCP ゲート、憲法 `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、`eval`/正規表現なし述語 AST、`git clean` / `git worktree remove --force` ゼロ、`eos_top.py` 必須 ANSI 除去、CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、動的全言語 `check_dashboard_i18n_parity()`（`2,388` キー／言語 + `KNOWN_MODULES`）、常時有効ルールのコンテキスト予算上限、`.eos-local/` 追跡シークレット／台帳ゼロ、ゼロ CDN/XSS ウィジェット衛生、`PRIV-05`/`PRIV-06` & `ops` PII ガード、TLA+/Lean 同期を強制。 |
+| **静的 AST & 衛生ラチェット** | [`scripts/check_cns_invariants.py`](../../scripts/check_cns_invariants.py) | `<1s` で stdlib+PyYAML 純粋性、厳格なモジュール分離、`spec_from_file_location` / `importlib` 許可リスト、禁止 LLM SDK ゼロ、危険 API 禁止、`epic_lock`+`board_lock` ネストゼロ（`_repo_claim_lock -> epic_lock`）、ガード／セキュリティ経路での無言 `except Exception: pass` ゼロ、必須 HTTP `POST` セキュリティゲート、SSRF 安全リモート転送 & ループバック OTLP/埋め込み/HTTP-MCP ゲート、憲法 `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` 防壁、`eval`/正規表現なし述語 AST、`git clean` / `git worktree remove --force` ゼロ、`eos_top.py` 必須 ANSI 除去、CI 40 文字 SHA 固定（`check_ci_supply_chain_ratchet`）、動的全言語 `check_dashboard_i18n_parity()`（`2,388` キー／言語 + `KNOWN_MODULES`）、常時有効ルールのコンテキスト予算上限、`.cns-local/` 追跡シークレット／台帳ゼロ、ゼロ CDN/XSS ウィジェット衛生、`PRIV-05`/`PRIV-06` & `ops` PII ガード、TLA+/Lean 同期を強制。 |
 | **カオスファジング・Eval ゲート & 負荷シミュレーター** | [`tests/test_chaos_and_sim.py`](../../tests/test_chaos_and_sim.py) + [`tests/test_v191_eval_regression_gate.py`](../../tests/test_v191_eval_regression_gate.py) + [`tests/test_v191_hardening_chaos.py`](../../tests/test_v191_hardening_chaos.py) + [`tests/test_v191_stress_sim_and_wheel_e2e.py`](../../tests/test_v191_stress_sim_and_wheel_e2e.py) + [`tests/test_v120_formal_and_fuzz.py`](../../tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](../../tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](../../tests/test_v140_chaos_fuzz.py) + [`tests/test_worktree_rewind_chaos.py`](../../tests/test_worktree_rewind_chaos.py) + [`tests/test_top_finops_chaos.py`](../../tests/test_top_finops_chaos.py) + [`tests/test_v160_formal_and_chaos.py`](../../tests/test_v160_formal_and_chaos.py) + [`tests/test_v170_formal_and_chaos.py`](../../tests/test_v170_formal_and_chaos.py) + [`tests/test_v18_chaos_fuzz.py`](../../tests/test_v18_chaos_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](../../examples/collision-lab/metaswarm_sim.py) | `256` 操作の決定論的トレースファザー + `1,670+` 回の Webhook SSRF/HMAC & ブリッジプロンプトフェンス試行 + v1.9.1 定量 Eval 回帰ゲート & 敵対的シード済みカオスファズ + v1.9.0 マンデート／憲法／ロールバック／自己修復／サポート／ナレッジファザー + v1.8.0 取り込み／メールブリッジ／古いロック／ファクトリー／リリースゲートカオスファザー + Autopilot/Recall/Worktree/PR Proof カオスファザー + Node UI XSS/レデューサファザー（`120` XSS ペイロード） + **6 つの OS ワーカープロセス**（`623` 操作、`0` 違反） + **12 エージェント worktree 負荷ラボ & 隔離仮想環境ゼロ Mock Wheel Stranger E2E** + **50 エピック / 1,500 カード `--scale-bench`**。 |
 
 </details>
@@ -680,7 +680,7 @@ SwarmCNS はリポジトリ非依存のクリーンな 4 つの指示ファイ�
 | :--- | :--- | :--- |
 | **[`instructions/CNS_AGENT_RULES.md`](../../instructions/CNS_AGENT_RULES.md)** | **必須**コア SwarmCNS 契約 | すべての SwarmCNS リポジトリに組み込みます。再水和（rehydration）、カード、チェックポイント、アトミックロック、オーナー受信箱規律を定義します。 |
 | **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](../../instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** | **任意**エンジニアリングプレイブック | コンテキスト消費ゼロで受動的にインストール。スペック駆動設計、Crucible、形式的検証、軽量ルール階層化を解説。 |
-| **[`instructions/AGENTS.example.md`](../../instructions/AGENTS.example.md)** | スターターリポジトリルールテンプレート | `AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/eos.mdc` にマージします。 |
+| **[`instructions/AGENTS.example.md`](../../instructions/AGENTS.example.md)** | スターターリポジトリルールテンプレート | `AGENTS.md`、`CLAUDE.md`、または `.cursor/rules/cns.mdc` にマージします。 |
 | **[`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md)** | 既存リポジトリ導入プロンプト | コーディングエージェントに貼り付けて、既存ドキュメントを移動せずに SwarmCNS をクリーンに導入します。 |
 
 ### ルールの優先順位と競合リンター（`epic.py check-rules`）
@@ -689,14 +689,14 @@ SwarmCNS が既存の `AGENTS.md`、`CLAUDE.md`、個人用 IDE ルールを上�
 
 ```sh
 # リポジトリのルールとエピック／スペック命名を監査（CI では --strict、個人 IDE ルールを含めるには --include-global）
-python3 eos/epic.py check-rules
-~/.eos/bin/eos check-rules --repo /path/to/repo --include-global --strict
+python3 cns/epic.py check-rules
+~/.cns/bin/cns check-rules --repo /path/to/repo --include-global --strict
 ```
 
 ### ダッシュボードチャットとローリングメモリ
 
 - **導入直後から `$0` でオフライン動作：** ローカルモードでは API キーゼロでライブ SwarmCNS 状態から直接質問に答え、`[Approve & Apply]` 提案を作成します。
-- **独自モデルを持ち込み可能（`eos models`）：** `$0` ローカルモードを維持するか、`0o600` `.eos-local/models.json` に環境変数名のみを指定して Ollama、LM Studio、OpenRouter、OpenAI、Anthropic、Gemini、DeepSeek、xAI / Grok、Groq、Mistral、またはカスタム OpenAI 互換（`12` プリセット）の名前付きプロファイルを構成し、フォールバックチェーンと日次 USD 上限を適用できます（[モデルルーティングハンドブック](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)）。
+- **独自モデルを持ち込み可能（`cns models`）：** `$0` ローカルモードを維持するか、`0o600` `.cns-local/models.json` に環境変数名のみを指定して Ollama、LM Studio、OpenRouter、OpenAI、Anthropic、Gemini、DeepSeek、xAI / Grok、Groq、Mistral、またはカスタム OpenAI 互換（`12` プリセット）の名前付きプロファイルを構成し、フォールバックチェーンと日次 USD 上限を適用できます（[モデルルーティングハンドブック](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)）。
 - **ローリング・フェーズ履歴：** 完了したフェーズをコンパクトなローカル引き継ぎサマリーへ封入することで、長い会話でも高速かつ検索可能な状態を保ちます（[ユーザーガイド](../../docs/USER_GUIDE.md)）。
 
 [↑ 目次へ戻る](#目次)
@@ -707,7 +707,7 @@ python3 eos/epic.py check-rules
 
 通常のソフトウェアプロジェクトでは、オプションモジュールを有効化しなくてもそのまま動作します。特化型のワークフローが必要になったときは、8 つの依存関係ゼロのオプションモジュール（すべて**デフォルトでオフ**、SHA-256 検証済み）を自由に組み合わせられます：
 
-- **`autopilot`** — `<= 5s` ウォッチドッグ終了と予算ペーシングを備えた、隔離された兄弟 Git worktree 内でのローカル・境界付き `eos dispatch` Autopilot 実行を運用（[Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
+- **`autopilot`** — `<= 5s` ウォッチドッグ終了と予算ペーシングを備えた、隔離された兄弟 Git worktree 内でのローカル・境界付き `cns dispatch` Autopilot 実行を運用（[Autopilot・反応ツリー・スキル & ACP ハンドブック](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)）。
 
 - **`theory`** — 理論研究リポジトリ全体で仮説、証明、反証、陳腐化した前提を追跡します（[研究 & 理論ハンドブック](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)）。
 - **`lean`** — ロックされた定義、互いに素なリーフ証明ファイル、自動公理監査を使って、5〜100+ 体のエージェントによる Lean 4 定理証明を協調させます（[Lean 4 証明スウォームハンドブック](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)）。
@@ -721,12 +721,12 @@ SwarmCNS にはさらに **28 個の再利用可能なカードテンプレー�
 
 ```sh
 # オプションモジュール付きでインストールまたはアップグレード
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
+python /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
+python /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
 
 # マルチカード・ループブループリントの適用、または theory 関係の照会
-python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
-REL="python eos/modules/theory/relations.py"
+python cns/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
+REL="python cns/modules/theory/relations.py"
 $REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
 $REL contested
 ```
@@ -737,245 +737,245 @@ $REL contested
 
 ## CLI チートシート
 
-`eos/CNS_AGENT_RULES.md` を組み込めば、以下のカードライフサイクルコマンドのほとんどをコーディングエージェントが自動実行します。ダッシュボードの起動、作業の直接確認や誘導、健全性／セキュリティチェックの実行、Metaswarm の管理、自動化スクリプトの作成時にこのリファレンスをご活用ください。
+`cns/CNS_AGENT_RULES.md` を組み込めば、以下のカードライフサイクルコマンドのほとんどをコーディングエージェントが自動実行します。ダッシュボードの起動、作業の直接確認や誘導、健全性／セキュリティチェックの実行、Metaswarm の管理、自動化スクリプトの作成時にこのリファレンスをご活用ください。
 
 ### ダッシュボード・マルチリポジトリポートフォリオ・公開エクスポート
 
 ```sh
 # 読み取り専用または書き込み可能なローカルダッシュボードを起動（厳格にループバック 127.0.0.1）
-python3 eos/epic.py site serve --port 8765
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 単一のマルチリポジトリ・ポートフォリオスイッチャーで複数リポジトリを提供
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
 # 静的単一ファイル HTML スナップショット、ゼロ CDN ビルドリプレイ + SVG カード、または許可リスト限定の公開進捗ポータルを生成
-python3 eos/epic.py site build --out .eos-site/index.html
-python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
-python3 eos/epic.py site export-public --out ./public-status --with-embed
+python3 cns/epic.py site build --out .cns-site/index.html
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
+python3 cns/epic.py site export-public --out ./public-status --with-embed
 ```
 
 ### エピック & カードライフサイクル（エージェントが自動実行）
 
 ```sh
 # 新しいエピックの初期化、関連履歴の検索、または今すぐ着手可能なカードの照会
-python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
-python3 eos/epic.py recall "auth token" --limit 12
-python3 eos/epic.py find --status open --epics --json
-python3 eos/epic.py find "auth token" --status open --severity P0 --json
-python3 eos/epic.py bug --repo /path/to/repo --title "Fix crash on reload" --severity P0 --scope "Repro steps" --json
-python3 eos/epic.py ready --epic specs/EPIC_001_APP
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 cns/epic.py recall "auth token" --limit 12
+python3 cns/epic.py find --status open --epics --json
+python3 cns/epic.py find "auth token" --status open --severity P0 --json
+python3 cns/epic.py bug --repo /path/to/repo --title "Fix crash on reload" --severity P0 --scope "Repro steps" --json
+python3 cns/epic.py ready --epic specs/EPIC_001_APP
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
 # 作業カード・ファーストクラスバグの作成、またはオフライン重複 ID の採番し直し
-python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
-python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
-python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
 # ファイル所有権宣言付きのアトミッククレーム（任意で兄弟 worktree を作成）、コメント、リワインド、リリース、バックログ昇格、チェックポイント
-python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
-python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
-python3 eos/epic.py worktree list
-python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
-python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
-python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
-python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
+python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
 ### テンプレート・ブループリント・オーナー受信箱
 
 ```sh
 # 組み込みカードテンプレートの一覧表示と適用（crucible, formal-verify, cold-eye-align, visual-qa, ...）
-python3 eos/epic.py template list
-python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+python3 cns/epic.py template list
+python3 cns/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
 # アトミックなマルチカード・ループブループリントの一覧表示と展開（hardened-epic, product-onramp, breakthrough-discovery, dialectical-panel, ...）
-python3 eos/epic.py blueprint list
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
-python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
-python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
+python3 cns/epic.py blueprint list
+python3 cns/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 cns/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 cns/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
 # コンポーザブルワークフロー、名前付きエージェントチーム、人間席付き弁証法パネル、有界ループ & $0 手法レコメンドへのオプトイン
-python3 eos/epic.py teams list
-python3 eos/epic.py workflow list
-python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
-python3 eos/epic.py panel formats --json
-python3 eos/epic.py methodology list --json
-python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
-python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+python3 cns/epic.py teams list
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 cns/epic.py panel formats --json
+python3 cns/epic.py methodology list --json
+python3 cns/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 
-# 人間からの指示と外部取り込みのキューイング・トリアージ・確認応答（_eos/OWNER_INBOX.md + Stream #1 Inbox）
-python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
-python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
-python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
-python3 eos/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
-python3 eos/epic.py intake sync-email --dry-run --stdin
-python3 eos/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
+# 人間からの指示と外部取り込みのキューイング・トリアージ・確認応答（_cns/OWNER_INBOX.md + Stream #1 Inbox）
+python3 cns/epic.py inbox list --epic specs/EPIC_001_APP
+python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+python3 cns/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
+python3 cns/epic.py intake sync-email --dry-run --stdin
+python3 cns/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
 ```
 
 ### Metaswarm ボード・予約・一時停止／再開・クラッシュリカバリ
 
 ```sh
 # ライブプレゼンス確認、ボードスレッドの閲覧／検索、クロス IDE またはエピック直接メッセージ投稿
-python3 eos/epic.py board status
-python3 eos/epic.py board presence
-python3 eos/epic.py board read --limit 20
-python3 eos/epic.py board search "schema"
-python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
-python3 eos/epic.py wait-card S1-01 --epic specs/EPIC_001_APP --timeout 120
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
+python3 cns/epic.py board read --limit 20
+python3 cns/epic.py board search "schema"
+python3 cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py wait-card S1-01 --epic specs/EPIC_001_APP --timeout 120
 
 # 未作成のエピック番号・カード ID・ファイルパスのアトミック予約
-python3 eos/epic.py board reserve epic --agent antigravity-coord
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py board reservations
-python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reserve epic --agent antigravity-coord
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reservations
+python3 cns/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
 
 # 緊急一時停止／再開、リアクティブな一時停止待機、非破壊ボードアーカイブ & Git 同期
-python3 eos/epic.py board pause --message "Hold for schema review"
-python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
-python3 eos/epic.py board resume --message "Schema approved"
-python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
-python3 eos/epic.py board sync
+python3 cns/epic.py board pause --message "Hold for schema review"
+python3 cns/epic.py board watch --agent antigravity-1 --timeout 60
+python3 cns/epic.py board resume --message "Schema approved"
+python3 cns/epic.py board archive --confirm --reason "End of Wave 1"
+python3 cns/epic.py board sync
 
 # 停滞ロック検査（読み取り専用）、有界ダーティ worktree 差分の確認、またはクラッシュロックの一掃／回収（古い .git/*.lock には `doctor --fix-stale-locks` を使用）
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
-python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
-python3 eos/epic.py sentinel check wave-1
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py sentinel check wave-1
 ```
 
 ### ヘルスチェック・検証・ルールリント・アップグレード
 
 ```sh
 # ポストアップグレード・ドクター（デフォルトは読み取り専用; 任意で --fix-gitignore / --clean-junk / --fix-stale-locks / --ack）
-python3 eos/epic.py doctor
-python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
-python3 eos/epic.py doctor --ack
+python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
+python3 cns/epic.py doctor --ack
 
 # リリースプレイブック自動化（modules/releases インストール時）
-python3 eos/epic.py rel init-playbook --profile standard --json
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py rel init-playbook --profile standard --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
 
 # ポリシースタジオ、Layer 0.5 AI 憲法、ブロック決定、ナレッジファクトリー、Wait-Human & 可逆アーカイブ
-python3 eos/epic.py mandate templates --json
-python3 eos/epic.py mandate constitution --json
-python3 eos/epic.py decide list --status pending --json
-python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
-python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
-python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate constitution --json
+python3 cns/epic.py decide list --status pending --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_APP --json
+python3 cns/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
+python3 cns/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
 
 # 破壊的コマンドガード、編集フリーズ、スキルコンテキスト請求書 & クロスプラットフォーム・バックグラウンドサービス
-python3 eos/epic.py guard check-cmd "pytest -q" --json
-python3 eos/epic.py guard freeze src/ --reason "Focused fix"
-python3 eos/epic.py guard unfreeze
-python3 eos/epic.py skills context-bill --json
-python3 eos/epic.py service render --json
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Focused fix"
+python3 cns/epic.py guard unfreeze
+python3 cns/epic.py skills context-bill --json
+python3 cns/epic.py service render --json
 
 # 厳格エピック検証、PR 証明ゲート、オプトイン Plan/QA ゲート、レシート、証跡鮮度、バックログ整合性、プライバシーチェック、依存関係ハイジーン & ルールリンター
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
-python3 eos/epic.py check-pr --strict
-python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py deps list
-python3 eos/epic.py deps check --scan-imports
-python3 eos/epic.py digest --weekly --days 7
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
-python3 eos/epic.py sim-lab --json
-python3 eos/eos_sim.py --suite extended --json
-python3 eos/epic.py stale --strict --check-backlog
-python3 eos/epic.py stale --backfill
-python3 eos/epic.py check-privacy --strict
-python3 eos/epic.py privacy posture --json
-python3 eos/epic.py audit-public --strict --json
-python3 eos/epic.py privacy install-hook --pre-commit --pre-push
-python3 eos/epic.py new --private --auto-id --title "Capture note" --scope "Draft" --acceptance "Reviewed" --json
-python3 eos/epic.py backlog hygiene --json
-python3 eos/epic.py bulk --all-epics --json
-python3 eos/epic.py personas catalog --json
-python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py check-pr --strict
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py deps list
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
+python3 cns/epic.py sim-lab --json
+python3 cns/cns_sim.py --suite extended --json
+python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py stale --backfill
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py audit-public --strict --json
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py new --private --auto-id --title "Capture note" --scope "Draft" --acceptance "Reviewed" --json
+python3 cns/epic.py backlog hygiene --json
+python3 cns/epic.py bulk --all-epics --json
+python3 cns/epic.py personas catalog --json
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 cns/epic.py check-rules --strict
 
-# 10 秒リポジトリ導入、インストール／安全アップグレード、グローバルトラスト CLI（~/.eos/trusted/）の更新
-python3 eos/epic.py init --dry-run
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
-python3 /path/to/eos/scripts/install_global.py --upgrade
+# 10 秒リポジトリ導入、インストール／安全アップグレード、グローバルトラスト CLI（~/.cns/trusted/）の更新
+python3 cns/epic.py init --dry-run
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade
 ```
 
 ### ゼロトラストセキュリティ・デバイス予算・サンドボックス・チームガバナンス
 
 ```sh
 # AI IDE で開く「前」に読み取り専用グローバルトラスト CLI から任意の外部リポジトリを検証
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # トラストポリシー、デバイスハードウェアプロファイル、ライブターミナルコントロールルーム、FinOps リーダーボード & 取り込み、Docker サンドボックスの確認
-~/.eos/bin/eos trust status --repo /path/to/external-repo
-~/.eos/bin/eos device detect
-python3 eos/epic.py top --once --json
-python3 eos/epic.py top --portfolio --once --plain
-~/.eos/bin/eos usage show --repo /path/to/your-repo
-~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
-python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
-python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
-python3 eos/epic.py usage leaderboard --share-card
-python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
-~/.eos/bin/eos sandbox status --repo /path/to/external-repo
-~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
+~/.cns/bin/cns trust status --repo /path/to/external-repo
+~/.cns/bin/cns device detect
+python3 cns/epic.py top --once --json
+python3 cns/epic.py top --portfolio --once --plain
+~/.cns/bin/cns usage show --repo /path/to/your-repo
+~/.cns/bin/cns usage show --card S1-01 --repo /path/to/your-repo
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
+python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+~/.cns/bin/cns sandbox status --repo /path/to/external-repo
+~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo
 
 # オプションのリモート Git CAS リース（デフォルト無効; leases.remote_enabled: true で有効化）
-python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
 
 # マルチユーザー招待、コントリビューター申請、メンバー管理
-python3 eos/epic.py team invite --github bob --handle bob --role member
-python3 eos/epic.py team applications
-python3 eos/epic.py team kick bob --reason "Rotating access"
+python3 cns/epic.py team invite --github bob --handle bob --role member
+python3 cns/epic.py team applications
+python3 cns/epic.py team kick bob --reason "Rotating access"
 ```
 
 ### ネイティブ MCP サーバー・マスターオーケストレーター・オプションモジュール
 
 ```sh
 # Claude、Antigravity、Cursor、Devin、OpenCode、Cline、Roo Code、OpenClaw、VS Code 向け最小権限 MCP 設定出力または stdio 起動
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --profile cos
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
 # マスターオーケストレーターのアウターループ（ステータス、ポリシー上限、監視ティック、裁定、スケプティック QA）
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
 
 # オプションモジュール（--with-module で有効化時）、Autopilot/Reflex/Skills/ACP、署名付き Webhook、IDE プラグイン & UI ハイライトデッキ
-python3 eos/epic.py autopilot status --json
-python3 eos/epic.py autopilot budget --json
-python3 eos/epic.py reflex eval --dry-run --json
-python3 eos/epic.py skills list --json
-python3 eos/epic.py skills catalog list --json
-python3 eos/epic.py models status --json
-python3 eos/epic.py personas list --json
-python3 eos/epic.py kill-switch status --json
-python3 eos/epic.py acp serve --mode readonly --exclude-private
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --dry-run
-python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
-python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
-python3 eos/epic.py gh check-pr --strict
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
-python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
-python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
-python3 eos/epic.py ops due --days 14
-python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot budget --json
+python3 cns/epic.py reflex eval --dry-run --json
+python3 cns/epic.py skills list --json
+python3 cns/epic.py skills catalog list --json
+python3 cns/epic.py models status --json
+python3 cns/epic.py personas list --json
+python3 cns/epic.py kill-switch status --json
+python3 cns/epic.py acp serve --mode readonly --exclude-private
+python3 cns/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
+python3 cns/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
+python3 cns/epic.py gh check-pr --strict
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 cns/epic.py lean status --epic specs/EPIC_001_LEN
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py ops due --days 14
+python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```
 
 [↑ 目次へ戻る](#目次)
@@ -984,13 +984,13 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 
 ## ドキュメントとサンプル
 
-- **[docs/FAQ.md](../../docs/FAQ.md)** — `v1.9.4` オプションのモデルルーティング（`eos models` + OpenRouter）、オプトイン外部スキルカタログ & `.claude/agents` インポーター、ストリーム単位の Skeptic & `--override-skeptic`、カスタム `card_id_prefix`、`$0` `wait-card`、標準化 3 層 `push_policy`（デフォルト `no_push`）+ `RL-10`、可逆高速削除ゴミ箱（`Undo`）、`v1.9.3` ポスチャ認識型プライバシー（`repo_posture`、`PRIV-06`、`eos audit-public`）& `< 3s` ファストパス・カード作成、ゼロ税ガバナンス、デフォルト AI 憲法（`Layer 0.5`）、ポリシースタジオ & 因果意思決定ロールバック、Autopilot v2（`3A–3D`）、`eos guard` & `/freeze`、常時自動センチネル、クロスプラットフォーム `eos service`、Cloudflare Turnstile コンタクトフォーム、`garrytan/gstack` MIT 連携、`support@swarmcns.ai` 2 層コントロールプレーン & ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー & `O(N)` GraphRAG、外部受信箱 & デュアルメールブリッジ、`/cns-design` & `/cns-govern`、衝突、クラッシュ、セキュリティ、MCP/ACP、予算、トラッカー同期、会話フォーク、コスト、ライセンスを網羅したよくある質問集（`102` 問）
+- **[docs/FAQ.md](../../docs/FAQ.md)** — `v1.9.4` オプションのモデルルーティング（`cns models` + OpenRouter）、オプトイン外部スキルカタログ & `.claude/agents` インポーター、ストリーム単位の Skeptic & `--override-skeptic`、カスタム `card_id_prefix`、`$0` `wait-card`、標準化 3 層 `push_policy`（デフォルト `no_push`）+ `RL-10`、可逆高速削除ゴミ箱（`Undo`）、`v1.9.3` ポスチャ認識型プライバシー（`repo_posture`、`PRIV-06`、`cns audit-public`）& `< 3s` ファストパス・カード作成、ゼロ税ガバナンス、デフォルト AI 憲法（`Layer 0.5`）、ポリシースタジオ & 因果意思決定ロールバック、Autopilot v2（`3A–3D`）、`cns guard` & `/freeze`、常時自動センチネル、クロスプラットフォーム `cns service`、Cloudflare Turnstile コンタクトフォーム、`garrytan/gstack` MIT 連携、`support@swarmcns.ai` 2 層コントロールプレーン & ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー & `O(N)` GraphRAG、外部受信箱 & デュアルメールブリッジ、`/cns-design` & `/cns-govern`、衝突、クラッシュ、セキュリティ、MCP/ACP、予算、トラッカー同期、会話フォーク、コスト、ライセンスを網羅したよくある質問集（`102` 問）
 - **[docs/handbooks/README.md](../../docs/handbooks/README.md)** — **45 のステップバイステップ運用ハンドブック：**
-  - *協調、ライフサイクル、サポート、Autopilot、リコール & Worktree：* [ワークフロー・チーム・ペルソナ & 弁証法パネル](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [品質ゲート・リモートリース & フォークモード](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) · [ブレイクスルー発見 & 弁証法パネル](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md) · [モデルルーティング & API キー](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [バックグラウンドサービス & 自動起動](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [ローカル Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot セーフティカーネル、反応ツリー、スキル & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [ハイブリッドリコール、`wake_on:` トリガー、ベイクオフ & Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [プログラムオーケストレーター](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [多ユーザー管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [マスターオーケストレーター](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [参謀長 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [クラウドワーカー & サンドボックス](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [コミュニティスウォームポータル](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+  - *協調、ライフサイクル、サポート、Autopilot、リコール & Worktree：* [ワークフロー・チーム・ペルソナ & 弁証法パネル](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [品質ゲート・リモートリース & フォークモード](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) · [ブレイクスルー発見 & 弁証法パネル](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md) · [モデルルーティング & API キー](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [自律プロジェクトライフサイクル](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [コミュニティ＆サポートコントロールプレーン](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [バックグラウンドサービス & 自動起動](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Git ネイティブ・ナレッジファクトリー](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [ローカル Metaswarm](../../docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [受信箱トリアージ & デュアルメールブリッジ](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot セーフティカーネル、反応ツリー、スキル & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [ハイブリッドリコール、`wake_on:` トリガー、ベイクオフ & Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Worktree & `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [ターミナルコントロールルーム & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [パワーワークフロー（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [プログラムオーケストレーター](../../docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [多ユーザー管理](../../docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [マスターオーケストレーター](../../docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [参謀長 MCP](../../docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [クラウドワーカー & サンドボックス](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [コミュニティスウォームポータル](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *エコシステム連携・トラッカー & プラグイン：* [Webhooks & 自動化ブリッジ](../../docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE プラグイン & GitHub ブリッジ](../../docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [トラッカー & CRM ブリッジ](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [OpenResearch & 科学スウォーム](../../docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
   - *エンジニアリング・設計・SRE と品質：* [PR 証明パケット & 信頼](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [クロスモデル検証 & スケプティック](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [厳密設計手法（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [ホットパス計測 & 高速化](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & インシデント運用](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [ベストプラクティス & Crucible](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [形式化検証](../../docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [インシデント & リカバリ](../../docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [既存リポジトリの導入](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [ルール & 競合リンター](../../docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [デモプロジェクト & 衝突ラボ](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
   - *テンプレート・モジュール & ドメイン：* [テンプレート、ブループリント & デッキ](../../docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [カスタムモジュール](../../docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [リリース & ポストモーテム](../../docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [研究 & 理論](../../docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [実験 & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 証明スウォーム](../../docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM と業務運用](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [ナレッジベース & 非コードリポジトリ](../../docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [自律ボットフリート & 企業運用](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
-- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.0.0`）
+- **核心リファレンスドキュメント：** [QUICKSTART.ja.md](QUICKSTART.ja.md) · [プラットフォーム構成マップ](../../docs/PLATFORM_ARCHITECTURE_MAP.md) · [比較マトリクス](../../docs/COMPARISON_MATRIX.md) · [エージェント権限 & Grok Bot](../../docs/AGENT_PERMISSIONS.md) · [ドライランプロンプト](../../instructions/DRY_RUN_PROMPT.md) · [導入プロンプト](../../instructions/GET_STARTED_PROMPT.md) · [用語集](../../docs/VOCABULARY.md) · [インストール](../../docs/INSTALLATION.md) · [ユーザーガイド](../../docs/USER_GUIDE.md) · [アーキテクチャ](../../docs/ARCHITECTURE.md) · [セキュリティモデル](../../SECURITY.md) · [検証レポート](../../docs/VERIFICATION.md) · [ドキュメントスタイルガイド](../../docs/DOCS_STYLE_GUIDE.md) · [平易なライセンスガイド](../../docs/LICENSING.md) · [CLA](../../CLA.md) · [CHANGELOG.md](../../CHANGELOG.md)（`v0.1.0` → `v2.0.0`）
 - **サンプル & プレイグラウンド：** [Demo Project](../../examples/showcase-demo/README.md) · [衝突ラボ](../../examples/collision-lab/README.md) · [Cloudflare Turnstile コンタクトフォーム](../../examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × `Verified by SwarmCNS`](../../examples/integrations/superplane-verified-by-cns.md) · [Devin 統合ガイド](../../examples/integrations/devin-cns-integration.md) · [OpenCode](../../examples/integrations/opencode-cns-integration.md) · [OpenHands](../../examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](../../examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](../../examples/integrations/factory-and-jules.md) · [Repomix、DeepWiki & LangGraph](../../examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](../../examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](../../examples/integrations/the-harness-and-acp.md) · [Sentry & CI バグ取り込み](../../examples/integrations/sentry-ci-bug-intake.md) · [コードグラフ連携ブリッジ](../../examples/integrations/code-graph-cns-bridges.md) · [その他クライアント（Wave 2 レシピ）](../../examples/integrations/wave2-clients-cns-setup.md) · [ゼロトラストサンドボックス](../../examples/zero-trust-sandbox/README.md) · [GitHub Actions CI テンプレート](../../examples/ci/README.md) · [トラッカー同期レシピ](../../examples/integrations/trello-linear-salesforce-sync.md) · [連携レシピ](../../examples/integrations/mobile-approval-relay.md) · [Worktree](../../examples/worktrees/README.md) · [モジュール](../../modules/README.md) · [形式的検証 CI ワークフロー](../../.github/workflows/formal.yml)
 
 [↑ 目次へ戻る](#目次)
@@ -1023,7 +1023,7 @@ SwarmCNS はホワイトボードの上で机上設計されたものではあ�
 
 SwarmCNS は **Nova Spivack** によって開発・維持されており、マルチエージェントおよびクロス IDE ワークフロー全体で SwarmCNS 自身を用いた**ドッグフーディング**を積極的に行っています。Nova Spivack による人間のアーキテクチャ設計・デザイン・レビューとともに、SwarmCNS は複数の AI コーディングエージェントおよび IDE にまたがる協働で構築されてきました：
 
-1. **Antigravity** — SwarmCNS `v0.1` → `v2.0.0` 全般における主要ビルダー & マルチエージェント Metaswarm オーケストレーター（コアエンジン、`13` 個のオプション専門ペルソナ + `5` つの名前付きエージェントチーム + `4` つのコンポーザブル＆有界再帰スターターワークフロー + `epic.py workflow`/`teams`/`panel`/`loop evaluate`/`methodology` + `/cns-panel` & `/cns-flow` [`16` スラッシュコマンド / `17` スキル] + `product-onramp` + `docs/REPO_MAP.md` 自動ブリーフ、Autopilot ペルソナ／モデル／認知手法ルーティング + `awaiting:` 人間ゲート安全性 + `--kind consult` + Gherkin AC + `docs_sync`、`PreToolUse` カードガード + `--auto-link` + ストリームメタデータ拡充、`$0` `backlog hygiene` + デフォルト dry-run の `bulk` カード操作、`breakthrough-discovery` + `dialectical-panel`、オプションのタスク別モデルルーター & OpenRouter + オプトイン外部スキルカタログ + ストリーム単位の Skeptic & カスタムプレフィックス + `$0` `wait-card` + 3 層 `push_policy` + オプションのリモート Git CAS リース + 承認済みベース PR 証明 + 署名付きビルド来歴 + すぐ使える `gh work-issue`/フォーク協調 + オプトイン Plan/QA/コンプライアンス/人間レビューゲート + レビュアーサンドボックス + `$0` 週次ダイジェスト + `related_repos` & オフライン優先 `deps check`、ポスチャ認識型プライバシー & `eos audit-public` + `< 3s` ファストパス・カード作成、`Layer 0.5` デフォルト SwarmCNS AI 憲法、3 択ポリシースタジオ、Autopilot v2 `3A–3D` & 因果意思決定ロールバック、`eos guard` 破壊性コマンドガード & `/freeze`、常時自動センチネル、クロスプラットフォーム `eos service`、`garrytan/gstack` MIT 連携 + `skills context-bill` + `review_contract`、Cloudflare Turnstile コンタクトフォーム、`support@swarmcns.ai` 2 層コミュニティ＆サポートコントロールプレーン + Owner Email-to-CoS + ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー `KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + クロスリポジトリ依存リンク、`wait-human` ゲート & 可逆アーカイブ／ゴミ箱、`63` Lean 4 証明モジュール / `550` 公開定理 + `10` TLA+ モデル、`5` プロファイルにわたる `69` MCP ツール、ダッシュボード & ライブ進捗マップ、14 言語 UI & RTL、8 言語フロントドア文書、ポップアウトタブ、セキュリティ強化、ゼロトークン `eos intake` & デュアルメール取り込みブリッジ、`cns_factory.yaml` & Merge Confidence エンジン、`/cns-design` & `/cns-govern` スラッシュコマンド、`28` カードテンプレート / `9` マンデートテンプレート / `19` ブループリント、`DOC-01`..`DOC-19` ドクターチェック、オプトイン `modules/autopilot/` + Layer-1 セーフティカーネル + `<= 5s` グローバルキルスイッチ、`$0` 反応型イベントツリー、承認済みスキル＆ルールライブラリ、ネイティブ ACP アダプター、`wake_on:` トリガー、`eos bakeoff`、Holdout Scenarios、型付きペルソナ、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `eos sim-lab` [`12` 拡張シナリオ]、ネイティブ Git worktree & `eos rewind`、`eos top --portfolio` ターミナルコントロールルーム & 実証 FinOps v2、ユニバーサル `Verified by SwarmCNS` 証明パケット、10 秒 `eos init`、ゼロ CDN `eos replay`、オプトイン・クロスモデル `Writer != Auditor` 検証、コンポーザブルモジュール、ネイティブ `63` ツール MCP サーバー）。
+1. **Antigravity** — SwarmCNS `v0.1` → `v2.0.0` 全般における主要ビルダー & マルチエージェント Metaswarm オーケストレーター（コアエンジン、`13` 個のオプション専門ペルソナ + `5` つの名前付きエージェントチーム + `4` つのコンポーザブル＆有界再帰スターターワークフロー + `epic.py workflow`/`teams`/`panel`/`loop evaluate`/`methodology` + `/cns-panel` & `/cns-flow` [`16` スラッシュコマンド / `17` スキル] + `product-onramp` + `docs/REPO_MAP.md` 自動ブリーフ、Autopilot ペルソナ／モデル／認知手法ルーティング + `awaiting:` 人間ゲート安全性 + `--kind consult` + Gherkin AC + `docs_sync`、`PreToolUse` カードガード + `--auto-link` + ストリームメタデータ拡充、`$0` `backlog hygiene` + デフォルト dry-run の `bulk` カード操作、`breakthrough-discovery` + `dialectical-panel`、オプションのタスク別モデルルーター & OpenRouter + オプトイン外部スキルカタログ + ストリーム単位の Skeptic & カスタムプレフィックス + `$0` `wait-card` + 3 層 `push_policy` + オプションのリモート Git CAS リース + 承認済みベース PR 証明 + 署名付きビルド来歴 + すぐ使える `gh work-issue`/フォーク協調 + オプトイン Plan/QA/コンプライアンス/人間レビューゲート + レビュアーサンドボックス + `$0` 週次ダイジェスト + `related_repos` & オフライン優先 `deps check`、ポスチャ認識型プライバシー & `cns audit-public` + `< 3s` ファストパス・カード作成、`Layer 0.5` デフォルト SwarmCNS AI 憲法、3 択ポリシースタジオ、Autopilot v2 `3A–3D` & 因果意思決定ロールバック、`cns guard` 破壊性コマンドガード & `/freeze`、常時自動センチネル、クロスプラットフォーム `cns service`、`garrytan/gstack` MIT 連携 + `skills context-bill` + `review_contract`、Cloudflare Turnstile コンタクトフォーム、`support@swarmcns.ai` 2 層コミュニティ＆サポートコントロールプレーン + Owner Email-to-CoS + ループバック HTTP MCP、Git ネイティブ・ナレッジファクトリー `KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + クロスリポジトリ依存リンク、`wait-human` ゲート & 可逆アーカイブ／ゴミ箱、`63` Lean 4 証明モジュール / `550` 公開定理 + `10` TLA+ モデル、`5` プロファイルにわたる `69` MCP ツール、ダッシュボード & ライブ進捗マップ、14 言語 UI & RTL、8 言語フロントドア文書、ポップアウトタブ、セキュリティ強化、ゼロトークン `cns intake` & デュアルメール取り込みブリッジ、`cns_factory.yaml` & Merge Confidence エンジン、`/cns-design` & `/cns-govern` スラッシュコマンド、`28` カードテンプレート / `9` マンデートテンプレート / `19` ブループリント、`DOC-01`..`DOC-19` ドクターチェック、オプトイン `modules/autopilot/` + Layer-1 セーフティカーネル + `<= 5s` グローバルキルスイッチ、`$0` 反応型イベントツリー、承認済みスキル＆ルールライブラリ、ネイティブ ACP アダプター、`wake_on:` トリガー、`cns bakeoff`、Holdout Scenarios、型付きペルソナ、ライブ `#epic` ファクトリールーム、wheel 同梱 `$0` `cns sim-lab` [`12` 拡張シナリオ]、ネイティブ Git worktree & `cns rewind`、`cns top --portfolio` ターミナルコントロールルーム & 実証 FinOps v2、ユニバーサル `Verified by SwarmCNS` 証明パケット、10 秒 `cns init`、ゼロ CDN `cns replay`、オプトイン・クロスモデル `Writer != Auditor` 検証、コンポーザブルモジュール、ネイティブ `63` ツール MCP サーバー）。
 2. **Claude Code** — クロス IDE 共同開発、オプションの Theory & Reasoning モジュールへの貢献、マルチセッションテスト。
 3. **Codex** — クロス IDE 協調テスト、CLI の洗練、コードレビュー。
 4. **Grok Build (formerly Cursor)** — クロス IDE 協調テスト、ワークスペース統合、UI 反復改善。
@@ -1034,12 +1034,14 @@ SwarmCNS は **Nova Spivack** によって開発・維持されており、マ�
 
 ## ライセンス
 
-SwarmCNS コアは **Fair Source（`FSL-1.1-Apache-2.0`）**（`Copyright (c) 2026 Nova Spivack`）です。無制限の社内商用利用および個人利用が無料で、2 年後に自動的に **`Apache-2.0`** へ移行します（[fsl.software](https://fsl.software) および [fair.io](https://fair.io) を参照）。
+SwarmCNS コアは **Fair Source（`FSL-1.1-Apache-2.0`）**（`Copyright (c) 2026 Nova Spivack`）です。無制限の社内商用利用および個人利用が無料で、2 年後に自動的に **`Apache-2.0`** へ移行します（[fsl.software](https://fsl.software)、[fair.io](https://fair.io)、および**[平易なライセンスガイド（`docs/LICENSING.md`）](../../docs/LICENSING.md)**を参照）。
+
+今後、Fair Source コアの上にオプションの商用・プレミアム製品を構築する予定ですが、コア自体は個人利用、研究、および社内エンタープライズ利用において引き続き無料で提供されます。
 
 - **無制限の社内商用・個人利用が無料：** 個人、研究者、スタートアップ、企業は、個人または商用のリポジトリ内で開発・ワークフローツールとして SwarmCNS を自由にインストール・利用できます。
 - **`Apache-2.0` エッジコンポーネント：** リポジトリに作用する CI Actions（`actions/cns-proof-check/`）、IDE プラグイン（`plugins/`）、スキル、および CI テンプレート（`examples/ci/`）は **`Apache-2.0`** ライセンスです。
 - **過去のリリース（`<= v1.10.x`）：** 旧名称（`novaspivack/eos`）で公開された `<= v1.10.x` のリリースは、取り消し不能な形で **`AGPL-3.0-only`** のままとなります。
-- **商用ライセンス：** OEM 組み込み、プロプライエタリ派生物、またはホスト型商用サービス向けの個別商用ライセンスは Nova Spivack より提供可能です。
+- **商用ライセンス：** OEM 組み込み、プロプライエタリ派生物、2 年間の FSL 期間中における競合商用・プレミアム製品、またはホスト型商用サービス向けの個別商用ライセンスは Nova Spivack より提供可能です — **[support@swarmcns.ai](mailto:support@swarmcns.ai)** までお問い合わせください。
 - **外部コントリビューション（`CLA.md`）：** 外部からのプルリクエストには、平易な英語で書かれた **[コントリビューターライセンス契約（`CLA.md`）](../../CLA.md)** への同意が必要です。詳細は **[CONTRIBUTING.md](../../CONTRIBUTING.md)** を参照してください。
 
 [↑ トップへ戻る](#目次)

@@ -21,18 +21,18 @@ SwarmCNS separates design documents, live task state, institutional decisions, a
 
 | Term | What It Is | Where It Lives |
 | :--- | :--- | :--- |
-| **Epic** | A cohesive project initiative, phase, research programme, or standing backlog with its own charter, dependency graph, and append-only decisions. | `<SPECS_ROOT>/EPIC_<EEE>_<XXX>/` (charter in `_eos/EPIC.md`) |
+| **Epic** | A cohesive project initiative, phase, research programme, or standing backlog with its own charter, dependency graph, and append-only decisions. | `<SPECS_ROOT>/EPIC_<EEE>_<XXX>/` (charter in `_cns/EPIC.md`) |
 | **Spec** | Detailed design truth—architecture, schemas, APIs, UI flows, edge cases, or a research pre-registration. Specs describe *what* to build or test and **never** hold duplicated status checkboxes. | `<EPIC_DIR>/<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` and `<EPIC_DIR>/specs/*.md` *(or any existing PRD, RFC, ADR, or plan linked by `spec:`)* |
-| **Card** | The atomic unit of live state. One compact Markdown+YAML file owning status, dependencies (`depends_on`), agent claim locks, spec pointers (`spec:`), cited decisions, concise history, and verifiable evidence paths. | `<EPIC_DIR>/_eos/work/<ID>.md` |
-| **Stream** | A named collection or lens of cards, epics, notes, or tables displayed as its own lane in the Dashboard (e.g., Engineering Epics, Deferred Ideas, Sales & Marketing, Watchlists, Notes, or Private CRM). | Configured under `streams:` in `eos/cns_repo_config.yaml` *(or gitignored `eos/cns_local_streams.yaml` for private streams)* |
-| **Decision** | An append-only architectural, product, or research ruling (`D-YYYYMMDD-NN`). Past decisions are never silently edited—amend them by appending a new decision with `supersedes:`. | `<EPIC_DIR>/_eos/DECISIONS.md` |
+| **Card** | The atomic unit of live state. One compact Markdown+YAML file owning status, dependencies (`depends_on`), agent claim locks, spec pointers (`spec:`), cited decisions, concise history, and verifiable evidence paths. | `<EPIC_DIR>/_cns/work/<ID>.md` |
+| **Stream** | A named collection or lens of cards, epics, notes, or tables displayed as its own lane in the Dashboard (e.g., Engineering Epics, Deferred Ideas, Sales & Marketing, Watchlists, Notes, or Private CRM). | Configured under `streams:` in `cns/cns_repo_config.yaml` *(or gitignored `cns/cns_local_streams.yaml` for private streams)* |
+| **Decision** | An append-only architectural, product, or research ruling (`D-YYYYMMDD-NN`). Past decisions are never silently edited—amend them by appending a new decision with `supersedes:`. | `<EPIC_DIR>/_cns/DECISIONS.md` |
 | **Evidence** | Verifiable proof artifacts (test outputs, benchmarks, screenshots, derivation sections) bound by file or section hashes so `epic.py stale --strict` catches drift whenever underlying files change. | Paths listed in a card's `evidence:` (and optional hash-bound audit claims) |
-| **Owner Inbox** | A non-blocking queue where humans leave directives or priority changes for agents without editing locked, in-flight cards. | `<EPIC_DIR>/_eos/OWNER_INBOX.md` |
+| **Owner Inbox** | A non-blocking queue where humans leave directives or priority changes for agents without editing locked, in-flight cards. | `<EPIC_DIR>/_cns/OWNER_INBOX.md` |
 | **Swarm** | A tree of agents (coordinator and subagents/workers) running inside a single chat in an app on one device. | Native AI IDE/CLI chat session (e.g., Antigravity `/swarm`, Claude Code, Codex, Grok Build) |
-| **Metaswarm** | A swarm of swarms operating across multiple chats, apps/coding tools, and devices (including teammates and cloud container/agent nodes) over shared SwarmCNS cards, atomic locks, and signed Git board refs. | Coordinated via `_eos/work/`, `.eos-board/`, and `refs/eos/users/*` + `refs/eos/control` |
-| **Cross-Session Board** | Ephemeral presence registry (`agent`, IDE, `user@host`, card, `owns_paths`) and message board for coordinating concurrent sessions, IDEs, or devices. Stays silent when solo; syncs across devices via orphan Git ref `refs/eos/board`. | Gitignored `.eos-board/` (primary checkout) & `epic.py board` |
-| **DAG** | The **Directed Acyclic Graph** of card dependencies (`depends_on`), automatically rendered to show what is ready next, what is blocked, and the critical path. | `<EPIC_DIR>/_eos/generated/DAG.md` & Dashboard Dependency Graph tab |
-| **Gate** | A named milestone boundary (for example `P1`, `Beta`, `Release`) that cards belong to and audits verify before moving forward. | Defined in `<EPIC_DIR>/_eos/PLAN.md` and referenced by card `gate:` |
+| **Metaswarm** | A swarm of swarms operating across multiple chats, apps/coding tools, and devices (including teammates and cloud container/agent nodes) over shared SwarmCNS cards, atomic locks, and signed Git board refs. | Coordinated via `_cns/work/`, `.cns-board/`, and `refs/eos/users/*` + `refs/eos/control` |
+| **Cross-Session Board** | Ephemeral presence registry (`agent`, IDE, `user@host`, card, `owns_paths`) and message board for coordinating concurrent sessions, IDEs, or devices. Stays silent when solo; syncs across devices via orphan Git ref `refs/eos/board`. | Gitignored `.cns-board/` (primary checkout) & `epic.py board` |
+| **DAG** | The **Directed Acyclic Graph** of card dependencies (`depends_on`), automatically rendered to show what is ready next, what is blocked, and the critical path. | `<EPIC_DIR>/_cns/generated/DAG.md` & Dashboard Dependency Graph tab |
+| **Gate** | A named milestone boundary (for example `P1`, `Beta`, `Release`) that cards belong to and audits verify before moving forward. | Defined in `<EPIC_DIR>/_cns/PLAN.md` and referenced by card `gate:` |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -106,7 +106,7 @@ Every card transitions through a small set of explicit statuses so humans and ag
 
 ## 5. Streams (Organizing Parallel Tracks)
 
-A **stream** is a named flow of cards, epics, tables, or notes configured in `eos/cns_repo_config.yaml` (or gitignored `eos/cns_local_streams.yaml` for confidential data). See the [User Guide](USER_GUIDE.md#configuring-custom-streams) for full YAML configuration examples.
+A **stream** is a named flow of cards, epics, tables, or notes configured in `cns/cns_repo_config.yaml` (or gitignored `cns/cns_local_streams.yaml` for confidential data). See the [User Guide](USER_GUIDE.md#configuring-custom-streams) for full YAML configuration examples.
 
 - **Active & Completed Epics** (`kind: epics_dir`, `category: epics`): Core engineering or research roadmap.
 - **Deferred Ideas Backlog** (`kind: epic_stream`, `category: ideas`): One living backlog of parked ideas with tags and revisit triggers.
@@ -122,12 +122,12 @@ A **stream** is a named flow of cards, epics, tables, or notes configured in `eo
 
 ## 6. Everyday Verbs ("How to Talk to Your Agent in SwarmCNS")
 
-In day-to-day work, **"card it"** is the core SwarmCNS verb: turn anything important that would otherwise evaporate in chat into a durable `_eos/work/<ID>.md` record.
+In day-to-day work, **"card it"** is the core SwarmCNS verb: turn anything important that would otherwise evaporate in chat into a durable `_cns/work/<ID>.md` record.
 
 | Phrase You Say | What the Agent Does |
 | :--- | :--- |
 | **"Card an epic"** | Initializes `EPIC_<EEE>_<XXX>` via `epic.py init`, sets its charter (`EPIC.md`), links specs, and scaffolds dependency-wired cards. |
-| **"Card this spec"** | Breaks an approved spec, PRD, or RFC into compact `_eos/work/<ID>.md` cards pointing to `spec: [...]` with `depends_on:` wired. |
+| **"Card this spec"** | Breaks an approved spec, PRD, or RFC into compact `_cns/work/<ID>.md` cards pointing to `spec: [...]` with `depends_on:` wired. |
 | **"Card this idea"** / **"Defer this"** | Creates a `status: deferred` card (`stage: IDE` or `D`) with searchable `tags:` and a concrete revisit trigger—never left only in chat prose. |
 | **"Promote this idea"** | Creates the real card in the target active epic, marks the original idea card `status: moved` with `moved_to`, updates any catalog row, and checkpoints both epics. |
 | **"Card a bug"** | Files a first-class bug card (`BUG-NN`) with severity `P0`–`P3`. |
@@ -136,7 +136,7 @@ In day-to-day work, **"card it"** is the core SwarmCNS verb: turn anything impor
 | **"Card a follow-on"** | Creates a new card with `depends_on: [<claimed_id>]` to queue work right behind an actively locked card without interrupting the running agent. |
 | **"Claim / Release"** | Atomically locks a card under POSIX `flock` so concurrent IDEs/agents cannot collide, then releases it when done. |
 | **"Brief me on `<ID>`"** | Runs `epic.py brief` to assemble the card, dependencies, cited decisions, and evidence into one clean context packet. |
-| **"Hold `<ID>`"** | Sets `hold: true` (or adds a directive to `_eos/OWNER_INBOX.md`) so agents pause before starting that card. |
+| **"Hold `<ID>`"** | Sets `hold: true` (or adds a directive to `_cns/OWNER_INBOX.md`) so agents pause before starting that card. |
 | **"Checkpoint"** | Runs `epic.py checkpoint` to regenerate derived views (`DAG.md`, `LEDGER.md`, `STATE.md`), pass `validate --strict`, and check cross-epic stale evidence. |
 | **"Drop it"** | Marks a card `status: dropped` with a brief rationale (the explicit third outcome alongside *do now* and *card it*—so nothing disappears silently). |
 
@@ -144,15 +144,15 @@ Here is what several of those everyday verbs look like on the command line:
 
 ```sh
 # 1. File a high-priority bug card
-python3 eos/epic.py bug --title "Fix token refresh race" --severity P1 --epic specs/EPIC_001_APP
+python3 cns/epic.py bug --title "Fix token refresh race" --severity P1 --epic specs/EPIC_001_APP
 
 # 2. Assemble a context brief and atomically claim the card
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/auth.py
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/auth.py
 
 # 3. Release when done and checkpoint the epic
-python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
 [↑ Back to Top](#table-of-contents)

@@ -52,7 +52,7 @@ stages:
     on_fail: block_and_notify
 ```
 
-*(Note: If your SuperPlane workflow dispatches automated agent PRs, include the SwarmCNS card ID such as `S1-01` in the PR title or body so `eos check-pr --strict` resolves the linked card, its `verify-*.log` receipt, and its `owns_paths` automatically.)*
+*(Note: If your SuperPlane workflow dispatches automated agent PRs, include the SwarmCNS card ID such as `S1-01` in the PR title or body so `cns check-pr --strict` resolves the linked card, its `verify-*.log` receipt, and its `owns_paths` automatically.)*
 
 ## 4. Verify Locally Before Pushing
 
@@ -60,10 +60,10 @@ Run the exact same PR Proof gate locally before opening or updating a SuperPlane
 
 ```sh
 # 1. Verify card tests and pin a tamper-evident receipt
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
 
 # 2. Run the strict PR Proof blast-radius and receipt check locally
-python3 eos/epic.py check-pr --strict
+python3 cns/epic.py check-pr --strict
 ```
 
 See [PR Proof Packets & Trust Handbook](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) and [GitHub Actions CI Templates](../ci/README.md) for fork-PR comment handling and optional cross-model (`Writer != Auditor`) enforcement.

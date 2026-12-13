@@ -32,12 +32,12 @@ Choose between a **Full SwarmCNS CLI** allowlist for coordinators and a **Narrow
 
 | Tier | Recommended Prefix Rules | Best For |
 | :--- | :--- | :--- |
-| **Full SwarmCNS CLI (local repo)** | `python eos/epic.py`, `python3 eos/epic.py`, `<env>/bin/python eos/epic.py` | Swarm coordinators and solo developers running `ready`, `claim`, `release`, `checkpoint`, `validate`, and `board`. |
-| **Global Trusted CLI (external / multi-user repos)** | `~/.eos/bin/eos` | Inspecting third-party checkouts or joined multi-user Metaswarms without running repo-local Python ([Security Model](../SECURITY.md)). |
-| **Narrow Board-Only Subset** | `python3 eos/epic.py board`, `python3 eos/epic.py status`, `python3 eos/epic.py claim`, `python3 eos/epic.py release` | Least-privilege setups where you only want auto-approval for claiming cards and cross-session board coordination (pair with `python` or `<env>/bin/python` variants as needed). |
+| **Full SwarmCNS CLI (local repo)** | `python cns/epic.py`, `python3 cns/epic.py`, `<env>/bin/python cns/epic.py` | Swarm coordinators and solo developers running `ready`, `claim`, `release`, `checkpoint`, `validate`, and `board`. |
+| **Global Trusted CLI (external / multi-user repos)** | `~/.cns/bin/cns` | Inspecting third-party checkouts or joined multi-user Metaswarms without running repo-local Python ([Security Model](../SECURITY.md)). |
+| **Narrow Board-Only Subset** | `python3 cns/epic.py board`, `python3 cns/epic.py status`, `python3 cns/epic.py claim`, `python3 cns/epic.py release` | Least-privilege setups where you only want auto-approval for claiming cards and cross-session board coordination (pair with `python` or `<env>/bin/python` variants as needed). |
 | **Read-Only Git Inspection** | `git status`, `git diff`, `git log` | Safe dirty-tree checks before editing or releasing work. |
 
-Use your project's actual environment path for `<env>/bin/python` — for example `.venv/bin/python eos/epic.py` or your named Conda environment's Python binary — rather than bare system Python when `PyYAML` lives in an environment.
+Use your project's actual environment path for `<env>/bin/python` — for example `.venv/bin/python cns/epic.py` or your named Conda environment's Python binary — rather than bare system Python when `PyYAML` lives in an environment.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -51,8 +51,8 @@ Never enable broad Git write prefixes (such as `git push` or `git branch`) witho
 
 | Category | Safe Allow Prefixes | Notes |
 | :--- | :--- | :--- |
-| **SwarmCNS CLI (Full)** | `python eos/epic.py`, `python3 eos/epic.py`, `~/.eos/bin/eos`, `<env>/bin/python eos/epic.py` | Covers all SwarmCNS coordination, validation, and checkpoint workflows. |
-| **SwarmCNS CLI (Narrow Board-Only)** | `eos/epic.py board`, `eos/epic.py status`, `eos/epic.py claim`, `eos/epic.py release` | Optional tighter alternative when replacing the full SwarmCNS CLI prefix above (prefix with `python`, `python3`, or `<env>/bin/python`). |
+| **SwarmCNS CLI (Full)** | `python cns/epic.py`, `python3 cns/epic.py`, `~/.cns/bin/cns`, `<env>/bin/python cns/epic.py` | Covers all SwarmCNS coordination, validation, and checkpoint workflows. |
+| **SwarmCNS CLI (Narrow Board-Only)** | `cns/epic.py board`, `cns/epic.py status`, `cns/epic.py claim`, `cns/epic.py release` | Optional tighter alternative when replacing the full SwarmCNS CLI prefix above (prefix with `python`, `python3`, or `<env>/bin/python`). |
 | **Safe Git Workflow** | `git status`, `git diff`, `git log`, `git show`, `git branch`, `git ls-files`, `git rev-parse`, `git fetch`, `git pull`, `git add`, `git commit`, `git tag`, `git push` | **Only** pair `git branch` and `git push` with the strict destructive Git Denies below. |
 | **Optional Dev & Test Runners** | `pytest`, `ruff`, `mypy`, `npm`, `npx`, `lake` | Enable only the runners used by your repository. |
 
@@ -84,7 +84,7 @@ sh -c
 
 Allowlisting `python3 - <<'PY'` (or any inline interpreter/shell wrapper) **completely bypasses shell-level `rm` and `git` deny lists**. A single inline script can call `shutil.rmtree(...)`, run `git push --force` via `subprocess`, or pass `--opt-out-sandbox` while appearing to the terminal gate as an approved `python3` invocation.
 
-Instead, keep automation inside reviewed repository scripts or built-in `eos/epic.py` subcommands, and leave arbitrary `python3 -` heredocs on **Ask / Prompt**.
+Instead, keep automation inside reviewed repository scripts or built-in `cns/epic.py` subcommands, and leave arbitrary `python3 -` heredocs on **Ask / Prompt**.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -98,10 +98,10 @@ Apply the starter pack above using each coding tool's native permission mechanis
 
 Configure **Terminal Command Auto Execution** in Antigravity settings with an explicit Allow List and Deny List:
 
-1. Add the **Defensive Allow** prefixes (`python3 eos/epic.py`, `python eos/epic.py`, `~/.eos/bin/eos`, your `<env>/bin/python eos/epic.py`, safe `git` prefixes, and desired test runners).
+1. Add the **Defensive Allow** prefixes (`python3 cns/epic.py`, `python cns/epic.py`, `~/.cns/bin/cns`, your `<env>/bin/python cns/epic.py`, safe `git` prefixes, and desired test runners).
 2. Add the **Defensive Deny** rules (`rm -r`, `rm -rf`, `curl | sh`, `wget | sh`, all destructive `git` flags, and all SwarmCNS zero-trust human-only escapes).
 3. Keep Antigravity's terminal sandbox enabled by default and do **not** allowlist inline `python3 - <<'PY'` heredocs.
-4. Keep commands prefix-matchable: invoke `git push origin main` or `python3 eos/epic.py checkpoint` as standalone commands rather than chaining them with `&&` or shell substitutions.
+4. Keep commands prefix-matchable: invoke `git push origin main` or `python3 cns/epic.py checkpoint` as standalone commands rather than chaining them with `&&` or shell substitutions.
 
 ### Claude Code (`.claude/settings.json`)
 
@@ -111,9 +111,9 @@ Claude Code reads project-level and user-level permissions from `.claude/setting
 {
   "permissions": {
     "allow": [
-      "Bash(python eos/epic.py:*)",
-      "Bash(python3 eos/epic.py:*)",
-      "Bash(~/.eos/bin/eos:*)",
+      "Bash(python cns/epic.py:*)",
+      "Bash(python3 cns/epic.py:*)",
+      "Bash(~/.cns/bin/cns:*)",
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
@@ -140,9 +140,9 @@ Claude Code reads project-level and user-level permissions from `.claude/setting
       "Bash(*--allow-unverified-repo*)",
       "Bash(*--skip-skeptic*)",
       "Bash(python* trust allow-unsandboxed:*)",
-      "Bash(~/.eos/bin/eos trust allow-unsandboxed:*)",
+      "Bash(~/.cns/bin/cns trust allow-unsandboxed:*)",
       "Bash(python* team kick:*)",
-      "Bash(~/.eos/bin/eos team kick:*)"
+      "Bash(~/.cns/bin/cns team kick:*)"
     ],
     "deny": [
       "Bash(rm -r:*)",
@@ -169,13 +169,13 @@ Claude Code reads project-level and user-level permissions from `.claude/setting
 }
 ```
 
-If you prefer the **narrow board-only subset** instead of full `eos/epic.py`, replace the first two `allow` entries with `"Bash(python3 eos/epic.py board:*)"`, `"Bash(python3 eos/epic.py status:*)"`, `"Bash(python3 eos/epic.py claim:*)"`, and `"Bash(python3 eos/epic.py release:*)"` (and add your `<env>/bin/python` entry inside `.claude/settings.local.json`).
+If you prefer the **narrow board-only subset** instead of full `cns/epic.py`, replace the first two `allow` entries with `"Bash(python3 cns/epic.py board:*)"`, `"Bash(python3 cns/epic.py status:*)"`, `"Bash(python3 cns/epic.py claim:*)"`, and `"Bash(python3 cns/epic.py release:*)"` (and add your `<env>/bin/python` entry inside `.claude/settings.local.json`).
 
 ### Codex CLI
 
 Codex CLI pairs sandboxed execution (`--ask-for-approval` / `approval_policy`) with Starlark execution policy rules (`.rules` files) using `prefix_rule`:
 
-- **Allow safe prefixes:** Add `prefix_rule` entries with `decision="allow"` for `["python3", "eos/epic.py"]`, `["python", "eos/epic.py"]`, `["~/.eos/bin/eos"]` (or your resolved home path locally), read-only/safe `git` subcommands, and your test runners.
+- **Allow safe prefixes:** Add `prefix_rule` entries with `decision="allow"` for `["python3", "cns/epic.py"]`, `["python", "cns/epic.py"]`, `["~/.cns/bin/cns"]` (or your resolved home path locally), read-only/safe `git` subcommands, and your test runners.
 - **Block or prompt destructive commands:** Add `prefix_rule` entries with `decision="forbidden"` or `decision="prompt"` for `["rm", "-r"]`, `["rm", "-rf"]`, `["git", "reset", "--hard"]`, `["git", "clean"]`, `["git", "checkout", "--"]`, `["git", "restore"]`, `["git", "rebase"]`, `["git", "branch", "-D"]`, `["git", "filter-repo"]`, `["git", "push", "--force"]`, `["git", "push", "-f"]`, `["git", "push", "--force-with-lease"]`, `["git", "push", "--delete"]`, `["git", "push", "--mirror"]`, and SwarmCNS human-only escape subcommands (`trust allow-unsandboxed`, `team kick`).
 - **Keep sandbox and flag scrutiny active:** Never use unrestricted bypass flags (`--dangerously-bypass-approvals-and-sandbox`) on untrusted or multi-user repositories, and keep `python3 -` heredocs at `prompt`.
 
@@ -184,7 +184,7 @@ Codex CLI pairs sandboxed execution (`--ask-for-approval` / `approval_policy`) w
 In **Cursor / Grok Build**, open **Settings → Agents / Chat → Auto-Run (Command Allowlist & Denylist)**:
 
 1. Keep **Auto-Run** scoped to an explicit **Command Allowlist** rather than unrestricted auto-run.
-2. Add the **Defensive Allow** prefixes (`python3 eos/epic.py`, `python eos/epic.py`, `~/.eos/bin/eos`, `<env>/bin/python eos/epic.py`, safe `git` subcommands, and your test runners).
+2. Add the **Defensive Allow** prefixes (`python3 cns/epic.py`, `python cns/epic.py`, `~/.cns/bin/cns`, `<env>/bin/python cns/epic.py`, safe `git` subcommands, and your test runners).
 3. Populate the **Command Denylist** with every rule in the **Defensive Deny / Always-Prompt** table above (shell hazards, destructive Git commands/flags, and SwarmCNS human-only escapes).
 4. Leave inline `python3 - <<'PY'` heredocs out of the allowlist so agents must prompt before running inline scripts.
 
@@ -192,7 +192,7 @@ In **Cursor / Grok Build**, open **Settings → Agents / Chat → Auto-Run (Comm
 
 In **Windsurf**, open **Settings → Cascade → Terminal Command Auto-Execution**:
 
-1. Populate **Auto-Execution Allow List** with the **Defensive Allow** prefixes (`python3 eos/epic.py`, `python eos/epic.py`, `~/.eos/bin/eos`, `<env>/bin/python eos/epic.py`, safe `git` commands, and test runners).
+1. Populate **Auto-Execution Allow List** with the **Defensive Allow** prefixes (`python3 cns/epic.py`, `python cns/epic.py`, `~/.cns/bin/cns`, `<env>/bin/python cns/epic.py`, safe `git` commands, and test runners).
 2. Populate **Auto-Execution Deny List** with every **Defensive Deny** pattern (`rm -r`, `rm -rf`, `curl | sh`, `wget | sh`, destructive `git` operations, force/delete pushes, and SwarmCNS human-only escape flags/subcommands).
 3. Keep Cascade's terminal confirmation enabled for commands outside the allowlist, including inline script heredocs.
 
@@ -202,7 +202,7 @@ In **Windsurf**, open **Settings → Cascade → Terminal Command Auto-Execution
 
 ## Connecting Grok Bot to Your Live SwarmCNS Board
 
-Unlike local IDE agents, **Grok Bot** runs inside its own cloud computer by default, so it cannot inspect your workstation's local files, `_eos/` cards, or `.eos-board/` state out of the box. Choose **Option A** for live read-only access to a local SwarmCNS repository, or **Option B** when working strictly from public GitHub URLs.
+Unlike local IDE agents, **Grok Bot** runs inside its own cloud computer by default, so it cannot inspect your workstation's local files, `_cns/` cards, or `.cns-board/` state out of the box. Choose **Option A** for live read-only access to a local SwarmCNS repository, or **Option B** when working strictly from public GitHub URLs.
 
 ### Option A — Recommended (Read-Only Local Access)
 
@@ -218,12 +218,12 @@ Run SwarmCNS's read-only board and queue commands via the Global Trusted CLI aga
 
 ```sh
 # Inspect live Cross-Session Board messages, active sessions, and pause state
-~/.eos/bin/eos --repo <path-to-repo> board read
-~/.eos/bin/eos --repo <path-to-repo> board presence
-~/.eos/bin/eos --repo <path-to-repo> board status
+~/.cns/bin/cns --repo <path-to-repo> board read
+~/.cns/bin/cns --repo <path-to-repo> board presence
+~/.cns/bin/cns --repo <path-to-repo> board status
 
 # Inspect ready cards without mutating locks
-~/.eos/bin/eos --repo <path-to-repo> ready --epic <EPIC_DIR>
+~/.cns/bin/cns --repo <path-to-repo> ready --epic <EPIC_DIR>
 ```
 
 #### (b) Built-In SwarmCNS MCP Server Over `stdio` (`--profile readonly`)
@@ -232,7 +232,7 @@ Start SwarmCNS's zero-dependency `stdio` MCP server locally on your machine with
 
 ```sh
 # Start the local read-only MCP stdio server on your workstation
-~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly
+~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile readonly
 ```
 
 The `--profile readonly` server exposes all 23 read-only SwarmCNS tools (zero writes):
@@ -251,15 +251,15 @@ The `--profile readonly` server exposes all 23 read-only SwarmCNS tools (zero wr
 
 When local execution is unavailable or you are inspecting a public repository without a local checkout, instruct Grok Bot to read the repository's live GitHub raw files and release metadata:
 
-- **Live GitHub raw files:** `specs/CNS_HOME.md`, `CHANGELOG.md`, and `eos/CNS_ASSISTANT_KNOWLEDGE.md` (or `framework/CNS_ASSISTANT_KNOWLEDGE.md` inside SwarmCNS itself).
+- **Live GitHub raw files:** `specs/CNS_HOME.md`, `CHANGELOG.md`, and `cns/CNS_ASSISTANT_KNOWLEDGE.md` (or `framework/CNS_ASSISTANT_KNOWLEDGE.md` inside SwarmCNS itself).
 - **Latest release metadata:** The repository's GitHub Releases latest API endpoint (`https://api.github.com/repos/<owner>/<repo>/releases/latest`).
 
 ### Note on Custom Connectors (Common Pitfalls)
 
 > **Important:** Do **not** configure Grok Bot's **Custom Connectors** to launch a local SwarmCNS MCP server:
 >
-> 1. **`Command` connectors run in the cloud, not on your machine:** Grok Bot's `Command` custom connector executes inside Grok Bot's cloud computer. Pointing it at a local `~/.eos/bin/eos mcp serve` path fails with `spawn ... ENOENT` (file not found).
-> 2. **`Remote HTTPS` does not apply:** `eos mcp serve` speaks local `stdio` JSON-RPC 2.0 only and does not expose an HTTPS endpoint. Use **Option A** above instead.
+> 1. **`Command` connectors run in the cloud, not on your machine:** Grok Bot's `Command` custom connector executes inside Grok Bot's cloud computer. Pointing it at a local `~/.cns/bin/cns mcp serve` path fails with `spawn ... ENOENT` (file not found).
+> 2. **`Remote HTTPS` does not apply:** `cns mcp serve` speaks local `stdio` JSON-RPC 2.0 only and does not expose an HTTPS endpoint. Use **Option A** above instead.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -271,15 +271,15 @@ After configuring your permissions, run a quick read-only check inside your repo
 
 ```sh
 # 1. Check board status and active Metaswarm sessions
-python3 eos/epic.py board status
-python3 eos/epic.py board presence
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
 
 # 2. Verify ready queue and rule hygiene
-python3 eos/epic.py ready --epic specs/EPIC_001_APP
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py ready --epic specs/EPIC_001_APP
+python3 cns/epic.py check-rules --strict
 
 # 3. For external or multi-user repos, verify via the Global Trusted CLI
-~/.eos/bin/eos verify-repo --strict --repo .
+~/.cns/bin/cns verify-repo --strict --repo .
 ```
 
 ### Further Reading

@@ -191,12 +191,12 @@ python3 scripts/check_cns_invariants.py
 
 | # | Invariant | Plain-English Guarantee | Exact Scope & Enforced Checks |
 | :--- | :--- | :--- | :--- |
-| **1** | **Zero-dependency import boundary** | Installed `eos/` code needs only Python stdlib and `PyYAML` | Checks `framework/`, `scripts/`, and `modules/`; forbids `framework/ -> modules/` and cross-module `modules/A -> modules/B` imports; enforces relative/nested containment; permits only the targeted `scripts/export_cns_tables_to_lean.py -> lean_audit` allowlist. |
+| **1** | **Zero-dependency import boundary** | Installed `cns/` code needs only Python stdlib and `PyYAML` | Checks `framework/`, `scripts/`, and `modules/`; forbids `framework/ -> modules/` and cross-module `modules/A -> modules/B` imports; enforces relative/nested containment; permits only the targeted `scripts/export_cns_tables_to_lean.py -> lean_audit` allowlist. |
 | **2** | **Dangerous API bans** | Blocks dynamic code execution, unsafe deserialization, and shell injection | Bans `eval()`, `exec()`, `__import__()`, `pickle`, `marshal`, `os.system()`, `os.popen()`, `subprocess(..., shell=True)`, runtime `os.umask()` outside `_atomic.py`, unallowlisted `importlib.import_module()`, unallowlisted `importlib.util.spec_from_file_location()`, and raw `yaml.load()` outside `cns_config.yaml_safe_load` and `claim_store.parse`. |
 | **3** | **Lock-order discipline** | Prevents two-lock AB-BA deadlocks across card and board files | AST-walks every `with` block in `framework/` and `modules/` and fails if `epic_lock(...)` and `board_lock(...)` are nested inside one another in either order. |
 | **4** | **Dashboard & embed asset hygiene** | Keeps the Dashboard 100% offline, zero-CDN, and XSS-safe | Scans `framework/site_assets/` to ban `openDialogSafe`, `window.open('file:...')`, and external CDN `<script>` / `<link>` / URL tags; enforces zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, and `document.write` in `cns-widget.js` and `embed.html`. |
 | **5** | **HTTP POST security gates** | Every Dashboard mutation enforces host, writability, and CSRF checks | AST-checks `framework/cns_site.py` so `_RepoContext.writable` honors `forced_readonly`, `_handle_post` runs top-level `_check_host()`, every mutating `POST` route gates on `ctx.writable` and `_check_csrf(ctx)` before reading payloads or mutating state, and read-only `POST /api/rules-check` enforces `_check_csrf(ctx)` with zero mutations. |
-| **6** | **`ops` PII & secret tracked-file gate** | Stops private CRM exports, keys, and runtime state from entering Git | Rejects Git-tracked `.eos-local`, `.eos-board`, `.eos-chat`, `.eos-site`, `founder-private`, `*.pem`/`*.key`/`*.p12`, non-example `.env*`, `ops-export*`/`crm-export*`/`pii-dump*`, and raw PII/secret leaks in tracked `CRM-*`/ops data files. |
+| **6** | **`ops` PII & secret tracked-file gate** | Stops private CRM exports, keys, and runtime state from entering Git | Rejects Git-tracked `.cns-local`, `.cns-board`, `.cns-chat`, `.cns-site`, `founder-private`, `*.pem`/`*.key`/`*.p12`, non-example `.env*`, `ops-export*`/`crm-export*`/`pii-dump*`, and raw PII/secret leaks in tracked `CRM-*`/ops data files. |
 | **7** | **Invisible Unicode tag ban** | Prevents hidden prompt-injection smuggling in text files | Scans tracked text files for invisible Unicode tag characters (`U+E0000..U+E007F`). |
 | **8** | **Core instruction isolation** | Keeps base agent rules domain-neutral and free of local path leaks | Ensures `instructions/AGENTS.example.md` and `instructions/CNS_AGENT_RULES.md` stay free of optional `theory` module keywords, and peer templates forbid `file://` links. |
 | **9** | **Public secret & local-path hygiene** | Keeps API keys, PEM headers, and personal home directories out of public files | Scans `specs/`, `docs/`, `framework/`, `modules/`, `scripts/`, `README.md`, and `QUICKSTART.md` for API keys, PEM headers, and local `/Users/<name>/` or `/home/<name>/` paths. |
@@ -314,7 +314,7 @@ python3 -m pytest -q tests/test_formal_tla.py
 
 ### Copy-Paste SwarmCNS Formal Verification Card Template
 
-Save a copy of this card into `<EPIC_DIR>/_eos/work/S6-01.md` (or create it with `eos/epic.py new`) to schedule a Formal Verification round in any epic:
+Save a copy of this card into `<EPIC_DIR>/_cns/work/S6-01.md` (or create it with `cns/epic.py new`) to schedule a Formal Verification round in any epic:
 
 ```markdown
 ---
@@ -387,7 +387,7 @@ Even a green formal suite has explicit operational limits (see [Architecture](..
 
 - **Bounded model checking vs. unbounded production:** TLC proves properties up to the finite constants in `.cfg` (for example, 2 agents and `MaxEpoch = 2`). Larger actor counts or unmodeled semantics (such as NFS/SMB locking vs. local POSIX `flock`) fall outside the model.
 - **Model-to-code fidelity:** A TLA+ `.tla` file is only as honest as its `Models:` mapping. That is why SwarmCNS enforces `Models:` headers in `check_cns_invariants.py`, pairs every `_Fixed` spec with a failing `_Buggy*` counterexample, and auto-exports Lean 4 tables directly from Python instead of trusting hand-copied constants.
-- **Workflow receipts are not proofs:** A card marked `done` in `_eos/work/` records workflow state—not mathematical truth or release approval. Always verify actual command output, `stale --strict`, and `docs/VERIFICATION.md` records.
+- **Workflow receipts are not proofs:** A card marked `done` in `_cns/work/` records workflow state—not mathematical truth or release approval. Always verify actual command output, `stale --strict`, and `docs/VERIFICATION.md` records.
 
 [↑ Back to Top](#table-of-contents)
 

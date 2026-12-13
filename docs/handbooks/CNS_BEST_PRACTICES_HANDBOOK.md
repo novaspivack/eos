@@ -34,7 +34,7 @@ Long agent sessions routinely lose requirements to chat compaction, collide when
 SwarmCNS separates project knowledge into three distinct layers so neither humans nor agents hunt through chat transcripts for what is real:
 
 - **Design truth (`specs/`):** *What* to build—architecture, schemas, APIs, UI flows, and edge cases, with zero live status checkboxes or assignees.
-- **Execution truth (`_eos/work/` and `_eos/DECISIONS.md`):** *Who* owns what now, `todo` / `in_progress` / `blocked` / `done` status, `depends_on` edges, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:` files.
+- **Execution truth (`_cns/work/` and `_cns/DECISIONS.md`):** *Who* owns what now, `todo` / `in_progress` / `blocked` / `done` status, `depends_on` edges, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:` files.
 - **Adopted documentation (`docs/`):** *Finished, verified truth* for users and engineers—never unbuilt plans or scratch notes.
 
 Before writing code on any high-stakes change, coordinators run an **Adversarial Crucible** (parallel read-only specialist reviews) and slice implementation into non-overlapping **dependency waves**, ending every turn with a **Zero Dropped Balls** audit and clean disk checkpoints instead of lossy chat compaction.
@@ -47,7 +47,7 @@ Before writing code on any high-stakes change, coordinators run an **Adversarial
 
 | Scenario | Trigger | Practical Outcome |
 | :--- | :--- | :--- |
-| **New Multi-Card Feature Epic** | Starting a cohesive initiative across backend, CLI, UI, and tests | Clean `EPIC_<EEE>_<XXX>` directory with `MASTER_ORCHESTRATION.md`, compact `_eos/work/` cards, and zero duplicated progress tables. |
+| **New Multi-Card Feature Epic** | Starting a cohesive initiative across backend, CLI, UI, and tests | Clean `EPIC_<EEE>_<XXX>` directory with `MASTER_ORCHESTRATION.md`, compact `_cns/work/` cards, and zero duplicated progress tables. |
 | **High-Stakes Architecture or Security Change** | Designing auth, billing, concurrency, or policy boundaries | 2-round **Adversarial Crucible** (`S1-00`) uncovers security, scale, and UX flaws on paper before `S2-*` code cards become ready. |
 | **Parallel Multi-Agent or Multi-IDE Swarm** | 2–6 agents implementing modules concurrently | Crisp `owns_paths:` locks and `git worktree` isolation prevent file clobbering while waves converge cleanly at integration gates. |
 | **Private-Repo High-Velocity Swarm** | Swarm pushing frequent branch/wave commits to metered CI | `concurrency` cancellation, `paths-ignore` on doc/spec commits, and `ubuntu-latest` runners keep CI fast and inexpensive. |
@@ -63,10 +63,10 @@ Before writing code on any high-stakes change, coordinators run an **Adversarial
 Suppose your team is hardening configuration parsing, CLI validation, and Dashboard settings across an existing repository (`EPIC_001_CFG`):
 
 1. **Scope and initialize the epic:** The coordinator runs `epic.py init` to create `specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG/` with `001_000_CFG_MASTER_ORCHESTRATION.md` and two child specs (`001_001_CFG_API_SCHEMA.md` and `001_002_CFG_UI_FLOW.md`). No status checkboxes live inside any spec file.
-2. **Lock the design with a Crucible (`S1-00`):** Before coding begins, three read-only lenses inspect the specs against live code (`path:line` citations), catching a path-traversal edge case in config includes and a missing CSRF gate in Dashboard settings. Round-2 cross-examination resolves both, records `D-20261201-01` in `_eos/DECISIONS.md`, and releases `S1-00`.
-3. **Execute Wave 2 in parallel with crisp `owns_paths:`:** Once `S1-00` finishes, `epic.py ready` surfaces `S2-01` (`src/config.py`, `tests/test_config.py`) and `S2-02` (`src/ui/settings.js`, `tests/test_settings_ui.py`). Two workers claim disjoint paths, run `epic.py verify` to attach real exit-code and stdout/stderr command receipts under `_eos/evidence/`, and transition cards to `done` (pinning SHA-256 `evidence_hashes:`).
+2. **Lock the design with a Crucible (`S1-00`):** Before coding begins, three read-only lenses inspect the specs against live code (`path:line` citations), catching a path-traversal edge case in config includes and a missing CSRF gate in Dashboard settings. Round-2 cross-examination resolves both, records `D-20261201-01` in `_cns/DECISIONS.md`, and releases `S1-00`.
+3. **Execute Wave 2 in parallel with crisp `owns_paths:`:** Once `S1-00` finishes, `epic.py ready` surfaces `S2-01` (`src/config.py`, `tests/test_config.py`) and `S2-02` (`src/ui/settings.js`, `tests/test_settings_ui.py`). Two workers claim disjoint paths, run `epic.py verify` to attach real exit-code and stdout/stderr command receipts under `_cns/evidence/`, and transition cards to `done` (pinning SHA-256 `evidence_hashes:`).
 4. **Apply Zero Dropped Balls at turn end:** A worker notices an unrelated legacy caller missing strict schema mode. Rather than mentioning it only in chat prose, the coordinator opens `BUG-01` via `epic.py bug` wired before the integration gate, runs `epic.py checkpoint`, and passes `validate --strict`.
-5. **Pass Milestone Gates and hand off cleanly:** At Gate close, the coordinator passes the 4-layer formal verification checks, runs a Zero-Mock Stranger E2E CLI check, executes a fresh-context Cold-Eye and Align audit, verifies `epic.py stale --strict`, and updates `CNS_HOME.md` and `_eos/STATE.md` for the next phase—leaving zero stale locks or dropped follow-ons.
+5. **Pass Milestone Gates and hand off cleanly:** At Gate close, the coordinator passes the 4-layer formal verification checks, runs a Zero-Mock Stranger E2E CLI check, executes a fresh-context Cold-Eye and Align audit, verifies `epic.py stale --strict`, and updates `CNS_HOME.md` and `_cns/STATE.md` for the next phase—leaving zero stale locks or dropped follow-ons.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -79,14 +79,14 @@ Suppose your team is hardening configuration parsing, CLI validation, and Dashbo
 Scaffold the epic charter under `specs/INCOMPLETE/IN-PROCESS/` and create dependency-wired cards pointing `spec:` at your design specs:
 
 ```sh
-# 1. Initialize the epic charter and _eos/ skeleton
-python3 eos/epic.py init --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG \
+# 1. Initialize the epic charter and _cns/ skeleton
+python3 cns/epic.py init --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG \
   --id EPIC_001_CFG \
   --title "Configuration & Schema Hardening" \
   --scope "Unify config parsing, validation, and Dashboard settings."
 
 # 2. Create dependency-wired cards pointing spec: at your design specs
-python3 eos/epic.py new S1-01 \
+python3 cns/epic.py new S1-01 \
   --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG \
   --title "Implement unified config validator" \
   --stage S1 \
@@ -96,11 +96,11 @@ python3 eos/epic.py new S1-01 \
   --evidence tests/test_config.py
 ```
 
-Record initial architectural rulings in `_eos/DECISIONS.md` using sequential `D-YYYYMMDD-NN` IDs so downstream agents inherit them automatically.
+Record initial architectural rulings in `_cns/DECISIONS.md` using sequential `D-YYYYMMDD-NN` IDs so downstream agents inherit them automatically.
 
 ### Step 2: Run an Adversarial Crucible Before Locking Designs
 
-For any non-trivial epic, run a pre-code adversarial spec review—and for major architecture, security, pricing, or governance designs, copy the [Ready-to-Use Crucible Review Card Template](#adversarial-crucible-methodology--review-card-template) into `<EPIC_DIR>/_eos/work/S1-00.md` and wire `S2-*` cards with `depends_on: [S1-00]`.
+For any non-trivial epic, run a pre-code adversarial spec review—and for major architecture, security, pricing, or governance designs, copy the [Ready-to-Use Crucible Review Card Template](#adversarial-crucible-methodology--review-card-template) into `<EPIC_DIR>/_cns/work/S1-00.md` and wire `S2-*` cards with `depends_on: [S1-00]`.
 
 ### Step 3: Claim Disjoint Paths and Launch Parallel Waves
 
@@ -108,20 +108,20 @@ Before dispatching workers or linked worktrees, check board health, clear pendin
 
 ```sh
 # 1. Confirm no active Metaswarm Pause or conflict_held alert exists
-python3 eos/epic.py board status
+python3 cns/epic.py board status
 
-# 2. Inspect pending _eos/OWNER_INBOX.md directives and ready cards
-python3 eos/epic.py ready --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
+# 2. Inspect pending _cns/OWNER_INBOX.md directives and ready cards
+python3 cns/epic.py ready --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
 
 # 3. Acknowledge handled Owner Inbox entries before proceeding
-python3 eos/epic.py inbox ack <ENTRY_ID> --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
+python3 cns/epic.py inbox ack <ENTRY_ID> --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
 ```
 
 If an agent discovers an extra file mid-flight, expand its claim atomically *before* editing that file:
 
 ```sh
 # Expand an active claim's owns_paths before editing a newly discovered file
-python3 eos/epic.py claim <CARD_ID> --agent <self> --epic <EPIC_DIR> --owns-paths <new_file>
+python3 cns/epic.py claim <CARD_ID> --agent <self> --epic <EPIC_DIR> --owns-paths <new_file>
 ```
 
 ### Step 4: Verify Evidence, Run Turn-End Audits & Close Milestone Gates
@@ -130,15 +130,15 @@ Attach real command receipts with `epic.py verify`, promote any deferred backlog
 
 ```sh
 # 1. Capture a real command receipt (Git HEAD, exit code, stdout/stderr) under <epic>/evidence/
-python3 eos/epic.py verify S1-01 --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG -- pytest -q tests/test_config.py
+python3 cns/epic.py verify S1-01 --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG -- pytest -q tests/test_config.py
 
 # 2. Promote a deferred backlog idea cleanly without deleting history
-python3 eos/epic.py status <IDEA_ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD> --epic <BACKLOG_EPIC_DIR> --note "Promoted to active epic"
+python3 cns/epic.py status <IDEA_ID> moved --moved-to <TARGET_EPIC>/<TARGET_CARD> --epic <BACKLOG_EPIC_DIR> --note "Promoted to active epic"
 
 # 3. Verify hash-bound evidence across all epics and strict integrity on the owning epic
-python3 eos/epic.py stale --strict
-python3 eos/epic.py checkpoint --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
-python3 eos/epic.py validate --strict --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
+python3 cns/epic.py stale --strict
+python3 cns/epic.py checkpoint --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
+python3 cns/epic.py validate --strict --epic specs/INCOMPLETE/IN-PROCESS/EPIC_001_CFG
 ```
 
 ### Step 5: Hand Off Cleanly Between Phases or Sequential Sentinels
@@ -147,21 +147,21 @@ At major phase boundaries (or before starting a fresh session instead of compact
 
 ```sh
 # 1. In the finishing session: persist narrative + generated DAG/LEDGER state
-python3 eos/epic.py checkpoint --epic <EPIC_DIR>
+python3 cns/epic.py checkpoint --epic <EPIC_DIR>
 
 # 2. In the fresh session: confirm no Pause/conflict alert, then generate a self-contained brief
-python3 eos/epic.py board status
-python3 eos/epic.py brief <CARD_ID> --epic <EPIC_DIR>
+python3 cns/epic.py board status
+python3 cns/epic.py brief <CARD_ID> --epic <EPIC_DIR>
 ```
 
 For multi-wave roadmaps across 2–3+ fresh chats, seal and verify **Swarm Chaining Sentinels**:
 
 ```sh
 # Upstream chat: seal a green handoff Sentinel after pushing verified commits
-python3 eos/epic.py sentinel set <slug> --status READY --ci-green --hwm <COMMIT_SHA>
+python3 cns/epic.py sentinel set <slug> --status READY --ci-green --hwm <COMMIT_SHA>
 
 # Downstream chat: verify the Sentinel and green CI before starting
-python3 eos/epic.py sentinel check <slug> --require-ci --verify-head
+python3 cns/epic.py sentinel check <slug> --require-ci --verify-head
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -179,14 +179,14 @@ python3 eos/epic.py sentinel check <slug> --require-ci --verify-head
 | Truth Type | Where It Lives | What Belongs Here | What Never Belongs Here |
 | :--- | :--- | :--- | :--- |
 | **Design truth** | `specs/` (or existing PRDs, RFCs, ADRs) | *What* to build—architecture, schemas, APIs, UI flows, and edge cases | Live status checkboxes, assignee names, or progress tables |
-| **Execution truth** | `_eos/work/<ID>.md` and `_eos/DECISIONS.md` | *Who* owns what now, `todo` / `in_progress` / `blocked` / `done` state, `depends_on` edges, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:` | Long architectural prose copied from specs |
+| **Execution truth** | `_cns/work/<ID>.md` and `_cns/DECISIONS.md` | *Who* owns what now, `todo` / `in_progress` / `blocked` / `done` state, `depends_on` edges, append-only rulings (`D-YYYYMMDD-NN`), and hash-bound `evidence:` | Long architectural prose copied from specs |
 | **Adopted docs** | `docs/` and `docs/000_INDEX.md` | *Finished, verified truth* for users and engineers—architecture, FAQs, guides, and verification records | Unbuilt plans, scratch work notes, or draft experiments |
 
 *(Already have PRDs, RFCs, or a `ROADMAP.md` in an active repo? See the [Adopting an Existing Repo Handbook](ADOPTING_EXISTING_REPO_HANDBOOK.md).)*
 
 ### Epic Structure, Naming & Sizing Rules
 
-Every substantial initiative in SwarmCNS gets a numbered epic folder under `specs/INCOMPLETE/IN-PROCESS/` containing clean design specs alongside a compact `_eos/` state directory:
+Every substantial initiative in SwarmCNS gets a numbered epic folder under `specs/INCOMPLETE/IN-PROCESS/` containing clean design specs alongside a compact `_cns/` state directory:
 
 ```text
 docs/                                          # Adopted, finished documentation ONLY
@@ -201,7 +201,7 @@ specs/                                         # Active, deferred, and completed
 │   │       ├── specs/
 │   │       │   ├── 001_001_CFG_API_SCHEMA.md
 │   │       │   └── 001_002_CFG_UI_FLOW.md
-│   │       └── _eos/
+│   │       └── _cns/
 │   │           ├── EPIC.md                    # Charter, scope & acceptance boundaries
 │   │           ├── DECISIONS.md               # Append-only rulings (D-YYYYMMDD-NN)
 │   │           ├── PLAN.md                    # Stages, gates & milestones
@@ -214,12 +214,12 @@ specs/                                         # Active, deferred, and completed
 │   └── DEFERRED/
 │       └── EPIC_099_IDE/                      # Standing Deferred Ideas Backlog
 └── COMPLETE/
-    └── EPIC_000_EOS/                          # Archived completed epics
+    └── EPIC_000_CNS/                          # Archived completed epics
 ```
 
 | Artifact or Option | Pattern / Rule | Purpose and Sizing Guidance |
 | :--- | :--- | :--- |
-| **Epic folder** | `EPIC_<EEE>_<XXX>` (e.g., `EPIC_001_CFG`) | Uses a 3-digit sequential number plus a unique 3-character uppercase alphanumeric suffix; enforced via `epic_id.pattern` in `eos/cns_repo_config.yaml`. |
+| **Epic folder** | `EPIC_<EEE>_<XXX>` (e.g., `EPIC_001_CFG`) | Uses a 3-digit sequential number plus a unique 3-character uppercase alphanumeric suffix; enforced via `epic_id.pattern` in `cns/cns_repo_config.yaml`. |
 | **Master Orchestration** | `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md` | Lives at the epic root; summarizes the goal, cross-surface integration map (API, UI, CLI/MCP, DB, tests, docs), child spec catalog, and milestone gates. |
 | **Child specs** | `<EEE>_<NNN>_<XXX>_<ALL_CAPS_NAME>.md` | Live in `<EPIC_DIR>/specs/`; encoding both the epic number and 3-character suffix prevents filename collisions across 50+ epics. |
 | **Small vs. full epics** | Pass `--light` to `epic.py init` for small initiatives | `--light` scaffolds only `EPIC.md`, `DECISIONS.md`, `STATE.md`, and `work/`; omit `--light` for multi-wave epics needing `PLAN.md`, `LOG/`, and `generated/DAG.md`. |
@@ -232,8 +232,8 @@ Two card fields determine whether parallel agents glide past each other or colli
 #### Crisp Owned-Paths Guidelines
 
 - **Be specific, not greedy:** Declare the exact files or narrow subdirectories the card modifies (for example, `src/billing/ledger.py` and `tests/test_billing_ledger.py`), never broad catch-alls like `.` or `src/` (non-leaders cannot even reserve `.`, `*`, or `**` on the board).
-- **Shared-tree hard refusal:** On a shared working tree, `epic.py claim` hard-refuses (`CardClaimedError`) any overlapping `owns_paths:` across the current epic, active cross-epic cards, and active `.eos-board/` path reservations.
-- **Worktree overlap warnings vs. strict mode:** Across separate `git worktree`s, overlaps emit a warning by default so parallel work merges cleanly via Git—or hard-refuse when `strict_path_locks: true` is set in `eos/cns_repo_config.yaml` (or `--strict-paths` is passed).
+- **Shared-tree hard refusal:** On a shared working tree, `epic.py claim` hard-refuses (`CardClaimedError`) any overlapping `owns_paths:` across the current epic, active cross-epic cards, and active `.cns-board/` path reservations.
+- **Worktree overlap warnings vs. strict mode:** Across separate `git worktree`s, overlaps emit a warning by default so parallel work merges cleanly via Git—or hard-refuse when `strict_path_locks: true` is set in `cns/cns_repo_config.yaml` (or `--strict-paths` is passed).
 - **Expand dynamically before editing:** If an agent discovers an extra file mid-flight, it must expand its claim atomically *before* touching that file via `epic.py claim <CARD_ID> --agent <self> --epic <EPIC_DIR> --owns-paths <new_file>`.
 
 #### Checkable `## Acceptance` Guidelines
@@ -261,11 +261,11 @@ A **Crucible** is a structured, read-only adversarial review run *before* writin
      2. **Unit Economics & Scale:** Cost per request/user, lock contention, N+1 queries, and memory/payload bounds.
      3. **Product, UX & Governance:** User mental model, failure/recovery UX, progressive disclosure, and compliance/safety boundaries.
    - **Round 2 — Cross-Examination:** Feed Round-1 findings across all lenses to resolve contradictions (for example, where a security gate hurts solo UX), kill wishful assumptions, and catch hidden code landmines.
-   - **Consolidate & Card:** Lock the updated Master Orchestration and child specs, append binding rulings to `_eos/DECISIONS.md`, create dependency-wired SwarmCNS cards, and surface only genuine tradeoffs under `## Decisions for you`.
+   - **Consolidate & Card:** Lock the updated Master Orchestration and child specs, append binding rulings to `_cns/DECISIONS.md`, create dependency-wired SwarmCNS cards, and surface only genuine tradeoffs under `## Decisions for you`.
 
 #### Ready-to-Use Crucible Review Card Template
 
-Copy this template into `<EPIC_DIR>/_eos/work/S1-00.md` and wire implementation cards (`S2-*`) with `depends_on: [S1-00]` so no code starts until Round 1 and Round 2 complete:
+Copy this template into `<EPIC_DIR>/_cns/work/S1-00.md` and wire implementation cards (`S2-*`) with `depends_on: [S1-00]` so no code starts until Round 1 and Round 2 complete:
 
 ```markdown
 ---
@@ -285,7 +285,7 @@ owns_paths:
   - "<EPIC_DIR>/<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md"
   - "<EPIC_DIR>/specs/"
 evidence:
-  - "<EPIC_DIR>/_eos/DECISIONS.md"
+  - "<EPIC_DIR>/_cns/DECISIONS.md"
 tags:
   - crucible
   - spec-review
@@ -305,18 +305,18 @@ Run a 2-round, read-only Adversarial Crucible before locking `<EEE>_000_<XXX>_MA
   - *Lens B — Unit Economics & Scale:* Lock hold times, query/scan complexity, payload sizes, token/compute budgets, horizontal bottlenecks.
   - *Lens C — Product, UX & Governance:* First-time user mental model, error messages, reversible defaults, human override paths.
 - **Round 2 (Cross-Examination):** Reconcile conflicting recommendations across Lenses A–C, eliminate unsupported assumptions, and resolve hidden integration ripples across API, CLI/MCP, UI, migrations, and docs.
-- **Consolidation:** Patch specs with fixes, log binding architectural choices as `D-YYYYMMDD-NN` in `_eos/DECISIONS.md`, and surface any unresolved owner tradeoffs under `## Decisions for you`.
+- **Consolidation:** Patch specs with fixes, log binding architectural choices as `D-YYYYMMDD-NN` in `_cns/DECISIONS.md`, and surface any unresolved owner tradeoffs under `## Decisions for you`.
 
 ## Acceptance
 
 - All three Round-1 specialist reports cite real `path:line` evidence (zero unverified claims).
 - Round-2 cross-examination resolves or explicitly documents every P0/P1 conflict.
 - Owning specs updated *before* `S2-*` implementation cards become `ready`.
-- Open tradeoffs approved by `<APPROVAL_AUTHORITY>` and recorded in `_eos/DECISIONS.md`.
+- Open tradeoffs approved by `<APPROVAL_AUTHORITY>` and recorded in `_cns/DECISIONS.md`.
 
 ## Key facts
 
-- Reviewers operate strictly read-only on codebase; only the coordinator consolidates spec edits and `_eos/DECISIONS.md`.
+- Reviewers operate strictly read-only on codebase; only the coordinator consolidates spec edits and `_cns/DECISIONS.md`.
 
 ## History
 
@@ -327,7 +327,7 @@ Run a 2-round, read-only Adversarial Crucible before locking `<EEE>_000_<XXX>_MA
 
 ### Dependency Waves, Swarm Execution & CI Cost Optimization
 
-Dependency waves group non-overlapping cards into parallel stages driven automatically by each card's `depends_on:` graph (`epic.py ready` and `_eos/generated/DAG.md`), letting agents inside a single swarm—or across separate IDEs in a [Local Metaswarm](LOCAL_METASWARM_HANDBOOK.md)—work concurrently on disjoint paths and converge cleanly at integration gates:
+Dependency waves group non-overlapping cards into parallel stages driven automatically by each card's `depends_on:` graph (`epic.py ready` and `_cns/generated/DAG.md`), letting agents inside a single swarm—or across separate IDEs in a [Local Metaswarm](LOCAL_METASWARM_HANDBOOK.md)—work concurrently on disjoint paths and converge cleanly at integration gates:
 
 ```text
 Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Integration & Gates)
@@ -345,36 +345,36 @@ Wave 1 (Design & Contracts)    Wave 2 (Disjoint Implementation)      Wave 3 (Int
 
 Before writing a new helper, wrapper, or third-party integration, verify whether an existing sibling utility or approved related repository already solves it (`framework/cns_cross_repo.py`, `framework/cns_deps.py`, `framework/cns_hygiene.py`, `framework/cns_bulk.py`):
 
-- **Mechanical `PreToolUse` Card Guard, Instant-Card-First & Idempotent Enrichment:** Always create or update cards through `epic.py new`, `epic.py bug`, `epic.py claim`, and `epic.py release`. The pure-stdlib `PreToolUse` hook (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`) blocks raw blind file creation under `_eos/EPIC.md` and `_eos/work/*.md` while allowing targeted edits. Streams can enable `stream_settings.<stream>.enrichment` for idempotent background enrichment (`enriched_at`/`enrichment_status`), and passing `--auto-link` on `epic.py new` attaches up to `3` `PRIV-06`-safe `related:` "see also" links at `$0` via offline recall.
+- **Mechanical `PreToolUse` Card Guard, Instant-Card-First & Idempotent Enrichment:** Always create or update cards through `epic.py new`, `epic.py bug`, `epic.py claim`, and `epic.py release`. The pure-stdlib `PreToolUse` hook (`plugins/antigravity-swarmcns/hooks/cns_card_guard.py`) blocks raw blind file creation under `_cns/EPIC.md` and `_cns/work/*.md` while allowing targeted edits. Streams can enable `stream_settings.<stream>.enrichment` for idempotent background enrichment (`enriched_at`/`enrichment_status`), and passing `--auto-link` on `epic.py new` attaches up to `3` `PRIV-06`-safe `related:` "see also" links at `$0` via offline recall.
 - **`13` Optional Specialist Personas & Bounded `docs/REPO_MAP.md`:** Inspect or enable opt-in SDLC personas (`backlog_curator`, `backlog_decomposer`, `breakthrough_strategist`, `codebase_mapper`, `domain_expert`, `product_designer`, `program_manager`, `requirements_analyst`, composable `researcher` with `research_access`, `scientist`, `security_auditor`, `solutions_architect`, `technical_writer`) with `epic.py personas catalog|enable`. Read-only personas enforce strict containment across `claim`, `release`, PR Proof, and Autopilot, while `epic.py brief` automatically injects a bounded `docs/REPO_MAP.md` subsystem excerpt (opt out with `--no-repo-map`).
 - **`$0` Offline Backlog Hygiene & Safe Dry-Run Bulk Ops:** Run `epic.py backlog hygiene` (`--stale-days`, `--duplicate-threshold`, `--check-gherkin`, `--include-private`, `--strict`) to detect stale, duplicate, broken-dependency, or non-Gherkin cards at `$0` with strict `PRIV-06` disjoint `private_findings` partitioning. Use `epic.py bulk` (dry-run by default; requires `--apply` to write) for filtered tag, field, `related:`, decision, or non-History text updates while preserving `## History` and `evidence_hashes` and blocking Skeptic-unsafe `done`/`moved` transitions.
-- **Related Repos Catalog (`related_repos` + `.eos-local/related_repos.yaml`):** Declare read-only reusable sibling projects in `eos/cns_repo_config.yaml` (strictly public-safe slug, `purpose`, `access: read_only`, credential-free `https://` `repo_url`, `package`, `reuse_entrypoints`) or keep private sibling catalogs in gitignored `.eos-local/related_repos.yaml`. `epic.py brief` automatically embeds a compact summary of matching entries, and `epic.py deps list` prints the catalog.
+- **Related Repos Catalog (`related_repos` + `.cns-local/related_repos.yaml`):** Declare read-only reusable sibling projects in `cns/cns_repo_config.yaml` (strictly public-safe slug, `purpose`, `access: read_only`, credential-free `https://` `repo_url`, `package`, `reuse_entrypoints`) or keep private sibling catalogs in gitignored `.cns-local/related_repos.yaml`. `epic.py brief` automatically embeds a compact summary of matching entries, and `epic.py deps list` prints the catalog.
 - **Offline-First Dependency & OSV Supply-Chain Checker (`epic.py deps check`):** Runs `100%` offline by default to audit dependency manifests, lockfiles (`uv.lock`, `poetry.lock`, `package-lock.json`, `Cargo.lock`, `go.sum`), unpinned/drifting dependencies, deprecated SDKs (e.g., `google-generativeai` -> `google-genai`), and `blocked_versions`. Pass `--scan-imports` to AST-scan Python imports for undeclared dependencies, or opt into online `--check-latest` / `--check-advisories` (OSV CVE lookup routed through `cns_remote_transport.py`).
 - **`$0` Weekly Maintainer Digest & Standardized Exit Codes (`epic.py digest`, `3/4/5`):** Run `epic.py digest [--weekly|--lessons]` for an offline, `PRIV-06`-safe weekly summary and merged-PR/rewind negative-memory lessons (opt-in `--summarize` uses `cns_llm_router` if configured). Automation pipelines can rely on standardized SwarmCNS gate exit codes: `3` (`EXIT_AWAITING_HUMAN`), `4` (`EXIT_AWAITING_APPROVAL` — pending or drifted `plan-gate`/`qa-gate`), and `5` (`EXIT_GOVERNANCE_BLOCKED`).
 
 ```sh
 # Browse and enable optional specialist personas (or run offline backlog hygiene & dry-run bulk ops)
-python3 eos/epic.py personas catalog
-python3 eos/epic.py backlog hygiene --strict
+python3 cns/epic.py personas catalog
+python3 cns/epic.py backlog hygiene --strict
 python3 eos/epic.py bulk --all-epics --tag legacy --add-tag needs-review
 
 # List related external repos (use --exclude-private for public-safe output)
-python3 eos/epic.py deps list
+python3 cns/epic.py deps list
 
 # Run offline-first dependency hygiene (+ AST import scan and opt-in OSV advisories)
-python3 eos/epic.py deps check --scan-imports
-python3 eos/epic.py deps check --check-latest --check-advisories
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py deps check --check-latest --check-advisories
 
 # Generate a $0 offline weekly maintainer digest and merged-PR lessons report
-python3 eos/epic.py digest --weekly --days 7
-python3 eos/epic.py digest --lessons --days 30
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py digest --lessons --days 30
 ```
 
 #### Parallel Swarm Execution Rules
 
-- **Pre-dispatch claim and single `_eos/` coordinator:** Coordinators must run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or linked `git worktree`s (and release as `done` on merge) so live locks, board presence, and Dashboard Subway Map trains reflect active work in real time. Inside a single swarm, only `@coordinator` edits `_eos/` or runs `checkpoint` and merges worker branches—implementation workers stay strictly inside their `owns_paths:` files and never touch `_eos/**` or `eos/**`.
+- **Pre-dispatch claim and single `_cns/` coordinator:** Coordinators must run `epic.py claim` on the primary checkout *before* dispatching isolated worker branches or linked `git worktree`s (and release as `done` on merge) so live locks, board presence, and Dashboard Subway Map trains reflect active work in real time. Inside a single swarm, only `@coordinator` edits `_cns/` or runs `checkpoint` and merges worker branches—implementation workers stay strictly inside their `owns_paths:` files and never touch `_cns/**` or `cns/**`.
 - **LAN vs. WAN board discipline:** Intra-swarm workers communicate on their native IDE swarm board only. Standalone sessions, swarm coordinators, and an optional `@program-lead` use `epic.py board` for presence, `epic` / `card` / `path` reservations, threaded posts, and cross-device sync ([Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md)).
-- **Isolated `git worktree`s for overlapping files or mixed IDEs:** Pass `--worktree` and `--branch` on `epic.py claim` when parallel branches are needed. Linked worktrees automatically resolve `_eos/` and `.eos-board/` back to the primary checkout via `git rev-parse --git-common-dir`.
+- **Isolated `git worktree`s for overlapping files or mixed IDEs:** Pass `--worktree` and `--branch` on `epic.py claim` when parallel branches are needed. Linked worktrees automatically resolve `_cns/` and `.cns-board/` back to the primary checkout via `git rev-parse --git-common-dir`.
 - **Cross-model read-only `@verifier`:** Have an independent read-only verifier (ideally a stronger or distinct model from implementation workers) open cited files, re-run exact verification commands, paste raw output tails, and reject unverified claims—escalating to `<APPROVAL_AUTHORITY>` after a **maximum of 2 reject rounds**.
 
 #### Saving Private-Repo CI Minutes During High-Velocity Swarms
@@ -402,7 +402,7 @@ Workflow `done` on individual feature cards is not proof of release readiness. N
 2. **Cross-Seam Bug Hunt:** Audit subsystem seams—new invariants vs. legacy readers, auth/role asymmetry across endpoints, frontend-to-backend JSON contracts, cache invalidation, and AI/external boundaries. Whenever you find one bug, **sweep the entire defect class** across all sibling surfaces and lock a regression test plus CI ratchet.
 3. **Zero-Mock Consumer / Stranger E2E Verification:** Before shipping a CLI, workflow, or release, test the literal first-time-user path end-to-end via real subprocess CLI, API, or browser invocations against realistic user configs (never relying solely on mocked unit fixtures or pre-populated internal state), and confirm every external action ref, tag, or package reference cited in templates or docs resolves cleanly.
 4. **Fresh-Context Cold-Eye Audit:** Launch a read-only reviewer with zero prior chat context to walk the repo strictly as a first-time engineer or user starting from tracked `README.md`, `docs/`, and the live CLI/Dashboard (`epic.py site serve`). This catches broken commands, undocumented flags, missing `.gitignore` entries, and UX friction.
-5. **Spec-vs-Code Align Check:** Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` criteria, and `_eos/DECISIONS.md` to catch silent drift or unbuilt surfaces.
+5. **Spec-vs-Code Align Check:** Compare implemented code, config schemas, migrations, and tests directly against `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, card `## Acceptance` criteria, and `_cns/DECISIONS.md` to catch silent drift or unbuilt surfaces.
 6. **Cross-Epic Stale Evidence Scan:** Confirm zero moved or missing evidence paths and zero rewritten historical decisions before closing the gate (see [Verification Record](../VERIFICATION.md)) via `epic.py stale --strict` and `epic.py validate --strict`.
 
 ### Zero Dropped Balls Discipline & Turn-End Audits
@@ -415,7 +415,7 @@ Every discovered bug, integration ripple, deferred mock, or implied follow-on ta
 
 1. **Do it now:** Implement and verify the fix immediately.
 2. **Card it durably in SwarmCNS:** Create an active card (`epic.py new` or `epic.py bug`) with `depends_on:` wired, or park a future idea as `status: deferred` in your Ideas Backlog with `tags:` and a concrete revisit trigger.
-3. **Explicitly decline (`status: dropped`):** Record a brief rationale agreed with `<APPROVAL_AUTHORITY>` in card `## History` or `_eos/DECISIONS.md`.
+3. **Explicitly decline (`status: dropped`):** Record a brief rationale agreed with `<APPROVAL_AUTHORITY>` in card `## History` or `_cns/DECISIONS.md`.
 
 #### End-of-Turn Checklist
 
@@ -433,12 +433,12 @@ Long chats degrade. Mid-task automatic compaction summarizes away file paths, ex
 
 **How to hand off cleanly at major phase boundaries** (Design/Crucible → Implementation → Verification/Release) or whenever a session grows heavy:
 
-1. **Flush state to disk:** Release or pause cleanly so no orphan locks remain, update `<EPIC_DIR>/_eos/STATE.md` with narrative status and next steps, update `<SPECS_ROOT>/CNS_HOME.md` with the current active epic, phase gate, next authorized action, and any holds, record any active conversation-bound timers or crons in `<EPIC_DIR>/_eos/AUTOMATIONS.md`, and run `epic.py checkpoint --epic <EPIC_DIR>`.
-2. **Rehydrate in strict order inside the fresh session:** Check `epic.py board status` first (confirming no active Pause or `conflict_held`), read `<SPECS_ROOT>/CNS_HOME.md`, read the owning epic's `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, `_eos/STATE.md`, `_eos/generated/DAG.md`, active `_eos/work/<ID>.md` cards, linked `specs/`, and cited `_eos/DECISIONS.md` entries, then generate a fresh self-contained brief via `epic.py brief <CARD_ID> --epic <EPIC_DIR>` before executing.
+1. **Flush state to disk:** Release or pause cleanly so no orphan locks remain, update `<EPIC_DIR>/_cns/STATE.md` with narrative status and next steps, update `<SPECS_ROOT>/CNS_HOME.md` with the current active epic, phase gate, next authorized action, and any holds, record any active conversation-bound timers or crons in `<EPIC_DIR>/_cns/AUTOMATIONS.md`, and run `epic.py checkpoint --epic <EPIC_DIR>`.
+2. **Rehydrate in strict order inside the fresh session:** Check `epic.py board status` first (confirming no active Pause or `conflict_held`), read `<SPECS_ROOT>/CNS_HOME.md`, read the owning epic's `<EEE>_000_<XXX>_MASTER_ORCHESTRATION.md`, `_cns/STATE.md`, `_cns/generated/DAG.md`, active `_cns/work/<ID>.md` cards, linked `specs/`, and cited `_cns/DECISIONS.md` entries, then generate a fresh self-contained brief via `epic.py brief <CARD_ID> --epic <EPIC_DIR>` before executing.
 
 For small or tightly coupled tasks, keep work in **one chat**. For larger multi-wave roadmaps (`>= 3` epics or distinct foundation → feature → UI/QA → formal verification/release phases), output tool-agnostic **Ready-to-Paste Launch Prompts** (plain English for Claude Code, Cursor, Codex, Windsurf, or Cline, or `/swarm` / `/boost` in Antigravity) that structure and chain **2–3 (or more) fresh chats** using SwarmCNS's native **Swarm Chaining Sentinels**, while always offering an effortless 1-chat override.
 
-When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-minute cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
+When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-Only Executive Chain Watcher** (~10-minute cadence, auto-cancels on final green completion, recorded in `_cns/AUTOMATIONS.md`; skip for single standalone swarms). See [Chaining Overnight and Sequential Swarms With Sentinels](LOCAL_METASWARM_HANDBOOK.md#chaining-overnight-and-sequential-swarms-with-sentinels) and [Tool-Agnostic Launch Prompts, Program Orchestrator & Chain Watcher](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -448,7 +448,7 @@ When chaining 2–3+ Sentinel chats, also proactively offer an approved **Read-O
 
 - **[SwarmCNS User Guide](../USER_GUIDE.md)** — Day-to-day CLI, Dashboard, and card lifecycle walkthrough
 - **[SwarmCNS Vocabulary & Prompt Phrasebook](../VOCABULARY.md)** — Canonical definitions and quick natural-language prompts
-- **[Rigorous Design Methodology Handbook](RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)** — Closed-loop `/eos*` design, evaluation-driven builds, and verification workflows
+- **[Rigorous Design Methodology Handbook](RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)** — Closed-loop `/cns*` design, evaluation-driven builds, and verification workflows
 - **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — Opt-in personas, named teams with live human seats, Hybrid Dialectical Panels (`/cns-panel`), and composable workflows (`/cns-flow`)
 - **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Opt-in `plan_gate` / `qa_gate`, `sandbox reviewer`, Remote CAS Leases, Fork Mode, and `$0` backlog hygiene & digests
 - **[Cross-Model Verification & Skeptic Handbook](CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)** — Enforcing `Writer != Auditor` across independent model families

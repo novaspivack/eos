@@ -24,7 +24,7 @@ Unconstrained multi-agent Lean campaigns fail in four predictable ways:
 3. **Silent soundness cheats & vacuous proofs:** Provers introduce incomplete proof placeholders (`sorry`, `admit`), custom `axiom` declarations, unverified compiler shortcuts (`native_decide`, `unsafe`, `@[implemented_by]`, `@[csimp]`), or **vacuous proofs** that look green while proving nothing useful (`False → P`, contradictory hypotheses, `n < 0` on `Nat`, or concluding a premise verbatim).
 4. **Lakefile supply-chain RCE:** Untrusted `lakefile.lean` or `lakefile.toml` build scripts (`IO.Process`, `@[extern]`, `precompileModules`, or unpinned git dependencies) execute arbitrary code on your machine during `lake build` or even when an editor opens the project.
 
-**Core mental model — 3-Layer Interface-First Layout + 2-Stage Pipeline:** Freeze core definitions (`*Defs.lean`) and target theorem statements (`*Stmt.lean`) in Layer 1, assign each independent leaf proof file in Layer 2 exclusively to one Fast-Prover (`LN-P-*`) followed by an independent Smart-Reviewer (`LN-A-*`) running `#print axioms` checks, and wire audited leaves into an Assembly file in Layer 3. SwarmCNS's optional `lean` module enforces all four guardrails with zero-dependency static scanners, disjoint card partitioning, optional sandboxed `lake env lean --stdin` kernel checks, and Lakefile RCE traps inside `eos verify-repo --strict`.
+**Core mental model — 3-Layer Interface-First Layout + 2-Stage Pipeline:** Freeze core definitions (`*Defs.lean`) and target theorem statements (`*Stmt.lean`) in Layer 1, assign each independent leaf proof file in Layer 2 exclusively to one Fast-Prover (`LN-P-*`) followed by an independent Smart-Reviewer (`LN-A-*`) running `#print axioms` checks, and wire audited leaves into an Assembly file in Layer 3. SwarmCNS's optional `lean` module enforces all four guardrails with zero-dependency static scanners, disjoint card partitioning, optional sandboxed `lake env lean --stdin` kernel checks, and Lakefile RCE traps inside `cns verify-repo --strict`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -66,16 +66,16 @@ The `lean` module is opt-in and off by default so code-only repositories carry z
 
 ```sh
 # 1. Fresh SwarmCNS install with the Lean 4 proof swarm module enabled
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --with-module lean
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --with-module lean
 
 # 2. Or add the Lean module to an existing SwarmCNS repository
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module lean
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --upgrade --with-module lean
 
 # 3. Verify Lakefile and repo supply-chain safety before opening in an IDE or building
-python3 eos/epic.py verify-repo --strict
+python3 cns/epic.py verify-repo --strict
 ```
 
-Configure `lean:` settings in `eos/cns_repo_config.yaml` and add the one-line module rule pointer to your repository's `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`:
+Configure `lean:` settings in `cns/cns_repo_config.yaml` and add the one-line module rule pointer to your repository's `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules`:
 
 ```yaml
 modules: [lean]
@@ -95,7 +95,7 @@ lean:
   require_lake_axioms: false    # Set true in CI environments with Lean 4 installed
 ```
 
-> Large-scale Lean 4 proof swarm work follows `eos/modules/lean/LEAN_RULES.md` (SwarmCNS optional module `lean`).
+> Large-scale Lean 4 proof swarm work follows `cns/modules/lean/LEAN_RULES.md` (SwarmCNS optional module `lean`).
 
 ### Step 2: Structure Your Lean Package in 3 Layers
 
@@ -119,15 +119,15 @@ Use `epic.py lean sync` (or scaffold a full campaign with `lean-proof-campaign`)
 
 ```sh
 # 1. Initialize the formalization epic (or apply the built-in blueprint)
-python3 eos/epic.py init --epic specs/EPIC_001_LEN --id EPIC_001_LEN --title "Formalize MainTheorem"
-python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_LEN --var goal_theorem=MainTheorem
+python3 cns/epic.py init --epic specs/EPIC_001_LEN --id EPIC_001_LEN --title "Formalize MainTheorem"
+python3 cns/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_LEN --var goal_theorem=MainTheorem
 
 # 2. Preview generated cards and dependencies without writing files
-python3 eos/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem --dry-run --json
+python3 cns/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem --dry-run --json
 
 # 3. Materialize 2-stage LN-* cards (Fast-Prover -> Smart-Reviewer) and render DAG views
-python3 eos/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem
-python3 eos/epic.py render --epic specs/EPIC_001_LEN
+python3 cns/epic.py lean sync --epic specs/EPIC_001_LEN --goals MainTheorem
+python3 cns/epic.py render --epic specs/EPIC_001_LEN
 ```
 
 Pass `--single-stage` to `lean sync` if you want single-stage prover cards only.
@@ -138,13 +138,13 @@ Check ready `LN-P-*` leaves, run Fast-Provers in parallel with exclusive `owns_p
 
 ```sh
 # 1. List ready prover leaves whose upstream reviewer cards are done
-python3 eos/epic.py ready --epic specs/EPIC_001_LEN
+python3 cns/epic.py ready --epic specs/EPIC_001_LEN
 
 # 2. Preview dead-branch classification without modifying any cards
-python3 eos/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem --dry-run
+python3 cns/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem --dry-run
 
 # 3. Tag unreachable cards dead-branch, set load_bearing: false, and park unclaimed todo cards
-python3 eos/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem
+python3 cns/epic.py lean prune --epic specs/EPIC_001_LEN --goals MainTheorem
 ```
 
 ### Step 5: Audit Soundness, Check Status, and Checkpoint
@@ -153,17 +153,17 @@ Run static and kernel axiom verification, inspect live `sorry` burndown in the C
 
 ```sh
 # 1. Pure-stdlib static audit (runs anywhere, no Lean binary required)
-python3 eos/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --strict
+python3 cns/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --strict
 
 # 2. Full audit including sandboxed `lake env lean --stdin` #print axioms check
-python3 eos/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --lake --strict --json
+python3 cns/epic.py lean audit --epic specs/EPIC_001_LEN --goals MainTheorem --lake --strict --json
 
 # 3. Print live Lean sorry burndown, load-bearing graph, and audit findings as JSON
-python3 eos/epic.py lean status --repo . --json
+python3 cns/epic.py lean status --repo . --json
 
 # 4. Checkpoint & verify strict SwarmCNS invariants (build untrusted PRs inside sandbox first if needed)
-python3 eos/epic.py sandbox run --network=none -- lake build
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_LEN
+python3 cns/epic.py sandbox run --network=none -- lake build
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_LEN
 ```
 
 [↑ Back to Top](#table-of-contents)

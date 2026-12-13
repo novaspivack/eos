@@ -38,13 +38,13 @@ Preview, import into `specs/EPIC_001_APP`, and export verification receipts:
 
 ```sh
 # 1. Read-only drift preview
-python3 eos/epic.py sync plan --provider trello --epic specs/EPIC_001_APP --from-file /tmp/trello-working-set.json
+python3 cns/epic.py sync plan --provider trello --epic specs/EPIC_001_APP --from-file /tmp/trello-working-set.json
 
 # 2. Import thin quarantined card (automatically routes bug label -> BUG stage, P1)
-python3 eos/epic.py sync import --provider trello --epic specs/EPIC_001_APP --from-file /tmp/trello-working-set.json --limit 25
+python3 cns/epic.py sync import --provider trello --epic specs/EPIC_001_APP --from-file /tmp/trello-working-set.json --limit 25
 
 # 3. Export compact status and SHA-256 verification receipts
-python3 eos/epic.py sync export-status --provider trello --epic specs/EPIC_001_APP --json
+python3 cns/epic.py sync export-status --provider trello --epic specs/EPIC_001_APP --json
 ```
 
 ---
@@ -82,11 +82,11 @@ curl -sS --fail https://api.linear.app/graphql \
   -H "Authorization: ${LINEAR_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"query":"query { issues(first: 25, filter: { labels: { name: { eq: \"eos-ready\" } }, state: { type: { nin: [\"completed\", \"canceled\"] } } }) { nodes { identifier title description priority priorityLabel url state { name type } labels { nodes { name } } } } }"}' \
-  | python3 eos/epic.py sync import --provider linear --epic specs/EPIC_001_APP --stdin --limit 25
+  | python3 cns/epic.py sync import --provider linear --epic specs/EPIC_001_APP --stdin --limit 25
 
 # Option B: Preview and import from a saved JSON file
-python3 eos/epic.py sync plan --provider linear --epic specs/EPIC_001_APP --from-file /tmp/linear-working-set.json
-python3 eos/epic.py sync import --provider linear --epic specs/EPIC_001_APP --from-file /tmp/linear-working-set.json --limit 25
+python3 cns/epic.py sync plan --provider linear --epic specs/EPIC_001_APP --from-file /tmp/linear-working-set.json
+python3 cns/epic.py sync import --provider linear --epic specs/EPIC_001_APP --from-file /tmp/linear-working-set.json --limit 25
 ```
 
 ---
@@ -133,10 +133,10 @@ Preview and import into SwarmCNS™:
 
 ```sh
 # 1. Preview changes
-python3 eos/epic.py sync plan --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json
+python3 cns/epic.py sync plan --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json
 
 # 2. Import thin card (neutralizes reserved headings and fences untrusted text)
-python3 eos/epic.py sync import --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json --limit 25
+python3 cns/epic.py sync import --provider notion --epic specs/EPIC_001_APP --from-file /tmp/notion-working-set.json --limit 25
 ```
 
 ---
@@ -172,10 +172,10 @@ Import safely into a tracked epic (`CRM` stage is selected automatically for `sa
 
 ```sh
 # 1. Verify zero PII blocks with sync plan
-python3 eos/epic.py sync plan --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json
+python3 cns/epic.py sync plan --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json
 
 # 2. Import sanitized CRM working set
-python3 eos/epic.py sync import --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json --limit 25
+python3 cns/epic.py sync import --provider salesforce --epic specs/EPIC_001_APP --from-file /tmp/salesforce-sanitized.json --limit 25
 ```
 
 ### Option B: Private Gitignored Stream (`--allow-pii-private`)
@@ -184,5 +184,5 @@ If your working set includes contact emails or phone numbers (for example, `"Ema
 
 ```sh
 # Import PII-bearing CRM records strictly into a private gitignored stream
-python3 eos/epic.py sync import --provider salesforce --epic internal/founder-private/EPIC_002_CRM --from-file /tmp/salesforce-private.json --allow-pii-private --limit 25
+python3 cns/epic.py sync import --provider salesforce --epic internal/founder-private/EPIC_002_CRM --from-file /tmp/salesforce-private.json --allow-pii-private --limit 25
 ```

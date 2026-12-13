@@ -5,7 +5,7 @@
 #
 # Prerequisites:
 # 1. Enable the optional `trackers` module in your repository:
-#      python3 /path/to/eos/scripts/install.py --destination . --upgrade --with-module trackers
+#      python3 /path/to/swarmcns/scripts/install.py --destination . --upgrade --with-module trackers
 # 2. Configure repository secrets:
 #      JIRA_BASE_URL   (e.g., https://your-org.atlassian.net)
 #      JIRA_EMAIL      (service account email)
@@ -71,8 +71,8 @@ jobs:
 
       - name: Preview drift and import thin quarantined EOS cards
         run: |
-          python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25 --json
-          python3 eos/epic.py sync import --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25
+          python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25 --json
+          python3 cns/epic.py sync import --provider jira --epic specs/EPIC_001_TRK --from-file /tmp/jira-working-set.json --limit 25
 
       - name: Commit and push imported EOS cards
         run: |
@@ -99,6 +99,6 @@ jobs:
 
       - name: Export compact status and SHA-256 verification receipts
         run: |
-          python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK >> "${GITHUB_STEP_SUMMARY}"
-          python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK --json > /tmp/jira-status-receipts.json
+          python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK >> "${GITHUB_STEP_SUMMARY}"
+          python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_TRK --json > /tmp/jira-status-receipts.json
           cat /tmp/jira-status-receipts.json

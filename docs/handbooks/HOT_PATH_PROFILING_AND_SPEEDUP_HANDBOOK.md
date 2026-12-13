@@ -17,7 +17,7 @@ This handbook explains how to run disciplined, profile-guided performance optimi
 
 ### What It Is
 
-The **Profile-Guided Speedup Loop** is SwarmCNS's repeatable, language-agnostic workflow for measuring real bottlenecks, fixing algorithmic and I/O waste first, proving behavioral parity, and locking latency gains with automated benchmark ratchets. Instead of guessing which function is slow or jumping straight into complex native extensions, SwarmCNS pairs stack-aware profiler hints (`eos init --xray`) with a structured multi-card blueprint (`profile-guided-speedup`).
+The **Profile-Guided Speedup Loop** is SwarmCNS's repeatable, language-agnostic workflow for measuring real bottlenecks, fixing algorithmic and I/O waste first, proving behavioral parity, and locking latency gains with automated benchmark ratchets. Instead of guessing which function is slow or jumping straight into complex native extensions, SwarmCNS pairs stack-aware profiler hints (`cns init --xray`) with a structured multi-card blueprint (`profile-guided-speedup`).
 
 ### What Problem It Solves
 
@@ -50,7 +50,7 @@ SwarmCNS enforces a strict **Measure-First Three-Tier Ladder** where lower tiers
 | **CLI / Tooling Maintainer** | Cold CLI startup or repository snapshot exceeds 250 ms on 50+ epics | Baseline `cProfile` pinpoints repeated `yaml.load` and `git check-ignore` subprocess storms; Tier 0/1 memoization cuts latency without native code |
 | **Backend Services Team** | API request p95 latency creeps upward after new parser rules land | `perf-hotpath-audit` pins baseline p50/p95/p99 snapshots and pairs `perf_history.jsonl` with CI regression gates |
 | **Compute Kernel Engineer** | Pure-CPU graph traversal or hash kernel still consumes >10% `self_cpu` after Tier 0/1 tuning | Conditional `perf-rust-jit-eval` validates `ast_purity == pure_cpu`, runs a differential parity oracle, and surfaces build/wheel tradeoffs under `## Decisions for you` |
-| **Polyglot Platform Lead** | Onboarding agents onto unfamiliar Rust, Go, JVM, or Node services | `eos init --dry-run --json` auto-detects project manifests and emits zero-dep profiler commands (`pprof`, `cargo-flamegraph`, `--cpu-prof`, `perf`) |
+| **Polyglot Platform Lead** | Onboarding agents onto unfamiliar Rust, Go, JVM, or Node services | `cns init --dry-run --json` auto-detects project manifests and emits zero-dep profiler commands (`pprof`, `cargo-flamegraph`, `--cpu-prof`, `perf`) |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -79,7 +79,7 @@ Preview the repository's detected language manifests and standard profiler comma
 
 ```sh
 # Preview detected stacks and profiler_hints without touching your repository
-python3 eos/epic.py init --dry-run --json
+python3 cns/epic.py init --dry-run --json
 ```
 
 ### Step 2: Instantiate the `profile-guided-speedup` Blueprint
@@ -88,10 +88,10 @@ Preview and apply the complete profile-guided optimization loop atomically under
 
 ```sh
 # 1. Preview the profile-guided speedup card graph
-python3 eos/epic.py blueprint apply profile-guided-speedup --epic specs/EPIC_001_PERF --var target="Parser Hot Path" --var budget_ms="25" --var include_native_eval="false" --dry-run
+python3 cns/epic.py blueprint apply profile-guided-speedup --epic specs/EPIC_001_PERF --var target="Parser Hot Path" --var budget_ms="25" --var include_native_eval="false" --dry-run
 
 # 2. Apply the blueprint (adds perf-hotpath-audit, implementation, and optional perf-rust-jit-eval)
-python3 eos/epic.py blueprint apply profile-guided-speedup --epic specs/EPIC_001_PERF --var target="Parser Hot Path" --var budget_ms="25" --var include_native_eval="false"
+python3 cns/epic.py blueprint apply profile-guided-speedup --epic specs/EPIC_001_PERF --var target="Parser Hot Path" --var budget_ms="25" --var include_native_eval="false"
 ```
 
 ### Step 3: Profile Cold & Warm Runs Before Editing
@@ -133,7 +133,7 @@ Prove behavioral equivalence against the uncached baseline and attach a verifiab
 ```sh
 # Verify parity and latency ratchet tests, then record a card verification receipt
 python3 -m pytest -q tests/test_v191_perf_and_blueprints.py
-python3 eos/epic.py verify S2-04 --epic specs/EPIC_001_PERF -- python3 -m pytest -q tests/test_v191_perf_and_blueprints.py
+python3 cns/epic.py verify S2-04 --epic specs/EPIC_001_PERF -- python3 -m pytest -q tests/test_v191_perf_and_blueprints.py
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -142,9 +142,9 @@ python3 eos/epic.py verify S2-04 --epic specs/EPIC_001_PERF -- python3 -m pytest
 
 ## 5. Full Technical Specification & Reference Details
 
-### Zero-Dep Profiler Hints (`eos init --xray`)
+### Zero-Dep Profiler Hints (`cns init --xray`)
 
-`eos init --xray` automatically detects project manifests (`pyproject.toml`, `Cargo.toml`, `go.mod`, `package.json`, `pom.xml`/`build.gradle`, `CMakeLists.txt`/`meson.build`, `Makefile`) and outputs zero-dependency profiler commands in `profiler_hints` (using only standard language profilers, zero extra packages required by SwarmCNS):
+`cns init --xray` automatically detects project manifests (`pyproject.toml`, `Cargo.toml`, `go.mod`, `package.json`, `pom.xml`/`build.gradle`, `CMakeLists.txt`/`meson.build`, `Makefile`) and outputs zero-dependency profiler commands in `profiler_hints` (using only standard language profilers, zero extra packages required by SwarmCNS):
 
 | Stack | Detected Tools | Standard Command |
 | :--- | :--- | :--- |

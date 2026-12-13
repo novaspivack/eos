@@ -19,7 +19,7 @@ Native setup recipes for **Zed**, **Block Goose**, and **Sourcegraph Amp** using
 | :--- | :--- | :--- | :--- | :--- |
 | **Zed** | Native (`zed`) | `~/.config/zed/settings.json` (`context_servers.eos`) | `.rules` | `cos` or `full` |
 | **Block Goose** | Native (`goose`) | `~/.config/goose/config.yaml` (`extensions.eos`) | `.goosehints` | `cos` or `readonly` |
-| **Sourcegraph Amp** | Native (`amp`) | `~/.config/amp/settings.json` (`amp.mcpServers.eos`) | `AGENTS.md` | `cos` or `full` |
+| **Sourcegraph Amp** | Native (`amp`) | `~/.config/amp/settings.json` (`amp.mcpServers.cns`) | `AGENTS.md` | `cos` or `full` |
 | **Factory Droid** | Generic (`--client generic`) | User Factory MCP JSON (`mcpServers.eos`) | `AGENTS.md` | `full` or `cos` |
 | **Google Jules** | CLI + `AGENTS.md` | Cloud task CLI (`epic.py`) | `AGENTS.md` | `full` (via CLI) |
 
@@ -29,11 +29,11 @@ Native setup recipes for **Zed**, **Block Goose**, and **Sourcegraph Amp** using
 
 ## 2. Shared Prerequisites: Global Trusted CLI
 
-Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so external clients execute verified read-only code from `~/.eos/trusted/`:
+Install the out-of-repo **Global Trusted CLI** (`~/.cns/bin/cns`) once so external clients execute verified read-only code from `~/.cns/trusted/`:
 
 ```sh
-# Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos from your official eos clone
-python3 /path/to/eos/scripts/install_global.py
+# Install ~/.cns/trusted/ (0444) and ~/.cns/bin/cns from your official eos clone
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -50,10 +50,10 @@ python3 scripts/install_plugin.py --target zed --dry-run
 python3 scripts/install_plugin.py --target zed --repo /path/to/your-repo
 
 # 2. Print a ready-to-merge context_servers.eos JSON block for ~/.config/zed/settings.json
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed --agent zed-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client zed --agent zed-cos
 ```
 
-> **Security note:** Keep `context_servers` in user-level `~/.config/zed/settings.json` rather than committing `.zed/settings.json` into a shared repository; `eos verify-repo --strict` flags repo-bundled `.zed/settings.json` MCP commands and hostile `.rules` instructions.
+> **Security note:** Keep `context_servers` in user-level `~/.config/zed/settings.json` rather than committing `.zed/settings.json` into a shared repository; `cns verify-repo --strict` flags repo-bundled `.zed/settings.json` MCP commands and hostile `.rules` instructions.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -69,7 +69,7 @@ python3 scripts/install_plugin.py --target goose --dry-run
 python3 scripts/install_plugin.py --target goose --repo /path/to/your-repo
 
 # 2. Generate the Goose extensions.eos JSON/YAML config parameters
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client goose --agent goose-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client goose --agent goose-cos
 ```
 
 Merge `cns-mcp.snippet.yaml` into `~/.config/goose/config.yaml` under `extensions:`:
@@ -80,7 +80,7 @@ extensions:
     name: "eos"
     type: "stdio"
     enabled: true
-    cmd: "~/.eos/bin/eos"
+    cmd: "~/.cns/bin/cns"
     args:
       - "--repo"
       - "/path/to/your-repo"
@@ -98,16 +98,16 @@ extensions:
 
 ## 5. Sourcegraph Amp Native Setup (`--target amp` / `--client amp`)
 
-Install non-clobbering Amp snippets into `~/.config/amp/`, wire reversible `AGENTS.md` markers, and generate an `amp.mcpServers.eos` snippet:
+Install non-clobbering Amp snippets into `~/.config/amp/`, wire reversible `AGENTS.md` markers, and generate an `amp.mcpServers.cns` snippet:
 
 ```sh
 # 1. Preview and install Amp snippets + cns-workflow skill into ~/.config/amp/
 python3 scripts/install_plugin.py --target amp --dry-run
 python3 scripts/install_plugin.py --target amp --repo /path/to/your-repo
 
-# 2. Print amp.mcpServers.eos JSON for ~/.config/amp/settings.json
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client amp --agent amp-cos
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client amp --agent amp-worker
+# 2. Print amp.mcpServers.cns JSON for ~/.config/amp/settings.json
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client amp --agent amp-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile full --client amp --agent amp-worker
 ```
 
 Keep `amp.mcpServers` in user-level `~/.config/amp/settings.json` rather than committing `.amp/settings.json` into shared repositories.

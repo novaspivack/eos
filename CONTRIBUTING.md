@@ -71,8 +71,8 @@ python framework/epic.py validate --strict --epic examples/EPIC_001_DEM
 # 3. Strict stale-evidence check across tracked epics
 python framework/epic.py stale --strict
 
-# 4. Static Dashboard smoke build (outputs to gitignored .eos-site/)
-python framework/epic.py site build --out .eos-site --exclude-private
+# 4. Static Dashboard smoke build (outputs to gitignored .cns-site/)
+python framework/epic.py site build --out .cns-site --exclude-private
 ```
 
 If `scripts/check_cns_invariants.py` is present, run it as well:

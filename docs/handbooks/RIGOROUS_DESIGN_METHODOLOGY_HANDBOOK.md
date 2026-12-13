@@ -1,6 +1,6 @@
 # SwarmCNS™ Rigorous Design Methodology (`/cns-design`) Handbook
 
-Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using SwarmCNS's **`/cns-design` native slash command** (one of **14 `/eos*` slash commands** and **15 skills** including `cns-workflow`) alongside its companion YAML templates and blueprints.
+Design clean, accessible user interfaces, developer workflows, APIs, and schema simplifications without ceremony bloat using SwarmCNS's **`/cns-design` native slash command** (one of **14 `/cns*` slash commands** and **15 skills** including `cns-workflow`) alongside its companion YAML templates and blueprints.
 
 ## Table of Contents
 
@@ -63,7 +63,7 @@ Suppose your team wants to add live API-key status feedback and policy-simulatio
 3. **Dispatch Role-Matched Cold Critics (`>= 2`):** Two read-only subagents inspect the exact `app.js` and `index.html` lines without seeing each other's output:
    - *Principal UI/UX Designer* insists on keeping env-var-only API key security and cutting any multi-step wizard modal.
    - *First-Time Clueless User* flags that silent status badges confuse newcomers unless `#settingsKeyBadge` reacts immediately on `input`/`change` with a clear raw-secret paste warning.
-4. **Synthesize Contract, Build, and Verify Visually:** The tensions merge into a concise `design-brief` contract (`state.policyStudioSim` renders beneath `#govRunLintSimBtn`; wizard modal cut). After implementation, `epic.py site serve --writable --port 8765` verifies `1440×900` Light & Dark, `390×844` Mobile, and `ar`/`he` RTL with `0` console errors and `0` horizontal overflow, followed by direct PNG inspection, `_eos/DECISIONS.md` logging, and `epic.py orchestrator skeptic --solo`.
+4. **Synthesize Contract, Build, and Verify Visually:** The tensions merge into a concise `design-brief` contract (`state.policyStudioSim` renders beneath `#govRunLintSimBtn`; wizard modal cut). After implementation, `epic.py site serve --writable --port 8765` verifies `1440×900` Light & Dark, `390×844` Mobile, and `ar`/`he` RTL with `0` console errors and `0` horizontal overflow, followed by direct PNG inspection, `_cns/DECISIONS.md` logging, and `epic.py orchestrator skeptic --solo`.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -81,13 +81,13 @@ Instantiate either `rigorous-design-loop` (for new features) or `system-redesign
 
 ```sh
 # 1. Start a new UI or workflow feature with the Rigorous Multi-Critic Design Loop
-python3 eos/epic.py blueprint apply rigorous-design-loop --epic specs/EPIC_001_UX --var feature="Inbox Triage Drawer" --var mode="visual_ui" --var surface="Kanban & Inspector" --var has_ui="true"
+python3 cns/epic.py blueprint apply rigorous-design-loop --epic specs/EPIC_001_UX --var feature="Inbox Triage Drawer" --var mode="visual_ui" --var surface="Kanban & Inspector" --var has_ui="true"
 
 # 2. Audit and simplify an existing cluttered surface
-python3 eos/epic.py blueprint apply system-redesign-audit --epic specs/EPIC_001_UX --var system="Settings Modal" --var mode="redesign_audit" --var surface="Settings Dialog" --var has_ui="true"
+python3 cns/epic.py blueprint apply system-redesign-audit --epic specs/EPIC_001_UX --var system="Settings Modal" --var mode="redesign_audit" --var surface="Settings Dialog" --var has_ui="true"
 
 # 3. Compare several visual directions before building (see "Design Direction Sprint" in section 5)
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
 ```
 
 ### Step 3: Dispatch Cold Critics (`>= 2`) and Lock the Design Contract
@@ -100,20 +100,20 @@ Start the local writable Dashboard, verify Desktop (`1440×900` Light & Dark), M
 
 ```sh
 # 1. Start the live writable Dashboard for visual QA inspection
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 2. Build an offline UI Highlight Deck from final verified PNGs + captions.json
-python3 eos/epic.py showcase build --epic specs/EPIC_001_UX --out .eos-site/showcase-EPIC_001_UX.html
+python3 cns/epic.py showcase build --epic specs/EPIC_001_UX --out .cns-site/showcase-EPIC_001_UX.html
 ```
 
 ### Step 5: Record Decisions and Run Strict Validation + Skeptic Sign-Off
 
-Log resolved contracts in `_eos/DECISIONS.md`, regenerate the DAG (`epic.py render`), validate strictly, and run standalone Skeptic QA before surfacing any remaining product tradeoffs under `## Decisions for you`:
+Log resolved contracts in `_cns/DECISIONS.md`, regenerate the DAG (`epic.py render`), validate strictly, and run standalone Skeptic QA before surfacing any remaining product tradeoffs under `## Decisions for you`:
 
 ```sh
 # Validate epic state and run standalone Skeptic QA before human sign-off
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_UX
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_UX
+python3 cns/epic.py orchestrator skeptic --solo --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -165,7 +165,7 @@ directionality, and unnecessary knobs. Cite exact path:line for every P0/P1/P2
 finding and propose what to cut or merge. Do not edit files.
 
 # Critic 2 Prompt Template (First-Time Clueless User / Operator)
-Assume you just ran `eos init` for the first time and opened <surface>. Trace the
+Assume you just ran `cns init` for the first time and opened <surface>. Trace the
 exact user flow step-by-step from <target_files>. Flag opaque jargon, hidden flags,
 stale UI badges, unactionable errors, and dead-end states with exact path:line.
 ```
@@ -186,7 +186,7 @@ Whenever a design touches user-facing UI (`has_ui="true"`):
 
 1. **Multi-viewport & theme QA (`design-visual-review`):** Verify Desktop (`1440×900`) Light & Dark, RTL (`ar` or `he` with `<html dir="rtl">`), and Mobile (`390×844`) with `0` console errors, `0` unexpected `4xx`/`5xx` API responses, and `0` horizontal overflow (`scrollWidth <= innerWidth`).
 2. **Direct screenshot inspection:** Open and visually inspect captured PNGs directly (`read_file` / browser inspection) rather than relying solely on unit tests.
-3. **Owner & Skeptic sign-off:** Record resolved contracts in `_eos/DECISIONS.md`, regenerate the DAG (`epic.py render`), run `epic.py verify` + `epic.py orchestrator skeptic --solo`, and surface any remaining product/UX tradeoffs under `## Decisions for you`.
+3. **Owner & Skeptic sign-off:** Record resolved contracts in `_cns/DECISIONS.md`, regenerate the DAG (`epic.py render`), run `epic.py verify` + `epic.py orchestrator skeptic --solo`, and surface any remaining product/UX tradeoffs under `## Decisions for you`.
 
 ### Design Direction Sprint (`design-direction-sprint`) & `design-to-delivery`
 
@@ -200,27 +200,27 @@ Use the sprint when the owner needs to **compare several visual directions or ov
 Preview and apply it as a standalone blueprint:
 
 ```bash
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --dry-run
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --dry-run
 ```
 
 ```bash
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard"
 ```
 
 Skip the app-wide weaving when only one surface is in scope:
 
 ```bash
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var include_app_wide_spine=false
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var include_app_wide_spine=false
 ```
 
 To continue past the owner pick through the design loop, cross-seam hardening, and one final sign-off, use the composable workflow and its team:
 
 ```bash
-python3 eos/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --team design_studio
+python3 cns/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --team design_studio
 ```
 
 ```bash
-python3 eos/epic.py workflow apply design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --enable-personas
+python3 cns/epic.py workflow apply design-to-delivery --epic specs/EPIC_001_UX --var product="Acme Console" --var feature="Orders Triage" --var surface="Orders Dashboard" --enable-personas
 ```
 
 #### 3-Tier Precedent Ladder (`precedent_source`)
@@ -234,11 +234,11 @@ python3 eos/epic.py workflow apply design-to-delivery --epic specs/EPIC_001_UX -
 | 3 | **Transparent model judgement**: the audit runs from the repo's real tokens and IA | Offline, or neither of the first two is available. Every such call is tagged `Judgement:` or `First-Principles:`; external citations are never fabricated. |
 
 ```bash
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=refs_dir --var refs_dir="design/refs"
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=refs_dir --var refs_dir="design/refs"
 ```
 
 ```bash
-python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=first_principles
+python3 cns/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_001_UX --var product="Acme Console" --var surface="Orders Dashboard" --var precedent_source=first_principles
 ```
 
 #### Opportunistic Craft Skills (`modern-web-guidance`)
@@ -246,7 +246,7 @@ python3 eos/epic.py blueprint apply design-direction-sprint --epic specs/EPIC_00
 SwarmCNS detects locally installed craft skills (for example `modern-web-guidance`) across IDE skill roots (`.agents/skills`, `.claude/skills`, `~/.gemini/config/skills`, `~/.codex/skills`, `~/.cursor/skills`) and surfaces them in methodology recommendations so the portfolio and pattern spine can use them. They are never a hard dependency: the sprint works identically without them.
 
 ```bash
-python3 eos/epic.py methodology recommend --epic specs/EPIC_001_UX "compare visual directions for the orders dashboard"
+python3 cns/epic.py methodology recommend --epic specs/EPIC_001_UX "compare visual directions for the orders dashboard"
 ```
 
 #### `product_designer` Persona & `design_studio` Team
@@ -254,15 +254,15 @@ python3 eos/epic.py methodology recommend --epic specs/EPIC_001_UX "compare visu
 `product_designer` is an opt-in, read-only persona (`can_edit_code: false`, `allowed_write_paths: ["specs/**", "docs/**"]`): it writes design contracts only and never edits production code. `design_studio` (lead `product_designer`; members `requirements_analyst`, `researcher`, `solutions_architect`; default workflow `design-to-delivery`) bundles it for design-led work, and `product_discovery` also seats `product_designer`.
 
 ```bash
-python3 eos/epic.py personas show product_designer
+python3 cns/epic.py personas show product_designer
 ```
 
 ```bash
-python3 eos/epic.py teams enable design_studio --dry-run
+python3 cns/epic.py teams enable design_studio --dry-run
 ```
 
 ```bash
-python3 eos/epic.py teams enable design_studio
+python3 cns/epic.py teams enable design_studio
 ```
 
 ### Troubleshooting
@@ -280,7 +280,7 @@ python3 eos/epic.py teams enable design_studio
 ## Related Documentation
 
 - **[Templates, Blueprints & UI Highlight Decks Handbook](TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md)** — `design-brief`, `design-multi-critic`, `design-visual-review`, all `28` templates, `19` blueprints (including `design-direction-sprint`), and `9` mandates.
-- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `14` native `/eos*` slash commands (`15` skills) across IDEs.
+- **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Installing all `14` native `/cns*` slash commands (`15` skills) across IDEs.
 - **[SwarmCNS Best Practices Handbook](CNS_BEST_PRACTICES_HANDBOOK.md)** — Crucibles, Cold-Eye/Align audits, and phased handoffs.
 - **[Composable Workflows, Teams, Personas & Panels Handbook](WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)** — `product_designer`, the `design_studio` team, and the `design-to-delivery` workflow.
 

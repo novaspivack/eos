@@ -40,18 +40,18 @@ SwarmCNS speaks to two audiences at once — **experienced engineers** who want 
 ## 3. Commands & Code Blocks (Copy-Ready Rule)
 
 - **Put every runnable command on its own line inside a fenced code block** (` ```sh ` or ` ```bash `) so readers get a 1-click copy button on GitHub and in IDEs.
-- **Never bury multi-flag runnable commands inline inside a paragraph.** Inline backticks are fine for mentioning a short subcommand name (like `` `epic.py doctor` ``) or a file path (like `` `eos/cns_repo_config.yaml` ``), but any command a human is meant to run belongs in its own fenced block.
+- **Never bury multi-flag runnable commands inline inside a paragraph.** Inline backticks are fine for mentioning a short subcommand name (like `` `epic.py doctor` ``) or a file path (like `` `cns/cns_repo_config.yaml` ``), but any command a human is meant to run belongs in its own fenced block.
 - **Annotate multi-step blocks with short `#` comments** explaining what each step does:
 
 ```sh
 # 1. Verify an external repository before opening it
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 2. Launch a sandboxed shell inside the repository
-~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+~/.cns/bin/cns sandbox shell --repo /path/to/external-repo
 ```
 
-- **Keep commands truthful and parse-verified:** Every fenced `epic.py` or `~/.eos/bin/eos` command must use real, current flags verified against `framework/epic.py`'s CLI parser (checked automatically by `tests/test_readme_and_quickstart.py`).
+- **Keep commands truthful and parse-verified:** Every fenced `epic.py` or `~/.cns/bin/cns` command must use real, current flags verified against `framework/epic.py`'s CLI parser (checked automatically by `tests/test_readme_and_quickstart.py`).
 
 ---
 
@@ -78,7 +78,7 @@ Every operational handbook in `docs/handbooks/` follows a consistent **5-Part Pr
 - **Title & Summary:** `# <Plain-English Title>` followed by a crisp 1–2 sentence summary of what the handbook covers and who it serves.
 - **Clickable Navigation:** `## Table of Contents` linking with exact GitHub-compatible `#anchor` slugs to every `##` section below it.
 
-1. **`## 1. Executive Summary`** — Plain-English explanation of *what* the capability is, *why* it matters, *who* it is for, and its key mental model and non-destructive defaults. Define EOS-specific terms on first use and keep prose free of backtick soup.
+1. **`## 1. Executive Summary`** — Plain-English explanation of *what* the capability is, *why* it matters, *who* it is for, and its key mental model and non-destructive defaults. Define SwarmCNS-specific terms on first use and keep prose free of backtick soup.
 2. **`## 2. Real-World Use Cases`** — Concrete scenarios (role or team, trigger, and practical outcome) presented in a crisp table or scannable bullet list.
 3. **`## 3. Concrete High-Level Worked Example`** — One realistic end-to-end walkthrough showing what the workflow actually looks like in SwarmCNS (cards, board messages, verification receipts, Dashboard views).
 4. **`## 4. Step-by-Step Setup & Implementation Guide`** — Numbered, actionable steps (*Step 1*, *Step 2*, ...) with copy-ready fenced code blocks.

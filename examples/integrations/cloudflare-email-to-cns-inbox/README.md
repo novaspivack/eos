@@ -18,7 +18,7 @@ Keep separate domains or mailbox profiles for personal/research vs. organization
 2. **Authentication gate:** Local sync enforces `Authentication-Results` / `X-SwarmCNS-Auth-Results` (`dkim=pass` AND (`spf=pass` OR `dmarc=pass`)).
 3. **HTML & beacon stripping:** Drops `<script>`, `<style>`, `<img>` tracking pixels, `data:` URIs, and Markdown image beacons (`![...](...)`), capping body text at `<= 32 KiB`.
 4. **Metadata-only attachments:** Binary attachments are hashed (`{filename, content_type, size_bytes, sha256}`) and never written to disk.
-5. **HMAC-SHA256 + 300s replay window:** `github_dispatch` mode signs payloads with `X-SwarmCNS-Signature-256`, `X-SwarmCNS-Timestamp`, and `X-SwarmCNS-Nonce` (verified via constant-time comparison and `.eos-local/inbox_dedup.json`).
+5. **HMAC-SHA256 + 300s replay window:** `github_dispatch` mode signs payloads with `X-SwarmCNS-Signature-256`, `X-SwarmCNS-Timestamp`, and `X-SwarmCNS-Nonce` (verified via constant-time comparison and `.cns-local/inbox_dedup.json`).
 6. **Quarantine-only ingest:** Every dropped email becomes a `visibility: private`, `trust_tier: untrusted_external`, `quarantine: true`, `auto_dispatch: false` `INB-*` card that coding workers cannot auto-claim.
 
 ## Setup Steps
@@ -44,7 +44,7 @@ wrangler deploy
 
 4. In the Cloudflare Dashboard, route `<mailbox>+cns-inbox@<domain>` (or catch-all rules matching `+cns-inbox`) to the `eos-email-to-inbox-bridge` Worker.
 
-5. Create your local `0o600` bridge config at `.eos-local/inbox_bridge.yaml` (gitignored):
+5. Create your local `0o600` bridge config at `.cns-local/inbox_bridge.yaml` (gitignored):
 
 ```yaml
 account_profile: personal
@@ -63,6 +63,6 @@ replay_window_seconds: 300
 6. Lock permissions to `0o600` and sync locally:
 
 ```bash
-chmod 600 .eos-local/inbox_bridge.yaml
+chmod 600 .cns-local/inbox_bridge.yaml
 python3 framework/epic.py intake sync-email --from-json /path/to/messages.json
 ```

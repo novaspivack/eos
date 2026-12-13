@@ -1,6 +1,6 @@
 # SwarmCNS™ Git-Native Knowledge Factory Handbook (`KFL`, `O(N)` GraphRAG Recall & Cross-Repo Links)
 
-Turn any repository into a **Git-native Knowledge Factory** by capturing reusable skills, architecture rules, and private data playbooks as plain Markdown cards linked directly to the code and decisions they govern. This guide is written for both agent builders seeking a clear mental model and platform engineers configuring `O(N)` semantic GraphRAG (`eos recall`) and cross-repository dependency tracking (`cns_cross_repo.py`).
+Turn any repository into a **Git-native Knowledge Factory** by capturing reusable skills, architecture rules, and private data playbooks as plain Markdown cards linked directly to the code and decisions they govern. This guide is written for both agent builders seeking a clear mental model and platform engineers configuring `O(N)` semantic GraphRAG (`cns recall`) and cross-repository dependency tracking (`cns_cross_repo.py`).
 
 ## Table of Contents
 
@@ -23,7 +23,7 @@ A **Knowledge Factory** turns scattered team know-how — reusable coding workfl
 Three pillars make the Knowledge Factory practical at scale:
 
 - **Three Curated Knowledge Pillars:** Separate public or team-scoped **`skill`** checklists, versioned **`domain_knowledge`** invariants, and fail-closed private **`data_access`** playbooks so sensitive schemas never leak into shared exports.
-- **Zero-Database `O(N)` GraphRAG (`eos recall`):** Combine SQLite FTS5 chunk matching, path-bucket graph edges, weighted Personalized PageRank (PPR), and empirical `ResultsLedger` outcome salience with **zero external vector database** and strict pre-walk privacy isolation.
+- **Zero-Database `O(N)` GraphRAG (`cns recall`):** Combine SQLite FTS5 chunk matching, path-bucket graph edges, weighted Personalized PageRank (PPR), and empirical `ResultsLedger` outcome salience with **zero external vector database** and strict pre-walk privacy isolation.
 - **Symlink-Free Cross-Repo Links (`cns_cross_repo.py`):** Express upstream dependencies across local repositories without shared databases, automated remote fetches, or private-card leakage.
 
 [↑ Back to Top](#table-of-contents)
@@ -34,10 +34,10 @@ Three pillars make the Knowledge Factory practical at scale:
 
 | Team or Role | Trigger Event | How SwarmCNS Knowledge Factory Helps | Practical Outcome |
 | :--- | :--- | :--- | :--- |
-| **Platform & API Engineers** | Shipping a breaking rate-limit, auth, or schema change | Links `KFL-*` architecture cards via `governs:` to implementation files and `docs/API.md` | `eos knowledge impact` surfaces every affected spec and decision before merge; `KFL-02` supersedes `KFL-01` cleanly without losing history |
+| **Platform & API Engineers** | Shipping a breaking rate-limit, auth, or schema change | Links `KFL-*` architecture cards via `governs:` to implementation files and `docs/API.md` | `cns knowledge impact` surfaces every affected spec and decision before merge; `KFL-02` supersedes `KFL-01` cleanly without losing history |
 | **Agent Builders & QA Leads** | Standardizing repeatable verification or release checklists | Stores verified procedures as `knowledge_kind: skill` cards | Skills are indexed safely while Layer-1 Lean 4 gates block any attempt to weaken `framework/` safety rules |
 | **Data & Analytics Teams** | Documenting warehouse tables, query playbooks, or internal endpoints | Enforces `knowledge_kind: data_access` fail-closed privacy (`visibility: private`) | Agents recall internal query guidance locally while `--exclude-private` guarantees zero leakage to collaborators |
-| **Multi-Repo Microservice Teams** | Downstream app depends on a shared `core-api` contract | Declares `cross_repo_depends_on: ["core-api:S1-04"]` via `~/.eos/repos.yaml` | `validate --strict` catches cycles and depth limits locally while redacting private foreign card details |
+| **Multi-Repo Microservice Teams** | Downstream app depends on a shared `core-api` contract | Declares `cross_repo_depends_on: ["core-api:S1-04"]` via `~/.cns/repos.yaml` | `validate --strict` catches cycles and depth limits locally while redacting private foreign card details |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -48,16 +48,16 @@ Three pillars make the Knowledge Factory practical at scale:
 ### Story: When Rate-Limit Policy v2 Ships
 
 1. **Baseline Guidance (`KFL-01`):** A platform team captures its API retry contract in `KFL-01` (*"API Rate Limits & Retry Contract"*), setting `governs: ["framework/cns_control.py", "docs/API.md"]` and a 90-day doc-rot review reminder (`ttl_days: 90`).
-2. **90-Day Doc-Rot Review Reminder:** Ninety days later, the scheduled `knowledge-curator-loop` runs `eos knowledge check`. Instead of deleting or hiding `KFL-01`, SwarmCNS flags a non-destructive `ttl_expired` review reminder so an engineer inspects whether the policy still matches production code.
-3. **Blast-Radius Inspection (`eos knowledge impact`):** Because Rate-Limit Policy v2 is about to ship, the engineer runs `eos knowledge impact KFL-01`. SwarmCNS walks `governs:` and dependency edges and lists the exact specs, decisions, and downstream cards that cite `KFL-01`.
-4. **Superseding Card & `DEC-*` Signoff (`KFL-02`):** The engineer creates `KFL-02` documenting Policy v2 with `supersedes: [KFL-01]`, attaches a binding `DEC-*` decision signoff and passing test evidence, and marks `KFL-01` as superseded via `eos knowledge flag KFL-01 --classification superseded --superseded-by KFL-02`.
+2. **90-Day Doc-Rot Review Reminder:** Ninety days later, the scheduled `knowledge-curator-loop` runs `cns knowledge check`. Instead of deleting or hiding `KFL-01`, SwarmCNS flags a non-destructive `ttl_expired` review reminder so an engineer inspects whether the policy still matches production code.
+3. **Blast-Radius Inspection (`cns knowledge impact`):** Because Rate-Limit Policy v2 is about to ship, the engineer runs `cns knowledge impact KFL-01`. SwarmCNS walks `governs:` and dependency edges and lists the exact specs, decisions, and downstream cards that cite `KFL-01`.
+4. **Superseding Card & `DEC-*` Signoff (`KFL-02`):** The engineer creates `KFL-02` documenting Policy v2 with `supersedes: [KFL-01]`, attaches a binding `DEC-*` decision signoff and passing test evidence, and marks `KFL-01` as superseded via `cns knowledge flag KFL-01 --classification superseded --superseded-by KFL-02`.
 5. **GraphRAG Recall & Dashboard Visibility:** When an agent later runs `eos recall "rate limit retry"`, GraphRAG redirects along the `supersedes:` chain and ranks **`KFL-02` first** alongside its fresh evidence, while **`KFL-01` remains intact** in the epic and Dashboard **Knowledge Graph** for full historical traceability.
 
 ```text
 @curator -> @reviewer: KFL-01 hit its 90-day doc-rot review reminder (`ttl_expired`).
-Ran `eos knowledge impact KFL-01`: affects `docs/API.md` and 2 downstream cards.
+Ran `cns knowledge impact KFL-01`: affects `docs/API.md` and 2 downstream cards.
 Created KFL-02 (`supersedes: [KFL-01]`) with verified test receipt + DEC-* signoff.
-KFL-01 preserved in lineage; `eos recall "rate limit"` now ranks KFL-02 #1.
+KFL-01 preserved in lineage; `cns recall "rate limit"` now ranks KFL-02 #1.
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -72,10 +72,10 @@ Create individual `KFL-*` cards with `epic.py new --template knowledge-card`, or
 
 ```sh
 # 1. Create a single domain_knowledge card in an epic
-python3 eos/epic.py new KFL-01 --epic specs/EPIC_001_KFL --template knowledge-card --var topic="API Rate Limits" --var knowledge_kind=domain_knowledge
+python3 cns/epic.py new KFL-01 --epic specs/EPIC_001_KFL --template knowledge-card --var topic="API Rate Limits" --var knowledge_kind=domain_knowledge
 
 # 2. Or scaffold the full 4-card knowledge-curator-loop blueprint
-python3 eos/epic.py blueprint apply knowledge-curator-loop --epic specs/EPIC_001_KFL --var scope_label="Core API"
+python3 cns/epic.py blueprint apply knowledge-curator-loop --epic specs/EPIC_001_KFL --var scope_label="Core API"
 ```
 
 ### Step 2: Run Non-Destructive Doc-Rot & Blast-Radius Checks
@@ -84,10 +84,10 @@ Audit review reminders (`ttl_expired` / `stale_governance`) and inspect downstre
 
 ```sh
 # 1. Audit TTL review reminders and stale governance across an epic
-python3 eos/epic.py knowledge check --epic specs/EPIC_001_KFL --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_KFL --json
 
 # 2. Trace downstream blast radius before modifying a governing card
-python3 eos/epic.py knowledge impact KFL-01 --epic specs/EPIC_001_KFL --json
+python3 cns/epic.py knowledge impact KFL-01 --epic specs/EPIC_001_KFL --json
 ```
 
 ### Step 3: Flag Outdated Knowledge & Record `supersedes:` Lineage
@@ -96,24 +96,24 @@ Preserve history while pointing agents to the replacement card (`KFL-02`):
 
 ```sh
 # Flag superseded guidance cleanly with explicit replacement lineage
-python3 eos/epic.py knowledge flag KFL-01 --classification superseded --superseded-by KFL-02 --reason "Replaced by v2 rate-limit policy" --epic specs/EPIC_001_KFL --json
+python3 cns/epic.py knowledge flag KFL-01 --classification superseded --superseded-by KFL-02 --reason "Replaced by v2 rate-limit policy" --epic specs/EPIC_001_KFL --json
 ```
 
-### Step 4: Query Repository Knowledge at `O(N)` Scale with `eos recall`
+### Step 4: Query Repository Knowledge at `O(N)` Scale with `cns recall`
 
 Use GraphRAG recall with `--exclude-private` when sharing context and tune `--graph-weight` to balance lexical matches against graph proximity:
 
 ```sh
 # 1. Query GraphRAG recall with tuned graph weight and strict private exclusion
-python3 eos/epic.py recall "oauth token refresh" --graph-weight 0.45 --exclude-private --limit 12 --json
+python3 cns/epic.py recall "oauth token refresh" --graph-weight 0.45 --exclude-private --limit 12 --json
 
 # 2. Disable 45-day recency decay when researching older standing architecture
-python3 eos/epic.py recall "migration invariant" --no-decay --limit 10
+python3 cns/epic.py recall "migration invariant" --no-decay --limit 10
 ```
 
 ### Step 5: Register Local Repositories for Cross-Repo Dependency Links
 
-Declare local repo paths in `~/.eos/repos.yaml` (real non-symlink directories), reference upstream cards with `cross_repo_depends_on:`, and validate cleanly:
+Declare local repo paths in `~/.cns/repos.yaml` (real non-symlink directories), reference upstream cards with `cross_repo_depends_on:`, and validate cleanly:
 
 ```yaml
 repos:
@@ -147,9 +147,9 @@ SwarmCNS organizes curated institutional knowledge into three distinct pillars (
 
 SwarmCNS tracks freshness and downstream blast radius mechanically without ever deleting knowledge. Dedicated `KFL` / `DEC` templates include `knowledge-card`, `knowledge-flag`, `decision-gate`, and `human-gate`, paired with the **`knowledge-curator-loop`** blueprint (`4` cards: scheduled scan → flag triage → curate & supersede → `DEC-*` signoff).
 
-- **Check freshness & stale governance (`eos knowledge check`):** Evaluates `ttl_expired()` (cards past `valid_until` or `ttl_days` review reminders) and `stale_governance()` (cards whose upstream `governs:` targets or cited decisions were superseded or refuted).
-- **Flag candidate or stale knowledge (`eos knowledge flag`):** Creates or marks a `KFL` review flag (`stale_governance`, `ttl_expired`, `superseded`, or `candidate`) with optional `--superseded-by`.
-- **Trace downstream impact (`eos knowledge impact <ID>`):** Walks `governs:` and dependency edges to list every card, decision, or spec affected if a knowledge card changes or passes its review window.
+- **Check freshness & stale governance (`cns knowledge check`):** Evaluates `ttl_expired()` (cards past `valid_until` or `ttl_days` review reminders) and `stale_governance()` (cards whose upstream `governs:` targets or cited decisions were superseded or refuted).
+- **Flag candidate or stale knowledge (`cns knowledge flag`):** Creates or marks a `KFL` review flag (`stale_governance`, `ttl_expired`, `superseded`, or `candidate`) with optional `--superseded-by`.
+- **Trace downstream impact (`cns knowledge impact <ID>`):** Walks `governs:` and dependency edges to list every card, decision, or spec affected if a knowledge card changes or passes its review window.
 
 #### Example `KFL-*` Card Front Matter
 
@@ -180,7 +180,7 @@ evidence:
 | `--reason` | `str` | Concise rationale appended to the audit trail |
 | `--confirm` | boolean flag | Explicit human confirmation required for permanent archival transitions |
 
-### `O(N)` Large-Graph Semantic GraphRAG (`eos recall` Schema v2)
+### `O(N)` Large-Graph Semantic GraphRAG (`cns recall` Schema v2)
 
 As repositories grow to thousands of cards, specs, and decisions, naive pairwise graph construction (`O(N^2)`) becomes too slow. SwarmCNS `v1.9.0` upgrades `framework/cns_recall.py` to **`SCHEMA_VERSION = 2`**, keeping indexing and retrieval fast at large-repo scale with **zero external vector database**:
 
@@ -190,10 +190,10 @@ As repositories grow to thousands of cards, specs, and decisions, naive pairwise
 
 ### Weighted PPR, Tombstone Salience & `--graph-weight`
 
-`eos recall` blends lexical BM25 + chunk matches, graph proximity, and empirical outcome salience in one deterministic query:
+`cns recall` blends lexical BM25 + chunk matches, graph proximity, and empirical outcome salience in one deterministic query:
 
 - **Weighted Bounded PPR (`_run_weighted_ppr`):** Runs bounded Personalized PageRank (`DEFAULT_PPR_ALPHA = 0.85`, `DEFAULT_PPR_MAX_ITERS = 15`) seeded from top FTS anchors over public-only graph edges (`depends_on`, `supersedes`, `governs`, `owns_paths`, `related`).
-- **`ResultsLedger` Tombstone Salience:** Integrates `.eos-local/results_ledger.json` outcome salience — boosting verified wins while penalizing `tombstoned_by_rollback` or failed approaches (`_compute_doc_salience`).
+- **`ResultsLedger` Tombstone Salience:** Integrates `.cns-local/results_ledger.json` outcome salience — boosting verified wins while penalizing `tombstoned_by_rollback` or failed approaches (`_compute_doc_salience`).
 - **Tunable `--graph-weight` (`DEFAULT_GRAPH_WEIGHT = 0.35`):** Control how strongly graph proximity influences ranking (`0.0` for pure lexical/recency, `1.0` for heavy structural traversal). Pass `--no-decay` to disable the 45-day recency decay when researching older standing architecture.
 
 ### Cross-Repo Dependency Links (`cns_cross_repo.py`)
@@ -201,12 +201,12 @@ As repositories grow to thousands of cards, specs, and decisions, naive pairwise
 Multi-repo teams can express explicit cross-repository card dependencies (`cross_repo_depends_on`) without creating a shared database or granting write access across repositories:
 
 - **Canonical Ref Syntax:** Reference upstream cards using `<repo-slug>:<CARD_ID>` (or `<repo-slug>/<EPIC_ID>:<CARD_ID>`) validated by `parse_cross_repo_ref()`.
-- **Symlink-Free Local Registry (`load_user_repo_registry`):** Resolves `<repo-slug>` strictly from your local user registry (`~/.eos/repos.yaml` or `~/.eos/repos.json`, verified symlink-free and never auto-fetching remote URLs).
+- **Symlink-Free Local Registry (`load_user_repo_registry`):** Resolves `<repo-slug>` strictly from your local user registry (`~/.cns/repos.yaml` or `~/.cns/repos.json`, verified symlink-free and never auto-fetching remote URLs).
 - **Cycle, Max-Depth & Privacy Enforcement (`CrossRepoLinkGateMatrix.lean`):** `detect_cross_repo_cycles()` catches cross-repo dependency cycles and excessive chain depth during `epic.py validate --strict`, while `evaluate_cross_repo_link_gate()` blocks leaking private foreign card titles or bodies into public repositories (`_is_foreign_card_private()`).
 
 ### Privacy & Layer-1 Immutability Guarantees
 
-- **Zero private-to-public leakage:** `data_access` cards fail closed unless `visibility: private`, `eos recall --exclude-private` strips private vertices before every graph walk, and cross-repo links redact private foreign summaries.
+- **Zero private-to-public leakage:** `data_access` cards fail closed unless `visibility: private`, `cns recall --exclude-private` strips private vertices before every graph walk, and cross-repo links redact private foreign summaries.
 - **Zero Layer-1 weakening:** Knowledge curation (`evaluate_knowledge_curation_gate()`, `KnowledgeCurationGateMatrix.lean`) blocks any `KFL` card from modifying `Layer 0` / `Layer 0.5` constitutional files or bypassing `cns_skills` verification receipts.
 - **MCP Read-Tier Coverage:** `cns_cross_repo_status` and `cns_recall_related` are available across `readonly`, `owner_readonly`, `cos`, and `full` MCP profiles with strict `exclude_private` parity.
 
@@ -215,8 +215,8 @@ Multi-repo teams can express explicit cross-repository card dependencies (`cross
 | Issue | Likely Cause | Fix |
 | :--- | :--- | :--- |
 | `data_access` card rejected by `validate` | `visibility: private` missing on sensitive data playbook | Add `visibility: private` to card front matter and keep out of tracked exports |
-| `eos knowledge check` flags `ttl_expired` | Card passed `valid_until` or `ttl_days` review window | Review evidence, create superseding `KFL-*` card with `supersedes:`, or renew TTL |
-| Cross-repo ref fails to resolve | Missing entry in `~/.eos/repos.yaml` or symlinked path | Register a real non-symlink local path in `~/.eos/repos.yaml` |
+| `cns knowledge check` flags `ttl_expired` | Card passed `valid_until` or `ttl_days` review window | Review evidence, create superseding `KFL-*` card with `supersedes:`, or renew TTL |
+| Cross-repo ref fails to resolve | Missing entry in `~/.cns/repos.yaml` or symlinked path | Register a real non-symlink local path in `~/.cns/repos.yaml` |
 
 [↑ Back to Top](#table-of-contents)
 

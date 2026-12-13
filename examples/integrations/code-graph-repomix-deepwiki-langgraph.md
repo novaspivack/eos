@@ -1,12 +1,12 @@
 # Repomix, DeepWiki & LangGraph — SwarmCNS™ Recall & Read-Only MCP Recipes
 
-Pair **Repomix**, **DeepWiki**, and **LangGraph** with **SwarmCNS** hybrid FTS5 recall (`eos recall` / `cns_recall_related`), privacy-filtered read-only MCP resources (`cns://decisions`, `cns://active-scope`, `cns://proof-packets`), and SHA-256 snapshots — with zero private stream leaks and zero runtime dependencies.
+Pair **Repomix**, **DeepWiki**, and **LangGraph** with **SwarmCNS** hybrid FTS5 recall (`cns recall` / `cns_recall_related`), privacy-filtered read-only MCP resources (`cns://decisions`, `cns://active-scope`, `cns://proof-packets`), and SHA-256 snapshots — with zero private stream leaks and zero runtime dependencies.
 
 ## Table of Contents
 
 1. [Read-Only Context & Recall Architecture](#1-read-only-context--recall-architecture)
-2. [Repomix Scoped Context Packs + `eos recall`](#2-repomix-scoped-context-packs--eos-recall)
-3. [DeepWiki Decision-Grounded Architecture + `eos snapshot`](#3-deepwiki-decision-grounded-architecture--eos-snapshot)
+2. [Repomix Scoped Context Packs + `cns recall`](#2-repomix-scoped-context-packs--eos-recall)
+3. [DeepWiki Decision-Grounded Architecture + `cns snapshot`](#3-deepwiki-decision-grounded-architecture--eos-snapshot)
 4. [LangGraph Stateful Read-Only MCP + Recall Nodes](#4-langgraph-stateful-read-only-mcp--recall-nodes)
 5. [Dual-Table FTS5 Privacy & Security Guarantees](#5-dual-table-fts5-privacy--security-guarantees)
 
@@ -14,56 +14,56 @@ Pair **Repomix**, **DeepWiki**, and **LangGraph** with **SwarmCNS** hybrid FTS5 
 
 ## 1. Read-Only Context & Recall Architecture
 
-Use SwarmCNS's `readonly` MCP profile alongside `eos recall` and `eos snapshot` so external context packers and agent graphs inspect verified execution memory without holding write locks:
+Use SwarmCNS's `readonly` MCP profile alongside `cns recall` and `cns snapshot` so external context packers and agent graphs inspect verified execution memory without holding write locks:
 
 | Surface | Access Path | Privacy & Safety Guarantee |
 | :--- | :--- | :--- |
-| **`eos recall`** | CLI (`epic.py recall "<query>"`) | Dual-table FTS5 (`fts_public` / `fts_private`) with pre-BFS private vertex/edge stripping. |
+| **`cns recall`** | CLI (`epic.py recall "<query>"`) | Dual-table FTS5 (`fts_public` / `fts_private`) with pre-BFS private vertex/edge stripping. |
 | **`cns_recall_related`** | MCP tool (`tier="read"`) | Enforces `evaluate_mcp_resource_gate()` and wraps non-local hits in `<untrusted_recall_hit>`. |
 | **`cns://decisions`** | MCP resource | Excludes private streams and scrubs host paths (`filter_private` enforced in `readonly` / `multi_user`). |
-| **`cns://active-scope`** | MCP resource | Exposes only repo-relative `worktree`, `branch`, `owns_paths`, and `.eos-board/` reservations. |
+| **`cns://active-scope`** | MCP resource | Exposes only repo-relative `worktree`, `branch`, `owns_paths`, and `.cns-board/` reservations. |
 | **`cns://proof-packets`** | MCP resource | Reports card verification receipts and PR proof readiness without private cards. |
 
 Generate a read-only `stdio` MCP config block once for any external bridge:
 
 ```sh
-# Print a read-only stdio MCP config pointing at ~/.eos/bin/eos
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile readonly --client generic --agent context-bridge
+# Print a read-only stdio MCP config pointing at ~/.cns/bin/cns
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile readonly --client generic --agent context-bridge
 ```
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 2. Repomix Scoped Context Packs + `eos recall`
+## 2. Repomix Scoped Context Packs + `cns recall`
 
-Combine `eos recall` (or `cns://active-scope`) with **Repomix** so coding agents pack only relevant modules and pin deterministic SHA-256 context bundles to the active card:
+Combine `cns recall` (or `cns://active-scope`) with **Repomix** so coding agents pack only relevant modules and pin deterministic SHA-256 context bundles to the active card:
 
 ```sh
 # 1. Query hybrid anchor-and-bridge recall before packing files (keeps private streams excluded)
-python3 eos/epic.py recall "auth token rotation" --exclude-private --json
+python3 cns/epic.py recall "auth token rotation" --exclude-private --json
 
 # 2. Pack only the module paths owned by the active card
 npx repomix --include "app/auth/**,tests/test_auth.py" --output /tmp/repomix-auth.xml
 
 # 3. Pin the packed bundle as SHA-256 snapshot evidence on S1-01
-python3 eos/epic.py snapshot repomix-auth --epic specs/EPIC_001_APP --from-file /tmp/repomix-auth.xml --source repomix --card S1-01
+python3 cns/epic.py snapshot repomix-auth --epic specs/EPIC_001_APP --from-file /tmp/repomix-auth.xml --source repomix --card S1-01
 ```
 
 [↑ Back to Top](#table-of-contents)
 
 ---
 
-## 3. DeepWiki Decision-Grounded Architecture + `eos snapshot`
+## 3. DeepWiki Decision-Grounded Architecture + `cns snapshot`
 
 Ground **DeepWiki** documentation and Q&A in SwarmCNS's standing architectural decisions and hybrid bridge memory so wikis reflect real verified invariants instead of stale comments:
 
 ```sh
 # 1. Inspect standing decisions and bridge relationships for a subsystem
-python3 eos/epic.py recall "storage schema invariant" --no-decay --exclude-private --json
+python3 cns/epic.py recall "storage schema invariant" --no-decay --exclude-private --json
 
 # 2. Pin an exported DeepWiki architecture summary as Markdown snapshot evidence
-python3 eos/epic.py snapshot deepwiki-arch --epic specs/EPIC_001_APP --from-file /tmp/deepwiki-architecture.md --format md --source deepwiki
+python3 cns/epic.py snapshot deepwiki-arch --epic specs/EPIC_001_APP --from-file /tmp/deepwiki-architecture.md --format md --source deepwiki
 ```
 
 See [Code-Graph, Context-Pack & Agent-Graph Bridges](code-graph-cns-bridges.md) for the companion Agent Beacon recipe and full MCP resource payload details.
@@ -110,7 +110,7 @@ Pin LangGraph planning or audit outputs into the epic snapshot directory when an
 
 ```sh
 # Pin a LangGraph summary JSON into <epic>/evidence/snapshots/
-python3 eos/epic.py snapshot langgraph-summary --epic specs/EPIC_001_APP --from-file /tmp/langgraph-summary.json --format json --source langgraph --card S1-01
+python3 cns/epic.py snapshot langgraph-summary --epic specs/EPIC_001_APP --from-file /tmp/langgraph-summary.json --format json --source langgraph --card S1-01
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -119,7 +119,7 @@ python3 eos/epic.py snapshot langgraph-summary --epic specs/EPIC_001_APP --from-
 
 ## 5. Dual-Table FTS5 Privacy & Security Guarantees
 
-- **Partitioned FTS5 index:** `.eos-local/recall_index.sqlite` (`0o600`, strictly gitignored and never embedded in static Dashboard builds) separates `fts_public` and `fts_private` so `exclude_private=True` queries never touch private terms or distort BM25 IDF scores.
+- **Partitioned FTS5 index:** `.cns-local/recall_index.sqlite` (`0o600`, strictly gitignored and never embedded in static Dashboard builds) separates `fts_public` and `fts_private` so `exclude_private=True` queries never touch private terms or distort BM25 IDF scores.
 - **Pre-BFS bridge stripping:** Private vertices and edges are removed before constructing the 2-hop bridge adjacency graph, preventing `public -> private -> public` transitive leaks.
 - **Read-only enforcement:** Under `--profile readonly`, all write tools (`cos_write`, `execution_claim`) return `deny_profile`, and human-only escapes remain `deny_human_only`.
 

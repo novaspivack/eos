@@ -1,6 +1,6 @@
 # Two-Way Mobile Approval Relay Recipe (Telegram / Slack / WhatsApp)
 
-Connect your phone to SwarmCNS™ escalations, budget alerts, and Emergency Pause/Resume using **OpenClaw** + **SwarmCNS MCP (`cos` profile)** + **SwarmCNS Outbound Signed Webhooks** — without bypassing `~/.eos/master_policy.yaml` or exposing Root Human Escapes over MCP.
+Connect your phone to SwarmCNS™ escalations, budget alerts, and Emergency Pause/Resume using **OpenClaw** + **SwarmCNS MCP (`cos` profile)** + **SwarmCNS Outbound Signed Webhooks** — without bypassing `~/.cns/master_policy.yaml` or exposing Root Human Escapes over MCP.
 
 ## Architecture
 
@@ -10,11 +10,11 @@ Connect your phone to SwarmCNS™ escalations, budget alerts, and Emergency Paus
 ## 1. Install the Global Trusted CLI & Register OpenClaw MCP
 
 ```sh
-# 1. Install ~/.eos/bin/eos on the host running OpenClaw
-python3 /path/to/eos/scripts/install_global.py
+# 1. Install ~/.cns/bin/cns on the host running OpenClaw
+python3 /path/to/swarmcns/scripts/install_global.py
 
 # 2. Generate the OpenClaw MCP block (cos profile)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client openclaw --agent cos-mobile
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client openclaw --agent cos-mobile
 ```
 
 Paste the output into `~/.openclaw/openclaw.json` and verify the handshake:
@@ -23,9 +23,9 @@ Paste the output into `~/.openclaw/openclaw.json` and verify the handshake:
 openclaw mcp doctor --probe
 ```
 
-## 2. Configure Outbound Signed Alerts (`.eos-local/webhooks.yaml`)
+## 2. Configure Outbound Signed Alerts (`.cns-local/webhooks.yaml`)
 
-Create `.eos-local/webhooks.yaml` (`chmod 600`, strictly gitignored):
+Create `.cns-local/webhooks.yaml` (`chmod 600`, strictly gitignored):
 
 ```yaml
 schema_version: 1
@@ -51,8 +51,8 @@ Export the HMAC secret on the SwarmCNS host and dry-run test before going live:
 
 ```sh
 export CNS_WEBHOOK_SECRET_MOBILE="<random-32-byte-hex-secret>"
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --target mobile-relay --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --target mobile-relay --dry-run --json
 ```
 
 ## 3. Relay Commands & Strict Policy Ceilings
@@ -61,7 +61,7 @@ python3 eos/epic.py notify test --target mobile-relay --dry-run --json
 | :--- | :--- | :--- |
 | **"Pause the swarm now"** | Calls `cns_pause` with your reason | Halts all new claims and path reservations across agents immediately. |
 | **"Resume work"** | Calls `cns_resume` | In `multi_user` mode, only the configured Leader handle may resume. |
-| **"Acknowledge inbox item I-0012"** | Calls `cns_inbox_ack` with `by` and `note` | Records attributed decision in `_eos/OWNER_INBOX.md`; never auto-edits `DECISIONS.md`. |
+| **"Acknowledge inbox item I-0012"** | Calls `cns_inbox_ack` with `by` and `note` | Records attributed decision in `_cns/OWNER_INBOX.md`; never auto-edits `DECISIONS.md`. |
 | **"Add directive to card S1-03"** | Calls `cns_inbox_add` (`kind: directive`) or `cns_comment` | Attributed cleanly; never grants `--allow-high-risk` or `--override-quota`. |
 | **"Approve dangerous card / kick user"** | **Blocked over MCP** | Root Human Escapes (`trust approve`, `--override-quota`, `team kick`) require a local terminal session. |
 

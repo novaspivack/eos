@@ -21,14 +21,14 @@ The optional **`theory` module** (`modules/theory/`) gives teams **hypothesis, r
 
 - **Hypothesis & negative-result memory:** Untested conjectures live as deferred `IDE-*` cards with revisit triggers, literature digests live as `NOT-*` notes, and disproved ideas are preserved permanently with `refutes` links rather than deleted.
 - **Typed reasoning graph (`relations.py`):** Five validated relations (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) connect cards, claims, and decisions across epics. When an upstream assumption is refuted or superseded, SwarmCNS automatically surfaces **`undermined`** or **`stale_premise`** review flags on every downstream item that depended on it.
-- **SHA-256 evidence binding (`audit_state.py`):** Scientific verdicts (`established`, `conditional`, `open`, `refuted`, `superseded`) live in `_eos/audit/claims.yaml`, cryptographically bound to the exact Markdown section carrying the derivation. Editing a bound section immediately flips the claim to `NEEDS_REVIEW` so stale proof summaries cannot pass silently.
+- **SHA-256 evidence binding (`audit_state.py`):** Scientific verdicts (`established`, `conditional`, `open`, `refuted`, `superseded`) live in `_cns/audit/claims.yaml`, cryptographically bound to the exact Markdown section carrying the derivation. Editing a bound section immediately flips the claim to `NEEDS_REVIEW` so stale proof summaries cannot pass silently.
 
 > [!IMPORTANT]
 > **Core Principle — Workflow Receipts Are Not Scientific Truth:**
 >
 > - **A card's `status: done` means the work item finished** — not that a conjecture was proved.
 > - **A card's `status: dropped` means the task was abandoned** — not that the claim was refuted.
-> - **Scientific verdicts live only in `_eos/audit/claims.yaml`**, bound by SHA-256 hash to the exact Markdown section carrying the argument.
+> - **Scientific verdicts live only in `_cns/audit/claims.yaml`**, bound by SHA-256 hash to the exact Markdown section carrying the argument.
 > - **Derived relation states (`refuted`, `superseded`, `contested`, `undermined`, `stale_premise`, `live`) are review signals**, never automated proofs or refutations.
 
 [↑ Back to Top](#table-of-contents)
@@ -54,8 +54,8 @@ The optional **`theory` module** (`modules/theory/`) gives teams **hypothesis, r
 Imagine a research team investigating whether a Markov-chain spectral gap bounds mixing time under an asymmetric condition `C` in `specs/epics/EPIC_001_THY`:
 
 1. **Record the hypothesis & reading note:** The lead creates `IDE-H1` (`stage: IDE`, `status: deferred`, revisit trigger: *"once `S1-L2` stabilizes"*) and links literature digest `NOT-lit1` (`--related IDE-H1`).
-2. **Claim & test with explicit human ruling:** A researcher opens `S2-T1` (`--related IDE-H1`), pauses on an assumption question (`epic.py status S2-T1 blocked --awaiting owner`), and resumes after recording `D-20261101-01` in `_eos/DECISIONS.md`.
-3. **Discover a counterexample & bind the evidence:** Testing reveals an explicit $n=4$ non-reversible chain with spectral gap $\ge 1/4$ that mixes exponentially slowly. The researcher writes the derivation under `## Refutation of H1` in `evidence/round1.md`, computes its UTF-8 digest with `audit_state.section_hash(...)`, and adds claim `H1-REF` (`verdict: established`, `refutes: ["card:IDE-H1"]`) in `_eos/audit/claims.yaml`.
+2. **Claim & test with explicit human ruling:** A researcher opens `S2-T1` (`--related IDE-H1`), pauses on an assumption question (`epic.py status S2-T1 blocked --awaiting owner`), and resumes after recording `D-20261101-01` in `_cns/DECISIONS.md`.
+3. **Discover a counterexample & bind the evidence:** Testing reveals an explicit $n=4$ non-reversible chain with spectral gap $\ge 1/4$ that mixes exponentially slowly. The researcher writes the derivation under `## Refutation of H1` in `evidence/round1.md`, computes its UTF-8 digest with `audit_state.section_hash(...)`, and adds claim `H1-REF` (`verdict: established`, `refutes: ["card:IDE-H1"]`) in `_cns/audit/claims.yaml`.
 4. **Trace downstream impact automatically:** Running `relations.py chain S2-T1` and `relations.py contested` immediately flags `IDE-H1` as `refuted` and any downstream lemma that held `derives_from: [card:IDE-H1]` as **`undermined`** for explicit human inspection.
 5. **Inspect visually & checkpoint:** Opening **Modules ▾ → Theory & Reasoning** in the local Dashboard (`epic.py site serve`) displays the KPI strip (`Refuted`, `Undermined`, `Stale premise`), the **Chain Explorer** (`Rests on` upstream / `Leads to` downstream), and **Graphs → Knowledge Graph** before `epic.py checkpoint` and `epic.py stale --strict` verify everything cleanly.
 
@@ -67,7 +67,7 @@ Imagine a research team investigating whether a Markov-chain spectral gap bounds
 
 ### Step 1: Install and Enable `--with-module theory`
 
-The `theory` module is **opt-in and off by default** ([Optional Modules Overview](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `eos/cns_repo_config.yaml`, core SwarmCNS never imports it:
+The `theory` module is **opt-in and off by default** ([Optional Modules Overview](../../modules/README.md)). Do **not** install it in code-only repositories — without `modules: [theory]` in `cns/cns_repo_config.yaml`, core SwarmCNS never imports it:
 
 ```sh
 # 1. Fresh SwarmCNS install with the theory module enabled
@@ -80,9 +80,9 @@ python3 scripts/install.py --destination /path/to/research-repo --upgrade --with
 python3 scripts/install.py --destination /path/to/research-repo --upgrade
 ```
 
-Add the one-line module rule pointer to your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`:
+Add the one-line module rule pointer to your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc`:
 
-> Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and support/refutation chains) follows `eos/modules/theory/THEORY_RULES.md` (SwarmCNS optional module `theory`).
+> Theory and reasoning work (hypotheses, open questions, notes, proofs, refutations, supersession and support/refutation chains) follows `cns/modules/theory/THEORY_RULES.md` (SwarmCNS optional module `theory`).
 
 ### Step 2: Create Hypothesis, Note, and Active Test Cards
 
@@ -90,15 +90,15 @@ Start hypotheses as deferred `IDE` cards, link reading notes (`NOT`), and test t
 
 ```sh
 # 1. Create hypothesis, reading note, and active test cards
-python3 eos/epic.py new IDE-H1 --epic specs/epics/EPIC_001_THY --title "Hypothesis: X follows from Y" \
+python3 cns/epic.py new IDE-H1 --epic specs/epics/EPIC_001_THY --title "Hypothesis: X follows from Y" \
   --stage IDE --status deferred --tags hypothesis topic-a
-python3 eos/epic.py new NOT-lit1 --epic specs/epics/EPIC_001_THY --title "Reading note on Z" \
+python3 cns/epic.py new NOT-lit1 --epic specs/epics/EPIC_001_THY --title "Reading note on Z" \
   --stage NOT --tags note topic-a --related IDE-H1
-python3 eos/epic.py new S2-T1 --epic specs/epics/EPIC_001_THY --title "Test H1" --stage S2 \
+python3 cns/epic.py new S2-T1 --epic specs/epics/EPIC_001_THY --title "Test H1" --stage S2 \
   --tags test topic-a --related IDE-H1
 
 # 2. Promote a hypothesis card from a deferred backlog epic into an active research epic
-python3 eos/epic.py status IDE-H1 moved --epic specs/deferred/EPIC_099_IDE --moved-to EPIC_001_THY/S2-T1 --note "Promoted to active test"
+python3 cns/epic.py status IDE-H1 moved --epic specs/deferred/EPIC_099_IDE --moved-to EPIC_001_THY/S2-T1 --note "Promoted to active test"
 ```
 
 ### Step 3: Record Typed Reasoning Relations (`relations.py`)
@@ -107,28 +107,28 @@ Link derivations, supporting evidence, refutations, and new versions explicitly 
 
 ```sh
 # Record derivation, support, refutation, and supersession edges
-python3 eos/modules/theory/relations.py relate S2-L2 derives_from S2-L1 --epic specs/epics/EPIC_001_THY --note "L2 uses L1 in step 3"
-python3 eos/modules/theory/relations.py relate S2-L2 supports S2-T1 --epic specs/epics/EPIC_001_THY --note "T1 follows from L2"
-python3 eos/modules/theory/relations.py relate S2-CX refutes S2-L1 --epic specs/epics/EPIC_001_THY --note "n=3 counterexample"
-python3 eos/modules/theory/relations.py relate S2-V2 supersedes S2-V1 --epic specs/epics/EPIC_001_THY --note "fixes boundary term"
+python3 cns/modules/theory/relations.py relate S2-L2 derives_from S2-L1 --epic specs/epics/EPIC_001_THY --note "L2 uses L1 in step 3"
+python3 cns/modules/theory/relations.py relate S2-L2 supports S2-T1 --epic specs/epics/EPIC_001_THY --note "T1 follows from L2"
+python3 cns/modules/theory/relations.py relate S2-CX refutes S2-L1 --epic specs/epics/EPIC_001_THY --note "n=3 counterexample"
+python3 cns/modules/theory/relations.py relate S2-V2 supersedes S2-V1 --epic specs/epics/EPIC_001_THY --note "fixes boundary term"
 ```
 
 ### Step 4: Bind Evidence Sections by SHA-256 & Validate
 
-Compute the exact UTF-8 SHA-256 digest of each bound Markdown section for `_eos/audit/claims.yaml`, optionally build a lexical source inventory, and run strict validation:
+Compute the exact UTF-8 SHA-256 digest of each bound Markdown section for `_cns/audit/claims.yaml`, optionally build a lexical source inventory, and run strict validation:
 
 ```sh
 # 1. Compute exact UTF-8 SHA-256 digest for a bound argument section (use 'framework' inside the SwarmCNS repo)
 python3 -c "import sys; sys.path.insert(0, 'eos'); import audit_state; print(audit_state.section_hash('specs/EPIC_001_THY', {'path': 'evidence/round1.md', 'heading': 'Refutation of H1'}))"
 
-# 2. Index .tex, .md, .lean, .py, .bib, and .mdc declarations into .eos-knowledge (lexical-not-kernel-checked)
-python3 eos/knowledge.py inventory --root . --out .eos-knowledge --include docs src formal
+# 2. Index .tex, .md, .lean, .py, .bib, and .mdc declarations into .cns-knowledge (lexical-not-kernel-checked)
+python3 cns/knowledge.py inventory --root . --out .cns-knowledge --include docs src formal
 
 # 3. Validate claims, render views, checkpoint, and scan all epics for drifted hashes
-python3 eos/audit_state.py validate --epic specs/epics/EPIC_001_THY
-python3 eos/audit_state.py render --epic specs/epics/EPIC_001_THY
-python3 eos/epic.py checkpoint --epic specs/epics/EPIC_001_THY
-python3 eos/epic.py stale --strict
+python3 cns/audit_state.py validate --epic specs/epics/EPIC_001_THY
+python3 cns/audit_state.py render --epic specs/epics/EPIC_001_THY
+python3 cns/epic.py checkpoint --epic specs/epics/EPIC_001_THY
+python3 cns/epic.py stale --strict
 ```
 
 ### Step 5: Query Live Heads, Reasoning Chains & Contested Premises
@@ -137,19 +137,19 @@ Inspect live supersession heads, upstream/downstream chains, contested items, an
 
 ```sh
 # 1. Follow supersedes to its single live head, or list all heads across an epic/repo
-python3 eos/modules/theory/relations.py latest S2-V1 --epic specs/epics/EPIC_001_THY
-python3 eos/modules/theory/relations.py heads --epic specs/epics/EPIC_001_THY
+python3 cns/modules/theory/relations.py latest S2-V1 --epic specs/epics/EPIC_001_THY
+python3 cns/modules/theory/relations.py heads --epic specs/epics/EPIC_001_THY
 
 # 2. Inspect item links, walk upstream/downstream chains, list contested items, and validate repo-wide
-python3 eos/modules/theory/relations.py show claim:LEMMA-2 --epic specs/epics/EPIC_001_THY
-python3 eos/modules/theory/relations.py chain S2-T1 --epic specs/epics/EPIC_001_THY
-python3 eos/modules/theory/relations.py chain claim:THM-1 --epic specs/epics/EPIC_001_THY --direction upstream
-python3 eos/modules/theory/relations.py contested --epic specs/epics/EPIC_001_THY
-python3 eos/modules/theory/relations.py validate
+python3 cns/modules/theory/relations.py show claim:LEMMA-2 --epic specs/epics/EPIC_001_THY
+python3 cns/modules/theory/relations.py chain S2-T1 --epic specs/epics/EPIC_001_THY
+python3 cns/modules/theory/relations.py chain claim:THM-1 --epic specs/epics/EPIC_001_THY --direction upstream
+python3 cns/modules/theory/relations.py contested --epic specs/epics/EPIC_001_THY
+python3 cns/modules/theory/relations.py validate
 
 # 3. Query claims and standing ledger cards
-python3 eos/audit_state.py lookup --epic specs/epics/EPIC_001_THY --verdict NEEDS_REVIEW --format text
-python3 eos/epic.py ledger --epic specs/epics/EPIC_001_THY --tag hypothesis --include-closed
+python3 cns/audit_state.py lookup --epic specs/epics/EPIC_001_THY --verdict NEEDS_REVIEW --format text
+python3 cns/epic.py ledger --epic specs/epics/EPIC_001_THY --tag hypothesis --include-closed
 ```
 
 ### Step 6: Launch the Local Dashboard & Coordinate Parallel Agents
@@ -158,13 +158,13 @@ Explore **Modules ▾ → Theory & Reasoning** and **Graphs → Knowledge Graph*
 
 ```sh
 # 1. Build a static offline Dashboard or start the loopback server (127.0.0.1 only)
-python3 eos/epic.py site build --out .eos-site
-python3 eos/epic.py site serve --port 8765
+python3 cns/epic.py site build --out .cns-site
+python3 cns/epic.py site serve --port 8765
 
 # 2. Check board pause status, read brief, and claim a card atomically with exclusive file ownership
-python3 eos/epic.py board status
-python3 eos/epic.py brief S2-T1 --epic specs/epics/EPIC_001_THY
-python3 eos/epic.py claim S2-T1 --agent worker-1 --epic specs/epics/EPIC_001_THY --owns-paths rounds/r1/ evidence/round1.md
+python3 cns/epic.py board status
+python3 cns/epic.py brief S2-T1 --epic specs/epics/EPIC_001_THY
+python3 cns/epic.py claim S2-T1 --agent worker-1 --epic specs/epics/EPIC_001_THY --owns-paths rounds/r1/ evidence/round1.md
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -175,12 +175,12 @@ python3 eos/epic.py claim S2-T1 --agent worker-1 --epic specs/epics/EPIC_001_THY
 
 ### What `--with-module theory` Installs & Off-Default Guarantees
 
-1. **Module files:** Copies `modules/theory/` (`THEORY_RULES.md`, `relations.py`, `hooks.py`) into `<repo>/eos/modules/theory/`.
-2. **Config registration:** Adds `theory` to `modules:` in `<repo>/eos/cns_repo_config.yaml` without altering other settings.
-3. **Rule pointer:** Prints the one-line pointer to add to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc` (and appends it to `AGENTS.eos.example.md` on fresh installs without overwriting `AGENTS.md`).
+1. **Module files:** Copies `modules/theory/` (`THEORY_RULES.md`, `relations.py`, `hooks.py`) into `<repo>/cns/modules/theory/`.
+2. **Config registration:** Adds `theory` to `modules:` in `<repo>/cns/cns_repo_config.yaml` without altering other settings.
+3. **Rule pointer:** Prints the one-line pointer to add to `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc` (and appends it to `AGENTS.cns.example.md` on fresh installs without overwriting `AGENTS.md`).
 
 > [!IMPORTANT]
-> **Off means off.** Removing `theory` from `modules:` in `eos/cns_repo_config.yaml` stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` without `eos/modules/theory/hooks.py` installed raises an `SwarmCNSConfigError` prompting you to re-run the installer with `theory` enabled.
+> **Off means off.** Removing `theory` from `modules:` in `cns/cns_repo_config.yaml` stops importing `modules/theory/hooks.py` immediately and rejects relation keys (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`) on cards as unknown front-matter keys. Conversely, listing `theory` without `cns/modules/theory/hooks.py` installed raises an `SwarmCNSConfigError` prompting you to re-run the installer with `theory` enabled.
 
 ### Where Every Research Item Lives
 
@@ -188,25 +188,25 @@ Giving every research artifact one canonical home prevents derivations, open que
 
 | Research Item | Canonical Home | Stage & Tags | Primary Tooling |
 | :--- | :--- | :--- | :--- |
-| **Round of work** *(experiment, derivation, calculation, search)* | Work card in `EPIC/_eos/work/`; `spec:` points to round plan or pre-registration | `S1`–`S7`; topic tags | `epic.py new` with `--stage S3 --spec ...` |
+| **Round of work** *(experiment, derivation, calculation, search)* | Work card in `EPIC/_cns/work/`; `spec:` points to round plan or pre-registration | `S1`–`S7`; topic tags | `epic.py new` with `--stage S3 --spec ...` |
 | **Untested hypothesis or idea** | Standing card with `status: deferred` and revisit trigger under `## Remaining` | `IDE` (or `D`); `hypothesis` or `idea` + topic tags | `epic.py new` with `--stage IDE --status deferred` |
 | **Open question inside a task** | Numbered `Q1`, `Q2`, ... in the card's `## Open questions` section | — | Edit card; keep line and record answer + source |
 | **Open question needing a human ruling** | Same `## Open questions` section + card set to `blocked` | — | `epic.py status` (`blocked` awaiting owner) |
 | **Note** *(literature digest, sketch, reading note)* | Standing card; long prose in a round folder or `knowledge/` file linked by card | `NOT`; `note` + topic tags | `epic.py new` with `--stage NOT --tags note` |
-| **Derivation or proof** | Markdown section in an evidence file (e.g., `evidence/round1.md`), bound by a claim | `S1`–`S7`; `proof` or `derivation` | Section SHA-256 + `_eos/audit/claims.yaml` |
+| **Derivation or proof** | Markdown section in an evidence file (e.g., `evidence/round1.md`), bound by a claim | `S1`–`S7`; `proof` or `derivation` | Section SHA-256 + `_cns/audit/claims.yaml` |
 | **Refutation or counterexample** | Bound section + claim with verdict `established` (or `conditional`) + `refutes` link | `refutation` | `relations.py relate <CARD> refutes <TARGET>` |
 | **New version of a result, card, or decision** | A **new** item carrying `supersedes` pointing to the old item (never overwrite in place) | — | `relations.py relate <NEW> supersedes <OLD>` |
-| **Decision** *(accepted assumption, ruling, method choice)* | `EPIC/_eos/DECISIONS.md` (`D-YYYYMMDD-NN`, append-only) | — | Append entry + cite via `--decisions` |
-| **Finding** *(result, dead end, lead, prediction, method, datum)* | Claim in `EPIC/_eos/audit/claims.yaml` bound to exact source section | — | `audit_state.py validate` |
+| **Decision** *(accepted assumption, ruling, method choice)* | `EPIC/_cns/DECISIONS.md` (`D-YYYYMMDD-NN`, append-only) | — | Append entry + cite via `--decisions` |
+| **Finding** *(result, dead end, lead, prediction, method, datum)* | Claim in `EPIC/_cns/audit/claims.yaml` bound to exact source section | — | `audit_state.py validate` |
 | **Separate major line of research** | New epic linked in `CNS_HOME.md`; cross-linked via `--related EPIC_ID/<card>` | — | `epic.py init` |
 
-**Hypothesis Lifecycle:** (1) Record `IDE-H1` (`status: deferred`, revisit trigger in `## Remaining`); (2) Test via `S2-T1` with `--related IDE-H1` inside one epic (leaving `IDE-H1` open, since `moved` is refused inside one epic) or promote cross-epic via `status ... moved`; (3) Settle in `_eos/audit/claims.yaml` (`verdict: established` or `conditional`, or `refutes` link to mark the target `refuted`); (4) Mark `done` once settled (**never delete a hypothesis card, because refutations are valuable research results**; use `dropped` only if abandoned without a verdict).
+**Hypothesis Lifecycle:** (1) Record `IDE-H1` (`status: deferred`, revisit trigger in `## Remaining`); (2) Test via `S2-T1` with `--related IDE-H1` inside one epic (leaving `IDE-H1` open, since `moved` is refused inside one epic) or promote cross-epic via `status ... moved`; (3) Settle in `_cns/audit/claims.yaml` (`verdict: established` or `conditional`, or `refutes` link to mark the target `refuted`); (4) Mark `done` once settled (**never delete a hypothesis card, because refutations are valuable research results**; use `dropped` only if abandoned without a verdict).
 
 **Recommended Theory Card Sections:** Alongside standard SwarmCNS sections (`## Scope`, `## Acceptance`, `## Key facts`, `## History`, `## Remaining`), theory cards may include **`## Hypotheses retained`** (explicit assumptions), **`## Open questions`** (numbered `Q1`, `Q2`, ... with inline resolution + source), and **`## Result`** (concise summary naming resulting claim IDs).
 
 ### The Five Typed Reasoning Relations (`relations.py`)
 
-SwarmCNS rebuilds the reasoning graph directly from Git-tracked card front matter, `_eos/audit/claims.yaml`, and `_eos/DECISIONS.md` (decisions continue using `supersedes`) with zero external database:
+SwarmCNS rebuilds the reasoning graph directly from Git-tracked card front matter, `_cns/audit/claims.yaml`, and `_cns/DECISIONS.md` (decisions continue using `supersedes`) with zero external database:
 
 | Relation | Meaning (`A rel B`) | Validation Rules (Hard Errors if Violated) | Effect on Verdicts |
 | :--- | :--- | :--- | :--- |
@@ -238,7 +238,7 @@ SwarmCNS rebuilds the reasoning graph directly from Git-tracked card front matte
 - **Exact section hashing:** `audit_state.extract_section()` reads the epic-relative Markdown file (`path`), locates the single exact ATX heading (`heading`, without `#` prefixes), and hashes exact UTF-8 bytes from that heading up to (excluding) the next heading of equal or higher level (ignoring headings inside fenced code blocks).
 - **Explicit gap declaration:** Per [`modules/theory/THEORY_RULES.md`](../../modules/theory/THEORY_RULES.md), a Lean 4 theorem, numerical simulation, or green test suite supports a claim **only for what it formally proves or tests**; record any gap in `remaining`.
 - **No blind hash refreshes:** Editing a bound section flips `binding_status` to `NEEDS_REVIEW` and clears `current_verdict` to `None`. Re-read and re-evaluate before updating `sha256`.
-- **Lexical source inventory (`framework/knowledge.py`):** Indexes `.tex`, `.md`, `.lean`, `.py`, `.bib`, and `.mdc` files into `.eos-knowledge`, extracting Lean declarations (`theorem`, `lemma`, `def`, `axiom`, `structure`, `class`, `inductive`) and LaTeX `\cite`/`\ref`/`\label`. Entries are tagged `lexical-not-kernel-checked` so teams never treat lexical indexing as a replacement for `lake build` or test suites.
+- **Lexical source inventory (`framework/knowledge.py`):** Indexes `.tex`, `.md`, `.lean`, `.py`, `.bib`, and `.mdc` files into `.cns-knowledge`, extracting Lean declarations (`theorem`, `lemma`, `def`, `axiom`, `structure`, `class`, `inductive`) and LaTeX `\cite`/`\ref`/`\label`. Entries are tagged `lexical-not-kernel-checked` so teams never treat lexical indexing as a replacement for `lake build` or test suites.
 
 ### Dashboard Views & Multi-Agent Concurrency Discipline
 
@@ -262,7 +262,7 @@ When `modules: [theory]` is active, `hooks.site_snapshot()` populates `snapshot[
 
 ### Copy-Paste Templates (`cns_repo_config.yaml`, `IDE-H1.md`, `claims.yaml`, End-to-End CLI)
 
-#### Repository Stream Configuration (`eos/cns_repo_config.yaml`)
+#### Repository Stream Configuration (`cns/cns_repo_config.yaml`)
 
 ```yaml
 repo_id: research-programme
@@ -281,7 +281,7 @@ render:
   plugins: [optional_audit]
 brief:
   footer_template: portable
-tool_path: eos/epic.py
+tool_path: cns/epic.py
 modules: [theory]
 site:
   title: Research Programme SwarmCNS
@@ -309,12 +309,12 @@ streams:
     title: Source & Lean Lexical Inventory
     kind: knowledge_index
     category: knowledge
-    path: .eos-knowledge
+    path: .cns-knowledge
     max_nodes: 400
     description: SHA-256 indexed .tex, .lean, .py, and .md files (lexical only).
 ```
 
-#### Theory Hypothesis Card Template (`_eos/work/IDE-H1.md`)
+#### Theory Hypothesis Card Template (`_cns/work/IDE-H1.md`)
 
 ```markdown
 ---
@@ -343,7 +343,7 @@ Test whether the spectral gap implies the O(n log n) mixing bound when condition
 
 ## Acceptance
 
-Either establish the claim with a bound proof/counterexample in `_eos/audit/claims.yaml` or record a `refutes` link from the disproof card.
+Either establish the claim with a bound proof/counterexample in `_cns/audit/claims.yaml` or record a `refutes` link from the disproof card.
 
 ## Key facts
 
@@ -358,7 +358,7 @@ Proposed after reviewing Lemma 2 (`S1-L2`).
 Revisit trigger: once `S1-L2` stabilizes and benchmark script `rounds/r1/check_c.py` is ready.
 ```
 
-#### Claim Registry Entry Template (`_eos/audit/claims.yaml`)
+#### Claim Registry Entry Template (`_cns/audit/claims.yaml`)
 
 ```yaml
 schema_version: 1
@@ -388,20 +388,20 @@ claims:
 
 ```sh
 E=specs/epics/EPIC_001_THY
-REL=eos/modules/theory/relations.py
+REL=cns/modules/theory/relations.py
 
 # 1. Create hypothesis, note, and active test cards
-python3 eos/epic.py new IDE-H1 --epic "$E" --title "Hypothesis: X follows from Y" \
+python3 cns/epic.py new IDE-H1 --epic "$E" --title "Hypothesis: X follows from Y" \
   --stage IDE --status deferred --tags hypothesis topic-a
-python3 eos/epic.py new NOT-lit1 --epic "$E" --title "Reading note on Z" \
+python3 cns/epic.py new NOT-lit1 --epic "$E" --title "Reading note on Z" \
   --stage NOT --tags note topic-a --related IDE-H1
-python3 eos/epic.py new S2-T1 --epic "$E" --title "Test H1" --stage S2 \
+python3 cns/epic.py new S2-T1 --epic "$E" --title "Test H1" --stage S2 \
   --tags test topic-a --related IDE-H1
 
 # 2. Ask owner for a ruling if needed, then resume after appending D-YYYYMMDD-01 to DECISIONS.md
-python3 eos/epic.py status S2-T1 blocked --epic "$E" --awaiting owner \
+python3 cns/epic.py status S2-T1 blocked --epic "$E" --awaiting owner \
   --question "Accept assumption A for the test?" --note "needs a ruling"
-python3 eos/epic.py status S2-T1 in_progress --epic "$E" --clear-awaiting --note "A accepted (D-YYYYMMDD-01)"
+python3 cns/epic.py status S2-T1 in_progress --epic "$E" --clear-awaiting --note "A accepted (D-YYYYMMDD-01)"
 
 # 3. Record reasoning relations
 python3 "$REL" relate S2-L2 derives_from S2-L1 --epic "$E" --note "L2 uses L1 in step 3"
@@ -410,9 +410,9 @@ python3 "$REL" relate S2-CX refutes S2-L1 --epic "$E" --note "n=3 counterexample
 python3 "$REL" relate S2-V2 supersedes S2-V1 --epic "$E" --note "fixes boundary term"
 
 # 4. Validate and inspect chains, live heads, and contested premises
-python3 eos/audit_state.py validate --epic "$E"
-python3 eos/epic.py checkpoint --epic "$E"
-python3 eos/epic.py stale --strict
+python3 cns/audit_state.py validate --epic "$E"
+python3 cns/epic.py checkpoint --epic "$E"
+python3 cns/epic.py stale --strict
 python3 "$REL" chain S2-T1 --epic "$E"
 python3 "$REL" latest S2-V1 --epic "$E"
 python3 "$REL" contested --epic "$E"

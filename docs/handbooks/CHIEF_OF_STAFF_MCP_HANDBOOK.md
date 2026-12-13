@@ -40,7 +40,7 @@ SwarmCNS MCP gives your assistant safe, structured visibility and steering capab
 
 Think of SwarmCNS MCP as **five role-based security badges over one trusted local dispatcher**:
 
-- **Global Trusted CLI:** A read-only, out-of-repo installation of SwarmCNS (`~/.eos/bin/eos`) that executes verified code from your home directory rather than trusting scripts inside whatever repository you inspect.
+- **Global Trusted CLI:** A read-only, out-of-repo installation of SwarmCNS (`~/.cns/bin/cns`) that executes verified code from your home directory rather than trusting scripts inside whatever repository you inspect.
 - **Least-Privilege Profiles:** Five access levels—ranging from read-only briefings and blind intake drop-boxes up to Chief of Staff steering and full workspace execution—so an assistant only receives the authority its role requires.
 - **MCP Resources & Prompts:** Built-in read-only data feeds and ready-made briefing workflows so assistants do not have to guess raw CLI flags.
 
@@ -80,27 +80,27 @@ Follow how a founder uses a Chief of Staff agent across an ordinary workday:
 
 ### Step 1: Install the Global Trusted CLI
 
-Always register SwarmCNS MCP in your **user-level** client configuration pointing to your out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`), rather than creating repo-local `.mcp.json` files:
+Always register SwarmCNS MCP in your **user-level** client configuration pointing to your out-of-repo **Global Trusted CLI** (`~/.cns/bin/cns`), rather than creating repo-local `.mcp.json` files:
 
 ```sh
-# Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos from official swarmcns/swarmcns
-python3 /path/to/eos/scripts/install_global.py
+# Install ~/.cns/trusted/ (0444) and ~/.cns/bin/cns from official swarmcns/swarmcns
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
 Why user-level registration matters:
 
-- **Isolated trusted runtime:** `~/.eos/bin/eos` strips target repositories from `sys.path` and runs verified read-only code from `~/.eos/trusted/`.
-- **Supply-chain protection:** `eos verify-repo --strict` flags repo-bundled MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, and `[mcp_servers]` blocks in `.codex/config.toml`) as untrusted host-execution traps (`TamperedRepoError`, exit `3`).
+- **Isolated trusted runtime:** `~/.cns/bin/cns` strips target repositories from `sys.path` and runs verified read-only code from `~/.cns/trusted/`.
+- **Supply-chain protection:** `cns verify-repo --strict` flags repo-bundled MCP configs (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, and `[mcp_servers]` blocks in `.codex/config.toml`) as untrusted host-execution traps (`TamperedRepoError`, exit `3`).
 
-*(If `~/.eos/bin/eos` is not installed yet, `eos mcp config` falls back to printing `python3 <tool_path>` for your local checkout.)*
+*(If `~/.cns/bin/cns` is not installed yet, `cns mcp config` falls back to printing `python3 <tool_path>` for your local checkout.)*
 
 ### Step 2: Generate Client Configuration in One Command
 
-`eos mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository:
+`cns mcp config` prints ready-to-paste configuration JSON (or TOML for Codex) without writing any files into the target repository:
 
 ```sh
 # Generate standard MCP JSON for a repository using the cos profile
-~/.eos/bin/eos mcp config \
+~/.cns/bin/cns mcp config \
   --repo /path/to/your-repo \
   --profile cos \
   --client generic \
@@ -114,7 +114,7 @@ Choose the `--client` preset that matches your assistant or IDE:
 | `claude` | `mcpServers` | Claude Desktop, Claude Cowork, Claude Code |
 | `antigravity` | `mcpServers` | Antigravity |
 | `cursor` | `mcpServers` | Grok Build / Cursor |
-| `codex` | `[mcp_servers.eos]` (TOML) | OpenAI Codex CLI (`~/.codex/config.toml`) |
+| `codex` | `[mcp_servers.cns]` (TOML) | OpenAI Codex CLI (`~/.codex/config.toml`) |
 | `devin` | `mcpServers` (`"type": "stdio"`) | Cognition Devin (Devin Cloud, Desktop, CLI, Outposts) |
 | `opencode` | `mcp` (`"type": "local"`, `"command": [...]`) | OpenCode |
 | `cline` | `mcpServers` (`"disabled": false`) | Cline |
@@ -132,7 +132,7 @@ To launch the server directly for manual testing or custom process supervisors:
 
 ```sh
 # Start the stdio MCP server directly (--repo works before or after mcp)
-~/.eos/bin/eos --repo /path/to/your-repo mcp serve --profile cos --agent cos-agent
+~/.cns/bin/cns --repo /path/to/your-repo mcp serve --profile cos --agent cos-agent
 ```
 
 ### Step 3: Apply Configuration by Client or Framework
@@ -143,16 +143,16 @@ Generate the OpenClaw server block, paste it into `~/.openclaw/openclaw.json`, a
 
 ```sh
 # 1. Print OpenClaw MCP server config
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client openclaw
 ```
 
 ```json
 {
   "mcp": {
     "servers": {
-      "eos": {
+      "cns": {
         "transport": "stdio",
-        "command": "~/.eos/bin/eos",
+        "command": "~/.cns/bin/cns",
         "args": [
           "--repo",
           "/path/to/your-repo",
@@ -170,7 +170,7 @@ Generate the OpenClaw server block, paste it into `~/.openclaw/openclaw.json`, a
 }
 ```
 
-*(Use your expanded home path if your OpenClaw version does not expand `~` in `"command"` — `eos mcp config` prints the exact resolved path automatically.)*
+*(Use your expanded home path if your OpenClaw version does not expand `~` in `"command"` — `cns mcp config` prints the exact resolved path automatically.)*
 
 ```sh
 # 2. Verify the live OpenClaw MCP probe
@@ -182,7 +182,7 @@ openclaw mcp doctor --probe
 Generate the config with `--client claude`, paste it under `mcpServers` in `claude_desktop_config.json`, and restart Claude Desktop or Cowork:
 
 ```sh
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client claude
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client claude
 ```
 
 #### 3. Antigravity
@@ -190,7 +190,7 @@ Generate the config with `--client claude`, paste it under `mcpServers` in `clau
 Generate the config with `--client antigravity` and add it to your Antigravity user MCP config (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/config/mcp_config.json`). You can pair an Antigravity CoS chat with `/schedule` to run automated daily briefings or queue checks:
 
 ```sh
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
 ```
 
 #### 4. Claude Code, Grok Build (Cursor), OpenCode, Cline, Roo Code, Windsurf, and Zed
@@ -199,10 +199,10 @@ Use dedicated presets `--client opencode`, `--client cline`, and `--client roo` 
 
 ```sh
 # Generate user-global MCP configs for Cursor, Windsurf, OpenCode, Cline, or Roo Code
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client cursor
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client cline
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client roo
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client cursor
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client cline
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client roo
 ```
 
 #### 5. VS Code and GitHub Copilot
@@ -210,13 +210,13 @@ Use dedicated presets `--client opencode`, `--client cline`, and `--client roo` 
 VS Code uses `"servers"` with `"type": "stdio"` in your user-level `mcp.json`:
 
 ```sh
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client vscode
 ```
 
 ```json
 {
   "servers": {
-    "eos": {
+    "cns": {
       "type": "stdio",
       "command": "/path/to/.eos/bin/eos",
       "args": [
@@ -236,30 +236,30 @@ VS Code uses `"servers"` with `"type": "stdio"` in your user-level `mcp.json`:
 
 #### 6. OpenAI Codex CLI (`~/.codex/config.toml`)
 
-Add a `[mcp_servers.eos]` table in your user-level `~/.codex/config.toml` (replacing `/path/to/.eos/bin/eos` with the exact launcher path printed by `eos mcp config`):
+Add a `[mcp_servers.cns]` table in your user-level `~/.codex/config.toml` (replacing `/path/to/.eos/bin/eos` with the exact launcher path printed by `cns mcp config`):
 
 ```toml
-[mcp_servers.eos]
+[mcp_servers.cns]
 command = "/path/to/.eos/bin/eos"
 args = ["--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
 ```
 
 #### 7. Custom Agent Frameworks (LangGraph, CrewAI, PydanticAI, Agent SDKs)
 
-Any Python or TypeScript MCP client that launches a local `stdio` transport works out of the box with `["~/.eos/bin/eos", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`. See Part 5 for framing, protocol negotiation, and HTTP transport details.
+Any Python or TypeScript MCP client that launches a local `stdio` transport works out of the box with `["~/.cns/bin/cns", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`. See Part 5 for framing, protocol negotiation, and HTTP transport details.
 
 #### 8. Grok Bot (Cloud Computer + Local Desktop App)
 
 **Grok Bot** runs inside its own cloud computer rather than on your local workstation, so its `Command` custom connector fails with `spawn ... ENOENT` on local paths and `Remote HTTPS` does not apply to SwarmCNS's local `stdio` server.
 
-Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.eos/bin/eos --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live SwarmCNS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board). For multi-bot company operations across Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet, and external SaaS/database snapshots, see the [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md).
+Instead, install the Grok Bot desktop app on your repository host, enable local execution (`Settings -> Computer`), add a read-only **Auto-review Allow** rule, and connect via either the local Board CLI or `~/.cns/bin/cns --repo <path-to-repo> mcp serve --profile readonly`. See the complete walkthrough in [Connecting Grok Bot to Your Live SwarmCNS Board](../AGENT_PERMISSIONS.md#connecting-grok-bot-to-your-live-swarmcns-board). For multi-bot company operations across Grok Bot, OpenClaw, Claude Cowork/Code, Codex, Dot, Duet, and external SaaS/database snapshots, see the [Autonomous Bot Fleet & Company Ops Handbook](AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md).
 
 #### 9. Cognition Devin (Devin Desktop, CLI, Outposts & Devin Cloud)
 
 Use `--client devin` to generate a ready-to-paste `stdio` JSON block (`mcpServers.eos` with `"type": "stdio"`) for Devin Desktop, Devin CLI (`~/.config/devin/mcp.json`), Devin Outposts, or Devin Cloud VM setup scripts — never committing a repo-local `.mcp.json`:
 
 ```sh
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin --agent devin-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin --agent devin-cos
 ```
 
 See the full Playbook, 16 KiB-safe `AGENTS.md` snippet, Pre-Tool/Pre-Push hooks, and Devin API/MCP external dispatch patterns in [`examples/integrations/devin-cns-integration.md`](../../examples/integrations/devin-cns-integration.md).
@@ -295,7 +295,7 @@ A single Chief of Staff agent can supervise your entire portfolio at once. Regis
 SwarmCNS pairs local browser desktop notifications with Chief of Staff mobile and email relays without requiring any cloud daemon inside core SwarmCNS:
 
 - **Browser Desktop Alerts (`🔔 Alerts` in Dashboard):** When serving the live Dashboard (`epic.py site serve`), click **`🔔 Alerts`** in the top utility bar to enable native HTML5 `Notification` alerts for five transitions: (1) actionable unread `Decision / Reply Needed` `@owner` messages on **Board & Swarms**, (2) cards `Awaiting Your Decision` (`awaiting: owner`), (3) Overnight Chaining Sentinels flipping to `READY` or `BLOCKED`, (4) Metaswarm `PAUSED` holds, and (5) `100%` epic completions. Existing backlog items are seeded at opt-in so you are never flooded, and fired event IDs are deduplicated in `localStorage`.
-- **Chief of Staff Mobile & Email Alert Bridges:** For away-from-desk alerts (phone push, Telegram, WhatsApp, Slack, Discord, or email digests), run **`cos_daily_briefing`**, **`cos_metaswarm_watchdog`**, or **`cns_ops_due`** on a recurring schedule (OpenClaw cron or Antigravity `/schedule`, recorded in `_eos/AUTOMATIONS.md`). Route urgent escalations (`human_attention_items`, `BLOCKED` sentinels, circuit-breaker pauses, or overdue follow-ups) to your relay — always gating any *outbound third-party* email or shared message behind explicit human approval.
+- **Chief of Staff Mobile & Email Alert Bridges:** For away-from-desk alerts (phone push, Telegram, WhatsApp, Slack, Discord, or email digests), run **`cos_daily_briefing`**, **`cos_metaswarm_watchdog`**, or **`cns_ops_due`** on a recurring schedule (OpenClaw cron or Antigravity `/schedule`, recorded in `_cns/AUTOMATIONS.md`). Route urgent escalations (`human_attention_items`, `BLOCKED` sentinels, circuit-breaker pauses, or overdue follow-ups) to your relay — always gating any *outbound third-party* email or shared message behind explicit human approval.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -305,9 +305,9 @@ SwarmCNS pairs local browser desktop notifications with Chief of Staff mobile an
 
 ### 1. Server Runtime & Transport Specifications
 
-`eos mcp serve` (`framework/cns_mcp.py`) runs purely on **Python 3.10+ stdlib + `PyYAML`** with zero external runtime dependencies:
+`cns mcp serve` (`framework/cns_mcp.py`) runs purely on **Python 3.10+ stdlib + `PyYAML`** with zero external runtime dependencies:
 
-- **Command & args:** `["~/.eos/bin/eos", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`
+- **Command & args:** `["~/.cns/bin/cns", "--repo", "/path/to/your-repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]`
 - **Framing supported:** Both **line-delimited JSON-RPC 2.0** and **`Content-Length:` framed JSON-RPC** (`MAX_MCP_MESSAGE_BYTES = 4 MiB`).
 - **Protocol versions:** Negotiates `2025-06-18` (default), `2025-03-26`, and `2024-11-05` (with `Mcp-Session-Id` + SSE `GET /mcp` + JSON-RPC batch arrays over `--transport http`). On `protocolVersion >= "2025-06-18"`, `tools/list` emits complete `ToolAnnotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint: false` on `59` offline tools / `true` on `4` outbound tools: `cns_skills_catalog_search`, `cns_skills_propose_external`, `cns_email_send_outbound`, `cns_email_process_owner`), and `tools/call` emits `structuredContent` alongside backward-compatible `content[0].text`.
 - **Stdout guarantee:** All internal stdout is captured and redirected to `stderr` (`[cns-mcp] ...`) so `stdout` emits strictly valid JSON-RPC 2.0 frames.
@@ -357,14 +357,14 @@ SwarmCNS splits MCP access into five least-privilege profiles so monitoring agen
 | Profile | Permitted Tiers | Tool Count | Intended Use |
 | :--- | :--- | :---: | :--- |
 | **`readonly`** | `read` | `27` tools | Executive briefings, hybrid recall (`cns_recall_related`), model router inspection (`cns_models_status`), Autopilot/Reflex/Skills inspection (`cns_autopilot_status`, `cns_reflex_status`, `cns_skills_status`, `cns_skills_catalog_search`), cross-repo status (`cns_cross_repo_status`), `L0..L4` mandate check (`cns_mandate_check_change`), PR Proof Readiness, linked worktree inspection, empirical FinOps leaderboard, portfolio status monitors, bounded dirty worktree diffs, rule-conflict, sentinel, Master Orchestrator watchdog, CRM due radar, webhook status, and external repo audits |
-| **`owner_readonly`** | `read` (incl. owner private streams) | `27` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`eos mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
+| **`owner_readonly`** | `read` (incl. owner private streams) | `27` tools | Authenticated remote personal assistants over loopback Streamable-HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel |
 | **`inbox_only`** | `inbox_intake` | `1` tool | Blind write-only external intake (`cns_intake_add` only) — drops quarantined `INB-*` items into Stream #1 `Inbox` while denying all reads, `cos_write`, `execution_claim`, and `human_only_escape` |
-| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `61` tools | Chief of Staff orchestration — carding work, quarantined intake drops, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `eos rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
+| **`cos`** *(default)* | `read` + `inbox_intake` + `cos_write` | `61` tools | Chief of Staff orchestration — carding work, quarantined intake drops, external skill proposal quarantine (`cns_skills_propose_external`), atomic card promotion, safe worktree GC & `cns rewind`, reversible card `archive`/`unarchive`/`trash`/`restore`, Owner Email-to-CoS (`cns_email_*`), comments, Owner Inbox directives, board coordination, Pause/Resume, sentinels, conflict adjudication, Skeptic QA, `<= 5s` global kill-switch (`cns_kill_switch_trigger`), policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, and checkpoints |
 | **`full`** | `read` + `inbox_intake` + `cos_write` + `execution_claim` | `63` tools | Execution agents inside an authorized workspace that also claim and release cards over MCP |
 
 #### Multi-MCP Composition Guardrail (`check_mcp_sibling_configs`)
 
-When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `eos doctor` (`DOC-19`) and `eos guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass SwarmCNS edit fences. Prefer scoped read-only mounts or SwarmCNS's own least-privilege MCP profiles (`readonly` / `cos`).
+When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (or sibling IDE MCP config), never co-mount root-write `filesystem` or `git` MCP servers alongside `/freeze` or read-only personas (`can_edit_code: false`). Both `cns doctor` (`DOC-19`) and `cns guard` run `check_mcp_sibling_configs()` automatically: it stays silent when no repo `.mcp.json` exists and emits actionable warnings when an unrestricted sibling `filesystem`/`git` server could bypass SwarmCNS edit fences. Prefer scoped read-only mounts or SwarmCNS's own least-privilege MCP profiles (`readonly` / `cos`).
 
 #### Complete Tool Matrix (`63` Tools)
 
@@ -386,7 +386,7 @@ When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (o
 | `cns_notify_status` | `read` | Yes | Yes | No | Yes | Yes | `{}` (redacted local webhook target & delivery status; zero network calls) |
 | `cns_get_card_dirty_diff` | `read` | Yes | Yes | No | Yes | Yes | `card_id` *(required)*, `epic` (bounded, secret-redacted local dirty worktree diff) |
 | `cns_check_pr_proof` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `cards`, `diff_paths`, `diff_file`, `base`, `head`, `auto_discover`, `strict`, `strict_scope`, `require_cross_model`, `require_head_match`, `allow_unlinked_prs`, `include_markdown` |
-| `cns_list_worktrees` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_eos/` check) |
+| `cns_list_worktrees` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `target_branch` (IDE-aware worktree auto-discovery & split-brain `_cns/` check) |
 | `cns_worktree_status` | `read` | Yes | Yes | No | Yes | Yes | `card_id`, `epic`, `target_branch`, `worktree` (cleanliness & squash-merge gate status) |
 | `cns_finops_leaderboard` | `read` | Yes | Yes | No | Yes | Yes | `epic`, `card`, `share_card`, `anonymize`, `exclude_private` (empirical cost per verified card & rework) |
 | `cns_recall_related` | `read` | Yes | Yes | No | Yes | Yes | `query` *(required)*, `epic`, `no_decay`, `semantic`, `limit`, `exclude_private` (dual-table FTS5 + 2-hop bridge recall) |
@@ -423,9 +423,9 @@ When running SwarmCNS alongside other MCP servers in a repository `.mcp.json` (o
 | `cns_reflex_tick` | `cos_write` | No | No | No | Yes | Yes | `epic`, `dry_run` (`$0` bounded reflex evaluation & non-destructive local actions) |
 | `cns_knowledge_flag` | `cos_write` | No | No | No | Yes | Yes | `epic`, `subject`, `knowledge_kind`, `reason` (flags Knowledge Factory staleness/curation) |
 | `cns_request_human_permission` | `cos_write` | No | No | No | Yes | Yes | `card_id`, `epic`, `kind`, `reason`, `threshold_minutes` (`wait-human` clock pause) |
-| `cns_card_archive` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor`, `reason` (reversible `_eos/archive/`) |
+| `cns_card_archive` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor`, `reason` (reversible `_cns/archive/`) |
 | `cns_card_unarchive` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor` |
-| `cns_card_trash` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor`, `reason` (reversible `_eos/trash/`; `purge` stays human-only) |
+| `cns_card_trash` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor`, `reason` (reversible `_cns/trash/`; `purge` stays human-only) |
 | `cns_card_restore` | `cos_write` | No | No | No | Yes | Yes | `card_id` *(required)*, `epic`, `actor` |
 | `cns_email_draft_outbound` | `cos_write` | No | No | No | Yes | Yes | `to`, `subject`, `body`, `thread_id` (drafts outbound email under rate/privacy guards) |
 | `cns_email_send_outbound` | `cos_write` | No | No | No | Yes | Yes | `draft_id`, `toctou_hash`, `confirm` (enforces human-approved TOCTOU digest + physical rate fuse) |

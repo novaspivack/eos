@@ -36,7 +36,7 @@ SwarmCNS solves both with a **zero-server static portal** and **SSH-authenticate
 
 ### Key Mental Model & Non-Destructive Defaults
 
-- **Loopback stays loopback:** `eos/epic.py site serve` remains bound strictly to `127.0.0.1` and never opens an unauthenticated public HTTP intake server.
+- **Loopback stays loopback:** `cns/epic.py site serve` remains bound strictly to `127.0.0.1` and never opens an unauthenticated public HTTP intake server.
 - **Allowlist-only public exports:** `export_public_progress()` never dumps raw internal snapshots; it constructs `public-status.json` strictly from an explicit allowlist and fails closed (`PublicExportHygieneError`) on any secret, email, or private path.
 - **Human-gated membership lifecycle:** Accepting applications, declining applications, and voluntarily leaving a team are strictly human-only escapes (`COMMUNITY_HUMAN_ONLY_ESCAPES`)—never callable by MCP agents.
 
@@ -52,7 +52,7 @@ SwarmCNS solves both with a **zero-server static portal** and **SSH-authenticate
 | **Lean 4 Proof Campaign Organizer** | Dozens of theorems and `sorry` obligations span parallel epics | Exports `lean_sorry_burndown` and `progress_map` into `public-status.json` | Contributors see exact remaining subgoals and click **Apply to Join Swarm** |
 | **Docs Site Embedding Interactive Status** | Wants live swarm progress inside Next.js or static docs without an iframe | Mounts `<cns-progress-map>` via Shadow-DOM `cns-widget.js` | Zero external CDN dependencies, zero `innerHTML`, and zero CSS collisions with host styles |
 | **Team Leader Onboarding External Contributors** | Receives an `[Apply]` GitHub Issue from `@carol` | Verifies SSH signature in namespace `eos-apply` (`team apply`) and mints a fingerprint-bound 10-minute invite | Stolen invite tokens are rejected at `team join`; bounded queue stops spam floods |
-| **Contributor Rotating Off Campaign** | Finishes assigned epic and steps away | Runs `eos team leave --reason "Rotating off campaign"` | Active claims release back to `todo`, key leaves `allowed_signers`, and local identity revokes cleanly |
+| **Contributor Rotating Off Campaign** | Finishes assigned epic and steps away | Runs `cns team leave --reason "Rotating off campaign"` | Active claims release back to `todo`, key leaves `allowed_signers`, and local identity revokes cleanly |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -64,8 +64,8 @@ SwarmCNS solves both with a **zero-server static portal** and **SSH-authenticate
 
 1. **Maintainer exports and embeds the portal:** From the local Dashboard Overview Progress Map header, the Team Leader clicks **`Embed`** (`#embedCodeDialog`)—or runs `epic.py site export-public --out ./public-site --with-embed --json` in `.github/workflows/eos-public-portal.yml`. SwarmCNS validates the allowlisted payload against `check_public_secret_hygiene()`, writes `public-status.json`, `cns-widget.js`, and `embed.html` atomically, and deploys to GitHub Pages.
 2. **Prospective contributor clicks Apply:** Carol visits the embedded `<cns-progress-map>` widget, clicks **Apply to Join Swarm** (validated strictly as `https://`), and opens the structured GitHub Issue form with her `@carol` handle, SSH public key, hardware specs, and statement of purpose.
-3. **SSH proof-of-possession & fenced intake:** The Team Leader issues a single-use challenge (`CHG-20261206-150000-abcd1234`) via `eos team apply --request-challenge --github @carol --json`. Carol signs it in namespace `eos-apply` using `ssh-keygen -Y sign`, and the Leader imports the issue with `eos team apply --issue-file ./issue-42.json --json`. SwarmCNS verifies the signature and stores a `<untrusted_application>`-fenced record in `.eos-board/applications.json`.
-4. **Fingerprint-bound invite & join:** The Leader inspects `eos team applications --status pending`, runs `eos team accept-application APP-... --role contributor --by alice`, and sends the 10-minute invite. When Carol runs `~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo`, `cns_board.redeem_invite()` confirms her presented key matches the invite's bound `ssh_key_fingerprint`.
+3. **SSH proof-of-possession & fenced intake:** The Team Leader issues a single-use challenge (`CHG-20261206-150000-abcd1234`) via `cns team apply --request-challenge --github @carol --json`. Carol signs it in namespace `eos-apply` using `ssh-keygen -Y sign`, and the Leader imports the issue with `cns team apply --issue-file ./issue-42.json --json`. SwarmCNS verifies the signature and stores a `<untrusted_application>`-fenced record in `.cns-board/applications.json`.
+4. **Fingerprint-bound invite & join:** The Leader inspects `cns team applications --status pending`, runs `cns team accept-application APP-... --role contributor --by alice`, and sends the 10-minute invite. When Carol runs `~/.cns/bin/cns team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo`, `cns_board.redeem_invite()` confirms her presented key matches the invite's bound `ssh_key_fingerprint`.
 
 ```text
 [site export-public] hygiene=PASS (0 PII/secrets) -> public-status.json + cns-widget.js + embed.html
@@ -85,13 +85,13 @@ Generate `public-status.json` alone or alongside the zero-CDN embeddable widget 
 
 ```sh
 # Export only public-status.json
-python3 eos/epic.py site export-public --out ./public-site
+python3 cns/epic.py site export-public --out ./public-site
 
 # Export public-status.json + cns-widget.js + embed.html
-python3 eos/epic.py site export-public --out ./public-site --with-embed
+python3 cns/epic.py site export-public --out ./public-site --with-embed
 
 # Emit machine-readable export summary
-python3 eos/epic.py site export-public --out ./public-site --with-embed --json
+python3 cns/epic.py site export-public --out ./public-site --with-embed --json
 ```
 
 You can also click **`Embed`** (`#embedCodeDialog`) directly from the local Dashboard Overview Progress Map header to copy ready-to-paste `<iframe>`, `<cns-progress-map>`, or GitHub Actions workflow snippets with `https://`-only Apply URL validation.
@@ -128,7 +128,7 @@ Host `./public-site/` on GitHub Pages, Cloudflare Pages, Netlify, or any static 
 
 ### Step 3: Enable Community Applications & Onboard With SSH PoP
 
-Opt in inside `eos/cns_repo_config.yaml`:
+Opt in inside `cns/cns_repo_config.yaml`:
 
 ```yaml
 community:
@@ -141,16 +141,16 @@ Then run the 3-step SSH proof-of-possession challenge flow:
 
 ```sh
 # 1. Leader generates a single-use challenge nonce (CHG-...) for the applicant
-python3 eos/epic.py team apply --request-challenge --github @carol --json
+python3 cns/epic.py team apply --request-challenge --github @carol --json
 
 # 2. Applicant signs the challenge string with their SSH private key in namespace eos-apply
 printf '%s' 'eos-apply:my-swarm:carol:<nonce>' | ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n eos-apply > challenge.sig
 
 # 3a. Leader imports an exported GitHub Issue JSON or Markdown file
-python3 eos/epic.py team apply --issue-file ./issue-42.json --json
+python3 cns/epic.py team apply --issue-file ./issue-42.json --json
 
 # 3b. Or submit directly via CLI flags
-python3 eos/epic.py team apply \
+python3 cns/epic.py team apply \
   --github carol \
   --ssh-pub ~/.ssh/id_ed25519.pub \
   --challenge CHG-20261206-150000-abcd1234 \
@@ -167,19 +167,19 @@ Review fenced pending applications and accept, decline, redeem, or voluntarily l
 
 ```sh
 # 1. View fenced pending applications (or add --json)
-python3 eos/epic.py team applications --status pending
+python3 cns/epic.py team applications --status pending
 
 # 2. Accept and mint a 10-minute invite bound to the applicant's SSH key fingerprint
-python3 eos/epic.py team accept-application APP-20261206-150000-a1b2c3 --role contributor --by alice
+python3 cns/epic.py team accept-application APP-20261206-150000-a1b2c3 --role contributor --by alice
 
 # 3. Or decline with a recorded reason and polite response snippet
-python3 eos/epic.py team decline-application APP-20261206-150000-a1b2c3 --reason "Cohort full this week" --by alice
+python3 cns/epic.py team decline-application APP-20261206-150000-a1b2c3 --reason "Cohort full this week" --by alice
 
 # 4. Accepted contributor redeems the fingerprint-bound invite with their matching SSH public key
-~/.eos/bin/eos team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo
+~/.cns/bin/cns team join "eos-invite://v1/..." --ssh-pub ~/.ssh/id_ed25519.pub --repo target-repo
 
 # 5. Any joined member can voluntarily leave the team and revoke local identity and keys
-python3 eos/epic.py team leave --reason "Rotating off campaign"
+python3 cns/epic.py team leave --reason "Rotating off campaign"
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -190,14 +190,14 @@ python3 eos/epic.py team leave --reason "Rotating off campaign"
 
 ### Zero-Server Public Portal Architecture
 
-SwarmCNS keeps local team coordination (`eos/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, SwarmCNS cleanly separates **static public telemetry** from **internal team operations**:
+SwarmCNS keeps local team coordination (`cns/epic.py site serve`) strictly bound to loopback (`127.0.0.1`) and never opens an unauthenticated HTTP intake server. For public or community Metaswarms, SwarmCNS cleanly separates **static public telemetry** from **internal team operations**:
 
 | Surface | Audience | Transport | Security Boundary |
 | :--- | :--- | :--- | :--- |
 | **`public-status.json`** | Public web visitors | Static host (GitHub Pages / CDN) | Positive allowlist only plus fail-closed secret, PII, and path hygiene gate |
 | **`embed.html` + `cns-widget.js`** | Any external website | `<iframe>` or `<cns-progress-map>` | Zero CDN, zero `innerHTML`, Shadow DOM isolation, `https://`-only Apply CTA |
 | **Contributor Applications** | Prospective contributors | GitHub Issue/PR body or CLI | Opt-in (`community.applications_enabled: true`), SSH `eos-apply` PoP, `<untrusted_application>` fencing, anti-DoS bounds |
-| **Team Onboarding & Leave** | Leader & accepted members | `eos team accept-application` / `team leave` | SSH-fingerprint-bound 10-minute invites, strictly human-only escapes (blocked over MCP) |
+| **Team Onboarding & Leave** | Leader & accepted members | `cns team accept-application` / `team leave` | SSH-fingerprint-bound 10-minute invites, strictly human-only escapes (blocked over MCP) |
 
 Both the local **Overview Live Visual Progress Map** (`Subway Map | Completion Grid | Gantt Timeline` with `Color by Status` vs. `Color by Agent / User`) and the public widget bundle render the exact same zero-CDN pure-SVG map. All exported files (`public-status.json`, `cns-widget.js`, `embed.html`) are written atomically; if the fail-closed hygiene check detects any email address, API token, private key header, or local home path anywhere in the serialized output, the command aborts **before** writing `public-status.json`.
 
@@ -277,7 +277,7 @@ Before writing `public-status.json`, `check_public_secret_hygiene()` scans both 
 | :--- | :--- |
 | **Private & CRM/Ops Streams** | Streams marked `private: true` or `category: ops` (including `CRM-*` cards) |
 | **Internal Filesystem & State** | `repo_root`, local file paths, home directory paths, `owner_inbox`, raw card Markdown, and card `comments` |
-| **Board & Governance Logs** | `.eos-board` messages, presence, moderation queue, invites, and contributor applications |
+| **Board & Governance Logs** | `.cns-board` messages, presence, moderation queue, invites, and contributor applications |
 | **PII & Secrets Scan** | Email addresses, phone numbers, PEM private keys, and API tokens (`sk-`, `ghp_`, `github_pat_`, `AIza`, `AKIA`, `xox*`, JWTs) |
 
 ### GitHub Pages Auto-Refresh Workflow
@@ -322,7 +322,7 @@ jobs:
         run: pip install pyyaml
 
       - name: Export zero-PII public progress bundle
-        run: python3 eos/epic.py site export-public --out ./public-site --with-embed --json
+        run: python3 cns/epic.py site export-public --out ./public-site --with-embed --json
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -397,14 +397,14 @@ body:
 
 #### Anti-DoS & Untrusted Input Safeguards
 
-- **Bounded intake queue:** `.eos-board/applications.json` is capped at `<= 512 KB` total, `<= 100` pending applications, and `<= 2 KB` per statement of purpose.
+- **Bounded intake queue:** `.cns-board/applications.json` is capped at `<= 512 KB` total, `<= 100` pending applications, and `<= 2 KB` per statement of purpose.
 - **Deduplication:** Duplicate pending applications are rejected by `(normalized_github_handle, ssh_key_fingerprint)`.
 - **Sanitization & fencing:** All applicant fields pass `sanitize_untrusted_text()`, `scan_suspicious_content()`, and `<untrusted_application>` fencing with `peer_cannot_authorize_execution: true`.
 
 #### Invite Fingerprint Binding, Voluntary Leave & Formal Verification
 
 - **Fingerprint-bound invite redemption:** When an accepted contributor runs `team join`, `cns_board.redeem_invite()` verifies that the presented public key matches the `ssh_key_fingerprint` bound onto the invite—blocking stolen invite tokens even if leaked in a public issue thread.
-- **Clean departure (`team leave`):** `team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases active card claims back to `todo`, drops board path reservations, marks presence offline, removes the member's key from `eos/allowed_signers`, and revokes local `.eos-local/identity.json`.
+- **Clean departure (`team leave`):** `team leave` strictly verifies the caller's own local identity (refusing to act on another member's handle), releases active card claims back to `todo`, drops board path reservations, marks presence offline, removes the member's key from `cns/allowed_signers`, and revokes local `.cns-local/identity.json`.
 - **Human-only escapes & formal verification:** All three lifecycle escapes (`accept-application`, `decline-application`, and `team leave`) are strictly human-only (`COMMUNITY_HUMAN_ONLY_ESCAPES`) and cannot be invoked by MCP agents. Their underlying decision matrix (`CommunityMembershipMatrix.lean`, `288` states, `7` theorems) and concurrent application/revocation flow (`CnsCommunityApplicationFlow.tla`, `401` states) are formally verified in EOS.
 
 [↑ Back to Top](#table-of-contents)

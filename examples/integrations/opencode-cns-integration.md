@@ -15,11 +15,11 @@ Connect **OpenCode** to **SwarmCNS** so OpenCode agents share atomic file-scope 
 
 ## 1. Prerequisites: Global Trusted CLI
 
-Install the out-of-repo **Global Trusted CLI** (`~/.eos/bin/eos`) once so OpenCode launches SwarmCNS's read-only verified runtime rather than executing code from an untrusted repository checkout.
+Install the out-of-repo **Global Trusted CLI** (`~/.cns/bin/cns`) once so OpenCode launches SwarmCNS's read-only verified runtime rather than executing code from an untrusted repository checkout.
 
 ```sh
-# Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos from your official eos clone
-python3 /path/to/eos/scripts/install_global.py
+# Install ~/.cns/trusted/ (0444) and ~/.cns/bin/cns from your official eos clone
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -50,8 +50,8 @@ python3 scripts/install_plugin.py --target opencode --upgrade
 | :--- | :--- |
 | `cns-mcp.snippet.json` | Ready-to-merge OpenCode `"mcp": {"eos": ...}` JSON snippet using `"type": "local"`. |
 | `skills/cns-workflow/SKILL.md` | On-demand SwarmCNS claim, verify, release, and Cross-Session Board workflow skill. |
-| `eos-opencode.snippet.md` | Lean SwarmCNS coordination contract snippet for manual inclusion. |
-| `.eos-plugin.json` | Version stamp checked by `epic.py doctor` (`DOC-10`) and `--target all --upgrade`. |
+| `cns-opencode.snippet.md` | Lean SwarmCNS coordination contract snippet for manual inclusion. |
+| `.cns-plugin.json` | Version stamp checked by `epic.py doctor` (`DOC-10`) and `--target all --upgrade`. |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -59,21 +59,21 @@ python3 scripts/install_plugin.py --target opencode --upgrade
 
 ## 3. Configure OpenCode MCP (`--client opencode`)
 
-Generate an OpenCode-native MCP JSON block with `eos mcp config --client opencode` and merge the `mcp.eos` entry into your user-level `~/.config/opencode/opencode.json`.
+Generate an OpenCode-native MCP JSON block with `cns mcp config --client opencode` and merge the `mcp.eos` entry into your user-level `~/.config/opencode/opencode.json`.
 
-> **Important:** Keep SwarmCNS MCP registration in your **user-level** `~/.config/opencode/opencode.json` rather than committing a repo-local `opencode.json` with `mcp` entries. `eos verify-repo --strict` flags repo-bundled MCP server configs as untrusted supply-chain traps.
+> **Important:** Keep SwarmCNS MCP registration in your **user-level** `~/.config/opencode/opencode.json` rather than committing a repo-local `opencode.json` with `mcp` entries. `cns verify-repo --strict` flags repo-bundled MCP server configs as untrusted supply-chain traps.
 
 Choose the least-privilege `--profile` that matches the OpenCode session's role:
 
 ```sh
 # Read-only observer profile (status, board, decisions, proof packets; zero writes)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile readonly --client opencode --agent opencode-readonly
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile readonly --client opencode --agent opencode-readonly
 
 # Chief of Staff profile (briefings, triage, cards, Owner Inbox, pause/resume; no code claims)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode --agent opencode-cos
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode --agent opencode-cos
 
 # Full worker profile (all CoS tools plus atomic claim, verify-check, release, and usage logging)
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client opencode --agent opencode-worker
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile full --client opencode --agent opencode-worker
 ```
 
 Example snippet emitted for OpenCode (`~/.config/opencode/opencode.json`):
@@ -81,10 +81,10 @@ Example snippet emitted for OpenCode (`~/.config/opencode/opencode.json`):
 ```json
 {
   "mcp": {
-    "eos": {
+    "cns": {
       "type": "local",
       "command": [
-        "~/.eos/bin/eos",
+        "~/.cns/bin/cns",
         "--repo",
         "/path/to/your-repo",
         "mcp",
@@ -122,11 +122,11 @@ If your repository shares one root `AGENTS.md` across OpenCode, Codex, and other
 <!-- cns:start -->
 ## SwarmCNS Coordination Contract (Required)
 
-- **State & Pause Check:** Run `python3 eos/epic.py board status` and read `specs/CNS_HOME.md` before editing.
-- **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching files (`python3 eos/epic.py claim S1-01 --agent opencode-1 --epic specs/EPIC_001_APP --owns-paths app/main.py`).
+- **State & Pause Check:** Run `python3 cns/epic.py board status` and read `specs/CNS_HOME.md` before editing.
+- **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching files (`python3 cns/epic.py claim S1-01 --agent opencode-1 --epic specs/EPIC_001_APP --owns-paths app/main.py`).
 - **Refusals Are Hard Stops:** If `claim` refuses (`CardClaimedError`, `QueuePrecedenceError`, `SandboxRequiredError`), stop or pick a disjoint card / `--worktree`. Never force-release another agent's card.
-- **Verification Receipts:** Run tests through `python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
-- **Full Workflow Skill:** Follow `.agents/skills/cns-workflow/SKILL.md` and `eos/CNS_AGENT_RULES.md`.
+- **Verification Receipts:** Run tests through `python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
+- **Full Workflow Skill:** Follow `.agents/skills/cns-workflow/SKILL.md` and `cns/CNS_AGENT_RULES.md`.
 <!-- cns:end -->
 ```
 
@@ -142,18 +142,18 @@ Run this standard sequence inside an OpenCode coding session so file ownership, 
 
 ```sh
 # 1. Check board pause state and ready cards matching this machine
-python3 eos/epic.py board status
-python3 eos/epic.py ready --epic specs/EPIC_001_APP --fit-local --json
+python3 cns/epic.py board status
+python3 cns/epic.py ready --epic specs/EPIC_001_APP --fit-local --json
 
 # 2. Claim a card atomically with explicit file ownership
-python3 eos/epic.py claim S1-01 --agent opencode-1 --epic specs/EPIC_001_APP --owns-paths app/service.py tests/test_service.py
+python3 cns/epic.py claim S1-01 --agent opencode-1 --epic specs/EPIC_001_APP --owns-paths app/service.py tests/test_service.py
 
 # 3. Run real tests via epic.py verify to bind a SHA-256 verification receipt
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --agent opencode-1 -- pytest -q tests/test_service.py
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --agent opencode-1 -- pytest -q tests/test_service.py
 
 # 4. Confirm zero stale evidence and release cleanly
-python3 eos/epic.py stale --strict
-python3 eos/epic.py release S1-01 --agent opencode-1 --status done --note "Verified tests and SHA-256 receipt" --epic specs/EPIC_001_APP
+python3 cns/epic.py stale --strict
+python3 cns/epic.py release S1-01 --agent opencode-1 --status done --note "Verified tests and SHA-256 receipt" --epic specs/EPIC_001_APP
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -166,8 +166,8 @@ Run `doctor` and `check-rules` after wiring OpenCode to confirm valid marker pai
 
 ```sh
 # Check repo rule markers, gitignore hygiene, and installed plugin staleness
-python3 eos/epic.py doctor --strict
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py doctor --strict
+python3 cns/epic.py check-rules --strict
 ```
 
 [↑ Back to Top](#table-of-contents)

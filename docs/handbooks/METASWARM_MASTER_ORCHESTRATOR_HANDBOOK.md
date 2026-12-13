@@ -2,7 +2,7 @@
 
 Configure SwarmCNS™'s outer-loop **Metaswarm Master Orchestrator** (`framework/cns_orchestrator.py`) to supervise multi-session, multi-worktree, and multi-user Metaswarms across any coding tool or MCP client — with monotonic safety ceilings, deterministic worktree conflict adjudication, and Skeptic QA. This guide is for coordinators, Team Leaders, and Chief of Staff operators running complex or unattended multi-agent programs.
 
-> **Automated Policy/Tick/Skeptic Engine vs. Interactive Program Orchestrator:** This handbook covers the automated `epic.py orchestrator` control plane (monotonic `~/.eos/master_policy.yaml` ceilings, `tick` watchdogs, conflict adjudication, and Skeptic QA). If you want an interactive human-facing supervisory chat session (`--role program-lead`) to steer multiple concurrent or Sentinel-chained swarms, mirror chat and Dashboard updates, and run zero-token `board watch --wake-on-message` loops, see the [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md).
+> **Automated Policy/Tick/Skeptic Engine vs. Interactive Program Orchestrator:** This handbook covers the automated `epic.py orchestrator` control plane (monotonic `~/.cns/master_policy.yaml` ceilings, `tick` watchdogs, conflict adjudication, and Skeptic QA). If you want an interactive human-facing supervisory chat session (`--role program-lead`) to steer multiple concurrent or Sentinel-chained swarms, mirror chat and Dashboard updates, and run zero-token `board watch --wake-on-message` loops, see the [Program Orchestrator Handbook](PROGRAM_ORCHESTRATOR_HANDBOOK.md).
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ In **solo single-session mode**, your local IDE or CLI already supervises its ow
 
 Three structural rules govern the Master Orchestrator:
 
-- **Monotonic Safety Ceilings:** Effective authority is computed as `min_authority(Master, Parent, Project)`. A child repository can tighten rules, **never** widen autonomous power beyond your workstation's `~/.eos/master_policy.yaml`.
+- **Monotonic Safety Ceilings:** Effective authority is computed as `min_authority(Master, Parent, Project)`. A child repository can tighten rules, **never** widen autonomous power beyond your workstation's `~/.cns/master_policy.yaml`.
 - **Recursive Termination at Root Human:** Sub-Metaswarms can escalate upward through parent orchestrator agents with cycle detection and `max_escalation_depth` (default `3`), while **Non-Delegable Root Human Escapes** (`_HUMAN_ONLY_ESCAPE_NAMES`) bypass all agents straight to the Root Human Owner Inbox.
 - **Zero Overhead in Default `solo` Mode:** In `team.mode: solo`, `orchestrator.enabled` defaults to `false` (immediate no-op unless you opt in), whereas `team.mode: multi_user` enables conservative defaults automatically.
 
@@ -51,7 +51,7 @@ Three structural rules govern the Master Orchestrator:
 | **Overlapping Parallel Git Worktrees** | Two feature branches edit shared paths | `orchestrator adjudicate` deterministically ranks merge order using 4 ordered tie-breakers and posts a signed rebase directive—escalating genuine semantic ties. |
 | **Hierarchical Sub-Metaswarm Program** | API and UI sub-swarms report to a Program Master repo | Each sub-swarm resolves actions within its ceiling and bubbles higher-risk decisions upward with cycle-safe termination at Root Human. |
 | **Unattended / Overnight Chief of Staff Watchdog** | Scheduled `orchestrator tick --apply` or MCP `cns_orchestrator_tick` | Reclaims stale locks, spots defective `done` cards, and auto-pauses the board via circuit breakers on CI failures or tamper alerts. |
-| **Strict Workstation / Enterprise Compliance** | `~/.eos/master_policy.yaml` locks down remote repos | Clamps any repo-level widening attempt and refuses `--skip-skeptic` fail-closed (`skip_skeptic_denied`). |
+| **Strict Workstation / Enterprise Compliance** | `~/.cns/master_policy.yaml` locks down remote repos | Clamps any repo-level widening attempt and refuses `--skip-skeptic` fail-closed (`skip_skeptic_denied`). |
 
 [↑ Back to Top](#table-of-contents)
 
@@ -59,10 +59,10 @@ Three structural rules govern the Master Orchestrator:
 
 ## 3. Concrete High-Level Worked Example
 
-Imagine a Team Leader supervising a hierarchical program with two sub-Metaswarms (`api-sub-orch` and `ui-sub-orch`) under a strict workstation `~/.eos/master_policy.yaml`:
+Imagine a Team Leader supervising a hierarchical program with two sub-Metaswarms (`api-sub-orch` and `ui-sub-orch`) under a strict workstation `~/.cns/master_policy.yaml`:
 
-1. **Clamping repo widening automatically:** A child repository sets `scope_change: auto_decide` in `eos/cns_repo_config.yaml`. Running `epic.py orchestrator policy --json` shows the Master Policy clamping `scope_change` right back down to `escalate_and_wait`, logging the clamped override transparently.
-2. **Adjudicating two competing worktrees:** Workers on `S2-01` (40 lines changed, earlier claim) and `S2-02` (180 lines changed) both touch `src/shared/types.ts`. Calling `epic.py orchestrator adjudicate --apply --json` applies the four deterministic tie-breakers, awards first merge to `S2-01`, and posts a signed rebase directive to `S2-02` on `.eos-board/`.
+1. **Clamping repo widening automatically:** A child repository sets `scope_change: auto_decide` in `cns/cns_repo_config.yaml`. Running `epic.py orchestrator policy --json` shows the Master Policy clamping `scope_change` right back down to `escalate_and_wait`, logging the clamped override transparently.
+2. **Adjudicating two competing worktrees:** Workers on `S2-01` (40 lines changed, earlier claim) and `S2-02` (180 lines changed) both touch `src/shared/types.ts`. Calling `epic.py orchestrator adjudicate --apply --json` applies the four deterministic tie-breakers, awards first merge to `S2-01`, and posts a signed rebase directive to `S2-02` on `.cns-board/`.
 3. **Catching a corner-cut `done` card with Skeptic QA:** An agent marks `S2-03` complete without running tests or attaching a real evidence file. `epic.py orchestrator skeptic --apply --by independent-verifier` detects `missing_evidence_files`, reopens `S2-03` to `todo`, and logs a linked `BUG` card.
 4. **Tripping the circuit breaker on repeated CI failures:** Overnight, three consecutive CI failures hit `main`. The next `orchestrator tick --apply` triggers `circuit_breaker_pause` (`cns_board.pause_board`), freezes new claims across all sub-Metaswarms, and raises a desktop alert in Dashboard `Board & Swarms` (`🔔 Alerts`) so the human owner wakes up to a safe, paused board rather than compounding broken merges.
 
@@ -72,12 +72,12 @@ Imagine a Team Leader supervising a hierarchical program with two sub-Metaswarms
 
 ## 4. Step-by-Step Setup & Implementation Guide
 
-### Step 1: Create Your Workstation Master Policy (`~/.eos/master_policy.yaml`)
+### Step 1: Create Your Workstation Master Policy (`~/.cns/master_policy.yaml`)
 
-Create `~/.eos/master_policy.yaml` once on your workstation to cap what *any* repository's orchestrator may do autonomously (override the path in tests or CI via `CNS_MASTER_POLICY_PATH`):
+Create `~/.cns/master_policy.yaml` once on your workstation to cap what *any* repository's orchestrator may do autonomously (override the path in tests or CI via `CNS_MASTER_POLICY_PATH`):
 
 ```yaml
-# ~/.eos/master_policy.yaml
+# ~/.cns/master_policy.yaml
 enabled: true
 max_escalation_depth: 3
 root_human_handle: alice
@@ -115,10 +115,10 @@ skeptic:
 
 ### Step 2: Configure Repository Policy (or Opt Into Solo Skeptic QA)
 
-Configure repository-level orchestrator roles and action tiers in `eos/cns_repo_config.yaml` (or set `enabled: false` as a 1-switch kill-switch):
+Configure repository-level orchestrator roles and action tiers in `cns/cns_repo_config.yaml` (or set `enabled: false` as a 1-switch kill-switch):
 
 ```yaml
-# eos/cns_repo_config.yaml
+# cns/cns_repo_config.yaml
 orchestrator:
   enabled: true
   leader_type: human                  # human | agent
@@ -145,10 +145,10 @@ Verify how Master, Parent, and Project policies merge—including any clamped wi
 
 ```sh
 # 1. Print effective monotonic policy and any clamped overrides
-python3 eos/epic.py orchestrator policy --json
+python3 cns/epic.py orchestrator policy --json
 
 # 2. Quick orchestrator health & defaults check
-python3 eos/epic.py orchestrator status --json
+python3 cns/epic.py orchestrator status --json
 ```
 
 ### Step 4: Run Watchdog Ticks, Conflict Adjudication & Skeptic QA
@@ -157,16 +157,16 @@ Run read-only previews first, then apply permitted actions (`--apply`) locally o
 
 ```sh
 # 1. Emit deterministic Watchdog Action Plan JSON (read-only) vs. apply permitted actions
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator tick --apply --json
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator tick --apply --json
 
 # 2. Dry-run worktree conflict adjudication vs. posting a signed rebase directive
-python3 eos/epic.py orchestrator adjudicate --json
-python3 eos/epic.py orchestrator adjudicate --apply --json
+python3 cns/epic.py orchestrator adjudicate --json
+python3 cns/epic.py orchestrator adjudicate --apply --json
 
 # 3. Inspect or reopen corner-cut done cards (add --solo in solo repos without orchestrator.enabled)
-python3 eos/epic.py orchestrator skeptic --solo --json
-python3 eos/epic.py orchestrator skeptic --solo --apply --by independent-verifier --json
+python3 cns/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator skeptic --solo --apply --by independent-verifier --json
 ```
 
 ### Step 5: Connect Chief of Staff MCP & Dashboard Alerts
@@ -189,10 +189,10 @@ The Master Orchestrator adds zero overhead when you do not need it and activates
 | **`solo`** *(default)* | **`false`** | **Zero overhead.** `orchestrator status` and `orchestrator tick` return immediately without scanning epics or mutating state. Opt in anytime with `orchestrator: {enabled: true}`. |
 | **`multi_user`** | **`true`** | Active automatically with conservative defaults (`leader_type: human`, `escalation_target: human`, `max_escalation_depth: 3`, circuit breakers enabled). |
 
-To disable the Master Orchestrator immediately in any repository (1-switch kill-switch), set `enabled: false` in `eos/cns_repo_config.yaml`:
+To disable the Master Orchestrator immediately in any repository (1-switch kill-switch), set `enabled: false` in `cns/cns_repo_config.yaml`:
 
 ```yaml
-# eos/cns_repo_config.yaml
+# cns/cns_repo_config.yaml
 orchestrator:
   enabled: false
 ```
@@ -202,13 +202,13 @@ orchestrator:
 No remote repository should ever be able to grant itself more autonomous power on your workstation than you personally allow. SwarmCNS computes effective policy using a **strict monotonic meet (`min_authority`)** across three layers, so child configs can only tighten — never widen — authority:
 
 ```text
-User Master Policy (~/.eos/master_policy.yaml)   [Highest Ceiling]
+User Master Policy (~/.cns/master_policy.yaml)   [Highest Ceiling]
         │  (child can tighten, NEVER widen)
         ▼
-Parent Repo Policy (parent_repo/eos/cns_repo_config.yaml)
+Parent Repo Policy (parent_repo/cns/cns_repo_config.yaml)
         │  (child can tighten, NEVER widen)
         ▼
-Project Policy (eos/cns_repo_config.yaml -> orchestrator:)
+Project Policy (cns/cns_repo_config.yaml -> orchestrator:)
         │  (unconditional Root Human Escape clamp)
         ▼
 Effective Policy (escalate_and_wait < decide_and_notify < auto_decide)
@@ -291,7 +291,7 @@ Run a read-only Watchdog Tick locally or wire it into a recurring scheduler (`cr
 - **MCP Tool (`cns_orchestrator_tick`):** In the `read` tier (safe for `readonly`, `cos`, and `full` profiles; always read-only), returns the Watchdog Action Plan JSON with `<untrusted_peer_content>` fencing in `multi_user` mode.
 - **MCP Prompt (`cos_metaswarm_watchdog`):** Bundles the live Watchdog Action Plan and board control state for an executive Chief of Staff check-in.
 - **Dashboard (`Board & Swarms`):** Inspect the collapsible **Metaswarm Master Orchestrator** card (`GET /api/orchestrator`: effective policy ceiling, circuit-breaker status, recent adjudications/skeptic checks, and pending `escalate_and_wait` items), and turn on **`🔔 Alerts`** in the header for instant desktop notifications on `PAUSED` or `BLOCKED` Sentinel trips.
-- **Executive Chain Watcher:** When chaining 2–3+ Sentinel-linked chats, pair them with an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_eos/AUTOMATIONS.md`). See the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
+- **Executive Chain Watcher:** When chaining 2–3+ Sentinel-linked chats, pair them with an approved read-only **Executive Chain Watcher** (`~10-min` cadence, auto-cancels on final green completion, recorded in `_cns/AUTOMATIONS.md`). See the [Local Metaswarm Handbook](LOCAL_METASWARM_HANDBOOK.md#tool-agnostic-launch-prompts-program-orchestrator--chain-watcher).
 
 ### Deterministic Worktree Conflict Adjudication
 
@@ -323,7 +323,7 @@ Long swarm runs can suffer from premature `done` claims when an agent forgets to
 | Mode / Trigger | Behavior | Configuration / Command |
 | :--- | :--- | :--- |
 | **Default `solo` mode** | Disabled by default (zero overhead); does **not** run automatically on `done` | Pass `--solo` for on-demand audits, or opt in via `skeptic:` config below |
-| **Opt-in automatic on `done` (`solo` or `multi_user`)** | Runs automatically on every `release --status done` / `status done`; reopens defective cards (`SkepticQaError`) when `reopen_on_defect: true` | `skeptic: { auto_on_done: true }` in `eos/cns_repo_config.yaml` (`--skip-skeptic` logs `[SKEPTIC QA SKIPPED]` on repo opt-in, and is **refused fail-closed** with `skip_skeptic_denied` when locked in `~/.eos/master_policy.yaml`) |
+| **Opt-in automatic on `done` (`solo` or `multi_user`)** | Runs automatically on every `release --status done` / `status done`; reopens defective cards (`SkepticQaError`) when `reopen_on_defect: true` | `skeptic: { auto_on_done: true }` in `cns/cns_repo_config.yaml` (`--skip-skeptic` logs `[SKEPTIC QA SKIPPED]` on repo opt-in, and is **refused fail-closed** with `skip_skeptic_denied` when locked in `~/.cns/master_policy.yaml`) |
 | **Explicit CLI / Watchdog / MCP** | Runs on demand across one epic or the entire repo | `epic.py orchestrator skeptic [--solo] [--apply]`, `orchestrator tick [--apply]`, or MCP `cns_skeptic_audit` |
 
 Via MCP (`cos` and `full` profiles): call `cns_skeptic_audit` (pass `"allow_solo": true` in solo mode when `orchestrator.enabled` is `false`).
@@ -338,7 +338,7 @@ During `orchestrator tick --apply`, the orchestrator automatically trips `circui
 | **Protected-Path Edit** | `protected_path_edits` detected when `protected_path_edit_tripwire: true` |
 | **Tamper Alerts** | `tamper_alerts >= max_tamper_alerts` (default `2`) |
 | **Claim Stall Timeout** | `stall_timeout_minutes` exceeded on a claimed card (default `60m`) |
-| **Blocked Chaining Sentinels** | Any `BLOCKED` Swarm Chaining Sentinel present under `.eos-board/sentinels/` |
+| **Blocked Chaining Sentinels** | Any `BLOCKED` Swarm Chaining Sentinel present under `.cns-board/sentinels/` |
 
 [↑ Back to Top](#table-of-contents)
 

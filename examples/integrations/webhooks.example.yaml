@@ -1,19 +1,19 @@
 # EOS Outbound Webhooks Configuration Template (Local-Only)
 #
 # Copy this file to a strictly gitignored location (never commit real webhook URLs):
-#   mkdir -p .eos-local
-#   cp examples/integrations/webhooks.example.yaml .eos-local/webhooks.yaml
-#   chmod 600 .eos-local/webhooks.yaml
+#   mkdir -p .cns-local
+#   cp examples/integrations/webhooks.example.yaml .cns-local/webhooks.yaml
+#   chmod 600 .cns-local/webhooks.yaml
 #
 # Or store user-wide defaults at:
-#   ~/.eos/webhooks.yaml  (chmod 600)
+#   ~/.cns/webhooks.yaml  (chmod 600)
 #
 # Security guarantees enforced by framework/cns_webhooks.py:
-# - Git-tracked webhook configs and configs outside .eos-local/ or ~/.eos/ are refused.
+# - Git-tracked webhook configs and configs outside .cns-local/ or ~/.cns/ are refused.
 # - URLs must use https:// (loopback, RFC1918 private, and link-local/metadata IPs
 #   are blocked by default unless allow_private_urls: true is explicitly set).
 # - Secrets are NEVER stored in this file; reference environment variables via secret_env.
-# - Delivery logs in .eos-local/webhook_log.jsonl (0600) redact paths and query strings.
+# - Delivery logs in .cns-local/webhook_log.jsonl (0600) redact paths and query strings.
 
 schema_version: 1
 enabled: true

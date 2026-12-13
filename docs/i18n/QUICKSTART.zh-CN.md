@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: a0f4b10aee6976ea0a4c6aae71c4b4d9138390a4b37cf1f3a2c44a9782a4e385 -->
+<!-- cns-i18n-source-sha256: d2ce1ba364f1eab2297a64431638581f74ad7848c4899c0f8b96c210409b2fed -->
 # SwarmCNS™ 快速开始（2 分钟上手 — `v2.0.0`）
 
 > [!TIP]
@@ -31,7 +31,7 @@
 
 ### 在你自己的仓库上进行零风险试运行 *(100% 可逆)*
 
-将你的仓库克隆到独立的同级目录（`../<repo>-eos-trial`），在该试运行副本中接入完整的 `eos/` 运行时与仓库本地智能体规则，并在*你的*真实代码库上启动实时仪表盘——**绝不会修改你的原始仓库、`main` 分支或全局 IDE 配置**（完整操作手册：**[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**）：
+将你的仓库克隆到独立的同级目录（`../<repo>-eos-trial`），在该试运行副本中接入完整的 `cns/` 运行时与仓库本地智能体规则，并在*你的*真实代码库上启动实时仪表盘——**绝不会修改你的原始仓库、`main` 分支或全局 IDE 配置**（完整操作手册：**[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**）：
 
 ```markdown
 Do a zero-risk, reversible SwarmCNS dry run on this repo by reading and following https://raw.githubusercontent.com/swarmcns/swarmcns/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local SwarmCNS checkout).
@@ -53,47 +53,47 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 ## 2. 方案 B：手动安装与配置选项
 
-每次安装都会复制**完整的 SwarmCNS 运行时**（`eos/`）、智能体规则（`CNS_AGENT_RULES.md`、`EPIC_DEVELOPMENT_DISCIPLINE.md`）、模板、蓝图以及仪表盘静态资源，绝不会覆盖你现有的 `AGENTS.md`，也不会复制 SwarmCNS 自身的 `specs/` 或 `examples/`：
+每次安装都会复制**完整的 SwarmCNS 运行时**（`cns/`）、智能体规则（`CNS_AGENT_RULES.md`、`EPIC_DEVELOPMENT_DISCIPLINE.md`）、模板、蓝图以及仪表盘静态资源，绝不会覆盖你现有的 `AGENTS.md`，也不会复制 SwarmCNS 自身的 `specs/` 或 `examples/`：
 
 | 安装命令 | 安装内容 | 适用场景 |
 | :--- | :--- | :--- |
 | 标准安装（`--destination <repo>`） | 完整 SwarmCNS 运行时、规则、模板、蓝图与仪表盘（不含示例卡片） | 已有仓库或准备搭建真实 Epic 的团队 |
-| 10 秒 `eos init`（`uvx swarmcns init`） | 安全的只读仓库 X-Ray（可选开启 `--scan-todos`、多语言性能分析器提示）、跨 13 种原生客户端（含 Gemini CLI）的可逆 `<!-- eos:start -->` 标记、后台服务严格的 `[y/N]` 确认授权、`--trial`、`--uninstall` | 通过 PyPI / `uvx` 最快实现零配置上手 |
-| 入门安装（`--with-starter`） | 完整 SwarmCNS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_EOS`）与起始 `specs/CNS_HOME.md` | 首次探索或全新的沙盒仓库 |
+| 10 秒 `cns init`（`uvx swarmcns init`） | 安全的只读仓库 X-Ray（可选开启 `--scan-todos`、多语言性能分析器提示）、跨 13 种原生客户端（含 Gemini CLI）的可逆 `<!-- eos:start -->` 标记、后台服务严格的 `[y/N]` 确认授权、`--trial`、`--uninstall` | 通过 PyPI / `uvx` 最快实现零配置上手 |
+| 入门安装（`--with-starter`） | 完整 SwarmCNS 运行时 + 包含 4 张卡片的新手示例 Epic（`specs/EPIC_000_CNS`）与起始 `specs/CNS_HOME.md` | 首次探索或全新的沙盒仓库 |
 | 领域模块（`--with-module <name>`） | 可重复指定的可选模块：`autopilot`、`experiments`、`github_bridge`、`lean`、`ops`、`releases`、`theory`、`trackers` | 专项 Autopilot 派发、科研实验、GitHub Issues/PR 同步、Jira/Linear/Trello/Notion/CRM/Sentry/CI 工作集、形式化证明、发布或运维工作流 |
-| 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.eos/trusted/` + `~/.eos/bin/eos` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
-| PyPI CLI 安装包（`pip install swarmcns`） | PATH 上的独立 `eos` 与 `cns-mcp` 命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `cns-mcp`）、`$0` `eos sim-lab` 以及 Hermes / MCP Registry 客户端 |
-| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/eos/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`，`67` 个工具）、`16` 条原生 `/eos*` 斜杠命令（新增 `/cns-panel`、`/cns-flow`、`/cns-govern`）+ `17` 个按需技能与精简指引规则 |
+| 全局受信任 CLI（`scripts/install_global.py`） | 只读的 `~/.cns/trusted/` + `~/.cns/bin/cns` 启动器 | 多仓库组合（Portfolio）模式与外部仓库的零信任校验 |
+| PyPI CLI 安装包（`pip install swarmcns`） | PATH 上的独立 `eos` 与 `cns-mcp` 命令，配备零信任导入隔离 | 即用型 CLI、MCP 服务器（`uvx` / `cns-mcp`）、`$0` `cns sim-lab` 以及 Hermes / MCP Registry 客户端 |
+| IDE 插件包（`scripts/install_plugin.py`） | Antigravity 插件（`~/.gemini/config/plugins/cns/`）或 Claude/Cursor/Codex/OpenCode/Cline/Roo/Zed/Goose/Amp 配置片段（`--target all --upgrade` 更新已安装的 IDE） | 一键配置 MCP（`cos`，`67` 个工具）、`16` 条原生 `/cns*` 斜杠命令（新增 `/cns-panel`、`/cns-flow`、`/cns-govern`）+ `17` 个按需技能与精简指引规则 |
 
 ```sh
 # 通过 uvx 10 秒快速接入（先使用 --dry-run 预览只读 X-Ray 分析）
 uvx swarmcns init --dry-run
 
 # 标准安装 —— 完整 SwarmCNS 运行时，不含示例 Epic（推荐用于现有仓库）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 
-# 入门安装 —— 完整 SwarmCNS 运行时 + 4 张卡片的新手示例 Epic（specs/EPIC_000_EOS）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+# 入门安装 —— 完整 SwarmCNS 运行时 + 4 张卡片的新手示例 Epic（specs/EPIC_000_CNS）
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # 可选领域模块（可重复传入多个）
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 
-# 可选的全局受信任 CLI（~/.eos/bin/eos），用于多仓库组合模式与外部仓库校验
-python3 /path/to/eos/scripts/install_global.py
+# 可选的全局受信任 CLI（~/.cns/bin/cns），用于多仓库组合模式与外部仓库校验
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
-将 SwarmCNS 本地生成的目录和锁文件添加到你仓库的 `.gitignore` 中（或运行 `python3 eos/epic.py doctor --fix-gitignore`），以免临时消息板状态污染提交记录：
+将 SwarmCNS 本地生成的目录和锁文件添加到你仓库的 `.gitignore` 中（或运行 `python3 cns/epic.py doctor --fix-gitignore`），以免临时消息板状态污染提交记录：
 
 ```gitignore
-.eos-site/
-.eos-chat/
-.eos-board/
-.eos-local/
-**/.eos.lock
-eos/eos_local_streams.yaml
+.cns-site/
+.cns-chat/
+.cns-board/
+.cns-local/
+**/.cns.lock
+cns/cns_local_streams.yaml
 ```
 
-接下来，按照 `eos/CNS_AGENT_RULES.md` 中的 **第 1 节（本地化检查清单）** 将 `AGENTS.eos.example.md` 合并到你所用工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/eos.mdc`）中，然后运行 `python3 eos/epic.py check-rules --strict` 验证无任何规则冲突。可通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置顺畅的终端允许/拒绝预设（以及可选的本地 Grok Bot 访问），完整配置说明请参阅[安装指南](../../docs/INSTALLATION.md)。
+接下来，按照 `cns/CNS_AGENT_RULES.md` 中的 **第 1 节（本地化检查清单）** 将 `AGENTS.cns.example.md` 合并到你所用工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/cns.mdc`）中，然后运行 `python3 cns/epic.py check-rules --strict` 验证无任何规则冲突。可通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置顺畅的终端允许/拒绝预设（以及可选的本地 Grok Bot 访问），完整配置说明请参阅[安装指南](../../docs/INSTALLATION.md)。
 
 [↑ 返回顶部](#目录)
 
@@ -103,21 +103,21 @@ eos/eos_local_streams.yaml
 
 一旦将 `CNS_AGENT_RULES.md` 接入你的工具，你无需手动输入底层的 `claim`、`comment` 或 `release` 命令——你的编程智能体会自动执行它们。人类开发者在第 1 天的实际循环只需四步：
 
-1. **安装 SwarmCNS 并接入智能体规则：** 使用上方的**方案 A（1 条提示词）**，或运行第 2 节中的手动安装程序、添加 `.gitignore` 规则行、将你工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/eos.mdc`）指向 `eos/CNS_AGENT_RULES.md`，并按需通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置终端白名单。
+1. **安装 SwarmCNS 并接入智能体规则：** 使用上方的**方案 A（1 条提示词）**，或运行第 2 节中的手动安装程序、添加 `.gitignore` 规则行、将你工具的指令文件（`AGENTS.md`、`CLAUDE.md` 或 `.cursor/rules/cns.mdc`）指向 `cns/CNS_AGENT_RULES.md`，并按需通过[智能体权限指南](../../docs/AGENT_PERMISSIONS.md)配置终端白名单。
 2. **接入现有仓库——或与智能体一起规划新项目：**
    - **现有仓库：** 将 [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) 粘贴给你的编程智能体，使其读取现有的 PRD、路线图和代码库，并在不重命名现有文档的前提下将当前活跃工作整理进 SwarmCNS Epic（[接入现有仓库手册](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)）。
    - **新项目：** 描述你要构建的内容，让编程智能体撰写首个 Epic、规范文档（Spec）和工作卡片——在设计涉及高风险或关键架构时，调用 **Crucible**（并行专家架构/安全评审）或 SwarmCNS 内置的 `hardened-epic` 蓝图（[最佳实践与 Crucibles 手册](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)）。
-3. **打开实时仪表盘：** 启动本地可写仪表盘（或在运行 `scripts/install_global.py` 后通过 `~/.eos/bin/eos` 启动多仓库组合模式），审阅规划、拖拽调整看板队列优先级、在**设置**中切换 **14 种语言（含阿拉伯语与希伯来语完整 RTL 支持）**、使用 **`↗ Pop Out`** 将任意标签页弹出到多显示器独立窗口，并审批待定决策：
+3. **打开实时仪表盘：** 启动本地可写仪表盘（或在运行 `scripts/install_global.py` 后通过 `~/.cns/bin/cns` 启动多仓库组合模式），审阅规划、拖拽调整看板队列优先级、在**设置**中切换 **14 种语言（含阿拉伯语与希伯来语完整 RTL 支持）**、使用 **`↗ Pop Out`** 将任意标签页弹出到多显示器独立窗口，并审批待定决策：
 
 ```sh
 # 单仓库仪表盘（仅监听本地回环地址 127.0.0.1）
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 多仓库组合仪表盘（需先运行 scripts/install_global.py）
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
-4. **启动编程智能体或并行多智能体：** 指示你的编程智能体——或启动并行多智能体任务（例如 Claude Code / Codex / Cursor 子智能体、Antigravity `/swarm` 或跨 IDE Metaswarm）——从 `specs/CNS_HOME.md` 中领取就绪任务。你的智能体会在后台自动认领卡片、声明文件作用域、发布消息板动态、为证据生成哈希并执行严格校验——你还可以随时使用 `eos recall` 检索过往经验，或用 `$0` 的 `eos sim-lab` 对引擎进行冒烟测试。
+4. **启动编程智能体或并行多智能体：** 指示你的编程智能体——或启动并行多智能体任务（例如 Claude Code / Codex / Cursor 子智能体、Antigravity `/swarm` 或跨 IDE Metaswarm）——从 `specs/CNS_HOME.md` 中领取就绪任务。你的智能体会在后台自动认领卡片、声明文件作用域、发布消息板动态、为证据生成哈希并执行严格校验——你还可以随时使用 `cns recall` 检索过往经验，或用 `$0` 的 `cns sim-lab` 对引擎进行冒烟测试。
 
 想查看智能体在底层执行的确切 CLI 命令，或直接调用高阶控制功能？请跳转到下方的 **[6. CLI 速查表](#6-cli-速查表)**，或阅读[用户指南](../../docs/USER_GUIDE.md)与 [SwarmCNS 词汇表](../../docs/VOCABULARY.md)。
 
@@ -146,29 +146,29 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 添加 `--writable` 参数可解锁看板拖拽排序、通用卡片操作以及已认领卡片不可变锁（`HTTP 409`）。如需逐步界面导览及 30 秒多 IDE 碰撞实验室教程，请参阅[演示项目与碰撞实验室手册](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)。
 
-在静默窗口期（即没有任何智能体正在修改 `_eos/` 时）升级现有安装，请拉取最新的 SwarmCNS 并运行快速的单命令升级程序：
+在静默窗口期（即没有任何智能体正在修改 `_cns/` 时）升级现有安装，请拉取最新的 SwarmCNS 并运行快速的单命令升级程序：
 
 ```sh
 # 1. 拉取最新的 SwarmCNS 版本（若通过 PyPI 安装，则运行 `pip install -U swarmcns`）
-git -C /path/to/eos pull
+git -C /path/to/swarmcns pull
 
 # 2. 升级框架代码、静态资源、规则、快速体检与仓库范围的 7 天 FinOps 遥测数据
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
 
 # 3. 刷新全局受信任 CLI 与已安装的 IDE 插件
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins
 
 # 4. 重启本地仪表盘以加载升级后的界面与一键“导入 IDE 成本”按钮
-cd /path/to/your-repo && python3 eos/epic.py site serve --writable
+cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 ```
 
-升级程序会比对 `eos/EOS_MANIFEST.json` 与本地修改及活跃的 `in_progress` 认领状态（除非显式传入 `--force`，否则会阻止不安全的覆盖），运行快速的 `--no-epics` **升级后体检（Post-Upgrade Doctor）**，并自动刷新仓库范围的 FinOps 使用遥测数据（传入 `--no-ingest` 可跳过；随时运行 `python3 eos/epic.py doctor` 可进行逐个 Epic 的完整校验）。
+升级程序会比对 `cns/CNS_MANIFEST.json` 与本地修改及活跃的 `in_progress` 认领状态（除非显式传入 `--force`，否则会阻止不安全的覆盖），运行快速的 `--no-epics` **升级后体检（Post-Upgrade Doctor）**，并自动刷新仓库范围的 FinOps 使用遥测数据（传入 `--no-ingest` 可跳过；随时运行 `python3 cns/epic.py doctor` 可进行逐个 Epic 的完整校验）。
 
 | `--upgrade` 会更新的内容 | `--upgrade` 严格保留的内容 |
 | :--- | :--- |
-| 框架运行时（`eos/*.py`）与模板 | `eos/eos_repo_config.yaml` 与 `eos/eos_local_streams.yaml` |
-| 仪表盘静态资源（`eos/site_assets/`） | `eos/ENV_PREFIX` 与自定义 `eos/footers/` |
-| `eos/CNS_AGENT_RULES.md` 与 `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | 现有的 `AGENTS.md`、`CLAUDE.md` 以及全部 `_eos/` 卡片和决策 |
+| 框架运行时（`cns/*.py`）与模板 | `cns/cns_repo_config.yaml` 与 `cns/cns_local_streams.yaml` |
+| 仪表盘静态资源（`cns/site_assets/`） | `cns/ENV_PREFIX` 与自定义 `cns/footers/` |
+| `cns/CNS_AGENT_RULES.md` 与 `cns/EPIC_DEVELOPMENT_DISCIPLINE.md` | 现有的 `AGENTS.md`、`CLAUDE.md` 以及全部 `_cns/` 卡片和决策 |
 
 [↑ 返回顶部](#目录)
 
@@ -184,17 +184,17 @@ cd /path/to/your-repo && python3 eos/epic.py site serve --writable
 
 ```sh
 # 1. 一次性安装 SwarmCNS 与入门示例 Epic
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # 2. 启动本地可写仪表盘（仅限回环地址 127.0.0.1）
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 3. 选取下一张就绪卡片、认领、完成后释放、创建检查点并校验新鲜度
-python3 eos/epic.py ready --epic specs/EPIC_000_EOS
-python3 eos/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_EOS
-python3 eos/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_EOS
-python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
-python3 eos/epic.py stale --strict
+python3 cns/epic.py ready --epic specs/EPIC_000_CNS
+python3 cns/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_CNS
+python3 cns/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_CNS
+python3 cns/epic.py checkpoint --epic specs/EPIC_000_CNS
+python3 cns/epic.py stale --strict
 ```
 
 ### 指南 2 — 本地多 IDE 集群 / Metaswarm（同一台机器，无需邀请）
@@ -203,40 +203,40 @@ python3 eos/epic.py stale --strict
 
 ```sh
 # 1. 原子化预留尚未创建的路径，并在派发 Worker 前认领卡片
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
-python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
+python3 cns/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
 
 # 2. 跨 IDE/会话协同、直接向运行中的 Epic 发送指令、响应式监听或设置哨兵信号
-python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
-python3 eos/epic.py check-rules --strict
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py check-rules --strict
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
 ```
 
 ### 指南 3 — 分布式 / 社区团队集群 + 可嵌入进度门户
 
-单人仓库与团队负责人（`team.leader`）保持零阻力体验。当加入外部 `multi_user` Metaswarm 或接纳外部社区贡献者时，SwarmCNS 会通过仓库外的只读 CLI（`~/.eos/bin/eos`）校验仓库完整性、强制容器沙盒隔离、限制每日花费上限，并导出仅包含白名单数据的公开状态微件（[安全模型](../../SECURITY.md) · [社区集群门户手册](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)）。
+单人仓库与团队负责人（`team.leader`）保持零阻力体验。当加入外部 `multi_user` Metaswarm 或接纳外部社区贡献者时，SwarmCNS 会通过仓库外的只读 CLI（`~/.cns/bin/cns`）校验仓库完整性、强制容器沙盒隔离、限制每日花费上限，并导出仅包含白名单数据的公开状态微件（[安全模型](../../SECURITY.md) · [社区集群门户手册](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)）。
 
 ```sh
-# 1. 从官方 swarmcns/swarmcns 安装一次全局受信任 CLI（~/.eos/bin/eos）
-python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+# 1. 从官方 swarmcns/swarmcns 安装一次全局受信任 CLI（~/.cns/bin/cns）
+python3 /path/to/swarmcns/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 # 2. 在任何 AI IDE 中打开外部检出目录之前，先严格校验该仓库
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 3. 通过负责人邀请加入（自动启用 require_sandbox: true 与保守配额）并在沙盒中工作
-~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
-~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
-~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
-~/.eos/bin/eos usage show --repo /path/to/external-repo
+~/.cns/bin/cns team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.cns/bin/cns sandbox init-devcontainer --repo /path/to/external-repo
+~/.cns/bin/cns sandbox shell --repo /path/to/external-repo
+~/.cns/bin/cns usage show --repo /path/to/external-repo
 
 # 4. 社区贡献者申请（可选开启）以及仅限白名单、零 PII 的嵌入门户导出
-python3 eos/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
-python3 eos/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
-python3 eos/epic.py team applications --status pending
-python3 eos/epic.py site export-public --out .eos-public --with-embed
+python3 cns/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
+python3 cns/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
+python3 cns/epic.py team applications --status pending
+python3 cns/epic.py site export-public --out .cns-public --with-embed
 ```
 
 原生的**云端智能体（Cloud Agents）**（Cognition Devin、OpenHands、Grok Build / Cursor Cloud、OpenAI Codex Cloud、GitHub Codespaces）以及**弹性云端 Docker / GPU Metaswarm Worker 节点**会通过 root 所有的容器标记自动识别（[云端 Worker 与沙盒手册](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [沙盒示例](../../examples/zero-trust-sandbox/README.md)）。
@@ -247,23 +247,23 @@ python3 eos/epic.py site export-public --out .eos-public --with-embed
 
 ```sh
 # 安装可选的 lean 模块，套用战役蓝图并同步证明卡片
-python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
-python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
-python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
-python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
-python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
+python3 cns/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
+python3 cns/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
+python3 cns/epic.py lean status --epic specs/EPIC_001_PRV
+python3 cns/epic.py lean audit --epic specs/EPIC_001_PRV --strict
 ```
 
 ### 指南 5 — 通用 AutoResearch / 评测棘轮（`--with-module experiments`）
 
-运行 Karpathy 风格的机械预言机优化循环（`greedy` 贪心或 top-$k$ `beam` 束搜索），配合 SHA-256 锁定的评测脚本、非破坏性的丢弃回滚，以及保存在 `_eos/experiments/ledger.jsonl` 中的仅追加排行榜（[实验与 AutoResearch 手册](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
+运行 Karpathy 风格的机械预言机优化循环（`greedy` 贪心或 top-$k$ `beam` 束搜索），配合 SHA-256 锁定的评测脚本、非破坏性的丢弃回滚，以及保存在 `_cns/experiments/ledger.jsonl` 中的仅追加排行榜（[实验与 AutoResearch 手册](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)）。
 
 ```sh
 # 安装可选的 experiments 模块，应用 autoresearch 蓝图并运行评测波次
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
-python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
-python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 cns/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
+python3 cns/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 ```
 
 ### 指南 6 — Metaswarm 主协调器 / 幕僚长（Chief of Staff）与告警桥接
@@ -272,40 +272,40 @@ python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 
 ```sh
 # 1. 生成用户级 MCP 配置（切勿将 .mcp.json 提交到仓库本地）
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client zed
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client goose
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client zed
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client goose
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
 
 # 2. 外环主协调器（看门狗轮询、工作树冲突裁决、怀疑者 QA）
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
 
 # 3. 多仓库组合仪表盘 + 可选的浏览器桌面通知（🔔 告警）
-python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
+python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
 ```
 
 | MCP 配置文件 | 工具数量 | 能力范围与安全边界 |
 | :--- | :--- | :--- |
 | **`readonly`** | `33` 个工具 | 状态查看、就绪队列、卡片读取、`O(N)` GraphRAG 记忆召回（`eos_recall_related`）、积压项卫生与批量操作预览（`eos_backlog_hygiene`、`eos_bulk_preview`）、人格/团队/工作流检查（`eos_personas_catalog`、`eos_teams_list`、`eos_workflows_list`、`eos_workflow_plan`）、模型路由与技能目录状态（`eos_models_status`、`eos_skills_catalog_search`）、跨仓库依赖状态（`eos_cross_repo_status`）、`L0..L4` 策略检查（`eos_mandate_check_change`）、Autopilot/反应树/技能只读状态、PR 证明门控（`eos_check_pr_proof`）、关联工作树检查、FinOps 排行榜、脏工作树 Diff、搜索、消息板快照、信任/用量检查、规则/哨兵/协调器轮询、Webhook 状态、已脱敏 PII 的 `eos_ops_due`，以及 `8` 个经隐私过滤的 `eos://` 资源。 |
-| **`owner_readonly`** | `33` 个工具 | 同样的 `33` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`eos mcp serve --transport http`）访问。 |
+| **`owner_readonly`** | `33` 个工具 | 同样的 `33` 个只读工具，外加仓库所有者授权的私有流只读权限，供远程个人助理通过环回 HTTP MCP（`cns mcp serve --transport http`）访问。 |
 | **`inbox_only`** | `1` 个工具 | 仅包含只写隔离投递工具 `eos_intake_add`（`inbox_intake` 层级），用于外部邮件桥接、`support@swarmcns.ai` 私有后台、Google Workspace Gemini 与 Slack/Discord 机器人；拒绝一切 `read`、`cos_write`、`execution_claim` 与 `resources/list` 访问。 |
 | **`cos`** *(默认)* | `67` 个工具 | 在只读基础上增加隔离投递（`eos_intake_add`）、隔离外部技能提案（`eos_skills_propose_external`）、卡片/缺陷/评论、原子化积压项晋升（`eos_promote_card`）、工作树 GC（`eos_worktree_gc`）、重置前归档回溯（`eos_rewind_card`）、可逆归档与回收站（`eos_card_archive`/`unarchive`/`trash`/`restore`）、`<= 5s` 全局急停开关（`eos_kill_switch_trigger`）、策略提案、`DEC-*` 决议、`wait-human`、`$0` 回复草稿与邮件操作、负责人收件箱指示、消息板发帖、暂停/恢复、哨兵设置、冲突裁决、怀疑者 QA 与检查点。 |
 | **`full`** | `69` 个工具 | 增加 `eos_claim` 与 `eos_release`；提供类型化 `effect_class` 与 `outcome_state` 元数据，强制执行所有安全、宪法与配额门控，并在全部 `5` 个配置文件中严格禁止 `HUMAN_ONLY_ESCAPE_TOOLS`。 |
 
-- **严格非 Autopilot 零税默认 + 可选治理模式：** 在使用 `/cns-govern` 或配置 `eos/mandates.yaml` 主动开启前，SwarmCNS 不增加任何治理开销或 `DOC-19` 告警提示（开启后由智能体不可变的 `Layer 0.5` 默认 SwarmCNS AI 宪法、9 个授权模板、8 个单调调节旋钮与因果决策回滚提供保障）。参见[自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)。
+- **严格非 Autopilot 零税默认 + 可选治理模式：** 在使用 `/cns-govern` 或配置 `cns/mandates.yaml` 主动开启前，SwarmCNS 不增加任何治理开销或 `DOC-19` 告警提示（开启后由智能体不可变的 `Layer 0.5` 默认 SwarmCNS AI 宪法、9 个授权模板、8 个单调调节旋钮与因果决策回滚提供保障）。参见[自主项目生命周期手册](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)。
 
 > [!TIP]
 > **智能三层模型路由（在开启持续 Autopilot 前）：** 始终由你自主选择——为了在持续无人值守运行中兼顾速度与经济性，同时不牺牲架构或评审严谨度，可以搭配以下三层：
-> 1. **`$0` 确定性层：** 使用 `eos reflex` 与 `wake_on:` 触发器处理轮询、分诊和事件过滤（`$0` LLM Token 消耗）。
-> 2. **持续循环采用本地或高性价比托管模型：** 建议将长时间无人值守的 `eos dispatch` Autopilot 循环路由至本地托管模型（**Ollama**、**LM Studio**、**vLLM**）或低成本托管模型（**DeepSeek**、**OpenRouter** Flash/mini），而非昂贵的前沿旗舰模型。
+> 1. **`$0` 确定性层：** 使用 `cns reflex` 与 `wake_on:` 触发器处理轮询、分诊和事件过滤（`$0` LLM Token 消耗）。
+> 2. **持续循环采用本地或高性价比托管模型：** 建议将长时间无人值守的 `cns dispatch` Autopilot 循环路由至本地托管模型（**Ollama**、**LM Studio**、**vLLM**）或低成本托管模型（**DeepSeek**、**OpenRouter** Flash/mini），而非昂贵的前沿旗舰模型。
 > 3. **前沿模型用于高杠杆决策：** 将前沿模型保留给架构设计（`/cns-design`）、复杂多文件调试，以及独立的跨模型 `@verifier` 审计（`Writer != Auditor`）。参见 [Autopilot、反应树、技能与 ACP 手册](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)。
 
 - **实时告警：** 点击仪表盘顶部的 **`🔔 Alerts`** 即可在出现新决策、哨兵状态变更、全局暂停及 100% Epic 完成时接收浏览器桌面通知。将 OpenClaw 聊天中继（Telegram、WhatsApp、Slack、Discord）或定时邮件摘要与 `cos_daily_briefing` 及 `eos_ops_due` 配合使用。
@@ -334,7 +334,7 @@ python3 scripts/check_cns_invariants.py
 python3 scripts/export_cns_tables_to_lean.py --check
 ```
 
-**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)（`93` 问），探索 [45 本操作手册](../../docs/handbooks/README.md)（包括[工作流、团队、人格与辩证小组](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)、[质量门控、远程租约与 Fork 模式](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)、[突破性发现与辩证小组](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)、[模型路由与 API 密钥](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自主项目生命周期](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[社区与支持控制平面](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[后台服务与自动启动](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git 原生知识工厂](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[收件箱分诊与双模式邮件桥接](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[严谨设计（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反应树、技能与 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[混合召回、`wake_on:` 触发器、对比评测与 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)以及[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)（私有支持邮箱：`support@swarmcns.ai`）与[架构指南](../../docs/ARCHITECTURE.md)。
+**下一步：** 浏览[常见问题（FAQ）](../../docs/FAQ.md)（`93` 问），探索 [45 本操作手册](../../docs/handbooks/README.md)（包括[工作流、团队、人格与辩证小组](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md)、[质量门控、远程租约与 Fork 模式](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)、[突破性发现与辩证小组](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md)、[模型路由与 API 密钥](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md)、[自主项目生命周期](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md)、[社区与支持控制平面](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md)、[后台服务与自动启动](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)、[Git 原生知识工厂](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)、[收件箱分诊与双模式邮件桥接](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md)、[热点性能分析与加速](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md)、[严谨设计（`/cns-design`）](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md)、[SRE 与事件运维](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md)、[Autopilot、反应树、技能与 ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)、[混合召回、`wake_on:` 触发器、对比评测与 Sim-Lab](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md)、[PR 证明包与信任](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)、[跨模型验证与怀疑者](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md)、[工作树与 `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)、[终端控制室与 FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md)、[高阶工作流（`v1.5.0`）](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md)、[追踪器与 CRM 桥接](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md)、[CRM 与业务运营](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)以及[自主 Bot 舰队与公司运营](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)），或查阅[智能体终端权限](../../docs/AGENT_PERMISSIONS.md)、[安全模型](../../SECURITY.md)（私有支持邮箱：`support@swarmcns.ai`）与[架构指南](../../docs/ARCHITECTURE.md)。
 
 [↑ 返回顶部](#目录)
 
@@ -342,240 +342,240 @@ python3 scripts/export_cns_tables_to_lean.py --check
 
 ## 6. CLI 速查表
 
-一旦将 `eos/CNS_AGENT_RULES.md` 接入编程智能体，下面的大部分卡片生命周期命令都会由智能体自动执行。当你需要亲自启动仪表盘、直接引导工作、运行健康与安全检查、协调 Metaswarm 或编写自动化脚本时，可随时查阅本节。
+一旦将 `cns/CNS_AGENT_RULES.md` 接入编程智能体，下面的大部分卡片生命周期命令都会由智能体自动执行。当你需要亲自启动仪表盘、直接引导工作、运行健康与安全检查、协调 Metaswarm 或编写自动化脚本时，可随时查阅本节。
 
 ### 仪表盘、多仓库组合与公开导出
 
 ```sh
 # 启动只读或可写本地仪表盘（严格监听回环地址 127.0.0.1）
-python3 eos/epic.py site serve --port 8765
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 在同一个多仓库组合切换器中同时服务多个仓库
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
 # 构建单文件静态 HTML 快照、零 CDN 构建回放与 SVG 卡片，或仅限白名单的公开进度门户
-python3 eos/epic.py site build --out .eos-site/index.html
-python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
-python3 eos/epic.py site export-public --out ./public-status --with-embed
+python3 cns/epic.py site build --out .cns-site/index.html
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
+python3 cns/epic.py site export-public --out ./public-status --with-embed
 ```
 
 ### Epic 与卡片生命周期（智能体自动执行）
 
 ```sh
 # 初始化新 Epic、召回相关历史或查看当前已就绪的任务
-python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
-python3 eos/epic.py recall "auth token" --limit 12
-python3 eos/epic.py ready --epic specs/EPIC_001_APP --score
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 cns/epic.py recall "auth token" --limit 12
+python3 cns/epic.py ready --epic specs/EPIC_001_APP --score
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
 # 创建工作卡片、`< 3s` 快速路径私有卡片、一等公民缺陷单，或离线重编重复 ID
-python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
-python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
-python3 eos/epic.py backlog hygiene
-python3 eos/epic.py bulk --all-epics
-python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
-python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 cns/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
+python3 cns/epic.py backlog hygiene
+python3 cns/epic.py bulk --all-epics
+python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
 # 声明文件所有权并原子化认领（可选派生同级工作树）、评论、回溯重置、释放、晋升积压项及创建检查点
-python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
-python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
-python3 eos/epic.py worktree list
-python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
-python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
-python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
-python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
+python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
 ### 模板、蓝图与负责人收件箱
 
 ```sh
 # 浏览并应用内置卡片模板（crucible、formal-verify、cold-eye-align、visual-qa 等）
-python3 eos/epic.py template list
-python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+python3 cns/epic.py template list
+python3 cns/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
 # 浏览并套用原子化多卡片循环蓝图（hardened-epic、product-onramp、breakthrough-discovery、dialectical-panel 等）
-python3 eos/epic.py blueprint list
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
-python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
-python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
+python3 cns/epic.py blueprint list
+python3 cns/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 cns/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 cns/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
-# 在 _eos/OWNER_INBOX.md 中排队或确认人类指令
-python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
-python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
-python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+# 在 _cns/OWNER_INBOX.md 中排队或确认人类指令
+python3 cns/epic.py inbox list --epic specs/EPIC_001_APP
+python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
 
 # 在 Stream #1 收件箱中投递、邮件同步或分诊隔离的 INB-* 事项
-python3 eos/epic.py intake add --title "Investigate retry spike" --body "Observed 502s on edge relay"
-python3 eos/epic.py intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --confirm
+python3 cns/epic.py intake add --title "Investigate retry spike" --body "Observed 502s on edge relay"
+python3 cns/epic.py intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --confirm
 
 # 导出、规划或应用声明式 cns_factory.yaml 配置
-python3 eos/epic.py factory export --output cns_factory.yaml
-python3 eos/epic.py factory plan --file cns_factory.yaml
+python3 cns/epic.py factory export --output cns_factory.yaml
+python3 cns/epic.py factory plan --file cns_factory.yaml
 ```
 
 ### Metaswarm 消息板、资源预留、暂停 / 恢复与崩溃恢复
 
 ```sh
 # 查看在线成员状态、读取/搜索消息板主题，以及发送跨 IDE 或直达 Epic 的消息
-python3 eos/epic.py board status
-python3 eos/epic.py board presence
-python3 eos/epic.py board read --limit 20
-python3 eos/epic.py board search "schema"
-python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
+python3 cns/epic.py board read --limit 20
+python3 cns/epic.py board search "schema"
+python3 cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 
 # 原子化预留尚未创建的 Epic 编号、卡片 ID 或文件路径
-python3 eos/epic.py board reserve epic --agent antigravity-coord
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py board reservations
-python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reserve epic --agent antigravity-coord
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reservations
+python3 cns/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
 
 # 紧急暂停 / 恢复、响应式暂停等待、非破坏性消息板归档与 Git 同步
-python3 eos/epic.py board pause --message "Hold for schema review"
-python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
-python3 eos/epic.py board resume --message "Schema approved"
-python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
-python3 eos/epic.py board sync
+python3 cns/epic.py board pause --message "Hold for schema review"
+python3 cns/epic.py board watch --agent antigravity-1 --timeout 60
+python3 cns/epic.py board resume --message "Schema approved"
+python3 cns/epic.py board archive --confirm --reason "End of Wave 1"
+python3 cns/epic.py board sync
 
 # 检查卡死锁（只读）、查看有界脏工作树 Diff，或清扫/回收崩溃的锁
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
-python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
-python3 eos/epic.py sentinel check wave-1
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py sentinel check wave-1
 ```
 
 ### 健康检查、验证、规则静态检查与升级
 
 ```sh
 # 升级后体检（默认只读；可选 --fix-gitignore / --clean-junk / --fix-stale-locks / --ack）
-python3 eos/epic.py doctor
-python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
-python3 eos/epic.py doctor --ack
+python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
+python3 cns/epic.py doctor --ack
 
 # 严格 Epic 校验、PR 证明门控、可选 Plan/QA 门控、回执、证据新鲜度、积压项对账、隐私检查、依赖卫生与规则检查器
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
-python3 eos/epic.py check-pr --strict
-python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py deps list
-python3 eos/epic.py deps check --scan-imports
-python3 eos/epic.py digest --weekly --days 7
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
-python3 eos/epic.py sim-lab --json
-python3 eos/eos_sim.py --suite extended --json
-python3 eos/epic.py stale --strict --check-backlog
-python3 eos/epic.py stale --backfill
-python3 eos/epic.py check-privacy --strict
-python3 eos/epic.py privacy posture --json
-python3 eos/epic.py audit-public --strict --json
-python3 eos/epic.py privacy install-hook --pre-commit --pre-push
-python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py check-pr --strict
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py deps list
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
+python3 cns/epic.py sim-lab --json
+python3 cns/cns_sim.py --suite extended --json
+python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py stale --backfill
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py audit-public --strict --json
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 cns/epic.py check-rules --strict
 
-# 10 秒仓库快速接入、安装/安全升级，或更新你的全局受信任 CLI（~/.eos/trusted/）
-python3 eos/epic.py init --dry-run
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
-python3 /path/to/eos/scripts/install_global.py --upgrade
+# 10 秒仓库快速接入、安装/安全升级，或更新你的全局受信任 CLI（~/.cns/trusted/）
+python3 cns/epic.py init --dry-run
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade
 ```
 
 ### 零信任安全、设备预算、沙盒与团队治理
 
 ```sh
 # 在使用 AI IDE 打开外部仓库之前，先通过只读的全局受信任 CLI 校验仓库
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 查看信任策略、设备硬件配置、实时终端控制室、FinOps 排行榜与日志采集及 Docker 沙盒状态
-~/.eos/bin/eos trust status --repo /path/to/external-repo
-~/.eos/bin/eos device detect
-python3 eos/epic.py top --once --json
-python3 eos/epic.py top --portfolio --once --plain
-~/.eos/bin/eos usage show --repo /path/to/your-repo
-~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
-python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
-python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
-python3 eos/epic.py usage leaderboard --share-card
-python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
-~/.eos/bin/eos sandbox status --repo /path/to/external-repo
-~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
-python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
+~/.cns/bin/cns trust status --repo /path/to/external-repo
+~/.cns/bin/cns device detect
+python3 cns/epic.py top --once --json
+python3 cns/epic.py top --portfolio --once --plain
+~/.cns/bin/cns usage show --repo /path/to/your-repo
+~/.cns/bin/cns usage show --card S1-01 --repo /path/to/your-repo
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
+python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+~/.cns/bin/cns sandbox status --repo /path/to/external-repo
+~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
 
 # 多用户邀请、贡献者申请审核与成员管理
-python3 eos/epic.py team invite --github bob --handle bob --role member
-python3 eos/epic.py team applications
-python3 eos/epic.py team kick bob --reason "Rotating access"
+python3 cns/epic.py team invite --github bob --handle bob --role member
+python3 cns/epic.py team applications
+python3 cns/epic.py team kick bob --reason "Rotating access"
 ```
 
 ### 原生 MCP 服务器、主协调器与可选模块
 
 ```sh
 # 为 Claude、Antigravity、Cursor、Codex、Devin、OpenCode、Cline、Roo Code、Zed、Goose、Amp、OpenClaw 或 VS Code 打印最小权限 MCP 配置，或启动 stdio 服务
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client codex
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client goose
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client amp
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client codex
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client zed
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client goose
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client amp
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --profile cos
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
 # 主协调器外环（状态、策略上限、看门狗轮询、怀疑者 QA）
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
 
 # 可选模块（通过 --with-module 启用）、Autopilot/Reflex/Skills/ACP、签名 Webhook、IDE 插件与 UI 亮点展示板
-python3 eos/epic.py autopilot status --json
-python3 eos/epic.py autopilot budget --json
-python3 eos/epic.py reflex eval --dry-run --json
-python3 eos/epic.py skills list --json
-python3 eos/epic.py kill-switch status --json
-python3 eos/epic.py acp serve --mode readonly --exclude-private
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --dry-run
-python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
-python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
-python3 eos/epic.py gh check-pr --strict
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
-python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
-python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
-python3 eos/epic.py rel init-playbook --profile standard --json
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
-python3 eos/epic.py mandate templates --json
-python3 eos/epic.py mandate constitution --json
-python3 eos/epic.py decide list --status pending --json
-python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
-python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
-python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
-python3 eos/epic.py guard check-cmd "pytest -q" --json
-python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
-python3 eos/epic.py skills context-bill --json
-python3 eos/epic.py skills catalog list
-python3 eos/epic.py models status --json
-python3 eos/epic.py personas list
-python3 eos/epic.py personas catalog
-python3 eos/epic.py teams list
-python3 eos/epic.py workflow list
-python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
-python3 eos/epic.py panel formats --json
-python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
-python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
-python3 eos/epic.py service render --json
-python3 eos/epic.py ops due --days 14
-python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot budget --json
+python3 cns/epic.py reflex eval --dry-run --json
+python3 cns/epic.py skills list --json
+python3 cns/epic.py kill-switch status --json
+python3 cns/epic.py acp serve --mode readonly --exclude-private
+python3 cns/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
+python3 cns/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
+python3 cns/epic.py gh check-pr --strict
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 cns/epic.py lean status --epic specs/EPIC_001_LEN
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py rel init-playbook --profile standard --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate constitution --json
+python3 cns/epic.py decide list --status pending --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_APP --json
+python3 cns/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
+python3 cns/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Focused debugging"
+python3 cns/epic.py skills context-bill --json
+python3 cns/epic.py skills catalog list
+python3 cns/epic.py models status --json
+python3 cns/epic.py personas list
+python3 cns/epic.py personas catalog
+python3 cns/epic.py teams list
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 cns/epic.py panel formats --json
+python3 cns/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+python3 cns/epic.py service render --json
+python3 cns/epic.py ops due --days 14
+python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```
 
 [↑ 返回顶部](#目录)

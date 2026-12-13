@@ -35,7 +35,7 @@ def get_mcp_server_config(profile: str = "cos", repo: str | None = None) -> dict
 
 
 def register(ctx: Any = None, *, profile: str = "cos", repo: str | None = None) -> dict[str, Any]:
-    """Register the EOS stdio MCP server on a Hermes plugin context if provided."""
+    """Register the SwarmCNS stdio MCP server on a Hermes plugin context if provided."""
     mcp_cfg = get_mcp_server_config(profile=profile, repo=repo)
     if ctx is not None:
         register_fn = getattr(ctx, "register_mcp_server", None)

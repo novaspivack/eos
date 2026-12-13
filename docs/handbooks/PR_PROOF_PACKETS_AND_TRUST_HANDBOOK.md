@@ -41,7 +41,7 @@ When AI coding agents open pull requests, reviewers consistently hit four failur
 Think of a PR Proof Packet as a **cryptographically pinned lab report** attached to every code change:
 
 - **Card & `owns_paths`:** Each task **card** declares the exact files or directories (`owns_paths`) an agent is authorized to touch.
-- **Protected Paths (`security.protected_paths`):** Sensitive areas such as auth logic, `.github/workflows/`, `eos/`, and secrets that cannot be edited outside declared ownership.
+- **Protected Paths (`security.protected_paths`):** Sensitive areas such as auth logic, `.github/workflows/`, `cns/`, and secrets that cannot be edited outside declared ownership.
 - **Tamper-Evident SHA-256 Verification Receipt:** A plain-text log (`verify-*.log`) written when tests run through `epic.py verify`, recording the real exit code, `Git HEAD`, and an **`Owned Files SHA-256`** digest over owned files—whose SHA-256 hash is pinned when the card closes.
 - **Optional Cryptographic Commit Signatures:** Opt-in `git verify-commit --raw` enforcement verifying GPG, SSH, or X.509 signatures across every commit in a PR range.
 - **Zero-Tooling Runtime:** Everything runs locally and in CI with standard **Python 3.10+ and PyYAML**—end users never install Lean 4 or cloud services.
@@ -82,7 +82,7 @@ Follow how a typical fix moves from branch creation to a green **`Verified by Sw
 
 ### Step 1: Initialize SwarmCNS in 10 Seconds
 
-Run `eos init` inside any existing Git repository. It performs a safe, read-only X-Ray of your docs and IDE rules, adds reversible `<!-- cns:start --> ... <!-- cns:end -->` pointer blocks, and sets up your starter epic:
+Run `cns init` inside any existing Git repository. It performs a safe, read-only X-Ray of your docs and IDE rules, adds reversible `<!-- cns:start --> ... <!-- cns:end -->` pointer blocks, and sets up your starter epic:
 
 ```sh
 # Preview what eos init will configure without modifying files
@@ -92,11 +92,11 @@ uvx swarmcns init --dry-run
 uvx swarmcns init --yes
 ```
 
-If you prefer vendoring SwarmCNS directly into `eos/` inside your repo instead of using `uvx`, run the installer with a starter epic:
+If you prefer vendoring SwarmCNS directly into `cns/` inside your repo instead of using `uvx`, run the installer with a starter epic:
 
 ```sh
-# Alternative: install vendored eos/ with a 4-card starter epic
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+# Alternative: install vendored cns/ with a 4-card starter epic
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 ```
 
 ### Step 2: Follow the 1-Commit Workflow (No False `HEAD` Drift)
@@ -108,20 +108,20 @@ SwarmCNS handles the normal **1-commit PR flow** automatically because `receipt_
 ```sh
 # 1. Create a feature branch and claim a card with declared owns_paths
 git checkout -b feat/S1-01-billing-fix
-python3 eos/epic.py claim S1-01 --agent dev-1 --epic specs/EPIC_001_APP --owns-paths src/billing/ tests/test_billing.py
+python3 cns/epic.py claim S1-01 --agent dev-1 --epic specs/EPIC_001_APP --owns-paths src/billing/ tests/test_billing.py
 
 # 2. Run your real tests through epic.py verify (writes verify-S1-01.log)
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- python3 -m pytest -q tests/test_billing.py
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- python3 -m pytest -q tests/test_billing.py
 
 # 3. Release the card as done (pins SHA-256 evidence hashes)
-python3 eos/epic.py release S1-01 --agent dev-1 --status done --note "Billing tests green" --epic specs/EPIC_001_APP
+python3 cns/epic.py release S1-01 --agent dev-1 --status done --note "Billing tests green" --epic specs/EPIC_001_APP
 
 # 4. Commit code + card + receipt together in one commit
 git add src/billing/ tests/test_billing.py specs/EPIC_001_APP/
 git commit -m "S1-01: fix billing tax rounding"
 
 # 5. Run the exact PR Proof Gate locally before pushing
-python3 eos/epic.py check-pr --base main --head HEAD --strict
+python3 cns/epic.py check-pr --base main --head HEAD --strict
 ```
 
 ### Step 3: Add the 5-Line `@v2` GitHub Action
@@ -131,7 +131,7 @@ Copy SwarmCNS's reusable workflow template into `.github/workflows/cns-pr-proof.
 ```sh
 # Create .github/workflows/cns-pr-proof.yml from the bundled 5-line template
 mkdir -p .github/workflows
-cp /path/to/eos/examples/ci/cns-pr-proof.yml .github/workflows/cns-pr-proof.yml
+cp /path/to/swarmcns/examples/ci/cns-pr-proof.yml .github/workflows/cns-pr-proof.yml
 ```
 
 Complete workflow file:
@@ -167,14 +167,14 @@ Once the workflow completes on a pull request, SwarmCNS posts a collapsible summ
   - **Efficiency:** Total verification runtime and retry loops recorded in card history.
 - **Expandable Proof Packet Details:** Contains a per-card receipt table (`Status`, truncated `SHA-256`, `HEAD Drift`, `Auditor`), full blast-radius file lists, and exact **Remediation** commands if anything needs fixing.
 
-*(Privacy protection is built in: private streams, `visibility: private` cards, `.eos-local/` paths, and local developer home directories are automatically scrubbed before rendering any PR Proof Packet.)*
+*(Privacy protection is built in: private streams, `visibility: private` cards, `.cns-local/` paths, and local developer home directories are automatically scrubbed before rendering any PR Proof Packet.)*
 
 ### Step 5: Opt Into Cross-Model Verification & Signed Commits *(Optional)*
 
-When you are ready for stricter governance, enable `Writer != Auditor` cross-model verification and optional GPG/SSH/X.509 cryptographic commit signing in `eos/cns_repo_config.yaml`:
+When you are ready for stricter governance, enable `Writer != Auditor` cross-model verification and optional GPG/SSH/X.509 cryptographic commit signing in `cns/cns_repo_config.yaml`:
 
 ```yaml
-# eos/cns_repo_config.yaml
+# cns/cns_repo_config.yaml
 pr_proof:
   strict_scope: false          # true fails on any non-protected edit outside owns_paths
   require_cross_model: true    # fail unless writer and auditor use different model families
@@ -185,7 +185,7 @@ You can also enforce these flags directly from the CLI (see the [Cross-Model Ver
 
 ```sh
 # Enforce strict scope, cross-model sign-off, and signed commits locally
-python3 eos/epic.py check-pr --base main --head HEAD --strict --strict-scope --require-cross-model --require-signed-commits
+python3 cns/epic.py check-pr --base main --head HEAD --strict --strict-scope --require-cross-model --require-signed-commits
 ```
 
 ### Step 6: Set Up Safe Fork-PR Commenting & Run `DOC-13` Workflow Hygiene
@@ -196,15 +196,15 @@ Never use `pull_request_target` combined with checking out the PR head commit—
 
 ```sh
 # 1. Add the safe two-stage workflow_run fork PR commenter
-cp /path/to/eos/examples/ci/cns-pr-proof-fork-comment.yml .github/workflows/cns-pr-proof-fork-comment.yml
+cp /path/to/swarmcns/examples/ci/cns-pr-proof-fork-comment.yml .github/workflows/cns-pr-proof-fork-comment.yml
 
 # 2. Audit workflow security and full-history checkout hygiene (DOC-13)
-python3 eos/epic.py doctor --no-global --strict
+python3 cns/epic.py doctor --no-global --strict
 ```
 
 ### Step 7: Add the Live `README.md` Badge
 
-When you run `eos init` (or `uvx swarmcns init --yes`), SwarmCNS detects your `origin` GitHub remote offline and prints a copy-ready live badge snippet (`build_verified_badge_snippet`). You can also paste this into any repository's `README.md` (replacing `<owner>/<repo>` with your GitHub slug):
+When you run `cns init` (or `uvx swarmcns init --yes`), SwarmCNS detects your `origin` GitHub remote offline and prints a copy-ready live badge snippet (`build_verified_badge_snippet`). You can also paste this into any repository's `README.md` (replacing `<owner>/<repo>` with your GitHub slug):
 
 ```markdown
 [![Verified by SwarmCNS](https://github.com/<owner>/<repo>/actions/workflows/cns-pr-proof.yml/badge.svg)](https://github.com/<owner>/<repo>/actions/workflows/cns-pr-proof.yml)
@@ -229,7 +229,7 @@ SwarmCNS builds trust in four layered checks. Every runtime check runs locally w
 
 - **Layer 1 — Tamper-Evident SHA-256 Verification Receipts & `Owned Files SHA-256`:** `epic.py verify` executes your real test command (`shell=False`) and writes `specs/<EPIC>/evidence/verify-<CARD>.log` recording card ID, epic name, agent handle, command, UTC timestamp, duration, status (`PASS`, `FAIL`, or `TIMEOUT`), real exit code, `Git HEAD`, and **`Owned Files SHA-256`** over all existing regular files matching `owns_paths`. On `done`, `epic.py release` pins the SHA-256 hash of `verify-<CARD>.log` inside the card's `evidence_hashes:` metadata so post-test edits or tampered logs fail closed.
 - **Layer 2 — Optional Cryptographic Author Identity (`require_signed_commits`):** Defaults to `false` for zero solo friction. When `true`, SwarmCNS runs pure-stdlib `git verify-commit --raw` across every commit in the PR range to validate GPG, SSH, or X.509 signatures, failing closed on any unsigned or untrusted commit.
-- **Layer 3 — Supply-Chain File Integrity (`CNS_MANIFEST.json`):** Each EOS-installed repository tracks SHA-256 hashes of its SwarmCNS runtime scripts in `eos/CNS_MANIFEST.json`. Running `verify-repo --strict` (or using `~/.eos/bin/eos`) cross-checks those hashes against `~/.eos/trusted/OFFICIAL_MANIFEST.json` and scans Git hooks, VS Code tasks, devcontainers, and MCP configs for host-execution traps (`TamperedRepoError`, exit `3`).
+- **Layer 3 — Supply-Chain File Integrity (`CNS_MANIFEST.json`):** Each EOS-installed repository tracks SHA-256 hashes of its SwarmCNS runtime scripts in `cns/CNS_MANIFEST.json`. Running `verify-repo --strict` (or using `~/.cns/bin/cns`) cross-checks those hashes against `~/.cns/trusted/OFFICIAL_MANIFEST.json` and scans Git hooks, VS Code tasks, devcontainers, and MCP configs for host-execution traps (`TamperedRepoError`, exit `3`).
 - **Layer 4 — Build-Time Lean 4 Proofs:** During SwarmCNS release builds, SwarmCNS exports the live 256-state Python decision table from `evaluate_pr_proof_gate()` into `formal/lean/CnsFormal/PrProofGateMatrix.lean` and proves 9 machine-checked `decide` theorems with **zero `sorry` and zero axioms**. **End users never install Lean 4.**
 
 ### Direct Pushes, GitHub Releases & `DOC-13` Workflow Hygiene
@@ -241,7 +241,7 @@ Starting in `v1.5.1`, the same fail-closed **Verified by SwarmCNS** Proof Gate c
 | **Pull Requests** | `on: pull_request` | GitHub Check Run, collapsible `<!-- eos-pr-summary -->` PR comment, Actions Job Summary, and `eos-proof-packet` artifact |
 | **Direct Pushes to `main`** | `on: push` (`branches: [main]`) | Green commit status check on `main`, full Proof Packet in the GitHub Actions Job Summary (`GITHUB_STEP_SUMMARY`), and `eos-proof-packet` artifact (skips PR comment writes cleanly; fails closed if owned files drifted or no card is linked) |
 | **GitHub Releases** | `.github/workflows/release.yml` | **Verified by SwarmCNS** badge and verification footer stamped automatically on every published GitHub Release |
-| **Live `README.md` Badge** | `eos init` (`build_verified_badge_snippet`) | Copy-ready Markdown badge wired to your repo's live `cns-pr-proof.yml` workflow status—turns red automatically if any PR or direct push breaks verification |
+| **Live `README.md` Badge** | `cns init` (`build_verified_badge_snippet`) | Copy-ready Markdown badge wired to your repo's live `cns-pr-proof.yml` workflow status—turns red automatically if any PR or direct push breaks verification |
 
 - **Two-Stage Fork-PR `workflow_run` Model:** Stage 1 runs unprivileged on `pull_request`, evaluates the PR Proof Gate, and uploads only the sanitized `eos-proof-packet` JSON/Markdown artifact. Stage 2 (`cns-pr-proof-fork-comment.yml`) runs via `workflow_run` on the trusted default branch with **zero code checkout**, verifies `workflow_run.head_sha` against the live open PR via the GitHub API, strips active HTML/ANSI/BiDi characters, and upserts `<!-- eos-pr-summary -->`.
 - **Approved-Base Monotonic PR Proof Policy (`approved_base_monotonic`):** `framework/cns_proof.py` resolves `merge-base(base, head)` (`approved_base_commit`) and loads `cns_repo_config.yaml` directly from that approved base commit via `git show` (with symlink and byte-limit checks). Branch edits can tighten `pr_proof`, `security.protected_paths`, `holdout.paths`, or `skeptic` rules, but can never weaken gates established on the approved base.
@@ -256,38 +256,38 @@ gh attestation verify dist/*.whl --repo swarmcns/swarmcns
 
 ```sh
 # Preview or execute a read-only check inside the network-denied reviewer sandbox
-python3 eos/epic.py sandbox reviewer --dry-run
-python3 eos/epic.py sandbox reviewer -- python3 -m pytest -q tests/test_auth.py
+python3 cns/epic.py sandbox reviewer --dry-run
+python3 cns/epic.py sandbox reviewer -- python3 -m pytest -q tests/test_auth.py
 ```
 
 - **`DOC-13` Workflow Audit:** `epic.py doctor --no-global --strict` inspects `.github/workflows/` for PwnRequest (`pull_request_target` head-checkout) traps, inline `${{ github.event.* }}` shell injection, missing `fetch-depth: 0`, and unresolved `@v1` action tags. On `push` events, `actions/cns-proof-check/action.yml` binds `github.event_name`, `github.event.before`, and `github.sha` strictly via `env:` variables and verifies the exact `before..sha` range with `fetch-depth: 0`.
 
-### Opt-In Plan-First & Pre-Ship QA / Compliance / Human-Review Gates (`eos plan-gate`, `eos qa-gate`)
+### Opt-In Plan-First & Pre-Ship QA / Compliance / Human-Review Gates (`cns plan-gate`, `cns qa-gate`)
 
 Both `plan_gate` and `qa_gate` (`framework/cns_plan_gate.py`, proved across `256` states in `PlanAndQaGateMatrix.lean`) are **`100%` OFF globally by default** for zero solo friction. Repositories or individual specs/cards can opt in monotonically—specs and cards can **only escalate** requirements, never relax repository, playbook, or Master Policy rules:
 
 - **Plan-First Gate (`epic.py plan-gate`):** Binds spec/plan approvals and spec-stage checks (`coding_standards`, `compliance`, `reuse_and_integration`) to exact `spec_sha256` and `playbook_sha256` digests (`docs/CODING_STANDARDS.md`, `docs/QA_PLAYBOOK.md`, `docs/COMPLIANCE_PLAYBOOK.md`).
 - **Pre-Ship QA / Safety / Compliance Gate (`epic.py qa-gate`):** Binds QA receipts (`plane`, `methodology`, `harness`, `compliance`, `test_plan`, `simulation_plan`) to `(git_head, surface_tree_sha256, playbook_sha256, harness_id)` with **zero untrusted script auto-execution** from playbooks. Built-in methodologies include `visual_qa`, `e2e_holdout`, `perf_speedup`, `lean_proof_audit`, `security_verifier`, `safety_eval`, and `compliance_eval`.
-- **Human-Only Default `human_review` Sign-Off:** The `human_review` plane requires a human actor by default (`--actor-kind human`), allowing `mandated_agent` delegation only when `qa_gate.allow_mandated_agent_human_review: true` is explicitly paired with an active human-approved `eos/mandates.yaml` `human_review_signoff` rule (never when `strict_human_only` locks it). Any edit to linked specs, playbooks, `git HEAD`, or touched files invalidates affected receipts (`exit 4` `EXIT_AWAITING_APPROVAL`; `exit 3` `EXIT_AWAITING_HUMAN`; `exit 5` `EXIT_GOVERNANCE_BLOCKED`).
+- **Human-Only Default `human_review` Sign-Off:** The `human_review` plane requires a human actor by default (`--actor-kind human`), allowing `mandated_agent` delegation only when `qa_gate.allow_mandated_agent_human_review: true` is explicitly paired with an active human-approved `cns/mandates.yaml` `human_review_signoff` rule (never when `strict_human_only` locks it). Any edit to linked specs, playbooks, `git HEAD`, or touched files invalidates affected receipts (`exit 4` `EXIT_AWAITING_APPROVAL`; `exit 3` `EXIT_AWAITING_HUMAN`; `exit 5` `EXIT_GOVERNANCE_BLOCKED`).
 
 ```sh
 # Check or approve a digest-bound spec/plan gate
-python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md
-python3 eos/epic.py plan-gate approve S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md --actor owner --actor-kind human
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md
+python3 cns/epic.py plan-gate approve S1-01 --epic specs/EPIC_001_APP --spec specs/001_001_AUTH.md --actor owner --actor-kind human
 
 # Record and enforce a HEAD + playbook-bound pre-ship QA check
-python3 eos/epic.py qa-gate record S1-01 --epic specs/EPIC_001_APP --check plane:e2e_holdout --pass --actor owner --actor-kind human
-python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate record S1-01 --epic specs/EPIC_001_APP --check plane:e2e_holdout --pass --actor owner --actor-kind human
+python3 cns/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
 ```
 
-### Configuration Reference (`eos/cns_repo_config.yaml`)
+### Configuration Reference (`cns/cns_repo_config.yaml`)
 
-All `pr_proof:` settings live under `eos/cns_repo_config.yaml` and default to low-friction safe values:
+All `pr_proof:` settings live under `cns/cns_repo_config.yaml` and default to low-friction safe values:
 
 | Key | Default | Effect |
 | :--- | :--- | :--- |
 | `pr_proof.strict_scope` | `false` | When `false`, unowned edits to non-protected files produce `pass_with_scope_warning`. When `true`, they fail with `fail_scope_creep`. |
-| `pr_proof.allowed_unowned_globs` | `["specs/**/_eos/generated/**", "specs/**/evidence/**"]` | Paths exempted from unowned scope warnings. **Never** bypasses `security.protected_paths`. |
+| `pr_proof.allowed_unowned_globs` | `["specs/**/_cns/generated/**", "specs/**/evidence/**"]` | Paths exempted from unowned scope warnings. **Never** bypasses `security.protected_paths`. |
 | `pr_proof.require_cross_model` | `false` *(inherits `skeptic.require_different_model_family`)* | Requires distinct writer vs. auditor model families (`fail_cross_model_signoff` if missing or same family). |
 | `pr_proof.require_head_match` | `true` | Checks `verify-*.log` `Git HEAD` and `Owned Files SHA-256` against the PR head to block post-verify code drift. |
 | `pr_proof.allow_unlinked_prs` | `false` | When `true` (and `--strict` is off), allows docs-only unlinked PRs (`README`, `.md`, `.rst`, `.txt`, `.adoc`) without failing. |
@@ -298,14 +298,14 @@ All `pr_proof:` settings live under `eos/cns_repo_config.yaml` and default to lo
 
 ```sh
 # Core check-pr (works on any repo without enabling github_bridge)
-python3 eos/epic.py check-pr --base main --head HEAD --strict
+python3 cns/epic.py check-pr --base main --head HEAD --strict
 
 # Emit JSON or GitHub Check-Run payload
-python3 eos/epic.py check-pr --base main --head HEAD --format json
-python3 eos/epic.py check-pr --base main --head HEAD --format check-run
+python3 cns/epic.py check-pr --base main --head HEAD --format json
+python3 cns/epic.py check-pr --base main --head HEAD --format check-run
 
 # Inspect PR Proof readiness across all cards in the Dashboard or via MCP
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 ```
 
 Read-only MCP clients can also call **`cns_check_pr_proof`** or read **`cns://proof-packets`** (available in all profiles: `readonly`, `owner_readonly`, `cos`, and `full`).
@@ -318,7 +318,7 @@ Read-only MCP clients can also call **`cns_check_pr_proof`** or read **`cns://pr
 | **`PASS (SCOPE WARNING)`** (`pass_with_scope_warning`) | Non-protected files were edited outside `owns_paths` while `strict_scope` is `false` | Review the unowned file list or expand `owns_paths:` on the card if intentional. |
 | **`FAIL`** (`fail_no_linked_cards`) | No SwarmCNS card ID (e.g., `S1-01`) was found in `--cards`, PR title/body, branch name, or commit messages | Add the card ID to your PR title/body/branch, or pass `--cards S1-01` explicitly. |
 | **`FAIL`** (`fail_scope_creep`) | Non-protected files were modified outside declared `owns_paths` while `--strict-scope` is enabled | Revert out-of-scope edits, or add the paths to the card's `owns_paths:` and re-verify. |
-| **`FAIL`** (`fail_protected_scope_creep`) | Sensitive paths in `security.protected_paths` (auth, `.github/workflows/`, `eos/`, secrets) were modified outside `owns_paths` | Declare the exact protected paths on the card's `owns_paths:` (requires human approval in `multi_user` mode) or revert them. |
+| **`FAIL`** (`fail_protected_scope_creep`) | Sensitive paths in `security.protected_paths` (auth, `.github/workflows/`, `cns/`, secrets) were modified outside `owns_paths` | Declare the exact protected paths on the card's `owns_paths:` (requires human approval in `multi_user` mode) or revert them. |
 | **`FAIL`** (`fail_incomplete_cards`) | A linked card is not `done`, has open dependencies, or still has unchecked `- [ ]` acceptance/remaining boxes | Finish dependencies, check off acceptance items, verify, and release the card as `done`. |
 | **`FAIL`** (`fail_stale_or_invalid_evidence` — *missing receipt*) | Linked card has no `verify-*.log` receipt attached | Run `epic.py verify` with your real test command and re-release the card as `done`. |
 | **`FAIL`** (`fail_stale_or_invalid_evidence` — *receipt failed or tampered*) | Receipt recorded a non-zero exit code, `INVALIDATED_BY_REWIND`, or SHA-256 mismatch against `evidence_hashes` | Fix the failing test, re-run `epic.py verify`, and re-release or refresh evidence hashes cleanly. |
@@ -330,17 +330,17 @@ Read-only MCP clients can also call **`cns_check_pr_proof`** or read **`cns://pr
 
 ```sh
 # 1. Refresh a missing, failed, tampered, or drifted verification receipt
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- python3 -m pytest -q
-python3 eos/epic.py release S1-01 --agent dev-1 --status done --note "Refreshed verification" --epic specs/EPIC_001_APP
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- python3 -m pytest -q
+python3 cns/epic.py release S1-01 --agent dev-1 --status done --note "Refreshed verification" --epic specs/EPIC_001_APP
 
 # 2. Record an independent cross-model auditor sign-off
-python3 eos/epic.py release S1-01 --agent dev-1 --status done --skeptic-by claude-verifier --auditor-model-family anthropic_claude --epic specs/EPIC_001_APP
+python3 cns/epic.py release S1-01 --agent dev-1 --status done --skeptic-by claude-verifier --auditor-model-family anthropic_claude --epic specs/EPIC_001_APP
 
 # 3. Verify PR Proof locally (add --require-signed-commits or --require-cross-model as needed)
-python3 eos/epic.py check-pr --base main --head HEAD --strict
+python3 cns/epic.py check-pr --base main --head HEAD --strict
 
 # 4. Audit workflow YAML files for DOC-13 shallow-clone or PwnRequest traps
-python3 eos/epic.py doctor --no-global --strict
+python3 cns/epic.py doctor --no-global --strict
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -353,6 +353,6 @@ python3 eos/epic.py doctor --no-global --strict
 - **[IDE Plugins & GitHub Bridge Handbook](IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)** — Install IDE plugin bundles, sync GitHub Issues & PRs, and wire `epic.py gh` workflows
 - **[Quality Gates, Remote Leases & Fork Mode Handbook](QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)** — Approved-base monotonic PR proofs, SLSA build provenance (`gh attestation verify`), read-only `sandbox reviewer`, `plan_gate`/`qa_gate`, and fork coordinator CI
 - **[Formal Verification Handbook](FORMAL_VERIFICATION_HANDBOOK.md)** — Explore SwarmCNS's 4-layer Verification Pyramid (AST ratchets, chaos fuzzing, Lean 4 `decide` tables, TLA+)
-- **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end workflows combining `eos init`, worktrees, `eos rewind`, PR Proof, `eos top`, and `eos replay`
+- **[Power Workflows Handbook (`v1.5.0`)](POWER_WORKFLOWS_HANDBOOK.md)** — End-to-end workflows combining `cns init`, worktrees, `cns rewind`, PR Proof, `cns top`, and `cns replay`
 
 [↑ Back to Top](#table-of-contents)

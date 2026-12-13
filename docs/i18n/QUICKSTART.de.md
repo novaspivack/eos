@@ -1,5 +1,5 @@
 <!-- cns-i18n-source: QUICKSTART.md -->
-<!-- cns-i18n-source-sha256: a0f4b10aee6976ea0a4c6aae71c4b4d9138390a4b37cf1f3a2c44a9782a4e385 -->
+<!-- cns-i18n-source-sha256: d2ce1ba364f1eab2297a64431638581f74ad7848c4899c0f8b96c210409b2fed -->
 
 # SwarmCNS™-Schnellstart (2 Minuten — `v2.0.0`)
 
@@ -35,7 +35,7 @@ Wähle dein Komfortniveau — vom **100 % reversiblen Probelauf** auf einer isol
 
 ### Risikofreier Probelauf an deinem eigenen Repo *(100 % reversibel)*
 
-Klont dein Repo in einen isolierten Geschwisterordner (`../<repo>-eos-trial`), richtet die vollständige `eos/`-Laufzeitumgebung und repo-lokale Agentenregeln in dieser Testkopie ein, startet das Live-Dashboard auf *deiner* echten Codebasis und **verändert niemals dein ursprüngliches Repo, den `main`-Branch oder globale IDE-Dateien** (vollständiges Playbook: **[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**):
+Klont dein Repo in einen isolierten Geschwisterordner (`../<repo>-eos-trial`), richtet die vollständige `cns/`-Laufzeitumgebung und repo-lokale Agentenregeln in dieser Testkopie ein, startet das Live-Dashboard auf *deiner* echten Codebasis und **verändert niemals dein ursprüngliches Repo, den `main`-Branch oder globale IDE-Dateien** (vollständiges Playbook: **[instructions/DRY_RUN_PROMPT.md](../../instructions/DRY_RUN_PROMPT.md)**):
 
 ```markdown
 Do a zero-risk, reversible SwarmCNS dry run on this repo by reading and following https://raw.githubusercontent.com/swarmcns/swarmcns/main/instructions/DRY_RUN_PROMPT.md (or `instructions/DRY_RUN_PROMPT.md` in my local SwarmCNS checkout).
@@ -57,47 +57,47 @@ Set up this repo to use SwarmCNS by reading and following https://raw.githubuser
 
 ## 2. Option B: Manuelle Einrichtung & Installationsoptionen
 
-Jede Installation kopiert die **vollständige SwarmCNS-Laufzeitumgebung** (`eos/`), Agentenregeln (`CNS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`), Vorlagen, Blueprints und Dashboard-Assets, ohne jemals deine bestehende `AGENTS.md` zu überschreiben oder die eigenen `specs/` oder `examples/` von SwarmCNS mitzukopieren:
+Jede Installation kopiert die **vollständige SwarmCNS-Laufzeitumgebung** (`cns/`), Agentenregeln (`CNS_AGENT_RULES.md`, `EPIC_DEVELOPMENT_DISCIPLINE.md`), Vorlagen, Blueprints und Dashboard-Assets, ohne jemals deine bestehende `AGENTS.md` zu überschreiben oder die eigenen `specs/` oder `examples/` von SwarmCNS mitzukopieren:
 
 | Installationsbefehl | Was installiert wird | Am besten geeignet für |
 | :--- | :--- | :--- |
 | Einfache Installation (`--destination <repo>`) | Vollständige SwarmCNS-Laufzeit, Regeln, Vorlagen, Blueprints und Dashboard (keine Beispielkarten) | Bestehende Repos oder Teams, die direkt echte Epics anlegen wollen |
-| 10-Sekunden-`eos init` (`uvx swarmcns init`) | Sicheres schreibgeschütztes Repo-X-Ray (`--scan-todos` opt-in, mehrsprachige Profiler-Hinweise), reversible `<!-- eos:start -->`-Markierungen für 13 Clients (inkl. Gemini CLI), strikte `[y/N]`-Opt-in-Zustimmung für Hintergrunddienste, `--trial`, `--uninstall` | Schnellstes Zero-Config-Onboarding über PyPI / `uvx` |
-| Starter-Installation (`--with-starter`) | Vollständige SwarmCNS-Laufzeit + ein 4-Karten-Beispiel-Epic zum Einstieg (`specs/EPIC_000_EOS`) und Starter-`specs/CNS_HOME.md` | Erstes Kennenlernen oder brandneue Sandbox-Repos |
+| 10-Sekunden-`cns init` (`uvx swarmcns init`) | Sicheres schreibgeschütztes Repo-X-Ray (`--scan-todos` opt-in, mehrsprachige Profiler-Hinweise), reversible `<!-- eos:start -->`-Markierungen für 13 Clients (inkl. Gemini CLI), strikte `[y/N]`-Opt-in-Zustimmung für Hintergrunddienste, `--trial`, `--uninstall` | Schnellstes Zero-Config-Onboarding über PyPI / `uvx` |
+| Starter-Installation (`--with-starter`) | Vollständige SwarmCNS-Laufzeit + ein 4-Karten-Beispiel-Epic zum Einstieg (`specs/EPIC_000_CNS`) und Starter-`specs/CNS_HOME.md` | Erstes Kennenlernen oder brandneue Sandbox-Repos |
 | Domain-Module (`--with-module <name>`) | Wiederholbare Opt-in-Module: `autopilot`, `experiments`, `github_bridge`, `lean`, `ops`, `releases`, `theory`, `trackers` | Spezialisierte Forschungs-, GitHub-Issues/PR-Sync-, Jira/Linear/Trello/Notion/CRM/Sentry/CI-Working-Set-, Beweis-, Release- oder Ops-Workflows |
-| Globale vertrauenswürdige CLI (`scripts/install_global.py`) | Schreibgeschütztes `~/.eos/trusted/` + `~/.eos/bin/eos`-Launcher | Multi-Repo-Portfolio-Modus & Zero-Trust-Verifikation externer Repos |
+| Globale vertrauenswürdige CLI (`scripts/install_global.py`) | Schreibgeschütztes `~/.cns/trusted/` + `~/.cns/bin/cns`-Launcher | Multi-Repo-Portfolio-Modus & Zero-Trust-Verifikation externer Repos |
 | PyPI-CLI-Paket (`pip install swarmcns`) | Eigenständige Befehle `eos` und `cns-mcp` im `PATH` mit Zero-Trust-Importisolation | Sofortige CLI, MCP-Server (`uvx` / `cns-mcp`) sowie Hermes- / MCP-Registry-Clients |
-| IDE-Plugin-Bundle (`scripts/install_plugin.py`) | Antigravity-Plugin (`~/.gemini/config/plugins/eos/`) oder Claude-/Cursor-/Codex-/OpenCode-/Cline-/Roo-/Zed-/Goose-/Amp-Snippets (`--target all --upgrade` aktualisiert installierte IDEs) | 1-Befehl-MCP (`cos`, `67` Tools), `16` native `/eos*`-Slash-Befehle (inkl. `/cns-panel`, `/cns-flow`, `/cns-govern`) + `17` Skills & schlanke Verweisregel |
+| IDE-Plugin-Bundle (`scripts/install_plugin.py`) | Antigravity-Plugin (`~/.gemini/config/plugins/cns/`) oder Claude-/Cursor-/Codex-/OpenCode-/Cline-/Roo-/Zed-/Goose-/Amp-Snippets (`--target all --upgrade` aktualisiert installierte IDEs) | 1-Befehl-MCP (`cos`, `67` Tools), `16` native `/cns*`-Slash-Befehle (inkl. `/cns-panel`, `/cns-flow`, `/cns-govern`) + `17` Skills & schlanke Verweisregel |
 
 ```sh
 # 10-Sekunden-Onboarding via uvx (schreibgeschütztes X-Ray vorab mit --dry-run prüfen)
 uvx swarmcns init --dry-run
 
 # Einfache Installation — vollständige SwarmCNS-Laufzeit, kein Beispiel-Epic (empfohlen für bestehende Repos)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 
-# Starter-Installation — vollständige SwarmCNS-Laufzeit + 4-Karten-Onboarding-Beispiel-Epic (specs/EPIC_000_EOS)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+# Starter-Installation — vollständige SwarmCNS-Laufzeit + 4-Karten-Onboarding-Beispiel-Epic (specs/EPIC_000_CNS)
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # Optionale Domain-Module (wiederholbar)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 
-# Optionale globale vertrauenswürdige CLI (~/.eos/bin/eos) für Portfolio-Modus & Verifikation externer Repos
-python3 /path/to/eos/scripts/install_global.py
+# Optionale globale vertrauenswürdige CLI (~/.cns/bin/cns) für Portfolio-Modus & Verifikation externer Repos
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
-Füge die lokal von SwarmCNS erzeugten Verzeichnisse und Lock-Dateien zur `.gitignore` deines Repositories hinzu (oder führe `python3 eos/epic.py doctor --fix-gitignore` aus), damit flüchtiger Board-Zustand niemals Commits verschmutzt:
+Füge die lokal von SwarmCNS erzeugten Verzeichnisse und Lock-Dateien zur `.gitignore` deines Repositories hinzu (oder führe `python3 cns/epic.py doctor --fix-gitignore` aus), damit flüchtiger Board-Zustand niemals Commits verschmutzt:
 
 ```gitignore
-.eos-site/
-.eos-chat/
-.eos-board/
-.eos-local/
-**/.eos.lock
-eos/eos_local_streams.yaml
+.cns-site/
+.cns-chat/
+.cns-board/
+.cns-local/
+**/.cns.lock
+cns/cns_local_streams.yaml
 ```
 
-Folge anschließend **Section 1 (Localization Checklist)** in `eos/CNS_AGENT_RULES.md` und integriere `AGENTS.eos.example.md` in die Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/eos.mdc`), und führe dann `python3 eos/epic.py check-rules --strict` aus, um sicherzustellen, dass keine Regelkonflikte bestehen. Konfiguriere reibungslose Allow/Deny-Terminal-Presets (und optional lokalen Grok-Bot-Zugriff) über [Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md) und lies den [Installationsleitfaden](../../docs/INSTALLATION.md) für alle Konfigurationsdetails.
+Folge anschließend **Section 1 (Localization Checklist)** in `cns/CNS_AGENT_RULES.md` und integriere `AGENTS.cns.example.md` in die Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/cns.mdc`), und führe dann `python3 cns/epic.py check-rules --strict` aus, um sicherzustellen, dass keine Regelkonflikte bestehen. Konfiguriere reibungslose Allow/Deny-Terminal-Presets (und optional lokalen Grok-Bot-Zugriff) über [Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md) und lies den [Installationsleitfaden](../../docs/INSTALLATION.md) für alle Konfigurationsdetails.
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
@@ -107,18 +107,18 @@ Folge anschließend **Section 1 (Localization Checklist)** in `eos/CNS_AGENT_RUL
 
 Du musst Low-Level-Befehle wie `claim`, `comment` oder `release` nicht von Hand eingeben — deine Coding-Agenten führen sie automatisch aus, sobald `CNS_AGENT_RULES.md` in dein Tool eingebunden ist. Für Menschen besteht der echte Tag-1-Ablauf aus nur vier Schritten:
 
-1. **SwarmCNS installieren & Agentenregeln einbinden:** Nutze **Option A (1 Prompt)** oben oder führe den manuellen Installer aus Abschnitt 2 aus, füge die `.gitignore`-Zeilen hinzu, verweise in der Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/eos.mdc`) auf `eos/CNS_AGENT_RULES.md` und konfiguriere optional Terminal-Allowlists über den [Leitfaden für Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md).
+1. **SwarmCNS installieren & Agentenregeln einbinden:** Nutze **Option A (1 Prompt)** oben oder führe den manuellen Installer aus Abschnitt 2 aus, füge die `.gitignore`-Zeilen hinzu, verweise in der Anweisungsdatei deines Tools (`AGENTS.md`, `CLAUDE.md` oder `.cursor/rules/cns.mdc`) auf `cns/CNS_AGENT_RULES.md` und konfiguriere optional Terminal-Allowlists über den [Leitfaden für Agenten-Berechtigungen](../../docs/AGENT_PERMISSIONS.md).
 2. **Ein bestehendes Repo übernehmen — oder ein neues Projekt mit deinem Agenten planen:**
    - **Bestehendes Repository:** Füge [instructions/ADOPT_EXISTING_REPO_PROMPT.md](../../instructions/ADOPT_EXISTING_REPO_PROMPT.md) in deinen Coding-Agenten ein, damit er deine vorhandenen PRDs, deine Roadmap und deinen Code einliest und aktive Arbeit sauber in SwarmCNS-Epics strukturiert, ohne vorhandene Dokumente umzubenennen ([Handbuch zur Übernahme eines bestehenden Repos](../../docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **Neues Projekt:** Beschreibe, was du baust, und lass deinen Coding-Agenten dein erstes Epic, deine Specs und deine Arbeitskarten erstellen — inklusive eines **Crucible** (parallele Spezialisten-Architektur-/Sicherheits-Review) oder des integrierten `hardened-epic`-Blueprints von SwarmCNS, wann immer ein Design hohe Anforderungen hat ([Handbuch für Best Practices & Crucibles](../../docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).
-3. **Das Live-Dashboard öffnen:** Starte das lokale beschreibbare Dashboard (oder den Multi-Repo-Portfolio-Modus über `~/.eos/bin/eos` nach Ausführung von `scripts/install_global.py`), um deinen Plan zu prüfen, die Kanban-Warteschlange per Drag-and-Drop zu priorisieren, in den **Einstellungen** zwischen **14 Sprachen (einschließlich vollständigem RTL für Arabisch und Hebräisch)** zu wechseln, jeden Tab mit **`↗ Pop Out`** in ein Multi-Monitor-Fenster auszulagern und offene Entscheidungen freizugeben:
+3. **Das Live-Dashboard öffnen:** Starte das lokale beschreibbare Dashboard (oder den Multi-Repo-Portfolio-Modus über `~/.cns/bin/cns` nach Ausführung von `scripts/install_global.py`), um deinen Plan zu prüfen, die Kanban-Warteschlange per Drag-and-Drop zu priorisieren, in den **Einstellungen** zwischen **14 Sprachen (einschließlich vollständigem RTL für Arabisch und Hebräisch)** zu wechseln, jeden Tab mit **`↗ Pop Out`** in ein Multi-Monitor-Fenster auszulagern und offene Entscheidungen freizugeben:
 
 ```sh
 # Einzel-Repository-Dashboard (nur Loopback 127.0.0.1)
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # Multi-Repo-Portfolio-Dashboard (erfordert scripts/install_global.py)
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
 4. **Deinen Coding-Agenten oder parallele Agenten starten:** Weise deinen Coding-Agenten an — oder starte eine parallele Multi-Agenten-Aufgabe (etwa Claude Code / Codex / Cursor-Subagenten, Antigravity `/swarm` oder einen Multi-IDE-Metaswarm) —, bereite Arbeit aus `specs/CNS_HOME.md` auszuführen. Deine Agenten übernehmen im Hintergrund automatisch Karten, deklarieren Dateibereiche, posten Board-Updates, hashen Nachweise und führen strikte Validierungen aus.
@@ -150,29 +150,29 @@ python3 framework/epic.py site serve --writable --repo examples/showcase-demo --
 
 Das Hinzufügen von `--writable` schaltet Drag-to-Prioritize-Kanban-Sortierung, universelle Kartenaktionen und Sperren zur Unveränderlichkeit übernommener Karten (`HTTP 409`) frei. Für eine Klick-für-Klick-Tour sowie das 30-Sekunden-Multi-IDE-Collision-Lab siehe das [Handbuch für Demo Project & Collision Lab](../../docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md).
 
-Um eine bestehende Installation in einem ruhigen Zeitfenster zu aktualisieren (wenn kein Agent aktiv `_eos/` verändert), hol dir das neueste SwarmCNS und führe den schnellen Ein-Befehl-Upgrader aus:
+Um eine bestehende Installation in einem ruhigen Zeitfenster zu aktualisieren (wenn kein Agent aktiv `_cns/` verändert), hol dir das neueste SwarmCNS und führe den schnellen Ein-Befehl-Upgrader aus:
 
 ```sh
 # 1. Hol dir das neueste SwarmCNS-Release (oder `pip install -U swarmcns`, falls per PyPI installiert)
-git -C /path/to/eos pull
+git -C /path/to/swarmcns pull
 
 # 2. Framework-Code, Assets, Regeln, schnellen Doctor und Repo-bezogene 7-Tage-FinOps-Telemetrie aktualisieren
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
 
 # 3. Die Global Trusted CLI und installierte IDE-Plugins aktualisieren
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins
 
 # 4. Starte dein lokales Dashboard neu, um die aktualisierte UI und den 1-Klick-Button „IDE-Kosten importieren“ zu laden
-cd /path/to/your-repo && python3 eos/epic.py site serve --writable
+cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 ```
 
-Der Upgrader prüft `eos/EOS_MANIFEST.json` auf lokale Änderungen und aktive `in_progress`-Übernahmen (blockiert unsicheres Überschreiben, sofern nicht `--force` übergeben wird), führt den schnellen **Post-Upgrade Doctor** mit `--no-epics` aus und aktualisiert automatisch die Repo-bezogene FinOps-Nutzungstelemetrie (`--no-ingest` zum Überspringen; führe jederzeit `python3 eos/epic.py doctor` für die vollständige Epic-für-Epic-Validierung aus).
+Der Upgrader prüft `cns/CNS_MANIFEST.json` auf lokale Änderungen und aktive `in_progress`-Übernahmen (blockiert unsicheres Überschreiben, sofern nicht `--force` übergeben wird), führt den schnellen **Post-Upgrade Doctor** mit `--no-epics` aus und aktualisiert automatisch die Repo-bezogene FinOps-Nutzungstelemetrie (`--no-ingest` zum Überspringen; führe jederzeit `python3 cns/epic.py doctor` für die vollständige Epic-für-Epic-Validierung aus).
 
 | Durch `--upgrade` aktualisiert | Durch `--upgrade` strikt bewahrt |
 | :--- | :--- |
-| Framework-Laufzeit (`eos/*.py`) und Vorlagen | `eos/eos_repo_config.yaml` und `eos/eos_local_streams.yaml` |
-| Statische Dashboard-Assets (`eos/site_assets/`) | `eos/ENV_PREFIX` und benutzerdefinierte `eos/footers/` |
-| `eos/CNS_AGENT_RULES.md` und `eos/EPIC_DEVELOPMENT_DISCIPLINE.md` | Bestehende `AGENTS.md`, `CLAUDE.md` sowie alle `_eos/`-Karten/Entscheidungen |
+| Framework-Laufzeit (`cns/*.py`) und Vorlagen | `cns/cns_repo_config.yaml` und `cns/cns_local_streams.yaml` |
+| Statische Dashboard-Assets (`cns/site_assets/`) | `cns/ENV_PREFIX` und benutzerdefinierte `cns/footers/` |
+| `cns/CNS_AGENT_RULES.md` und `cns/EPIC_DEVELOPMENT_DISCIPLINE.md` | Bestehende `AGENTS.md`, `CLAUDE.md` sowie alle `_cns/`-Karten/Entscheidungen |
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
@@ -188,17 +188,17 @@ Der Solo-Modus läuft ohne Sicherheitszeremonie, ohne Einladungen und ohne Conta
 
 ```sh
 # 1. SwarmCNS + Starter-Epic einmalig installieren
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # 2. Lokales beschreibbares Dashboard starten (nur Loopback 127.0.0.1)
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # 3. Nächste Karte auswählen, übernehmen, nach Abschluss freigeben, Checkpoint setzen und Aktualität prüfen
-python3 eos/epic.py ready --epic specs/EPIC_000_EOS
-python3 eos/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_EOS
-python3 eos/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_EOS
-python3 eos/epic.py checkpoint --epic specs/EPIC_000_EOS
-python3 eos/epic.py stale --strict
+python3 cns/epic.py ready --epic specs/EPIC_000_CNS
+python3 cns/epic.py claim S1-01 --agent solo --epic specs/EPIC_000_CNS
+python3 cns/epic.py release S1-01 --agent solo --status done --note "Tests green" --epic specs/EPIC_000_CNS
+python3 cns/epic.py checkpoint --epic specs/EPIC_000_CNS
+python3 cns/epic.py stale --strict
 ```
 
 ### Runbook 2 — Lokaler Multi-IDE-Swarm / Metaswarm (gleicher Rechner, keine Einladungen)
@@ -207,40 +207,40 @@ Lasse Antigravity `/swarm`, Claude Code, Codex und Grok Build (Cursor) gleichzei
 
 ```sh
 # 1. Noch nicht erstellte Pfade atomar reservieren, dann Karten übernehmen, bevor Worker gestartet werden
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
-python3 eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py claim S1-01 --agent antigravity-coord --epic specs/EPIC_001_APP --owns-paths src/api/auth.py --branch feat/s1-01
+python3 cns/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/ui/login.tsx --branch feat/s1-02
 
 # 2. Über IDEs/Chats hinweg koordinieren, aktive Epics direkt steuern, reaktiv warten oder Sentinels setzen
-python3 eos/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
-python3 eos/epic.py check-rules --strict
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py board post --from antigravity-coord --to @claude-code-1 --kind question --card S1-01 --message "Freeze auth schema?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth schema freeze"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py check-rules --strict
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
 ```
 
 ### Runbook 3 — Verteilter / Community-Team-Swarm + einbettbares Portal
 
-Einzel-Repositories und der `team.leader` behalten null Reibung. Beim Beitritt zu einem externen `multi_user`-Metaswarm oder bei der Aufnahme externer Community-Mitwirkender verifiziert SwarmCNS die Repository-Integrität über eine schreibgeschützte CLI außerhalb des Repos (`~/.eos/bin/eos`), erzwingt Container-Sandboxing, deckelt Tagesausgaben und exportiert rein auf Allowlists basierende öffentliche Status-Widgets ([Sicherheitsmodell](../../SECURITY.md) · [Handbuch für das Community-Swarm-Portal](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)).
+Einzel-Repositories und der `team.leader` behalten null Reibung. Beim Beitritt zu einem externen `multi_user`-Metaswarm oder bei der Aufnahme externer Community-Mitwirkender verifiziert SwarmCNS die Repository-Integrität über eine schreibgeschützte CLI außerhalb des Repos (`~/.cns/bin/cns`), erzwingt Container-Sandboxing, deckelt Tagesausgaben und exportiert rein auf Allowlists basierende öffentliche Status-Widgets ([Sicherheitsmodell](../../SECURITY.md) · [Handbuch für das Community-Swarm-Portal](../../docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)).
 
 ```sh
-# 1. Globale vertrauenswürdige CLI einmalig aus dem offiziellen swarmcns/swarmcns installieren (~/.eos/bin/eos)
-python3 /path/to/eos/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
+# 1. Globale vertrauenswürdige CLI einmalig aus dem offiziellen swarmcns/swarmcns installieren (~/.cns/bin/cns)
+python3 /path/to/swarmcns/scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 # 2. Jeden externen Checkout verifizieren, BEVOR du ihn in einer KI-IDE öffnest
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 3. Über Leader-Einladung beitreten (aktiviert require_sandbox: true & konservative Quoten) und in der Sandbox arbeiten
-~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
-~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
-~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
-~/.eos/bin/eos usage show --repo /path/to/external-repo
+~/.cns/bin/cns team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.cns/bin/cns sandbox init-devcontainer --repo /path/to/external-repo
+~/.cns/bin/cns sandbox shell --repo /path/to/external-repo
+~/.cns/bin/cns usage show --repo /path/to/external-repo
 
 # 4. Community-Mitwirkenden-Bewerbungen (Opt-in) und öffentliches Zero-PII-Embed-Portal nur mit Allowlist
-python3 eos/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
-python3 eos/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
-python3 eos/epic.py team applications --status pending
-python3 eos/epic.py site export-public --out .eos-public --with-embed
+python3 cns/epic.py team apply --request-challenge --github octocat --ssh-pub ~/.ssh/id_ed25519.pub
+python3 cns/epic.py team apply --github octocat --ssh-pub ~/.ssh/id_ed25519.pub --challenge CHG-1 --sig challenge.sig --statement "Proof worker"
+python3 cns/epic.py team applications --status pending
+python3 cns/epic.py site export-public --out .cns-public --with-embed
 ```
 
 Native **Cloud-Agenten** (Cognition Devin, OpenHands, Grok Build / Cursor Cloud, OpenAI Codex Cloud, GitHub Codespaces) und **elastische Cloud-Docker-/GPU-Metaswarm-Worker-Knoten** werden automatisch über Root-eigene Container-Marker erkannt ([Handbuch für Cloud-Worker & Sandbox](../../docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox-Beispiele](../../examples/zero-trust-sandbox/README.md)).
@@ -251,23 +251,23 @@ Skaliere 5–100+ Agenten über eine Lean-4-Formalisierungskampagne hinweg — m
 
 ```sh
 # Optionales lean-Modul installieren, Kampagnen-Blueprint anwenden und Beweiskarten synchronisieren
-python3 /path/to/eos/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
-python3 eos/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
-python3 eos/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
-python3 eos/epic.py lean status --epic specs/EPIC_001_PRV
-python3 eos/epic.py lean audit --epic specs/EPIC_001_PRV --strict
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/lean-repo --upgrade --with-module lean
+python3 cns/epic.py blueprint apply lean-proof-campaign --epic specs/EPIC_001_PRV --var goal_theorem=TheoremA
+python3 cns/epic.py lean sync --epic specs/EPIC_001_PRV --lean-root src --goals TheoremA
+python3 cns/epic.py lean status --epic specs/EPIC_001_PRV
+python3 cns/epic.py lean audit --epic specs/EPIC_001_PRV --strict
 ```
 
 ### Runbook 5 — Generalisiertes AutoResearch / Eval-Ratchet (`--with-module experiments`)
 
-Führe mechanische Orakel-Optimierungsschleifen im Karpathy-Stil (`greedy` oder Top-$k$-`beam`) mit einem per SHA-256 gesperrten Evaluationsskript, zerstörungsfreier Discard-Wiederherstellung und einem Append-Only-Leaderboard in `_eos/experiments/ledger.jsonl` aus ([Handbuch für Experimente & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
+Führe mechanische Orakel-Optimierungsschleifen im Karpathy-Stil (`greedy` oder Top-$k$-`beam`) mit einem per SHA-256 gesperrten Evaluationsskript, zerstörungsfreier Discard-Wiederherstellung und einem Append-Only-Leaderboard in `_cns/experiments/ledger.jsonl` aus ([Handbuch für Experimente & AutoResearch](../../docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)).
 
 ```sh
 # Optionales experiments-Modul installieren, autoresearch-Blueprint anwenden und eine Eval-Welle ausführen
-python3 /path/to/eos/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
-python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
-python3 eos/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_002_EXP
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
+python3 cns/epic.py blueprint apply autoresearch --epic specs/EPIC_002_EXP --var metric_name=val_loss
+python3 cns/epic.py exp evaluate --epic specs/EPIC_002_EXP --wave 1 --strategy beam --beam-width 3
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_002_EXP
 ```
 
 ### Runbook 6 — Metaswarm Master Orchestrator / Chief of Staff & Alarm-Bridges
@@ -276,40 +276,40 @@ Verbinde **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Co
 
 ```sh
 # 1. MCP-Konfiguration auf Benutzerebene erzeugen (niemals eine repo-lokale .mcp.json committen)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client codex
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
 
 # 2. Outer-Loop Master Orchestrator (Watchdog-Tick, Worktree-Konfliktentscheidung, Skeptic QA)
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
-python3 eos/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator adjudicate --epic specs/EPIC_001_APP --json
+python3 cns/epic.py orchestrator skeptic --epic specs/EPIC_001_APP --json
 
 # 3. Multi-Repo-Portfolio-Dashboard + optionale Browser-Desktop-Alarme (🔔 Alerts)
-python3 eos/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
+python3 cns/epic.py site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos /path/to/repo-a --port 8765
 ```
 
 | MCP-Profil | Tool-Anzahl | Fähigkeiten & Sicherheitsgrenzen |
 | :--- | :--- | :--- |
 | **`readonly`** | `33` Tools | Status, bereite Warteschlange, Kartenlesen, `O(N)`-GraphRAG-Abfrage (`eos_recall_related`), Backlog-Hygiene & Batch-Vorschauen (`eos_backlog_hygiene`, `eos_bulk_preview`), Personas-/Teams-/Workflow-Inspektion (`eos_personas_catalog`, `eos_teams_list`, `eos_workflows_list`, `eos_workflow_plan`), Modell-Router- & Skill-Katalog-Status (`eos_models_status`, `eos_skills_catalog_search`), Cross-Repo-Status (`eos_cross_repo_status`), `L0..L4`-Prüfung (`eos_mandate_check_change`), Nur-Lese-Status für Autopilot/Reflex/Skills, PR Proof Gate (`eos_check_pr_proof`), Inspektion verknüpfter Worktrees, FinOps-Leaderboard, Dirty-Worktree-Diffs, Suche, Board-Snapshot, Trust-/Nutzungsprüfungen, Regel-/Sentinel-/Orchestrator-Ticks, Webhook-Status, PII-geschwärztes `eos_ops_due` und `8` datenschutzgefilterte `eos://`-Ressourcen. |
-| **`owner_readonly`** | `33` Tools | Dieselben `33` Nur-Lese-Tools plus vom Owner autorisierter Privatstream-Lesezugriff für persönliche Remote-Assistenten über Loopback-HTTP-MCP (`eos mcp serve --transport http`). |
+| **`owner_readonly`** | `33` Tools | Dieselben `33` Nur-Lese-Tools plus vom Owner autorisierter Privatstream-Lesezugriff für persönliche Remote-Assistenten über Loopback-HTTP-MCP (`cns mcp serve --transport http`). |
 | **`inbox_only`** | `1` Tool | Blinde Nur-Schreiben-Aufnahme `eos_intake_add` (`inbox_intake`) für Cloudflare Email Worker, das private Backoffice `support@swarmcns.ai`, Google Workspace Gemini und Slack/Discord-Bots; verweigert alle `read`-, `cos_write`-, `execution_claim`- und `resources/list`-Zugriffe. |
 | **`cos`** *(Standard)* | `67` Tools | Ergänzt Quarantäne-Aufnahme (`eos_intake_add`), quarantinierte externe Skill-Vorschläge (`eos_skills_propose_external`), Karten/Bugs/Kommentare, atomare Backlog-Hochstufung (`eos_promote_card`), Worktree-GC (`eos_worktree_gc`), Archive-before-Reset-Rewind (`eos_rewind_card`), globalen `<= 5s`-Kill-Switch (`eos_kill_switch_trigger`), Policy-Vorschläge, `DEC-*`-Auflösung, `wait-human`, reversibles Archivieren/Papierkorb, `$0`-Antwortentwürfe, Owner-E-Mail-to-CoS, Owner-Inbox-Direktiven, Board-Posts, Pause/Resume, Sentinels, Konfliktentscheidung, Skeptic QA und Checkpoints. |
 | **`full`** | `69` Tools | Ergänzt `eos_claim` und `eos_release`; typisierte Metadaten `effect_class` und `outcome_state` (Protokoll `2025-06-18`) mit allen Sicherheits-, Verfassungs- und Kontingent-Gates sowie in allen `5` Profilen gesperrten `HUMAN_ONLY_ESCAPE_TOOLS`. |
 
-- **Strikter Non-Autopilot-Zero-Tax-Standard + Opt-in-Governance:** SwarmCNS verursacht keinerlei Governance-Overhead oder `DOC-19`-Warnungen, bis du Governance per `/cns-govern` oder `eos/mandates.yaml` aktivierst (geschützt durch die agenten-unveränderliche `Layer 0.5`-SwarmCNS-KI-Verfassung, 9 Mandatsvorlagen, 8 monotone Regler und Causal Decision Rollback). Siehe das [Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
+- **Strikter Non-Autopilot-Zero-Tax-Standard + Opt-in-Governance:** SwarmCNS verursacht keinerlei Governance-Overhead oder `DOC-19`-Warnungen, bis du Governance per `/cns-govern` oder `cns/mandates.yaml` aktivierst (geschützt durch die agenten-unveränderliche `Layer 0.5`-SwarmCNS-KI-Verfassung, 9 Mandatsvorlagen, 8 monotone Regler und Causal Decision Rollback). Siehe das [Handbuch zum autonomen Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md).
 
 > [!TIP]
 > **Intelligentes 3-Stufen-Modell-Routing (vor dem Aktivieren von kontinuierlichem Autopilot):** Immer deine Entscheidung — um kontinuierliche unbeaufsichtigte Läufe schnell und kosteneffizient zu halten, ohne Architektur- oder Verifikationsqualität zu opfern, kombiniere drei Stufen:
-> 1. **Deterministische `$0`-Schicht:** Nutze `eos reflex` und `wake_on:`-Trigger für Polling, Triage und Ereignisfilterung (`$0` LLM-Tokens).
-> 2. **Lokale oder kostenoptimierte gehostete Modelle für Endlosschleifen:** Erwäge, lange unbeaufsichtigte `eos dispatch`-Autopilot-Schleifen auf lokal gehostete Modelle (**Ollama**, **LM Studio**, **vLLM**) oder günstige gehostete Modelle (**DeepSeek**, **OpenRouter** Flash/mini) statt auf teure Frontier-Modelle zu routen.
+> 1. **Deterministische `$0`-Schicht:** Nutze `cns reflex` und `wake_on:`-Trigger für Polling, Triage und Ereignisfilterung (`$0` LLM-Tokens).
+> 2. **Lokale oder kostenoptimierte gehostete Modelle für Endlosschleifen:** Erwäge, lange unbeaufsichtigte `cns dispatch`-Autopilot-Schleifen auf lokal gehostete Modelle (**Ollama**, **LM Studio**, **vLLM**) oder günstige gehostete Modelle (**DeepSeek**, **OpenRouter** Flash/mini) statt auf teure Frontier-Modelle zu routen.
 > 3. **Frontier-Modelle für wirkungsvolle Entscheidungen:** Reserviere Frontier-Modelle für Architektur (`/cns-design`), komplexes Datei-übergreifendes Debugging und unabhängige Cross-Model-`@verifier`-Audits (`Writer != Auditor`). Siehe das [Handbuch für Autopilot, Reflexe, Skills & ACP](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md).
 
 - **Echtzeit-Alarme:** Klicke in der Dashboard-Kopfzeile auf **`🔔 Alerts`** für Browser-Desktop-Benachrichtigungen bei neuen Entscheidungen, Sentinels, Pausen und 100-%-Epic-Abschlüssen. Kombiniere OpenClaw-Chat-Relays (Telegram, WhatsApp, Slack, Discord) oder geplante E-Mail-Zusammenfassungen mit `cos_daily_briefing` und `eos_ops_due`.
@@ -339,7 +339,7 @@ python3 scripts/export_cns_tables_to_lean.py --check
 python3 framework/epic.py sim-lab --json
 ```
 
-**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`93` F&A), entdecke die [45 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Workflows, Teams, Personas & dialektische Panels](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Quality Gates, Remote-Leases & Contributor-Fork-Modus](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Breakthrough Discovery & dialektische Panels](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Modell-Routing & API-Schlüssel](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Hintergrunddienste & Autostart (`eos service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/cns-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `eos rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@swarmcns.ai`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
+**Nächste Schritte:** Stöbere durch die [FAQ](../../docs/FAQ.md) (`93` F&A), entdecke die [45 Betriebshandbücher](../../docs/handbooks/README.md) (einschließlich [Workflows, Teams, Personas & dialektische Panels](../../docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md), [Quality Gates, Remote-Leases & Contributor-Fork-Modus](../../docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md), [Breakthrough Discovery & dialektische Panels](../../docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md), [Modell-Routing & API-Schlüssel](../../docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md), [Hintergrunddienste & Autostart (`cns service`)](../../docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md), [Autonomer Projektlebenszyklus](../../docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md), [Community- & Support-Control-Plane](../../docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md), [Git-native Knowledge Factory](../../docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md), [Posteingangs-Triage & Dual-E-Mail-Bridge](../../docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md), [Hot-Path-Profiling & Speedup](../../docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md), [Rigorose Designmethodik (`/cns-design`)](../../docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md), [SRE & Incident Ops](../../docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md), [Autopilot, Reflex-Baum, Skills & ACP (`v1.7.0`)](../../docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md), [Recall, Trigger & Bake-offs (`v1.6.0`)](../../docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md), [PR Proof Packets & Vertrauen](../../docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md), [Cross-Model-Verifikation & Skeptic](../../docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md), [Worktree & `cns rewind`](../../docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md), [Terminal Control Room & FinOps](../../docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md), [Power-Workflows (`v1.5.0`)](../../docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md), [Tracker- & CRM-Bridge](../../docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md), [CRM & Business Operations](../../docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) und [Autonome Bot-Flotte & Company Ops](../../docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)) oder lies die [Agenten-Terminal-Berechtigungen](../../docs/AGENT_PERMISSIONS.md), das [Sicherheitsmodell](../../SECURITY.md) (privater Support: `support@swarmcns.ai`) und den [Architekturleitfaden](../../docs/ARCHITECTURE.md).
 
 [↑ Nach oben](#inhaltsverzeichnis)
 
@@ -347,238 +347,238 @@ python3 framework/epic.py sim-lab --json
 
 ## 6. CLI-Spickzettel
 
-Deine Coding-Agenten führen die meisten der folgenden Karten-Lebenszyklus-Befehle automatisch aus, sobald `eos/CNS_AGENT_RULES.md` eingebunden ist. Halte diesen Abschnitt griffbereit, wann immer du Dashboards starten, Arbeit direkt steuern, Gesundheits-/Sicherheitsprüfungen ausführen, Metaswarms koordinieren oder Automatisierungen skripten möchtest.
+Deine Coding-Agenten führen die meisten der folgenden Karten-Lebenszyklus-Befehle automatisch aus, sobald `cns/CNS_AGENT_RULES.md` eingebunden ist. Halte diesen Abschnitt griffbereit, wann immer du Dashboards starten, Arbeit direkt steuern, Gesundheits-/Sicherheitsprüfungen ausführen, Metaswarms koordinieren oder Automatisierungen skripten möchtest.
 
 ### Dashboard, Multi-Repo-Portfolio & öffentlicher Export
 
 ```sh
 # Schreibgeschütztes oder beschreibbares lokales Dashboard starten (strikt Loopback 127.0.0.1)
-python3 eos/epic.py site serve --port 8765
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # Mehrere Repositories in einem Multi-Repo-Portfolio-Umschalter bereitstellen
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
 # Statischen Single-File-HTML-Snapshot, Zero-CDN-Build-Replay + SVG-Karte oder öffentliches Fortschrittsportal nur mit Allowlist bauen
-python3 eos/epic.py site build --out .eos-site/index.html
-python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
-python3 eos/epic.py site export-public --out ./public-status --with-embed
+python3 cns/epic.py site build --out .cns-site/index.html
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
+python3 cns/epic.py site export-public --out ./public-status --with-embed
 ```
 
 ### Epic- & Karten-Lebenszyklus (was Agenten automatisch ausführen)
 
 ```sh
 # Neues Epic anlegen oder prüfen, was gerade bereit ist
-python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
-python3 eos/epic.py ready --epic specs/EPIC_001_APP --score
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 cns/epic.py ready --epic specs/EPIC_001_APP --score
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
 # Arbeitskarten, `< 3s`-Fast-Path-Privatkarten, erstklassige Bugs anlegen oder doppelte Offline-IDs neu nummerieren
-python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
-python3 eos/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
-python3 eos/epic.py backlog hygiene
-python3 eos/epic.py bulk --all-epics
-python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
-python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 cns/epic.py new --private --auto-id --title "Capture partner idea" --scope "Draft notes" --acceptance "Reviewed" --json
+python3 cns/epic.py backlog hygiene
+python3 cns/epic.py bulk --all-epics
+python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
 # Atomar mit deklariertem Dateibesitz übernehmen (optional mit eigenem Geschwister-Worktree), kommentieren, zurückspulen (Rewind), freigeben, Backlog-Einträge hochstufen und Checkpoint setzen
-python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
-python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
-python3 eos/epic.py worktree list
-python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
-python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
-python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
-python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
+python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
 ### Templates, Blueprints & Owner Inbox
 
 ```sh
 # Integrierte Kartenvorlagen durchsuchen und anwenden (crucible, formal-verify, cold-eye-align, visual-qa, ...)
-python3 eos/epic.py template list
-python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+python3 cns/epic.py template list
+python3 cns/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
 # Atomare Multi-Karten-Schleifen-Blueprints durchsuchen und ausrollen (hardened-epic, product-onramp, breakthrough-discovery, dialectical-panel, ...)
-python3 eos/epic.py blueprint list
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
-python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
-python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
+python3 cns/epic.py blueprint list
+python3 cns/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 cns/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 cns/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
-# Menschliche Direktiven in _eos/OWNER_INBOX.md einreihen oder bestätigen
-python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
-python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
-python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+# Menschliche Direktiven in _cns/OWNER_INBOX.md einreihen oder bestätigen
+python3 cns/epic.py inbox list --epic specs/EPIC_001_APP
+python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
 
 # Isolierte INB-*-Einträge im Stream #1-Posteingang ablegen, per E-Mail synchronisieren oder triagieren
-python3 eos/epic.py intake add --title "Investigate retry spike" --body "Observed 502s on edge relay"
-python3 eos/epic.py intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --confirm
+python3 cns/epic.py intake add --title "Investigate retry spike" --body "Observed 502s on edge relay"
+python3 cns/epic.py intake triage INB-20261209-001 --action promote --to-epic specs/EPIC_001_APP --confirm
 
 # Deklarative cns_factory.yaml-Konfiguration exportieren, planen oder anwenden
-python3 eos/epic.py factory export --output cns_factory.yaml
-python3 eos/epic.py factory plan --file cns_factory.yaml
+python3 cns/epic.py factory export --output cns_factory.yaml
+python3 cns/epic.py factory plan --file cns_factory.yaml
 ```
 
 ### Metaswarm-Board, Reservierungen, Pause / Resume & Absturzwiederherstellung
 
 ```sh
 # Live-Präsenz prüfen, Board-Threads lesen/durchsuchen und IDE-übergreifende oder direkte Epic-Nachrichten posten
-python3 eos/epic.py board status
-python3 eos/epic.py board presence
-python3 eos/epic.py board read --limit 20
-python3 eos/epic.py board search "schema"
-python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
+python3 cns/epic.py board read --limit 20
+python3 cns/epic.py board search "schema"
+python3 cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
 
 # Noch nicht erstellte Epic-Nummern, Karten-IDs oder Dateipfade atomar reservieren
-python3 eos/epic.py board reserve epic --agent antigravity-coord
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py board reservations
-python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reserve epic --agent antigravity-coord
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reservations
+python3 cns/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
 
 # Notfall-Pause / Resume, reaktives Warten auf Pause, zerstörungsfreies Board-Archiv & Git-Sync
-python3 eos/epic.py board pause --message "Hold for schema review"
-python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
-python3 eos/epic.py board resume --message "Schema approved"
-python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
-python3 eos/epic.py board sync
+python3 cns/epic.py board pause --message "Hold for schema review"
+python3 cns/epic.py board watch --agent antigravity-1 --timeout 60
+python3 cns/epic.py board resume --message "Schema approved"
+python3 cns/epic.py board archive --confirm --reason "End of Wave 1"
+python3 cns/epic.py board sync
 
 # Blockierte Sperren prüfen (schreibgeschützt), begrenzte Dirty-Worktree-Diffs anzeigen oder abgestürzte Sperren bereinigen/zurückholen
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
-python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
-python3 eos/epic.py sentinel check wave-1
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py sentinel check wave-1
 ```
 
 ### Gesundheitsprüfungen, Validierung, Regel-Linting & Upgrades
 
 ```sh
 # Post-Upgrade Doctor (standardmäßig schreibgeschützt; Opt-in --fix-gitignore / --clean-junk / --ack)
-python3 eos/epic.py doctor
-python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
-python3 eos/epic.py doctor --ack
+python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
+python3 cns/epic.py doctor --ack
 
 # Strikte Epic-Validierung, PR Proof Gate, Opt-in-Plan-/QA-Gates, Quittungen, Nachweisaktualität, Backlog-Abgleich, Datenschutzprüfungen, Dependency-Hygiene & Regel-Linter
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
-python3 eos/epic.py check-pr --strict
-python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py deps list
-python3 eos/epic.py deps check --scan-imports
-python3 eos/epic.py digest --weekly --days 7
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
-python3 eos/epic.py recall "auth timeout"
-python3 eos/epic.py sim-lab --json
-python3 eos/eos_sim.py --suite extended --json
-python3 eos/epic.py stale --strict --check-backlog
-python3 eos/epic.py stale --backfill
-python3 eos/epic.py check-privacy --strict
-python3 eos/epic.py privacy posture --json
-python3 eos/epic.py audit-public --strict --json
-python3 eos/epic.py privacy install-hook --pre-commit --pre-push
-python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py check-pr --strict
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py plan-gate check S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate check S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py deps list
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout
+python3 cns/epic.py recall "auth timeout"
+python3 cns/epic.py sim-lab --json
+python3 cns/cns_sim.py --suite extended --json
+python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py stale --backfill
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py audit-public --strict --json
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 cns/epic.py check-rules --strict
 
-# 10-Sekunden-Repo-Onboarding, sicher installieren/aktualisieren oder globale vertrauenswürdige CLI (~/.eos/trusted/) auffrischen
-python3 eos/epic.py init --dry-run
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
-python3 /path/to/eos/scripts/install_global.py --upgrade
+# 10-Sekunden-Repo-Onboarding, sicher installieren/aktualisieren oder globale vertrauenswürdige CLI (~/.cns/trusted/) auffrischen
+python3 cns/epic.py init --dry-run
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade
 ```
 
 ### Zero-Trust-Sicherheit, Gerätebudgets, Sandbox & Team-Governance
 
 ```sh
 # Jedes externe Repo über deine schreibgeschützte globale vertrauenswürdige CLI prüfen, BEVOR du es in einer KI-IDE öffnest
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # Trust-Policy, Geräte-Hardwareprofil, Live-Terminal-Control-Room, FinOps-Leaderboard & -Ingestion sowie Docker-Sandbox prüfen
-~/.eos/bin/eos trust status --repo /path/to/external-repo
-~/.eos/bin/eos device detect
-python3 eos/epic.py top --once --json
-python3 eos/epic.py top --portfolio
-~/.eos/bin/eos usage show --repo /path/to/your-repo
-~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
-python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
-python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
-python3 eos/epic.py usage leaderboard --share-card
-python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
-~/.eos/bin/eos sandbox status --repo /path/to/external-repo
-~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
-python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
+~/.cns/bin/cns trust status --repo /path/to/external-repo
+~/.cns/bin/cns device detect
+python3 cns/epic.py top --once --json
+python3 cns/epic.py top --portfolio
+~/.cns/bin/cns usage show --repo /path/to/your-repo
+~/.cns/bin/cns usage show --card S1-01 --repo /path/to/your-repo
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
+python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+~/.cns/bin/cns sandbox status --repo /path/to/external-repo
+~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py lease acquire S1-01 --epic specs/EPIC_001_APP --holder agent-1
 
 # Multi-User-Einladungen, Mitwirkenden-Bewerbungen und Mitgliederverwaltung
-python3 eos/epic.py team invite --github bob --handle bob --role member
-python3 eos/epic.py team applications
-python3 eos/epic.py team kick bob --reason "Rotating access"
+python3 cns/epic.py team invite --github bob --handle bob --role member
+python3 cns/epic.py team applications
+python3 cns/epic.py team kick bob --reason "Rotating access"
 ```
 
 ### Nativer MCP-Server, Master Orchestrator & optionale Module
 
 ```sh
 # Least-Privilege-MCP-Konfiguration für Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, Zed, Goose, Amp, OpenClaw oder VS Code ausgeben oder per stdio bereitstellen
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client zed
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client zed
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --profile cos
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
 # Outer-Loop des Master Orchestrators (Status, Policy-Obergrenze, Watchdog-Tick, Konfliktentscheidung, Skeptic QA)
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
 
 # Optionale Module (sofern per --with-module aktiviert), Autopilot/Reflex/Skills/ACP, signierte Webhooks, IDE-Plugins & UI-Highlight-Decks
-python3 eos/epic.py autopilot status --json
-python3 eos/epic.py autopilot budget --json
-python3 eos/epic.py reflex eval --dry-run --json
-python3 eos/epic.py skills list --json
-python3 eos/epic.py kill-switch status --json
-python3 eos/epic.py acp serve --mode readonly --exclude-private
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --dry-run
-python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
-python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
-python3 eos/epic.py gh check-pr --strict
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
-python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
-python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
-python3 eos/epic.py rel init-playbook --profile standard --json
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
-python3 eos/epic.py mandate templates --json
-python3 eos/epic.py mandate constitution --json
-python3 eos/epic.py decide list --status pending --json
-python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
-python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
-python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
-python3 eos/epic.py guard check-cmd "pytest -q" --json
-python3 eos/epic.py guard freeze src/ --reason "Focused debugging"
-python3 eos/epic.py skills context-bill --json
-python3 eos/epic.py skills catalog list
-python3 eos/epic.py models status --json
-python3 eos/epic.py personas list
-python3 eos/epic.py personas catalog
-python3 eos/epic.py teams list
-python3 eos/epic.py workflow list
-python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
-python3 eos/epic.py panel formats --json
-python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
-python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
-python3 eos/epic.py service render --json
-python3 eos/epic.py ops due --days 14
-python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot budget --json
+python3 cns/epic.py reflex eval --dry-run --json
+python3 cns/epic.py skills list --json
+python3 cns/epic.py kill-switch status --json
+python3 cns/epic.py acp serve --mode readonly --exclude-private
+python3 cns/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
+python3 cns/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
+python3 cns/epic.py gh check-pr --strict
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 cns/epic.py lean status --epic specs/EPIC_001_LEN
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py rel init-playbook --profile standard --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate constitution --json
+python3 cns/epic.py decide list --status pending --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_APP --json
+python3 cns/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
+python3 cns/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Focused debugging"
+python3 cns/epic.py skills context-bill --json
+python3 cns/epic.py skills catalog list
+python3 cns/epic.py models status --json
+python3 cns/epic.py personas list
+python3 cns/epic.py personas catalog
+python3 cns/epic.py teams list
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 cns/epic.py panel formats --json
+python3 cns/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+python3 cns/epic.py service render --json
+python3 cns/epic.py ops due --days 14
+python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```
 
 [↑ Nach oben](#inhaltsverzeichnis)

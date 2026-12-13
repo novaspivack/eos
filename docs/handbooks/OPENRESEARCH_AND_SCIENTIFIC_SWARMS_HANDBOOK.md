@@ -34,7 +34,7 @@ Scientific AI campaigns frequently lose reproducibility at the seam between fast
 Research stacks break down when two orchestration tools fight over the same job. **`orx`** and **SwarmCNS** operate at complementary layers with zero overlap:
 
 - **`orx` owns inner-loop experimentation and literature search:** `orx` excels at querying alphaXiv, bioRxiv, and PubMed, managing local SQL experiment trees, dispatching GPU jobs across Slurm, Kubernetes, Modal, Ray, or Hugging Face Jobs, and running per-run `orx-swarm` worktrees.
-- **SwarmCNS owns outer-loop Git memory, evidence provenance, and multi-human governance:** SwarmCNS tracks Git-versioned project specs, append-only scientific and architectural rulings (`_eos/DECISIONS.md`), SHA-256 hash-bound evidence snapshots (`epic.py snapshot` + `epic.py stale --strict`), claim registries (`_eos/audit/claims.yaml`), optional AutoResearch/Lean/theory modules, and signed multi-human coordination.
+- **SwarmCNS owns outer-loop Git memory, evidence provenance, and multi-human governance:** SwarmCNS tracks Git-versioned project specs, append-only scientific and architectural rulings (`_cns/DECISIONS.md`), SHA-256 hash-bound evidence snapshots (`epic.py snapshot` + `epic.py stale --strict`), claim registries (`_cns/audit/claims.yaml`), optional AutoResearch/Lean/theory modules, and signed multi-human coordination.
 
 Because `orx`'s Director manages its own local experiment tree and agent delegation internally, SwarmCNS integrates cleanly alongside it over **MCP (`cos` or `readonly`)** and **`epic.py snapshot`** without competing against `orx-swarm`.
 
@@ -47,8 +47,8 @@ Because `orx`'s Director manages its own local experiment tree and agent delegat
 | Team / Role | Trigger | Practical Outcome with `orx` + SwarmCNS |
 | :--- | :--- | :--- |
 | **ML Research Engineer** | `orx-swarm` completes a 40-run ablation sweep on Modal or Slurm | Pins only `metrics.json` and `ablation.csv` via `epic.py snapshot` into Git while leaving multi-GB weights in cluster storage |
-| **Paper Lead / Co-Authors** | Training script or baseline evaluation updates a week before submission | `epic.py stale --strict` detects the changed SHA-256 snapshot and flags every `done` card and bound claim in `_eos/audit/claims.yaml` |
-| **Multi-IDE Research Lab** | Researchers alternate between Antigravity, Claude Code, Codex, Grok Build (Cursor), and OpenCode | User-global SwarmCNS MCP (`cos` or `readonly`) gives every agent shared access to `_eos/DECISIONS.md` and `ready` queues without repo-local `.mcp.json` traps |
+| **Paper Lead / Co-Authors** | Training script or baseline evaluation updates a week before submission | `epic.py stale --strict` detects the changed SHA-256 snapshot and flags every `done` card and bound claim in `_cns/audit/claims.yaml` |
+| **Multi-IDE Research Lab** | Researchers alternate between Antigravity, Claude Code, Codex, Grok Build (Cursor), and OpenCode | User-global SwarmCNS MCP (`cos` or `readonly`) gives every agent shared access to `_cns/DECISIONS.md` and `ready` queues without repo-local `.mcp.json` traps |
 | **Hybrid Theory & Proof Team** | Conjecture originates in literature, passes an `orx` numerical test, and needs a Lean 4 theorem | Composes `--with-module theory`, `experiments`, and `lean` in one repository with `D-*` decision locks |
 
 [↑ Back to Top](#table-of-contents)
@@ -59,10 +59,10 @@ Because `orx`'s Director manages its own local experiment tree and agent delegat
 
 Suppose a research team is running an ablation study in `specs/EPIC_001_EXP` comparing a new attention kernel against their published baseline:
 
-1. **Verify workspace & lock assumptions:** Before opening an external lab's fork, the lead runs `~/.eos/bin/eos verify-repo --strict --repo /path/to/research-repo`, records fixed dataset splits and hyperparameters in `_eos/DECISIONS.md`, and claims card `S2-01` (`epic.py claim S2-01 --agent lead-researcher --owns-paths paper/results.md`).
+1. **Verify workspace & lock assumptions:** Before opening an external lab's fork, the lead runs `~/.cns/bin/cns verify-repo --strict --repo /path/to/research-repo`, records fixed dataset splits and hyperparameters in `_cns/DECISIONS.md`, and claims card `S2-01` (`epic.py claim S2-01 --agent lead-researcher --owns-paths paper/results.md`).
 2. **Run inner-loop sweeps in `orx`:** The researcher launches `orx up`, letting `orx-swarm` search alphaXiv literature and evaluate candidate runs across GPU workers in its local SQL tree. An exploratory `orx` assistant connected via SwarmCNS MCP `--profile readonly` checks existing decisions without risk of mutating cards.
 3. **Pin winning outputs into Git-tracked SwarmCNS evidence:** Once `orx-run-042` beats the baseline, the agent posts the run summary to the SwarmCNS board and pins both `metrics.json` (`--format json`) and `ablation.csv` (`--format raw`) onto `S2-01` using `epic.py snapshot`. Each artifact receives a deterministic `.snapshot.json` provenance sidecar and SHA-256 hash.
-4. **Verify, release, and guard the paper against drift:** The agent runs `epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q`, releases `S2-01`, checkpoints, and inspects the **Audit** and **Epics** views in the SwarmCNS Dashboard (`epic.py site serve`). Two days later, when a teammate pins a newer `orx` run under the same snapshot name, `epic.py stale --strict` immediately flags `S2-01` and bound manuscript claims in `_eos/audit/claims.yaml` so stale figures never slip into the preprint.
+4. **Verify, release, and guard the paper against drift:** The agent runs `epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q`, releases `S2-01`, checkpoints, and inspects the **Audit** and **Epics** views in the SwarmCNS Dashboard (`epic.py site serve`). Two days later, when a teammate pins a newer `orx` run under the same snapshot name, `epic.py stale --strict` immediately flags `S2-01` and bound manuscript claims in `_cns/audit/claims.yaml` so stale figures never slip into the preprint.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -72,13 +72,13 @@ Suppose a research team is running an ablation study in `specs/EPIC_001_EXP` com
 
 Follow these steps to wire SwarmCNS MCP alongside `orx`, install optional scientific modules, pin winning artifacts, and run the end-to-end research loop.
 
-### Step 1: Install the Global Trusted CLI (`~/.eos/bin/eos`)
+### Step 1: Install the Global Trusted CLI (`~/.cns/bin/cns`)
 
 Install the read-only global trusted runtime once per workstation:
 
 ```sh
-# Install ~/.eos/trusted/ (0444) and ~/.eos/bin/eos once per workstation
-python3 /path/to/eos/scripts/install_global.py
+# Install ~/.cns/trusted/ (0444) and ~/.cns/bin/cns once per workstation
+python3 /path/to/swarmcns/scripts/install_global.py
 ```
 
 ### Step 2: Register SwarmCNS MCP (`--profile cos` or `--profile readonly`)
@@ -87,16 +87,16 @@ Use `--profile cos` when your research assistant should record cards, log `OWNER
 
 ```sh
 # Antigravity, Claude Code, or Cursor (Grok Build) — generate user-level mcpServers JSON
-~/.eos/bin/eos mcp config --repo /path/to/research-repo --profile cos --client antigravity
-~/.eos/bin/eos mcp config --repo /path/to/research-repo --profile cos --client claude
-~/.eos/bin/eos mcp config --repo /path/to/research-repo --profile cos --client cursor
+~/.cns/bin/cns mcp config --repo /path/to/research-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/research-repo --profile cos --client claude
+~/.cns/bin/cns mcp config --repo /path/to/research-repo --profile cos --client cursor
 
 # OpenCode or custom stdio MCP clients — generate generic mcpServers JSON
-~/.eos/bin/eos mcp config --repo /path/to/research-repo --profile readonly --client generic
+~/.cns/bin/cns mcp config --repo /path/to/research-repo --profile readonly --client generic
 ```
 
 > [!TIP]
-> **Keep MCP config user-global:** Never commit `.mcp.json` or `.cursor/mcp.json` inside a shared research repository — `eos verify-repo --strict` flags repo-local MCP files as untrusted execution surfaces.
+> **Keep MCP config user-global:** Never commit `.mcp.json` or `.cursor/mcp.json` inside a shared research repository — `cns verify-repo --strict` flags repo-local MCP files as untrusted execution surfaces.
 
 ### Step 3: Install Optional Scientific Modules (When Needed)
 
@@ -104,7 +104,7 @@ Depending on your research programme, combine SwarmCNS's core evidence engine wi
 
 ```sh
 # Install only the scientific modules your repository actually uses
-python3 /path/to/eos/scripts/install.py \
+python3 /path/to/swarmcns/scripts/install.py \
   --destination /path/to/research-repo \
   --upgrade \
   --with-module theory \
@@ -118,24 +118,24 @@ Run `orx` for inner-loop sweeps, pin winning compact artifacts with `epic.py sna
 
 ```sh
 # 1. Start from live SwarmCNS state (decisions, ready cards, and strict repo integrity)
-~/.eos/bin/eos verify-repo --strict --repo /path/to/research-repo
-python3 eos/epic.py ready --epic specs/EPIC_001_EXP
+~/.cns/bin/cns verify-repo --strict --repo /path/to/research-repo
+python3 cns/epic.py ready --epic specs/EPIC_001_EXP
 
 # 2. Claim the research card and record fixed experimental assumptions in DECISIONS.md
-python3 eos/epic.py claim S2-01 --agent lead-researcher --epic specs/EPIC_001_EXP --owns-paths paper/results.md
+python3 cns/epic.py claim S2-01 --agent lead-researcher --epic specs/EPIC_001_EXP --owns-paths paper/results.md
 
 # 3. Run GPU sweeps in OpenResearch (orx) and export the winning summary artifacts
 orx up
 
 # 4. Pin winning orx JSON metrics and raw CSV/figure artifacts onto S2-01
-python3 eos/epic.py snapshot orx-run-best-metrics \
+python3 cns/epic.py snapshot orx-run-best-metrics \
   --epic specs/EPIC_001_EXP \
   --from-file /path/to/orx-outputs/run_042/artifacts/metrics.json \
   --format json \
   --source "orx-run-042" \
   --card S2-01
 
-python3 eos/epic.py snapshot orx-ablation-table \
+python3 cns/epic.py snapshot orx-ablation-table \
   --epic specs/EPIC_001_EXP \
   --from-file /path/to/orx-outputs/run_042/artifacts/ablation.csv \
   --format raw \
@@ -143,10 +143,10 @@ python3 eos/epic.py snapshot orx-ablation-table \
   --card S2-01
 
 # 5. Verify tests, release, checkpoint, and check for stale paper claims
-python3 eos/epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q
-python3 eos/epic.py release S2-01 --agent lead-researcher --status done --note "Pinned orx-run-042 metrics" --epic specs/EPIC_001_EXP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_EXP
-python3 eos/epic.py stale --strict
+python3 cns/epic.py verify S2-01 --epic specs/EPIC_001_EXP -- python3 -m pytest -q
+python3 cns/epic.py release S2-01 --agent lead-researcher --status done --note "Pinned orx-run-042 metrics" --epic specs/EPIC_001_EXP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_EXP
+python3 cns/epic.py stale --strict
 ```
 
 Commit the pinned evidence snapshots and epic checkpoint cleanly when ready:
@@ -184,8 +184,8 @@ Because `orx` drives the same coding agents developers already run — **Antigra
 | **Antigravity** | Run `python3 scripts/install_plugin.py --target antigravity` or paste `--client antigravity` JSON into your user MCP config. |
 | **Claude Code** | Run `python3 scripts/install_plugin.py --target claude` and merge `cns-mcp.snippet.json` into `~/.claude.json`. |
 | **Grok Build (Cursor)** | Run `python3 scripts/install_plugin.py --target cursor` and merge `cns-mcp.snippet.json` into `~/.cursor/mcp.json`. |
-| **OpenAI Codex** | Run `python3 scripts/install_plugin.py --target codex` and append `cns-mcp.snippet.toml` (`[mcp_servers.eos]`) to `~/.codex/config.toml`. |
-| **OpenCode** | Register the `--client generic` `stdio` server block (`command: ~/.eos/bin/eos`, `args: ["--repo", "/path/to/research-repo", "mcp", "serve", "--profile", "cos"]`) in your OpenCode user config. |
+| **OpenAI Codex** | Run `python3 scripts/install_plugin.py --target codex` and append `cns-mcp.snippet.toml` (`[mcp_servers.cns]`) to `~/.codex/config.toml`. |
+| **OpenCode** | Register the `--client generic` `stdio` server block (`command: ~/.cns/bin/cns`, `args: ["--repo", "/path/to/research-repo", "mcp", "serve", "--profile", "cos"]`) in your OpenCode user config. |
 
 ### `epic.py snapshot` Provenance & Options Reference
 
@@ -205,19 +205,19 @@ GPU runs produce large checkpoints and ephemeral SQL trees that do not belong in
 
 ### Automatic Stale-Claim Detection for Papers & Figures (`stale --strict`)
 
-In active research groups, a training script changes or a newer `orx` run replaces an earlier baseline — yet old numbers and plots linger silently inside a paper draft. SwarmCNS closes that gap by combining `epic.py snapshot`, `epic.py stale --strict`, and `_eos/audit/claims.yaml`.
+In active research groups, a training script changes or a newer `orx` run replaces an earlier baseline — yet old numbers and plots linger silently inside a paper draft. SwarmCNS closes that gap by combining `epic.py snapshot`, `epic.py stale --strict`, and `_cns/audit/claims.yaml`.
 
 #### How Drift Detection Works
 
 1. **Snapshot overwrite detection:** Whenever you re-run `epic.py snapshot orx-run-best-metrics ...` with outputs from a newer `orx` run, the pinned file's SHA-256 hash changes. Running `epic.py stale --strict` immediately flags every `done` card referencing that snapshot so downstream paper tables and figures cannot stay silently green.
-2. **Claim-to-section SHA-256 binding (`_eos/audit/claims.yaml` + `audit_state.py`):** Bind quantitative manuscript claims (`established`, `conditional`, `open`, `refuted`, `superseded`) to exact Markdown sections and pinned snapshot files. When code, derivations, or pinned `orx` metrics change, `audit_state.py` detects the hash mismatch before publication.
+2. **Claim-to-section SHA-256 binding (`_cns/audit/claims.yaml` + `audit_state.py`):** Bind quantitative manuscript claims (`established`, `conditional`, `open`, `refuted`, `superseded`) to exact Markdown sections and pinned snapshot files. When code, derivations, or pinned `orx` metrics change, `audit_state.py` detects the hash mismatch before publication.
 3. **Hardened manuscript receipt chains (`paper_trail.py`):** For preprints and high-rigor submissions, pair snapshot pinning with `paper_trail.py` to separate technical, manuscript, and publication gates cleanly (see the [User Guide](../USER_GUIDE.md#3-optional-hardened-artifact-lifecycle)).
 
 ```sh
 # Verify all pinned evidence hashes and claim freshness before drafting or publishing
-python3 eos/epic.py stale --strict
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_EXP
-python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
+python3 cns/epic.py stale --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_EXP
+python3 cns/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 ```
 
 ### Composing Optional Scientific Modules (`experiments`, `theory`, `lean`)
@@ -225,27 +225,27 @@ python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 | Optional Module | What It Adds to a Scientific Swarm | Key Commands | Full Handbook |
 | :--- | :--- | :--- | :--- |
 | **`theory`** | Typed reasoning edges (`supersedes`, `supports`, `derives_from`, `refutes`, `contradicts`), `IDE-*`/`NOT-*` stages, and derived review signals (`contested`, `undermined`, `stale_premise`). | `modules/theory/relations.py relate \| contested \| chain` | [Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md) |
-| **`experiments`** | Deterministic AutoResearch ratchets (`EXP-*`), locked `eval_script_sha256`, `greedy` or `beam` frontier archive, automatic discard rollback, and append-only `_eos/experiments/ledger.jsonl`. | `epic.py exp evaluate \| compare \| leaderboard` | [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) |
+| **`experiments`** | Deterministic AutoResearch ratchets (`EXP-*`), locked `eval_script_sha256`, `greedy` or `beam` frontier archive, automatic discard rollback, and append-only `_cns/experiments/ledger.jsonl`. | `epic.py exp evaluate \| compare \| leaderboard` | [Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) |
 | **`lean`** | 5–100+ agent Lean 4 proof swarms (`LN-*`), frozen `*Defs.lean`/`*Stmt.lean` locks, axiom/anti-vacuity audits, dead-branch pruning, and Lakefile RCE protection. | `epic.py lean sync \| status \| prune \| audit` | [Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md) |
 
 #### Recommended Split: Discovery → `orx` Sweep → Ratchet / Formal Proof
 
-1. **Frame hypotheses in SwarmCNS (`theory`):** Record conjectures (`IDE-*`), literature notes (`NOT-*` linking arXiv/Zenodo DOIs), and fixed problem assumptions in `_eos/DECISIONS.md`.
+1. **Frame hypotheses in SwarmCNS (`theory`):** Record conjectures (`IDE-*`), literature notes (`NOT-*` linking arXiv/Zenodo DOIs), and fixed problem assumptions in `_cns/DECISIONS.md`.
 2. **Explore at GPU scale in `orx`:** Run literature loops and cluster training sweeps with `orx` / `orx-swarm`, keeping raw checkpoints and local SQL trees outside Git.
 3. **Pin & verify in SwarmCNS (`snapshot` + `experiments` + `lean`):** Pin winning metrics and figures via `epic.py snapshot`, lock deterministic benchmarks with `modules/experiments`, formalize mathematical claims with `modules/lean`, and verify claim freshness with `epic.py stale --strict`.
 
 ### Honest Operational Boundaries
 
-- **Workflow completion (`status: done`) is never scientific truth:** A card marked `done` means the experiment ran and its artifact hash was pinned — never that a hypothesis was proven or ready for external publication. Scientific verdicts belong strictly in `_eos/audit/claims.yaml` or verified Lean 4 kernels (`epic.py lean audit --lake --strict`).
+- **Workflow completion (`status: done`) is never scientific truth:** A card marked `done` means the experiment ran and its artifact hash was pinned — never that a hypothesis was proven or ready for external publication. Scientific verdicts belong strictly in `_cns/audit/claims.yaml` or verified Lean 4 kernels (`epic.py lean audit --lake --strict`).
 - **Keep large datasets and model weights out of Git:** Pin only compact summary JSONs, evaluation CSVs, and publication plots via `epic.py snapshot`. Store multi-gigabyte checkpoints and training corpora in object storage or your `orx` cluster workspace.
-- **Zero-trust external code:** When reviewing another lab's repository or `lakefile.lean`, always inspect with `~/.eos/bin/eos verify-repo --strict --repo <path>` before opening an interactive IDE session.
+- **Zero-trust external code:** When reviewing another lab's repository or `lakefile.lean`, always inspect with `~/.cns/bin/cns verify-repo --strict --repo <path>` before opening an interactive IDE session.
 
 ### Troubleshooting
 
 | Issue | Likely Cause | Fix |
 | :--- | :--- | :--- |
-| `eos verify-repo --strict` flags repo MCP config | `.mcp.json` or `.cursor/mcp.json` committed inside the research repository | Remove repo-local MCP config and register SwarmCNS in your user-global IDE config via `eos mcp config` |
-| `stale --strict` fails after re-running `orx` | Newer `epic.py snapshot` updated the pinned metrics hash while downstream cards or claims stayed `done` | Re-verify affected figures, update `## History` and `_eos/audit/claims.yaml` bindings, and re-checkpoint |
+| `cns verify-repo --strict` flags repo MCP config | `.mcp.json` or `.cursor/mcp.json` committed inside the research repository | Remove repo-local MCP config and register SwarmCNS in your user-global IDE config via `cns mcp config` |
+| `stale --strict` fails after re-running `orx` | Newer `epic.py snapshot` updated the pinned metrics hash while downstream cards or claims stayed `done` | Re-verify affected figures, update `## History` and `_cns/audit/claims.yaml` bindings, and re-checkpoint |
 | `orx` agent mutated SwarmCNS cards unexpectedly | Agent was configured with `--profile cos` instead of `--profile readonly` | Switch exploratory `orx` subagents to `--profile readonly` so only designated coordinator/researcher sessions write SwarmCNS state |
 
 [↑ Back to Top](#table-of-contents)
@@ -254,7 +254,7 @@ python3 eos/audit_state.py lookup --epic specs/EPIC_001_EXP --query "ablation"
 
 ## Related Documentation
 
-- **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — `theory` module relations, `_eos/audit/claims.yaml`, and SHA-256 argument bindings.
+- **[Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)** — `theory` module relations, `_cns/audit/claims.yaml`, and SHA-256 argument bindings.
 - **[Experiments & AutoResearch Handbook](EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md)** — `modules/experiments/`, locked eval scripts, and beam-archive ratchets.
 - **[Large-Scale Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)** — Interface-first proof DAGs, axiom audits, and Lakefile RCE checks.
 - **[Chief of Staff MCP Handbook](CHIEF_OF_STAFF_MCP_HANDBOOK.md)** — Setting up `--profile cos` and `--profile readonly` across IDEs and agent frameworks.

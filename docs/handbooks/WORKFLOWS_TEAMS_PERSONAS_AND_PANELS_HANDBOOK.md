@@ -68,45 +68,45 @@ Suppose a team needs to design, stress-test, and ship a new multi-tenant rate li
 
 ### Step 1: Browse and Opt Into Specialist Personas (`12` Built-In)
 
-Inspect the catalog first (100% read-only), review a persona's `allowed_write_paths` and model tier, and enable only the roles you want in `eos/cns_repo_config.yaml`:
+Inspect the catalog first (100% read-only), review a persona's `allowed_write_paths` and model tier, and enable only the roles you want in `cns/cns_repo_config.yaml`:
 
 ```bash
 # List all 13 built-in specialist personas (plus any repo-local personas)
-python3 eos/epic.py personas catalog
+python3 cns/epic.py personas catalog
 
 # Inspect a specific persona definition and containment rules
-python3 eos/epic.py personas show security_auditor
+python3 cns/epic.py personas show security_auditor
 
-# Preview enabling a persona before writing eos/cns_repo_config.yaml
-python3 eos/epic.py personas enable researcher --research-access related_repos --dry-run
+# Preview enabling a persona before writing cns/cns_repo_config.yaml
+python3 cns/epic.py personas enable researcher --research-access related_repos --dry-run
 
 # Enable one specialist (or pass 'all' to enable the full catalog)
-python3 eos/epic.py personas enable security_auditor
-python3 eos/epic.py personas enable researcher --research-access local_only
+python3 cns/epic.py personas enable security_auditor
+python3 cns/epic.py personas enable researcher --research-access local_only
 
 # Disable a configured persona later if no longer needed
-python3 eos/epic.py personas disable security_auditor
+python3 cns/epic.py personas disable security_auditor
 ```
 
-> **Note:** Inside the SwarmCNS source repository itself, substitute `python3 framework/epic.py` for `python3 eos/epic.py`.
+> **Note:** Inside the SwarmCNS source repository itself, substitute `python3 framework/epic.py` for `python3 cns/epic.py`.
 
 ### Step 2: Inspect and Enable a Named Agent Team (with Optional Human Seats)
 
 Named Teams let you enable a cohesive set of catalog personas in one step and attach a default team roster to epics, workflows, or individual steps:
 
 ```bash
-# List the 5 built-in teams (and any custom teams under eos/templates/teams/)
-python3 eos/epic.py teams list
+# List the 5 built-in teams (and any custom teams under cns/templates/teams/)
+python3 cns/epic.py teams list
 
 # Inspect a team's lead, members, and default workflow
-python3 eos/epic.py teams show core_delivery
+python3 cns/epic.py teams show core_delivery
 
 # Enable all catalog personas referenced by a team (preview first with --dry-run)
-python3 eos/epic.py teams enable core_delivery --dry-run
-python3 eos/epic.py teams enable core_delivery
+python3 cns/epic.py teams enable core_delivery --dry-run
+python3 cns/epic.py teams enable core_delivery
 
 # Attach a team when initializing an epic
-python3 eos/epic.py init-epic --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Rate Limiter" --team core_delivery
+python3 cns/epic.py init-epic --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Rate Limiter" --team core_delivery
 ```
 
 ### Step 3: Run a Hybrid Dialectical Panel (or `/cns-panel`)
@@ -115,13 +115,13 @@ Use `epic.py panel` to inspect formats, preview the generated cards, and materia
 
 ```bash
 # List all 6 panel archetypes, 7 built-in formats, human roles, and turn modes
-python3 eos/epic.py panel formats
+python3 cns/epic.py panel formats
 
 # Preview a 5-round Tiger Team panel where a live human participates as Moderator
-python3 eos/epic.py panel plan --topic "Multi-tenant rate limiter state store" --type tiger_team --format open_dialectic --human-role moderator --turn-mode interactive --rounds 5 --epic specs/EPIC_001_APP
+python3 cns/epic.py panel plan --topic "Multi-tenant rate limiter state store" --type tiger_team --format open_dialectic --human-role moderator --turn-mode interactive --rounds 5 --epic specs/EPIC_001_APP
 
 # Apply the panel cards atomically and auto-enable referenced catalog personas
-python3 eos/epic.py panel apply --topic "Multi-tenant rate limiter state store" --type tiger_team --format open_dialectic --human-role moderator --turn-mode interactive --rounds 5 --epic specs/EPIC_001_APP --enable-personas
+python3 cns/epic.py panel apply --topic "Multi-tenant rate limiter state store" --type tiger_team --format open_dialectic --human-role moderator --turn-mode interactive --rounds 5 --epic specs/EPIC_001_APP --enable-personas
 ```
 
 In interactive AI chat, invoke `/cns-panel` directly to run the moderated `3–10` round dialectic visibly in-thread before persisting Panel Notes and action cards.
@@ -132,20 +132,20 @@ Always run `workflow plan` (or `workflow apply --dry-run`) to inspect the expand
 
 ```bash
 # List available composable workflows (omit blueprint fallbacks with --workflows-only)
-python3 eos/epic.py workflow list --workflows-only
+python3 cns/epic.py workflow list --workflows-only
 
 # Inspect a starter workflow YAML structure
-python3 eos/epic.py workflow show full-sdlc-delivery
+python3 cns/epic.py workflow show full-sdlc-delivery
 
 # Preview the expanded DAG with variable overrides and a team override
-python3 eos/epic.py workflow plan full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --team core_delivery
+python3 cns/epic.py workflow plan full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --team core_delivery
 
 # Dry-run apply first, then materialize atomically under epic_lock
-python3 eos/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --dry-run
-python3 eos/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --enable-personas
+python3 cns/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --dry-run
+python3 cns/epic.py workflow apply full-sdlc-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --enable-personas
 
 # Design-led UI/UX work: direction sprint -> owner pick -> design loop -> hardening -> sign-off
-python3 eos/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --var surface="Quota Dashboard" --team design_studio
+python3 cns/epic.py workflow plan design-to-delivery --epic specs/EPIC_001_APP --var product="Billing API" --var feature="Usage Quotas" --var surface="Quota Dashboard" --team design_studio
 ```
 
 ### Step 5: Evaluate Bounded Loops and `$0` Methodology Recommendations
@@ -154,14 +154,14 @@ Track bounded loop outcomes deterministically and query the `$0` offline recomme
 
 ```bash
 # Record a passing loop exit contract
-python3 eos/epic.py loop evaluate S3-02 --epic specs/EPIC_001_APP --passed --reason "Rubric score 0.91 with 0 P0/P1 findings"
+python3 cns/epic.py loop evaluate S3-02 --epic specs/EPIC_001_APP --passed --reason "Rubric score 0.91 with 0 P0/P1 findings"
 
 # Or record a stalled iteration to trigger bounded escalation (e.g. dialectical-panel)
-python3 eos/epic.py loop evaluate S3-02 --epic specs/EPIC_001_APP --stalled --reason "Score plateaued at 0.72 across 3 iterations"
+python3 cns/epic.py loop evaluate S3-02 --epic specs/EPIC_001_APP --stalled --reason "Score plateaued at 0.72 across 3 iterations"
 
 # Browse indexed methodologies or get $0 recommendations for a card/roadblock
-python3 eos/epic.py methodology list --kind composable_workflow
-python3 eos/epic.py methodology recommend --epic specs/EPIC_001_APP --card S1-03 "intermittent deadlock under concurrent claims"
+python3 cns/epic.py methodology list --kind composable_workflow
+python3 cns/epic.py methodology recommend --epic specs/EPIC_001_APP --card S1-03 "intermittent deadlock under concurrent claims"
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -176,8 +176,8 @@ All 13 built-in personas in `framework/cns_templates/personas/*.yaml` set `can_e
 
 | Persona Slug | Role | `can_edit_code` | `allowed_write_paths` | Recommended Tier | Key Behavioral Contract |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `backlog_curator` | `curator` | `false` | `[]` (strictly zero writes) | `low` | Runs `$0` `epic.py backlog hygiene` and `eos recall` to flag duplicates, stale items, missing AC, and broken DAG links |
-| `backlog_decomposer` | `planner` | `false` | `["specs/**/_eos/work/*.md"]` | `standard` | Breaks approved stories into `<= 5` atomic, dependency-wired cards with disjoint `owns_paths` |
+| `backlog_curator` | `curator` | `false` | `[]` (strictly zero writes) | `low` | Runs `$0` `epic.py backlog hygiene` and `cns recall` to flag duplicates, stale items, missing AC, and broken DAG links |
+| `backlog_decomposer` | `planner` | `false` | `["specs/**/_cns/work/*.md"]` | `standard` | Breaks approved stories into `<= 5` atomic, dependency-wired cards with disjoint `owns_paths` |
 | `breakthrough_strategist` | `strategist` | `false` | `["docs/research/**", "specs/**/reports/**"]` | `frontier` | Runs Discovery (4-bin foundations, Assumption Ledger, kill tests), Scientific Debugging, or Innovation novelty checks (`composable_capability: true`) |
 | `codebase_mapper` | `mapper` | `false` | `["docs/REPO_MAP.md"]` | `standard` | Documents modules, entrypoints, configs, and test suites strictly in `docs/REPO_MAP.md` |
 | `domain_expert` | `specialist` | `false` | `["docs/**", "specs/**"]` | `frontier` | Evaluates domain invariants, terminology, regulatory constraints, and edge cases (`composable_capability: true`) |
@@ -195,10 +195,10 @@ All 13 built-in personas in `framework/cns_templates/personas/*.yaml` set `can_e
 When `can_edit_code: false` is active on a card or configured persona:
 
 - **Safe non-code extensions only:** Only `.md`, `.rst`, `.adoc`, `.tex`, `.bib`, `.csv`, `.tsv`, `.txt`, `.svg`, and `.png` are eligible; code, script, config, and workflow extensions (`.py`, `.sh`, `.js`, `.ts`, `.yaml`, `.yml`, `.json`, etc.) are rejected.
-- **Protected & holdout denial:** `.env*`, `DEFAULT_PROTECTED_PATHS`, holdout paths, symlinks escaping `repo_root`, and `_eos/**` paths (unless explicitly listed in `allowed_write_paths`, as for `backlog_decomposer`) are always rejected.
+- **Protected & holdout denial:** `.env*`, `DEFAULT_PROTECTED_PATHS`, holdout paths, symlinks escaping `repo_root`, and `_cns/**` paths (unless explicitly listed in `allowed_write_paths`, as for `backlog_decomposer`) are always rejected.
 - **Zero-diff audit support:** Personas with `allowed_write_paths: []` (`backlog_curator`, `security_auditor`) pass PR Proof and release checks with zero changed files when paired with a valid verification receipt or audit note.
 - **Composable `researcher` + `research_access`:** Setting `--research-access` (`local_only` | `related_repos` | `web_and_apis`) scopes whether `researcher` stays strictly offline, consults configured `related_repos`, or gathers public web/API citations (always fenced as untrusted data and never transmitting private repo contents).
-- **Zero-trust `.claude/agents/*.md` import:** `epic.py personas import <path>` validates front matter and scans instructions with fail-closed checks before adding a persona to `eos/cns_repo_config.yaml`.
+- **Zero-trust `.claude/agents/*.md` import:** `epic.py personas import <path>` validates front matter and scans instructions with fail-closed checks before adding a persona to `cns/cns_repo_config.yaml`.
 
 #### `product-onramp` & Bounded `docs/REPO_MAP.md` Auto-Briefs
 
@@ -215,7 +215,7 @@ Whenever `docs/REPO_MAP.md` exists, `epic.py brief` automatically embeds a sanit
 
 ```bash
 # Generate a card brief without the automatic docs/REPO_MAP.md excerpt
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP --no-repo-map
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP --no-repo-map
 ```
 
 ---
@@ -249,9 +249,9 @@ SwarmCNS treats humans as first-class participants rather than afterthoughts:
   - a default `question:` prompt summarizing the required human decision
 - **Autopilot shield:** Cards marked with `awaiting:` are mechanically shielded from autonomous claim/execution by Autopilot and stream triage; only a human CLI or Dashboard `resume-human` / approval action clears the wait.
 
-#### Custom Repo-Local Teams (`eos/templates/teams/<slug>.yaml`)
+#### Custom Repo-Local Teams (`cns/templates/teams/<slug>.yaml`)
 
-Create repo-specific rosters in `eos/templates/teams/<slug>.yaml` (validated automatically against forbidden execution keys and trap scanning):
+Create repo-specific rosters in `cns/templates/teams/<slug>.yaml` (validated automatically against forbidden execution keys and trap scanning):
 
 ```yaml
 name: platform_security_team
@@ -270,8 +270,8 @@ tags: [team, custom, security]
 Verify and enable it:
 
 ```bash
-python3 eos/epic.py teams show platform_security_team
-python3 eos/epic.py teams enable platform_security_team
+python3 cns/epic.py teams show platform_security_team
+python3 cns/epic.py teams enable platform_security_team
 ```
 
 ---
@@ -328,7 +328,7 @@ Every Dialectical Panel enforces five Moderator invariants:
 
 #### How `include_workflow:` Composes DAGs
 
-A workflow YAML (`framework/cns_templates/workflows/*.yaml` or `eos/templates/workflows/*.yaml`) declares `vars:` and `steps:`. Any step can either define a card directly (inline fields or `template:`) or compose another workflow/blueprint via `include_workflow: <slug>`:
+A workflow YAML (`framework/cns_templates/workflows/*.yaml` or `cns/templates/workflows/*.yaml`) declares `vars:` and `steps:`. Any step can either define a card directly (inline fields or `template:`) or compose another workflow/blueprint via `include_workflow: <slug>`:
 
 - **Automatic entry/exit DAG wiring:** When step `B` sets `depends_on: [A]` and `A` expands via `include_workflow:` into a multi-card sub-DAG, SwarmCNS automatically wires `B`'s entry card(s) to depend on *all exit cards* of `A` — no manual node ID plumbing required.
 - **`exclude_steps: [...]`:** Strip redundant terminal gates (such as `[signoff]`) from an included sub-workflow so the parent workflow supplies one unified final gate.
@@ -358,7 +358,7 @@ A workflow YAML (`framework/cns_templates/workflows/*.yaml` or `eos/templates/wo
 | Zero executable code | Rejects forbidden keys (`eval`, `exec`, `shell`, `command`, `regex`, `pattern`, `script`, `code`, `python`) |
 | Security & `PRIV-06` | Repo-local workflow/team/persona YAML files are symlink-rejected and scanned via `cns_skills.scan_skill_content()`, and all writes enforce `PRIV-06` and forbidden-metadata checks |
 
-#### Writing a Custom Repo-Local Workflow (`eos/templates/workflows/<slug>.yaml`)
+#### Writing a Custom Repo-Local Workflow (`cns/templates/workflows/<slug>.yaml`)
 
 ```yaml
 name: api-feature-delivery
@@ -396,8 +396,8 @@ steps:
 Preview and apply it with `/cns-flow` or CLI:
 
 ```bash
-python3 eos/epic.py workflow plan api-feature-delivery --epic specs/EPIC_001_APP --var feature="Webhook Signatures"
-python3 eos/epic.py workflow apply api-feature-delivery --epic specs/EPIC_001_APP --var feature="Webhook Signatures" --dry-run
+python3 cns/epic.py workflow plan api-feature-delivery --epic specs/EPIC_001_APP --var feature="Webhook Signatures"
+python3 cns/epic.py workflow apply api-feature-delivery --epic specs/EPIC_001_APP --var feature="Webhook Signatures" --dry-run
 ```
 
 #### Deterministic Loop Evaluation & Autopilot `cognitive_methodologies`
@@ -408,7 +408,7 @@ Cards created from a `loop:` workflow carry structured `loop_contract` metadata 
   - `--passed` marks the exit contract satisfied and transitions the gate card cleanly.
   - `--stalled` advances the bounded iteration counter if `< max_iterations` (requiring a `Green` Autopilot budget zone unless a human passes `--force`), or triggers `on_stall` escalation (such as `dialectical-panel`) once `max_iterations` is exhausted.
 - **$0 Offline Methodology Router (`epic.py methodology`):** `list` indexes all handbooks, templates, blueprints, composable workflows, and skills; `recommend` scores up to `3` matches offline for any free-text query or card state (e.g., high `rewind_count`).
-- **Autopilot `cognitive_methodologies` & Routing:** Under `autopilot.cognitive_methodologies` in `eos/cns_repo_config.yaml`, `mode` defaults safely to `recommend_only` (and can opt into `Green`-budget-gated, non-recursive `auto_spawn` capped by `max_panels_per_epic`, `max_breakthroughs_per_epic`, `max_designs_per_epic`, and `min_rewinds_before_breakthrough`). Headless Autopilot workers also propagate `CNS_MODEL_*` via `resolve_headless_worker_model_route()` (recording `writer_model_family` for `Writer != Auditor` checks) and support loop-safe `--kind consult` peer consultations (`consult_before_reject`, `consult_wait_seconds`, `max_consult_rounds`) before rejecting a card.
+- **Autopilot `cognitive_methodologies` & Routing:** Under `autopilot.cognitive_methodologies` in `cns/cns_repo_config.yaml`, `mode` defaults safely to `recommend_only` (and can opt into `Green`-budget-gated, non-recursive `auto_spawn` capped by `max_panels_per_epic`, `max_breakthroughs_per_epic`, `max_designs_per_epic`, and `min_rewinds_before_breakthrough`). Headless Autopilot workers also propagate `CNS_MODEL_*` via `resolve_headless_worker_model_route()` (recording `writer_model_family` for `Writer != Auditor` checks) and support loop-safe `--kind consult` peer consultations (`consult_before_reject`, `consult_wait_seconds`, `max_consult_rounds`) before rejecting a card.
 
 [↑ Back to Top](#table-of-contents)
 

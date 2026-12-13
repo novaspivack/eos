@@ -51,7 +51,7 @@ SwarmCNS emerged directly from writing roughly **15 million lines of agentic cod
 Built-in swarms inside Antigravity, Claude Code, Codex, and Cursor are great at spinning up parallel subagents inside one chat — yet those workers remain ephemeral, single-tool, and scoped to a single session. SwarmCNS sits underneath as the shared Git-native control plane that makes every built-in swarm dramatically more reliable:
 
 - **Cross-IDE Metaswarms:** Turn isolated single-IDE swarms into a coordinated **Metaswarm** where Antigravity, Claude Code, Codex, and Cursor share live presence, file-scope locks, and threaded board messages on one repo.
-- **Compaction-Proof Git Memory + `eos rewind` Negative Memory:** Decisions, plans, and card state survive chat resets in Git, while failed attempts are archived cleanly and recorded as Negative Memory so the next agent never repeats the same dead end.
+- **Compaction-Proof Git Memory + `cns rewind` Negative Memory:** Decisions, plans, and card state survive chat resets in Git, while failed attempts are archived cleanly and recorded as Negative Memory so the next agent never repeats the same dead end.
 - **Collision-Proof Worktrees + Tamper-Evident PR Proof Packets:** Overlapping file edits are blocked before merge conflicts happen, and every shipped PR carries SHA-256 verification receipts linked to the exact `HEAD` commit.
 - **Optional Constitutional Autopilot:** When you want continuous unattended execution, opt into policy-bounded Autopilot with `$0` deterministic reflexes, Causal Decision Rollback, and a `<= 5s` kill switch.
 
@@ -113,15 +113,15 @@ Start at whichever level fits today's work — every tier uses the same plain-fi
 
 ### 1. Day-to-Day Coding in a Single IDE
 
-Even with a single developer and one IDE (**Antigravity, Claude Code, Codex, or Cursor**), SwarmCNS replaces fragile chat memory with spec-driven cards, atomic claims, linked Git worktrees, and `eos rewind` Negative Memory. As your codebase grows, architectural decisions, past fixes (`eos recall`), and verification receipts compound in Git instead of evaporating when a thread compacts — and if you open two or three parallel chats inside that same IDE, SwarmCNS locks declared `owns_paths` so parallel sessions never clobber each other's files ([User Guide](docs/USER_GUIDE.md) · [Worktree & `eos rewind` Handbook](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
+Even with a single developer and one IDE (**Antigravity, Claude Code, Codex, or Cursor**), SwarmCNS replaces fragile chat memory with spec-driven cards, atomic claims, linked Git worktrees, and `cns rewind` Negative Memory. As your codebase grows, architectural decisions, past fixes (`cns recall`), and verification receipts compound in Git instead of evaporating when a thread compacts — and if you open two or three parallel chats inside that same IDE, SwarmCNS locks declared `owns_paths` so parallel sessions never clobber each other's files ([User Guide](docs/USER_GUIDE.md) · [Worktree & `cns rewind` Handbook](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md)).
 
 ### 2. Day-to-Day Coding Across Multiple IDEs Simultaneously
 
-Run **Antigravity, Claude Code, Codex, and Cursor** side by side on the same repository on one machine with zero invites or servers. Each session claims its own card with `owns_paths` locks, coordinates contracts over the local Cross-Session Board (`.eos-board/`), stays protected against forked-session collisions (`ForkedSessionError`), and surfaces live progress on the local loopback Dashboard ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
+Run **Antigravity, Claude Code, Codex, and Cursor** side by side on the same repository on one machine with zero invites or servers. Each session claims its own card with `owns_paths` locks, coordinates contracts over the local Cross-Session Board (`.cns-board/`), stays protected against forked-session collisions (`ForkedSessionError`), and surfaces live progress on the local loopback Dashboard ([Local Metaswarm Handbook](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md)).
 
 ### 3. Metaswarms (Swarms of Swarms Across Chats, IDEs & Machines)
 
-A **Metaswarm** coordinates multiple independent swarms across separate IDE chats, CLI sessions, teammates' laptops, or cloud worker containers into one coherent team. Built-in **Swarm Chaining Sentinels** let multi-wave overnight runs wait cleanly until upstream commits pass CI, while the optional **Program Orchestrator** (`--role program-lead`) and **Master Orchestrator** supervise multi-worktree execution. For external contributors and multi-device sync, SwarmCNS enforces out-of-repo supply-chain verification (`~/.eos/bin/eos verify-repo`), hardened OCI sandboxes, and zero-PII public portals (**Community Team Swarm**).
+A **Metaswarm** coordinates multiple independent swarms across separate IDE chats, CLI sessions, teammates' laptops, or cloud worker containers into one coherent team. Built-in **Swarm Chaining Sentinels** let multi-wave overnight runs wait cleanly until upstream commits pass CI, while the optional **Program Orchestrator** (`--role program-lead`) and **Master Orchestrator** supervise multi-worktree execution. For external contributors and multi-device sync, SwarmCNS enforces out-of-repo supply-chain verification (`~/.cns/bin/cns verify-repo`), hardened OCI sandboxes, and zero-PII public portals (**Community Team Swarm**).
 
 Two independent Antigravity `/swarm` sessions (`S4-01` and `S4-02`) launched with zero mention of the message board in either prompt — both discovered each other via `AGENTS.md`, locked their file scopes, negotiated their shared contract over 5 threaded messages, passed 107/107 combined tests, and landed sequential commits cleanly:
 
@@ -129,11 +129,11 @@ Two independent Antigravity `/swarm` sessions (`S4-01` and `S4-02`) launched wit
 
 ### 4. Optional Intelligent Constitutional Autopilot
 
-Plain headless loops blindly burn tokens and trust exit code `0`. SwarmCNS's opt-in **Autopilot v2** (`--with-module autopilot`) pairs bounded `eos dispatch` execution with an agent-immutable **Default SwarmCNS AI Constitution (`Layer 0.5`)**, **8 tunable autonomy dials** in the **3-Choice Policy Studio** (from tightly constrained to creative goal-seeking), **`$0` deterministic Reflexes**, a **`<= 5s` global kill switch**, and **Causal Decision Rollback** that halts on human commits and preserves diamond dependencies ([Autonomous Project Lifecycle Handbook](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+Plain headless loops blindly burn tokens and trust exit code `0`. SwarmCNS's opt-in **Autopilot v2** (`--with-module autopilot`) pairs bounded `cns dispatch` execution with an agent-immutable **Default SwarmCNS AI Constitution (`Layer 0.5`)**, **8 tunable autonomy dials** in the **3-Choice Policy Studio** (from tightly constrained to creative goal-seeking), **`$0` deterministic Reflexes**, a **`<= 5s` global kill switch**, and **Causal Decision Rollback** that halts on human commits and preserves diamond dependencies ([Autonomous Project Lifecycle Handbook](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
 
 > [!TIP]
 > **Smart 3-Tier Model Routing (Keep Continuous Runs Fast & Affordable):** Always your choice — to keep unattended Autopilot runs fast and cost-efficient without sacrificing architectural or review rigor:
-> 1. **`$0` Deterministic Layer:** Use `eos reflex` and `wake_on:` triggers for polling, inbox filtering, and event triage (`$0` LLM tokens).
+> 1. **`$0` Deterministic Layer:** Use `cns reflex` and `wake_on:` triggers for polling, inbox filtering, and event triage (`$0` LLM tokens).
 > 2. **Local or Cost-Optimized Hosted Models for Continuous Loops:** Consider routing long unattended Autopilot loops to locally hosted models (**Ollama**, **LM Studio**, **vLLM**) or cost-optimized hosted models (**DeepSeek**, **OpenRouter** Flash/mini) rather than expensive frontier models.
 > 3. **Frontier Models for High-Leverage Judgment:** Reserve frontier models for architecture (`/cns-design`), complex multi-file debugging, and independent cross-model `@verifier` audits (`Writer != Auditor`).
 
@@ -141,8 +141,8 @@ Plain headless loops blindly burn tokens and trust exit code `0`. SwarmCNS's opt
 
 Because SwarmCNS's core is plain Git-native cards, streams, and mechanical verification gates, the same engine powers specialized workflows via optional zero-dependency modules and blueprints:
 
-- **Software Factory:** Turn quarantined `#1 Inbox` drops (`eos intake`, email bridges, Turnstile forms, Jira/Linear/GitHub sync) into reviewed, tested PRs with `Verified by SwarmCNS` Proof Packets and Merge Confidence ([Inbox & Email Bridge Handbook](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [PR Proof Packets Handbook](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
-- **Knowledge Factory:** Turn scattered team know-how into Git-versioned `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*) linked to the code and decisions they govern, searchable via `O(N)` GraphRAG `eos recall`. **SwarmCNS never deletes, purges, or silently expires knowledge** — expiration dates (`valid_until`, `ttl_days`) are strictly non-destructive doc-rot review reminders ([Git-Native Knowledge Factory Handbook](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
+- **Software Factory:** Turn quarantined `#1 Inbox` drops (`cns intake`, email bridges, Turnstile forms, Jira/Linear/GitHub sync) into reviewed, tested PRs with `Verified by SwarmCNS` Proof Packets and Merge Confidence ([Inbox & Email Bridge Handbook](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [PR Proof Packets Handbook](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md)).
+- **Knowledge Factory:** Turn scattered team know-how into Git-versioned `KFL`/`DEC` knowledge cards (*Skills*, *Domain Knowledge*, *Data Access*) linked to the code and decisions they govern, searchable via `O(N)` GraphRAG `cns recall`. **SwarmCNS never deletes, purges, or silently expires knowledge** — expiration dates (`valid_until`, `ttl_days`) are strictly non-destructive doc-rot review reminders ([Git-Native Knowledge Factory Handbook](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md)).
 - **Theoretical Research:** Track hypotheses, derivations, refutations, and `stale_premise` alerts across math, physics, and research programmes ([Research & Theory Handbook](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)).
 - **Lean 4 Proof Swarm:** Coordinate 5–100+ parallel agents proving Lean 4 theorems against frozen definitions and disjoint leaf proof files with automated `#print axioms` checks ([Lean 4 Proof Swarms Handbook](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
 - **CRM & Business Operations:** Manage partner/investor pipelines, outreach cadences, and watchlists in gitignored private streams with hard PII-commit guards — distinct from DevOps/SRE ([CRM & Business Operations Handbook](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md)).
@@ -172,31 +172,31 @@ Because SwarmCNS's core is plain Git-native cards, streams, and mechanical verif
 - **`v1.10.3`:** Fast `< 5s` single-command `install.py --upgrade` with repo-scoped FinOps auto-ingest, repo-scoped Claude Code and Codex session logs, a 1-click Dashboard **Import IDE Costs** button across all 14 UI locales, RFC-compliant `304` polling, and mandatory live browser QA before every push ([`CHANGELOG.md#1103--2026-12-11`](CHANGELOG.md#1103--2026-12-11)).
 - **`v1.10.2`:** `O(N)` single-lock batched FinOps usage ledger ingestion (`record_usage_events_batch()`, `load_archived_fingerprints()`, direct batch `acus`), bounded `_cap_warnings()`, unreadable-root `os.stat`/`os.walk(onerror=)` resilience, `--since-hours` alias, and `gpt-6` / `codex-auto` starter pricing ([`CHANGELOG.md#1102--2026-12-11`](CHANGELOG.md#1102--2026-12-11)).
 - **`v1.10.1`:** Sub-3s `site serve` (`GET /api/doctor/notice`) + `O(N)` `check_privacy()` + instant `doctor --ack`, Antigravity `PreToolUse` explicit `{"decision": "allow"}` fix, quiet passive auto-sentinels, default `< 1s` fast-file + `epic.py bug` parity + `fast_filed` triage stamps, `< 100ms` SQLite `epic.py find` / `search` / `cards` index, multi-IDE FinOps stage/unmetered/pricing & Antigravity transcript ingestion fixes, recency-first reclaim diff snapshots, and `Acked At` budget watchdog anchor ([`CHANGELOG.md#1101--2026-12-11`](CHANGELOG.md#1101--2026-12-11)).
-- **`v1.10.0`:** Named Agent Teams (`4`), `12` opt-in specialist personas, composable & bounded-recursive workflows (`/cns-flow`), Hybrid Dialectical Panels (`/cns-panel`), optional per-task Model Router (`eos models`), opt-in External Skill Catalogs, stream-scoped Skeptic & `--override-skeptic`, `$0` backlog hygiene & dry-run bulk ops, Remote Git CAS leases, Approved-Base PR Proofs, SLSA provenance, Contributor Fork Mode, opt-in Plan/QA gates, Reviewer Sandbox, `$0` digest, `eos deps check`, `69` MCP tools (`2025-06-18`), `63` Lean 4 modules (`550` public theorems), and `10` TLA+ models ([`CHANGELOG.md#1100--2026-12-11`](CHANGELOG.md#1100--2026-12-11)).
-- **`v1.9.3`:** Posture-aware defensive privacy (`public`/`private_may_publish`/`private_team`/`local_only`), offline 5-plane `eos audit-public`, `< 3s` fast-path carding + pure-stdlib `cns_yaml_fallback.py`, context-budget CI ratchet, and 14-language Settings Privacy UI ([`CHANGELOG.md#193--2026-12-10`](CHANGELOG.md#193--2026-12-10)).
+- **`v1.10.0`:** Named Agent Teams (`4`), `12` opt-in specialist personas, composable & bounded-recursive workflows (`/cns-flow`), Hybrid Dialectical Panels (`/cns-panel`), optional per-task Model Router (`cns models`), opt-in External Skill Catalogs, stream-scoped Skeptic & `--override-skeptic`, `$0` backlog hygiene & dry-run bulk ops, Remote Git CAS leases, Approved-Base PR Proofs, SLSA provenance, Contributor Fork Mode, opt-in Plan/QA gates, Reviewer Sandbox, `$0` digest, `cns deps check`, `69` MCP tools (`2025-06-18`), `63` Lean 4 modules (`550` public theorems), and `10` TLA+ models ([`CHANGELOG.md#1100--2026-12-11`](CHANGELOG.md#1100--2026-12-11)).
+- **`v1.9.3`:** Posture-aware defensive privacy (`public`/`private_may_publish`/`private_team`/`local_only`), offline 5-plane `cns audit-public`, `< 3s` fast-path carding + pure-stdlib `cns_yaml_fallback.py`, context-budget CI ratchet, and 14-language Settings Privacy UI ([`CHANGELOG.md#193--2026-12-10`](CHANGELOG.md#193--2026-12-10)).
 
 <details>
 <summary><b>What's new in `v1.10.0`, `v1.9.3`, `v1.9.2`, `v1.9.1`, `v1.9.0`, and earlier releases</b></summary>
 
-- **`v1.10.0` — Named Agent Teams, `12` Specialist Personas, Composable Workflows (`/cns-flow`), Hybrid Dialectical Panels (`/cns-panel`), Model Routing (`eos models`), Stream Governance, Remote CAS Leases & Opt-In Plan/QA Gates ([`CHANGELOG.md#1100--2026-12-11`](CHANGELOG.md#1100--2026-12-11) · [Workflows, Teams, Personas & Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [Quality Gates, Remote Leases & Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)):** `4` opt-in Named Agent Teams + `12` opt-in Specialist Personas (`eos personas`/`teams`), `3` composable starter workflows (`eos workflow`/`loop evaluate`, `/cns-flow`), Hybrid Dialectical Panels with live human seats (`eos panel`, `/cns-panel`), `breakthrough-discovery`, Autopilot persona/model/methodology routing + `--kind consult` + Gherkin AC + `docs_sync`, `$0` `backlog hygiene` & dry-run `bulk`, `PreToolUse` card guard, `eos models` (`12` presets + OpenRouter), opt-in `skills.trusted_catalogs`, stream-scoped Skeptic + 3-tier `--override-skeptic` + 10s Trash Undo, `$0` `wait-card`, Remote Git CAS leases (`eos lease`), Approved-Base Monotonic PR Proofs + SLSA PyPI attestations, `gh work-issue` + Fork Mode, opt-in `plan-gate`/`qa-gate`, `eos sandbox reviewer`, `$0` `eos digest`, `eos deps check`, `69` MCP tools (`33/33/1/67/69`, `2025-06-18`), `16` slash commands / `17` skills, `63` Lean 4 modules (`550` public theorems), and `10` TLA+ models (`20` configs).
+- **`v1.10.0` — Named Agent Teams, `12` Specialist Personas, Composable Workflows (`/cns-flow`), Hybrid Dialectical Panels (`/cns-panel`), Model Routing (`cns models`), Stream Governance, Remote CAS Leases & Opt-In Plan/QA Gates ([`CHANGELOG.md#1100--2026-12-11`](CHANGELOG.md#1100--2026-12-11) · [Workflows, Teams, Personas & Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [Quality Gates, Remote Leases & Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md)):** `4` opt-in Named Agent Teams + `12` opt-in Specialist Personas (`cns personas`/`teams`), `3` composable starter workflows (`cns workflow`/`loop evaluate`, `/cns-flow`), Hybrid Dialectical Panels with live human seats (`cns panel`, `/cns-panel`), `breakthrough-discovery`, Autopilot persona/model/methodology routing + `--kind consult` + Gherkin AC + `docs_sync`, `$0` `backlog hygiene` & dry-run `bulk`, `PreToolUse` card guard, `cns models` (`12` presets + OpenRouter), opt-in `skills.trusted_catalogs`, stream-scoped Skeptic + 3-tier `--override-skeptic` + 10s Trash Undo, `$0` `wait-card`, Remote Git CAS leases (`cns lease`), Approved-Base Monotonic PR Proofs + SLSA PyPI attestations, `gh work-issue` + Fork Mode, opt-in `plan-gate`/`qa-gate`, `cns sandbox reviewer`, `$0` `cns digest`, `cns deps check`, `69` MCP tools (`33/33/1/67/69`, `2025-06-18`), `16` slash commands / `17` skills, `63` Lean 4 modules (`550` public theorems), and `10` TLA+ models (`20` configs).
 
-- **`v1.9.3` — Posture-Aware Defensive Privacy, 5-Plane `eos audit-public`, `< 3s` Fast-Path Carding & Context-Budget CI Ratchet ([`CHANGELOG.md#193--2026-12-10`](CHANGELOG.md#193--2026-12-10) · [Security Model](SECURITY.md)):** Four repository postures (`public`, `private_may_publish`, `private_team`, `local_only`), out-of-band human pins, human-only TOCTOU exceptions (`VisibilityExceptionGateMatrix.lean`), `PRIV-06` one-way `Private -> Public` splits, offline 5-plane `eos audit-public`, `< 3s` `eos new --private --auto-id` with pure-stdlib YAML fallback, always-on context-budget CI ratchets, and `58` Lean 4 modules / `480` public theorems.
+- **`v1.9.3` — Posture-Aware Defensive Privacy, 5-Plane `cns audit-public`, `< 3s` Fast-Path Carding & Context-Budget CI Ratchet ([`CHANGELOG.md#193--2026-12-10`](CHANGELOG.md#193--2026-12-10) · [Security Model](SECURITY.md)):** Four repository postures (`public`, `private_may_publish`, `private_team`, `local_only`), out-of-band human pins, human-only TOCTOU exceptions (`VisibilityExceptionGateMatrix.lean`), `PRIV-06` one-way `Private -> Public` splits, offline 5-plane `cns audit-public`, `< 3s` `cns new --private --auto-id` with pure-stdlib YAML fallback, always-on context-budget CI ratchets, and `58` Lean 4 modules / `480` public theorems.
 
 - **`v1.9.2` — Editorial & Positioning Overhaul, Standard 5-Part Handbook Architecture Across All 41 Guides & Smart Model Routing Guidance ([`CHANGELOG.md#192--2026-12-10`](CHANGELOG.md#192--2026-12-10) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md)):** Breakthrough **agentic nervous system** & **"Supercharger, Not Redundant"** positioning, TOC moved up, 5 plain-English *Ways to Use SwarmCNS*, inline 2-swarm proof, uniform 5-part architecture across all `41` handbooks, Knowledge Factory non-destructive doc-rot clarity, `CRM & Business Operations` reframing, Smart 3-Tier Model Routing advisory, and 14-file `docs/i18n/` SHA-256 sync.
 
-- **`v1.9.1` — Full-Stack Security & Control Hardening, Destructive-Command Guard (`eos guard`), Always-On Auto-Sentinels, Cross-Platform Background Services & Turnstile Intake ([`CHANGELOG.md#191--2026-12-10`](CHANGELOG.md#191--2026-12-10) · [Background Services Handbook](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)):** Added pure-Python `eos guard check-cmd` + `/freeze` backed by Lean 4 module #57 (`DestructiveGuardGateMatrix.lean`), passive `eos skills context-bill`, mechanical `review_contract` gates, and `garrytan/gstack` MIT interop; automatic per-epic `.eos-board/sentinels/` maintenance; cross-platform non-root `eos service` (`launchd`, `systemd --user`, Windows Task Scheduler); Cloudflare Turnstile Web Contact Form; DeepSeek, xAI/Grok, Groq, and Mistral LLM presets (`local` + `11` presets); `--client codex` (`16` MCP presets); `60` MCP tools (`25/25/1/58/60`, MCP `2025-06-18`); `2×+` faster cold snapshot indexing; and `24` cross-seam security/control fixes (`57` Lean 4 modules / `471` theorems, `9` TLA+ models, `41` handbooks, `84` FAQs, `2,178` UI keys × 14 locales, `12`-scenario Sim-Lab).
+- **`v1.9.1` — Full-Stack Security & Control Hardening, Destructive-Command Guard (`cns guard`), Always-On Auto-Sentinels, Cross-Platform Background Services & Turnstile Intake ([`CHANGELOG.md#191--2026-12-10`](CHANGELOG.md#191--2026-12-10) · [Background Services Handbook](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md)):** Added pure-Python `cns guard check-cmd` + `/freeze` backed by Lean 4 module #57 (`DestructiveGuardGateMatrix.lean`), passive `cns skills context-bill`, mechanical `review_contract` gates, and `garrytan/gstack` MIT interop; automatic per-epic `.cns-board/sentinels/` maintenance; cross-platform non-root `cns service` (`launchd`, `systemd --user`, Windows Task Scheduler); Cloudflare Turnstile Web Contact Form; DeepSeek, xAI/Grok, Groq, and Mistral LLM presets (`local` + `11` presets); `--client codex` (`16` MCP presets); `60` MCP tools (`25/25/1/58/60`, MCP `2025-06-18`); `2×+` faster cold snapshot indexing; and `24` cross-seam security/control fixes (`57` Lean 4 modules / `471` theorems, `9` TLA+ models, `41` handbooks, `84` FAQs, `2,178` UI keys × 14 locales, `12`-scenario Sim-Lab).
 
-- **`v1.9.0` — Autonomous Project Lifecycle, Default AI Constitution (`Layer 0.5`), Two-Tier Support (`support@swarmcns.ai`) & Git-Native Knowledge Factory ([`CHANGELOG.md#190--2026-12-09`](CHANGELOG.md#190--2026-12-09)):** Non-Autopilot Zero-Tax default, agent-immutable 5-Article Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`9` templates, `8` dials, Shadow Mode), Autopilot v2 (`3A–3D`), Causal Decision Rollback, Two-Tier Support (`support@swarmcns.ai`) + Loopback HTTP MCP (`owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `eos recall`, Cross-Repo Links, `wait-human`, reversible Archive/Trash, `DOC-19`, and `/cns-govern`.
+- **`v1.9.0` — Autonomous Project Lifecycle, Default AI Constitution (`Layer 0.5`), Two-Tier Support (`support@swarmcns.ai`) & Git-Native Knowledge Factory ([`CHANGELOG.md#190--2026-12-09`](CHANGELOG.md#190--2026-12-09)):** Non-Autopilot Zero-Tax default, agent-immutable 5-Article Default SwarmCNS AI Constitution (`Layer 0.5`), 3-Choice Policy Studio (`9` templates, `8` dials, Shadow Mode), Autopilot v2 (`3A–3D`), Causal Decision Rollback, Two-Tier Support (`support@swarmcns.ai`) + Loopback HTTP MCP (`owner_readonly`), Git-Native Knowledge Factory (`KFL`/`DEC`), `O(N)` GraphRAG `cns recall`, Cross-Repo Links, `wait-human`, reversible Archive/Trash, `DOC-19`, and `/cns-govern`.
 
-- **`v1.8.0` — Inbox-to-Ship AI Factory, Email Intake Bridge, Rigorous `/cns-design` & Release Playbook Automation ([`CHANGELOG.md#180--2026-12-09`](CHANGELOG.md#180--2026-12-09)):** Quarantined Stream #1 `Inbox` (`eos intake`) + blind `inbox_only` MCP + Dual Email Bridge, Doctor `DOC-18` (`--fix-stale-locks`), customizable Release Playbooks (`rel init-playbook`/`gate-check`), `/cns-design`, `ready --score`, PR Proof `Merge Confidence`, `cns_factory.yaml`, and standalone `--client gemini-cli`.
+- **`v1.8.0` — Inbox-to-Ship AI Factory, Email Intake Bridge, Rigorous `/cns-design` & Release Playbook Automation ([`CHANGELOG.md#180--2026-12-09`](CHANGELOG.md#180--2026-12-09)):** Quarantined Stream #1 `Inbox` (`cns intake`) + blind `inbox_only` MCP + Dual Email Bridge, Doctor `DOC-18` (`--fix-stale-locks`), customizable Release Playbooks (`rel init-playbook`/`gate-check`), `/cns-design`, `ready --score`, PR Proof `Merge Confidence`, `cns_factory.yaml`, and standalone `--client gemini-cli`.
 
-- **`v1.7.0` — Opt-In Autopilot & Layer-1 Safety Kernel ([`CHANGELOG.md#170--2026-12-09`](CHANGELOG.md#170--2026-12-09) · [Autopilot & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Opt-in `eos dispatch` Autopilot (`modules/autopilot/`), Layer-1 immutable `allow:`/`deny:` capability lattices, Green/Amber/Orange/Red budget pacing, `<= 5s` global kill-switch (`os.killpg` + board pause), `$0.00` `eos reflex` reactive tree, SHA-256-pinned `eos skills`, native `eos acp serve` JSON-RPC 2.0 adapter, and SuperPlane × `Verified by SwarmCNS` integration.
+- **`v1.7.0` — Opt-In Autopilot & Layer-1 Safety Kernel ([`CHANGELOG.md#170--2026-12-09`](CHANGELOG.md#170--2026-12-09) · [Autopilot & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)):** Opt-in `cns dispatch` Autopilot (`modules/autopilot/`), Layer-1 immutable `allow:`/`deny:` capability lattices, Green/Amber/Orange/Red budget pacing, `<= 5s` global kill-switch (`os.killpg` + board pause), `$0.00` `cns reflex` reactive tree, SHA-256-pinned `cns skills`, native `cns acp serve` JSON-RPC 2.0 adapter, and SuperPlane × `Verified by SwarmCNS` integration.
 
-- **`v1.6.0` — Open-Source AI Software Factory Control Plane ([`CHANGELOG.md#160--2026-12-09`](CHANGELOG.md#160--2026-12-09)):** Hybrid local `eos recall` (dual-table FTS5 + 45-day decay + 2-hop graph bridges), read-only `wake_on:` conditional triggers (`DOC-16`), dual role-stack `eos bakeoff` (`1200×630` SVG scorecards), Holdout Scenarios (`verify --holdout`), Typed Personas (`can_edit_code: false`), Live `#epic` Factory Rooms, wheel-packaged `$0` `eos sim-lab`, `eos top --portfolio`, OTLP/OpenCode/Devin FinOps, and `zed`/`goose`/`amp` presets.
+- **`v1.6.0` — Open-Source AI Software Factory Control Plane ([`CHANGELOG.md#160--2026-12-09`](CHANGELOG.md#160--2026-12-09)):** Hybrid local `cns recall` (dual-table FTS5 + 45-day decay + 2-hop graph bridges), read-only `wake_on:` conditional triggers (`DOC-16`), dual role-stack `cns bakeoff` (`1200×630` SVG scorecards), Holdout Scenarios (`verify --holdout`), Typed Personas (`can_edit_code: false`), Live `#epic` Factory Rooms, wheel-packaged `$0` `cns sim-lab`, `cns top --portfolio`, OTLP/OpenCode/Devin FinOps, and `zed`/`goose`/`amp` presets.
 
-- **`v1.5.0`–`v1.5.2` — Security Audit, Universal `Verified by SwarmCNS` Badges & Power Fleet Pack ([`CHANGELOG.md#152--2026-12-09`](CHANGELOG.md#152--2026-12-09)):** End-to-end `exclude_private` parity, direct-push and release `Verified by SwarmCNS` badges, native Git worktrees (`claim --worktree`), `eos rewind` Negative Memory, `eos top` Terminal Control Room, Empirical FinOps leaderboards, and native `/eos*` slash commands.
+- **`v1.5.0`–`v1.5.2` — Security Audit, Universal `Verified by SwarmCNS` Badges & Power Fleet Pack ([`CHANGELOG.md#152--2026-12-09`](CHANGELOG.md#152--2026-12-09)):** End-to-end `exclude_private` parity, direct-push and release `Verified by SwarmCNS` badges, native Git worktrees (`claim --worktree`), `cns rewind` Negative Memory, `cns top` Terminal Control Room, Empirical FinOps leaderboards, and native `/cns*` slash commands.
 
-- **`v1.0.0`–`v1.4.0` — PR Proof Packets, `eos init`, `eos replay`, Cross-Model Gate, Trackers & 14-Language RTL UI ([`CHANGELOG.md#140--2026-12-09`](CHANGELOG.md#140--2026-12-09)):** 5-line `Verified by SwarmCNS` PR Proof action, 10-second `uvx swarmcns init`, zero-CDN `eos replay` build movies, opt-in `Writer != Auditor`, PyPI package + marketplace bundles, Jira/Linear/Trello/Notion/Salesforce/Sentry sync, `/fork` safety (`ForkedSessionError`), and 14-language RTL Dashboard.
+- **`v1.0.0`–`v1.4.0` — PR Proof Packets, `cns init`, `cns replay`, Cross-Model Gate, Trackers & 14-Language RTL UI ([`CHANGELOG.md#140--2026-12-09`](CHANGELOG.md#140--2026-12-09)):** 5-line `Verified by SwarmCNS` PR Proof action, 10-second `uvx swarmcns init`, zero-CDN `cns replay` build movies, opt-in `Writer != Auditor`, PyPI package + marketplace bundles, Jira/Linear/Trello/Notion/Salesforce/Sentry sync, `/fork` safety (`ForkedSessionError`), and 14-language RTL Dashboard.
 
 Full technical details and release history: **[CHANGELOG.md](CHANGELOG.md)** · **[Latest Release](https://github.com/swarmcns/swarmcns/releases/latest)**
 
@@ -212,9 +212,9 @@ For automated 1-prompt onboarding or a zero-risk trial copy, use **[Option A in 
 
 ### Option B: Manual Setup (Step-by-Step CLI)
 
-#### 1. Install SwarmCNS Into Your Project (10-Second `eos init` or PyPI / `install.py`)
+#### 1. Install SwarmCNS Into Your Project (10-Second `cns init` or PyPI / `install.py`)
 
-Bootstrap any Git repo in 10 seconds with `uvx swarmcns init` (`eos init` — safe read-only repo X-Ray, reversible `<!-- cns:start -->` markers across 13 detected clients including `gemini-cli`, and `--uninstall`), install `eos` and `cns-mcp` globally from PyPI (`pip install swarmcns`), or copy the full self-contained SwarmCNS runtime into a repository without ever overwriting your `AGENTS.md`:
+Bootstrap any Git repo in 10 seconds with `uvx swarmcns init` (`cns init` — safe read-only repo X-Ray, reversible `<!-- cns:start -->` markers across 13 detected clients including `gemini-cli`, and `--uninstall`), install `cns` and `cns-mcp` globally from PyPI (`pip install swarmcns`), or copy the full self-contained SwarmCNS runtime into a repository without ever overwriting your `AGENTS.md`:
 
 ```sh
 # 10-second onboarding (preview read-only X-Ray first, or install standalone CLI from PyPI)
@@ -224,45 +224,45 @@ pip install swarmcns
 
 ```sh
 # Plain install — full SwarmCNS runtime, no sample cards (recommended for existing repos)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
 
-# Starter install — adds a 4-card onboarding example epic (specs/EPIC_000_EOS + specs/CNS_HOME.md)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-starter
+# Starter install — adds a 4-card onboarding example epic (specs/EPIC_000_CNS + specs/CNS_HOME.md)
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-starter
 
 # Optional domain modules (repeatable: autopilot, experiments, github_bridge, lean, ops, releases, theory, trackers)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module experiments --with-module releases
 
-# Optional Global Trusted CLI (~/.eos/bin/eos) & IDE plugin bundle (antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp | gemini)
-python3 /path/to/eos/scripts/install_global.py
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+# Optional Global Trusted CLI (~/.cns/bin/cns) & IDE plugin bundle (antigravity | claude | cursor | codex | opencode | cline | roo | zed | goose | amp | gemini)
+python3 /path/to/swarmcns/scripts/install_global.py
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 ```
 
-Add SwarmCNS's local generated files to your `.gitignore` (or run `python3 eos/epic.py doctor --fix-gitignore`):
+Add SwarmCNS's local generated files to your `.gitignore` (or run `python3 cns/epic.py doctor --fix-gitignore`):
 
 ```gitignore
-.eos-site/
-.eos-chat/
-.eos-board/
-.eos-local/
-**/.eos.lock
-eos/cns_local_streams.yaml
+.cns-site/
+.cns-chat/
+.cns-board/
+.cns-local/
+**/.cns.lock
+cns/cns_local_streams.yaml
 ```
 
 #### 2. Core Day-1 Workflow (Once Installed)
 
-You don't manage SwarmCNS by typing low-level card commands by hand — your coding agents run `claim`, `release`, `comment`, and `validate` automatically once `eos/CNS_AGENT_RULES.md` is wired into your tool (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`):
+You don't manage SwarmCNS by typing low-level card commands by hand — your coding agents run `claim`, `release`, `comment`, and `validate` automatically once `cns/CNS_AGENT_RULES.md` is wired into your tool (`AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc`):
 
 1. **Adopt an existing repo — or plan a new project with your agent:**
    - **Existing codebase:** Paste **[instructions/ADOPT_EXISTING_REPO_PROMPT.md](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** into your coding agent so it reads your existing PRDs, roadmap, and code and maps active work into SwarmCNS epics without renaming existing docs ([Adopting an Existing Repo Handbook](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md)).
    - **New project:** Tell your coding agent what you are building and have it write your first epic, specs, and work cards — invoking a **Crucible** (parallel specialist security/architecture/UX review) or SwarmCNS's built-in `hardened-epic` blueprint whenever a design carries high stakes ([Best Practices & Crucibles Handbook](docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md)).
-2. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.eos/bin/eos` after running `scripts/install_global.py`) to inspect the Subway Map, drag-prioritize your Kanban queue, and approve open decisions:
+2. **Open the live Dashboard:** Launch the local writable Dashboard (or Multi-Repo Portfolio mode via `~/.cns/bin/cns` after running `scripts/install_global.py`) to inspect the Subway Map, drag-prioritize your Kanban queue, and approve open decisions:
 
 ```sh
 # Single repository Dashboard (loopback 127.0.0.1 only)
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # Multi-Repo Portfolio Dashboard (requires scripts/install_global.py)
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 ```
 
 3. **Start your coding agent or parallel agents:** Tell your coding agent — or start a parallel multi-agent task (such as Claude Code / Codex / Cursor subagents, Antigravity `/swarm`, or a multi-IDE Metaswarm) — to pick up ready work from `specs/CNS_HOME.md`. SwarmCNS handles atomic card locks, declared file scopes, append-only decisions, hash-bound evidence, and strict validation automatically behind the scenes.
@@ -290,16 +290,16 @@ Upgrading an existing repo takes seconds: SwarmCNS preserves your repo config, c
 
 ```sh
 # 1. Pull the latest SwarmCNS release (or run `pip install -U swarmcns` if installed from PyPI)
-git -C /path/to/eos pull
+git -C /path/to/swarmcns pull
 
 # 2. Upgrade your repository in one fast command (quick doctor + repo-scoped FinOps refresh included)
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
 
-# 3. Refresh the Global Trusted CLI (~/.eos/bin/eos) and any installed IDE plugins
-python3 /path/to/eos/scripts/install_global.py --upgrade --upgrade-plugins
+# 3. Refresh the Global Trusted CLI (~/.cns/bin/cns) and any installed IDE plugins
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade --upgrade-plugins
 
 # 4. Restart your local Dashboard to load the upgraded UI (with 1-click "Import IDE Costs" in FinOps)
-cd /path/to/your-repo && python3 eos/epic.py site serve --writable
+cd /path/to/your-repo && python3 cns/epic.py site serve --writable
 ```
 
 ### Official IDE Plugins vs. Repo Install (Zero Conflict)
@@ -308,23 +308,23 @@ SwarmCNS has three separate, non-overlapping layers — so installing the IDE pl
 
 | Layer | Location | What It Gives You | How to Upgrade |
 | :--- | :--- | :--- | :--- |
-| **1. Per-Repo Runtime** | `<repo>/eos/` | Repo-local CLI, rules (`eos/CNS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
-| **2. Global Trusted CLI** | `~/.eos/trusted/` & `~/.eos/bin/eos` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
-| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/eos/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's 67-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **16 native `/eos*` slash commands** (including `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`17` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
+| **1. Per-Repo Runtime** | `<repo>/cns/` | Repo-local CLI, rules (`cns/CNS_AGENT_RULES.md`), templates, blueprints, and local Dashboard | `scripts/install.py --destination <repo> --upgrade` |
+| **2. Global Trusted CLI** | `~/.cns/trusted/` & `~/.cns/bin/cns` | Multi-Repo Portfolio Dashboard, zero-trust verification of external repos, and the live MCP server binary | `scripts/install_global.py --upgrade` |
+| **3. Official IDE Plugin** *(optional, recommended)* | `~/.gemini/config/plugins/cns/` (or `~/.claude/`, `~/.cursor/`, `~/.codex/`, `~/.config/opencode/`, `~/.cline/`, `~/.roo/`, `~/.config/zed/`, `~/.config/goose/`, `~/.amp/`) | Registers SwarmCNS's 67-tool (`cos`) **Chief of Staff MCP** server across every workspace automatically, installs the **16 native `/cns*` slash commands** (including `/cns-panel`, `/cns-flow`, `/cns-design`, and `/cns-govern`) + **`17` skills** (zero always-on context bloat), and adds an 8-line pointer rule | `scripts/install_plugin.py --target all --upgrade` *(or add `--upgrade-plugins` to `install_global.py`)* |
 
-- **Why install the plugin if you already install SwarmCNS per repo?** Repo installs give agents the local `eos/` files inside that project; the plugin automatically wires `~/.eos/bin/eos mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp, or Hermes** across *all* your repositories, pushes unread Antigravity board directives automatically before each turn, and loads deep SwarmCNS checklists on demand instead of consuming your always-on global rule budget.
+- **Why install the plugin if you already install SwarmCNS per repo?** Repo installs give agents the local `cns/` files inside that project; the plugin automatically wires `~/.cns/bin/cns mcp serve --profile cos` into **Antigravity, Claude Code, Cursor (Grok Build), Codex, OpenCode, Cline, Roo Code, Zed, Goose, Amp, or Hermes** across *all* your repositories, pushes unread Antigravity board directives automatically before each turn, and loads deep SwarmCNS checklists on demand instead of consuming your always-on global rule budget.
 - **6-ecosystem marketplace & registry support:** Alongside the local installer (`scripts/install_plugin.py`), SwarmCNS ships native manifests for **Antigravity**, **Claude Code** (`/plugin marketplace add swarmcns/swarmcns`), **Cursor / Grok Build** ([.cursor-plugin/plugin.json](.cursor-plugin/plugin.json)), **OpenAI Codex / `skills.sh`** (`npx skills add swarmcns/swarmcns`), **Nous Research Hermes** ([plugins/hermes-swarmcns/README.md](plugins/hermes-swarmcns/README.md)), and the **Official MCP Registry** ([server.json](server.json)).
-- **What if you update the repo/global CLI before refreshing the plugin?** Nothing breaks — the plugin's MCP config runs `~/.eos/bin/eos` live and its 8-line pointer rule defers straight to each repository's own `eos/CNS_AGENT_RULES.md`. Only the optional `cns-workflow` skill copy can lag, and **`DOC-10`** in `epic.py doctor` (plus `install_global.py --upgrade`) automatically alerts you across installed IDEs when a refresh is available ([IDE Plugins & GitHub Bridge Handbook](docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
+- **What if you update the repo/global CLI before refreshing the plugin?** Nothing breaks — the plugin's MCP config runs `~/.cns/bin/cns` live and its 8-line pointer rule defers straight to each repository's own `cns/CNS_AGENT_RULES.md`. Only the optional `cns-workflow` skill copy can lag, and **`DOC-10`** in `epic.py doctor` (plus `install_global.py --upgrade`) automatically alerts you across installed IDEs when a refresh is available ([IDE Plugins & GitHub Bridge Handbook](docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md)).
 
 ```sh
-# 1. Install the Global Trusted CLI (~/.eos/bin/eos) once
-python3 /path/to/eos/scripts/install_global.py
+# 1. Install the Global Trusted CLI (~/.cns/bin/cns) once
+python3 /path/to/swarmcns/scripts/install_global.py
 
 # 2. Install the IDE plugin for your tool (antigravity | claude | cursor | codex)
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity
 
 # 3. Later, refresh every already-installed IDE plugin in one command (never touches unused IDEs)
-python3 /path/to/eos/scripts/install_plugin.py --target all --upgrade
+python3 /path/to/swarmcns/scripts/install_plugin.py --target all --upgrade
 ```
 
 ### Choose Your Workflow (7 Quick-Start Runbooks)
@@ -379,23 +379,23 @@ Because SwarmCNS lives in plain Git files, you can run **Antigravity, Claude Cod
 
 ```sh
 # 1. Atomically reserve an epic number or not-yet-created file path
-python eos/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
-python eos/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer"
+python cns/epic.py board reserve epic --agent antigravity-1 --role coordinator --note "Next telemetry epic"
+python cns/epic.py board reserve path src/telemetry/ring_buffer.py --agent antigravity-1 --note "Ring buffer"
 
 # 2. Claim cards atomically with declared file scopes
-python eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
-python eos/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
+python cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/a.py --branch feat/s1-01
+python cns/epic.py claim S1-02 --agent claude-code-1 --epic specs/EPIC_001_APP --owns-paths src/b.py --branch feat/s1-02
 
 # 3. Coordinate across chats or IDEs with threaded messages
-python eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload?"
-python eos/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — frozen on feat/s1-02."
-python eos/epic.py board read --for antigravity-1 --unread --kind answer
+python cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-01 --message "Freeze OTLP v2.1 payload?"
+python cns/epic.py board post --from claude-code-1 --to @antigravity-1 --kind answer --reply-to MSG-... --message "Yes — frozen on feat/s1-02."
+python cns/epic.py board read --for antigravity-1 --unread --kind answer
 
 # 4. Sync presence and messages across laptops without touching main
-python eos/epic.py board sync
+python cns/epic.py board sync
 
 # 5. Release cleanly when finished
-python eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
 ```
 
 ### How Parallel Coordination Stays Safe
@@ -424,18 +424,18 @@ Solo repos and the Team Leader on their own repo run with zero extra friction. W
 python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 # 2. Verify any external repo BEFORE opening it in an AI IDE or joining its Metaswarm
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # 3. Join via Leader invite (sets conservative caps + container sandbox) and work safely inside
-~/.eos/bin/eos team join "eos-invite://v1/..." --repo /path/to/external-repo
-~/.eos/bin/eos sandbox init-devcontainer --repo /path/to/external-repo
-~/.eos/bin/eos sandbox shell --repo /path/to/external-repo
+~/.cns/bin/cns team join "eos-invite://v1/..." --repo /path/to/external-repo
+~/.cns/bin/cns sandbox init-devcontainer --repo /path/to/external-repo
+~/.cns/bin/cns sandbox shell --repo /path/to/external-repo
 
 # 4. Check rolling 24h contribution usage & budgets
-~/.eos/bin/eos usage show --repo /path/to/external-repo
+~/.cns/bin/cns usage show --repo /path/to/external-repo
 ```
 
-- **Never execute code from an untrusted repo:** Run `~/.eos/bin/eos` from your read-only global install so SwarmCNS verifies the repo's manifest hashes and scans Git hooks, IDE tasks, DevContainers, MCP configs, and rule files for hidden traps before you open it ([Security Model](SECURITY.md)).
+- **Never execute code from an untrusted repo:** Run `~/.cns/bin/cns` from your read-only global install so SwarmCNS verifies the repo's manifest hashes and scans Git hooks, IDE tasks, DevContainers, MCP configs, and rule files for hidden traps before you open it ([Security Model](SECURITY.md)).
 - **Container sandboxing on by default for joiners:** Collaborator tasks run inside hardened, resource-throttled Docker/DevContainer sandboxes (with native detection for Cognition Devin, OpenHands, Cursor Cloud Agents, Codex Cloud, GitHub Codespaces, and cloud GPU pods) unless a human explicitly opts out ([Cloud Workers & Sandbox Handbook](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Sandbox Examples](examples/zero-trust-sandbox/README.md)).
 - **Built-in anti-freeloading & per-card budgets:** Enforce rolling 24-hour caps on concurrent agents, cards, tokens, and dollar spend alongside per-card budgets so a shared swarm can never burn through your account unexpectedly.
 
@@ -445,7 +445,7 @@ python3 scripts/install_global.py --install-rule-dir ~/.gemini/config/rules
 
 ## Native MCP Server, Master Orchestrator & Alert Bridges
 
-SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`eos mcp serve`) paired with an optional **Metaswarm Master Orchestrator**. Connect any MCP-capable assistant or agent hub — **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Gemini CLI** (incl. Google Workspace Gemini via email intake), **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, or custom frameworks (**Factory**, **Google Jules**, **LangGraph**, **CrewAI**, **PydanticAI**, **Repomix**, **DeepWiki**, **Alook/Discord**, **The Harness**) — as your **Chief of Staff (CoS)** across one or many repos, with no Node or third-party SDK required.
+SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`cns mcp serve`) paired with an optional **Metaswarm Master Orchestrator**. Connect any MCP-capable assistant or agent hub — **OpenClaw**, **Claude Desktop / Cowork**, **Antigravity**, **Claude Code**, **OpenAI Codex**, **Gemini CLI** (incl. Google Workspace Gemini via email intake), **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **VS Code / GitHub Copilot**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, or custom frameworks (**Factory**, **Google Jules**, **LangGraph**, **CrewAI**, **PydanticAI**, **Repomix**, **DeepWiki**, **Alook/Discord**, **The Harness**) — as your **Chief of Staff (CoS)** across one or many repos, with no Node or third-party SDK required.
 
 - **Real-time desktop, webhook & mobile alerts:** Turn on **`🔔 Alerts`** in the Dashboard header for browser desktop notifications, configure local-only signed outbound webhooks (`epic.py notify`) for Zapier/IFTTT/n8n/Make/Slack/Discord/PagerDuty, or pair OpenClaw's Telegram/WhatsApp/Slack/Discord relays with SwarmCNS MCP for two-way mobile approvals ([Webhooks & Automation Bridges Handbook](docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [Chief of Staff MCP Handbook](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md)).
 
@@ -455,11 +455,11 @@ SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`eos m
 | :--- | :--- | :--- |
 | **Always-On Chief of Staff Hubs** | **OpenClaw** *(drive SwarmCNS 24/7 via Telegram, WhatsApp, Slack, Discord, or web UI)* | `--client openclaw` → `~/.openclaw/openclaw.json` (`mcp.servers`) |
 | **Desktop Executive Assistants** | **Claude Desktop / Claude Cowork**, **Antigravity** *(ops chat + `/schedule`)* | `--client claude` or `--client antigravity` (`mcpServers`) |
-| **Agentic Coding IDEs & CLIs** | **Claude Code**, **Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, **VS Code / GitHub Copilot**, **OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode` (`~/.gemini/settings.json` for Gemini CLI; `servers` for VS Code; `[mcp_servers.eos]` in `~/.codex/config.toml` for Codex) |
+| **Agentic Coding IDEs & CLIs** | **Claude Code**, **Cognition Devin** *(Cloud/Desktop/CLI/Outposts)*, **Gemini CLI**, **Grok Build (Cursor)**, **OpenCode**, **Cline**, **Roo Code**, **Windsurf**, **Zed**, **Block Goose**, **Sourcegraph Amp**, **VS Code / GitHub Copilot**, **OpenAI Codex** | `--client claude\|devin\|gemini-cli\|cursor\|codex\|opencode\|cline\|roo\|windsurf\|zed\|goose\|amp\|vscode` (`~/.gemini/settings.json` for Gemini CLI; `servers` for VS Code; `[mcp_servers.cns]` in `~/.codex/config.toml` for Codex) |
 | **Custom Agent Frameworks** | **LangGraph**, **CrewAI**, **PydanticAI**, **OpenAI / Anthropic Agent SDKs**, internal orchestrators | `--client generic` (standard local `stdio` JSON-RPC 2.0) |
 
 > [!TIP]
-> **Multi-Repo Chief of Staff Control Plane:** Register multiple named MCP entries in the same client (e.g., `eos-app`, `eos-api`, `eos-research`) so one executive assistant can track status, file bugs, and coordinate swarms across your entire portfolio from one chat.
+> **Multi-Repo Chief of Staff Control Plane:** Register multiple named MCP entries in the same client (e.g., `cns-app`, `cns-api`, `cns-research`) so one executive assistant can track status, file bugs, and coordinate swarms across your entire portfolio from one chat.
 
 ### What Your Chief of Staff & Master Orchestrator Can Do
 
@@ -472,25 +472,25 @@ SwarmCNS ships a **zero-dependency Model Context Protocol (MCP) server** (`eos m
 
 ```sh
 # Standard mcpServers JSON (Claude Desktop, Antigravity, Claude Code, Cursor, Windsurf, generic)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos
 
 # Cognition Devin, Gemini CLI, Codex, OpenCode, Cline, Roo Code, Zed, Goose, or Amp
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client gemini-cli
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client codex
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client opencode
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client zed
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client goose
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client amp
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client codex
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client opencode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client zed
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client goose
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client amp
 
 # Dedicated blind write-only intake profile (1 tool: cns_intake_add, 0 read/resource surface)
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile inbox_only --client gemini-cli
 
 # OpenClaw (~/.openclaw/openclaw.json -> mcp.servers with transport: "stdio")
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client openclaw
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client openclaw
 
 # VS Code / GitHub Copilot (user mcp.json -> servers with type: "stdio")
-~/.eos/bin/eos mcp config --repo /path/to/repo --profile cos --client vscode
+~/.cns/bin/cns mcp config --repo /path/to/repo --profile cos --client vscode
 ```
 
 Paste the generated block into your user-level MCP client config:
@@ -498,8 +498,8 @@ Paste the generated block into your user-level MCP client config:
 ```json
 {
   "mcpServers": {
-    "eos": {
-      "command": "~/.eos/bin/eos",
+    "cns": {
+      "command": "~/.cns/bin/cns",
       "args": ["--repo", "/path/to/repo", "mcp", "serve", "--profile", "cos", "--agent", "cos-agent"]
     }
   }
@@ -513,12 +513,12 @@ Every MCP tool call passes through a Lean 4–verified profile gate ([Chief of S
 | Profile | Permitted Tool Tiers | Intended Role |
 | :--- | :--- | :--- |
 | **`readonly`** | `read` (`cns_overview`, `cns_ready`, `cns_card_read`, `cns_search`, `cns_recall_related`, `cns_autopilot_status`, `cns_backlog_hygiene`, `cns_bulk_preview`, `cns_reflex_status`, `cns_models_status`, `cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`, `cns_skills_status`, `cns_skills_catalog_search`, `cns_cross_repo_status`, `cns_mandate_check_change`, `cns_board_snapshot`, `cns_verify_repo`, `cns_trust_status`, `cns_usage_show`, `cns_validate`, `cns_check_rules`, `cns_sentinel_check`, `cns_orchestrator_tick`, `cns_ops_due`, `cns_notify_status`, `cns_get_card_dirty_diff`, `cns_check_pr_proof`, `cns_list_worktrees`, `cns_worktree_status`, `cns_finops_leaderboard`) plus `8` privacy-filtered `cns://` resources | Status dashboards, `O(N)` GraphRAG recall (`cns_recall_related`), backlog hygiene & bulk previews (`cns_backlog_hygiene`, `cns_bulk_preview`), personas/teams/workflows inspection (`cns_personas_catalog`, `cns_teams_list`, `cns_workflows_list`, `cns_workflow_plan`), model router inspection (`cns_models_status`), cross-repo status (`cns_cross_repo_status`), `L0..L4` policy checks (`cns_mandate_check_change`), Autopilot/Reflex/Skills/catalog inspection, PR Proof Readiness, linked worktree inspection, FinOps leaderboard, dirty worktree diff inspection, webhook status, rule/sentinel/orchestrator watchdogs, and read-only audits (`33` tools) |
-| **`owner_readonly`** | `read` (same `33` read-tier tools) plus owner-authorized private-stream access & `8` `cns://` resources | Remote personal assistants over hardened loopback HTTP MCP (`eos mcp serve --transport http`) + zero-open-port Cloudflare Tunnel (`33` tools; zero writes) |
+| **`owner_readonly`** | `read` (same `33` read-tier tools) plus owner-authorized private-stream access & `8` `cns://` resources | Remote personal assistants over hardened loopback HTTP MCP (`cns mcp serve --transport http`) + zero-open-port Cloudflare Tunnel (`33` tools; zero writes) |
 | **`inbox_only`** | `inbox_write` (`cns_intake_add` only; zero `cns://` resources) | Blind write-only external intake (Cloudflare Email Worker, `support@swarmcns.ai` back office, Google Workspace Gemini, webhook relays) — zero repo-read surface (`1` tool) |
 | **`cos`** *(default)* | `read` + `cos_write` + `inbox_write` (`cns_intake_add`, `cns_new_card`, `cns_bug`, `cns_comment`, `cns_inbox_add`, `cns_inbox_ack`, `cns_board_post`, `cns_pause`, `cns_resume`, `cns_checkpoint`, `cns_usage_record`, `cns_sentinel_set`, `cns_adjudicate_conflict`, `cns_skeptic_audit`, `cns_promote_card`, `cns_worktree_gc`, `cns_rewind_card`, `cns_kill_switch_trigger`, `cns_reflex_tick`, `cns_knowledge_flag`, `cns_mandate_propose_amendment`, `cns_mandate_decide`, `cns_mandate_cosign`, `cns_decision_resolve`, `cns_request_human_permission`, `cns_intake_reply_draft`, `cns_card_archive`, `cns_card_unarchive`, `cns_card_trash`, `cns_card_restore`, `cns_email_draft_outbound`, `cns_email_send_outbound`, `cns_email_process_owner`, `cns_skills_propose_external`) | Chief of Staff orchestration — carding work, blind intake, quarantined external skill proposals (`EXTPROP-*`), atomic backlog promotion, worktree GC, archive-before-reset rewind, reversible card archive/trash, inbox directives, board messages, pause/resume, `<= 5s` kill-switch, policy proposals, `DEC-*` resolution, `wait-human`, `$0` reply drafts, Owner Email-to-CoS, sentinels, conflict adjudication, and Skeptic QA (`67` tools) |
 | **`full`** | `read` + `cos_write` + `inbox_write` + `execution_claim` (`cns_claim`, `cns_release`) | Execution agents inside an authorized workspace (`69` tools; MCP `2025-06-18` `ToolAnnotations` with `openWorldHint` + `structuredContent`, typed `effect_class` + `outcome_state`, and all safety, constitutional, and quota gates enforced) |
 
-- **User-registered & hardened loopback HTTP:** Always register SwarmCNS MCP in your personal client config pointing at `~/.eos/bin/eos` — never auto-run `.mcp.json` from an untrusted repository (`eos doctor` / `eos guard` warn when sibling `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas). For remote personal assistants, run `eos mcp serve --transport http` (strict loopback binding + `0o600` SHA-256 bearer tokens + `60 req/min` rate limits).
+- **User-registered & hardened loopback HTTP:** Always register SwarmCNS MCP in your personal client config pointing at `~/.cns/bin/cns` — never auto-run `.mcp.json` from an untrusted repository (`cns doctor` / `cns guard` warn when sibling `.mcp.json` co-mounts root-write `filesystem`/`git` servers alongside `/freeze` or read-only personas). For remote personal assistants, run `cns mcp serve --transport http` (strict loopback binding + `0o600` SHA-256 bearer tokens + `60 req/min` rate limits).
 - **Human-only constitutional & security escapes stay off-limits (`HUMAN_ONLY_ESCAPE_TOOLS`):** `cns_trash_purge`, `cns_policy_activate`, `cns_mandate_steer`, `cns_decision_resolve_human`, `cns_decision_rollback`, `cns_override_skeptic`, `cns_skip_skeptic`, `cns_skill_admit_external`, live outbound sends (`cns_intake_reply_send`, `cns_github_reply_send`, `cns_email_send`), sandbox opt-outs, quota overrides, dangerous-card approvals, and team kicks are omitted from `tools/list` and unconditionally denied across all `5` profiles (`cns_release` never accepts override args).
 
 [↑ Back to Top](#table-of-contents)
@@ -615,7 +615,7 @@ From **Identity & Team Governance**, the Team Leader can issue 10-minute single-
 
 </details>
 
-### Settings, Stream Governance & Optional Model Routing (`eos models`)
+### Settings, Stream Governance & Optional Model Routing (`cns models`)
 Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task routing across Ollama, LM Studio (with 1-click model detection), OpenRouter, OpenAI, Anthropic, Gemini, DeepSeek, xAI / Grok, Groq, Mistral, or a Custom OpenAI-Compatible endpoint (`12` presets) using environment variable names only — never raw API keys ([Model Routing & API Keys Handbook](docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [User Guide](docs/USER_GUIDE.md)). Manage per-stream prefixes (`card_id_prefix`) and Quality Checks (`skeptic_policy`) in **Settings → Streams**.
 
 ![SwarmCNS Dashboard Settings and Model Configuration](docs/images/dashboard-settings.png)
@@ -636,7 +636,7 @@ Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task 
 
 ## Formal Verification & Engineering Guardrails
 
-**Installed consumer `eos/` copies stay strictly zero-dependency (Python 3.10+ stdlib + `PyYAML` only).** Inside the SwarmCNS source repo, every critical lock, concurrency protocol, and security gate is mechanically verified across four layers in CI ([.github/workflows/formal.yml](.github/workflows/formal.yml) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)):
+**Installed consumer `cns/` copies stay strictly zero-dependency (Python 3.10+ stdlib + `PyYAML` only).** Inside the SwarmCNS source repo, every critical lock, concurrency protocol, and security gate is mechanically verified across four layers in CI ([.github/workflows/formal.yml](.github/workflows/formal.yml) · [Formal Verification Handbook](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md)):
 
 - **TLA+ Concurrency Models (`formal/tla/`):** Ten exhaustive TLC models (`20` Fixed+Buggy configs, `2,992,338` Fixed states / `2,994,940` total states) verify deadlock-free locking, claim immutability, pause/resume causal dominance, invite revocation, cross-repo CSRF isolation, worktree/rewind pre-claim epoch safety, Autopilot kill-switch / bounded self-heal loops (`CnsAutopilotSelfHealLoop.tla`), stale-lock remediation (`CnsStaleLockRace.tla`), policy-epoch / decision blocking (`CnsPolicyEpochDecisionBlock.tla`), and remote Git CAS lease fencing (`CnsRemoteCasLease.tla`) — each paired with an intentionally broken `_Buggy` counterexample proving the checks catch real bugs.
 - **Lean 4 Decision-Matrix Proofs (`formal/lean/`):** Live Python security, governance, and authorization tables are auto-exported directly into **63 Lean 4 modules with `550` public theorems** (`462` `decide`, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib) and checked for drift on every PR.
@@ -650,7 +650,7 @@ Use SwarmCNS's built-in `$0` offline local mode, or configure optional per-task 
 | :--- | :--- | :--- |
 | **TLA+ / TLC Concurrency Models** | [`formal/tla/`](formal/tla/) + [`scripts/run_tlc.py`](scripts/run_tlc.py) (`CnsClaimReorder.tla`, `CnsControlSync.tla`, `CnsCommunityApplicationFlow.tla`, `CnsPortfolioCsrfIsolation.tla`, `CnsWorktreeRewind.tla`, `CnsAutopilotKillSwitch.tla`, `CnsStaleLockRace.tla`, `CnsAutopilotSelfHealLoop.tla`, `CnsPolicyEpochDecisionBlock.tla`, `CnsRemoteCasLease.tla`) | **`EOSClaimReorder_Fixed.cfg`:** `11,448` states **PASS** (`NoDoubleClaim`, `NoOverlappingActivePaths`, `ClaimedCardImmutable`, `PrecedenceRespected`, `NoNestedLockDeadlock`, `ClaimEpochFencing`); `_Buggy` catches `NoNestedLockDeadlock` in `22` states.<br>**`EOSControlSync_Fixed.cfg`:** `2,922,408` states **PASS** (`PauseBeatsConcurrentResume`, `PausedBlocksNewClaims`, `SingleWinnerReservation`, `NoCrossUserMessageTamper`); `_Buggy` catches `PauseBeatsConcurrentResume` in `1,824` states.<br>**`EOSCommunityApplicationFlow_Fixed.cfg`:** `401` states **PASS**; `_Buggy` catches `RevokedNeverReplaysInvite` in `192` states.<br>**`EOSPortfolioCsrfIsolation_Fixed.cfg`:** `270` states **PASS**; `_Buggy` catches `NoCrossRepoCsrfMutation` in `39` states.<br>**`EOSRemoteCasLease_Fixed.cfg`:** `4,568` states **PASS**; `_Buggy` violates `InvSingleActiveFencedWriter` in `24` states.<br>**`EOSWorktreeRewind_Fixed.cfg`**, **`EOSAutopilotKillSwitch_Fixed.cfg`**, **`EOSStaleLockRace_Fixed.cfg`**, **`EOSAutopilotSelfHealLoop_Fixed.cfg`**, and **`EOSPolicyEpochDecisionBlock_Fixed.cfg`:** **PASS** with failing `_Buggy` counterexamples (**`10` models / `20` configs, `2,992,338` Fixed states / `2,994,940` total states**). |
 | **Lean 4 Finite Decision Matrix Proofs** | [`formal/lean/`](formal/lean/) + [`scripts/export_cns_tables_to_lean.py`](scripts/export_cns_tables_to_lean.py) (`63` modules, `lake build`) | Auto-exported from live Python tables (`0` drift) with **`550` public theorems** (`462` `decide`, `164` private, `714` total theorems, `0 sorry`, `0 axiom`, zero Mathlib): `GovernanceMatrix.lean`, `ControlLattice.lean`, `ZeroTrustClaimMatrix.lean`, `McpProfileMatrix.lean` (`25` states incl. `owner_readonly`), `CommunityMembershipMatrix.lean`, `PublicExportFilterMatrix.lean` (`288` states proving `repo_private_streams_always_stripped`), `PortfolioHttpGateMatrix.lean`, `LeanProofAuditMatrix.lean`, `OrchestratorAuthorityMatrix.lean`, `WebhookSsrfMatrix.lean`, `SkepticDoneGateMatrix.lean`, `TrackerImportGateMatrix.lean`, `ForkedSessionGateMatrix.lean`, `RetryLoopStallGateMatrix.lean`, `CardPrivacyGateMatrix.lean`, `DirtyDiffGateMatrix.lean`, `BacklogPromotionGateMatrix.lean`, `CrossModelAuditGateMatrix.lean`, `PrProofGateMatrix.lean`, `InitSafetyGateMatrix.lean`, `ReplayExportFilterMatrix.lean`, `McpResourcePrivacyMatrix.lean`, `WorktreeReleaseGateMatrix.lean`, `RewindGateMatrix.lean`, `TopControlGateMatrix.lean`, `FinopsAttributionGateMatrix.lean`, `RecallPrivacyBridgeMatrix.lean`, `RecallEmbeddingSsrfMatrix.lean`, `WakeOnTriggerGateMatrix.lean`, `BakeoffDispatchGateMatrix.lean`, `OtlpReceiverGateMatrix.lean`, `AutopilotCapabilityGateMatrix.lean`, `BudgetPacingBandGateMatrix.lean`, `ReflexDispatchGateMatrix.lean`, `AdmittedSkillPromotionGateMatrix.lean`, `AutopilotDispatchGateMatrix.lean`, `InboxQuarantineGateMatrix.lean`, `EmailIntakeGateMatrix.lean`, `StaleLockRemediationGateMatrix.lean`, `ReleaseGateDriftMatrix.lean`, `FactoryApplyPolicyMatrix.lean`, `MandateEnforcementGateMatrix.lean`, `PolicyAmendmentGateMatrix.lean`, `DecisionBlockGateMatrix.lean`, `SelfHealRetryGateMatrix.lean`, `AutoPrGateMatrix.lean`, `OutboundReplyGateMatrix.lean`, `CrossRepoLinkGateMatrix.lean`, `KnowledgeCurationGateMatrix.lean`, `ControlLoopAuthorityGateMatrix.lean`, `SkillPolicySandboxGateMatrix.lean`, `HumanWaitGateMatrix.lean`, `CapabilityPreflightGateMatrix.lean`, `McpHttpAuthGateMatrix.lean`, `CardArchiveTrashGateMatrix.lean`, `OwnerEmailCosGateMatrix.lean`, `DestructiveGuardGateMatrix.lean`, `VisibilityExceptionGateMatrix.lean` (`384` states), `ModelRoutingBudgetGateMatrix.lean` (`256` states), `ExternalSkillAdmissionGateMatrix.lean` (`192` states), `RemoteCasLeaseGateMatrix.lean` (`256` states), `ForkContributorClaimGateMatrix.lean` (`128` states), and `PlanAndQaGateMatrix.lean` (`256` states). |
-| **Static AST & Hygiene Ratchets** | [`scripts/check_cns_invariants.py`](scripts/check_cns_invariants.py) | `<1s` checks enforcing stdlib+PyYAML purity, strict module isolation, `spec_from_file_location` / `importlib` allowlists, zero banned LLM SDKs, dangerous API bans, zero nested `epic_lock`+`board_lock` (`_repo_claim_lock -> epic_lock`), zero silent `except Exception: pass` on guard/security paths, mandatory HTTP `POST` security gates, SSRF-safe remote transport & loopback OTLP/embedding/HTTP-MCP gates, constitutional `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` walls, zero `eval`/regex predicate ASTs, zero `git clean` / `git worktree remove --force`, mandatory `cns_top.py` ANSI stripping, CI 40-char SHA pinning (`check_ci_supply_chain_ratchet`), dynamic all-language `check_dashboard_i18n_parity()` (`2,388` keys/locale + `KNOWN_MODULES`), always-on rule context-budget ceilings, zero tracked `.eos-local/` secrets/ledgers, zero CDN/XSS widget hygiene, `PRIV-05`/`PRIV-06` & `ops` PII guards, and TLA+/Lean sync. |
+| **Static AST & Hygiene Ratchets** | [`scripts/check_cns_invariants.py`](scripts/check_cns_invariants.py) | `<1s` checks enforcing stdlib+PyYAML purity, strict module isolation, `spec_from_file_location` / `importlib` allowlists, zero banned LLM SDKs, dangerous API bans, zero nested `epic_lock`+`board_lock` (`_repo_claim_lock -> epic_lock`), zero silent `except Exception: pass` on guard/security paths, mandatory HTTP `POST` security gates, SSRF-safe remote transport & loopback OTLP/embedding/HTTP-MCP gates, constitutional `Layer 0.5` & `HUMAN_ONLY_ESCAPE_TOOLS` walls, zero `eval`/regex predicate ASTs, zero `git clean` / `git worktree remove --force`, mandatory `cns_top.py` ANSI stripping, CI 40-char SHA pinning (`check_ci_supply_chain_ratchet`), dynamic all-language `check_dashboard_i18n_parity()` (`2,388` keys/locale + `KNOWN_MODULES`), always-on rule context-budget ceilings, zero tracked `.cns-local/` secrets/ledgers, zero CDN/XSS widget hygiene, `PRIV-05`/`PRIV-06` & `ops` PII guards, and TLA+/Lean sync. |
 | **Chaos Fuzzing, Eval Gate & Stress Sim** | [`tests/test_chaos_and_sim.py`](tests/test_chaos_and_sim.py) + [`tests/test_v191_eval_regression_gate.py`](tests/test_v191_eval_regression_gate.py) + [`tests/test_v191_hardening_chaos.py`](tests/test_v191_hardening_chaos.py) + [`tests/test_v191_stress_sim_and_wheel_e2e.py`](tests/test_v191_stress_sim_and_wheel_e2e.py) + [`tests/test_v120_formal_and_fuzz.py`](tests/test_v120_formal_and_fuzz.py) + [`tests/test_v130_formal_and_chaos.py`](tests/test_v130_formal_and_chaos.py) + [`tests/test_v140_chaos_fuzz.py`](tests/test_v140_chaos_fuzz.py) + [`tests/test_worktree_rewind_chaos.py`](tests/test_worktree_rewind_chaos.py) + [`tests/test_top_finops_chaos.py`](tests/test_top_finops_chaos.py) + [`tests/test_v160_formal_and_chaos.py`](tests/test_v160_formal_and_chaos.py) + [`tests/test_v170_formal_and_chaos.py`](tests/test_v170_formal_and_chaos.py) + [`tests/test_v18_chaos_fuzz.py`](tests/test_v18_chaos_fuzz.py) + [`examples/collision-lab/metaswarm_sim.py`](examples/collision-lab/metaswarm_sim.py) | `256`-op deterministic trace fuzzer + `1,670+` webhook SSRF/HMAC & bridge prompt-fencing trials + v1.9.1 quantitative Eval Regression Gate & Hostile Seeded Chaos Fuzz + v1.9.0 mandate/constitution/rollback/self-heal/support/knowledge fuzzers + v1.8.0 intake/email-bridge/stale-lock/factory/release-gate chaos fuzzers + Autopilot/Recall/Worktree/PR Proof chaos fuzzers + Node UI XSS/reducer fuzzer (`120` XSS payloads) + **6 OS worker processes** (`623` ops, `0` violations) + **12-agent worktree stress lab & isolated-venv Zero-Mock Wheel Stranger E2E** + **50-epic / 1,500-card `--scale-bench`**. |
 
 </details>
@@ -680,7 +680,7 @@ SwarmCNS ships four clean, repo-independent instruction files under [`instructio
 | :--- | :--- | :--- |
 | **[`instructions/CNS_AGENT_RULES.md`](instructions/CNS_AGENT_RULES.md)** | **Required** core SwarmCNS contract | Wire into every SwarmCNS repo; defines rehydration, cards, checkpoints, atomic locks, and Owner Inbox discipline. |
 | **[`instructions/EPIC_DEVELOPMENT_DISCIPLINE.md`](instructions/EPIC_DEVELOPMENT_DISCIPLINE.md)** | **Optional** engineering playbook | Installed passively at zero context cost; covers spec-first design, Crucibles, formal verification, and lean rule layering. |
-| **[`instructions/AGENTS.example.md`](instructions/AGENTS.example.md)** | Starter repo rule template | Merge into your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/eos.mdc`. |
+| **[`instructions/AGENTS.example.md`](instructions/AGENTS.example.md)** | Starter repo rule template | Merge into your `AGENTS.md`, `CLAUDE.md`, or `.cursor/rules/cns.mdc`. |
 | **[`instructions/ADOPT_EXISTING_REPO_PROMPT.md`](instructions/ADOPT_EXISTING_REPO_PROMPT.md)** | Existing-repo onboarding prompt | Paste into your coding agent to adopt SwarmCNS cleanly without moving existing docs. |
 
 ### Rule Precedence & Conflict Linter (`epic.py check-rules`)
@@ -689,8 +689,8 @@ SwarmCNS never overwrites your existing `AGENTS.md`, `CLAUDE.md`, or personal ID
 
 ```sh
 # Audit repository rules & epic/spec naming (add --strict for CI, --include-global for personal IDE rules)
-python3 eos/epic.py check-rules
-~/.eos/bin/eos check-rules --repo /path/to/repo --include-global --strict
+python3 cns/epic.py check-rules
+~/.cns/bin/cns check-rules --repo /path/to/repo --include-global --strict
 ```
 
 ### Dashboard Chat & Rolling Memory
@@ -707,7 +707,7 @@ python3 eos/epic.py check-rules
 
 SwarmCNS works out of the box for normal software projects with zero optional modules enabled. When you need specialized workflows, snap in any of eight zero-dependency optional modules (all **off by default** and SHA-256 verified):
 
-- **`autopilot`** — Run local, bounded `eos dispatch` Autopilot execution over ready cards in isolated sibling Git worktrees with `<= 5s` watchdog termination and budget pacing ([Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
+- **`autopilot`** — Run local, bounded `cns dispatch` Autopilot execution over ready cards in isolated sibling Git worktrees with `<= 5s` watchdog termination and budget pacing ([Autopilot, Reflexes, Skills & ACP Handbook](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md)).
 
 - **`theory`** — Track hypotheses, proofs, refutations, and stale premises across theoretical research repos ([Research & Theory Handbook](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md)).
 - **`lean`** — Coordinate 5–100+ agents proving Lean 4 theorems with locked definitions, disjoint leaf proof files, and automated axiom auditing ([Lean 4 Proof Swarms Handbook](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md)).
@@ -721,12 +721,12 @@ SwarmCNS also ships **28 reusable card templates**, **9 governance mandate templ
 
 ```sh
 # Install or upgrade with optional modules
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
-python /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
+python /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --with-module theory --with-module lean
+python /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade --with-module experiments
 
 # Apply a multi-card loop blueprint or query theory relations
-python eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
-REL="python eos/modules/theory/relations.py"
+python cns/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss
+REL="python cns/modules/theory/relations.py"
 $REL relate S2-L2 derives_from S2-L1 --epic specs/EPIC_001_THY --note "uses Lemma 1"
 $REL contested
 ```
@@ -737,245 +737,245 @@ $REL contested
 
 ## CLI Cheat Sheet
 
-Your coding agents run most of the card lifecycle commands below automatically once wired to `eos/CNS_AGENT_RULES.md`. Use this reference whenever you want to launch Dashboards, inspect or steer work directly, run health/security checks, manage Metaswarms, or script automations.
+Your coding agents run most of the card lifecycle commands below automatically once wired to `cns/CNS_AGENT_RULES.md`. Use this reference whenever you want to launch Dashboards, inspect or steer work directly, run health/security checks, manage Metaswarms, or script automations.
 
 ### Dashboard, Multi-Repo Portfolio & Public Export
 
 ```sh
 # Launch read-only or writable local Dashboard (strictly loopback 127.0.0.1)
-python3 eos/epic.py site serve --port 8765
-python3 eos/epic.py site serve --writable --port 8765
+python3 cns/epic.py site serve --port 8765
+python3 cns/epic.py site serve --writable --port 8765
 
 # Serve multiple repositories in one Multi-Repo Portfolio switcher
-~/.eos/bin/eos site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
+~/.cns/bin/cns site serve --repos /path/to/repo-a /path/to/repo-b --writable-repos repo-a repo-b --port 8765
 
 # Build a static single-file HTML snapshot, zero-CDN build replay + SVG card, or allowlist-only Public Progress Portal
-python3 eos/epic.py site build --out .eos-site/index.html
-python3 eos/epic.py replay --out .eos-site/build-replay.html --svg-out .eos-site/build-replay.svg
-python3 eos/epic.py site export-public --out ./public-status --with-embed
+python3 cns/epic.py site build --out .cns-site/index.html
+python3 cns/epic.py replay --out .cns-site/build-replay.html --svg-out .cns-site/build-replay.svg
+python3 cns/epic.py site export-public --out ./public-status --with-embed
 ```
 
 ### Epic & Card Lifecycle (What Agents Run Automatically)
 
 ```sh
 # Bootstrap a new epic, recall related history, or inspect what is ready right now
-python3 eos/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
-python3 eos/epic.py recall "auth token" --limit 12
-python3 eos/epic.py find --status open --epics --json
-python3 eos/epic.py find "auth token" --status open --severity P0 --json
-python3 eos/epic.py bug --repo /path/to/repo --title "Fix crash on reload" --severity P0 --scope "Repro steps" --json
-python3 eos/epic.py ready --epic specs/EPIC_001_APP
-python3 eos/epic.py brief S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py init --epic specs/EPIC_001_APP --id EPIC_001_APP --title "Core App Launch"
+python3 cns/epic.py recall "auth token" --limit 12
+python3 cns/epic.py find --status open --epics --json
+python3 cns/epic.py find "auth token" --status open --severity P0 --json
+python3 cns/epic.py bug --repo /path/to/repo --title "Fix crash on reload" --severity P0 --scope "Repro steps" --json
+python3 cns/epic.py ready --epic specs/EPIC_001_APP
+python3 cns/epic.py brief S1-01 --epic specs/EPIC_001_APP
 
 # Create work cards, first-class bugs, or renumber offline duplicate IDs
-python3 eos/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
-python3 eos/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
-python3 eos/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
+python3 cns/epic.py new S1-02 --epic specs/EPIC_001_APP --title "Implement auth middleware" --depends-on S1-01
+python3 cns/epic.py bug --epic specs/EPIC_001_APP --title "Token refresh race" --severity P1
+python3 cns/epic.py renumber S1-02 S1-09 --epic specs/EPIC_001_APP
 
 # Atomically claim with declared file ownership (optionally spawning a sibling worktree), comment, rewind, release, promote backlog items, and checkpoint
-python3 eos/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
-python3 eos/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
-python3 eos/epic.py worktree list
-python3 eos/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
-python3 eos/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
-python3 eos/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
-python3 eos/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
-python3 eos/epic.py checkpoint --epic specs/EPIC_001_APP
+python3 cns/epic.py claim S1-01 --agent antigravity-1 --epic specs/EPIC_001_APP --owns-paths src/app.py
+python3 cns/epic.py claim S1-02 --agent antigravity-2 --epic specs/EPIC_001_APP --worktree auto
+python3 cns/epic.py worktree list
+python3 cns/epic.py rewind S1-02 --epic specs/EPIC_001_APP --reason "Retry cleanly with Negative Memory"
+python3 cns/epic.py comment S1-01 --epic specs/EPIC_001_APP --by antigravity-1 --message "API contract verified"
+python3 cns/epic.py release S1-01 --agent antigravity-1 --status done --note "Verified tests" --epic specs/EPIC_001_APP
+python3 cns/epic.py promote IDE-01 --from-epic specs/EPIC_001_IDE --to-epic specs/EPIC_001_APP
+python3 cns/epic.py checkpoint --epic specs/EPIC_001_APP
 ```
 
 ### Templates, Blueprints & Owner Inbox
 
 ```sh
 # Browse and apply built-in card templates (crucible, formal-verify, cold-eye-align, visual-qa, ...)
-python3 eos/epic.py template list
-python3 eos/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
+python3 cns/epic.py template list
+python3 cns/epic.py new S2-01 --epic specs/EPIC_001_APP --template crucible --var topic="Auth Redesign"
 
 # Browse and stamp atomic multi-card loop blueprints (hardened-epic, product-onramp, breakthrough-discovery, dialectical-panel, ...)
-python3 eos/epic.py blueprint list
-python3 eos/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
-python3 eos/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
-python3 eos/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
+python3 cns/epic.py blueprint list
+python3 cns/epic.py blueprint apply hardened-epic --epic specs/EPIC_001_APP --var feature="Billing API"
+python3 cns/epic.py blueprint apply product-onramp --epic specs/EPIC_001_APP --var product="Billing API"
+python3 cns/epic.py blueprint apply dialectical-panel --epic specs/EPIC_001_APP --var topic="Architecture Review"
 
 # Opt into composable workflows, named agent teams, dialectical panels with human seats, bounded loops & $0 methodology recommendations
-python3 eos/epic.py teams list
-python3 eos/epic.py workflow list
-python3 eos/epic.py workflow plan research-to-spec --var topic="Architecture Review"
-python3 eos/epic.py panel formats --json
-python3 eos/epic.py methodology list --json
-python3 eos/epic.py methodology recommend "stalled after 2 rewinds" --json
-python3 eos/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
+python3 cns/epic.py teams list
+python3 cns/epic.py workflow list
+python3 cns/epic.py workflow plan research-to-spec --var topic="Architecture Review"
+python3 cns/epic.py panel formats --json
+python3 cns/epic.py methodology list --json
+python3 cns/epic.py methodology recommend "stalled after 2 rewinds" --json
+python3 cns/epic.py loop evaluate S1-03 --epic specs/EPIC_001_APP --passed --reason "Rubric >= 0.85"
 
-# Queue, triage, or acknowledge human directives & external intake (_eos/OWNER_INBOX.md + Stream #1 Inbox)
-python3 eos/epic.py inbox list --epic specs/EPIC_001_APP
-python3 eos/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
-python3 eos/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
-python3 eos/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
-python3 eos/epic.py intake sync-email --dry-run --stdin
-python3 eos/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
+# Queue, triage, or acknowledge human directives & external intake (_cns/OWNER_INBOX.md + Stream #1 Inbox)
+python3 cns/epic.py inbox list --epic specs/EPIC_001_APP
+python3 cns/epic.py inbox add --epic specs/EPIC_001_APP --author owner --message "Ship billing migration before dark mode"
+python3 cns/epic.py inbox ack INBOX-001 --epic specs/EPIC_001_APP --by antigravity-1
+python3 cns/epic.py intake add --source-channel email_gmail --title "Urgent billing fix" --body "..."
+python3 cns/epic.py intake sync-email --dry-run --stdin
+python3 cns/epic.py board watch --agent coordinator --wake-on-message --watch-inbox --inbox-poll-seconds 60
 ```
 
 ### Metaswarm Board, Reservations, Pause / Resume & Crash Recovery
 
 ```sh
 # Check live presence, read/search board threads, and post cross-IDE or direct-to-epic messages
-python3 eos/epic.py board status
-python3 eos/epic.py board presence
-python3 eos/epic.py board read --limit 20
-python3 eos/epic.py board search "schema"
-python3 eos/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
-python3 eos/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
-python3 eos/epic.py board watch --agent program-lead --wake-on-message --timeout 300
-python3 eos/epic.py wait-card S1-01 --epic specs/EPIC_001_APP --timeout 120
+python3 cns/epic.py board status
+python3 cns/epic.py board presence
+python3 cns/epic.py board read --limit 20
+python3 cns/epic.py board search "schema"
+python3 cns/epic.py board post --from antigravity-1 --to @claude-code-1 --kind question --card S1-02 --message "Ready for S2?"
+python3 cns/epic.py board post --from program-lead --role program-lead --to-epic EPIC_001_APP --kind directive --priority high --message "Prioritize auth fix"
+python3 cns/epic.py board watch --agent program-lead --wake-on-message --timeout 300
+python3 cns/epic.py wait-card S1-01 --epic specs/EPIC_001_APP --timeout 120
 
 # Atomically reserve not-yet-created epic numbers, card IDs, or file paths
-python3 eos/epic.py board reserve epic --agent antigravity-coord
-python3 eos/epic.py board reserve path src/api/auth.py --agent antigravity-coord
-python3 eos/epic.py board reservations
-python3 eos/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reserve epic --agent antigravity-coord
+python3 cns/epic.py board reserve path src/api/auth.py --agent antigravity-coord
+python3 cns/epic.py board reservations
+python3 cns/epic.py board unreserve path:src/api/auth.py --agent antigravity-coord
 
 # Emergency Pause / Resume, reactive pause wait, non-destructive board archive & Git sync
-python3 eos/epic.py board pause --message "Hold for schema review"
-python3 eos/epic.py board watch --agent antigravity-1 --timeout 60
-python3 eos/epic.py board resume --message "Schema approved"
-python3 eos/epic.py board archive --confirm --reason "End of Wave 1"
-python3 eos/epic.py board sync
+python3 cns/epic.py board pause --message "Hold for schema review"
+python3 cns/epic.py board watch --agent antigravity-1 --timeout 60
+python3 cns/epic.py board resume --message "Schema approved"
+python3 cns/epic.py board archive --confirm --reason "End of Wave 1"
+python3 cns/epic.py board sync
 
 # Inspect stalled locks (read-only), view bounded dirty worktree diffs, or sweep crashed locks (use `doctor --fix-stale-locks` for stale .git/*.lock)
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
-python3 eos/epic.py diff S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py reclaim --sweep --epic specs/EPIC_001_APP
-python3 eos/epic.py sentinel set wave-1 --status READY --ci-green
-python3 eos/epic.py sentinel check wave-1
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py diff S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --sweep --epic specs/EPIC_001_APP
+python3 cns/epic.py sentinel set wave-1 --status READY --ci-green
+python3 cns/epic.py sentinel check wave-1
 ```
 
 ### Health Checks, Validation, Rule Linting & Upgrades
 
 ```sh
 # Post-Upgrade Doctor (read-only by default; opt-in --fix-gitignore / --clean-junk / --fix-stale-locks / --ack)
-python3 eos/epic.py doctor
-python3 eos/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
-python3 eos/epic.py doctor --ack
+python3 cns/epic.py doctor
+python3 cns/epic.py doctor --fix-gitignore --clean-junk --fix-stale-locks
+python3 cns/epic.py doctor --ack
 
 # Release Playbook automation (when modules/releases is installed)
-python3 eos/epic.py rel init-playbook --profile standard --json
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py rel init-playbook --profile standard --json
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
 
 # Policy Studio, Layer 0.5 AI Constitution, Blocking Decisions, Knowledge Factory, Wait-Human & Reversible Archive
-python3 eos/epic.py mandate templates --json
-python3 eos/epic.py mandate constitution --json
-python3 eos/epic.py decide list --status pending --json
-python3 eos/epic.py knowledge check --epic specs/EPIC_001_APP --json
-python3 eos/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
-python3 eos/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
+python3 cns/epic.py mandate templates --json
+python3 cns/epic.py mandate constitution --json
+python3 cns/epic.py decide list --status pending --json
+python3 cns/epic.py knowledge check --epic specs/EPIC_001_APP --json
+python3 cns/epic.py wait-human S1-01 --epic specs/EPIC_001_APP --kind external_access --reason "Need staging API key"
+python3 cns/epic.py archive S1-05 --epic specs/EPIC_001_APP --actor owner --reason "Deferred"
 
 # Destructive-command guard, edit freeze, skill context-bill & cross-platform background services
-python3 eos/epic.py guard check-cmd "pytest -q" --json
-python3 eos/epic.py guard freeze src/ --reason "Focused fix"
-python3 eos/epic.py guard unfreeze
-python3 eos/epic.py skills context-bill --json
-python3 eos/epic.py service render --json
+python3 cns/epic.py guard check-cmd "pytest -q" --json
+python3 cns/epic.py guard freeze src/ --reason "Focused fix"
+python3 cns/epic.py guard unfreeze
+python3 cns/epic.py skills context-bill --json
+python3 cns/epic.py service render --json
 
 # Strict epic validation, PR Proof Gate, opt-in Plan/QA gates, receipts, evidence freshness, backlog reconciliation, privacy checks, dependency hygiene & rule linter
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_APP
-python3 eos/epic.py check-pr --strict
-python3 eos/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
-python3 eos/epic.py deps list
-python3 eos/epic.py deps check --scan-imports
-python3 eos/epic.py digest --weekly --days 7
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
-python3 eos/epic.py sim-lab --json
-python3 eos/cns_sim.py --suite extended --json
-python3 eos/epic.py stale --strict --check-backlog
-python3 eos/epic.py stale --backfill
-python3 eos/epic.py check-privacy --strict
-python3 eos/epic.py privacy posture --json
-python3 eos/epic.py audit-public --strict --json
-python3 eos/epic.py privacy install-hook --pre-commit --pre-push
-python3 eos/epic.py new --private --auto-id --title "Capture note" --scope "Draft" --acceptance "Reviewed" --json
-python3 eos/epic.py backlog hygiene --json
-python3 eos/epic.py bulk --all-epics --json
-python3 eos/epic.py personas catalog --json
-python3 eos/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
-python3 eos/epic.py check-rules --strict
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_APP
+python3 cns/epic.py check-pr --strict
+python3 cns/epic.py plan-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py qa-gate status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py deps list
+python3 cns/epic.py deps check --scan-imports
+python3 cns/epic.py digest --weekly --days 7
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --holdout -- pytest -q
+python3 cns/epic.py sim-lab --json
+python3 cns/cns_sim.py --suite extended --json
+python3 cns/epic.py stale --strict --check-backlog
+python3 cns/epic.py stale --backfill
+python3 cns/epic.py check-privacy --strict
+python3 cns/epic.py privacy posture --json
+python3 cns/epic.py audit-public --strict --json
+python3 cns/epic.py privacy install-hook --pre-commit --pre-push
+python3 cns/epic.py new --private --auto-id --title "Capture note" --scope "Draft" --acceptance "Reviewed" --json
+python3 cns/epic.py backlog hygiene --json
+python3 cns/epic.py bulk --all-epics --json
+python3 cns/epic.py personas catalog --json
+python3 cns/epic.py snapshot api-rates --epic specs/EPIC_001_APP --from-file /tmp/rates.json --format json --card S1-01
+python3 cns/epic.py check-rules --strict
 
-# 10-second repo onboarding, install/upgrade, or refresh your global trusted CLI (~/.eos/trusted/)
-python3 eos/epic.py init --dry-run
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo
-python3 /path/to/eos/scripts/install.py --destination /path/to/your-repo --upgrade
-python3 /path/to/eos/scripts/install_global.py --upgrade
+# 10-second repo onboarding, install/upgrade, or refresh your global trusted CLI (~/.cns/trusted/)
+python3 cns/epic.py init --dry-run
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo
+python3 /path/to/swarmcns/scripts/install.py --destination /path/to/your-repo --upgrade
+python3 /path/to/swarmcns/scripts/install_global.py --upgrade
 ```
 
 ### Zero-Trust Security, Device Budgets, Sandbox & Team Governance
 
 ```sh
 # Verify any external repo from your read-only Global Trusted CLI BEFORE opening it in an AI IDE
-~/.eos/bin/eos verify-repo --strict --repo /path/to/external-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/external-repo
 
 # Inspect trust policy, device hardware profile, live Terminal Control Room, FinOps leaderboard & ingestion, and Docker sandbox
-~/.eos/bin/eos trust status --repo /path/to/external-repo
-~/.eos/bin/eos device detect
-python3 eos/epic.py top --once --json
-python3 eos/epic.py top --portfolio --once --plain
-~/.eos/bin/eos usage show --repo /path/to/your-repo
-~/.eos/bin/eos usage show --card S1-01 --repo /path/to/your-repo
-python3 eos/epic.py usage ingest --tool all --since 48 --dry-run
-python3 eos/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
-python3 eos/epic.py usage leaderboard --share-card
-python3 eos/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
-~/.eos/bin/eos sandbox status --repo /path/to/external-repo
-~/.eos/bin/eos sandbox reviewer --dry-run --repo /path/to/external-repo
+~/.cns/bin/cns trust status --repo /path/to/external-repo
+~/.cns/bin/cns device detect
+python3 cns/epic.py top --once --json
+python3 cns/epic.py top --portfolio --once --plain
+~/.cns/bin/cns usage show --repo /path/to/your-repo
+~/.cns/bin/cns usage show --card S1-01 --repo /path/to/your-repo
+python3 cns/epic.py usage ingest --tool all --since 48 --dry-run
+python3 cns/epic.py usage otlp-listen --host 127.0.0.1 --port 4318 --json-status
+python3 cns/epic.py usage leaderboard --share-card
+python3 cns/epic.py bakeoff compare ../wt-a ../wt-b --card S1-01 --epic specs/EPIC_001_APP
+~/.cns/bin/cns sandbox status --repo /path/to/external-repo
+~/.cns/bin/cns sandbox reviewer --dry-run --repo /path/to/external-repo
 
 # Optional remote Git CAS leases (disabled by default; enable via leases.remote_enabled: true)
-python3 eos/epic.py lease status S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py lease status S1-01 --epic specs/EPIC_001_APP
 
 # Multi-user invites, contributor applications, and member management
-python3 eos/epic.py team invite --github bob --handle bob --role member
-python3 eos/epic.py team applications
-python3 eos/epic.py team kick bob --reason "Rotating access"
+python3 cns/epic.py team invite --github bob --handle bob --role member
+python3 cns/epic.py team applications
+python3 cns/epic.py team kick bob --reason "Rotating access"
 ```
 
 ### Native MCP Server, Master Orchestrator & Optional Modules
 
 ```sh
 # Print least-privilege MCP config for Claude, Antigravity, Cursor, Devin, OpenCode, Cline, Roo Code, OpenClaw, or VS Code, or serve stdio
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client antigravity
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client devin
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile cos --client opencode
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --profile cos
-~/.eos/bin/eos mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client antigravity
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client devin
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile cos --client opencode
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --profile cos
+~/.cns/bin/cns mcp serve --repo /path/to/your-repo --transport http --host 127.0.0.1 --port 8768 --profile owner_readonly
 
 # Master Orchestrator outer loop (status, policy ceiling, watchdog tick, adjudication, Skeptic QA)
-python3 eos/epic.py orchestrator status
-python3 eos/epic.py orchestrator policy
-python3 eos/epic.py orchestrator tick --json
-python3 eos/epic.py orchestrator skeptic --solo --json
+python3 cns/epic.py orchestrator status
+python3 cns/epic.py orchestrator policy
+python3 cns/epic.py orchestrator tick --json
+python3 cns/epic.py orchestrator skeptic --solo --json
 
 # Optional modules (when enabled via --with-module), Autopilot/Reflex/Skills/ACP, signed webhooks, IDE plugins & UI highlight decks
-python3 eos/epic.py autopilot status --json
-python3 eos/epic.py autopilot budget --json
-python3 eos/epic.py reflex eval --dry-run --json
-python3 eos/epic.py skills list --json
-python3 eos/epic.py skills catalog list --json
-python3 eos/epic.py models status --json
-python3 eos/epic.py personas list --json
-python3 eos/epic.py kill-switch status --json
-python3 eos/epic.py acp serve --mode readonly --exclude-private
-python3 eos/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
-python3 eos/epic.py notify status
-python3 eos/epic.py notify test --dry-run
-python3 eos/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
-python3 eos/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
-python3 eos/epic.py gh check-pr --strict
-python3 eos/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
-python3 eos/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
-python3 eos/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
-python3 /path/to/eos/scripts/install_plugin.py --target antigravity --dry-run
-python3 eos/epic.py lean status --epic specs/EPIC_001_LEN
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP
-python3 eos/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
-python3 eos/epic.py ops due --days 14
-python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
+python3 cns/epic.py autopilot status --json
+python3 cns/epic.py autopilot budget --json
+python3 cns/epic.py reflex eval --dry-run --json
+python3 cns/epic.py skills list --json
+python3 cns/epic.py skills catalog list --json
+python3 cns/epic.py models status --json
+python3 cns/epic.py personas list --json
+python3 cns/epic.py kill-switch status --json
+python3 cns/epic.py acp serve --mode readonly --exclude-private
+python3 cns/epic.py dispatch --epic specs/EPIC_001_APP --dry-run --json
+python3 cns/epic.py notify status
+python3 cns/epic.py notify test --dry-run
+python3 cns/epic.py gh format-pr-comment --epic specs/EPIC_001_APP --cards S1-01
+python3 cns/epic.py gh work-issue 42 --epic specs/EPIC_001_APP --issue-json issue.json --fork --dry-run
+python3 cns/epic.py gh check-pr --strict
+python3 cns/epic.py sync plan --provider jira --epic specs/EPIC_001_APP --from-file jira-working-set.json
+python3 cns/epic.py sync plan --provider sentry --epic specs/EPIC_001_APP --from-file sentry-events.json
+python3 cns/epic.py sync export-status --provider jira --epic specs/EPIC_001_APP
+python3 /path/to/swarmcns/scripts/install_plugin.py --target antigravity --dry-run
+python3 cns/epic.py lean status --epic specs/EPIC_001_LEN
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP
+python3 cns/epic.py rel gate-check REL-01 --epic specs/EPIC_001_REL
+python3 cns/epic.py ops due --days 14
+python3 cns/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/images
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -984,13 +984,13 @@ python3 eos/epic.py showcase build --epic specs/EPIC_001_APP --images-dir docs/i
 
 ## Documentation & Examples
 
-- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (`102` Q&A) covering `v1.9.4` optional Model Routing (`eos models` + OpenRouter), opt-in external skill catalogs & `.claude/agents` importer, stream-scoped Skeptic & `--override-skeptic`, custom `card_id_prefix`, `$0` `wait-card`, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), `v1.9.3` posture-aware privacy (`repo_posture`, `PRIV-06`, `eos audit-public`) & `< 3s` fast-path carding, Zero-Tax governance, Default AI Constitution (`Layer 0.5`), Policy Studio & Causal Decision Rollback, Autopilot v2 (`3A–3D`), `eos guard` & `/freeze`, Always-On Auto-Sentinels, Cross-Platform `eos service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, `support@swarmcns.ai` Two-Tier Control Plane & Loopback HTTP MCP, Git-Native Knowledge Factory & `O(N)` GraphRAG, external intake & dual email bridges, `/cns-design` & `/cns-govern`, collisions, crashes, security, MCP/ACP, budgets, tracker sync, conversation forking, cost, and licensing
+- **[docs/FAQ.md](docs/FAQ.md)** — Frequently Asked Questions (`102` Q&A) covering `v1.9.4` optional Model Routing (`cns models` + OpenRouter), opt-in external skill catalogs & `.claude/agents` importer, stream-scoped Skeptic & `--override-skeptic`, custom `card_id_prefix`, `$0` `wait-card`, standardized 3-tier `push_policy` (`no_push` default) + `RL-10`, reversible fast-delete Trash (`Undo`), `v1.9.3` posture-aware privacy (`repo_posture`, `PRIV-06`, `cns audit-public`) & `< 3s` fast-path carding, Zero-Tax governance, Default AI Constitution (`Layer 0.5`), Policy Studio & Causal Decision Rollback, Autopilot v2 (`3A–3D`), `cns guard` & `/freeze`, Always-On Auto-Sentinels, Cross-Platform `cns service`, Cloudflare Turnstile Contact Form, `garrytan/gstack` MIT interop, `support@swarmcns.ai` Two-Tier Control Plane & Loopback HTTP MCP, Git-Native Knowledge Factory & `O(N)` GraphRAG, external intake & dual email bridges, `/cns-design` & `/cns-govern`, collisions, crashes, security, MCP/ACP, budgets, tracker sync, conversation forking, cost, and licensing
 - **[docs/handbooks/README.md](docs/handbooks/README.md)** — **45 Step-by-Step Operational Handbooks:**
-  - *Coordination, Lifecycle, Support, Autopilot, Recall & Worktrees:* [Workflows, Teams, Personas & Dialectical Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [Quality Gates, Remote Leases & Contributor Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) · [Breakthrough Discovery & Dialectical Panels](docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md) · [Model Routing & API Keys](docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Inbox Triage & Dual Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Worktree & `eos rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [Program Orchestrator](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [Multi-User Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
+  - *Coordination, Lifecycle, Support, Autopilot, Recall & Worktrees:* [Workflows, Teams, Personas & Dialectical Panels](docs/handbooks/WORKFLOWS_TEAMS_PERSONAS_AND_PANELS_HANDBOOK.md) · [Quality Gates, Remote Leases & Contributor Fork Mode](docs/handbooks/QUALITY_GATES_REMOTE_LEASES_AND_FORK_MODE_HANDBOOK.md) · [Breakthrough Discovery & Dialectical Panels](docs/handbooks/BREAKTHROUGH_DISCOVERY_HANDBOOK.md) · [Model Routing & API Keys](docs/handbooks/MODEL_ROUTING_AND_API_KEYS_HANDBOOK.md) · [Autonomous Project Lifecycle](docs/handbooks/AUTONOMOUS_PROJECT_LIFECYCLE_HANDBOOK.md) · [Community & Support Control Plane](docs/handbooks/COMMUNITY_SUPPORT_CONTROL_PLANE_HANDBOOK.md) · [Background Services & Auto-Start](docs/handbooks/BACKGROUND_SERVICES_AND_AUTOSTART_HANDBOOK.md) · [Git-Native Knowledge Factory](docs/handbooks/KNOWLEDGE_FACTORY_HANDBOOK.md) · [Local Metaswarm](docs/handbooks/LOCAL_METASWARM_HANDBOOK.md) · [Inbox Triage & Dual Email Bridge](docs/handbooks/INBOX_TRIAGE_AND_EMAIL_BRIDGE_HANDBOOK.md) · [Autopilot Safety Kernel, Reflexes, Skills & ACP](docs/handbooks/AUTOPILOT_REFLEX_AND_ACP_HANDBOOK.md) · [Hybrid Recall, `wake_on:` Triggers, Bake-Offs & Sim-Lab](docs/handbooks/RECALL_TRIGGERS_AND_BAKEOFF_HANDBOOK.md) · [Worktree & `cns rewind`](docs/handbooks/WORKTREE_AND_REWIND_HANDBOOK.md) · [Terminal Control Room & FinOps](docs/handbooks/TERMINAL_CONTROL_ROOM_AND_FINOPS_HANDBOOK.md) · [Power Workflows (`v1.5.0`)](docs/handbooks/POWER_WORKFLOWS_HANDBOOK.md) · [Program Orchestrator](docs/handbooks/PROGRAM_ORCHESTRATOR_HANDBOOK.md) · [Multi-User Admin](docs/handbooks/MULTI_USER_METASWARM_ADMIN_HANDBOOK.md) · [Master Orchestrator](docs/handbooks/METASWARM_MASTER_ORCHESTRATOR_HANDBOOK.md) · [Chief of Staff MCP](docs/handbooks/CHIEF_OF_STAFF_MCP_HANDBOOK.md) · [Cloud Workers & Sandbox](docs/handbooks/CLOUD_WORKERS_AND_SANDBOX_HANDBOOK.md) · [Community Swarm Portal](docs/handbooks/COMMUNITY_SWARM_PORTAL_HANDBOOK.md)
   - *Ecosystem Bridges, Trackers & Plugins:* [Webhooks & Automation Bridges](docs/handbooks/WEBHOOKS_AND_AUTOMATION_BRIDGES_HANDBOOK.md) · [IDE Plugins & GitHub Bridge](docs/handbooks/IDE_PLUGINS_AND_GITHUB_BRIDGE_HANDBOOK.md) · [Tracker & CRM Bridge](docs/handbooks/TRACKER_AND_CRM_BRIDGE_HANDBOOK.md) · [OpenResearch & Scientific Swarms](docs/handbooks/OPENRESEARCH_AND_SCIENTIFIC_SWARMS_HANDBOOK.md)
   - *Engineering, Design, SRE & Quality:* [PR Proof Packets & Trust](docs/handbooks/PR_PROOF_PACKETS_AND_TRUST_HANDBOOK.md) · [Cross-Model Verification & Skeptic](docs/handbooks/CROSS_MODEL_VERIFICATION_AND_SKEPTIC_HANDBOOK.md) · [Rigorous Design Methodology (`/cns-design`)](docs/handbooks/RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md) · [Hot-Path Profiling & Speedup](docs/handbooks/HOT_PATH_PROFILING_AND_SPEEDUP_HANDBOOK.md) · [SRE & Incident Ops](docs/handbooks/SRE_AND_INCIDENT_OPS_HANDBOOK.md) · [Best Practices & Crucibles](docs/handbooks/CNS_BEST_PRACTICES_HANDBOOK.md) · [Formal Verification](docs/handbooks/FORMAL_VERIFICATION_HANDBOOK.md) · [Incident & Recovery](docs/handbooks/INCIDENT_AND_RECOVERY_RUNBOOK.md) · [Adopting an Existing Repo](docs/handbooks/ADOPTING_EXISTING_REPO_HANDBOOK.md) · [Rules & Conflict Linter](docs/handbooks/RULES_AND_CONFLICT_LINTER_HANDBOOK.md) · [Demo Project & Collision Lab](docs/handbooks/DEMO_AND_COLLISION_LAB_HANDBOOK.md)
   - *Templates, Modules & Domains:* [Templates, Blueprints & Decks](docs/handbooks/TEMPLATES_BLUEPRINTS_AND_DECKS_HANDBOOK.md) · [Custom Modules](docs/handbooks/CUSTOM_MODULES_DEVELOPMENT_HANDBOOK.md) · [Releases & Postmortems](docs/handbooks/RELEASES_AND_POSTMORTEMS_HANDBOOK.md) · [Research & Theory](docs/handbooks/RESEARCH_AND_THEORY_HANDBOOK.md) · [Experiments & AutoResearch](docs/handbooks/EXPERIMENTS_AND_AUTORESEARCH_HANDBOOK.md) · [Lean 4 Proof Swarms](docs/handbooks/LEAN_PROOF_SWARMS_HANDBOOK.md) · [CRM & Business Operations](docs/handbooks/CRM_OUTREACH_AND_OPS_HANDBOOK.md) · [Knowledge Base & Non-Code Repos](docs/handbooks/KNOWLEDGE_BASE_AND_NON_CODE_HANDBOOK.md) · [Autonomous Bot Fleet & Company Ops](docs/handbooks/AUTONOMOUS_BOT_FLEET_COMPANY_OPS_HANDBOOK.md)
-- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Platform Architecture Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [Agent Permissions & Grok Bot](docs/AGENT_PERMISSIONS.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [CLA](CLA.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v2.0.0`)
+- **Core Reference Docs:** [QUICKSTART.md](QUICKSTART.md) · [Platform Architecture Map](docs/PLATFORM_ARCHITECTURE_MAP.md) · [Comparison Matrix](docs/COMPARISON_MATRIX.md) · [Agent Permissions & Grok Bot](docs/AGENT_PERMISSIONS.md) · [Dry Run Prompt](instructions/DRY_RUN_PROMPT.md) · [Get Started Prompt](instructions/GET_STARTED_PROMPT.md) · [Vocabulary](docs/VOCABULARY.md) · [Installation](docs/INSTALLATION.md) · [User Guide](docs/USER_GUIDE.md) · [Architecture](docs/ARCHITECTURE.md) · [Security Model](SECURITY.md) · [Verification](docs/VERIFICATION.md) · [Docs Style Guide](docs/DOCS_STYLE_GUIDE.md) · [Plain-English Licensing Guide](docs/LICENSING.md) · [CLA](CLA.md) · [CHANGELOG.md](CHANGELOG.md) (`v0.1.0` → `v2.0.0`)
 - **Examples & Playgrounds:** [Demo Project](examples/showcase-demo/README.md) · [Collision Lab](examples/collision-lab/README.md) · [Cloudflare Turnstile Contact Form](examples/integrations/cloudflare-turnstile-contact-form/README.md) · [SuperPlane × Verified by SwarmCNS](examples/integrations/superplane-verified-by-cns.md) · [Devin Integration Guide](examples/integrations/devin-cns-integration.md) · [OpenCode](examples/integrations/opencode-cns-integration.md) · [OpenHands](examples/integrations/openhands-cns-integration.md) · [Cline & Roo Code](examples/integrations/cline-roo-cns-integration.md) · [Factory & Jules](examples/integrations/factory-and-jules.md) · [Repomix, DeepWiki & LangGraph](examples/integrations/code-graph-repomix-deepwiki-langgraph.md) · [Alook & Discord Factory](examples/integrations/alook-and-discord-factory.md) · [The Harness & ACP](examples/integrations/the-harness-and-acp.md) · [Sentry & CI Bug Intake](examples/integrations/sentry-ci-bug-intake.md) · [Code-Graph Bridges](examples/integrations/code-graph-cns-bridges.md) · [More Clients (Wave 2 Recipes)](examples/integrations/wave2-clients-cns-setup.md) · [Zero-Trust Sandbox](examples/zero-trust-sandbox/README.md) · [GitHub Actions CI Templates](examples/ci/README.md) · [Tracker Sync Recipes](examples/integrations/trello-linear-salesforce-sync.md) · [Integration Recipes](examples/integrations/mobile-approval-relay.md) · [Worktrees](examples/worktrees/README.md) · [Modules](modules/README.md) · [Formal CI Workflow](.github/workflows/formal.yml)
 
 [↑ Back to Top](#table-of-contents)
@@ -1023,7 +1023,7 @@ Have an idea, feature request, or bug report? Join [GitHub Discussions](https://
 
 SwarmCNS is created and maintained by **Nova Spivack**, and is actively **dogfooded** using SwarmCNS itself across multi-agent and cross-IDE workflows. Alongside human architecture, design, and review by Nova Spivack, SwarmCNS has been built collaboratively across multiple AI coding agents and IDEs:
 
-1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` → `v2.0.0` (core engine, `13` optional specialist personas + `5` named agent teams + `4` composable & bounded-recursive starter workflows + `epic.py workflow`/`teams`/`panel`/`loop evaluate`/`methodology` + `/cns-panel` & `/cns-flow` [`16` slash commands / `17` skills] + `product-onramp` + `docs/REPO_MAP.md` auto-brief, Autopilot persona/model/cognitive-methodology routing + `awaiting:` human-gate safety + `--kind consult` + Gherkin AC + `docs_sync`, `PreToolUse` card guard + `--auto-link` + stream enrichment, `$0` `backlog hygiene` + dry-run-by-default `bulk` card ops, `breakthrough-discovery` + `dialectical-panel`, optional per-task Model Router & OpenRouter + opt-in external skill catalogs + stream-scoped Skeptic & custom prefixes + `$0` `wait-card` + 3-tier `push_policy` + optional remote Git CAS leases + approved-base PR proof + signed build provenance + turnkey `gh work-issue`/fork coordinator + opt-in Plan/QA/Compliance/Human-Review gates + reviewer sandbox + `$0` weekly digest + `related_repos` & offline-first `deps check`, posture-aware privacy & `eos audit-public` + `< 3s` fast-path carding, `Layer 0.5` Default SwarmCNS AI Constitution, 3-Choice Policy Studio, Autopilot v2 `3A–3D` & Causal Decision Rollback, `eos guard` destructive-command guard & `/freeze`, Always-On Auto-Sentinels, cross-platform `eos service`, `garrytan/gstack` MIT interop + `skills context-bill` + `review_contract`, Cloudflare Turnstile contact form, Two-Tier Community & Support Control Plane `support@swarmcns.ai` + Owner Email-to-CoS + Loopback HTTP MCP, Git-Native Knowledge Factory `KFL`/`DEC` + `O(N)` GraphRAG `eos recall` + Cross-Repo Dependency Links, `wait-human` gates & Reversible Archive/Trash, `63` Lean 4 proof modules / `550` public theorems + `10` TLA+ models, `69` MCP tools across `5` profiles, Dashboard & Live Progress Map, 14-language UI & RTL, 8-language front-door docs, pop-out tabs, security hardening, zero-token `eos intake` & dual email intake bridge, `cns_factory.yaml` & Merge Confidence engine, `/cns-design` & `/cns-govern` slash commands, `28` card templates / `9` mandate templates / `19` blueprints, `DOC-01`..`DOC-19` Doctor checks, opt-in `modules/autopilot/` + Layer-1 Safety Kernel + `<= 5s` Global Kill-Switch, `$0` Reactive Reflex Tree, Admitted Skill & Rule Library, native ACP adapter, `wake_on:` triggers, `eos bakeoff`, Holdout Scenarios, Typed Personas, Live `#epic` Factory Rooms, wheel-packaged `$0` `eos sim-lab` [`12` extended scenarios], native Git Worktrees & `eos rewind`, `eos top --portfolio` Terminal Control Room & Empirical FinOps v2, universal `Verified by SwarmCNS` Proof Packets, 10-second `eos init`, zero-CDN `eos replay`, opt-in Cross-Model `Writer != Auditor` verification, composable modules, and native `63`-tool MCP server).
+1. **Antigravity** — Primary builder & multi-agent Metaswarm orchestrator across SwarmCNS `v0.1` → `v2.0.0` (core engine, `13` optional specialist personas + `5` named agent teams + `4` composable & bounded-recursive starter workflows + `epic.py workflow`/`teams`/`panel`/`loop evaluate`/`methodology` + `/cns-panel` & `/cns-flow` [`16` slash commands / `17` skills] + `product-onramp` + `docs/REPO_MAP.md` auto-brief, Autopilot persona/model/cognitive-methodology routing + `awaiting:` human-gate safety + `--kind consult` + Gherkin AC + `docs_sync`, `PreToolUse` card guard + `--auto-link` + stream enrichment, `$0` `backlog hygiene` + dry-run-by-default `bulk` card ops, `breakthrough-discovery` + `dialectical-panel`, optional per-task Model Router & OpenRouter + opt-in external skill catalogs + stream-scoped Skeptic & custom prefixes + `$0` `wait-card` + 3-tier `push_policy` + optional remote Git CAS leases + approved-base PR proof + signed build provenance + turnkey `gh work-issue`/fork coordinator + opt-in Plan/QA/Compliance/Human-Review gates + reviewer sandbox + `$0` weekly digest + `related_repos` & offline-first `deps check`, posture-aware privacy & `cns audit-public` + `< 3s` fast-path carding, `Layer 0.5` Default SwarmCNS AI Constitution, 3-Choice Policy Studio, Autopilot v2 `3A–3D` & Causal Decision Rollback, `cns guard` destructive-command guard & `/freeze`, Always-On Auto-Sentinels, cross-platform `cns service`, `garrytan/gstack` MIT interop + `skills context-bill` + `review_contract`, Cloudflare Turnstile contact form, Two-Tier Community & Support Control Plane `support@swarmcns.ai` + Owner Email-to-CoS + Loopback HTTP MCP, Git-Native Knowledge Factory `KFL`/`DEC` + `O(N)` GraphRAG `cns recall` + Cross-Repo Dependency Links, `wait-human` gates & Reversible Archive/Trash, `63` Lean 4 proof modules / `550` public theorems + `10` TLA+ models, `69` MCP tools across `5` profiles, Dashboard & Live Progress Map, 14-language UI & RTL, 8-language front-door docs, pop-out tabs, security hardening, zero-token `cns intake` & dual email intake bridge, `cns_factory.yaml` & Merge Confidence engine, `/cns-design` & `/cns-govern` slash commands, `28` card templates / `9` mandate templates / `19` blueprints, `DOC-01`..`DOC-19` Doctor checks, opt-in `modules/autopilot/` + Layer-1 Safety Kernel + `<= 5s` Global Kill-Switch, `$0` Reactive Reflex Tree, Admitted Skill & Rule Library, native ACP adapter, `wake_on:` triggers, `cns bakeoff`, Holdout Scenarios, Typed Personas, Live `#epic` Factory Rooms, wheel-packaged `$0` `cns sim-lab` [`12` extended scenarios], native Git Worktrees & `cns rewind`, `cns top --portfolio` Terminal Control Room & Empirical FinOps v2, universal `Verified by SwarmCNS` Proof Packets, 10-second `cns init`, zero-CDN `cns replay`, opt-in Cross-Model `Writer != Auditor` verification, composable modules, and native `63`-tool MCP server).
 2. **Claude Code** — Cross-IDE co-development, optional Theory & Reasoning module contributions, and multi-session testing.
 3. **Codex** — Cross-IDE coordination testing, CLI refinement, and code reviews.
 4. **Grok Build (formerly Cursor)** — Cross-IDE coordination testing, workspace integration, and UI iteration.
@@ -1034,12 +1034,14 @@ SwarmCNS is created and maintained by **Nova Spivack**, and is actively **dogfoo
 
 ## License
 
-SwarmCNS core is **Fair Source (`FSL-1.1-Apache-2.0`)** (`Copyright (c) 2026 Nova Spivack`) — free for unlimited internal commercial and personal use, automatically converting to **`Apache-2.0`** after 2 years (see [fsl.software](https://fsl.software) and [fair.io](https://fair.io)).
+SwarmCNS core is **Fair Source (`FSL-1.1-Apache-2.0`)** (`Copyright (c) 2026 Nova Spivack`) — free for unlimited internal commercial and personal use, automatically converting to **`Apache-2.0`** after 2 years (see [fsl.software](https://fsl.software), [fair.io](https://fair.io), and the **[Plain-English Licensing Guide (`docs/LICENSING.md`)](docs/LICENSING.md)**).
+
+We plan to build optional commercial and premium products on top of the Fair Source core in the future while keeping the core free for personal, research, and internal enterprise use.
 
 - **Free unlimited internal commercial & personal use:** Individuals, researchers, startups, and enterprises can freely install and use SwarmCNS as a development/workflow tool inside personal or commercial repositories.
 - **`Apache-2.0` Edge Components:** Repo-touching CI Actions (`actions/cns-proof-check/`), IDE plugins (`plugins/`), skills, and CI templates (`examples/ci/`) are licensed under **`Apache-2.0`**.
 - **Historical Releases (`<= v1.10.x`):** Releases `<= v1.10.x` published under the legacy name (`novaspivack/eos`) remain irrevocably **`AGPL-3.0-only`**.
-- **Commercial Licenses:** Separate commercial licenses (for OEM embedding, proprietary derivatives, or hosted commercial offerings) are available from Nova Spivack.
+- **Commercial Licenses:** Separate commercial licenses (for OEM embedding, proprietary derivatives, competing commercial/premium offerings, or hosted commercial services during the 2-year FSL window) are available from Nova Spivack — contact **[support@swarmcns.ai](mailto:support@swarmcns.ai)**.
 - **External Contributions (`CLA.md`):** External pull requests require agreeing to the plain-English **[Contributor License Agreement (`CLA.md`)](CLA.md)**. See **[CONTRIBUTING.md](CONTRIBUTING.md)** for details.
 
 [↑ Back to Top](#table-of-contents)

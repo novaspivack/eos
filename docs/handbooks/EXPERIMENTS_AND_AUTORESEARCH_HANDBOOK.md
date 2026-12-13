@@ -19,7 +19,7 @@ A **Karpathy-style mechanical-oracle AutoResearch ratchet** is a tight, automate
 
 Without structural guardrails, autonomous optimization loops break down in three ways: agents edit the evaluation script itself to inflate scores (**Goodhart hacking**), repeat dead-end ideas because negative results disappear from chat history, or run `git reset --hard` on shared branches and wipe out another agent's work.
 
-**Core mental model — Locked Oracle + Append-Only Ledger + Non-Destructive Rollback:** The optional `experiments` module (`modules/experiments/`) locks your evaluation script by SHA-256 hash (`eval_script_sha256`), records every win and discarded regression in an append-only JSONL ledger (`_eos/experiments/ledger.jsonl`), and restores failed edits only inside declared `editable_paths` via `--restore-discard` or isolated `exp/<slug>` worktrees. It supports both **greedy** mode (keep the single best winner per wave) and **beam** archive mode (keep the top-$k$ distinct candidates across rugged landscapes).
+**Core mental model — Locked Oracle + Append-Only Ledger + Non-Destructive Rollback:** The optional `experiments` module (`modules/experiments/`) locks your evaluation script by SHA-256 hash (`eval_script_sha256`), records every win and discarded regression in an append-only JSONL ledger (`_cns/experiments/ledger.jsonl`), and restores failed edits only inside declared `editable_paths` via `--restore-discard` or isolated `exp/<slug>` worktrees. It supports both **greedy** mode (keep the single best winner per wave) and **beam** archive mode (keep the top-$k$ distinct candidates across rugged landscapes).
 
 [↑ Back to Top](#table-of-contents)
 
@@ -48,9 +48,9 @@ AutoResearch works on **any problem with a fast, deterministic, hard-to-game mec
 Suppose an ML engineer wants two parallel agents to minimize validation loss (`val_loss`) in `train.py` against a locked held-out evaluator `eval.py`:
 
 1. **Scaffold the AutoResearch wave (`autoresearch` blueprint):** In `specs/EPIC_001_EXP`, the coordinator applies the `autoresearch` blueprint (`metric_name=val_loss`, `metric_direction=min`) and pins `eval.py`'s SHA-256 digest inside `eval_script_sha256` on `EXP-01` and `EXP-02` (`editable_paths: ["train.py"]`, `baseline_value: 2.41`).
-2. **Wave 1 (`greedy` ratchet):** Agent A modifies learning-rate warmup in `train.py` on `EXP-01` (`val_loss = 2.34`), while Agent B tests an optimizer tweak on `EXP-02` in an isolated worktree (`val_loss = 2.48`). Running `epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard` verifies `eval.py`'s SHA-256 hasn't changed, marks `EXP-01` as `keep_decision: keep`, marks `EXP-02` as `keep_decision: discard` + `done`, and restores only `train.py` on the discarded checkout without touching `_eos/experiments/ledger.jsonl` or `main`.
+2. **Wave 1 (`greedy` ratchet):** Agent A modifies learning-rate warmup in `train.py` on `EXP-01` (`val_loss = 2.34`), while Agent B tests an optimizer tweak on `EXP-02` in an isolated worktree (`val_loss = 2.48`). Running `epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard` verifies `eval.py`'s SHA-256 hasn't changed, marks `EXP-01` as `keep_decision: keep`, marks `EXP-02` as `keep_decision: discard` + `done`, and restores only `train.py` on the discarded checkout without touching `_cns/experiments/ledger.jsonl` or `main`.
 3. **Wave 2 (`beam` archive for a rugged refactor):** Next, the team wants to test multi-step architectural changes that might temporarily dip before paying off. Running `epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3` preserves the top-3 distinct candidates (`keep_decision: beam_keep`).
-4. **Inspect ledger & Dashboard:** Both wins and failures remain permanently logged in `specs/EPIC_001_EXP/_eos/experiments/ledger.jsonl`. Running `epic.py exp compare EXP-01 EXP-02` or opening **Modules ▾ → Experiments** in the SwarmCNS Dashboard renders the live leaderboard, wave frontier, and metric deltas.
+4. **Inspect ledger & Dashboard:** Both wins and failures remain permanently logged in `specs/EPIC_001_EXP/_cns/experiments/ledger.jsonl`. Running `epic.py exp compare EXP-01 EXP-02` or opening **Modules ▾ → Experiments** in the SwarmCNS Dashboard renders the live leaderboard, wave frontier, and metric deltas.
 
 [↑ Back to Top](#table-of-contents)
 
@@ -67,7 +67,7 @@ Enable `modules/experiments/` only in repositories running empirical benchmarks 
 python3 scripts/install.py --destination /path/to/repo --upgrade --with-module experiments
 ```
 
-This installs `eos/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), adds `experiments` to `eos/cns_repo_config.yaml`, activates the `EXP` work-card stage, and registers `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` (**Modules ▾ → Experiments** in the SwarmCNS Dashboard).
+This installs `cns/modules/experiments/` (`EXPERIMENTS_RULES.md`, `experiments.py`, `hooks.py`), adds `experiments` to `cns/cns_repo_config.yaml`, activates the `EXP` work-card stage, and registers `epic.py exp evaluate | compare | leaderboard` plus `snapshot["modules"]["experiments"]` (**Modules ▾ → Experiments** in the SwarmCNS Dashboard).
 
 ### Step 2: Frame Open Questions First (`theory` → `experiments`)
 
@@ -79,8 +79,8 @@ Apply the built-in `autoresearch` loop blueprint or create individual `EXP-*` ca
 
 ```sh
 # 1. Scaffold a full AutoResearch wave or create individual EXP-* cards
-python3 eos/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss --var metric_direction=min
-python3 eos/epic.py new EXP-01 --epic specs/EPIC_001_EXP --title "Baseline ansatz tweak" --stage EXP
+python3 cns/epic.py blueprint apply autoresearch --epic specs/EPIC_001_EXP --var metric_name=val_loss --var metric_direction=min
+python3 cns/epic.py new EXP-01 --epic specs/EPIC_001_EXP --title "Baseline ansatz tweak" --stage EXP
 ```
 
 ### Step 4: Evaluate Wave 1 in `greedy` Mode with Safe Discard Isolation
@@ -89,7 +89,7 @@ Run experiments on a dedicated branch or isolated worktree (`exp/<slug>`), and p
 
 ```sh
 # Evaluate wave 1 in greedy mode (marks best strictly improving candidate keep; others discard + done)
-python3 eos/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard
+python3 cns/epic.py exp evaluate --wave 1 --epic specs/EPIC_001_EXP --strategy greedy --restore-discard
 ```
 
 ### Step 5: Use Top-$k$ `beam` Archive Mode on Rugged Landscapes
@@ -98,7 +98,7 @@ When intermediate structural refactors temporarily worsen the scalar metric befo
 
 ```sh
 # Evaluate wave 2 in beam archive mode (retains top-3 distinct candidates as beam_keep)
-python3 eos/epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3
+python3 cns/epic.py exp evaluate --wave 2 --epic specs/EPIC_001_EXP --strategy beam --beam-width 3
 ```
 
 ### Step 6: Compare Runs, Inspect the Leaderboard, and Validate
@@ -107,9 +107,9 @@ Review deltas across candidates, inspect the append-only leaderboard, and verify
 
 ```sh
 # Compare two runs, inspect the leaderboard, and validate strictly
-python3 eos/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
-python3 eos/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
-python3 eos/epic.py validate --strict --epic specs/EPIC_001_EXP
+python3 cns/epic.py exp compare EXP-01 EXP-02 --epic specs/EPIC_001_EXP
+python3 cns/epic.py exp leaderboard --epic specs/EPIC_001_EXP --json
+python3 cns/epic.py validate --strict --epic specs/EPIC_001_EXP
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -136,9 +136,9 @@ Concrete adaptations built into `modules/experiments/`:
 
 In scientific and formal-methods projects, pure hill-climbing works best **after** conceptual framing has already produced a concrete candidate structure and verifier. Composing `modules: [theory, experiments]` — and `lean` for Lean 4 proof burndown — splits exploration cleanly into two phases:
 
-1. **Discovery Phase ([Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)):** Propose hypotheses (`IDE-*`), record derivations and notes (`NOT-*`), debate alternatives with `supports`, `contradicts`, and `refutes`, and bind findings in `_eos/audit/claims.yaml`.
+1. **Discovery Phase ([Research & Theory Handbook](RESEARCH_AND_THEORY_HANDBOOK.md)):** Propose hypotheses (`IDE-*`), record derivations and notes (`NOT-*`), debate alternatives with `supports`, `contradicts`, and `refutes`, and bind findings in `_cns/audit/claims.yaml`.
 2. **Ratchet Phase (`modules/experiments/` & [Lean 4 Proof Swarms Handbook](LEAN_PROOF_SWARMS_HANDBOOK.md)):** Once a hypothesis yields a concrete constructive ansatz, bound, or tactic skeleton (`target.*`) paired with a deterministic oracle, hand it to `EXP-*` cards linked via `supports: [IDE-H1]` or `related: [S2-T1]`.
-3. **Permanent Dead-End Memory:** Every run — including failures and regressions — is appended to `_eos/experiments/ledger.jsonl` so subsequent waves never re-test dead ends.
+3. **Permanent Dead-End Memory:** Every run — including failures and regressions — is appended to `_cns/experiments/ledger.jsonl` so subsequent waves never re-test dead ends.
 
 ### Typed `EXP-*` Front-Matter Fields (`CARD_SCHEMA`)
 
@@ -162,9 +162,9 @@ Every `EXP-*` card tracks its oracle, editable scope, baseline, and ratchet deci
 | `parent_exp` | `str` | Optional ancestor `EXP-*` card ID |
 | `wave` | `int` | Optimization wave number |
 
-### Append-Only Ledger (`<EPIC>/_eos/experiments/ledger.jsonl`)
+### Append-Only Ledger (`<EPIC>/_cns/experiments/ledger.jsonl`)
 
-Every `epic.py exp evaluate` run appends one JSON line to `<EPIC>/_eos/experiments/ledger.jsonl`, preserving both wins and discarded dead ends across waves:
+Every `epic.py exp evaluate` run appends one JSON line to `<EPIC>/_cns/experiments/ledger.jsonl`, preserving both wins and discarded dead ends across waves:
 
 | Ledger Field Group | Recorded Keys |
 | :--- | :--- |
@@ -181,7 +181,7 @@ Every `epic.py exp evaluate` run appends one JSON line to `<EPIC>/_eos/experimen
 `modules/experiments/` enforces non-destructive isolation so failed candidates can be rolled back safely:
 
 - **Use disposable branches or worktrees:** Run active AutoResearch loops on a dedicated branch or isolated `git worktree` (such as `exp/<slug>`).
-- **Use `--restore-discard`:** Before running `eval_cmd`, SwarmCNS captures an in-memory snapshot of **only** the declared `editable_paths`. On `discard`, it restores solely those files (or falls back to targeted `git checkout <baseline_sha> -- <editable_path>`), leaving `main`, unrelated edits, and `_eos/experiments/ledger.jsonl` untouched.
+- **Use `--restore-discard`:** Before running `eval_cmd`, SwarmCNS captures an in-memory snapshot of **only** the declared `editable_paths`. On `discard`, it restores solely those files (or falls back to targeted `git checkout <baseline_sha> -- <editable_path>`), leaving `main`, unrelated edits, and `_cns/experiments/ledger.jsonl` untouched.
 
 ### Validation Rules, Anti-Goodhart Warnings & Troubleshooting
 

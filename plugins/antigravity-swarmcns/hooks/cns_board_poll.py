@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Antigravity PreInvocation hook: push unread EOS live board directives into turn context.
+"""Antigravity PreInvocation hook: push unread SwarmCNS live board directives into turn context.
 
 Pure Python 3 stdlib only (no PyYAML, no network, no subprocesses).
-Always fails open by outputting ``{}`` and exiting ``0`` on any error or non-EOS workspace.
+Always fails open by outputting ``{}`` and exiting ``0`` on any error or non-SwarmCNS workspace.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def _resolve_git_common_root(start_dir: Path) -> Path | None:
 
 
 def _discover_board_dirs(payload: dict[str, Any]) -> list[Path]:
-    """Return unique existing ``.eos-board`` directories containing ``messages.jsonl``."""
+    """Return unique existing ``.cns-board`` or legacy ``.eos-board`` directories containing ``messages.jsonl``."""
     raw_paths: list[str] = []
     cwd = payload.get("cwd")
     if isinstance(cwd, str) and cwd.strip():
@@ -379,9 +379,9 @@ def _format_system_message(directives: list[dict[str, Any]], *, board_dir_name: 
     lines.extend(
         [
             "Act on or acknowledge these directive(s):",
-            f"- Reply: python3 eos/epic.py board post --from coordinator --kind answer --reply-to {last_id} --message \"<response>\"",
-            f"- Acknowledge: python3 eos/epic.py board ack --agent coordinator --up-to {last_id}",
-            "(Use `framework/epic.py` instead of `eos/epic.py` inside the EOS source repo.)",
+            f"- Reply: python3 cns/epic.py board post --from coordinator --kind answer --reply-to {last_id} --message \"<response>\"",
+            f"- Acknowledge: python3 cns/epic.py board ack --agent coordinator --up-to {last_id}",
+            "(Use `framework/epic.py` instead of `cns/epic.py` inside the SwarmCNS source repo.)",
         ]
     )
     return "\n".join(lines)

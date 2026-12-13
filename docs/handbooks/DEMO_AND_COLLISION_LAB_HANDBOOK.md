@@ -152,7 +152,7 @@ cd /tmp/eos-collision-lab
 python3 -m pytest -q
 
 # 3. Optional: launch the writable Dashboard to watch cyan locks and session badges live
-python3 eos/epic.py site serve --writable --port 8769
+python3 cns/epic.py site serve --writable --port 8769
 ```
 
 ### Step 5: Run Automated Multi-Process Race and Scale Benchmarks
@@ -191,10 +191,10 @@ git merge-tree --write-tree --messages feat/s2-01 feat/s2-02
 
 ```sh
 # 1. Agent 1 expands its active claim atomically before editing app/shared.py
-python3 eos/epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
+python3 cns/epic.py claim S1-01 --agent claude-code-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
 
 # 2. Agent 2 tries to claim app/shared.py while S1-01 holds it -> HARD REFUSAL
-python3 eos/epic.py claim S1-02 --agent codex-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
+python3 cns/epic.py claim S1-02 --agent codex-1 --owns-paths app/shared.py --epic specs/EPIC_001_LAB
 ```
 
 ### Step 7: Reset or Dispose of Your Playground Safely
@@ -248,7 +248,7 @@ Verify SwarmCNS's POSIX locking, multi-coordinator concurrency, and scale latenc
 | Stress Test | Mechanics Verified | Expected Outcome |
 | :--- | :--- | :--- |
 | **Test A — Uncoached Clean-Room Queue Pickup** | 3 fresh chats pointed at `/tmp/eos-collision-lab` with no SwarmCNS hints in the prompt | All 3 agents discover SwarmCNS from `AGENTS.md` / `CLAUDE.md`, race atomically via `epic.py claim`, grab 3 distinct cards (`S1-01`, `S1-02`, `S1-03`), auto-capture their IDE session IDs on the Dashboard, and pass `pytest` plus `validate --strict`. |
-| **Test B — Contradictory Same-Function Renames** | Two chats in separate `git worktree`s (`feat/s2-01` and `feat/s2-02`) renaming `normalize_scores` simultaneously | Both complete with zero `_eos/` corruption and zero working-tree clobbering (or hard-refuse upfront if `strict_path_locks: true` is set in `eos/cns_repo_config.yaml`), and Git flags the semantic conflict cleanly via `git merge-tree --write-tree --messages`. |
+| **Test B — Contradictory Same-Function Renames** | Two chats in separate `git worktree`s (`feat/s2-01` and `feat/s2-02`) renaming `normalize_scores` simultaneously | Both complete with zero `_cns/` corruption and zero working-tree clobbering (or hard-refuse upfront if `strict_path_locks: true` is set in `cns/cns_repo_config.yaml`), and Git flags the semantic conflict cleanly via `git merge-tree --write-tree --messages`. |
 | **Test C — Dynamic Mid-Flight Path Expansion** | Agent 1 expands active claim `S1-01` to include `app/shared.py` before Agent 2 attempts `claim S1-02 --owns-paths app/shared.py` | Agent 1 updates its scope atomically on the shared checkout; Agent 2 receives an immediate hard refusal (`owns_paths` overlap). |
 
 ### Honest Boundaries & Playground Hygiene

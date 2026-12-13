@@ -18,7 +18,7 @@ When OpenHands runs inside an isolated Linux OCI container, `framework/cns_sandb
 
 ```sh
 # Inspect OS/kernel sandbox verification and cloud_agent_hints
-python3 eos/epic.py sandbox status --json
+python3 cns/epic.py sandbox status --json
 ```
 
 **Zero bare-metal spoofing:** `cns_trust.detect_sandbox_environment()` never trusts unprivileged environment variables to grant sandbox clearance. It checks only root-owned (`st_uid == 0`, non-symlink) OS and kernel containment markers (`/.eos-sandbox-verified`, `/.dockerenv`, `/run/.containerenv`, `/proc/1/cgroup`, `/proc/self/mountinfo`).
@@ -40,11 +40,11 @@ Keep your repository root `AGENTS.md` compact and delegate detailed steps to [`.
 <!-- cns:start -->
 ## SwarmCNS Coordination Contract (Required)
 
-- **State & Pause Check:** Run `python3 eos/epic.py board status` and read `specs/CNS_HOME.md` before editing.
-- **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching code (`python3 eos/epic.py claim S1-01 --agent openhands-1 --epic specs/EPIC_001_APP --owns-paths app/api.py`).
+- **State & Pause Check:** Run `python3 cns/epic.py board status` and read `specs/CNS_HOME.md` before editing.
+- **Atomic Claim Before Editing:** Claim one ready card with explicit `--owns-paths` before touching code (`python3 cns/epic.py claim S1-01 --agent openhands-1 --epic specs/EPIC_001_APP --owns-paths app/api.py`).
 - **Refusals Are Hard Stops:** If `claim` refuses (`CardClaimedError`, `QueuePrecedenceError`, `SandboxRequiredError`), stop or pick a disjoint card / `--worktree`. Never force-release another agent's card.
-- **Verification Receipts:** Run tests through `python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
-- **Full Workflow Skill:** Follow `.agents/skills/cns-workflow/SKILL.md` and `eos/CNS_AGENT_RULES.md`.
+- **Verification Receipts:** Run tests through `python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP -- pytest -q` before releasing `--status done`.
+- **Full Workflow Skill:** Follow `.agents/skills/cns-workflow/SKILL.md` and `cns/CNS_AGENT_RULES.md`.
 <!-- cns:end -->
 ```
 
@@ -52,11 +52,11 @@ When onboarding an external or `multi_user` repository inside an OpenHands conta
 
 ```sh
 # 1. Verify repository manifest and check for IDE/MCP traps
-~/.eos/bin/eos verify-repo --strict --repo /path/to/your-repo
+~/.cns/bin/cns verify-repo --strict --repo /path/to/your-repo
 
 # 2. Check board pause state and sandbox verification
-~/.eos/bin/eos board status --repo /path/to/your-repo
-~/.eos/bin/eos sandbox status --repo /path/to/your-repo --json
+~/.cns/bin/cns board status --repo /path/to/your-repo
+~/.cns/bin/cns sandbox status --repo /path/to/your-repo --json
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -69,36 +69,36 @@ OpenHands can drive SwarmCNS directly through `epic.py` CLI commands or connect 
 
 ### Option A: `stdio` MCP Setup (`--client generic`)
 
-Generate a standard `mcpServers.eos` configuration block pointing at `~/.eos/bin/eos` (or `python3 framework/epic.py` locally) and place it in your OpenHands user/runtime MCP settings outside tracked repository files:
+Generate a standard `mcpServers.eos` configuration block pointing at `~/.cns/bin/cns` (or `python3 framework/epic.py` locally) and place it in your OpenHands user/runtime MCP settings outside tracked repository files:
 
 ```sh
 # Generate full worker MCP config for an OpenHands sandbox session
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile full --client generic --agent openhands-1
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile full --client generic --agent openhands-1
 
 # Or generate a read-only observer config for evaluation/triage runs
-~/.eos/bin/eos mcp config --repo /path/to/your-repo --profile readonly --client generic --agent openhands-observer
+~/.cns/bin/cns mcp config --repo /path/to/your-repo --profile readonly --client generic --agent openhands-observer
 ```
 
 ### Option B: Standard CLI Claim-Verify-Release Loop
 
 ```sh
 # 1. Pull latest team board shards and inspect ready cards
-python3 eos/epic.py board sync --pull-only
-python3 eos/epic.py ready --epic specs/EPIC_001_APP --fit-local --json
+python3 cns/epic.py board sync --pull-only
+python3 cns/epic.py ready --epic specs/EPIC_001_APP --fit-local --json
 
 # 2. Claim atomically with explicit file ownership
-python3 eos/epic.py claim S1-01 --agent openhands-1 --epic specs/EPIC_001_APP --owns-paths app/routes.py tests/test_routes.py
+python3 cns/epic.py claim S1-01 --agent openhands-1 --epic specs/EPIC_001_APP --owns-paths app/routes.py tests/test_routes.py
 
 # 3. Log token and USD spend against the card budget
-python3 eos/epic.py usage record --tokens 24000 --cost-usd 0.18 --card S1-01 --epic specs/EPIC_001_APP
+python3 cns/epic.py usage record --tokens 24000 --cost-usd 0.18 --card S1-01 --epic specs/EPIC_001_APP
 
 # 4. Run real tests through epic.py verify to generate a SHA-256 receipt
-python3 eos/epic.py verify S1-01 --epic specs/EPIC_001_APP --agent openhands-1 -- pytest -q tests/test_routes.py
+python3 cns/epic.py verify S1-01 --epic specs/EPIC_001_APP --agent openhands-1 -- pytest -q tests/test_routes.py
 
 # 5. Confirm zero stale evidence, release cleanly, and push board shard
-python3 eos/epic.py stale --strict
-python3 eos/epic.py release S1-01 --agent openhands-1 --status done --note "Verified tests and SHA-256 receipt" --epic specs/EPIC_001_APP
-python3 eos/epic.py board sync --push-only
+python3 cns/epic.py stale --strict
+python3 cns/epic.py release S1-01 --agent openhands-1 --status done --note "Verified tests and SHA-256 receipt" --epic specs/EPIC_001_APP
+python3 cns/epic.py board sync --push-only
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -111,11 +111,11 @@ Because OpenHands Cloud containers run in separate VMs or pods, combine **board 
 
 - **Cross-VM Git-ref board sync:** `epic.py board sync` exchanges per-user orphan Git refs (`refs/eos/users/<handle>`) and emergency pause state (`refs/eos/control`) with zero `messages.jsonl` merge conflicts.
 - **Per-card spend caps:** Add optional `budget:` ceilings (`max_tokens`, `max_cost_usd`, `max_wall_minutes`) to card front matter so runaway OpenHands loops fail closed with `CardBudgetExceededError`.
-- **Retry-loop stall detector:** `reclaim.retry_loop_threshold` (default `5` in `eos/cns_repo_config.yaml`) flags repeating failing commands via `epic.py reclaim --check-stalls`.
+- **Retry-loop stall detector:** `reclaim.retry_loop_threshold` (default `5` in `cns/cns_repo_config.yaml`) flags repeating failing commands via `epic.py reclaim --check-stalls`.
 
 ```sh
 # Check for retry-loop stalls or abandoned claims across active workers
-python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
+python3 cns/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 ```
 
 [↑ Back to Top](#table-of-contents)
@@ -127,7 +127,7 @@ python3 eos/epic.py reclaim --check-stalls --epic specs/EPIC_001_APP
 | Boundary | Behavior in OpenHands Environments |
 | :--- | :--- |
 | **Container clearance** | Requires kernel/root-owned OCI markers (`/.dockerenv`, `/.eos-sandbox-verified`, `/run/.containerenv`, `/proc/1/cgroup`, `/proc/self/mountinfo`). Never trusts `OPENHANDS_*` or `ALLHANDS_RUNTIME` on bare metal. |
-| **Single-host concurrency** | Advisory POSIX `flock` on `_eos/.eos.lock` enforces linearizable `claim`, `release`, `owns_paths` overlap refusal, and monotonic `claim_epoch` across processes sharing one host. |
+| **Single-host concurrency** | Advisory POSIX `flock` on `_cns/.cns.lock` enforces linearizable `claim`, `release`, `owns_paths` overlap refusal, and monotonic `claim_epoch` across processes sharing one host. |
 | **Multi-VM concurrency** | Separate OpenHands Cloud containers isolate board shards via `refs/eos/users/<handle>` (`epic.py board sync`) and enforce merge-time Git conflict detection on PRs. |
 | **Human-only escapes** | `trust approve`, `allow-unsandboxed`, `--override-quota`, `team kick`, and `sandbox shell/run` stay blocked across every MCP profile (`deny_human_only`). |
 

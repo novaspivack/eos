@@ -16,7 +16,7 @@ Copy-ready, zero-dependency integration guides connecting coding IDEs, autonomou
 Install the Global Trusted CLI once, then install any native IDE/client bundle (`antigravity`, `claude`, `cursor`, `codex`, `opencode`, `cline`, `roo`, `zed`, `goose`, `amp`) or configure `gemini-cli` (`--client gemini-cli`):
 
 ```sh
-# 1. Install ~/.eos/trusted/ and ~/.eos/bin/eos (one-time)
+# 1. Install ~/.cns/trusted/ and ~/.cns/bin/cns (one-time)
 python3 scripts/install_global.py
 
 # 2. Install or upgrade all already-installed IDE plugin bundles
@@ -27,7 +27,7 @@ python3 scripts/install_plugin.py --target all --upgrade
 | :--- | :--- |
 | **[Zed, Block Goose & Sourcegraph Amp Setup](wave2-clients-cns-setup.md)** | Native `--client zed\|goose\|amp` and `--target zed\|goose\|amp` bundles, `.rules` / `.goosehints` / `AGENTS.md` markers, and `cns_trust` trap rules. |
 | **[OpenCode Integration](opencode-cns-integration.md)** | `--target opencode`, `--client opencode` (`type: "local"`), `opencode.md` reversible markers, and `doctor` checks. |
-| **[Cline & Roo Code Integration](cline-roo-cns-integration.md)** | `--target cline` / `--target roo`, `.clinerules` / `.roo/rules/eos.md` reversible markers, and `mcpServers.eos` setup. |
+| **[Cline & Roo Code Integration](cline-roo-cns-integration.md)** | `--target cline` / `--target roo`, `.clinerules` / `.roo/rules/cns.md` reversible markers, and `mcpServers.eos` setup. |
 | **[Google Workspace Gemini & Gemini CLI](google-workspace-gemini-cns.md)** | `workspace.google.com/gemini` Studio Flows/Gems (`+cns-inbox`), `epic.py snapshot`, Apps Script `repository_dispatch`, and `--client gemini-cli`. |
 
 [↑ Back to Top](#table-of-contents)
@@ -51,8 +51,8 @@ python3 scripts/install_plugin.py --target all --upgrade
 
 | Guide | Covered Tools & Features |
 | :--- | :--- |
-| **[Alook & Discord Software Factory](alook-and-discord-factory.md)** | Live `#epic` rooms over `.eos-board/`, `cns_claim` / `epic.py verify --holdout` / `cns_check_pr_proof`, native worktrees, Typed Personas, and `<untrusted_peer_meta>` fencing. |
-| **[Repomix, DeepWiki & LangGraph (+ Recall)](code-graph-repomix-deepwiki-langgraph.md)** | Hybrid FTS5 `eos recall` / `cns_recall_related`, privacy-filtered `cns://` MCP resources, and `eos snapshot` SHA-256 bundles. |
+| **[Alook & Discord Software Factory](alook-and-discord-factory.md)** | Live `#epic` rooms over `.cns-board/`, `cns_claim` / `epic.py verify --holdout` / `cns_check_pr_proof`, native worktrees, Typed Personas, and `<untrusted_peer_meta>` fencing. |
+| **[Repomix, DeepWiki & LangGraph (+ Recall)](code-graph-repomix-deepwiki-langgraph.md)** | Hybrid FTS5 `cns recall` / `cns_recall_related`, privacy-filtered `cns://` MCP resources, and `cns snapshot` SHA-256 bundles. |
 | **[Code-Graph & Agent Beacon Bridges](code-graph-cns-bridges.md)** | Companion `readonly` MCP resource bridge (`cns://decisions`, `cns://active-scope`, `cns://proof-packets`) for Repomix, DeepWiki, Agent Beacon, and LangGraph. |
 | **[SuperPlane `Verified by SwarmCNS` Integration](superplane-verified-by-cns.md)** | Wire `eos-pr-proof` as a required PR check in `.superplane/main.yml`. |
 
@@ -69,11 +69,11 @@ python3 scripts/install_plugin.py --target all --upgrade
 | **[Mobile Approval Relay](mobile-approval-relay.md)** | Outbound webhook approval alerts with zero inbound open ports. |
 | **[Jira JQL GitHub Actions Sync](jira-jql-cns-sync.yml)** | Ready-to-copy GitHub Actions workflow for scheduled Jira JQL import/export. |
 | **[n8n Linear Sync Blueprint](n8n-cns-linear-sync.json)** | Importable n8n workflow verifying `X-SwarmCNS-Signature-256` webhooks and dispatching `repository_dispatch`. |
-| **[Outbound Webhooks Example](webhooks.example.yaml)** | Starter `.eos-local/webhooks.yaml` template (`0o600`). |
-| **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+cns-inbox[-<repo>]@<domain>` pull, `eos intake sync-email`, `$0` 60s `--watch-inbox`, and `_eos/AUTOMATIONS.md` recipe. |
+| **[Outbound Webhooks Example](webhooks.example.yaml)** | Starter `.cns-local/webhooks.yaml` template (`0o600`). |
+| **[Email-to-Inbox Pull & Cloudflare Bridge](inbox-email-pull-automation.md)** | `<mailbox>+cns-inbox[-<repo>]@<domain>` pull, `cns intake sync-email`, `$0` 60s `--watch-inbox`, and `_cns/AUTOMATIONS.md` recipe. |
 | **[Cloudflare Email Routing Worker](cloudflare-email-to-cns-inbox/README.md)** | Turnkey Cloudflare Email Worker (`worker.js`, `wrangler.toml.example`) with edge allowlist and HMAC-SHA256 replay protection. |
 | **[Cloudflare Turnstile Contact Form](cloudflare-turnstile-contact-form/README.md)** | Accessible anti-bot static contact form + Cloudflare Worker (`siteverify`, per-IP rate limit, `<= 32 KiB` sanitization, HMAC-SHA256) routing to quarantined `#1 Inbox`. |
-| **[Recurring SRE Ops Round Automation](sre-ops-round-automation.md)** | Read-only multi-plane `sre-ops-round` `_eos/AUTOMATIONS.md` schedule template and clean chat handoff protocol. |
+| **[Recurring SRE Ops Round Automation](sre-ops-round-automation.md)** | Read-only multi-plane `sre-ops-round` `_cns/AUTOMATIONS.md` schedule template and clean chat handoff protocol. |
 | **[Hermes Plugin Catalog Entry](hermes-plugin-catalog-swarmcns.yaml)** | Community catalog metadata for the pure-stdlib Hermes SwarmCNS plugin. |
 
 [↑ Back to Top](#table-of-contents)
