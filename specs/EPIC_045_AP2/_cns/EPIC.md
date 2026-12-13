@@ -1,7 +1,7 @@
 ---
 id: EPIC_045_AP2
 title: "Autopilot v2.2 Hardening, Status Reporting, Remote CAS Leases & /cns-autopilot"
-status: active
+status: complete
 scope: "Deliver the surgical bug fixes and follow-on Autopilot/Orchestration capabilities triaged from EPIC_038_APL empirical trials and 4-plane audits: cross-epic worktree/ledger isolation, runner edit flags, breaker/kill-switch hardening, periodic Status Record & cns_autopilot_report MCP, Remote Git CAS Lease integration, supervised /swarm bridge, and /cns-autopilot skill."
 supersedes: []
 superseded_by: []

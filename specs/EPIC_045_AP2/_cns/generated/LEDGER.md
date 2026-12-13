@@ -9,20 +9,20 @@
 | Stage | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | S1 | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| S2 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 5 |
-| S3 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
+| S2 | 0 | 0 | 0 | 5 | 0 | 0 | 0 | 5 |
+| S3 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **12** | **0** | **0** | **0** | **12** |
 
 ## By stream
 
 | Stream | todo | in_progress | blocked | done | deferred | dropped | moved | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| multi-user-and-swarm | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| multi-user-and-swarm | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
 | patch-fixes | 0 | 0 | 0 | 6 | 0 | 0 | 0 | 6 |
-| release-assurance | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| reporting-and-breakers | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
-| ux-and-discoverability | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **6** | **0** | **0** | **6** | **0** | **0** | **0** | **12** |
+| release-assurance | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| reporting-and-breakers | 0 | 0 | 0 | 2 | 0 | 0 | 0 | 2 |
+| ux-and-discoverability | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
+| **Total** | **0** | **0** | **0** | **12** | **0** | **0** | **0** | **12** |
 
 ## Spec coverage
 
@@ -45,14 +45,14 @@ _No card cites a spec yet._
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S2-01](../work/S2-01.md) | Implement Periodic Status Reports, Durable Status Record, cns autopilot report CLI, cns_autopilot_report MCP, and webhook digest | todo | — | — | reporting-and-breakers | G2-AP2-IMPLEMENTED | BUG-002, BUG-004, BUG-006 |
-| [S2-02](../work/S2-02.md) | Implement 4-Tier Escalation Matrix, Idle-Stdout Stall Detector, Poison Quarantine, Consecutive Fuse, and Session Cost Caps | todo | — | — | reporting-and-breakers | G2-AP2-IMPLEMENTED | BUG-004, BUG-005, BUG-006, S2-01 |
-| [S2-03](../work/S2-03.md) | Wire Remote Git CAS Leases, Wave-Boundary Board Sync, Option-1 Epic-Scoped Multi-Autopilot, and Loopback LLM Proxy | todo | — | — | multi-user-and-swarm | G2-AP2-IMPLEMENTED | S2-02 |
-| [S2-04](../work/S2-04.md) | Upgrade Control-Loop Authority Gate (Lean 4 + TLA+) and Build Antigravity /swarm Wave Supervisor Bridge | todo | — | — | multi-user-and-swarm | G2-AP2-IMPLEMENTED | S2-03 |
-| [S2-05](../work/S2-05.md) | Ship /cns-autopilot 18th Skill, Autonomy Ladder Docs, Dashboard Status/Stop-and-Ask, and Orchestration UI (14 Locales) | todo | — | — | ux-and-discoverability | G2-AP2-IMPLEMENTED | BUG-005, BUG-006, S2-01 |
+| [S2-01](../work/S2-01.md) | Implement Periodic Status Reports, Durable Status Record, cns autopilot report CLI, cns_autopilot_report MCP, and webhook digest | done | — | — | reporting-and-breakers | G2-AP2-IMPLEMENTED | BUG-002, BUG-004, BUG-006 |
+| [S2-02](../work/S2-02.md) | Implement 4-Tier Escalation Matrix, Idle-Stdout Stall Detector, Poison Quarantine, Consecutive Fuse, and Session Cost Caps | done | — | — | reporting-and-breakers | G2-AP2-IMPLEMENTED | BUG-004, BUG-005, BUG-006, S2-01 |
+| [S2-03](../work/S2-03.md) | Wire Remote Git CAS Leases, Wave-Boundary Board Sync, Option-1 Epic-Scoped Multi-Autopilot, and Loopback LLM Proxy | done | — | — | multi-user-and-swarm | G2-AP2-IMPLEMENTED | S2-02 |
+| [S2-04](../work/S2-04.md) | Upgrade Control-Loop Authority Gate (Lean 4 + TLA+) and Build Antigravity /swarm Wave Supervisor Bridge | done | — | — | multi-user-and-swarm | G2-AP2-IMPLEMENTED | S2-03 |
+| [S2-05](../work/S2-05.md) | Ship /cns-autopilot 18th Skill, Autonomy Ladder Docs, Dashboard Status/Stop-and-Ask, and Orchestration UI (14 Locales) | done | — | — | ux-and-discoverability | G2-AP2-IMPLEMENTED | BUG-005, BUG-006, S2-01 |
 
 ### S3
 
 | Id | Title | Status | Owner | Lane | Stream | Gate | Depends on |
 |---|---|---|---|---|---|---|---|
-| [S3-01](../work/S3-01.md) | Run Full Autopilot v2.2 Verification, Formal Proofs, 14-Locale QA, and Release Gate | todo | — | — | release-assurance | G3-AP2-VERIFIED | BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, BUG-006, S2-01, S2-02, S2-03, S2-04, S2-05 |
+| [S3-01](../work/S3-01.md) | Run Full Autopilot v2.2 Verification, Formal Proofs, 14-Locale QA, and Release Gate | done | — | — | release-assurance | G3-AP2-VERIFIED | BUG-001, BUG-002, BUG-003, BUG-004, BUG-005, BUG-006, S2-01, S2-02, S2-03, S2-04, S2-05 |

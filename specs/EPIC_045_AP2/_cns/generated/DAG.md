@@ -4,11 +4,7 @@
 
 ## Ready now (status todo, every dependency done)
 
-### Lane (no lane)
-
-#### Stream reporting-and-breakers
-
-- [S2-01](../work/S2-01.md) — Implement Periodic Status Reports, Durable Status Record, cns autopilot report CLI, cns_autopilot_report MCP, and webhook digest · gate G2-AP2-IMPLEMENTED
+_None._
 
 ## In progress
 
@@ -26,45 +22,16 @@ All 6 cards on this gate are done or dropped.
 
 ### G2-AP2-IMPLEMENTED
 
-Open cards on this gate: 5 of 5; open cards upstream of them: 0.
-
-Longest open chain (4 cards): S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo)
+All 5 cards on this gate are done or dropped.
 
 ### G3-AP2-VERIFIED
 
-Open cards on this gate: 1 of 1; open cards upstream of them: 5.
-
-Longest open chain (5 cards): S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
+All 1 cards on this gate are done or dropped.
 
 ### Longest open chain overall
 
-5 cards: S2-01 (todo) → S2-02 (todo) → S2-03 (todo) → S2-04 (todo) → S3-01 (todo)
+_No open cards._
 
 ## Graph (open cards only; done and dropped cards omitted)
 
-```mermaid
-graph TD
-  classDef todo fill:#ffffff,stroke:#888888
-  classDef in_progress fill:#dbeafe,stroke:#1d4ed8
-  classDef blocked fill:#fee2e2,stroke:#b91c1c
-  classDef deferred fill:#f3f4f6,stroke:#9ca3af,stroke-dasharray:3 3
-  subgraph stage_S2 [S2]
-    S2_01["S2-01 · Implement Periodic Status Reports, Durable Status Record, c…"]:::todo
-    S2_02["S2-02 · Implement 4-Tier Escalation Matrix, Idle-Stdout Stall Detec…"]:::todo
-    S2_03["S2-03 · Wire Remote Git CAS Leases, Wave-Boundary Board Sync, Optio…"]:::todo
-    S2_04["S2-04 · Upgrade Control-Loop Authority Gate (Lean 4 + TLA+) and Bui…"]:::todo
-    S2_05["S2-05 · Ship /cns-autopilot 18th Skill, Autonomy Ladder Docs, Dashb…"]:::todo
-  end
-  subgraph stage_S3 [S3]
-    S3_01["S3-01 · Run Full Autopilot v2.2 Verification, Formal Proofs, 14-Loc…"]:::todo
-  end
-  S2_01 --> S2_02
-  S2_02 --> S2_03
-  S2_03 --> S2_04
-  S2_01 --> S2_05
-  S2_01 --> S3_01
-  S2_02 --> S3_01
-  S2_03 --> S3_01
-  S2_04 --> S3_01
-  S2_05 --> S3_01
-```
+_No open cards._
