@@ -19679,6 +19679,15 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
     ap_cu.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
     ap_cu.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
 
+    ap_rep = ap_sub.add_parser("report", help="inspect durable Autopilot status log, AUTOPILOT_STATUS.md, and resume command")
+    ap_rep.add_argument("--epic", default=None, help="optional epic ID or repo-relative path filter")
+    ap_rep.add_argument("--since", default="24h", help="window filter: e.g. 30m, 24h, 7d, all, or ISO-8601 UTC (default: 24h)")
+    ap_rep.add_argument("--history", type=int, default=10, help="maximum recent status entries to include (1..100, default: 10)")
+    ap_rep.add_argument("--post-status-to-board", dest="post_status_to_board", action="store_true", help="post secret-scrubbed PRIV-06-filtered digest to .cns-board/")
+    ap_rep.add_argument("--exclude-private", dest="exclude_private", action="store_true", help="exclude private streams and private records")
+    ap_rep.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
+    ap_rep.add_argument("--json", dest="as_json", action="store_true", help="emit JSON output")
+
     def _populate_mandate_subparsers(mnd_sub: Any) -> None:
         mnd_show = mnd_sub.add_parser("show", help="show effective clamped L0->L1->L2->L3 governance, dials, and mandate_epoch")
         mnd_show.add_argument("--repo", type=Path, default=None, help="repository root (defaults to owning repo or cwd)")
@@ -20364,7 +20373,37 @@ def main(argv: list[str] | None = None) -> int:
     try:
         mod_handler = getattr(args, "_module_handler", None)
         if callable(mod_handler):
-            return int(mod_handler(args, sys.modules[__name__]))
+            mod_rc = int(mod_handler(args, sys.modules[__name__]))
+            if getattr(args, "cmd", None) == "dispatch" and not getattr(args, "dry_run", False):
+                try:
+                    import cns_autopilot_kernel as _cns_kernel_wh  # noqa: PLC0415
+                    import cns_webhooks as _cns_webhooks_wh  # noqa: PLC0415
+
+                    wh_root = _resolve_cli_repo_root(getattr(args, "repo", None) or pre_root)
+                    wh_rc = _effective_repo_config(wh_root)
+                    wh_mp = cns_config.load_master_policy()
+                    wh_rep_cfg = cns_config.load_autopilot_reporting_config(wh_rc, master_policy=wh_mp)
+                    if bool(wh_rep_cfg.get("webhook_digest")):
+                        wh_epic = str(getattr(args, "epic", None) or "").strip() or None
+                        wh_payload = _cns_kernel_wh.build_autopilot_status_report(
+                            wh_root,
+                            since="24h",
+                            history=5,
+                            epic=wh_epic,
+                            include_markdown=False,
+                            exclude_private=True,
+                            repo_config=wh_rc,
+                            master_policy=wh_mp,
+                        )
+                        _cns_webhooks_wh.dispatch_event(
+                            wh_root,
+                            "autopilot_status_digest",
+                            wh_payload,
+                            raise_on_error=False,
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
+            return mod_rc
         ext_handler = getattr(args, "_extension_handler", None) or getattr(args, "func", None)
         if callable(ext_handler):
             rc = ext_handler(args)
@@ -24704,6 +24743,111 @@ def main(argv: list[str] | None = None) -> int:
                     print(json.dumps(res, indent=2))
                 else:
                     print(f"AUTOPILOT CANARY UNLOCKED by {args.actor}: {args.reason}")
+                return 0
+            if args.autopilot_cmd == "report":
+                import cns_autopilot_kernel as _cns_kernel  # noqa: PLC0415
+                import cns_board as _cns_board  # noqa: PLC0415
+                import cns_webhooks as _cns_webhooks  # noqa: PLC0415
+
+                try:
+                    strict_rc = _effective_repo_config(repo_root)
+                    strict_mp = cns_config.load_master_policy()
+                    rep_cfg = cns_config.load_autopilot_reporting_config(
+                        strict_rc, master_policy=strict_mp
+                    )
+                except cns_config.SwarmCNSConfigError as exc:
+                    raise CnsError(str(exc)) from exc
+
+                team_cfg = cns_config.load_team_config(strict_rc)
+                is_multi_user = team_cfg.get("mode") == "multi_user"
+                epic_arg = str(getattr(args, "epic", None) or "").strip() or None
+                post_to_board = bool(getattr(args, "post_status_to_board", False))
+                if post_to_board and is_multi_user and not excl_priv and epic_arg:
+                    priv_epics, _priv_uids = _cns_kernel._collect_private_epic_scope(repo_root)
+                    if epic_arg in priv_epics or Path(epic_arg).name in priv_epics:
+                        local_handle = ""
+                        try:
+                            local_handle = str(cns_security.resolve_local_handle(repo_root) or "").strip()
+                        except Exception:  # noqa: BLE001
+                            local_handle = ""
+                        if not local_handle:
+                            raise CnsError(
+                                "Refusing --post-status-to-board without --exclude-private on a private stream in multi_user mode."
+                            )
+
+                eff_excl_priv = bool(excl_priv or is_multi_user)
+                try:
+                    report = _cns_kernel.build_autopilot_status_report(
+                        repo_root,
+                        since=getattr(args, "since", "24h"),
+                        history=int(getattr(args, "history", 10)),
+                        epic=epic_arg,
+                        include_markdown=True,
+                        exclude_private=eff_excl_priv,
+                        repo_config=strict_rc,
+                        master_policy=strict_mp,
+                    )
+                except (_cns_kernel.AutopilotKernelError, cns_config.SwarmCNSConfigError, ValueError) as exc:
+                    raise CnsError(str(exc)) from exc
+
+                board_post_res: dict[str, Any] | None = None
+                if post_to_board:
+                    board_md = _cns_kernel.render_autopilot_status_markdown(
+                        report,
+                        repo_root=repo_root,
+                        repo_name=repo_root.name,
+                        exclude_private=True,
+                    )
+                    msg_kind = (
+                        "escalation"
+                        if str(report.get("state") or "") in ("stopped_breaker", "paused_awaiting_human")
+                        else "note"
+                    )
+                    board_post_res = _cns_board.post_message(
+                        repo_root,
+                        from_agent="autopilot",
+                        message=board_md,
+                        kind=msg_kind,
+                        epic=epic_arg if not eff_excl_priv else None,
+                        update_presence=False,
+                    )
+
+                webhook_res: dict[str, Any] | None = None
+                if bool(rep_cfg.get("webhook_digest")) or post_to_board:
+                    wh_payload = (
+                        report
+                        if eff_excl_priv
+                        else _cns_kernel.build_autopilot_status_report(
+                            repo_root,
+                            since=getattr(args, "since", "24h"),
+                            history=int(getattr(args, "history", 10)),
+                            epic=epic_arg,
+                            include_markdown=False,
+                            exclude_private=True,
+                            repo_config=strict_rc,
+                            master_policy=strict_mp,
+                        )
+                    )
+                    webhook_res = _cns_webhooks.dispatch_event(
+                        repo_root,
+                        "autopilot_status_digest",
+                        wh_payload,
+                        raise_on_error=False,
+                    )
+
+                if board_post_res is not None:
+                    report["board_post"] = board_post_res
+                if webhook_res is not None:
+                    report["webhook_dispatch"] = webhook_res
+
+                if args.as_json:
+                    print(json.dumps(report, indent=2))
+                else:
+                    md_out = str(report.get("status_markdown") or "").strip()
+                    if md_out:
+                        print(md_out)
+                    else:
+                        print(report.get("summary_one_liner") or f"Autopilot status: {report.get('state')}")
                 return 0
             return 2
         if args.cmd == "govern":

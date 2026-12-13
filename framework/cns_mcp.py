@@ -6113,6 +6113,222 @@ def _tool_autopilot_status(server: "EosMcpServer", args: dict[str, Any]) -> dict
     return _scrub_host_paths_obj(payload, server.repo_root)
 
 
+def _tool_autopilot_report(server: "EosMcpServer", args: dict[str, Any]) -> dict[str, Any]:
+    exclude_private, gate_verdict, sec_ctx = _resolve_mcp_exclude_private(server, args)
+    since = str(args.get("since") if args.get("since") is not None else "24h")
+    raw_history = args.get("history", 10)
+    if isinstance(raw_history, bool) or not isinstance(raw_history, int) or raw_history < 1 or raw_history > 100:
+        raise ValueError("history must be an integer between 1 and 100")
+    history_limit = int(raw_history)
+    epic_arg = str(args.get("epic") or "").strip() or None
+    include_markdown = bool(args.get("include_markdown", True))
+
+    private_epic_names, private_rel_prefixes, private_epic_dirs = (
+        _collect_private_epic_scope(server.repo_root) if exclude_private else (set(), [], [])
+    )
+    private_card_uids, private_only_card_ids = (
+        _collect_private_card_scope(server.repo_root, private_epic_names, private_rel_prefixes, private_epic_dirs)
+        if exclude_private
+        else (set(), set())
+    )
+
+    if epic_arg is not None and exclude_private:
+        matched_priv = any(
+            pdir.name == epic_arg.rstrip("/")
+            or _sanitize_repo_relative_path(pdir, server.repo_root) == epic_arg.rstrip("/")
+            for pdir in private_epic_dirs
+        )
+        if matched_priv or _is_private_path_or_epic_ref(epic_arg, private_epic_names, private_rel_prefixes):
+            raise cns_privacy.PrivacyPolicyError(
+                f"Epic {epic_arg!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+                decision="deny_private_epic",
+            )
+        try:
+            ep_obj, _ = _resolve_epic_and_card(server.repo_root, epic_arg)
+            if cns_privacy.is_epic_in_private_stream(server.repo_root, ep_obj.root):
+                raise cns_privacy.PrivacyPolicyError(
+                    f"Epic {ep_obj.name!r} belongs to a private stream and cannot be inspected with exclude_private=True",
+                    decision="deny_private_epic",
+                )
+        except cns_privacy.PrivacyPolicyError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+
+    report = cns_autopilot_kernel.build_autopilot_status_report(
+        server.repo_root,
+        since=since,
+        history=history_limit,
+        epic=epic_arg,
+        include_markdown=include_markdown,
+        exclude_private=exclude_private,
+        repo_config=sec_ctx["cfg"],
+    )
+
+    raw_hist = list(report.get("history") or [])
+    if exclude_private:
+        raw_hist = [
+            dict(entry)
+            for entry in raw_hist
+            if isinstance(entry, Mapping)
+            and not _is_autopilot_record_private(
+                entry,
+                private_epic_names,
+                private_rel_prefixes,
+                private_card_uids,
+                private_only_card_ids,
+            )
+        ]
+
+    def _scrub_val(val: Any) -> str:
+        if val is None:
+            return ""
+        s = str(val)
+        if exclude_private:
+            s = _scrub_private_refs(s, server.repo_root, private_epic_names, private_rel_prefixes)
+        return s
+
+    is_multi_user = bool(sec_ctx.get("multi_user"))
+    local_handle = sec_ctx.get("local_handle") or None
+    team_cfg = sec_ctx.get("team_cfg")
+
+    def _trust_tier_for(author: str | None) -> str:
+        if not is_multi_user:
+            return "local_self"
+        return cns_security.compute_trust_tier(author or None, local_handle, team_cfg)
+
+    def _maybe_fence(text: str | None, *, author: str | None, tier: str) -> str | None:
+        if text is None:
+            return None
+        clean_t = _scrub_val(text)
+        if not clean_t:
+            return clean_t
+        if is_multi_user and tier != "local_self":
+            return cns_security.fence_untrusted(
+                clean_t,
+                kind="peer_content",
+                author=author or "autopilot",
+                trust_tier=tier,
+            )
+        return clean_t
+
+    latest_rec = raw_hist[0] if raw_hist else {}
+    top_author = str(
+        latest_rec.get("actor")
+        or latest_rec.get("author")
+        or latest_rec.get("runner")
+        or "autopilot"
+    )
+    top_tier = _trust_tier_for(top_author)
+    peer_flagged = is_multi_user and top_tier != "local_self"
+
+    why_stopped_out = report.get("why_stopped")
+    if isinstance(why_stopped_out, Mapping):
+        why_stopped_out = dict(why_stopped_out)
+        if why_stopped_out.get("summary"):
+            why_stopped_out["summary"] = _maybe_fence(
+                why_stopped_out["summary"], author=top_author, tier=top_tier
+            )
+
+    blockers_out: list[dict[str, Any]] = []
+    for blk in report.get("blockers") or []:
+        if not isinstance(blk, Mapping):
+            continue
+        if exclude_private and _is_autopilot_record_private(
+            blk,
+            private_epic_names,
+            private_rel_prefixes,
+            private_card_uids,
+            private_only_card_ids,
+        ):
+            continue
+        b_row = dict(blk)
+        b_author = str(b_row.get("actor") or b_row.get("author") or top_author)
+        b_tier = _trust_tier_for(b_author)
+        if b_row.get("reason"):
+            b_row["reason"] = _maybe_fence(b_row["reason"], author=b_author, tier=b_tier)
+        if is_multi_user and b_tier != "local_self":
+            b_row["peer_cannot_authorize_execution"] = True
+            peer_flagged = True
+        blockers_out.append(b_row)
+
+    history_out: list[dict[str, Any]] = []
+    for entry in raw_hist:
+        h_row = dict(entry)
+        h_author = str(h_row.get("actor") or h_row.get("author") or h_row.get("runner") or "autopilot")
+        h_tier = _trust_tier_for(h_author)
+        if h_row.get("question_for_human"):
+            h_row["question_for_human"] = _maybe_fence(
+                h_row["question_for_human"], author=h_author, tier=h_tier
+            )
+        if isinstance(h_row.get("why_stopped"), Mapping) and h_row["why_stopped"].get("summary"):
+            ws_copy = dict(h_row["why_stopped"])
+            ws_copy["summary"] = _maybe_fence(ws_copy["summary"], author=h_author, tier=h_tier)
+            h_row["why_stopped"] = ws_copy
+        if is_multi_user and h_tier != "local_self":
+            h_row["peer_cannot_authorize_execution"] = True
+        history_out.append(h_row)
+
+    what_succeeded_out = [
+        _scrub_val(uid)
+        for uid in (report.get("what_succeeded") or [])
+        if str(uid or "").strip()
+        and (
+            not exclude_private
+            or not _is_autopilot_record_private(
+                {"card_uid": str(uid)},
+                private_epic_names,
+                private_rel_prefixes,
+                private_card_uids,
+                private_only_card_ids,
+            )
+        )
+    ]
+
+    summary_one_liner_out = _maybe_fence(
+        report.get("summary_one_liner") or "", author=top_author, tier=top_tier
+    )
+    question_out = _maybe_fence(
+        report.get("question_for_human"), author=top_author, tier=top_tier
+    )
+    resume_out = _scrub_val(report.get("resume_command")) if report.get("resume_command") else None
+    status_md_out = (
+        _maybe_fence(report.get("status_markdown"), author=top_author, tier=top_tier)
+        if include_markdown
+        else None
+    )
+
+    payload: dict[str, Any] = {
+        "ok": True,
+        "profile": server.profile,
+        "exclude_private": exclude_private,
+        "gate_verdict": gate_verdict,
+        "state": report.get("state") or "idle",
+        "escalation_tier": int(report.get("escalation_tier") or 0),
+        "summary_one_liner": summary_one_liner_out,
+        "active_run": report.get("active_run"),
+        "progress_since_last_report": report.get("progress_since_last_report"),
+        "budget": report.get("budget"),
+        "breakers": report.get("breakers"),
+        "blockers": blockers_out,
+        "why_stopped": why_stopped_out,
+        "what_succeeded": what_succeeded_out,
+        "question_for_human": question_out,
+        "resume_command": resume_out,
+        "history": history_out,
+        "status_markdown": status_md_out,
+        "status_md_path": _sanitize_repo_relative_path(
+            cns_autopilot_kernel.autopilot_status_md_path(server.repo_root), server.repo_root
+        ),
+        "log_path": _sanitize_repo_relative_path(
+            cns_autopilot_kernel.autopilot_status_log_path(server.repo_root), server.repo_root
+        ),
+    }
+    if peer_flagged:
+        payload["peer_cannot_authorize_execution"] = True
+    return _scrub_host_paths_obj(payload, server.repo_root)
+
+
 def _resolve_reflex_epic_scope(
     server: "EosMcpServer",
     epic_arg: str | None,
@@ -8025,6 +8241,26 @@ def _build_tool_registry() -> dict[str, McpToolSpec]:
                 }
             ),
             handler=_tool_autopilot_status,
+        ),
+        McpToolSpec(
+            name="cns_autopilot_report",
+            tier="read",
+            effect_class="read",
+            description=(
+                "One-call Autopilot status report: active run, progress since last report, budget, "
+                "breakers, blockers, why_stopped, what_succeeded, question_for_human, resume_command, "
+                "recent status log history, and rendered AUTOPILOT_STATUS.md."
+            ),
+            input_schema=_schema(
+                {
+                    "since": {"type": "string", "default": "24h", "description": "Window filter: 1h, 24h, 7d, or ISO-8601 timestamp."},
+                    "history": {"type": "integer", "minimum": 1, "maximum": 100, "default": 10, "description": "Maximum recent status log entries to return (1..100, default: 10)."},
+                    "epic": {"type": "string", "description": "Optional epic ID or repo-relative path filter."},
+                    "include_markdown": {"type": "boolean", "default": True, "description": "Include rendered AUTOPILOT_STATUS.md content (default: true)."},
+                    "exclude_private": {"type": "boolean", "description": "Exclude private streams/entries (enforced true in readonly and multi_user modes)."},
+                }
+            ),
+            handler=_tool_autopilot_report,
         ),
         McpToolSpec(
             name="cns_reflex_status",

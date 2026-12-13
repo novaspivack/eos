@@ -3698,6 +3698,27 @@ DEFAULT_AUTOPILOT_COGNITIVE_METHODOLOGIES: dict[str, Any] = {
         "rigorous-design-loop",
     ],
 }
+VALID_AUTOPILOT_REPORTING_SCHEDULES: tuple[str, ...] = (
+    "off",
+    "hourly",
+    "daily",
+    "custom_minutes",
+)
+MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES: int = 5
+MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES: int = 10080
+MIN_AUTOPILOT_REPORTING_HISTORY_LIMIT: int = 50
+MAX_AUTOPILOT_REPORTING_HISTORY_LIMIT: int = 2000
+DEFAULT_AUTOPILOT_REPORTING: dict[str, Any] = {
+    "on_blocker_or_question": True,
+    "on_goal_complete": True,
+    "on_task_complete": False,
+    "schedule": "daily",
+    "custom_minutes": None,
+    "post_to_board": False,
+    "render_tracked_status_md": False,
+    "webhook_digest": False,
+    "history_limit": 200,
+}
 
 
 def _clamp_int_bound(raw: Any, *, default: int, minimum: int, maximum: int) -> int:
@@ -3963,6 +3984,7 @@ def load_autopilot_config(
         allow_caps = [c for c in allow_caps if c not in deny_caps]
 
     cognitive_methodologies = _load_cognitive_methodologies_config(ap, mp_ap, mp)
+    reporting = load_autopilot_reporting_config({"autopilot": ap}, master_policy=mp)
 
     return {
         "enabled": enabled,
@@ -3975,7 +3997,252 @@ def load_autopilot_config(
         "allow_capabilities": allow_caps,
         "deny_capabilities": sorted(deny_caps),
         "cognitive_methodologies": cognitive_methodologies,
+        "reporting": reporting,
     }
+
+
+def _extract_reporting_block(raw_cfg: Mapping[str, Any]) -> dict[str, Any]:
+    if "autopilot" in raw_cfg:
+        ap = raw_cfg.get("autopilot")
+        if isinstance(ap, Mapping) and isinstance(ap.get("reporting"), Mapping):
+            return dict(ap["reporting"])
+        return {}
+    if "reporting" in raw_cfg:
+        rep = raw_cfg.get("reporting")
+        return dict(rep) if isinstance(rep, Mapping) else {}
+    return dict(raw_cfg)
+
+
+def load_autopilot_reporting_config(
+    repo_root: Path | str | Mapping[str, Any] | None = None,
+    *,
+    cfg: Mapping[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+    once: bool | None = None,
+) -> dict[str, Any]:
+    """Load ``autopilot.reporting`` settings with defaults and monotonic ``master_policy.yaml`` clamping."""
+    if cfg is not None:
+        raw_cfg: Mapping[str, Any] = cfg
+    elif isinstance(repo_root, Mapping):
+        raw_cfg = repo_root
+    elif repo_root is not None:
+        raw_cfg = load_repo_config(repo_root=Path(repo_root).expanduser())
+    else:
+        raw_cfg = {}
+
+    rep = _extract_reporting_block(raw_cfg)
+    mp = _resolve_master_policy_for_clamp(master_policy)
+    mp_ap_raw = mp.get("autopilot")
+    mp_ap = dict(mp_ap_raw) if isinstance(mp_ap_raw, Mapping) else {}
+    mp_rep_raw = mp_ap.get("reporting") if isinstance(mp_ap.get("reporting"), Mapping) else mp.get("autopilot_reporting")
+    mp_rep = dict(mp_rep_raw) if isinstance(mp_rep_raw, Mapping) else {}
+
+    def _bool_val(key: str, default: bool) -> bool:
+        if key in rep and rep[key] is not None:
+            coerced = _coerce_opt_bool(rep[key])
+            if coerced is not None:
+                return coerced
+        return default
+
+    on_blocker_or_question = _bool_val("on_blocker_or_question", True)
+    on_goal_complete = _bool_val("on_goal_complete", True)
+    on_task_complete = _bool_val("on_task_complete", False)
+    post_to_board = _bool_val("post_to_board", False)
+    render_tracked_status_md = _bool_val("render_tracked_status_md", False)
+    webhook_digest = _bool_val("webhook_digest", False)
+
+    # Monotonic policy clamping on boolean flags
+    if _coerce_opt_bool(mp_rep.get("on_blocker_or_question")) is True:
+        on_blocker_or_question = True
+    if _coerce_opt_bool(mp_rep.get("on_goal_complete")) is True:
+        on_goal_complete = True
+    if _coerce_opt_bool(mp_rep.get("on_task_complete")) is False:
+        on_task_complete = False
+    if _coerce_opt_bool(mp_rep.get("post_to_board")) is False:
+        post_to_board = False
+    if _coerce_opt_bool(mp_rep.get("render_tracked_status_md")) is False:
+        render_tracked_status_md = False
+    if _coerce_opt_bool(mp_rep.get("webhook_digest")) is False:
+        webhook_digest = False
+
+    default_schedule = "off" if once is True else "daily"
+    raw_sched = rep.get("schedule")
+    if isinstance(raw_sched, str) and raw_sched.strip().lower() in VALID_AUTOPILOT_REPORTING_SCHEDULES:
+        schedule = raw_sched.strip().lower()
+    else:
+        schedule = default_schedule
+
+    mp_sched_raw = mp_rep.get("schedule")
+    if isinstance(mp_sched_raw, str) and mp_sched_raw.strip().lower() == "off":
+        schedule = "off"
+
+    custom_minutes: int | None = None
+    if schedule == "custom_minutes":
+        custom_minutes = _clamp_int_bound(
+            rep.get("custom_minutes"),
+            default=60,
+            minimum=MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES,
+            maximum=MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES,
+        )
+
+    # Monotonic policy floor on reporting cadence (can only clamp interval upward).
+    policy_min_candidates: list[int] = []
+    for k in ("policy_min_minutes", "min_custom_minutes", "min_minutes", "custom_minutes"):
+        val = mp_rep.get(k)
+        if val is not None and not isinstance(val, bool):
+            try:
+                ival = int(val)
+                if ival > 0:
+                    policy_min_candidates.append(
+                        max(
+                            MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES,
+                            min(MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES, ival),
+                        )
+                    )
+            except (TypeError, ValueError):
+                pass
+    if policy_min_candidates and schedule != "off":
+        policy_min_minutes = max(policy_min_candidates)
+        if schedule == "custom_minutes":
+            assert custom_minutes is not None
+            custom_minutes = max(custom_minutes, policy_min_minutes)
+        elif schedule == "hourly" and policy_min_minutes > 60:
+            schedule = "custom_minutes"
+            custom_minutes = policy_min_minutes
+        elif schedule == "daily" and policy_min_minutes > 1440:
+            schedule = "custom_minutes"
+            custom_minutes = policy_min_minutes
+
+    history_limit = _clamp_int_bound(
+        rep.get("history_limit"),
+        default=int(DEFAULT_AUTOPILOT_REPORTING["history_limit"]),
+        minimum=MIN_AUTOPILOT_REPORTING_HISTORY_LIMIT,
+        maximum=MAX_AUTOPILOT_REPORTING_HISTORY_LIMIT,
+    )
+    if "history_limit" in mp_rep and mp_rep["history_limit"] is not None:
+        mp_hl = _clamp_int_bound(
+            mp_rep["history_limit"],
+            default=history_limit,
+            minimum=MIN_AUTOPILOT_REPORTING_HISTORY_LIMIT,
+            maximum=MAX_AUTOPILOT_REPORTING_HISTORY_LIMIT,
+        )
+        history_limit = min(history_limit, mp_hl)
+
+    return {
+        "on_blocker_or_question": on_blocker_or_question,
+        "on_goal_complete": on_goal_complete,
+        "on_task_complete": on_task_complete,
+        "schedule": schedule,
+        "custom_minutes": custom_minutes,
+        "post_to_board": post_to_board,
+        "render_tracked_status_md": render_tracked_status_md,
+        "webhook_digest": webhook_digest,
+        "history_limit": history_limit,
+    }
+
+
+def autopilot_reporting_interval_seconds(reporting_cfg: Mapping[str, Any] | None) -> int | None:
+    """Return scheduled report interval in seconds, or ``None`` when ``schedule == 'off'``."""
+    if not isinstance(reporting_cfg, Mapping):
+        return None
+    sched = str(reporting_cfg.get("schedule") or "off").strip().lower()
+    if sched == "off":
+        return None
+    if sched == "hourly":
+        return 3600
+    if sched == "daily":
+        return 86400
+    if sched == "custom_minutes":
+        mins = _clamp_int_bound(
+            reporting_cfg.get("custom_minutes"),
+            default=60,
+            minimum=MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES,
+            maximum=MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES,
+        )
+        return mins * 60
+    return None
+
+
+def validate_autopilot_reporting_config(cfg: dict[str, Any] | None) -> list[str]:
+    """Validate optional ``autopilot.reporting`` configuration."""
+    if cfg is None or cfg == {}:
+        return []
+    if not isinstance(cfg, dict):
+        return ["Configuration must be a YAML mapping"]
+
+    if "autopilot" in cfg:
+        ap = cfg.get("autopilot")
+        if ap is None or ap == {}:
+            return []
+        if not isinstance(ap, dict):
+            return ["autopilot must be a mapping"]
+        raw = ap.get("reporting")
+    elif "reporting" in cfg:
+        raw = cfg.get("reporting")
+    else:
+        raw = cfg
+
+    if raw is None or raw == {}:
+        return []
+    if not isinstance(raw, dict):
+        return ["autopilot.reporting must be a mapping"]
+
+    errors: list[str] = []
+    known_keys = set(DEFAULT_AUTOPILOT_REPORTING.keys())
+    unknown = sorted(str(k) for k in raw if str(k) not in known_keys)
+    if unknown:
+        errors.append(f"autopilot.reporting has unknown key(s): {', '.join(unknown)}")
+
+    for bk in (
+        "on_blocker_or_question",
+        "on_goal_complete",
+        "on_task_complete",
+        "post_to_board",
+        "render_tracked_status_md",
+        "webhook_digest",
+    ):
+        if bk in raw and raw[bk] is not None and not isinstance(raw[bk], bool):
+            errors.append(f"autopilot.reporting.{bk} must be a boolean")
+
+    sched_val: str | None = None
+    if "schedule" in raw and raw["schedule"] is not None:
+        rs = raw["schedule"]
+        if not isinstance(rs, str) or rs.strip().lower() not in VALID_AUTOPILOT_REPORTING_SCHEDULES:
+            errors.append(
+                f"autopilot.reporting.schedule must be one of {', '.join(VALID_AUTOPILOT_REPORTING_SCHEDULES)}"
+            )
+        else:
+            sched_val = rs.strip().lower()
+
+    if "custom_minutes" in raw and raw["custom_minutes"] is not None:
+        cm = raw["custom_minutes"]
+        if (
+            isinstance(cm, bool)
+            or not isinstance(cm, int)
+            or cm < MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES
+            or cm > MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES
+        ):
+            errors.append(
+                f"autopilot.reporting.custom_minutes must be an integer between "
+                f"{MIN_AUTOPILOT_REPORTING_CUSTOM_MINUTES} and {MAX_AUTOPILOT_REPORTING_CUSTOM_MINUTES}"
+            )
+    elif sched_val == "custom_minutes":
+        errors.append("autopilot.reporting.custom_minutes is required when schedule is 'custom_minutes'")
+
+    if "history_limit" in raw and raw["history_limit"] is not None:
+        hl = raw["history_limit"]
+        if (
+            isinstance(hl, bool)
+            or not isinstance(hl, int)
+            or hl < MIN_AUTOPILOT_REPORTING_HISTORY_LIMIT
+            or hl > MAX_AUTOPILOT_REPORTING_HISTORY_LIMIT
+        ):
+            errors.append(
+                f"autopilot.reporting.history_limit must be an integer between "
+                f"{MIN_AUTOPILOT_REPORTING_HISTORY_LIMIT} and {MAX_AUTOPILOT_REPORTING_HISTORY_LIMIT}"
+            )
+
+    return errors
 
 
 def _load_cognitive_methodologies_config(
@@ -4505,6 +4772,8 @@ def validate_autopilot_config(cfg: dict[str, Any] | None) -> list[str]:
                     errors.append(
                         "autopilot.cognitive_methodologies.allowed_methodologies must be a list of non-empty strings"
                     )
+    if "reporting" in raw and raw["reporting"] is not None:
+        errors.extend(validate_autopilot_reporting_config({"autopilot": {"reporting": raw["reporting"]}}))
     return errors
 
 

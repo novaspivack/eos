@@ -5460,9 +5460,1407 @@ def resolve_headless_worker_model_route(
     }
 
 
+# ---------------------------------------------------------------------------
+# 7. Periodic Status Reports & Durable Status Record (S2-01)
+# ---------------------------------------------------------------------------
+
+AUTOPILOT_STATUS_LOG_FILENAME = "autopilot_status_log.jsonl"
+AUTOPILOT_STATUS_MD_FILENAME = "AUTOPILOT_STATUS.md"
+AUTOPILOT_STATUS_LOCK_FILENAME = "autopilot_status.lock"
+VALID_AUTOPILOT_STATES: tuple[str, ...] = (
+    "idle",
+    "running",
+    "completed",
+    "paused_awaiting_human",
+    "stopped_breaker",
+)
+ESCALATION_TIER_LABELS: dict[int, str] = {
+    0: "Tier 0 — Normal / Auto-Continue",
+    1: "Tier 1 — Warn & Continue",
+    2: "Tier 2 — Card Quarantined & Siblings Continue",
+    3: "Tier 3 — Emergency Hard Halt",
+}
+_OI_HEADER_OR_MSG_RE = re.compile(
+    r"(?:##\s+OI-\d{8}-\d{6}-\d{3}\b[^\n]*|(?:^|\n)\s*-\s+\*\*message:\*\*[^\n]*)",
+    re.IGNORECASE,
+)
+_OI_INLINE_BODY_RE = re.compile(
+    r"\b(OI-\d{8}-\d{6}-\d{3})\b\s*(?:[:—-]\s*[^\n]+)?",
+)
+_DURATION_WINDOW_RE = re.compile(r"^\s*(\d+)\s*([smhdw])\s*$", re.IGNORECASE)
+
+
+def _import_cns_config_mod() -> Any:
+    try:
+        import cns_config as mod  # type: ignore[import-not-found]
+        return mod
+    except ImportError:
+        from . import cns_config as mod  # type: ignore[no-redef]
+        return mod
+
+
+def autopilot_status_lock_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/autopilot_status.lock`` (or ``.eos-local/...``)."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_STATUS_LOCK_FILENAME
+
+
+def autopilot_status_log_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/autopilot_status_log.jsonl`` (or ``.eos-local/...``)."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_STATUS_LOG_FILENAME
+
+
+def autopilot_status_md_path(repo_root: Path | str) -> Path:
+    """Return ``<repo_root>/.cns-local/AUTOPILOT_STATUS.md`` (or ``.eos-local/...``)."""
+    return _repo_local_dir(repo_root) / AUTOPILOT_STATUS_MD_FILENAME
+
+
+def tracked_autopilot_status_md_path(
+    repo_root: Path | str,
+    epic_root: Path | str | None = None,
+) -> Path:
+    """Return opt-in tracked ``<epic>/_cns/generated/AUTOPILOT_STATUS.md`` or ``_cns/generated/AUTOPILOT_STATUS.md``."""
+    cns_cfg = _import_cns_config_mod()
+    root = Path(repo_root).expanduser().resolve()
+    if epic_root is not None:
+        ep = Path(epic_root).expanduser().resolve()
+        meta_dir = cns_cfg.resolve_epic_meta_dir(ep)
+        return meta_dir / "generated" / AUTOPILOT_STATUS_MD_FILENAME
+    cns_dir = root / "_cns"
+    legacy_dir = root / "_eos"
+    meta_dir = legacy_dir if (legacy_dir.is_dir() and not cns_dir.is_dir()) else cns_dir
+    return meta_dir / "generated" / AUTOPILOT_STATUS_MD_FILENAME
+
+
+@contextmanager
+def autopilot_status_lock(repo_root: Path | str) -> Iterator[Path]:
+    """Acquire non-nested ``.cns-local/autopilot_status.lock``."""
+    with _non_nested_eos_local_lock(repo_root, AUTOPILOT_STATUS_LOCK_FILENAME, "autopilot_status_lock") as lp:
+        yield lp
+
+
+def _strip_owner_inbox_leaks(text: str | None) -> str:
+    """Ensure raw OWNER_INBOX.md body content can never leak into status outputs (keep OI-* IDs only)."""
+    s = str(text or "")
+    if not s:
+        return ""
+    s = _OI_HEADER_OR_MSG_RE.sub(
+        lambda m: "\n[OWNER_INBOX directive (metadata only)]" if m.group(0).startswith("\n") else "[OWNER_INBOX directive (metadata only)]",
+        s,
+    )
+
+    def _repl_oi(match: re.Match[str]) -> str:
+        full = match.group(0)
+        oid = match.group(1)
+        if full.strip() == oid:
+            return oid
+        if "(metadata only" in full.lower():
+            return full
+        return f"{oid} (metadata only)"
+
+    return _OI_INLINE_BODY_RE.sub(_repl_oi, s)
+
+
+def _scrub_private_status_text(
+    text: str | None,
+    *,
+    repo_root: Path,
+    private_epic_ids: Sequence[str] | set[str] | frozenset[str] = (),
+    private_card_uids: Sequence[str] | set[str] | frozenset[str] = (),
+) -> str:
+    """Scrub secrets, host paths, OWNER_INBOX bodies, and private stream/epic/card references."""
+    s = scrub_secrets(_strip_owner_inbox_leaks(text))
+    if not s:
+        return ""
+    s = re.sub(r"\.(?:cns|eos)-local(?:/[^\s`'\"\)\],>]+)?", "[redacted]", s)
+    s = re.sub(r"(?:internal/private|internal/founder-private)(?:/[^\s`'\"\)\],>]+)?", "[redacted]", s, flags=re.IGNORECASE)
+    s = re.sub(r"/private/[^\s`'\"\)\],>]+", "[redacted]", s, flags=re.IGNORECASE)
+    for uid in sorted({str(u).strip() for u in private_card_uids if str(u or "").strip()}, key=len, reverse=True):
+        s = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(uid)}(?![A-Za-z0-9_])", "[redacted]", s)
+    for ep_id in sorted({str(e).strip() for e in private_epic_ids if str(e or "").strip()}, key=len, reverse=True):
+        s = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(ep_id)}(?![A-Za-z0-9_])", "[redacted]", s)
+    return s
+
+
+def _scrub_private_status_obj(
+    obj: Any,
+    *,
+    repo_root: Path,
+    private_epic_ids: Sequence[str] | set[str] | frozenset[str] = (),
+    private_card_uids: Sequence[str] | set[str] | frozenset[str] = (),
+) -> Any:
+    if isinstance(obj, str):
+        return _scrub_private_status_text(
+            obj,
+            repo_root=repo_root,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+        )
+    if isinstance(obj, list):
+        return [
+            _scrub_private_status_obj(
+                item,
+                repo_root=repo_root,
+                private_epic_ids=private_epic_ids,
+                private_card_uids=private_card_uids,
+            )
+            for item in obj
+        ]
+    if isinstance(obj, tuple):
+        return [
+            _scrub_private_status_obj(
+                item,
+                repo_root=repo_root,
+                private_epic_ids=private_epic_ids,
+                private_card_uids=private_card_uids,
+            )
+            for item in obj
+        ]
+    if isinstance(obj, dict):
+        return {
+            _scrub_private_status_text(
+                str(k),
+                repo_root=repo_root,
+                private_epic_ids=private_epic_ids,
+                private_card_uids=private_card_uids,
+            ): _scrub_private_status_obj(
+                v,
+                repo_root=repo_root,
+                private_epic_ids=private_epic_ids,
+                private_card_uids=private_card_uids,
+            )
+            for k, v in obj.items()
+        }
+    return obj
+
+
+def parse_since_window(since: str | None, *, now_ts: float | None = None) -> float | None:
+    """Parse ``since`` window (e.g. ``'24h'``, ``'30m'``, ``'7d'``, ``'all'``, or ISO-8601 UTC) into epoch seconds."""
+    if since is None:
+        return None
+    raw = str(since).strip()
+    if not raw or raw.lower() in ("all", "0", "none"):
+        return None
+    base_now = float(now_ts) if now_ts is not None else time.time()
+    m = _DURATION_WINDOW_RE.fullmatch(raw)
+    if m:
+        qty = int(m.group(1))
+        unit = m.group(2).lower()
+        mult = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
+        return max(0.0, base_now - float(qty * mult))
+    iso_cand = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
+    try:
+        dt = datetime.fromisoformat(iso_cand)
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid --since window {since!r}; expected duration like '30m', '24h', '7d' or ISO-8601 timestamp"
+        ) from exc
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def _normalize_status_record(
+    raw: Mapping[str, Any],
+    *,
+    seq: int = 1,
+    repo_root: Path,
+    private_epic_ids: set[str] | frozenset[str] = frozenset(),
+    private_card_uids: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    now_epoch = float(raw.get("ts_epoch") if raw.get("ts_epoch") is not None else time.time())
+    ts_utc = str(raw.get("ts_utc") or "").strip()
+    if not ts_utc:
+        ts_utc = datetime.fromtimestamp(now_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    raw_state = str(raw.get("state") or "idle").strip().lower()
+    state = raw_state if raw_state in VALID_AUTOPILOT_STATES else "idle"
+
+    try:
+        tier_val = int(raw.get("escalation_tier") if raw.get("escalation_tier") is not None else 0)
+    except (TypeError, ValueError):
+        tier_val = 0
+    escalation_tier = max(0, min(3, tier_val))
+
+    prog_in = raw.get("progress") if isinstance(raw.get("progress"), Mapping) else {}
+    progress = {
+        "cards_completed_session": max(0, int(prog_in.get("cards_completed_session") or 0)),
+        "cards_completed_since_last_report": max(0, int(prog_in.get("cards_completed_since_last_report") or 0)),
+        "cards_in_progress": max(0, int(prog_in.get("cards_in_progress") or 0)),
+        "cards_held_blocked": max(0, int(prog_in.get("cards_held_blocked") or 0)),
+        "cards_remaining_ready": max(0, int(prog_in.get("cards_remaining_ready") or 0)),
+        "waves_executed": max(0, int(prog_in.get("waves_executed") or 0)),
+        "wave_current": max(0, int(prog_in.get("wave_current") or 0)),
+    }
+
+    bud_in = raw.get("budget") if isinstance(raw.get("budget"), Mapping) else {}
+    cap_24h = bud_in.get("cap_usd_24h", bud_in.get("cap_usd"))
+    sess_cap = bud_in.get("session_cap_usd")
+    budget = {
+        "spend_band": str(bud_in.get("spend_band") or "green").strip().lower(),
+        "spent_usd_24h": round(float(bud_in.get("spent_usd_24h", bud_in.get("spent_usd", 0.0)) or 0.0), 4),
+        "cap_usd_24h": round(float(cap_24h), 4) if cap_24h is not None else None,
+        "session_cost_usd": round(float(bud_in.get("session_cost_usd") or 0.0), 4),
+        "session_cap_usd": round(float(sess_cap), 4) if sess_cap is not None else None,
+        "invocations_last_hour": max(0, int(bud_in.get("invocations_last_hour") or 0)),
+        "wall_minutes_last_hour": round(float(bud_in.get("wall_minutes_last_hour") or 0.0), 3),
+    }
+
+    brk_in = raw.get("breakers") if isinstance(raw.get("breakers"), Mapping) else {}
+    breakers = {
+        "kill_switch_active": bool(brk_in.get("kill_switch_active", False)),
+        "board_paused": bool(brk_in.get("board_paused", False)),
+        "autopilot_frozen": bool(brk_in.get("autopilot_frozen", False)),
+        "canary_active": bool(brk_in.get("canary_active", False)),
+        "cooloff_active": bool(brk_in.get("cooloff_active", False)),
+        "consecutive_failures": max(0, int(brk_in.get("consecutive_failures") or 0)),
+        "quarantined_cards": [str(x).strip() for x in (brk_in.get("quarantined_cards") or ()) if str(x or "").strip()],
+    }
+
+    ws_raw = raw.get("why_stopped")
+    why_stopped: dict[str, Any] | None = None
+    if isinstance(ws_raw, Mapping) and (ws_raw.get("code") or ws_raw.get("summary")):
+        why_stopped = {
+            "code": str(ws_raw.get("code") or "stopped").strip(),
+            "summary": _strip_owner_inbox_leaks(str(ws_raw.get("summary") or "")).strip()[:400],
+        }
+    elif isinstance(ws_raw, str) and ws_raw.strip():
+        why_stopped = {
+            "code": ws_raw.strip()[:64],
+            "summary": _strip_owner_inbox_leaks(ws_raw).strip()[:400],
+        }
+
+    what_succeeded = [
+        str(x).strip() for x in (raw.get("what_succeeded") or ()) if str(x or "").strip()
+    ][:50]
+
+    blockers_out: list[dict[str, Any]] = []
+    for blk in raw.get("blockers") or ():
+        if not isinstance(blk, Mapping):
+            continue
+        blockers_out.append(
+            {
+                "card_uid": str(blk.get("card_uid") or "").strip(),
+                "kind": str(blk.get("kind") or "blocked").strip(),
+                "decision_id": str(blk.get("decision_id")).strip() if blk.get("decision_id") else None,
+                "reason": _strip_owner_inbox_leaks(str(blk.get("reason") or "")).strip()[:300],
+                "quarantine_until_human": bool(blk.get("quarantine_until_human", False)),
+            }
+        )
+
+    q_human_raw = raw.get("question_for_human")
+    question_for_human = (
+        _strip_owner_inbox_leaks(str(q_human_raw)).strip()[:400]
+        if q_human_raw is not None and str(q_human_raw).strip()
+        else None
+    )
+    resume_raw = raw.get("resume_command")
+    resume_command = (
+        str(resume_raw).strip()[:300]
+        if resume_raw is not None and str(resume_raw).strip()
+        else None
+    )
+
+    epic_val = str(raw.get("epic_id") or "").strip() or None
+    rec: dict[str, Any] = {
+        "schema_version": 1,
+        "seq": max(1, int(seq)),
+        "ts_utc": ts_utc,
+        "ts_epoch": round(now_epoch, 3),
+        "trigger": str(raw.get("trigger") or "manual").strip()[:64],
+        "run_id": str(raw.get("run_id") or "").strip()[:96],
+        "epic_id": epic_val,
+        "state": state,
+        "escalation_tier": escalation_tier,
+        "runner": str(raw.get("runner") or "").strip()[:64],
+        "profile": str(raw.get("profile") or "").strip()[:64],
+        "progress": progress,
+        "budget": budget,
+        "breakers": breakers,
+        "why_stopped": why_stopped,
+        "what_succeeded": what_succeeded,
+        "blockers": blockers_out,
+        "question_for_human": question_for_human,
+        "resume_command": resume_command,
+        "is_private": bool(raw.get("is_private", False)),
+    }
+
+    if not rec["is_private"]:
+        if _is_private_record(
+            rec,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+            repo_root=repo_root,
+        ):
+            rec["is_private"] = True
+        else:
+            for item_uid in what_succeeded:
+                if _is_private_record(
+                    {"card_uid": item_uid},
+                    private_epic_ids=private_epic_ids,
+                    private_card_uids=private_card_uids,
+                    repo_root=repo_root,
+                ):
+                    rec["is_private"] = True
+                    break
+            if not rec["is_private"]:
+                for blk in blockers_out:
+                    if _is_private_record(
+                        blk,
+                        private_epic_ids=private_epic_ids,
+                        private_card_uids=private_card_uids,
+                        repo_root=repo_root,
+                    ):
+                        rec["is_private"] = True
+                        break
+            if not rec["is_private"] and private_epic_ids:
+                hints = " ".join(
+                    str(x)
+                    for x in (
+                        epic_val or "",
+                        (why_stopped or {}).get("summary") or "",
+                        question_for_human or "",
+                        resume_command or "",
+                    )
+                    if x
+                )
+                if _is_private_text_hint(
+                    hints,
+                    private_epic_ids=private_epic_ids,
+                    private_card_uids=private_card_uids,
+                    repo_root=repo_root,
+                ):
+                    rec["is_private"] = True
+
+    return scrub_obj_secrets(rec)
+
+
+def _read_status_log_unlocked(repo_root: Path) -> list[dict[str, Any]]:
+    local_dir = _ensure_safe_eos_local_dir(repo_root, create=False)
+    log_path = autopilot_status_log_path(repo_root)
+    _assert_no_symlinked_eos_ancestors(log_path, boundary_root=repo_root, label=AUTOPILOT_STATUS_LOG_FILENAME)
+    if os.path.islink(str(log_path)) or log_path.is_symlink():
+        raise AutopilotLedgerError(f"Refusing symlinked {AUTOPILOT_STATUS_LOG_FILENAME}: {log_path}")
+    if not log_path.exists():
+        return []
+    _assert_safe_boundary_file(log_path, boundary_root=local_dir, label=AUTOPILOT_STATUS_LOG_FILENAME)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(str(log_path), flags)
+    except OSError as exc:
+        raise AutopilotLedgerError(f"Failed to open {AUTOPILOT_STATUS_LOG_FILENAME} ({log_path}): {exc}") from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise AutopilotLedgerError(f"{AUTOPILOT_STATUS_LOG_FILENAME} is not a regular file: {log_path}")
+        with os.fdopen(fd, "r", encoding="utf-8") as handle:
+            raw_text = handle.read()
+    except AutopilotLedgerError:
+        raise
+    except Exception as exc:
+        raise AutopilotLedgerError(f"Failed to read {AUTOPILOT_STATUS_LOG_FILENAME} ({log_path}): {exc}") from exc
+
+    records: list[dict[str, Any]] = []
+    for lineno, line in enumerate(raw_text.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            obj = json.loads(stripped)
+        except json.JSONDecodeError as exc:
+            raise AutopilotLedgerError(
+                f"Corrupted JSON on line {lineno} of {AUTOPILOT_STATUS_LOG_FILENAME} ({log_path}): {exc}"
+            ) from exc
+        if not isinstance(obj, dict):
+            raise AutopilotLedgerError(
+                f"Expected JSON object on line {lineno} of {AUTOPILOT_STATUS_LOG_FILENAME} ({log_path})"
+            )
+        records.append(obj)
+    return records
+
+
+def _record_matches_epic_filter(record: Mapping[str, Any], epic_filter: str | None) -> bool:
+    if not epic_filter:
+        return True
+    clean_filter = str(epic_filter).strip().rstrip("/")
+    if not clean_filter:
+        return True
+    filter_name = Path(clean_filter).name.casefold()
+    rec_ep = str(record.get("epic_id") or "").strip()
+    if rec_ep:
+        if rec_ep.casefold() == clean_filter.casefold() or Path(rec_ep).name.casefold() == filter_name:
+            return True
+    for uid in record.get("what_succeeded") or ():
+        if "/" in str(uid) and str(uid).split("/", 1)[0].strip().casefold() in (clean_filter.casefold(), filter_name):
+            return True
+    for blk in record.get("blockers") or ():
+        if isinstance(blk, Mapping):
+            buid = str(blk.get("card_uid") or "")
+            if "/" in buid and buid.split("/", 1)[0].strip().casefold() in (clean_filter.casefold(), filter_name):
+                return True
+    return False
+
+
+def _filter_status_record_for_privacy(
+    record: Mapping[str, Any],
+    *,
+    repo_root: Path,
+    private_epic_ids: set[str],
+    private_card_uids: set[str],
+) -> dict[str, Any]:
+    rec = dict(record)
+    rec["what_succeeded"] = [
+        uid
+        for uid in (rec.get("what_succeeded") or ())
+        if not _is_private_record(
+            {"card_uid": str(uid)},
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+            repo_root=repo_root,
+        )
+    ]
+    rec["blockers"] = [
+        _scrub_private_status_obj(
+            blk,
+            repo_root=repo_root,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+        )
+        for blk in (rec.get("blockers") or ())
+        if isinstance(blk, Mapping)
+        and not _is_private_record(
+            blk,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+            repo_root=repo_root,
+        )
+    ]
+    if rec.get("why_stopped"):
+        rec["why_stopped"] = _scrub_private_status_obj(
+            rec["why_stopped"],
+            repo_root=repo_root,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+        )
+    if rec.get("question_for_human"):
+        rec["question_for_human"] = _scrub_private_status_text(
+            rec["question_for_human"],
+            repo_root=repo_root,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+        )
+    if rec.get("resume_command"):
+        rec["resume_command"] = _scrub_private_status_text(
+            rec["resume_command"],
+            repo_root=repo_root,
+            private_epic_ids=private_epic_ids,
+            private_card_uids=private_card_uids,
+        )
+    if rec.get("epic_id") and _is_private_record(
+        {"epic_id": rec["epic_id"]},
+        private_epic_ids=private_epic_ids,
+        private_card_uids=private_card_uids,
+        repo_root=repo_root,
+    ):
+        rec["epic_id"] = "[redacted]"
+    return scrub_obj_secrets(rec)
+
+
+def load_autopilot_status_log(
+    repo_root: Path | str,
+    *,
+    since_epoch: float | None = None,
+    epic_id: str | None = None,
+    limit: int | None = None,
+    exclude_private: bool = False,
+    newest_first: bool = True,
+) -> list[dict[str, Any]]:
+    """Load status log entries from ``.cns-local/autopilot_status_log.jsonl`` with optional filters."""
+    root = Path(repo_root).expanduser().resolve()
+    entries = _read_status_log_unlocked(root)
+    priv_epics, priv_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
+
+    filtered: list[dict[str, Any]] = []
+    for raw_entry in entries:
+        if since_epoch is not None:
+            try:
+                ts_ep = float(raw_entry.get("ts_epoch") or 0.0)
+            except (TypeError, ValueError):
+                ts_ep = 0.0
+            if ts_ep < float(since_epoch):
+                continue
+        if epic_id and not _record_matches_epic_filter(raw_entry, epic_id):
+            continue
+        if exclude_private:
+            if _is_private_record(
+                raw_entry,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+                repo_root=root,
+            ):
+                continue
+            filtered.append(
+                _filter_status_record_for_privacy(
+                    raw_entry,
+                    repo_root=root,
+                    private_epic_ids=priv_epics,
+                    private_card_uids=priv_uids,
+                )
+            )
+        else:
+            filtered.append(dict(raw_entry))
+
+    if newest_first:
+        filtered.reverse()
+    if limit is not None and limit > 0:
+        filtered = filtered[: int(limit)]
+    return filtered
+
+
+def render_autopilot_status_markdown(
+    report_or_record: Mapping[str, Any],
+    *,
+    repo_root: Path | str | None = None,
+    repo_name: str | None = None,
+    exclude_private: bool = False,
+) -> str:
+    """Render canonical ``AUTOPILOT_STATUS.md`` (secret-scrubbed, zero OWNER_INBOX body leaks)."""
+    root = Path(repo_root).expanduser().resolve() if repo_root is not None else None
+    priv_epics: set[str] = set()
+    priv_uids: set[str] = set()
+    if exclude_private and root is not None:
+        priv_epics, priv_uids = _collect_private_epic_scope(root)
+
+    def _clean(txt: Any) -> str:
+        if exclude_private and root is not None:
+            return _scrub_private_status_text(
+                str(txt or ""),
+                repo_root=root,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+            )
+        return scrub_secrets(_strip_owner_inbox_leaks(str(txt or "")))
+
+    epic_label = _clean(
+        report_or_record.get("epic_id")
+        or (report_or_record.get("active_run") or {}).get("epic_id")
+        or repo_name
+        or (root.name if root is not None else "Repository")
+    ) or "Repository"
+    state = str(report_or_record.get("state") or "idle").strip().lower()
+    try:
+        tier = max(0, min(3, int(report_or_record.get("escalation_tier") or 0)))
+    except (TypeError, ValueError):
+        tier = 0
+    tier_desc = ESCALATION_TIER_LABELS.get(tier, f"Tier {tier}")
+
+    ts_utc = _clean(report_or_record.get("ts_utc") or _utc_iso())
+    trigger = _clean(report_or_record.get("trigger") or "status")
+    run_id = _clean(
+        report_or_record.get("run_id")
+        or (report_or_record.get("active_run") or {}).get("run_id")
+        or "none"
+    )
+    runner = _clean(
+        report_or_record.get("runner")
+        or (report_or_record.get("active_run") or {}).get("runner")
+        or "none"
+    )
+    profile = _clean(
+        report_or_record.get("profile")
+        or (report_or_record.get("active_run") or {}).get("profile")
+        or "basic"
+    )
+
+    budget = report_or_record.get("budget") if isinstance(report_or_record.get("budget"), Mapping) else {}
+    band = _clean(budget.get("spend_band") or "green")
+    spent_24h = float(budget.get("spent_usd_24h", budget.get("spent_usd", 0.0)) or 0.0)
+    cap_24h = budget.get("cap_usd_24h", budget.get("cap_usd"))
+    cap_str = f"${float(cap_24h):.2f}" if cap_24h is not None else "unlimited"
+    sess_cost = float(budget.get("session_cost_usd") or 0.0)
+    sess_cap = budget.get("session_cap_usd")
+    sess_str = f"; ${sess_cost:.2f} / ${float(sess_cap):.2f} session" if sess_cap is not None else (f"; ${sess_cost:.2f} session" if sess_cost > 0 else "")
+
+    prog = report_or_record.get("progress")
+    if not isinstance(prog, Mapping):
+        prog = report_or_record.get("progress_since_last_report") if isinstance(report_or_record.get("progress_since_last_report"), Mapping) else {}
+    win_done = int(prog.get("cards_completed_since_last_report") or 0)
+    sess_done = int(prog.get("cards_completed_session") or 0)
+    held_cnt = int(prog.get("cards_held_blocked") or 0)
+    ready_cnt = int(prog.get("cards_remaining_ready") or 0)
+
+    what_succeeded = [
+        _clean(x)
+        for x in (report_or_record.get("what_succeeded") or ())
+        if str(x or "").strip()
+    ]
+    if exclude_private and root is not None:
+        what_succeeded = [
+            uid
+            for uid in what_succeeded
+            if uid and "[redacted]" not in uid
+        ]
+
+    why_stopped = report_or_record.get("why_stopped")
+    blockers = [b for b in (report_or_record.get("blockers") or ()) if isinstance(b, Mapping)]
+    question = _clean(report_or_record.get("question_for_human") or "")
+    resume_cmd = _clean(report_or_record.get("resume_command") or "")
+
+    lines: list[str] = [
+        f"# Autopilot Status — {epic_label}",
+        "",
+        f"- **State:** `{state}` ({tier_desc})",
+        f"- **Updated:** {ts_utc} (`trigger: {trigger}`, `run_id: {run_id}`)",
+        f"- **Runner / Profile:** `{runner}` / `{profile}` · **Budget:** `{band}` (${spent_24h:.2f} / {cap_str} daily{sess_str})",
+        "",
+        "## Progress Since Last Report",
+        f"- Completed this window: {win_done} card(s) · Session total: {sess_done} done, {held_cnt} held/blocked, {ready_cnt} ready",
+        "",
+        "## What Succeeded Before Stopping",
+    ]
+    if what_succeeded:
+        for uid in what_succeeded[:20]:
+            lines.append(f"- `{uid}`")
+    else:
+        lines.append("- None recorded in this window.")
+
+    lines.extend(["", "## Why Stopped & Question For Human"])
+    if isinstance(why_stopped, Mapping) and (why_stopped.get("code") or why_stopped.get("summary")):
+        ws_code = _clean(why_stopped.get("code") or "stopped")
+        ws_sum = _clean(why_stopped.get("summary") or ws_code)
+        lines.append(f"- **Why stopped (`{ws_code}`):** {ws_sum}")
+    else:
+        lines.append(f"- **Why stopped:** None (state is `{state}`).")
+
+    if blockers:
+        for blk in blockers[:15]:
+            b_uid = _clean(blk.get("card_uid") or "-")
+            b_reason = _clean(blk.get("reason") or blk.get("kind") or "blocked")
+            dec_id = _clean(blk.get("decision_id") or "")
+            dec_part = f" [decision `{dec_id}`]" if dec_id else ""
+            lines.append(f"- **Quarantined / Blocked:** `{b_uid}` (`{b_reason}`){dec_part}")
+    if question:
+        lines.append(f"- **Question:** {question}")
+    elif not blockers and not why_stopped:
+        lines.append("- **Question:** None.")
+
+    if resume_cmd:
+        lines.extend(
+            [
+                "",
+                "## Resume Command",
+                "```bash",
+                resume_cmd,
+                "```",
+            ]
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def write_tracked_autopilot_status_md(
+    repo_root: Path | str,
+    record: Mapping[str, Any] | None = None,
+    *,
+    epic_root: Path | str | None = None,
+) -> Path | None:
+    """Write opt-in ``PRIV-06``-filtered tracked ``<epic>/_cns/generated/AUTOPILOT_STATUS.md`` (never for private epics in public repos)."""
+    root = Path(repo_root).expanduser().resolve()
+    priv_epics, priv_uids = _collect_private_epic_scope(root)
+    policy: dict[str, Any] = {}
+    if cns_privacy is not None:
+        try:
+            policy = cns_privacy.load_privacy_policy(root)
+        except Exception:  # noqa: BLE001
+            policy = {}
+    repo_posture = str(policy.get("repo_posture") or "").strip().lower()
+
+    target_ep: Path | None = Path(epic_root).expanduser().resolve() if epic_root is not None else None
+    rec_epic_id = str((record or {}).get("epic_id") or "").strip()
+    if target_ep is None and rec_epic_id:
+        specs_dir = root / "specs"
+        if specs_dir.is_dir():
+            for cand in specs_dir.rglob(rec_epic_id):
+                if cand.is_dir() and ((cand / "_cns").is_dir() or (cand / "_eos").is_dir()):
+                    target_ep = cand.resolve()
+                    break
+
+    epic_is_private = False
+    if rec_epic_id and _is_private_record(
+        {"epic_id": rec_epic_id},
+        private_epic_ids=priv_epics,
+        private_card_uids=priv_uids,
+        repo_root=root,
+    ):
+        epic_is_private = True
+    if target_ep is not None:
+        if cns_privacy is not None:
+            try:
+                if cns_privacy.is_epic_in_private_stream(root, target_ep):
+                    epic_is_private = True
+            except Exception:  # noqa: BLE001
+                epic_is_private = True
+        try:
+            rel_ep = target_ep.relative_to(root).as_posix().lower()
+            if (
+                rel_ep.startswith(".cns-local")
+                or rel_ep.startswith(".eos-local")
+                or "/private/" in f"/{rel_ep}/"
+                or rel_ep.startswith("internal/private")
+            ):
+                epic_is_private = True
+        except ValueError:
+            epic_is_private = True
+
+    if epic_is_private:
+        if repo_posture == "public":
+            return None
+        if target_ep is not None:
+            try:
+                rel_ep = target_ep.relative_to(root).as_posix().lower()
+                if rel_ep.startswith(".cns-local") or rel_ep.startswith(".eos-local") or rel_ep.startswith("internal/private"):
+                    return None
+            except ValueError:
+                return None
+
+    # Filter private records/refs out while preserving public epic status (PRIV-06)
+    eff_record: Mapping[str, Any] | None = record
+    if eff_record is None:
+        public_rows = load_autopilot_status_log(root, limit=1, exclude_private=True, newest_first=True)
+        if public_rows:
+            eff_record = public_rows[0]
+        else:
+            eff_record = {
+                "state": "idle",
+                "escalation_tier": 0,
+                "trigger": "priv06_filtered",
+                "epic_id": target_ep.name if target_ep is not None else root.name,
+                "ts_utc": _utc_iso(),
+            }
+
+    filtered_rec = _filter_status_record_for_privacy(
+        eff_record,
+        repo_root=root,
+        private_epic_ids=priv_epics,
+        private_card_uids=priv_uids,
+    )
+    rendered = render_autopilot_status_markdown(
+        filtered_rec,
+        repo_root=root,
+        repo_name=root.name,
+        exclude_private=True,
+    )
+    rendered = _scrub_private_status_text(
+        rendered,
+        repo_root=root,
+        private_epic_ids=priv_epics,
+        private_card_uids=priv_uids,
+    )
+
+    out_path = tracked_autopilot_status_md_path(root, epic_root=target_ep if not epic_is_private else None)
+    _assert_safe_boundary_file(out_path, boundary_root=root, label="tracked AUTOPILOT_STATUS.md")
+    if atomic_write_text is not None:
+        return atomic_write_text(out_path, rendered, encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(rendered, encoding="utf-8")
+    return out_path
+
+
+def append_autopilot_status_entry(
+    repo_root: Path | str,
+    record: Mapping[str, Any],
+    *,
+    history_limit: int = 200,
+    render_tracked_status_md: bool = False,
+    epic_root: Path | str | None = None,
+) -> dict[str, Any]:
+    """Append a secret-scrubbed status entry to ``0o600`` ``.cns-local/autopilot_status_log.jsonl`` and update ``AUTOPILOT_STATUS.md``."""
+    root = Path(repo_root).expanduser().resolve()
+    priv_epics, priv_uids = _collect_private_epic_scope(root)
+    eff_limit = max(50, min(int(history_limit), MAX_LEDGER_ENTRIES_CAP))
+
+    with autopilot_status_lock(root):
+        local_dir = _ensure_safe_eos_local_dir(root, create=True)
+        log_path = autopilot_status_log_path(root)
+        md_path = autopilot_status_md_path(root)
+        _assert_safe_boundary_file(log_path, boundary_root=local_dir, label=AUTOPILOT_STATUS_LOG_FILENAME)
+        _assert_safe_boundary_file(md_path, boundary_root=local_dir, label=AUTOPILOT_STATUS_MD_FILENAME)
+
+        existing = _read_status_log_unlocked(root)
+        next_seq = max((int(e.get("seq") or 0) for e in existing), default=0) + 1
+        norm_entry = _normalize_status_record(
+            record,
+            seq=next_seq,
+            repo_root=root,
+            private_epic_ids=frozenset(priv_epics),
+            private_card_uids=frozenset(priv_uids),
+        )
+        all_entries = existing + [norm_entry]
+        if len(all_entries) > eff_limit:
+            kept = all_entries[-eff_limit:]
+            body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in kept)
+            _atomic_write_text_0600(log_path, body)
+        else:
+            line_text = json.dumps(norm_entry, ensure_ascii=False) + "\n"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(str(log_path), flags, 0o600)
+            fh = None
+            try:
+                if os.name != "nt" and hasattr(os, "fchmod"):
+                    try:
+                        os.fchmod(fd, 0o600)
+                    except OSError:
+                        pass
+                fh = os.fdopen(fd, "a", encoding="utf-8")
+            except BaseException:
+                if fh is None:
+                    os.close(fd)
+                raise
+            with fh:
+                fh.write(line_text)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+
+        local_md = render_autopilot_status_markdown(
+            norm_entry,
+            repo_root=root,
+            repo_name=root.name,
+            exclude_private=False,
+        )
+        _atomic_write_text_0600(md_path, local_md)
+
+    if render_tracked_status_md:
+        write_tracked_autopilot_status_md(root, norm_entry, epic_root=epic_root)
+
+    return dict(norm_entry)
+
+
+def maybe_emit_scheduled_status_report(
+    repo_root: Path | str,
+    *,
+    now_ts: float | None = None,
+    epic_id: str | None = None,
+    epic_root: Path | str | None = None,
+    run_id: str | None = None,
+    run_token: str | None = None,
+    runner: str = "",
+    profile: str = "",
+    state: str = "running",
+    escalation_tier: int = 0,
+    progress: Mapping[str, Any] | None = None,
+    budget: Mapping[str, Any] | None = None,
+    breakers: Mapping[str, Any] | None = None,
+    why_stopped: Mapping[str, Any] | None = None,
+    what_succeeded: Sequence[str] = (),
+    blockers: Sequence[Mapping[str, Any]] = (),
+    question_for_human: str | None = None,
+    resume_command: str | None = None,
+    is_private: bool = False,
+    once: bool | None = None,
+    master_policy: dict[str, Any] | None = None,
+    repo_config: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Emit a ``$0`` scheduled status report iff ``now_ts - last_report_ts >= interval_seconds``."""
+    root = Path(repo_root).expanduser().resolve()
+    cns_cfg = _import_cns_config_mod()
+    eff_rc = repo_config if repo_config is not None else cns_cfg.load_repo_config(repo_root=root)
+    rep_cfg = cns_cfg.load_autopilot_reporting_config(
+        eff_rc,
+        master_policy=master_policy,
+        once=once,
+    )
+    interval_s = cns_cfg.autopilot_reporting_interval_seconds(rep_cfg)
+    if interval_s is None:
+        return None
+
+    eff_now = float(now_ts) if now_ts is not None else time.time()
+    last_ts = 0.0
+    try:
+        existing = _read_status_log_unlocked(root)
+        if existing:
+            last_ts = max(float(e.get("ts_epoch") or 0.0) for e in existing)
+    except AutopilotLedgerError:
+        last_ts = 0.0
+
+    if (eff_now - last_ts) < float(interval_s):
+        return None
+
+    # Re-check atomically under lock before emitting to avoid concurrent duplicate scheduled digests.
+    priv_epics, priv_uids = _collect_private_epic_scope(root)
+    eff_limit = max(50, min(int(rep_cfg["history_limit"]), MAX_LEDGER_ENTRIES_CAP))
+    record_in: dict[str, Any] = {
+        "ts_epoch": eff_now,
+        "trigger": "scheduled",
+        "run_id": run_id or run_token or "",
+        "epic_id": epic_id,
+        "state": state,
+        "escalation_tier": escalation_tier,
+        "runner": runner,
+        "profile": profile,
+        "progress": dict(progress or {}),
+        "budget": dict(budget or {}),
+        "breakers": dict(breakers or {}),
+        "why_stopped": dict(why_stopped) if isinstance(why_stopped, Mapping) else why_stopped,
+        "what_succeeded": list(what_succeeded),
+        "blockers": list(blockers),
+        "question_for_human": question_for_human,
+        "resume_command": resume_command,
+        "is_private": bool(is_private),
+    }
+
+    with autopilot_status_lock(root):
+        local_dir = _ensure_safe_eos_local_dir(root, create=True)
+        log_path = autopilot_status_log_path(root)
+        md_path = autopilot_status_md_path(root)
+        _assert_safe_boundary_file(log_path, boundary_root=local_dir, label=AUTOPILOT_STATUS_LOG_FILENAME)
+        _assert_safe_boundary_file(md_path, boundary_root=local_dir, label=AUTOPILOT_STATUS_MD_FILENAME)
+
+        existing = _read_status_log_unlocked(root)
+        locked_last_ts = max((float(e.get("ts_epoch") or 0.0) for e in existing), default=0.0)
+        if (eff_now - locked_last_ts) < float(interval_s):
+            return None
+
+        next_seq = max((int(e.get("seq") or 0) for e in existing), default=0) + 1
+        norm_entry = _normalize_status_record(
+            record_in,
+            seq=next_seq,
+            repo_root=root,
+            private_epic_ids=frozenset(priv_epics),
+            private_card_uids=frozenset(priv_uids),
+        )
+        all_entries = existing + [norm_entry]
+        if len(all_entries) > eff_limit:
+            kept = all_entries[-eff_limit:]
+            body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in kept)
+            _atomic_write_text_0600(log_path, body)
+        else:
+            line_text = json.dumps(norm_entry, ensure_ascii=False) + "\n"
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(str(log_path), flags, 0o600)
+            fh = None
+            try:
+                if os.name != "nt" and hasattr(os, "fchmod"):
+                    try:
+                        os.fchmod(fd, 0o600)
+                    except OSError:
+                        pass
+                fh = os.fdopen(fd, "a", encoding="utf-8")
+            except BaseException:
+                if fh is None:
+                    os.close(fd)
+                raise
+            with fh:
+                fh.write(line_text)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+
+        local_md = render_autopilot_status_markdown(
+            norm_entry,
+            repo_root=root,
+            repo_name=root.name,
+            exclude_private=False,
+        )
+        _atomic_write_text_0600(md_path, local_md)
+
+    if bool(rep_cfg.get("render_tracked_status_md")):
+        write_tracked_autopilot_status_md(root, norm_entry, epic_root=epic_root)
+
+    return dict(norm_entry)
+
+
+def _derive_live_state_for_report(
+    root: Path,
+    *,
+    latest_entry: Mapping[str, Any] | None,
+    active_runs: list[dict[str, Any]],
+    live_breakers: Mapping[str, Any],
+    live_budget: Mapping[str, Any],
+    live_blockers: Sequence[Mapping[str, Any]],
+    live_question: str | None,
+    live_why_stopped: Mapping[str, Any] | None,
+) -> tuple[str, int]:
+    if bool(live_breakers.get("kill_switch_active")) or bool(live_breakers.get("autopilot_frozen")):
+        return "stopped_breaker", 3
+    if bool(live_breakers.get("board_paused")):
+        return "paused_awaiting_human", 3
+    if str(live_budget.get("spend_band") or "").lower() in ("red", "orange"):
+        return "stopped_breaker", 3
+    if active_runs:
+        return "running", 0
+    if latest_entry is not None:
+        st = str(latest_entry.get("state") or "idle").strip().lower()
+        tier = max(0, min(3, int(latest_entry.get("escalation_tier") or 0)))
+        if st in VALID_AUTOPILOT_STATES:
+            return st, tier
+    if live_why_stopped is not None:
+        return "stopped_breaker", 3
+    if live_blockers or live_question:
+        return "paused_awaiting_human", 2
+    return "idle", 0
+
+
+def build_autopilot_status_report(
+    repo_root: Path | str,
+    *,
+    since: str | None = "24h",
+    history: int = 10,
+    epic: str | None = None,
+    include_markdown: bool = True,
+    exclude_private: bool = False,
+    repo_config: dict[str, Any] | None = None,
+    master_policy: dict[str, Any] | None = None,
+    live_state: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build deterministic one-call Autopilot status report (``$0``, zero LLM calls)."""
+    root = Path(repo_root).expanduser().resolve()
+    cns_cfg = _import_cns_config_mod()
+    eff_rc = repo_config if repo_config is not None else cns_cfg.load_repo_config(repo_root=root)
+    rep_cfg = cns_cfg.load_autopilot_reporting_config(eff_rc, master_policy=master_policy)
+
+    if isinstance(history, bool) or not isinstance(history, int) or history < 1 or history > 100:
+        raise ValueError("history must be an integer between 1 and 100")
+
+    since_epoch = parse_since_window(since)
+    history_rows = load_autopilot_status_log(
+        root,
+        since_epoch=since_epoch,
+        epic_id=epic,
+        limit=history,
+        exclude_private=exclude_private,
+        newest_first=True,
+    )
+    latest_any = history_rows[0] if history_rows else None
+    if latest_any is None:
+        fallback_rows = load_autopilot_status_log(
+            root,
+            since_epoch=None,
+            epic_id=epic,
+            limit=1,
+            exclude_private=exclude_private,
+            newest_first=True,
+        )
+        latest_any = fallback_rows[0] if fallback_rows else None
+
+    priv_epics, priv_uids = _collect_private_epic_scope(root) if exclude_private else (set(), set())
+
+    # Active journal runs
+    journal = load_autopilot_journal(root)
+    active_runs: list[dict[str, Any]] = []
+    for r_item in (journal.get("entries") or {}).values():
+        if not isinstance(r_item, Mapping):
+            continue
+        if str(r_item.get("phase") or "") not in JOURNAL_ACTIVE_PHASES:
+            continue
+        if epic and not _record_matches_epic_filter(r_item, epic):
+            continue
+        if exclude_private and _is_private_record(
+            r_item,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_uids,
+            repo_root=root,
+        ):
+            continue
+        active_runs.append(
+            {
+                "run_id": str(r_item.get("run_id") or ""),
+                "card_uid": str(r_item.get("card_uid") or ""),
+                "epic_id": str(r_item.get("epic_id") or ""),
+                "phase": str(r_item.get("phase") or ""),
+                "agent": str(r_item.get("agent") or ""),
+                "started_at": str(r_item.get("started_at") or ""),
+            }
+        )
+    active_run: dict[str, Any] | None = active_runs[0] if active_runs else None
+
+    # Live state overrides / defaults
+    ls = dict(live_state) if isinstance(live_state, Mapping) else {}
+    ks_active = bool(ls.get("kill_switch_active", False))
+    board_paused = bool(ls.get("board_paused", False))
+    frozen = bool(ls.get("autopilot_frozen", False))
+    canary_active = bool(ls.get("canary_active", False))
+    cooloff_active = bool(ls.get("cooloff_active", False))
+    if not ls:
+        try:
+            import cns_board as _cns_board_mod  # type: ignore[import-not-found]
+        except ImportError:
+            try:
+                from . import cns_board as _cns_board_mod  # type: ignore[no-redef]
+            except ImportError:
+                _cns_board_mod = None  # type: ignore[assignment]
+        if _cns_board_mod is not None:
+            try:
+                ks_active = bool(_cns_board_mod.get_kill_switch_state(root).get("active", False))
+                board_paused = bool(_cns_board_mod.get_control_state(root).get("paused", False))
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            import cns_mandates as _cns_mandates_mod  # type: ignore[import-not-found]
+        except ImportError:
+            try:
+                from . import cns_mandates as _cns_mandates_mod  # type: ignore[no-redef]
+            except ImportError:
+                _cns_mandates_mod = None  # type: ignore[assignment]
+        if _cns_mandates_mod is not None:
+            try:
+                frozen = bool(_cns_mandates_mod.is_autopilot_frozen(root))
+                canary_active = bool(_cns_mandates_mod.is_canary_active(root))
+                cooloff_active = bool(_cns_mandates_mod.get_cooloff_state(root).get("cooloff_active", False))
+            except Exception:  # noqa: BLE001
+                pass
+
+    raw_budget = ls.get("budget") if isinstance(ls.get("budget"), Mapping) else None
+    if raw_budget is None:
+        try:
+            import cns_device as _cns_device_mod  # type: ignore[import-not-found]
+        except ImportError:
+            try:
+                from . import cns_device as _cns_device_mod  # type: ignore[no-redef]
+            except ImportError:
+                _cns_device_mod = None  # type: ignore[assignment]
+        if _cns_device_mod is not None:
+            try:
+                raw_budget = _cns_device_mod.get_current_budget_band(
+                    root,
+                    repo_config=eff_rc,
+                    is_new_launch=False,
+                )
+            except Exception:  # noqa: BLE001
+                raw_budget = None
+    res_summ = get_budget_reservation_summary(root)
+    latest_bud = (latest_any.get("budget") or {}) if latest_any else {}
+    bud_src = raw_budget if isinstance(raw_budget, Mapping) else latest_bud
+    budget = {
+        "spend_band": str(bud_src.get("spend_band") or "green").strip().lower(),
+        "spent_usd_24h": round(float(bud_src.get("spent_usd_24h", bud_src.get("spent_usd", 0.0)) or 0.0), 4),
+        "cap_usd_24h": round(float(bud_src.get("cap_usd_24h", bud_src.get("cap_usd"))), 4)
+        if bud_src.get("cap_usd_24h", bud_src.get("cap_usd")) is not None
+        else None,
+        "session_cost_usd": round(float(latest_bud.get("session_cost_usd") or 0.0), 4),
+        "session_cap_usd": round(float(latest_bud["session_cap_usd"]), 4)
+        if latest_bud.get("session_cap_usd") is not None
+        else None,
+        "invocations_last_hour": int(res_summ.get("invocations_last_hour", latest_bud.get("invocations_last_hour", 0)) or 0),
+        "wall_minutes_last_hour": round(
+            float(res_summ.get("wall_minutes_last_hour", latest_bud.get("wall_minutes_last_hour", 0.0)) or 0.0), 3
+        ),
+    }
+
+    latest_brk = (latest_any.get("breakers") or {}) if latest_any else {}
+    quarantined_cards = list(
+        ls.get("quarantined_cards")
+        if ls.get("quarantined_cards") is not None
+        else (latest_brk.get("quarantined_cards") or [])
+    )
+    if exclude_private:
+        quarantined_cards = [
+            str(q)
+            for q in quarantined_cards
+            if not _is_private_record(
+                {"card_uid": str(q)},
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+                repo_root=root,
+            )
+        ]
+    breakers = {
+        "kill_switch_active": ks_active,
+        "board_paused": board_paused,
+        "autopilot_frozen": frozen,
+        "canary_active": canary_active,
+        "cooloff_active": cooloff_active,
+        "consecutive_failures": int(ls.get("consecutive_failures", latest_brk.get("consecutive_failures", 0)) or 0),
+        "quarantined_cards": quarantined_cards,
+    }
+
+    blockers = list(ls.get("blockers") if ls.get("blockers") is not None else ((latest_any or {}).get("blockers") or []))
+    if exclude_private:
+        blockers = [
+            _scrub_private_status_obj(
+                b,
+                repo_root=root,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+            )
+            for b in blockers
+            if isinstance(b, Mapping)
+            and not _is_private_record(
+                b,
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+                repo_root=root,
+            )
+        ]
+
+    why_stopped = ls.get("why_stopped") if "why_stopped" in ls else (latest_any or {}).get("why_stopped")
+    if why_stopped is None:
+        if ks_active:
+            why_stopped = {"code": "kill_switch_active", "summary": "Global Autopilot kill-switch is active."}
+        elif frozen:
+            why_stopped = {"code": "autopilot_frozen", "summary": "Autopilot is frozen by governance mandate."}
+        elif board_paused:
+            why_stopped = {"code": "board_paused", "summary": "Board is paused awaiting human resume."}
+        elif budget["spend_band"] in ("red", "orange"):
+            why_stopped = {"code": f"budget_{budget['spend_band']}", "summary": f"Budget band is {budget['spend_band']}."}
+
+    what_succeeded = list((latest_any or {}).get("what_succeeded") or [])
+    if not what_succeeded:
+        try:
+            ledger = ResultsLedger(root)
+            recent_wins = ledger.list_entries(outcome="win", epic_id=epic, limit=10, exclude_private=exclude_private)
+            seen_wins: list[str] = []
+            for w in recent_wins:
+                wuid = str(w.get("card_uid") or w.get("card_id") or "").strip()
+                if wuid and wuid not in seen_wins:
+                    seen_wins.append(wuid)
+            what_succeeded = seen_wins
+        except AutopilotLedgerError:
+            what_succeeded = []
+    if exclude_private:
+        what_succeeded = [
+            u
+            for u in what_succeeded
+            if not _is_private_record(
+                {"card_uid": str(u)},
+                private_epic_ids=priv_epics,
+                private_card_uids=priv_uids,
+                repo_root=root,
+            )
+        ]
+
+    question_for_human = (
+        ls.get("question_for_human") if "question_for_human" in ls else (latest_any or {}).get("question_for_human")
+    )
+    if question_for_human is None and ks_active:
+        question_for_human = "Clear kill-switch (`cns kill-switch clear`) and resume board (`cns board resume`) before resuming?"
+    elif question_for_human is None and board_paused:
+        question_for_human = "Resume board (`cns board resume`) when ready for Autopilot to continue?"
+    elif question_for_human is None and frozen:
+        question_for_human = "Unfreeze Autopilot (`cns autopilot unfreeze`) when ready to resume?"
+
+    state, escalation_tier = _derive_live_state_for_report(
+        root,
+        latest_entry=latest_any,
+        active_runs=active_runs,
+        live_breakers=breakers,
+        live_budget=budget,
+        live_blockers=blockers,
+        live_question=question_for_human,
+        live_why_stopped=why_stopped,
+    )
+
+    latest_prog = (latest_any or {}).get("progress") or {}
+    progress_since_last_report = {
+        "cards_completed_session": int(latest_prog.get("cards_completed_session") or len(what_succeeded)),
+        "cards_completed_since_last_report": int(latest_prog.get("cards_completed_since_last_report") or 0),
+        "cards_in_progress": int(ls.get("cards_in_progress", len(active_runs) or latest_prog.get("cards_in_progress", 0)) or 0),
+        "cards_held_blocked": int(ls.get("cards_held_blocked", len(blockers) or latest_prog.get("cards_held_blocked", 0)) or 0),
+        "cards_remaining_ready": int(ls.get("cards_remaining_ready", latest_prog.get("cards_remaining_ready", 0)) or 0),
+        "waves_executed": int(latest_prog.get("waves_executed") or 0),
+        "wave_current": int(latest_prog.get("wave_current") or 0),
+    }
+
+    resume_command = (latest_any or {}).get("resume_command")
+    if not resume_command:
+        epic_flag = f" --epic {epic}" if epic else ""
+        resume_command = f"cns dispatch{epic_flag} --multi-wave"
+
+    epic_display = str((latest_any or {}).get("epic_id") or epic or root.name)
+    if exclude_private and _is_private_record(
+        {"epic_id": epic_display},
+        private_epic_ids=priv_epics,
+        private_card_uids=priv_uids,
+        repo_root=root,
+    ):
+        epic_display = "[redacted]"
+
+    summary_one_liner = (
+        f"state={state} tier={escalation_tier} epic={epic_display} "
+        f"band={budget['spend_band']} done={progress_since_last_report['cards_completed_session']} "
+        f"blocked={progress_since_last_report['cards_held_blocked']} ready={progress_since_last_report['cards_remaining_ready']}"
+    )
+    if isinstance(why_stopped, Mapping) and why_stopped.get("code"):
+        summary_one_liner += f" why={why_stopped['code']}"
+
+    md_path = autopilot_status_md_path(root)
+    log_path = autopilot_status_log_path(root)
+
+    report_for_md = {
+        "epic_id": epic_display,
+        "state": state,
+        "escalation_tier": escalation_tier,
+        "ts_utc": (latest_any or {}).get("ts_utc") or _utc_iso(),
+        "trigger": (latest_any or {}).get("trigger") or "report",
+        "run_id": (active_run or {}).get("run_id") or (latest_any or {}).get("run_id") or "none",
+        "runner": (latest_any or {}).get("runner") or "none",
+        "profile": (latest_any or {}).get("profile") or "basic",
+        "progress": progress_since_last_report,
+        "budget": budget,
+        "breakers": breakers,
+        "why_stopped": why_stopped,
+        "what_succeeded": what_succeeded,
+        "blockers": blockers,
+        "question_for_human": question_for_human,
+        "resume_command": resume_command,
+    }
+    status_markdown: str | None = None
+    if include_markdown:
+        status_markdown = render_autopilot_status_markdown(
+            report_for_md,
+            repo_root=root,
+            repo_name=root.name,
+            exclude_private=exclude_private,
+        )
+
+    out: dict[str, Any] = {
+        "ok": True,
+        "repo_root": str(root),
+        "exclude_private": bool(exclude_private),
+        "reporting_config": rep_cfg,
+        "state": state,
+        "escalation_tier": escalation_tier,
+        "summary_one_liner": summary_one_liner,
+        "active_run": active_run,
+        "progress_since_last_report": progress_since_last_report,
+        "budget": budget,
+        "breakers": breakers,
+        "blockers": blockers,
+        "why_stopped": why_stopped,
+        "what_succeeded": what_succeeded,
+        "question_for_human": question_for_human,
+        "resume_command": resume_command,
+        "history": history_rows,
+        "status_markdown": status_markdown,
+        "status_md_path": str(md_path),
+        "log_path": str(log_path),
+    }
+
+    if exclude_private:
+        out = _scrub_private_status_obj(
+            out,
+            repo_root=root,
+            private_epic_ids=priv_epics,
+            private_card_uids=priv_uids,
+        )
+        out["status_md_path"] = "<local-only>"
+        out["log_path"] = "<local-only>"
+    else:
+        out = scrub_obj_secrets(out)
+        out["status_md_path"] = str(md_path)
+        out["log_path"] = str(log_path)
+    return out
+
+
 __all__ = [
     "AUTOPILOT_CAPABILITY_GATE_DECISIONS",
     "AUTOPILOT_DISPATCH_GATE_DECISIONS",
+    "AUTOPILOT_STATUS_LOCK_FILENAME",
+    "AUTOPILOT_STATUS_LOG_FILENAME",
+    "AUTOPILOT_STATUS_MD_FILENAME",
     "AutopilotKernelError",
     "AutopilotLedgerError",
     "AutopilotPolicyError",
@@ -5485,6 +6883,7 @@ __all__ = [
     "DEFAULT_RESERVATION_TTL_SECONDS",
     "DEFAULT_RUN_RESERVATION_USD",
     "DEFAULT_SPI_TIMEOUT_SECONDS",
+    "ESCALATION_TIER_LABELS",
     "FORBIDDEN_CREDENTIAL_ENVS",
     "FORBIDDEN_HUMAN_ONLY_FLAGS",
     "HUMAN_ONLY_CAPABILITIES",
@@ -5507,9 +6906,11 @@ __all__ = [
     "ResultsLedger",
     "SpiPluginSpec",
     "StartupContextMiddleware",
+    "VALID_AUTOPILOT_STATES",
     "VALID_SPEND_BANDS",
     "VERIFIER_PERSONA_ROLES",
     "_normalize_retry_loop_text",
+    "append_autopilot_status_entry",
     "autopilot_dispatch_lock",
     "autopilot_dispatch_lock_path",
     "autopilot_journal_lock",
@@ -5518,7 +6919,12 @@ __all__ = [
     "autopilot_prs_lock",
     "autopilot_prs_lock_path",
     "autopilot_prs_path",
+    "autopilot_status_lock",
+    "autopilot_status_lock_path",
+    "autopilot_status_log_path",
+    "autopilot_status_md_path",
     "budget_reservations_path",
+    "build_autopilot_status_report",
     "build_spi_plugin_env",
     "check_capability",
     "check_card_inbox_quarantine",
@@ -5537,10 +6943,13 @@ __all__ = [
     "invoke_spi_plugin",
     "load_autopilot_journal",
     "load_autopilot_prs",
+    "load_autopilot_status_log",
     "load_budget_reservations",
     "load_capability_profile",
     "load_spi_plugins",
     "load_wave_history",
+    "maybe_emit_scheduled_status_report",
+    "parse_since_window",
     "parse_test_counts",
     "path_touches_protected_or_holdout",
     "profile_search_dirs",
@@ -5548,6 +6957,7 @@ __all__ = [
     "reconcile_budget_reservation",
     "record_autopilot_pr",
     "record_wave_history_event",
+    "render_autopilot_status_markdown",
     "reserve_dispatch_slots",
     "resolve_effective_autopilot_limits",
     "resolve_headless_worker_model_route",
@@ -5559,10 +6969,12 @@ __all__ = [
     "scrub_obj_secrets",
     "scrub_secrets",
     "tombstone_results_ledger",
+    "tracked_autopilot_status_md_path",
     "transition_journal_phase",
     "validate_command_argv_safety",
     "validate_profile_name",
     "wave_history_lock",
     "wave_history_lock_path",
     "wave_history_path",
+    "write_tracked_autopilot_status_md",
 ]

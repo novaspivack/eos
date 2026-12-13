@@ -73,6 +73,7 @@ SUPPORTED_EVENTS: tuple[str, ...] = (
     "gate_closed",
     "sentinel_ready",
     "stale_evidence_detected",
+    "autopilot_status_digest",
     "custom",
 )
 
@@ -967,6 +968,7 @@ def _target_matches_event(target: dict[str, Any], event: str) -> bool:
 def dispatch_event(
     repo_root: Path | str,
     event: str,
+    payload: dict[str, Any] | None = None,
     *,
     epic: str | None = None,
     card: str | None = None,
@@ -979,13 +981,19 @@ def dispatch_event(
     config_path: Path | str | None = None,
     opener: Any = None,
 ) -> dict[str, Any]:
-    """Dispatch an EOS event to matching local webhook targets.
+    """Dispatch a SwarmCNS event to matching local webhook targets.
 
     Strict no-op with zero network calls when no local config exists, webhooks
     are disabled, or no enabled targets match ``event``. Errors are isolated by
-    default (``raise_on_error=False``) so core EOS workflows never fail due to
+    default (``raise_on_error=False``) so core SwarmCNS workflows never fail due to
     outbound webhook issues.
     """
+    if isinstance(payload, dict):
+        metadata = dict(payload) if metadata is None else {**payload, **metadata}
+        if epic is None and (payload.get("epic") or payload.get("epic_id")):
+            epic = str(payload.get("epic") or payload.get("epic_id") or "").strip() or None
+        if not summary and (payload.get("summary_one_liner") or payload.get("summary")):
+            summary = str(payload.get("summary_one_liner") or payload.get("summary") or "").strip()
     clean_event = str(event or "").strip()
     if not clean_event or clean_event not in SUPPORTED_EVENTS:
         err = WebhookValidationError(

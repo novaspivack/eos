@@ -258,6 +258,7 @@ def run_with_watchdog(
     prompt_arg_indices: Sequence[int] = (),
     heartbeat_fn: Callable[[], Any] | None = None,
     heartbeat_interval: float = DEFAULT_HEARTBEAT_SECONDS,
+    status_report_fn: Callable[[], Any] | None = None,
     quiet_seconds: float = DEFAULT_POST_KILL_QUIET_SECONDS,
     run_token: str | None = None,
 ) -> dict[str, Any]:
@@ -386,13 +387,30 @@ def run_with_watchdog(
             break
 
         now = time.monotonic()
-        if heartbeat_fn is not None and (now - last_hb) >= eff_hb_interval:
+        if (heartbeat_fn is not None or status_report_fn is not None) and (now - last_hb) >= eff_hb_interval:
             last_hb = now
-            try:
-                heartbeat_fn()
-                heartbeat_count += 1
-            except Exception:  # noqa: BLE001
-                pass
+            if heartbeat_fn is not None:
+                try:
+                    heartbeat_fn()
+                    heartbeat_count += 1
+                except Exception:  # noqa: BLE001
+                    pass
+            if status_report_fn is not None:
+                try:
+                    status_report_fn()
+                except Exception:  # noqa: BLE001
+                    pass
+            elif heartbeat_fn is not None and repo_root is not None:
+                try:
+                    cns_autopilot_kernel.maybe_emit_scheduled_status_report(
+                        repo_root,
+                        now_ts=time.time(),
+                        run_token=eff_run_token,
+                        state="running",
+                        once=False,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
 
         if poll_halt_fn is not None:
             try:

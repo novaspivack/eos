@@ -1670,6 +1670,8 @@ def _execute_claimed_card_worker(
     consult_before_reject: bool | None = None,
     consult_wait_seconds: float | None = None,
     max_consult_rounds: int | None = None,
+    _from_multi_wave: bool = False,
+    _reporting_once: bool | None = None,
 ) -> dict[str, Any]:
     card_uid = f"{ep.name}/{card.id}"
     owns_paths = card.lst("owns_paths")
@@ -2131,6 +2133,37 @@ def _execute_claimed_card_worker(
                     managed_by_autopilot=True,
                 )
 
+            def _emit_heartbeat_status_report() -> None:
+                cns_autopilot_kernel.maybe_emit_scheduled_status_report(
+                    primary_root,
+                    now_ts=time.time(),
+                    epic_id=ep.name,
+                    epic_root=ep.root,
+                    run_id=eff_run_id,
+                    run_token=eff_run_token,
+                    runner=runner_spec.name,
+                    profile=eff_profile.name,
+                    state="running",
+                    escalation_tier=0,
+                    progress={
+                        "cards_in_progress": 1,
+                        "waves_executed": int(wave_number),
+                        "wave_current": int(wave_number),
+                    },
+                    budget=budget_state,
+                    breakers={
+                        "kill_switch_active": is_kill_switch_active(primary_root),
+                        "board_paused": is_board_paused(primary_root),
+                        "autopilot_frozen": cns_mandates.is_autopilot_frozen(primary_root),
+                        "canary_active": cns_mandates.is_canary_active(primary_root),
+                        "cooloff_active": bool(cns_mandates.get_cooloff_state(primary_root).get("cooloff_active")),
+                    },
+                    is_private=is_private,
+                    once=False,
+                    master_policy=master_policy,
+                    repo_config=repo_config,
+                )
+
             try:
                 wd_res = watchdog.run_with_watchdog(
                     attempt_argv,
@@ -2145,6 +2178,7 @@ def _execute_claimed_card_worker(
                     prompt_arg_indices=attempt_prompt_idx,
                     heartbeat_fn=_heartbeat,
                     heartbeat_interval=heartbeat_interval,
+                    status_report_fn=_emit_heartbeat_status_report,
                     run_token=eff_run_token,
                 )
             finally:
@@ -2890,6 +2924,8 @@ def dispatch_epic(
     consult_before_reject: bool | None = None,
     consult_wait_seconds: float | None = None,
     max_consult_rounds: int | None = None,
+    _from_multi_wave: bool = False,
+    _reporting_once: bool | None = None,
 ) -> dict[str, Any]:
     """Run one bounded Autopilot dispatch pass through Layer-1/v2 safety gates and local runners."""
     primary_root = _resolve_repo_root(repo_root, epic_path)
@@ -3236,6 +3272,20 @@ def dispatch_epic(
 
     if not gate_allowed:
         base_summary["ok"] = (gate_reason == "deny_card_not_ready_or_claimed" and not card_id)
+        if not dry_run:
+            _emit_dispatch_outcome_status_report(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                summary=base_summary,
+                runner_name=runner_spec.name,
+                profile_name=eff_first_profile.name,
+                once=(once if _reporting_once is None else _reporting_once),
+                exclude_private=exclude_private,
+                from_multi_wave=_from_multi_wave,
+            )
         return base_summary
 
     wakeup_dec = chain.run_hook(
@@ -3251,6 +3301,20 @@ def dispatch_epic(
     if not wakeup_dec.allow:
         base_summary["gate_allowed"] = False
         base_summary["gate_reason"] = wakeup_dec.reason
+        if not dry_run:
+            _emit_dispatch_outcome_status_report(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                summary=base_summary,
+                runner_name=runner_spec.name,
+                profile_name=eff_first_profile.name,
+                once=(once if _reporting_once is None else _reporting_once),
+                exclude_private=exclude_private,
+                from_multi_wave=_from_multi_wave,
+            )
         return base_summary
 
     if dry_run:
@@ -3355,6 +3419,20 @@ def dispatch_epic(
     if not eligible_candidates:
         base_summary["gate_allowed"] = False
         base_summary["gate_reason"] = first_reject_reason or "deny_no_eligible_candidates"
+        if not dry_run:
+            _emit_dispatch_outcome_status_report(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                summary=base_summary,
+                runner_name=runner_spec.name,
+                profile_name=eff_first_profile.name,
+                once=(once if _reporting_once is None else _reporting_once),
+                exclude_private=exclude_private,
+                from_multi_wave=_from_multi_wave,
+            )
         return base_summary
 
     try:
@@ -3401,6 +3479,20 @@ def dispatch_epic(
             is_new_launch=True,
             kill_switch_active=ks_active,
         )
+        if not dry_run:
+            _emit_dispatch_outcome_status_report(
+                primary_root,
+                epics=epics,
+                epic_path=epic_path,
+                repo_config=eff_rc,
+                master_policy=eff_mp,
+                summary=base_summary,
+                runner_name=runner_spec.name,
+                profile_name=eff_first_profile.name,
+                once=(once if _reporting_once is None else _reporting_once),
+                exclude_private=exclude_private,
+                from_multi_wave=_from_multi_wave,
+            )
         return base_summary
 
     # Sequential claim & worktree spawn to eliminate epic_lock contention and cross-lock risk.
@@ -3737,7 +3829,438 @@ def dispatch_epic(
     base_summary["claim_errors"] = claim_errors
     base_summary["dispatched"] = results
     base_summary["ok"] = bool(results) and all(bool(r.get("ok")) for r in results)
+    if not dry_run:
+        _emit_dispatch_outcome_status_report(
+            primary_root,
+            epics=epics,
+            epic_path=epic_path,
+            repo_config=eff_rc,
+            master_policy=eff_mp,
+            summary=base_summary,
+            runner_name=runner_spec.name,
+            profile_name=eff_first_profile.name,
+            once=(once if _reporting_once is None else _reporting_once),
+            exclude_private=exclude_private,
+            from_multi_wave=_from_multi_wave,
+        )
     return base_summary
+
+
+def _collect_epic_reporting_counts(
+    primary_root: Path,
+    epics: Sequence[epic_mod.Epic],
+    *,
+    exclude_private: bool = False,
+) -> dict[str, Any]:
+    done_count = 0
+    in_progress_count = 0
+    ready_count = 0
+    todo_count = 0
+    held_blocked_count = 0
+    blockers: list[dict[str, Any]] = []
+    for ep in epics:
+        if exclude_private and cns_privacy.is_epic_in_private_stream(primary_root, ep.root):
+            continue
+        try:
+            cards, _ = epic_mod.load_cards(ep)
+        except Exception:  # noqa: BLE001
+            continue
+        ready_ids = {c.id for c in epic_mod.ready_cards(cards, repo_root=primary_root)}
+        for card in cards.values():
+            st = str(card.status or "").strip().lower()
+            cuid = f"{ep.name}/{card.id}"
+            if st == "done":
+                done_count += 1
+            elif st == "in_progress":
+                in_progress_count += 1
+            elif st in ("blocked", "waiting", "held"):
+                held_blocked_count += 1
+                blockers.append(
+                    {
+                        "card_uid": cuid,
+                        "kind": st,
+                        "decision_id": None,
+                        "reason": str(card.opt("awaiting") or st),
+                        "quarantine_until_human": False,
+                    }
+                )
+            elif st == "todo":
+                if bool(card.opt("awaiting")):
+                    held_blocked_count += 1
+                    blockers.append(
+                        {
+                            "card_uid": cuid,
+                            "kind": "awaiting_human",
+                            "decision_id": None,
+                            "reason": f"awaiting:{card.opt('awaiting')}",
+                            "quarantine_until_human": False,
+                        }
+                    )
+                else:
+                    try:
+                        b_decs = cns_mandates.resolve_blocking_decisions(
+                            primary_root, ep.root, card, all_cards=cards
+                        )
+                    except Exception:  # noqa: BLE001
+                        b_decs = []
+                    if b_decs:
+                        held_blocked_count += 1
+                        blockers.append(
+                            {
+                                "card_uid": cuid,
+                                "kind": "blocking_decision",
+                                "decision_id": str(b_decs[0]),
+                                "reason": f"blocked by {b_decs[0]}",
+                                "quarantine_until_human": False,
+                            }
+                        )
+                    elif card.id in ready_ids and not epic_mod.is_card_claimed(card):
+                        ready_count += 1
+                    else:
+                        todo_count += 1
+    goal_complete = (
+        len(epics) > 0
+        and done_count > 0
+        and ready_count == 0
+        and todo_count == 0
+        and in_progress_count == 0
+        and held_blocked_count == 0
+    )
+    return {
+        "done": done_count,
+        "in_progress": in_progress_count,
+        "ready": ready_count,
+        "todo": todo_count,
+        "held_blocked": held_blocked_count,
+        "blockers": blockers,
+        "goal_complete": goal_complete,
+    }
+
+
+def _post_status_digest_to_board_safe(
+    primary_root: Path,
+    entry: Mapping[str, Any],
+    *,
+    repo_config: Mapping[str, Any],
+    exclude_private: bool = False,
+) -> None:
+    try:
+        team_cfg = cns_config.load_team_config(dict(repo_config) if isinstance(repo_config, Mapping) else {})
+        eff_excl = bool(exclude_private or team_cfg.get("mode") == "multi_user")
+        md_summary = cns_autopilot_kernel.render_autopilot_status_markdown(
+            entry,
+            repo_root=primary_root,
+            repo_name=primary_root.name,
+            exclude_private=eff_excl,
+        )
+        msg_kind = (
+            "escalation"
+            if str(entry.get("state") or "") in ("stopped_breaker", "paused_awaiting_human")
+            else "note"
+        )
+        cns_board.post_message(
+            primary_root,
+            from_agent="autopilot",
+            message=md_summary,
+            kind=msg_kind,
+            epic=entry.get("epic_id") if not eff_excl else None,
+            update_presence=False,
+        )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _emit_dispatch_outcome_status_report(
+    primary_root: Path,
+    *,
+    epics: Sequence[epic_mod.Epic],
+    epic_path: Path | str | None,
+    repo_config: dict[str, Any],
+    master_policy: dict[str, Any],
+    summary: Mapping[str, Any],
+    runner_name: str,
+    profile_name: str,
+    once: bool,
+    exclude_private: bool,
+    from_multi_wave: bool,
+    waves_executed: int | None = None,
+    tier3_halt_reason: str | None = None,
+) -> dict[str, Any] | None:
+    rep_cfg = cns_config.load_autopilot_reporting_config(
+        repo_config,
+        master_policy=master_policy,
+        once=once,
+    )
+    gate_reason = str(summary.get("gate_reason") or "")
+    if gate_reason == "deny_module_disabled":
+        return None
+
+    results = [r for r in (summary.get("dispatched") or ()) if isinstance(r, Mapping)]
+    claim_errors = [c for c in (summary.get("claim_errors") or ()) if isinstance(c, Mapping)]
+    wins = [r for r in results if bool(r.get("ok"))]
+    failures = [r for r in results if not bool(r.get("ok"))]
+    counts = _collect_epic_reporting_counts(primary_root, epics, exclude_private=exclude_private)
+
+    target_ep = epics[0] if len(epics) == 1 else None
+    epic_id = target_ep.name if target_ep is not None else (str(epic_path) if epic_path else None)
+    epic_root = target_ep.root if target_ep is not None else None
+    is_priv = bool(
+        target_ep is not None and cns_privacy.is_epic_in_private_stream(primary_root, target_ep.root)
+    )
+    resume_ep = f" --epic {epic_id}" if epic_id else ""
+    resume_cmd = f"cns dispatch{resume_ep} --multi-wave --runner {runner_name} --profile {profile_name}"
+
+    breakers_dict = {
+        "kill_switch_active": is_kill_switch_active(primary_root),
+        "board_paused": is_board_paused(primary_root),
+        "autopilot_frozen": bool(summary.get("autopilot_frozen")),
+        "canary_active": bool(summary.get("canary_active")),
+        "cooloff_active": bool(summary.get("cooloff_active")),
+        "consecutive_failures": len(failures),
+        "quarantined_cards": [],
+    }
+    progress_dict = {
+        "cards_completed_session": counts["done"],
+        "cards_completed_since_last_report": len(wins),
+        "cards_in_progress": counts["in_progress"],
+        "cards_held_blocked": counts["held_blocked"],
+        "cards_remaining_ready": counts["ready"],
+        "waves_executed": int(waves_executed if waves_executed is not None else summary.get("wave_number") or 1),
+        "wave_current": int(summary.get("wave_number") or 1),
+    }
+    budget_dict = dict(summary.get("budget") or {})
+    what_succeeded = [str(w.get("card_uid") or "") for w in wins if w.get("card_uid")]
+
+    emitted: dict[str, Any] | None = None
+    if bool(rep_cfg.get("on_task_complete")) and wins and not from_multi_wave:
+        for w in wins:
+            emitted = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "task_complete",
+                    "run_id": str(w.get("run_id") or ""),
+                    "epic_id": str(w.get("epic_id") or epic_id or ""),
+                    "state": "completed" if counts["goal_complete"] else "running",
+                    "escalation_tier": 0,
+                    "runner": runner_name,
+                    "profile": profile_name,
+                    "progress": progress_dict,
+                    "budget": budget_dict,
+                    "breakers": breakers_dict,
+                    "why_stopped": None,
+                    "what_succeeded": [str(w.get("card_uid") or "")],
+                    "blockers": counts["blockers"],
+                    "question_for_human": None,
+                    "resume_command": resume_cmd,
+                    "is_private": is_priv,
+                },
+                history_limit=int(rep_cfg["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg["render_tracked_status_md"]),
+                epic_root=epic_root,
+            )
+            if bool(rep_cfg.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, emitted, repo_config=repo_config, exclude_private=exclude_private
+                )
+    elif bool(rep_cfg.get("on_task_complete")) and wins and from_multi_wave:
+        for w in wins:
+            emitted = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "task_complete",
+                    "run_id": str(w.get("run_id") or ""),
+                    "epic_id": str(w.get("epic_id") or epic_id or ""),
+                    "state": "running",
+                    "escalation_tier": 0,
+                    "runner": runner_name,
+                    "profile": profile_name,
+                    "progress": progress_dict,
+                    "budget": budget_dict,
+                    "breakers": breakers_dict,
+                    "why_stopped": None,
+                    "what_succeeded": [str(w.get("card_uid") or "")],
+                    "blockers": counts["blockers"],
+                    "question_for_human": None,
+                    "resume_command": resume_cmd,
+                    "is_private": is_priv,
+                },
+                history_limit=int(rep_cfg["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg["render_tracked_status_md"]),
+                epic_root=epic_root,
+            )
+
+    blocker_reasons = {
+        "deny_kill_switch",
+        "deny_kill_switch_active",
+        "deny_board_paused",
+        "deny_autopilot_frozen",
+        "deny_budget_blocked",
+        "deny_budget_red",
+        "deny_budget_orange",
+        "deny_budget_hard_cap",
+        "deny_rollback_fence_active",
+        "deny_quarantined",
+        "deny_inbox_quarantine",
+        "deny_cyclic_deadlock",
+        "deny_blocking_decision",
+        "deny_awaiting_human",
+        "deny_missing_worktree_isolation",
+        "deny_profile_disallows_card",
+    }
+    has_gate_blocker = (
+        not bool(summary.get("gate_allowed", True))
+        and (
+            gate_reason in blocker_reasons
+            or gate_reason.startswith("deny_budget")
+            or gate_reason.startswith("deny_control_loop:")
+            or (gate_reason in ("deny_card_not_ready_or_claimed", "deny_no_eligible_candidates") and bool(counts["blockers"]))
+        )
+    )
+    has_exec_blocker = bool(failures or claim_errors or tier3_halt_reason)
+
+    if (has_gate_blocker or has_exec_blocker) and bool(rep_cfg.get("on_blocker_or_question")):
+        blockers_out: list[dict[str, Any]] = list(counts["blockers"])
+        for f_res in failures:
+            blockers_out.append(
+                {
+                    "card_uid": str(f_res.get("card_uid") or ""),
+                    "kind": str(f_res.get("outcome") or "failed"),
+                    "decision_id": None,
+                    "reason": str(f_res.get("reason") or "worker_failed"),
+                    "quarantine_until_human": False,
+                }
+            )
+        for c_err in claim_errors:
+            blockers_out.append(
+                {
+                    "card_uid": str(c_err.get("card_uid") or ""),
+                    "kind": "claim_error",
+                    "decision_id": None,
+                    "reason": str(c_err.get("error") or c_err.get("stage") or "claim_error"),
+                    "quarantine_until_human": False,
+                }
+            )
+        stop_code = tier3_halt_reason or (
+            str(failures[0].get("reason") or "worker_failed")
+            if failures
+            else (gate_reason or "blocker")
+        )
+        is_human_wait = (
+            "paused" in stop_code
+            or "decision" in stop_code
+            or "awaiting" in stop_code
+            or "quarantine" in stop_code
+        )
+        state_val = "paused_awaiting_human" if is_human_wait else "stopped_breaker"
+        tier_val = (
+            3
+            if (
+                tier3_halt_reason
+                or breakers_dict["kill_switch_active"]
+                or breakers_dict["autopilot_frozen"]
+                or breakers_dict["board_paused"]
+                or str(budget_dict.get("spend_band") or "") in ("red", "orange")
+            )
+            else 2
+        )
+        q_human = (
+            f"Resolve blocker `{stop_code}` before resuming Autopilot."
+            if not blockers_out
+            else f"Resolve {len(blockers_out)} blocker(s) ({blockers_out[0].get('card_uid')}: {blockers_out[0].get('reason')}) before resuming?"
+        )
+        emitted = cns_autopilot_kernel.append_autopilot_status_entry(
+            primary_root,
+            {
+                "trigger": "blocker_or_question",
+                "run_id": str((failures[0].get("run_id") if failures else "") or ""),
+                "epic_id": epic_id,
+                "state": state_val,
+                "escalation_tier": tier_val,
+                "runner": runner_name,
+                "profile": profile_name,
+                "progress": progress_dict,
+                "budget": budget_dict,
+                "breakers": breakers_dict,
+                "why_stopped": {
+                    "code": stop_code,
+                    "summary": f"Autopilot stopped on {stop_code}.",
+                },
+                "what_succeeded": what_succeeded,
+                "blockers": blockers_out,
+                "question_for_human": q_human,
+                "resume_command": resume_cmd,
+                "is_private": is_priv,
+            },
+            history_limit=int(rep_cfg["history_limit"]),
+            render_tracked_status_md=bool(rep_cfg["render_tracked_status_md"]),
+            epic_root=epic_root,
+        )
+        if bool(rep_cfg.get("post_to_board")):
+            _post_status_digest_to_board_safe(
+                primary_root, emitted, repo_config=repo_config, exclude_private=exclude_private
+            )
+        return emitted
+
+    if not from_multi_wave:
+        if counts["goal_complete"] and bool(rep_cfg.get("on_goal_complete")):
+            emitted = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "goal_complete",
+                    "run_id": str((wins[0].get("run_id") if wins else "") or ""),
+                    "epic_id": epic_id,
+                    "state": "completed",
+                    "escalation_tier": 0,
+                    "runner": runner_name,
+                    "profile": profile_name,
+                    "progress": progress_dict,
+                    "budget": budget_dict,
+                    "breakers": breakers_dict,
+                    "why_stopped": None,
+                    "what_succeeded": what_succeeded,
+                    "blockers": [],
+                    "question_for_human": None,
+                    "resume_command": resume_cmd,
+                    "is_private": is_priv,
+                },
+                history_limit=int(rep_cfg["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg["render_tracked_status_md"]),
+                epic_root=epic_root,
+            )
+            if bool(rep_cfg.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, emitted, repo_config=repo_config, exclude_private=exclude_private
+                )
+            return emitted
+
+        sched_emitted = cns_autopilot_kernel.maybe_emit_scheduled_status_report(
+            primary_root,
+            now_ts=time.time(),
+            epic_id=epic_id,
+            epic_root=epic_root,
+            run_id=str((wins[0].get("run_id") if wins else "") or ""),
+            runner=runner_name,
+            profile=profile_name,
+            state="completed" if counts["goal_complete"] else "running",
+            escalation_tier=0,
+            progress=progress_dict,
+            budget=budget_dict,
+            breakers=breakers_dict,
+            what_succeeded=what_succeeded,
+            blockers=counts["blockers"],
+            resume_command=resume_cmd,
+            is_private=is_priv,
+            once=once,
+            master_policy=master_policy,
+            repo_config=repo_config,
+        )
+        if sched_emitted is not None and bool(rep_cfg.get("post_to_board")):
+            _post_status_digest_to_board_safe(
+                primary_root, sched_emitted, repo_config=repo_config, exclude_private=exclude_private
+            )
+        return sched_emitted
+
+    return emitted
 
 
 def _classify_wave_tier3_halt(primary_root: Path, wave_res: Mapping[str, Any]) -> str | None:
@@ -3822,7 +4345,58 @@ def dispatch_multi_wave(
         eff_waves = min(eff_waves, max(1, arb_limit))
         cap_reasons.append("arbiter_cascade_limit")
 
+    dry_run_mw = bool(dispatch_kwargs.get("dry_run", False))
+    excl_priv_mw = bool(dispatch_kwargs.get("exclude_private", False))
+    runner_mw = str(dispatch_kwargs.get("runner_name") or "dry-run")
+    profile_mw = str(dispatch_kwargs.get("profile_name") or cns_autopilot_kernel.DEFAULT_CAPABILITY_PROFILE)
+    epics_mw = _resolve_target_epics(primary_root, epic_path)
+    rep_cfg_mw = cns_config.load_autopilot_reporting_config(
+        eff_rc,
+        master_policy=eff_mp,
+        once=False,
+    )
+
     if frozen:
+        if not dry_run_mw and bool(rep_cfg_mw.get("on_blocker_or_question")):
+            mw_counts_fr = _collect_epic_reporting_counts(primary_root, epics_mw, exclude_private=excl_priv_mw)
+            target_ep_fr = epics_mw[0] if len(epics_mw) == 1 else None
+            ep_id_fr = target_ep_fr.name if target_ep_fr is not None else (str(epic_path) if epic_path else None)
+            ep_root_fr = target_ep_fr.root if target_ep_fr is not None else None
+            is_priv_fr = bool(target_ep_fr is not None and cns_privacy.is_epic_in_private_stream(primary_root, target_ep_fr.root))
+            resume_ep_fr = f" --epic {ep_id_fr}" if ep_id_fr else ""
+            fr_ev = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "blocker_or_question",
+                    "epic_id": ep_id_fr,
+                    "state": "stopped_breaker",
+                    "escalation_tier": 3,
+                    "runner": runner_mw,
+                    "profile": profile_mw,
+                    "progress": {
+                        "cards_completed_session": mw_counts_fr["done"],
+                        "cards_completed_since_last_report": 0,
+                        "cards_in_progress": mw_counts_fr["in_progress"],
+                        "cards_held_blocked": mw_counts_fr["held_blocked"],
+                        "cards_remaining_ready": mw_counts_fr["ready"],
+                        "waves_executed": 0,
+                        "wave_current": 0,
+                    },
+                    "breakers": {"autopilot_frozen": True},
+                    "why_stopped": {"code": "autopilot_frozen", "summary": "Autopilot is frozen by governance mandate."},
+                    "blockers": mw_counts_fr["blockers"],
+                    "question_for_human": "Unfreeze Autopilot (`cns autopilot unfreeze`) before resuming?",
+                    "resume_command": f"cns dispatch{resume_ep_fr} --multi-wave --runner {runner_mw} --profile {profile_mw}",
+                    "is_private": is_priv_fr,
+                },
+                history_limit=int(rep_cfg_mw["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg_mw["render_tracked_status_md"]),
+                epic_root=ep_root_fr,
+            )
+            if bool(rep_cfg_mw.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, fr_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
+                )
         return {
             "ok": False,
             "repo_root": str(primary_root),
@@ -3841,6 +4415,9 @@ def dispatch_multi_wave(
     waves: list[dict[str, Any]] = []
     total_dispatched = 0
     tier3_halt_reason: str | None = None
+    mw_succeeded_uids: list[str] = []
+    last_wave_res: dict[str, Any] | None = None
+
     for idx in range(eff_waves):
         if cns_mandates.is_autopilot_frozen(primary_root):
             tier3_halt_reason = "autopilot_frozen"
@@ -3859,17 +4436,142 @@ def dispatch_multi_wave(
             skip_crash_reconcile=(idx > 0),
             master_policy=eff_mp,
             repo_config=eff_rc,
+            _from_multi_wave=True,
+            _reporting_once=False,
             **dispatch_kwargs,
         )
+        last_wave_res = wave_res
         waves.append({"wave": wave_num, "result": wave_res})
         dispatched_cards = wave_res.get("dispatched") or []
         total_dispatched += len(dispatched_cards)
+        for dc in dispatched_cards:
+            if isinstance(dc, Mapping) and bool(dc.get("ok")) and dc.get("card_uid"):
+                uid_s = str(dc["card_uid"])
+                if uid_s not in mw_succeeded_uids:
+                    mw_succeeded_uids.append(uid_s)
         if not dispatched_cards:
             break
         # Isolate Tier 2 card-scoped failures so healthy waves continue unless a Tier 3 halt fires.
         tier3_halt_reason = _classify_wave_tier3_halt(primary_root, wave_res)
         if tier3_halt_reason is not None:
             break
+        if not dry_run_mw:
+            wave_counts = _collect_epic_reporting_counts(primary_root, epics_mw, exclude_private=excl_priv_mw)
+            sched_ev = cns_autopilot_kernel.maybe_emit_scheduled_status_report(
+                primary_root,
+                now_ts=time.time(),
+                epic_id=epics_mw[0].name if len(epics_mw) == 1 else (str(epic_path) if epic_path else None),
+                epic_root=epics_mw[0].root if len(epics_mw) == 1 else None,
+                runner=runner_mw,
+                profile=profile_mw,
+                state="running",
+                escalation_tier=0,
+                progress={
+                    "cards_completed_session": wave_counts["done"],
+                    "cards_completed_since_last_report": len([c for c in dispatched_cards if isinstance(c, Mapping) and c.get("ok")]),
+                    "cards_in_progress": wave_counts["in_progress"],
+                    "cards_held_blocked": wave_counts["held_blocked"],
+                    "cards_remaining_ready": wave_counts["ready"],
+                    "waves_executed": len(waves),
+                    "wave_current": wave_num,
+                },
+                budget=dict(wave_res.get("budget") or {}),
+                what_succeeded=mw_succeeded_uids,
+                blockers=wave_counts["blockers"],
+                once=False,
+                master_policy=eff_mp,
+                repo_config=eff_rc,
+            )
+            if sched_ev is not None and bool(rep_cfg_mw.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, sched_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
+                )
+
+    if not dry_run_mw:
+        mw_counts = _collect_epic_reporting_counts(primary_root, epics_mw, exclude_private=excl_priv_mw)
+        target_ep_mw = epics_mw[0] if len(epics_mw) == 1 else None
+        ep_id_mw = target_ep_mw.name if target_ep_mw is not None else (str(epic_path) if epic_path else None)
+        ep_root_mw = target_ep_mw.root if target_ep_mw is not None else None
+        is_priv_mw = bool(target_ep_mw is not None and cns_privacy.is_epic_in_private_stream(primary_root, target_ep_mw.root))
+        resume_ep_mw = f" --epic {ep_id_mw}" if ep_id_mw else ""
+        resume_cmd_mw = f"cns dispatch{resume_ep_mw} --multi-wave --runner {runner_mw} --profile {profile_mw}"
+        emitted_blocker_in_last_wave = bool(
+            last_wave_res
+            and (
+                not last_wave_res.get("gate_allowed", True)
+                or any(not bool(r.get("ok")) for r in (last_wave_res.get("dispatched") or ()) if isinstance(r, Mapping))
+                or bool(last_wave_res.get("claim_errors"))
+            )
+        )
+        if tier3_halt_reason is not None and bool(rep_cfg_mw.get("on_blocker_or_question")) and not emitted_blocker_in_last_wave:
+            halt_ev = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "blocker_or_question",
+                    "epic_id": ep_id_mw,
+                    "state": "paused_awaiting_human" if tier3_halt_reason == "board_paused" else "stopped_breaker",
+                    "escalation_tier": 3,
+                    "runner": runner_mw,
+                    "profile": profile_mw,
+                    "progress": {
+                        "cards_completed_session": mw_counts["done"],
+                        "cards_completed_since_last_report": len(mw_succeeded_uids),
+                        "cards_in_progress": mw_counts["in_progress"],
+                        "cards_held_blocked": mw_counts["held_blocked"],
+                        "cards_remaining_ready": mw_counts["ready"],
+                        "waves_executed": len(waves),
+                        "wave_current": int(wave_start) + max(0, len(waves) - 1),
+                    },
+                    "why_stopped": {"code": tier3_halt_reason, "summary": f"Multi-wave halted: {tier3_halt_reason}"},
+                    "what_succeeded": mw_succeeded_uids,
+                    "blockers": mw_counts["blockers"],
+                    "question_for_human": f"Resolve Tier 3 halt `{tier3_halt_reason}` before resuming?",
+                    "resume_command": resume_cmd_mw,
+                    "is_private": is_priv_mw,
+                },
+                history_limit=int(rep_cfg_mw["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg_mw["render_tracked_status_md"]),
+                epic_root=ep_root_mw,
+            )
+            if bool(rep_cfg_mw.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, halt_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
+                )
+        elif mw_counts["goal_complete"] and bool(rep_cfg_mw.get("on_goal_complete")):
+            goal_ev = cns_autopilot_kernel.append_autopilot_status_entry(
+                primary_root,
+                {
+                    "trigger": "goal_complete",
+                    "epic_id": ep_id_mw,
+                    "state": "completed",
+                    "escalation_tier": 0,
+                    "runner": runner_mw,
+                    "profile": profile_mw,
+                    "progress": {
+                        "cards_completed_session": mw_counts["done"],
+                        "cards_completed_since_last_report": len(mw_succeeded_uids),
+                        "cards_in_progress": mw_counts["in_progress"],
+                        "cards_held_blocked": mw_counts["held_blocked"],
+                        "cards_remaining_ready": mw_counts["ready"],
+                        "waves_executed": len(waves),
+                        "wave_current": int(wave_start) + max(0, len(waves) - 1),
+                    },
+                    "budget": dict((last_wave_res or {}).get("budget") or {}),
+                    "why_stopped": None,
+                    "what_succeeded": mw_succeeded_uids,
+                    "blockers": [],
+                    "question_for_human": None,
+                    "resume_command": resume_cmd_mw,
+                    "is_private": is_priv_mw,
+                },
+                history_limit=int(rep_cfg_mw["history_limit"]),
+                render_tracked_status_md=bool(rep_cfg_mw["render_tracked_status_md"]),
+                epic_root=ep_root_mw,
+            )
+            if bool(rep_cfg_mw.get("post_to_board")):
+                _post_status_digest_to_board_safe(
+                    primary_root, goal_ev, repo_config=eff_rc, exclude_private=excl_priv_mw
+                )
 
     return {
         "ok": bool(waves) and all(bool(w["result"].get("ok")) for w in waves),
@@ -4019,6 +4721,66 @@ def validate(epic: Any, cards: dict[str, Any], rep: Any) -> None:
             rep.errors.append("autopilot: autopilot.max_workers must be an integer >= 1")
 
 
+def _site_snapshot_reporting_summary(
+    root: Path,
+    *,
+    repo_config: dict[str, Any],
+    exclude_private: bool,
+) -> dict[str, Any]:
+    rep_cfg = cns_config.load_autopilot_reporting_config(repo_config)
+    try:
+        rep = cns_autopilot_kernel.build_autopilot_status_report(
+            root,
+            since="24h",
+            history=5,
+            include_markdown=False,
+            exclude_private=exclude_private,
+            repo_config=repo_config,
+        )
+    except cns_autopilot_kernel.AutopilotKernelError as exc:
+        return {
+            "ok": False,
+            "error": cns_autopilot_kernel.scrub_secrets(str(exc)),
+            "exclude_private": exclude_private,
+            "config": rep_cfg,
+            "state": "stopped_breaker",
+            "escalation_tier": 3,
+            "history": [],
+        }
+    out = {
+        "ok": True,
+        "exclude_private": exclude_private,
+        "config": rep_cfg,
+        "state": rep["state"],
+        "escalation_tier": rep["escalation_tier"],
+        "summary_one_liner": rep["summary_one_liner"],
+        "active_run": rep["active_run"],
+        "progress_since_last_report": rep["progress_since_last_report"],
+        "breakers": rep["breakers"],
+        "blockers": rep["blockers"],
+        "why_stopped": rep["why_stopped"],
+        "what_succeeded": rep["what_succeeded"],
+        "question_for_human": rep["question_for_human"],
+        "resume_command": rep["resume_command"],
+        "history": rep["history"],
+        "latest": rep["history"][0] if rep["history"] else None,
+        "status_md_path": "<local-only>" if exclude_private else rep["status_md_path"],
+        "log_path": "<local-only>" if exclude_private else rep["log_path"],
+    }
+    if exclude_private:
+        out["redacted"] = True
+        if isinstance(out.get("latest"), dict) and isinstance(out["latest"].get("budget"), dict):
+            out["latest"]["budget"]["spent_usd_24h"] = None
+            out["latest"]["budget"]["session_cost_usd"] = None
+            out["latest"]["budget"]["redacted"] = True
+        for row in out.get("history") or ():
+            if isinstance(row, dict) and isinstance(row.get("budget"), dict):
+                row["budget"]["spent_usd_24h"] = None
+                row["budget"]["session_cost_usd"] = None
+                row["budget"]["redacted"] = True
+    return out
+
+
 def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str, Any]:
     """Return strictly JSON-primitive Dashboard projection under ``snapshot['modules']['autopilot']``."""
     root = Path(repo_root).expanduser().resolve()
@@ -4054,6 +4816,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
                 "redacted": True,
             },
             "runners": sorted(runners.BUILTIN_RUNNER_NAMES),
+            "reporting": _site_snapshot_reporting_summary(root, repo_config=rc, exclude_private=True),
         }
     ledger = cns_autopilot_kernel.ResultsLedger(root)
     summary = ledger.summarize(exclude_private=True, limit=10)
@@ -4082,6 +4845,7 @@ def site_snapshot(repo_root: Any, *, exclude_private: bool = False) -> dict[str,
         "budget": budget,
         "results_ledger": summary,
         "runners": runner_names,
+        "reporting": _site_snapshot_reporting_summary(root, repo_config=rc, exclude_private=False),
     }
 
 
