@@ -402,7 +402,16 @@ def init_release_playbook(
     block = build_release_playbook_block(norm_profile)
     snippet = yaml.safe_dump({"release_playbook": block}, sort_keys=False, allow_unicode=True)
 
-    rel_cfg = Path("eos") / "cns_repo_config.yaml"
+    if (root / "cns").exists() or (root / "cns").is_symlink():
+        rel_cfg = Path("cns") / "cns_repo_config.yaml"
+    elif (root / "eos").exists() or (root / "eos").is_symlink():
+        rel_cfg = Path("eos") / (
+            "eos_repo_config.yaml"
+            if (not (root / "eos" / "cns_repo_config.yaml").exists() and (root / "eos" / "eos_repo_config.yaml").exists())
+            else "cns_repo_config.yaml"
+        )
+    else:
+        rel_cfg = Path("cns") / "cns_repo_config.yaml"
     cfg_path = root / rel_cfg
     if write:
         cfg_path = _validate_no_symlink_config_path(root, rel_cfg)
