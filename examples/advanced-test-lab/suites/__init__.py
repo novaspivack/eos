@@ -97,6 +97,51 @@ def run_git(
     return run_cmd(["git", "-C", str(cwd), *args], cwd=cwd, env=env, check=check)
 
 
+def snapshot_process_cns_state() -> dict[str, Any]:
+    """Capture process-level SwarmCNS globals and env vars before in-process lab execution."""
+    state: dict[str, Any] = {
+        "CNS_GLOBAL_HOME": os.environ.get("CNS_GLOBAL_HOME"),
+        "EOS_GLOBAL_HOME": os.environ.get("EOS_GLOBAL_HOME"),
+        "cns_config": None,
+        "epic_owner": None,
+    }
+    cfg_mod = sys.modules.get("cns_config")
+    if cfg_mod is not None:
+        state["cns_config"] = (
+            getattr(cfg_mod, "_TOOL_DIR", None),
+            getattr(cfg_mod, "DEFAULT_CONFIG_PATH", None),
+            getattr(cfg_mod, "FOOTERS_DIR", None),
+        )
+    ep_mod = sys.modules.get("epic")
+    if ep_mod is not None:
+        state["epic_owner"] = getattr(ep_mod, "OWNER_NAME", None)
+    return state
+
+
+def restore_process_cns_state(state: dict[str, Any]) -> None:
+    """Restore process-level SwarmCNS globals and env vars after in-process lab execution."""
+    for key in ("CNS_GLOBAL_HOME", "EOS_GLOBAL_HOME"):
+        prev = state.get(key)
+        if prev is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = prev
+    cfg_mod = sys.modules.get("cns_config")
+    if cfg_mod is not None:
+        prev_cfg = state.get("cns_config")
+        if prev_cfg is not None:
+            cfg_mod._TOOL_DIR, cfg_mod.DEFAULT_CONFIG_PATH, cfg_mod.FOOTERS_DIR = prev_cfg
+        else:
+            base_dir = Path(cfg_mod.__file__).resolve().parent
+            cfg_mod._TOOL_DIR = base_dir
+            cfg_mod.DEFAULT_CONFIG_PATH = base_dir / "cns_repo_config.yaml"
+            cfg_mod.FOOTERS_DIR = base_dir / "footers"
+    ep_mod = sys.modules.get("epic")
+    if ep_mod is not None and state.get("epic_owner") is not None:
+        ep_mod.OWNER_NAME = state["epic_owner"]
+    reset_cns_caches()
+
+
 def _bind_repo_config_paths(repo_root: Path, cns_config: Any, epic_mod: Any = None) -> None:
     resolved = repo_root.expanduser().resolve()
     cns_dir = resolved / "cns"
@@ -134,10 +179,8 @@ def run_epic(
             check=check,
         )
 
+    saved_state = snapshot_process_cns_state()
     cns_config, _cns_board, epic_mod = ensure_repo_cns_imports(resolved_root, include_autopilot=False)
-    prev_tool_dir = cns_config._TOOL_DIR
-    prev_default_cfg = cns_config.DEFAULT_CONFIG_PATH
-    prev_footers_dir = cns_config.FOOTERS_DIR
     _bind_repo_config_paths(resolved_root, cns_config, epic_mod)
     reset_cns_caches()
 
@@ -155,10 +198,7 @@ def run_epic(
                 rc = int(code) if isinstance(code, int) else (1 if code else 0)
     finally:
         os.chdir(prev_cwd)
-        cns_config._TOOL_DIR = prev_tool_dir
-        cns_config.DEFAULT_CONFIG_PATH = prev_default_cfg
-        cns_config.FOOTERS_DIR = prev_footers_dir
-        reset_cns_caches()
+        restore_process_cns_state(saved_state)
 
     proc = subprocess.CompletedProcess(
         args=[python_bin, str(resolved_root / "cns" / "epic.py"), *args],

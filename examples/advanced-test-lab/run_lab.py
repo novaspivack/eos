@@ -37,7 +37,9 @@ from suites import (  # noqa: E402
     check_record,
     ensure_repo_cns_imports,
     reset_cns_caches,
+    restore_process_cns_state,
     run_epic,
+    snapshot_process_cns_state,
     write_0600_json,
 )
 
@@ -273,6 +275,7 @@ def run_lab(
             raise ValueError(f"Suite {suite_filter!r} not found under bench {bench!r}")
 
     started_total = time.monotonic()
+    saved_state = snapshot_process_cns_state()
     temp_ctx: tempfile.TemporaryDirectory[str] | None = None
     try:
         if repo_root is not None:
@@ -372,7 +375,7 @@ def run_lab(
 
         return scorecard
     finally:
-        reset_cns_caches()
+        restore_process_cns_state(saved_state)
         if temp_ctx is not None:
             temp_ctx.cleanup()
 
