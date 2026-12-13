@@ -17,17 +17,20 @@ created: "2026-12-13"
 
 ## Goal and north star
 
-<What this epic delivers and why, in a few lines. The measure that says it worked.>
+Harden SwarmCNS Autopilot and multi-agent orchestration from verified deterministic test-lab readiness (`EPIC_038_APL`) to production-ready multi-epic, multi-user, and cross-IDE execution: eliminate cross-epic collisions and silent breaker gaps via immediate surgical patches (`v2.0.x` / `v2.1.x`), and deliver periodic `$0` Status Reporting, 4-Tier Escalation & Stop-and-Ask UX, Remote Git CAS Lease orchestration, formally verified `/swarm` wave supervision, and the `/cns-autopilot` 18th skill (`v2.2.0+`).
 
 ## Scope and non-goals
 
-- In scope: <...>
-- Not in scope: <...>
-- Interface with other epics: <which epic owns what, how the two meet (a contract card, a shared table), or "none". Cards that move to or from another epic keep `moved_to` and are named in Key facts.>
+- In scope:
+  - **Stage S1 (`BUG-001`..`BUG-006`, `v2.0.x`/`v2.1.x` Surgical Patches):** Cross-epic worktree directory & `card_uid` ledger scoping; silent `claim_card` exception reporting + `dispatch_multi_wave` single-card failure isolation + `REWOUND_TODO`/`HELD` cycle history fix; `cns_yaml_fallback` multi-line single-quoted strings; built-in runner edit flags + safe PATH + `allow_env` diagnostics; `technical_writer` evidence scope + `L1` vs `L3` autonomous persona envelope fix; `kill-switch clear` board-pause visibility + topbar pill visibility + doc count/brand cleanup.
+  - **Stage S2 (`S2-01`..`S2-05`, `v2.2.0+` Feature Wave):** Periodic Status Reports + `AUTOPILOT_STATUS.md` + `cns_autopilot_report` MCP; 4-Tier Escalation Matrix + idle-stdout stall detector + persistent poison-card quarantine + consecutive failure fuse + session cost caps; Remote Git CAS Lease + `.cns-board/` wave sync + Option-1 epic-scoped multi-Autopilot + loopback LLM proxy; Lean 4 (`ControlLoopAuthorityGateMatrix.lean`) + TLA+ (`CnsSwarmAutopilotBridge.tla`) `/swarm` supervisor bridge; `/cns-autopilot` 18th skill + Autonomy Ladder + 14-locale Dashboard Status/Orchestration UI.
+  - **Stage S3 (`S3-01`):** Full verification, Lean 4 / TLC formal gates, 14-locale i18n & browser QA, Cold-Eye/Align audits, and `v2.2.0` release readiness.
+- Not in scope: Breaking changes to Zero-Tax solo `cns new`/`claim`/`release` defaults when Autopilot is disabled, or weakening `FORBIDDEN_CREDENTIAL_ENVS` child-process secret scrubbing.
+- Interface with other epics: Originated from `EPIC_038_APL` empirical trials and 4-plane audits (`specs/EPIC_038_APL/evidence/AUTOPILOT_READINESS_VERDICT.md`).
 
 ## Standing rules
 
-<!-- Rules specific to THIS epic, quoted verbatim in every agent brief (`epic.py brief`). Point to a workspace rule by name instead of restating it. Delete this comment and write the rules; until then every brief warns that there are none. Repository-wide rules belong in AGENTS.md and the configurable safety footer `framework/footers/portable.md`. No authorization is inferred from a template. -->
+- Follow `AGENTS.md`: `SwarmCNS` / `CNS` / `cns_*` / `_cns/` branding only; zero local machine paths; zero hardcoded user-facing English in Dashboard UI (all 14 locales); keep `CNS_ASSISTANT_KNOWLEDGE.md` and `cns_control.py` synchronized with every CLI/MCP/skill/UI change; never weaken `FORBIDDEN_CREDENTIAL_ENVS` or `PRIV-06` boundaries.
 
 ## Specs
 
