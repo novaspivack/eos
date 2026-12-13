@@ -207,8 +207,8 @@ def _unescape_double_quoted(raw: str) -> str:
     return "".join(out)
 
 
-def _find_matching_quote_end(text: str, start: int, quote: str) -> int:
-    """Return index of closing quote starting from opening quote at ``start``."""
+def _find_quote_end_on_line(text: str, start: int, quote: str) -> int | None:
+    """Return closing quote index from ``start`` (opening quote or -1 for continuation), or ``None``."""
     i = start + 1
     n = len(text)
     if quote == "'":
@@ -219,7 +219,7 @@ def _find_matching_quote_end(text: str, start: int, quote: str) -> int:
                     continue
                 return i
             i += 1
-        raise YAMLError("Unterminated single-quoted string")
+        return None
     escaped = False
     while i < n:
         ch = text[i]
@@ -230,7 +230,44 @@ def _find_matching_quote_end(text: str, start: int, quote: str) -> int:
         elif ch == '"':
             return i
         i += 1
-    raise YAMLError("Unterminated double-quoted string")
+    return None
+
+
+def _find_matching_quote_end(text: str, start: int, quote: str) -> int:
+    """Return index of closing quote starting from opening quote at ``start``."""
+    end = _find_quote_end_on_line(text, start, quote)
+    if end is not None:
+        return end
+    raise YAMLError("Unterminated single-quoted string" if quote == "'" else "Unterminated double-quoted string")
+
+
+def _ends_with_unescaped_backslash(s: str) -> bool:
+    bs = 0
+    i = len(s) - 1
+    while i >= 0 and s[i] == "\\":
+        bs += 1
+        i -= 1
+    return (bs % 2) == 1
+
+
+def _strip_trailing_unescaped_ws(s: str, *, is_double: bool) -> str:
+    if not s:
+        return s
+    i = len(s)
+    while i > 0 and s[i - 1] in (" ", "\t"):
+        i -= 1
+    if is_double and 0 < i < len(s) and _ends_with_unescaped_backslash(s[:i]):
+        return s[: i + 1]
+    return s[:i]
+
+
+def _append_folded_body(chunks: list[str], body: str, *, is_double: bool) -> bool:
+    """Append folded line body (without trailing newline) and return True if line ended with ``\\`` escape."""
+    if is_double and _ends_with_unescaped_backslash(body):
+        chunks.append(body[:-1])
+        return True
+    chunks.append(_strip_trailing_unescaped_ws(body, is_double=is_double))
+    return False
 
 
 def _flow_depth_delta(text: str) -> int:
@@ -396,14 +433,14 @@ def _parse_scalar(token: str) -> Any:
     s = token.strip()
     if not s:
         return None
-    if s[0] == '"' and len(s) >= 2:
-        end = _find_matching_quote_end(s, 0, '"')
-        if end == len(s) - 1:
-            return _unescape_double_quoted(s[1:end])
-    if s[0] == "'" and len(s) >= 2:
-        end = _find_matching_quote_end(s, 0, "'")
-        if end == len(s) - 1:
-            return s[1:end].replace("''", "'")
+    if s[0] in ('"', "'"):
+        quote = s[0]
+        end = _find_matching_quote_end(s, 0, quote)
+        after = s[end + 1 :].lstrip(" \t")
+        if after and not after.startswith("#"):
+            raise YAMLError(f"Unexpected trailing content after {quote}-quoted string: {after!r}")
+        inner = s[1:end]
+        return _unescape_double_quoted(inner) if quote == '"' else inner.replace("''", "'")
     if s[0] in ("[", "{"):
         val, end = _parse_flow_value(s, 0)
         if not s[end:].strip():
@@ -586,6 +623,79 @@ class _Parser:
             return body + "\n" * (1 + trailing_blanks)
         return body + "\n"
 
+    def _gather_quoted_scalar(self, val_str: str) -> str:
+        quote = val_str[0]
+        is_double = quote == '"'
+        if _find_quote_end_on_line(val_str, 0, quote) is not None:
+            return str(_parse_scalar(val_str))
+
+        trailing_ws = ""
+        if self.idx > 0:
+            raw_first = self.raw_lines[self.idx - 1]
+            trailing_ws = raw_first[len(raw_first.rstrip()) :]
+        first_body = val_str[1:] + trailing_ws
+
+        chunks: list[str] = []
+        escaped_nl = _append_folded_body(chunks, first_body, is_double=is_double)
+        blank_count = 0
+
+        while self.idx < self.n:
+            raw_line = self.raw_lines[self.idx]
+            self.idx += 1
+            if not raw_line.strip(" \t"):
+                blank_count += 1
+                continue
+            end_idx = _find_quote_end_on_line(raw_line, -1, quote)
+            sep = ("\n" * blank_count) if blank_count > 0 else ("" if escaped_nl else " ")
+            if end_idx is None:
+                chunks.append(sep)
+                blank_count = 0
+                escaped_nl = _append_folded_body(chunks, raw_line.lstrip(" \t"), is_double=is_double)
+                continue
+
+            after = raw_line[end_idx + 1 :].lstrip(" \t")
+            if after and not after.startswith("#"):
+                raise YAMLError(f"Unexpected trailing content after {quote}-quoted string: {after!r}")
+            chunks.append(sep)
+            chunks.append(raw_line[:end_idx].lstrip(" \t"))
+            joined = "".join(chunks)
+            return _unescape_double_quoted(joined) if is_double else joined.replace("''", "'")
+
+        raise YAMLError("Unterminated double-quoted string" if is_double else "Unterminated single-quoted string")
+
+    def _gather_plain_scalar(self, val_str: str, parent_indent: int) -> Any:
+        chunks = [val_str.strip()]
+        blank_count = 0
+        j = self.idx
+        while j < self.n:
+            raw = self.raw_lines[j]
+            if not raw.strip(" \t"):
+                blank_count += 1
+                j += 1
+                continue
+            no_ws = raw.lstrip(" \t")
+            if no_ws.startswith("#"):
+                break
+            stripped_spaces = raw.lstrip(" ")
+            indent = len(raw) - len(stripped_spaces)
+            if indent <= parent_indent:
+                break
+            if stripped_spaces.startswith("\t"):
+                raise YAMLError(f"Tabs are not allowed in YAML indentation (line {j + 1})")
+            clean = _strip_comment_safe(raw).strip()
+            if not clean:
+                break
+            if _split_key_value(clean) is not None:
+                raise YAMLError(f"Mapping values are not allowed in multi-line scalar at line {j + 1}: {clean!r}")
+            chunks.append("\n" * blank_count if blank_count > 0 else " ")
+            chunks.append(clean)
+            blank_count = 0
+            j += 1
+            self.idx = j
+        if len(chunks) == 1:
+            return _parse_scalar(val_str)
+        return _parse_scalar("".join(chunks))
+
     def _parse_value_expr(self, val_str: str, parent_indent: int, *, allow_same_indent_seq: bool = False) -> Any:
         if val_str == "":
             nxt = self._next_content_line()
@@ -601,7 +711,9 @@ class _Parser:
             return self._parse_block_scalar(val_str, parent_indent)
         if val_str[0] in ("[", "{"):
             return self._gather_flow(val_str)
-        return _parse_scalar(val_str)
+        if val_str[0] in ("'", '"'):
+            return self._gather_quoted_scalar(val_str)
+        return self._gather_plain_scalar(val_str, parent_indent)
 
     def _parse_sequence(self, base_indent: int) -> list[Any]:
         items: list[Any] = []
@@ -677,11 +789,8 @@ class _Parser:
         if _split_key_value(stripped) is not None:
             return self._parse_mapping(indent)
         self.idx = line_idx + 1
-        if _BLOCK_SCALAR_RE.fullmatch(stripped):
-            return self._parse_block_scalar(stripped, indent)
-        if stripped[0] in ("[", "{"):
-            return self._gather_flow(stripped)
-        return _parse_scalar(stripped)
+        scalar_parent_indent = (expected_indent - 1) if expected_indent is not None else -1
+        return self._parse_value_expr(stripped, scalar_parent_indent)
 
 
 def _fold_block_lines(lines: list[str]) -> str:
@@ -717,7 +826,12 @@ def safe_load(stream: Any) -> Any:
     if not text.strip():
         return None
     parser = _Parser(text)
-    return parser.parse_block()
+    result = parser.parse_block()
+    leftover = parser._next_content_line()
+    if leftover is not None:
+        line_idx, _indent, stripped = leftover
+        raise YAMLError(f"Unexpected YAML content at line {line_idx + 1}: {stripped!r}")
+    return result
 
 
 def load(stream: Any, Loader: Any = None) -> Any:  # noqa: N803 - PyYAML API compatibility
