@@ -218,11 +218,17 @@ def global_profile_path() -> Path:
     if env_home:
         return Path(env_home).expanduser() / "device_profile.json"
     cand_new = Path.home() / ".cns" / "device_profile.json"
-    if cand_new.exists():
-        return cand_new
+    try:
+        if cand_new.exists():
+            return cand_new
+    except OSError:
+        pass
     cand_old = Path.home() / ".eos" / "device_profile.json"
-    if cand_old.exists():
-        return cand_old
+    try:
+        if cand_old.exists():
+            return cand_old
+    except OSError:
+        pass
     return cand_new
 
 

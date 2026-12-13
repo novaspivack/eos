@@ -7719,11 +7719,15 @@ def claim_card(
     assert card_path is not None
     device_profile: dict[str, Any] | None = None
     repo_quotas = repo_cfg.get("quotas") if isinstance(repo_cfg.get("quotas"), dict) else None
+    try:
+        _has_global_device_profile = cns_device.global_profile_path().is_file()
+    except OSError:
+        _has_global_device_profile = False
     has_device_cfg = (
         multi_user
         or bool(repo_quotas)
         or cns_device.local_profile_path(board_root).is_file()
-        or cns_device.global_profile_path().is_file()
+        or _has_global_device_profile
     )
     if cns_config.is_safe_existing_card_id(card_id, work_dir=target_epic.work, require_on_disk=True):
         pre_card = parse_card(card_path)
@@ -20251,7 +20255,7 @@ def build_parser(*, _pre_repo_root: Path | None = None) -> argparse.ArgumentPars
                 {"common": common, "repo_root": _pre_repo_root},
                 repo_root=_pre_repo_root,
             )
-    except Exception:
+    except (ImportError, OSError, cns_config.SwarmCNSConfigError):
         pass
     return p
 

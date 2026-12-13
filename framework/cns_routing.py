@@ -1748,7 +1748,7 @@ def resolve_intake_route(
                     decision_out["effective_stream"] = "inbox"
                     decision_out["quarantined_to_inbox"] = True
                     decision_out["gate_decision"] = "quarantine_extension_hook"
-    except Exception:
+    except (ImportError, OSError):
         pass
     return decision_out
 
