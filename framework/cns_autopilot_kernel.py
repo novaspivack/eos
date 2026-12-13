@@ -2145,20 +2145,60 @@ class ResultsLedger:
             "recent": recent,
         }
 
+    def _decision_epic_hint(self, decision_id: str) -> str:
+        """Read-only lock-free lookup of a decision's ``epic`` from ``decision_ledger.json``."""
+        try:
+            local_dir = _repo_local_dir(self.repo_root)
+            dl_path = local_dir / "decision_ledger.json"
+            if dl_path.is_symlink() or not dl_path.is_file():
+                return ""
+            raw = json.loads(dl_path.read_text(encoding="utf-8"))
+            decs = raw.get("decisions") if isinstance(raw, dict) else None
+            if isinstance(decs, dict):
+                entry = decs.get(decision_id)
+                if isinstance(entry, dict):
+                    return str(entry.get("epic") or "").strip()
+        except Exception:  # noqa: BLE001
+            return ""
+        return ""
+
     def tombstone_cards(
         self,
         card_ids: Sequence[str],
         decision_id: str,
         *,
         reason: str = "",
+        epic_id: str | None = None,
     ) -> dict[str, Any]:
-        """Mark ResultsLedger entries matching ``card_ids`` as ``tombstoned_by_rollback``."""
-        targets = {str(cid or "").strip() for cid in (card_ids or ()) if str(cid or "").strip()}
+        """Mark ResultsLedger entries matching ``card_ids`` (scoped by ``card_uid``) as ``tombstoned_by_rollback``."""
+        raw_targets = [str(cid or "").strip() for cid in (card_ids or ()) if str(cid or "").strip()]
         clean_dec = scrub_secrets(str(decision_id or "").strip())[:96]
         if not clean_dec:
             raise AutopilotLedgerError("decision_id must be non-empty when tombstoning ResultsLedger")
-        if not targets:
+        if not raw_targets:
             return {"ok": True, "decision_id": clean_dec, "tombstoned_count": 0, "tombstoned_seqs": []}
+
+        clean_epic = str(epic_id or "").strip()
+        qualified_targets: set[str] = set()
+        bare_targets: set[str] = set()
+        for t in raw_targets:
+            if "/" in t:
+                qualified_targets.add(t)
+            elif clean_epic:
+                qualified_targets.add(f"{clean_epic}/{t}")
+                bare_targets.add(t)
+            else:
+                bare_targets.add(t)
+
+        inferred_dec_epic = ""
+        if not clean_epic and not qualified_targets:
+            inferred_dec_epic = self._decision_epic_hint(clean_dec)
+            if inferred_dec_epic:
+                for b in bare_targets:
+                    qualified_targets.add(f"{inferred_dec_epic}/{b}")
+
+        eff_scope_epic = clean_epic or inferred_dec_epic
+        qualified_bare = {q.rsplit("/", 1)[-1].strip() for q in qualified_targets if "/" in q}
 
         tomb_ts = _utc_iso()
         clean_reason = scrub_secrets(reason).strip()[:240]
@@ -2170,12 +2210,22 @@ class ResultsLedger:
                 entry = dict(raw_entry)
                 cid = str(entry.get("card_id") or "").strip()
                 cuid = str(entry.get("card_uid") or "").strip()
-                cuid_short = cuid.rsplit("/", 1)[-1].strip() if "/" in cuid else cuid
-                matched = bool(
-                    (cid and cid in targets)
-                    or (cuid and cuid in targets)
-                    or (cuid_short and cuid_short in targets)
-                )
+                eid = str(entry.get("epic_id") or "").strip()
+                entry_epic = eid or (cuid.split("/", 1)[0].strip() if "/" in cuid else "")
+                entry_card = cid or (cuid.rsplit("/", 1)[-1].strip() if "/" in cuid else "")
+                entry_uid = cuid if "/" in cuid else (f"{entry_epic}/{entry_card}" if entry_epic and entry_card else "")
+
+                if entry_uid and entry_uid in qualified_targets:
+                    matched = True
+                elif entry_epic:
+                    if qualified_targets or eff_scope_epic:
+                        matched = False
+                    else:
+                        matched = bool(entry_card and entry_card in bare_targets)
+                else:
+                    # Legacy record lacking epic metadata: safe bare card_id fallback.
+                    matched = bool(entry_card and (entry_card in bare_targets or entry_card in qualified_bare))
+
                 if matched:
                     entry["status"] = "tombstoned_by_rollback"
                     entry["tombstoned_by_decision"] = clean_dec
@@ -2209,9 +2259,10 @@ def tombstone_results_ledger(
     decision_id: str,
     *,
     reason: str = "",
+    epic_id: str | None = None,
 ) -> dict[str, Any]:
     """Tombstone ``ResultsLedger`` entries for rolled-back ``card_ids`` with ``status: "tombstoned_by_rollback"``."""
-    return ResultsLedger(repo_root).tombstone_cards(card_ids, decision_id, reason=reason)
+    return ResultsLedger(repo_root).tombstone_cards(card_ids, decision_id, reason=reason, epic_id=epic_id)
 
 
 # ---------------------------------------------------------------------------
