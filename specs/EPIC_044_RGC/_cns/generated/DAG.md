@@ -12,6 +12,7 @@
 - [S1-01](../work/S1-01.md) — Design & implement declarative multi-address and multi-stream MCP/Email intake routing rules
 - [S1-03](../work/S1-03.md) — Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard)
 - [S1-04](../work/S1-04.md) — Define and implement clean Core Extension Hook Boundary (cns_extensions SPI)
+- [S4-02-01](../work/S4-02-01.md) — Declutter dense README.md walls (Formal Verification & Multi-Agent Provenance) into crisp human-readable prose
 
 ## In progress
 
@@ -48,6 +49,9 @@ graph TD
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Full Gates 1-5B verification, Cold Cross-Model @verifier PA…"]:::todo
+  end
+  subgraph stage_S4 [S4]
+    S4_02_01["S4-02-01 · Declutter dense README.md walls (Formal Verification & Mult…"]:::todo
   end
   subgraph stage_BUG [BUG]
     BUG_001_01["BUG-001-01 · Auto-prune deprecated v1.x EOS framework files during insta…"]:::todo
