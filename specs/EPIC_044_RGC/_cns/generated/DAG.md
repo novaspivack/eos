@@ -8,6 +8,7 @@
 
 #### Stream (no stream)
 
+- [BUG-001-01](../work/BUG-001-01.md) — Auto-prune deprecated v1.x EOS framework files during install.py --upgrade and cns doctor --fix
 - [S1-01](../work/S1-01.md) — Design & implement declarative multi-address and multi-stream MCP/Email intake routing rules
 - [S1-03](../work/S1-03.md) — Build Shipped-Card Closeout & Garbage Collection (DOC-21, cns gc --shipped, and Release/Rule guard)
 - [S1-04](../work/S1-04.md) — Define and implement clean Core Extension Hook Boundary (cns_extensions SPI)
@@ -47,6 +48,9 @@ graph TD
   end
   subgraph stage_S3 [S3]
     S3_01["S3-01 · Full Gates 1-5B verification, Cold Cross-Model @verifier PA…"]:::todo
+  end
+  subgraph stage_BUG [BUG]
+    BUG_001_01["BUG-001-01 · Auto-prune deprecated v1.x EOS framework files during insta…"]:::todo
   end
   S1_01 --> S1_02
   S1_01 --> S2_01
