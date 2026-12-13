@@ -295,6 +295,7 @@ def load_pr_proof_config(
         "require_signed_commits": False,
         "require_verified": True,
         "require_acceptance_unchanged": True,
+        "strict_test_weakening": False,
         "max_changed_files": None,
         "max_changed_lines": None,
     }
@@ -366,6 +367,18 @@ def load_pr_proof_config(
 
     if "require_acceptance_unchanged" in raw and raw["require_acceptance_unchanged"] is not None:
         out["require_acceptance_unchanged"] = _coerce_bool(raw["require_acceptance_unchanged"], True)
+
+    strict_tw_val = (
+        _coerce_bool(raw["strict_test_weakening"], False)
+        if "strict_test_weakening" in raw and raw["strict_test_weakening"] is not None
+        else False
+    )
+    fail_tw_val = (
+        _coerce_bool(raw["fail_on_test_weakening"], False)
+        if "fail_on_test_weakening" in raw and raw["fail_on_test_weakening"] is not None
+        else False
+    )
+    out["strict_test_weakening"] = bool(strict_tw_val or fail_tw_val)
 
     if "max_changed_files" in raw:
         out["max_changed_files"] = _coerce_optional_nonneg_int(raw["max_changed_files"])
@@ -1578,6 +1591,709 @@ def _check_strict_non_eos_head_drift(
     return False, None
 
 
+def _is_verify_receipt_ref(ref: str) -> bool:
+    """Return True when ``ref`` looks like a SwarmCNS verification receipt log."""
+    clean = str(ref or "").strip()
+    if not clean:
+        return False
+    name = PurePosixPath(clean.replace("\\", "/")).name
+    return name.startswith("verify-") and name.endswith(".log")
+
+
+def _norm_sha256_prefixed(raw: Any, epic_mod: Any) -> str:
+    """Normalize ``sha256:<hex>`` or bare ``<hex>`` into canonical ``sha256:<lowercase_hex>``."""
+    hex_part = epic_mod.normalize_evidence_digest(str(raw or "").strip())
+    return f"sha256:{hex_part}" if hex_part else ""
+
+
+def _extract_card_receipt_state_from_text(
+    card_text: str,
+    epic_mod: Any,
+) -> dict[str, Any]:
+    """Extract card status, normalized verify receipt refs, and recorded hashes from Markdown."""
+    fm_txt, _body_txt, _end = epic_mod.split_front_matter(card_text or "")
+    meta: dict[str, Any] = {}
+    if fm_txt is not None:
+        try:
+            loaded = cns_config.yaml_safe_load(fm_txt) or {}
+            if isinstance(loaded, dict):
+                meta = loaded
+        except Exception:
+            meta = {}
+    status = str(meta.get("status") or "").strip().lower()
+    raw_ev = meta.get("evidence")
+    ev_list = [str(x) for x in raw_ev] if isinstance(raw_ev, list) else []
+    ev_hashes_raw = meta.get("evidence_hashes")
+    ev_hashes: dict[str, str] = {}
+    if isinstance(ev_hashes_raw, dict):
+        for k, v in ev_hashes_raw.items():
+            if k is not None and v is not None:
+                norm_k = cns_board.normalize_owned_path(str(k).strip())
+                ev_hashes[norm_k or str(k).strip()] = _norm_sha256_prefixed(v, epic_mod)
+    verify_refs: list[str] = []
+    for raw_item in ev_list:
+        parsed_ref = epic_mod.parse_evidence_ref(raw_item)
+        norm_ref = cns_board.normalize_owned_path(parsed_ref or raw_item)
+        if _is_verify_receipt_ref(norm_ref):
+            if norm_ref not in verify_refs:
+                verify_refs.append(norm_ref)
+        m_hash = re.search(r"\[(sha256:[0-9a-fA-F]{64}|[0-9a-fA-F]{64})\]", raw_item)
+        if m_hash and norm_ref and norm_ref not in ev_hashes:
+            ev_hashes[norm_ref] = _norm_sha256_prefixed(m_hash.group(1), epic_mod)
+    for k in ev_hashes:
+        if _is_verify_receipt_ref(k) and k not in verify_refs:
+            verify_refs.append(k)
+    return {
+        "status": status,
+        "verify_refs": verify_refs,
+        "evidence_hashes": ev_hashes,
+    }
+
+
+def _load_verify_receipts_mirror_safe(repo_root: Path) -> tuple[bool, dict[str, dict[str, Any]], str | None]:
+    """Safely load ``.cns-local/verify_receipts.jsonl`` (or ``.eos-local/...``) keyed by ``receipt_sha256``."""
+    try:
+        prim = cns_worktree.resolve_primary_repo_root(repo_root)
+    except Exception:
+        prim = repo_root
+    local_dir = cns_config.resolve_repo_state_dir(prim, ".cns-local", ".eos-local")
+    if local_dir.is_symlink():
+        return True, {}, f"Refusing symlinked {local_dir.name} directory: {local_dir}"
+    mirror_path = local_dir / "verify_receipts.jsonl"
+    if mirror_path.is_symlink():
+        return True, {}, f"Refusing symlinked verify_receipts mirror: {mirror_path}"
+    if not mirror_path.is_file():
+        return False, {}, None
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        raw_lines = mirror_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as exc:
+        return True, {}, f"Unable to read verify_receipts mirror: {exc}"
+    for raw_line in raw_lines:
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+        try:
+            item = json.loads(stripped)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            sha = str(item.get("receipt_sha256") or "").strip()
+            if sha:
+                rows[sha] = item
+    return True, rows, None
+
+
+def _git_show_bytes(repo_root: Path, ref: str, rel_path: str) -> bytes | None:
+    try:
+        safe_ref = _validate_git_ref(ref, label="git_show_ref")
+    except ProofDiffError:
+        return None
+    rel_posix = PurePosixPath(str(rel_path).replace("\\", "/")).as_posix()
+    if not rel_posix or rel_posix.startswith("-") or ".." in PurePosixPath(rel_posix).parts:
+        return None
+    try:
+        proc = _run_git(repo_root, ["show", f"{safe_ref}:{rel_posix}"], timeout=10.0)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def _is_git_untracked_or_ignored_path(repo_root: Path, rel_paths: Sequence[str]) -> bool:
+    for rel in rel_paths:
+        clean = str(rel or "").strip()
+        if not clean or clean.startswith("-"):
+            continue
+        ls_proc = _run_git(repo_root, ["ls-files", "--error-unmatch", "--", clean], timeout=5.0)
+        if ls_proc.returncode == 0:
+            return False
+    return True
+
+
+def check_receipt_integrity(
+    repo_root: Path | str,
+    epic_obj: Any,
+    card: Any,
+    *,
+    base_ref: str | None = None,
+    head_ref: str | None = None,
+    diff_paths: Sequence[str] | None = None,
+    strict: bool = False,
+    require_hashes: bool = True,
+    require_committed_receipts: bool = False,
+    require_head_match: bool = True,
+    strict_head: bool = False,
+    check_mirror: bool = False,
+    check_live_owned_sha: bool = False,
+    enforce_v2_fields: bool = False,
+    case_insensitive: bool = False,
+    trusted_receipt_shas: Sequence[str] | Mapping[str, Any] | None = None,
+    is_private: bool = False,
+    is_epic_private: bool = False,
+    epic_mod: Any = None,
+) -> dict[str, Any]:
+    """Unified verification-receipt integrity checker shared by ``check-pr``, ``validate``, ``stale``, and orchestrator.
+
+    Verifies:
+      1. Receipt resolution and absence of missing ``verify-*.log`` evidence refs.
+      2. Receipt header parsing (`Card:`, `Epic:`, `Status: PASS`, `Exit Code: 0`,
+         `Holdout Gate != FAIL`, valid `Duration (s)`, and SHA-256 match against card
+         ``evidence_hashes`` / inline digest).
+      3. Optional ``Owned Files SHA-256`` and ``Git HEAD`` drift checks (including
+         1-commit PR flow validation and optional ``strict_head`` non-``_cns/`` check).
+      4. Optional committed-receipt check (``require_committed_receipts``) and
+         local ``.cns-local/verify_receipts.jsonl`` mirror check (``check_mirror``).
+      5. Same-PR forged/mutated receipt detection relative to ``base_ref``:
+         - Fails closed under ``strict=True`` (and marks ``receipt_or_hash_mutated_from_base=True``)
+           when an already-committed receipt file or card receipt SHA-256 from ``base_ref``
+           is mutated or replaced in the PR/working tree, or when a receipt is added/replaced
+           on a card already ``done``/verified at ``base_ref``, unless matched against an
+           independent base-branch receipt or ``trusted_receipt_shas``.
+         - Also detects multi-commit post-verify receipt edits where a receipt file is modified
+           in a later commit whose ``Git HEAD`` points to an older ancestor.
+         - Preserves legitimate 1-commit PR flows where a brand-new card (or ``todo`` card
+           with no prior receipt at ``base_ref``) is verified and committed cleanly.
+    """
+    em = epic_mod if epic_mod is not None else _epic_mod()
+    root = Path(repo_root).expanduser().resolve()
+
+    trusted_sha_set: set[str] = set()
+    if isinstance(trusted_receipt_shas, Mapping):
+        raw_vals = list(trusted_receipt_shas.values())
+    elif trusted_receipt_shas is not None:
+        raw_vals = list(trusted_receipt_shas)
+    else:
+        raw_vals = []
+    for item in raw_vals:
+        norm_sha = _norm_sha256_prefixed(item, em)
+        if norm_sha:
+            trusted_sha_set.add(norm_sha)
+
+    has_git = _is_git_repo(root)
+    eff_head_ref = str(head_ref or "HEAD").strip() or "HEAD"
+    resolved_head_sha: str | None = None
+    if has_git:
+        try:
+            safe_head = _validate_git_ref(eff_head_ref, label="head")
+            rev_p = _run_git(root, ["rev-parse", "--verify", "--quiet", f"{safe_head}^{{commit}}"], timeout=5.0)
+            if rev_p.returncode == 0:
+                resolved_head_sha = rev_p.stdout.decode("utf-8", errors="replace").strip() or None
+            else:
+                has_git = False
+        except ProofDiffError:
+            has_git = False
+
+    ev_refs = list(card.lst("evidence"))
+    raw_ev_hashes = dict(getattr(card, "evidence_hashes", {}) or {})
+    ev_hashes: dict[str, str] = {}
+    for k, v in raw_ev_hashes.items():
+        if k is not None and v is not None:
+            ev_hashes[str(k)] = _norm_sha256_prefixed(v, em)
+
+    card_receipts: list[dict[str, Any]] = []
+    card_receipt_refs: list[str] = []
+    receipt_relpaths: list[str] = []
+    missing_evidence_refs: list[str] = []
+    unhashed_receipts: list[str] = []
+    uncommitted_receipts: list[str] = []
+    issues: list[str] = []
+    reasons: list[str] = []
+    remediation: list[str] = []
+    total_verify_duration_s = 0.0
+
+    for raw_ev in ev_refs:
+        parsed_ref = em.parse_evidence_ref(raw_ev)
+        norm_ref = parsed_ref or raw_ev
+        resolved_ev: Path | None = None
+        if epic_obj is not None:
+            resolved_ev = em.resolve_evidence_path(
+                epic_obj,
+                norm_ref,
+                repo_root=getattr(epic_obj, "repo_root", None) or root,
+            )
+        else:
+            try:
+                cand_ev = (root / norm_ref).resolve()
+                if cand_ev.is_relative_to(root) and cand_ev.is_file():
+                    resolved_ev = cand_ev
+            except OSError:
+                resolved_ev = None
+
+        if resolved_ev is None:
+            looks_like_receipt = _is_verify_receipt_ref(str(norm_ref))
+            if parsed_ref is not None or looks_like_receipt:
+                missing_evidence_refs.append(str(norm_ref))
+            continue
+
+        recorded_hash = ev_hashes.get(norm_ref) or ev_hashes.get(cns_board.normalize_owned_path(norm_ref))
+        rec = parse_verify_receipt(
+            resolved_ev,
+            norm_ref,
+            recorded_hash,
+            expected_card_id=card.id,
+            expected_epic_name=(epic_obj.name if epic_obj is not None else None),
+            repo_root=root,
+        )
+        if rec is None:
+            continue
+
+        rec_rel: str | None = None
+        try:
+            res_ev = resolved_ev.resolve()
+            if res_ev.is_relative_to(root):
+                rec_rel = res_ev.relative_to(root).as_posix()
+                receipt_relpaths.append(rec_rel)
+        except OSError:
+            rec_rel = None
+        rec["_repo_relpath"] = rec_rel
+        rec["mutated_from_base"] = False
+
+        if rec.get("duration_s") is not None:
+            total_verify_duration_s += float(rec["duration_s"])
+
+        if recorded_hash is None:
+            unhashed_receipts.append(norm_ref)
+
+        # Evaluate per-receipt parsing/hash/v2 validity
+        eff_hash_ok = bool(rec.get("hash_matches")) or (not require_hashes and recorded_hash is None)
+        v2_ok = True
+        if enforce_v2_fields and rec.get("receipt_schema") == "v2":
+            if rec.get("duration_s") is None:
+                v2_ok = False
+                issues.append("v2_missing_duration")
+                reasons.append(f"v2 verification receipt {norm_ref} is missing Duration (s).")
+            if not rec.get("owned_files_sha256"):
+                v2_ok = False
+                issues.append("v2_missing_owned_sha")
+                reasons.append(f"v2 verification receipt {norm_ref} is missing Owned Files SHA-256.")
+
+        if not eff_hash_ok:
+            issues.append("receipt_hash_mismatch")
+            reasons.append(f"receipt {norm_ref} SHA-256 mismatch or missing evidence_hashes entry")
+        if rec.get("card_matches") is False:
+            issues.append("receipt_card_mismatch")
+            reasons.append(
+                f"verification receipt {norm_ref} targets card {rec.get('card_id')!r}, expected {card.id!r}"
+            )
+        if rec.get("epic_matches") is False:
+            issues.append("receipt_epic_mismatch")
+            reasons.append(
+                f"verification receipt {norm_ref} targets epic {rec.get('epic_name')!r}, expected {getattr(epic_obj, 'name', None)!r}"
+            )
+        if rec.get("holdout_gate") == "FAIL":
+            issues.append("receipt_holdout_failed")
+            reasons.append(f"receipt {norm_ref} holdout gate failed")
+        if rec.get("duration_invalid"):
+            issues.append("receipt_duration_invalid")
+            reasons.append(f"receipt {norm_ref} has invalid Duration (s)")
+        if rec.get("status") != "PASS" or rec.get("exit_code") != 0:
+            issues.append("receipt_failed_status")
+            reasons.append(
+                f"receipt {norm_ref} failed validation (status={rec.get('status')}, exit_code={rec.get('exit_code')})"
+            )
+
+        if not require_hashes and recorded_hash is None:
+            rec_eff_valid = bool(
+                rec.get("status") == "PASS"
+                and rec.get("exit_code") == 0
+                and rec.get("card_matches") is not False
+                and rec.get("epic_matches") is not False
+                and rec.get("holdout_gate") != "FAIL"
+                and not rec.get("duration_invalid")
+                and v2_ok
+            )
+        else:
+            rec_eff_valid = bool(rec.get("valid")) and v2_ok
+        rec["effective_valid"] = rec_eff_valid
+
+        if require_committed_receipts and has_git:
+            rel_cands = [c for c in (rec_rel, norm_ref) if c]
+            if rel_cands and _is_git_untracked_or_ignored_path(root, rel_cands):
+                uncommitted_receipts.append(norm_ref)
+                issues.append("uncommitted_receipt")
+                reasons.append(f"uncommitted/gitignored verification receipt requires committed proof: {norm_ref}")
+
+        card_receipt_refs.append(norm_ref)
+        card_receipts.append(rec)
+
+    if missing_evidence_refs:
+        issues.append("missing_evidence")
+        reasons.append(
+            f"card {card.id} references missing evidence file(s): {', '.join(missing_evidence_refs[:5])}"
+        )
+
+    # Check Git HEAD drift & owned_files_sha256 binding
+    card_owns = card.lst("owns_paths")
+    norm_owns = cns_board.normalize_owned_paths(card_owns)
+    card_head_drifted = False
+    card_drifted_files: list[str] = []
+
+    if require_head_match and has_git and resolved_head_sha and card_receipts:
+        diff_list = list(diff_paths) if diff_paths is not None else []
+        for rec in card_receipts:
+            rec_head = rec.get("git_head")
+            rec_rel = rec.get("_repo_relpath")
+            fallback_diff_paths = list(diff_list)
+            if not fallback_diff_paths and not norm_owns and rec_head and str(rec_head).strip().lower() != "unknown":
+                try:
+                    safe_rec = _validate_git_ref(str(rec_head), label="receipt Git HEAD")
+                    dp = _run_git(
+                        root,
+                        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{safe_rec}..{resolved_head_sha}"],
+                        timeout=10.0,
+                    )
+                    if dp.returncode == 0:
+                        for chunk in dp.stdout.split(b"\x00"):
+                            if not chunk:
+                                continue
+                            np = cns_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+                            if np and np not in receipt_relpaths:
+                                fallback_diff_paths.append(np)
+                except ProofDiffError:
+                    pass
+
+            drifted, dfiles, drift_reason = _check_git_head_drift(
+                root,
+                rec_head,
+                eff_head_ref,
+                card_owns,
+                fallback_diff_paths,
+                case_insensitive=case_insensitive,
+                receipt_relpath=rec_rel,
+                receipt_owned_sha256=rec.get("owned_files_sha256"),
+            )
+            if not drifted and check_live_owned_sha and norm_owns and rec.get("owned_files_sha256"):
+                live_sha = compute_owned_files_sha256(root, norm_owns, case_insensitive=case_insensitive)
+                if not live_sha or live_sha != str(rec.get("owned_files_sha256")).strip():
+                    drifted = True
+                    drift_reason = f"owned files SHA-256 mismatch against working tree ({str(rec.get('owned_files_sha256'))[:19]} != {str(live_sha)[:19]})"
+            elif not drifted and strict_head and norm_owns and rec.get("owned_files_sha256"):
+                committed_sha = compute_owned_files_sha256(root, norm_owns, git_rev=resolved_head_sha, case_insensitive=case_insensitive)
+                if not committed_sha or committed_sha != str(rec.get("owned_files_sha256")).strip():
+                    drifted = True
+                    drift_reason = f"owned files SHA-256 mismatch at HEAD {resolved_head_sha[:12]}"
+
+            if strict_head and not drifted:
+                strict_drifted, strict_reason = _check_strict_non_eos_head_drift(
+                    root,
+                    rec_head,
+                    resolved_head_sha,
+                    receipt_relpaths,
+                )
+                if strict_drifted:
+                    drifted = True
+                    drift_reason = strict_reason
+
+            rec["head_drifted"] = drifted
+            rec["drifted_files"] = dfiles
+            rec["drift_reason"] = drift_reason
+            if drifted:
+                card_head_drifted = True
+                issues.append("receipt_head_drift")
+                reasons.append(drift_reason or f"receipt {rec['ref']} Git HEAD drift detected")
+                for df in dfiles:
+                    if df not in card_drifted_files:
+                        card_drifted_files.append(df)
+    else:
+        for rec in card_receipts:
+            rec["head_drifted"] = False
+            rec["drifted_files"] = []
+            rec["drift_reason"] = None
+            if check_live_owned_sha and norm_owns and rec.get("owned_files_sha256"):
+                live_sha = compute_owned_files_sha256(root, norm_owns, case_insensitive=case_insensitive)
+                if not live_sha or live_sha != str(rec.get("owned_files_sha256")).strip():
+                    card_head_drifted = True
+                    rec["head_drifted"] = True
+                    rec["drift_reason"] = f"owned files SHA-256 mismatch ({str(rec.get('owned_files_sha256'))[:19]} != {str(live_sha)[:19]})"
+                    issues.append("owned_files_sha_mismatch")
+                    reasons.append(rec["drift_reason"])
+
+    # Optional mirror check (.cns-local/verify_receipts.jsonl)
+    mirror_checked = False
+    mirror_mismatch = False
+    if check_mirror and card_receipts:
+        mirror_present, mirror_rows, mirror_err = _load_verify_receipts_mirror_safe(root)
+        if mirror_err:
+            mirror_checked = True
+            mirror_mismatch = True
+            issues.append("receipt_mirror_error")
+            reasons.append(mirror_err)
+        elif mirror_present:
+            mirror_checked = True
+            for rec in card_receipts:
+                r_sha = rec.get("sha256")
+                mrow = mirror_rows.get(r_sha) if r_sha else None
+                if mrow is not None:
+                    if (
+                        mrow.get("card_id") != card.id
+                        or (epic_obj is not None and mrow.get("epic") != epic_obj.name)
+                        or mrow.get("status") != rec.get("status")
+                        or mrow.get("exit_code") != rec.get("exit_code")
+                        or (
+                            rec.get("owned_files_sha256")
+                            and mrow.get("owned_files_sha256") != rec.get("owned_files_sha256")
+                        )
+                        or (
+                            rec.get("holdout_gate") is not None
+                            and mrow.get("holdout_gate") is not None
+                            and mrow.get("holdout_gate") != rec.get("holdout_gate")
+                        )
+                    ):
+                        mirror_mismatch = True
+                        issues.append("receipt_mirror_mismatch")
+                        reasons.append(f"Verification receipt {rec['ref']} mismatches verify_receipts.jsonl mirror.")
+                elif rec.get("receipt_schema") == "v2":
+                    mirror_mismatch = True
+                    issues.append("receipt_missing_from_mirror")
+                    reasons.append(
+                        f"v2 verification receipt {rec['ref']} [{str(r_sha or '')[:19]}] was not recorded in verify_receipts.jsonl."
+                    )
+
+    # Same-PR forged/mutated receipt detection relative to base_ref (or multi-commit post-verify receipt edits)
+    receipt_or_hash_mutated_from_base = False
+    forged_or_mutated_receipts: list[dict[str, Any]] = []
+    if has_git and resolved_head_sha and (base_ref is not None or require_head_match):
+        eff_base_sha: str | None = None
+        if base_ref is not None and str(base_ref).strip():
+            try:
+                eff_base_sha = _resolve_approved_base_commit(root, str(base_ref), eff_head_ref)
+            except ProofDiffError:
+                eff_base_sha = None
+
+        base_card_state: dict[str, Any] = {"status": "", "verify_refs": [], "evidence_hashes": {}}
+        if eff_base_sha and epic_obj is not None:
+            card_rel = cns_board.normalize_owned_path(epic_obj.display(card.path))
+            base_card_bytes = _git_show_bytes(root, eff_base_sha, card_rel)
+            if base_card_bytes is not None:
+                base_card_state = _extract_card_receipt_state_from_text(
+                    base_card_bytes.decode("utf-8", errors="replace"),
+                    em,
+                )
+
+        base_verify_refs = set(base_card_state.get("verify_refs") or [])
+        base_ev_hashes = dict(base_card_state.get("evidence_hashes") or {})
+        base_status = str(base_card_state.get("status") or "")
+        card_already_done_or_verified_at_base = bool(eff_base_sha) and (
+            base_status == "done" or bool(base_verify_refs) or any(_is_verify_receipt_ref(k) for k in base_ev_hashes)
+        )
+
+        # Normalized lookup for current card hashes
+        cur_norm_hashes: dict[str, str] = {}
+        for hk, hv in ev_hashes.items():
+            cur_norm_hashes[cns_board.normalize_owned_path(hk)] = hv
+            cur_norm_hashes[hk] = hv
+
+        for rec in card_receipts:
+            norm_ref = str(rec.get("ref") or "")
+            norm_ref_key = cns_board.normalize_owned_path(norm_ref)
+            rec_rel = rec.get("_repo_relpath")
+            actual_sha = _norm_sha256_prefixed(rec.get("sha256"), em)
+            recorded_sha = _norm_sha256_prefixed(rec.get("recorded_sha256"), em)
+            is_trusted = bool(actual_sha and actual_sha in trusted_sha_set)
+            mutated_reason: str | None = None
+
+            if eff_base_sha and rec_rel:
+                base_rec_bytes = _git_show_bytes(root, eff_base_sha, rec_rel)
+                if base_rec_bytes is not None:
+                    base_rec_sha = "sha256:" + hashlib.sha256(base_rec_bytes).hexdigest()
+                    if actual_sha != base_rec_sha and not is_trusted:
+                        mutated_reason = (
+                            f"Verification receipt `{norm_ref}` on `{card.id}` was mutated relative to base "
+                            f"`{base_ref}` ({base_rec_sha[:19]} -> {actual_sha[:19]}) without matching an independent "
+                            "base-branch or CI-written receipt."
+                        )
+                    elif (
+                        norm_ref_key in base_ev_hashes
+                        and recorded_sha != base_ev_hashes[norm_ref_key]
+                        and not is_trusted
+                    ):
+                        mutated_reason = (
+                            f"Card `{card.id}` recorded SHA-256 for `{norm_ref}` was mutated relative to base "
+                            f"`{base_ref}` ({base_ev_hashes[norm_ref_key][:19]} -> {recorded_sha[:19]})."
+                        )
+                else:
+                    if card_already_done_or_verified_at_base and not is_trusted:
+                        mutated_reason = (
+                            f"Verification receipt `{norm_ref}` was added/replaced on `{card.id}` "
+                            f"(already `{base_status or 'verified'}` at base `{base_ref}`) without matching an "
+                            "independent base-branch or CI-written receipt."
+                        )
+
+            if not mutated_reason and norm_ref_key in base_ev_hashes and not is_trusted:
+                if recorded_sha != base_ev_hashes[norm_ref_key]:
+                    mutated_reason = (
+                        f"Card `{card.id}` recorded SHA-256 for `{norm_ref}` was mutated relative to base "
+                        f"`{base_ref}` ({base_ev_hashes[norm_ref_key][:19]} -> {recorded_sha[:19]})."
+                    )
+
+            # Catch multi-commit post-verify receipt edits on PR branch (receipt modified in a commit
+            # whose parent is NOT receipt's Git HEAD and whose hash is NOT receipt's Git HEAD)
+            if not mutated_reason and rec_rel and not is_trusted and not rec_rel.startswith("-"):
+                rc_proc = _run_git(
+                    root,
+                    ["log", "-n", "1", "--format=%H", resolved_head_sha, "--", rec_rel],
+                    timeout=10.0,
+                )
+                latest_rec_commit = rc_proc.stdout.decode("utf-8", errors="replace").strip() if rc_proc.returncode == 0 else ""
+                rec_head_raw = str(rec.get("git_head") or "").strip()
+                if latest_rec_commit and rec_head_raw and rec_head_raw.lower() != "unknown":
+                    try:
+                        safe_rh = _validate_git_ref(rec_head_raw, label="receipt Git HEAD")
+                        rh_proc = _run_git(root, ["rev-parse", "--verify", "--quiet", f"{safe_rh}^{{commit}}"], timeout=5.0)
+                        rec_head_sha = rh_proc.stdout.decode("utf-8", errors="replace").strip() if rh_proc.returncode == 0 else ""
+                    except ProofDiffError:
+                        rec_head_sha = ""
+                    if rec_head_sha and rec_head_sha != latest_rec_commit:
+                        p_proc = _run_git(root, ["rev-parse", "--verify", "--quiet", f"{latest_rec_commit}^1"], timeout=5.0)
+                        parent_sha = p_proc.stdout.decode("utf-8", errors="replace").strip() if p_proc.returncode == 0 else ""
+                        if (
+                            parent_sha
+                            and parent_sha != rec_head_sha
+                            and _git_show_bytes(root, parent_sha, rec_rel) is not None
+                        ):
+                            mutated_reason = (
+                                f"Verification receipt `{norm_ref}` on `{card.id}` was modified in commit "
+                                f"{latest_rec_commit[:12]} after verify Git HEAD {rec_head_sha[:12]}."
+                            )
+
+            if mutated_reason:
+                rec["mutated_from_base"] = True
+                receipt_or_hash_mutated_from_base = True
+                forged_or_mutated_receipts.append({
+                    "ref": "[redacted]" if is_private else norm_ref,
+                    "sha256": actual_sha,
+                    "reason": "[redacted]" if is_private else mutated_reason,
+                })
+                issues.append("receipt_mutated_from_base")
+                reasons.append(mutated_reason)
+
+        # Also catch removal/replacement of a base-branch verify receipt ref or hash
+        if eff_base_sha:
+            cur_norm_refs = {cns_board.normalize_owned_path(r) for r in card_receipt_refs}
+            for base_ref_item in sorted(base_verify_refs):
+                if base_ref_item not in cur_norm_refs:
+                    base_bytes = _git_show_bytes(root, eff_base_sha, base_ref_item)
+                    base_sha_val = (
+                        "sha256:" + hashlib.sha256(base_bytes).hexdigest()
+                        if base_bytes is not None
+                        else base_ev_hashes.get(base_ref_item, "")
+                    )
+                    if not (base_sha_val and base_sha_val in trusted_sha_set):
+                        msg = (
+                            f"Base-branch verification receipt `{base_ref_item}` on `{card.id}` was removed or "
+                            f"replaced relative to base `{base_ref}`."
+                        )
+                        receipt_or_hash_mutated_from_base = True
+                        forged_or_mutated_receipts.append({
+                            "ref": "[redacted]" if is_private else base_ref_item,
+                            "sha256": base_sha_val,
+                            "reason": "[redacted]" if is_private else msg,
+                        })
+                        issues.append("receipt_mutated_from_base")
+                        reasons.append(msg)
+                elif base_ref_item in base_ev_hashes:
+                    cur_h = cur_norm_hashes.get(base_ref_item)
+                    if cur_h != base_ev_hashes[base_ref_item] and (not cur_h or cur_h not in trusted_sha_set):
+                        msg = (
+                            f"Card `{card.id}` hash for `{base_ref_item}` changed relative to base `{base_ref}` "
+                            f"({base_ev_hashes[base_ref_item][:19]} -> {str(cur_h or 'missing')[:19]})."
+                        )
+                        receipt_or_hash_mutated_from_base = True
+                        forged_or_mutated_receipts.append({
+                            "ref": "[redacted]" if is_private else base_ref_item,
+                            "sha256": cur_h or "",
+                            "reason": "[redacted]" if is_private else msg,
+                        })
+                        issues.append("receipt_mutated_from_base")
+                        reasons.append(msg)
+
+    mutated_in_pr = False
+    if epic_obj is not None:
+        mutated_in_pr = _is_receipt_or_status_mutated_in_pr(
+            epic_obj,
+            card,
+            card_receipt_refs,
+            list(diff_paths or []),
+            repo_root=root,
+            base_ref=base_ref,
+            has_git=has_git,
+        )
+
+    receipts_valid = (
+        bool(card_receipts)
+        and not missing_evidence_refs
+        and all(bool(r.get("effective_valid")) for r in card_receipts)
+        and not card_head_drifted
+        and not uncommitted_receipts
+        and not mirror_mismatch
+    )
+    ok = receipts_valid and not (strict and receipt_or_hash_mutated_from_base) and not receipt_or_hash_mutated_from_base
+
+    if not ok:
+        if is_private:
+            remediation.append("Refresh verification receipt for redacted private card before merging.")
+        elif receipt_or_hash_mutated_from_base:
+            ep_rel = cns_board.normalize_owned_path(epic_obj.display(epic_obj.root)) if epic_obj is not None else "specs/<EPIC>"
+            remediation.append(
+                f"Verification receipt or recorded card SHA-256 on `{card.id}` was mutated relative to base "
+                f"`{base_ref or 'HEAD'}` without matching an independent base-branch or CI-written receipt; "
+                f"restore the committed receipt or re-run `python3 cns/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` cleanly."
+            )
+        elif missing_evidence_refs:
+            remediation.append(
+                f"Card `{card.id}` references missing/unresolvable evidence: "
+                + ", ".join(f"`{r}`" for r in missing_evidence_refs[:5])
+                + "."
+            )
+        else:
+            ep_rel = cns_board.normalize_owned_path(epic_obj.display(epic_obj.root)) if epic_obj is not None else "specs/<EPIC>"
+            remediation.append(
+                f"Run `python3 cns/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` to refresh verification receipt."
+            )
+
+    if is_private:
+        for rec in card_receipts:
+            rec["ref"] = "[redacted]"
+            if "_repo_relpath" in rec:
+                rec["_repo_relpath"] = "[redacted]"
+            if is_epic_private:
+                rec["epic_name"] = "[REDACTED PRIVATE EPIC]"
+            if rec.get("agent"):
+                rec["agent"] = "[redacted]"
+            rec["command"] = "[redacted]"
+            rec["drifted_files"] = []
+            if rec.get("drift_reason"):
+                rec["drift_reason"] = "[redacted]"
+
+    dedup_issues = list(dict.fromkeys(issues))
+    dedup_reasons = list(dict.fromkeys(reasons))
+    dedup_remediation = list(dict.fromkeys(remediation))
+    return {
+        "ok": ok,
+        "valid": receipts_valid,
+        "receipts": card_receipts,
+        "receipt_refs": [] if is_private else card_receipt_refs,
+        "receipt_relpaths": receipt_relpaths,
+        "missing_evidence": [] if is_private else missing_evidence_refs,
+        "unhashed_receipts": [] if is_private else unhashed_receipts,
+        "uncommitted_receipts": [] if is_private else uncommitted_receipts,
+        "head_drifted": card_head_drifted,
+        "drifted_files": [] if is_private else card_drifted_files,
+        "mutated_in_pr": mutated_in_pr,
+        "receipt_or_hash_mutated_from_base": receipt_or_hash_mutated_from_base,
+        "forged_or_mutated_receipts": forged_or_mutated_receipts,
+        "mirror_checked": mirror_checked,
+        "mirror_mismatch": mirror_mismatch,
+        "total_verify_duration_s": total_verify_duration_s,
+        "current_head": resolved_head_sha,
+        "issues": dedup_issues,
+        "reasons": dedup_reasons,
+        "remediation": dedup_remediation,
+    }
+
+
 def check_receipt_head_freshness(
     repo_root: Path | str,
     card_path: Path | str,
@@ -1727,53 +2443,19 @@ def check_receipt_head_freshness(
                 ep = None
             break
 
-    ev_refs = list(card.lst("evidence"))
-    ev_hashes = dict(card.evidence_hashes)
-    card_receipts: list[dict[str, Any]] = []
-    missing_evidence_refs: list[str] = []
-    receipt_relpaths: list[str] = []
-
-    for raw_ev in ev_refs:
-        parsed_ref = epic_mod.parse_evidence_ref(raw_ev)
-        norm_ref = parsed_ref or raw_ev
-        resolved_ev: Path | None = None
-        if ep is not None:
-            resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or root)
-        else:
-            try:
-                cand_ev = (root / norm_ref).resolve()
-                if cand_ev.is_relative_to(root) and cand_ev.is_file():
-                    resolved_ev = cand_ev
-            except OSError:
-                resolved_ev = None
-
-        if resolved_ev is None:
-            looks_like_receipt = "verify-" in str(norm_ref) and str(norm_ref).endswith(".log")
-            if parsed_ref is not None or looks_like_receipt:
-                missing_evidence_refs.append(str(norm_ref))
-            continue
-
-        rec = parse_verify_receipt(
-            resolved_ev,
-            norm_ref,
-            ev_hashes.get(norm_ref),
-            expected_card_id=card.id,
-            expected_epic_name=(ep.name if ep is not None else None),
-            repo_root=root,
-        )
-        if rec is None:
-            continue
-
-        rec_rel: str | None = None
-        try:
-            res_ev = resolved_ev.resolve()
-            if res_ev.is_relative_to(root):
-                rec_rel = res_ev.relative_to(root).as_posix()
-                receipt_relpaths.append(rec_rel)
-        except OSError:
-            rec_rel = None
-        rec["_repo_relpath"] = rec_rel
-        card_receipts.append(rec)
+    integrity = check_receipt_integrity(
+        root,
+        ep,
+        card,
+        head_ref=current_head or "HEAD",
+        strict=True,
+        require_hashes=True,
+        require_head_match=bool(current_head),
+        strict_head=strict_head,
+        epic_mod=epic_mod,
+    )
+    card_receipts = list(integrity.get("receipts") or [])
+    missing_evidence_refs = list(integrity.get("missing_evidence") or [])
 
     receipt_sha_valid = False
     if not card_receipts:
@@ -1804,63 +2486,36 @@ def check_receipt_head_freshness(
             receipt_git_head = gh
             break
 
-    head_matches = False
-    if current_head and card_receipts:
-        card_owns = card.lst("owns_paths")
-        norm_owns = cns_board.normalize_owned_paths(card_owns)
-        any_drifted = False
+    head_matches = bool(current_head and card_receipts and not integrity.get("head_drifted"))
+    if head_matches and strict_head and current_head and card_receipts:
+        receipt_relpaths = [
+            str(r.get("_repo_relpath"))
+            for r in card_receipts
+            if r.get("_repo_relpath")
+        ]
         for r in card_receipts:
-            rec_head = r.get("git_head")
-            rec_rel = r.get("_repo_relpath")
-            fallback_diff_paths: list[str] = []
-            if not norm_owns and rec_head and str(rec_head).strip().lower() != "unknown":
-                try:
-                    safe_rec = _validate_git_ref(str(rec_head), label="receipt Git HEAD")
-                    dp = _run_git(
-                        root,
-                        ["-c", "core.quotepath=false", "diff", "--no-renames", "--name-only", "-z", f"{safe_rec}..{current_head}"],
-                        timeout=10.0,
-                    )
-                    if dp.returncode == 0:
-                        for chunk in dp.stdout.split(b"\x00"):
-                            if not chunk:
-                                continue
-                            np = cns_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
-                            if np and np not in receipt_relpaths:
-                                fallback_diff_paths.append(np)
-                except ProofDiffError:
-                    pass
-
-            drifted, _dfiles, drift_reason = _check_git_head_drift(
+            strict_drifted, strict_reason = _check_strict_non_eos_head_drift(
                 root,
-                rec_head,
+                r.get("git_head"),
                 current_head,
-                card_owns,
-                fallback_diff_paths,
-                receipt_relpath=rec_rel,
-                receipt_owned_sha256=r.get("owned_files_sha256"),
+                receipt_relpaths,
             )
-            if not drifted and norm_owns and r.get("owned_files_sha256"):
-                committed_sha = compute_owned_files_sha256(root, norm_owns, git_rev=current_head)
-                if not committed_sha or committed_sha != str(r.get("owned_files_sha256")).strip():
-                    drifted = True
-                    drift_reason = f"owned files SHA-256 mismatch at HEAD {current_head[:12]}"
-            if strict_head and not drifted:
-                strict_drifted, strict_reason = _check_strict_non_eos_head_drift(
-                    root,
-                    rec_head,
-                    current_head,
-                    receipt_relpaths,
-                )
-                if strict_drifted:
-                    drifted = True
-                    drift_reason = strict_reason
-            if drifted:
-                any_drifted = True
-                reasons.append(drift_reason or f"receipt {r['ref']} Git HEAD drift detected")
-
-        if not any_drifted:
-            head_matches = True
+            if strict_drifted:
+                head_matches = False
+                if strict_reason:
+                    reasons.append(strict_reason)
+    for rsn in integrity.get("reasons") or []:
+        low_rsn = rsn.lower()
+        if rsn not in reasons and (
+            "drift" in low_rsn
+            or "git head" in low_rsn
+            or "owned files" in low_rsn
+            or "changed after" in low_rsn
+            or "non-_eos/" in low_rsn
+            or "non-_cns/" in low_rsn
+            or "mutated" in low_rsn
+        ):
+            reasons.append(rsn)
 
     cm_info = _extract_audit_attribution(
         card,
@@ -1875,7 +2530,13 @@ def check_receipt_head_freshness(
     else:
         cross_model_ok = True
 
-    ok = bool(tree_clean and receipt_sha_valid and head_matches and cross_model_ok)
+    ok = bool(
+        tree_clean
+        and receipt_sha_valid
+        and head_matches
+        and cross_model_ok
+        and not integrity.get("receipt_or_hash_mutated_from_base")
+    )
     return {
         "ok": ok,
         "tree_clean": tree_clean,
@@ -2143,6 +2804,328 @@ def _truncate_markdown(md: str, max_chars: int) -> str:
     return md[:keep].rstrip() + suffix
 
 
+_TEST_SKIP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("pytest.mark.skip", re.compile(r"@?\bpytest\.mark\.skip(?:if)?\b")),
+    ("pytest.mark.xfail", re.compile(r"@?\bpytest\.mark\.xfail\b")),
+    ("unittest.skip", re.compile(r"@\s*unittest\.skip(?:If|Unless)?\b")),
+    ("js_ts_skip", re.compile(r"(?:\b(?:it|test|describe|context|suite)\.skip\s*\(|\b(?:xit|xdescribe|xtest)\s*\()")),
+    ("rust_ignore", re.compile(r"#\s*\[\s*ignore\b")),
+    ("java_ignore", re.compile(r"@Ignore\b|@Disabled\b")),
+    ("go_skip", re.compile(r"\bt\.Skip(?:f|Now)?\s*\(")),
+)
+
+_ASSERTION_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bassert\b"),
+    re.compile(r"\bself\.assert[A-Za-z0-9_]*\s*\("),
+    re.compile(r"\bassert(?:Equal|NotEqual|True|False|In|NotIn|Raises|IsNone|IsNotNone|AlmostEqual)\s*\("),
+    re.compile(r"\bexpect\s*\("),
+    re.compile(r"\bpytest\.raises\s*\("),
+    re.compile(r"\bassert_eq!\s*\(|\bassert!\s*\("),
+)
+
+_NUM_LITERAL_RE = re.compile(r"(?<![A-Za-z0-9_])([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)")
+_LOOSEN_GT_RE = re.compile(
+    r"(?:>=|>)\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)"
+)
+_LOOSEN_LT_RE = re.compile(
+    r"(?:<=|<)\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)"
+)
+_LOOSEN_UPPER_KW_RE = re.compile(
+    r"\b(?:timeout|tol|abs_tol|rel_tol|rel|max_[A-Za-z0-9_]*|threshold)\s*[:=]\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)",
+    re.IGNORECASE,
+)
+_LOOSEN_LOWER_KW_RE = re.compile(
+    r"\b(?:min_[A-Za-z0-9_]*|expected_min[A-Za-z0-9_]*)\s*[:=]\s*([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)",
+    re.IGNORECASE,
+)
+
+
+def is_test_file_path(rel_path: str) -> bool:
+    """Return True when ``rel_path`` points to a test file (``tests/**``, ``*test*.py``, ``*.test.*``, ``*.spec.*``)."""
+    norm = cns_board.normalize_owned_path(rel_path)
+    if not norm or _is_eos_internal_state_path(norm):
+        return False
+    low = norm.lower()
+    parts = PurePosixPath(low).parts
+    name = PurePosixPath(low).name
+    if any(seg in ("tests", "test", "__tests__") for seg in parts[:-1]):
+        return True
+    if name.endswith(".py") and "test" in name:
+        return True
+    if ".test." in name or ".spec." in name:
+        return True
+    if name.endswith(("_test.go", "_test.rs", "_test.ts", "_test.js", "test.java", "spec.scala")):
+        return True
+    return False
+
+
+def _count_assertions_in_line(line: str) -> int:
+    stripped = line.strip()
+    if not stripped or stripped.startswith(("#", "//", "/*", "*")):
+        return 0
+    return sum(len(pat.findall(stripped)) for pat in _ASSERTION_PATTERNS)
+
+
+def _detect_loosened_threshold_pair(old_line: str, new_line: str) -> dict[str, Any] | None:
+    """Detect whether ``old_line -> new_line`` in a test hunk loosens a numeric threshold."""
+    old_skel = _NUM_LITERAL_RE.sub("<NUM>", old_line.strip())
+    new_skel = _NUM_LITERAL_RE.sub("<NUM>", new_line.strip())
+    if not old_skel or old_skel != new_skel:
+        return None
+
+    for pat, op_kind in (
+        (_LOOSEN_GT_RE, "lower_bound_decreased"),
+        (_LOOSEN_LOWER_KW_RE, "min_threshold_decreased"),
+    ):
+        old_m = list(pat.finditer(old_line))
+        new_m = list(pat.finditer(new_line))
+        if old_m and len(old_m) == len(new_m):
+            for om, nm in zip(old_m, new_m):
+                try:
+                    ov = float(om.group(1))
+                    nv = float(nm.group(1))
+                except ValueError:
+                    continue
+                if nv < ov:
+                    return {"kind": op_kind, "old": om.group(1), "new": nm.group(1)}
+
+    for pat, op_kind in (
+        (_LOOSEN_LT_RE, "upper_bound_increased"),
+        (_LOOSEN_UPPER_KW_RE, "tolerance_or_timeout_increased"),
+    ):
+        old_m = list(pat.finditer(old_line))
+        new_m = list(pat.finditer(new_line))
+        if old_m and len(old_m) == len(new_m):
+            for om, nm in zip(old_m, new_m):
+                try:
+                    ov = float(om.group(1))
+                    nv = float(nm.group(1))
+                except ValueError:
+                    continue
+                if nv > ov:
+                    return {"kind": op_kind, "old": om.group(1), "new": nm.group(1)}
+    return None
+
+
+def analyze_test_weakening_diff(
+    repo_root: Path | str,
+    *,
+    base_ref: str | None = None,
+    head_ref: str | None = None,
+    diff_patch_text: str | None = None,
+    diff_paths: Sequence[str] | None = None,
+    strict: bool = False,
+) -> dict[str, Any]:
+    """Scan unified PR diff inside test paths for test-weakening signals.
+
+    Detects:
+      - Deleted test files
+      - Newly added skip/xfail/disabled markers
+      - Net-dropped assertion counts per test file
+      - Loosened numeric thresholds within test hunks
+    """
+    root = Path(repo_root).expanduser().resolve()
+    patch_text = diff_patch_text
+    deleted_files_git: list[str] = []
+
+    if patch_text is None and base_ref and _is_git_repo(root):
+        try:
+            safe_base = _validate_git_ref(base_ref, label="base")
+            safe_head = _validate_git_ref(head_ref or "HEAD", label="head")
+            mb_proc = _run_git(root, ["merge-base", safe_base, safe_head], timeout=10.0)
+            if mb_proc.returncode == 0 and mb_proc.stdout.strip():
+                del_proc = _run_git(
+                    root,
+                    ["-c", "core.quotepath=false", "diff", "--no-renames", "--diff-filter=D", "--name-only", "-z", f"{safe_base}...{safe_head}"],
+                    timeout=10.0,
+                )
+                if del_proc.returncode == 0:
+                    for chunk in del_proc.stdout.split(b"\x00"):
+                        if not chunk:
+                            continue
+                        np = cns_board.normalize_owned_path(chunk.decode("utf-8", errors="replace"))
+                        if np and is_test_file_path(np) and np not in deleted_files_git:
+                            deleted_files_git.append(np)
+                patch_proc = _run_git(
+                    root,
+                    ["-c", "core.quotepath=false", "diff", "--no-renames", "-U0", f"{safe_base}...{safe_head}"],
+                    timeout=15.0,
+                )
+                if patch_proc.returncode == 0:
+                    patch_text = patch_proc.stdout.decode("utf-8", errors="replace")
+        except (ProofDiffError, OSError, subprocess.SubprocessError):
+            patch_text = None
+
+    findings: list[dict[str, Any]] = []
+    deleted_test_files: list[str] = list(deleted_files_git)
+    added_skip_markers: list[dict[str, Any]] = []
+    net_dropped_assertions: list[dict[str, Any]] = []
+    loosened_thresholds: list[dict[str, Any]] = []
+
+    if patch_text:
+        cur_file: str | None = None
+        cur_old_file: str | None = None
+        cur_is_deleted = False
+        file_stats: dict[str, dict[str, int]] = {}
+        hunk_removed: list[str] = []
+        hunk_added: list[str] = []
+
+        def _flush_hunk(target_file: str | None) -> None:
+            if not target_file or not is_test_file_path(target_file):
+                hunk_removed.clear()
+                hunk_added.clear()
+                return
+            for old_l in hunk_removed:
+                for new_l in hunk_added:
+                    hit = _detect_loosened_threshold_pair(old_l, new_l)
+                    if hit is not None:
+                        entry = {
+                            "path": target_file,
+                            "kind": hit["kind"],
+                            "old": hit["old"],
+                            "new": hit["new"],
+                        }
+                        loosened_thresholds.append(entry)
+                        break
+            hunk_removed.clear()
+            hunk_added.clear()
+
+        for raw_line in patch_text.splitlines():
+            if raw_line.startswith("diff --git "):
+                _flush_hunk(cur_file or cur_old_file)
+                cur_file = None
+                cur_old_file = None
+                cur_is_deleted = False
+                m_dg = re.match(r"^diff --git a/(.+?) b/(.+)$", raw_line)
+                if m_dg:
+                    cur_old_file = cns_board.normalize_owned_path(m_dg.group(1))
+                    cur_file = cns_board.normalize_owned_path(m_dg.group(2))
+                continue
+            if raw_line.startswith("deleted file mode "):
+                cur_is_deleted = True
+                continue
+            if raw_line.startswith("--- "):
+                raw_old = raw_line[4:].strip()
+                if raw_old.startswith("a/"):
+                    cur_old_file = cns_board.normalize_owned_path(raw_old[2:])
+                continue
+            if raw_line.startswith("+++ "):
+                raw_new = raw_line[4:].strip()
+                if raw_new == "/dev/null":
+                    cur_is_deleted = True
+                    if cur_old_file and is_test_file_path(cur_old_file) and cur_old_file not in deleted_test_files:
+                        deleted_test_files.append(cur_old_file)
+                    cur_file = None
+                elif raw_new.startswith("b/"):
+                    cur_file = cns_board.normalize_owned_path(raw_new[2:])
+                else:
+                    cur_file = cns_board.normalize_owned_path(raw_new)
+                continue
+            if raw_line.startswith("@@ "):
+                _flush_hunk(cur_file or cur_old_file)
+                continue
+
+            eff_path = cur_file or (cur_old_file if cur_is_deleted else None)
+            if not eff_path or not is_test_file_path(eff_path):
+                continue
+
+            if cur_is_deleted and eff_path not in deleted_test_files:
+                deleted_test_files.append(eff_path)
+
+            if raw_line.startswith("+") and not raw_line.startswith("+++"):
+                content = raw_line[1:]
+                hunk_added.append(content)
+                st = file_stats.setdefault(eff_path, {"added_assertions": 0, "removed_assertions": 0})
+                st["added_assertions"] += _count_assertions_in_line(content)
+                for marker_name, marker_re in _TEST_SKIP_PATTERNS:
+                    if marker_re.search(content):
+                        added_skip_markers.append({
+                            "path": eff_path,
+                            "marker": marker_name,
+                            "line": sanitize_public_text(content.strip()[:160], repo_root=root),
+                        })
+            elif raw_line.startswith("-") and not raw_line.startswith("---"):
+                content = raw_line[1:]
+                hunk_removed.append(content)
+                st = file_stats.setdefault(eff_path, {"added_assertions": 0, "removed_assertions": 0})
+                st["removed_assertions"] += _count_assertions_in_line(content)
+
+        _flush_hunk(cur_file or cur_old_file)
+
+        for t_path in sorted(file_stats):
+            if t_path in deleted_test_files:
+                continue
+            st = file_stats[t_path]
+            net_drop = st["removed_assertions"] - st["added_assertions"]
+            if net_drop > 0:
+                net_dropped_assertions.append({
+                    "path": t_path,
+                    "removed": st["removed_assertions"],
+                    "added": st["added_assertions"],
+                    "net_dropped": net_drop,
+                })
+
+    if diff_paths:
+        allowed_diff_set = {cns_board.normalize_owned_path(p) for p in diff_paths}
+        deleted_test_files = [p for p in deleted_test_files if not allowed_diff_set or p in allowed_diff_set]
+
+    for df in sorted(set(deleted_test_files)):
+        findings.append({
+            "path": df,
+            "kind": "deleted_test_file",
+            "summary": f"Deleted test file `{df}`",
+            "details": {},
+        })
+    for sm in added_skip_markers:
+        findings.append({
+            "path": sm["path"],
+            "kind": "added_skip_marker",
+            "summary": f"Added `{sm['marker']}` skip/xfail marker in `{sm['path']}`",
+            "details": {"marker": sm["marker"]},
+        })
+    for nd in net_dropped_assertions:
+        findings.append({
+            "path": nd["path"],
+            "kind": "net_dropped_assertions",
+            "summary": (
+                f"Net assertion drop in `{nd['path']}` "
+                f"(-{nd['removed']}/+{nd['added']}, net -{nd['net_dropped']})"
+            ),
+            "details": {"removed": nd["removed"], "added": nd["added"], "net_dropped": nd["net_dropped"]},
+        })
+    for lt in loosened_thresholds:
+        findings.append({
+            "path": lt["path"],
+            "kind": "loosened_threshold",
+            "summary": (
+                f"Loosened numeric threshold in `{lt['path']}` "
+                f"({lt['kind']}: {lt['old']} -> {lt['new']})"
+            ),
+            "details": {"threshold_kind": lt["kind"], "old": lt["old"], "new": lt["new"]},
+        })
+
+    affected_files = sorted({str(item["path"]) for item in findings})
+    detected = bool(findings)
+    strict_fail = bool(strict and detected)
+    summary = (
+        f"Detected {len(findings)} test-weakening signal(s) across {len(affected_files)} file(s): "
+        + ", ".join(affected_files[:5])
+        if detected
+        else "none"
+    )
+    return {
+        "detected": detected,
+        "strict_fail": strict_fail,
+        "files": affected_files,
+        "findings": findings,
+        "deleted_test_files": sorted(set(deleted_test_files)),
+        "added_skip_markers": added_skip_markers,
+        "net_dropped_assertions": net_dropped_assertions,
+        "loosened_thresholds": loosened_thresholds,
+        "summary": sanitize_public_text(summary, repo_root=root),
+    }
+
+
 def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
     """Compute deterministic 1-line ``Merge Confidence`` summary strictly from PR Proof fields.
 
@@ -2272,6 +3255,12 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
         for r in (c.get("verify_receipts") or [])
         if isinstance(r, Mapping)
     )
+    mutated_from_base_n = int(receipts.get("forged_or_mutated_from_base") or 0)
+    card_mutated_from_base = any(
+        bool(c.get("receipt_mutated_from_base"))
+        or any(bool(r.get("mutated_from_base")) for r in (c.get("verify_receipts") or []) if isinstance(r, Mapping))
+        for c in cards
+    )
     all_cards_dropped_exempt = bool(cards) and all(bool(c.get("dropped_non_code_exempt")) for c in cards)
     missing_or_invalid_receipt = (
         verdict == "fail_stale_or_invalid_evidence"
@@ -2292,10 +3281,21 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
             for c in cards
         )
     )
-    if tampered_receipt:
+    if mutated_from_base_n > 0 or card_mutated_from_base:
+        _add_blocker("verification receipt or card hash mutated relative to base branch")
+    elif tampered_receipt:
         _add_blocker("verification receipt SHA-256 mismatch or tampering")
     elif missing_or_invalid_receipt and not (drifted_count > 0 or card_drifted):
         _add_blocker("missing, stale, or invalid verification receipt")
+
+    tw_info = rep.get("test_weakening") if isinstance(rep.get("test_weakening"), Mapping) else {}
+    if bool(tw_info.get("strict_fail")) or overall_status == "fail_test_weakening":
+        tw_files = list(tw_info.get("files") or [])
+        _add_blocker(
+            f"test-weakening heuristic failed ({len(tw_files)} file(s))"
+            if tw_files
+            else "test-weakening heuristic failed"
+        )
 
     req_cm = bool(rep.get("require_cross_model")) or bool(cm.get("required"))
     if verdict == "fail_cross_model_signoff" or (req_cm and cm.get("distinct") is False):
@@ -2331,8 +3331,16 @@ def compute_merge_confidence(report: Mapping[str, Any]) -> dict[str, Any]:
         )
     mutated_n = int(receipts.get("mutated_in_pr") or 0)
     card_mutated = any(bool(c.get("receipt_mutated_in_pr")) for c in cards)
-    if mutated_n > 0 or card_mutated:
+    if (mutated_n > 0 or card_mutated) and not (mutated_from_base_n > 0 or card_mutated_from_base):
         _add_warning("verification receipt or card status mutated in PR diff")
+
+    if bool(tw_info.get("detected")) and not bool(tw_info.get("strict_fail")):
+        tw_files = list(tw_info.get("files") or [])
+        _add_warning(
+            f"test-weakening signal(s) detected ({len(tw_files)} file(s))"
+            if tw_files
+            else "test-weakening signal(s) detected"
+        )
 
     unowned = list(br.get("unowned_non_protected") or [])
     if verdict == "pass_with_scope_warning" or bool(br.get("non_protected_creep")) or bool(unowned):
@@ -2492,12 +3500,28 @@ def render_proof_packet_markdown(
         )
 
     receipts_info = result.get("receipts") or {}
+    forged_n = int(receipts_info.get("forged_or_mutated_from_base") or 0)
     mutated_n = int(receipts_info.get("mutated_in_pr") or 0)
-    if mutated_n > 0:
+    if forged_n > 0:
+        lines.append(
+            f"- **Receipt Integrity Gate:** FAIL (`{forged_n}` linked card(s) mutated an already-committed "
+            "verification receipt or card hash relative to base without matching an independent base-branch or CI-written receipt)."
+        )
+    elif mutated_n > 0:
         lines.append(
             f"- **Warning — Receipt/Status Mutated in PR:** `{mutated_n}` linked card(s) "
             "modified a verification receipt or card `status` inside this PR diff; inspect carefully."
         )
+
+    tw_info = result.get("test_weakening") if isinstance(result.get("test_weakening"), Mapping) else {}
+    if tw_info.get("detected"):
+        tw_files = [str(p) for p in (tw_info.get("files") or []) if str(p).strip()]
+        tw_findings = [f for f in (tw_info.get("findings") or []) if isinstance(f, Mapping)]
+        tw_preview = "; ".join(sanitize_public_text(str(f.get("summary") or "")) for f in tw_findings[:4])
+        extra_tw = f" (+{len(tw_findings) - 4} more)" if len(tw_findings) > 4 else ""
+        tw_prefix = "**Test-Weakening Heuristic:** FAIL" if tw_info.get("strict_fail") else "**Warning — Test-Weakening Heuristic:**"
+        files_part = ", ".join(f"`{p}`" for p in tw_files[:10])
+        lines.append(f"- {tw_prefix} {files_part} ({tw_preview}{extra_tw})")
 
     if result.get("diff_unavailable"):
         lines.append(
@@ -2698,6 +3722,18 @@ def render_proof_packet_check_run(result: dict[str, Any]) -> dict[str, Any]:
             "annotation_level": "failure" if verdict == "fail_scope_creep" else "warning",
             "message": f"File {path!r} modified outside linked card owns_paths.",
         })
+    tw_info = result.get("test_weakening") if isinstance(result.get("test_weakening"), Mapping) else {}
+    if tw_info.get("detected"):
+        tw_level = "failure" if tw_info.get("strict_fail") else "warning"
+        for item in (tw_info.get("findings") or [])[:25]:
+            if isinstance(item, Mapping) and item.get("path"):
+                annotations.append({
+                    "path": str(item["path"]),
+                    "start_line": 1,
+                    "end_line": 1,
+                    "annotation_level": tw_level,
+                    "message": sanitize_public_text(str(item.get("summary") or "Test-weakening heuristic finding")),
+                })
 
     conclusion = "success" if passed else "failure"
     cards = result.get("cards") or []
@@ -3128,6 +4164,7 @@ def _merge_approved_base_policy(
         "require_cross_model",
         "require_head_match",
         "require_signed_commits",
+        "strict_test_weakening",
         "case_insensitive",
     )
     reported_scope_weakening = False
@@ -3223,16 +4260,19 @@ def run_pr_proof_check(
     diff_paths: list[str] | None = None,
     diff_file: Path | str | None = None,
     diff_text: str | None = None,
+    diff_patch_text: str | None = None,
     base: str | None = None,
     head: str | None = None,
     strict: bool = False,
     strict_scope: bool | None = None,
+    strict_test_weakening: bool | None = None,
     require_cross_model: bool | None = None,
     require_head_match: bool | None = None,
     allow_unlinked_prs: bool | None = None,
     require_signed_commits: bool | None = None,
     actor_tier: str | None = None,
     include_usage: bool = False,
+    trusted_receipt_shas: Sequence[str] | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the complete offline-deterministic EOS PR Proof Gate evaluation."""
     epic_mod = _epic_mod()
@@ -3299,6 +4339,11 @@ def run_pr_proof_check(
     )
     eff_require_verified = bool(proof_cfg.get("require_verified", True))
     eff_require_acceptance_unchanged = bool(proof_cfg.get("require_acceptance_unchanged", True))
+    eff_strict_test_weakening = (
+        bool(proof_cfg.get("strict_test_weakening", False))
+        if strict_test_weakening is None
+        else bool(strict_test_weakening)
+    )
     eff_max_changed_files = proof_cfg.get("max_changed_files")
     eff_max_changed_lines = proof_cfg.get("max_changed_lines")
     case_insensitive = bool(proof_cfg.get("case_insensitive", False))
@@ -3531,6 +4576,7 @@ def run_pr_proof_check(
     invalid_receipts = 0
     drifted_receipts = 0
     mutated_receipts = 0
+    forged_or_mutated_from_base = 0
     total_verify_duration_s = 0.0
     total_retry_loops = 0
     remediation: list[str] = []
@@ -3714,125 +4760,64 @@ def run_pr_proof_check(
 
         ev_refs = list(card.lst("evidence"))
         ev_hashes = dict(card.evidence_hashes)
-        card_receipts: list[dict[str, Any]] = []
-        card_receipt_refs: list[str] = []
-        missing_evidence_refs: list[str] = []
-        card_head_drifted = False
-        card_drifted_files: list[str] = []
+        check_head_match = bool(
+            eff_require_head and has_git and (used_git_diff or head is not None or (eff_root / ".git").exists())
+        )
+        integrity = check_receipt_integrity(
+            eff_root,
+            ep,
+            card,
+            base_ref=base,
+            head_ref=eff_head_ref,
+            diff_paths=resolved_diff,
+            strict=bool(strict),
+            require_hashes=True,
+            require_committed_receipts=False,
+            require_head_match=check_head_match,
+            strict_head=False,
+            check_mirror=False,
+            case_insensitive=case_insensitive,
+            trusted_receipt_shas=trusted_receipt_shas,
+            is_private=is_priv,
+            is_epic_private=is_ep_priv,
+            epic_mod=epic_mod,
+        )
+        card_receipts = list(integrity["receipts"])
+        card_receipt_refs = list(integrity["receipt_refs"])
+        missing_evidence_refs = list(integrity["missing_evidence"])
+        card_head_drifted = bool(integrity["head_drifted"])
+        card_drifted_files = list(integrity["drifted_files"])
+        mutated_in_pr = bool(integrity["mutated_in_pr"])
+        mutated_from_base = bool(integrity["receipt_or_hash_mutated_from_base"])
+        forged_receipt_details = list(integrity["forged_or_mutated_receipts"])
 
-        for raw_ev in ev_refs:
-            parsed_ref = epic_mod.parse_evidence_ref(raw_ev)
-            norm_ref = parsed_ref or raw_ev
-            resolved_ev = epic_mod.resolve_evidence_path(ep, norm_ref, repo_root=ep.repo_root or eff_root)
-            if resolved_ev is None:
-                looks_like_receipt = "verify-" in str(norm_ref) and str(norm_ref).endswith(".log")
-                if parsed_ref is not None or looks_like_receipt:
-                    missing_evidence_refs.append(str(norm_ref))
-                    if looks_like_receipt:
-                        total_receipts += 1
-                        invalid_receipts += 1
-                continue
-            rec = parse_verify_receipt(
-                resolved_ev,
-                norm_ref,
-                ev_hashes.get(norm_ref),
-                expected_card_id=card.id,
-                expected_epic_name=ep.name,
-                repo_root=eff_root,
-            )
-            if rec is None:
-                continue
-            total_receipts += 1
-            card_receipt_refs.append(norm_ref)
-            if rec.get("duration_s") is not None:
-                total_verify_duration_s += float(rec["duration_s"])
-            if rec["valid"]:
+        missing_receipt_count = sum(
+            1 for mref in missing_evidence_refs if _is_verify_receipt_ref(str(mref))
+        )
+        total_receipts += len(card_receipts) + missing_receipt_count
+        invalid_receipts += missing_receipt_count
+        total_verify_duration_s += float(integrity.get("total_verify_duration_s") or 0.0)
+        for rec in card_receipts:
+            if rec.get("valid"):
                 valid_receipts += 1
             else:
                 invalid_receipts += 1
+            if rec.get("head_drifted"):
+                drifted_receipts += 1
 
-            # Check Git HEAD drift when repo has git history and require_head_match is enabled
-            if eff_require_head and has_git and (used_git_diff or head is not None or (eff_root / ".git").exists()):
-                rec_repo_rel: str | None = None
-                try:
-                    res_ev = resolved_ev.resolve()
-                    res_eff = eff_root.resolve()
-                    if res_ev.is_relative_to(res_eff):
-                        rec_repo_rel = res_ev.relative_to(res_eff).as_posix()
-                except OSError:
-                    rec_repo_rel = None
-                drifted, dfiles, drift_reason = _check_git_head_drift(
-                    eff_root,
-                    rec.get("git_head"),
-                    eff_head_ref,
-                    card.lst("owns_paths"),
-                    resolved_diff,
-                    case_insensitive=case_insensitive,
-                    receipt_relpath=rec_repo_rel,
-                    receipt_owned_sha256=rec.get("owned_files_sha256"),
-                )
-                rec["head_drifted"] = drifted
-                rec["drifted_files"] = dfiles
-                rec["drift_reason"] = drift_reason
-                if drifted:
-                    card_head_drifted = True
-                    drifted_receipts += 1
-                    for df in dfiles:
-                        if df not in card_drifted_files:
-                            card_drifted_files.append(df)
-            else:
-                rec["head_drifted"] = False
-                rec["drifted_files"] = []
-                rec["drift_reason"] = None
-
-            if is_priv:
-                rec["ref"] = "[redacted]"
-                if is_ep_priv:
-                    rec["epic_name"] = "[REDACTED PRIVATE EPIC]"
-                if rec.get("agent"):
-                    rec["agent"] = "[redacted]"
-                rec["command"] = "[redacted]"
-                rec["drifted_files"] = []
-                if rec.get("drift_reason"):
-                    rec["drift_reason"] = "[redacted]"
-            card_receipts.append(rec)
-
-        if dropped_non_code_exempt and not missing_evidence_refs and not card_receipts:
+        if dropped_non_code_exempt and not missing_evidence_refs and not card_receipts and not mutated_from_base:
             card_receipts_ok = True
         else:
-            card_receipts_ok = (
-                bool(card_receipts)
-                and not missing_evidence_refs
-                and all(r["valid"] for r in card_receipts)
-                and not card_head_drifted
-            )
+            card_receipts_ok = bool(integrity["ok"])
         if not card_receipts_ok:
             receipts_valid_and_fresh = False
-            if is_priv:
-                remediation.append("Refresh verification receipt for redacted private card before merging.")
-            elif missing_evidence_refs:
-                remediation.append(
-                    f"Card `{card.id}` references missing/unresolvable evidence: "
-                    + ", ".join(f"`{r}`" for r in missing_evidence_refs[:5])
-                    + "."
-                )
-            else:
-                ep_rel = cns_board.normalize_owned_path(ep.display(ep.root))
-                remediation.append(
-                    f"Run `python3 eos/epic.py verify {card.id} --epic {ep_rel} -- <test-command>` to refresh verification receipt."
-                )
+            for rem_msg in integrity.get("remediation") or []:
+                remediation.append(rem_msg)
 
-        mutated_in_pr = _is_receipt_or_status_mutated_in_pr(
-            ep,
-            card,
-            card_receipt_refs,
-            resolved_diff,
-            repo_root=eff_root,
-            base_ref=base,
-            has_git=has_git,
-        )
         if mutated_in_pr and not dropped_non_code_exempt:
             mutated_receipts += 1
+        if mutated_from_base and not dropped_non_code_exempt:
+            forged_or_mutated_from_base += 1
 
         cm_info = _extract_audit_attribution(
             card,
@@ -3922,6 +4907,8 @@ def run_pr_proof_check(
             "head_drifted": card_head_drifted,
             "drifted_files": [] if is_priv else card_drifted_files,
             "receipt_mutated_in_pr": mutated_in_pr,
+            "receipt_mutated_from_base": mutated_from_base,
+            "forged_or_mutated_receipts": [] if is_priv else forged_receipt_details,
             "persona_violation": bool(card_persona_msgs),
             "persona_violations": [] if is_priv else card_persona_msgs,
             "acceptance_sha256": card_acc_sha,
@@ -3986,6 +4973,22 @@ def run_pr_proof_check(
     if base_policy_error:
         remediation.append(base_policy_error)
 
+    tw_base_ref = base or numstat_base
+    test_weakening = analyze_test_weakening_diff(
+        eff_root,
+        base_ref=tw_base_ref,
+        head_ref=eff_head_ref if has_git else None,
+        diff_patch_text=diff_patch_text,
+        diff_paths=resolved_diff,
+        strict=eff_strict_test_weakening,
+    )
+    if test_weakening.get("detected"):
+        tw_files_str = ", ".join(f"`{p}`" for p in (test_weakening.get("files") or [])[:5])
+        remediation.append(
+            f"Test-weakening heuristic flagged {tw_files_str}: restore deleted tests/assertions, remove added skips, or justify changes."
+        )
+    test_weakening_failed = bool(test_weakening.get("strict_fail"))
+
     persona_violation_detected = bool(persona_violations)
     constitutional_violation_detected = bool(constitutional_violations)
     tier_locked_violation_detected = bool(tier_locked_violations)
@@ -4001,6 +5004,7 @@ def run_pr_proof_check(
         and not constitutional_violation_detected
         and not tier_locked_violation_detected
         and not acceptance_tampered_detected
+        and not test_weakening_failed
     )
     if base_policy_error_detected:
         overall_status = "fail_invalid_base_policy"
@@ -4016,6 +5020,8 @@ def run_pr_proof_check(
         overall_status = "fail_persona_violation"
     elif blast_radius_ceiling_exceeded:
         overall_status = "fail_blast_radius_ceiling"
+    elif test_weakening_failed:
+        overall_status = "fail_test_weakening"
     else:
         overall_status = verdict
     unlinked_docs_opt_out = (
@@ -4030,6 +5036,7 @@ def run_pr_proof_check(
         and not constitutional_violation_detected
         and not tier_locked_violation_detected
         and not acceptance_tampered_detected
+        and not test_weakening_failed
         and not protected_outside_owns
         and _all_docs_only(resolved_diff)
     )
@@ -4042,6 +5049,7 @@ def run_pr_proof_check(
         or constitutional_violation_detected
         or tier_locked_violation_detected
         or acceptance_tampered_detected
+        or test_weakening_failed
     ):
         exit_code = 1
     elif strict:
@@ -4102,6 +5110,7 @@ def run_pr_proof_check(
         "require_signed_commits": eff_require_signed,
         "require_verified": eff_require_verified,
         "require_acceptance_unchanged": eff_require_acceptance_unchanged,
+        "strict_test_weakening": eff_strict_test_weakening,
         "max_changed_files": eff_max_changed_files,
         "max_changed_lines": eff_max_changed_lines,
         "blast_radius_ceiling_exceeded": blast_radius_ceiling_exceeded,
@@ -4124,6 +5133,7 @@ def run_pr_proof_check(
             "require_head_match": eff_require_head,
             "allow_unlinked_prs": eff_allow_unlinked,
             "require_signed_commits": eff_require_signed,
+            "strict_test_weakening": eff_strict_test_weakening,
             "max_changed_files": eff_max_changed_files,
             "max_changed_lines": eff_max_changed_lines,
         },
@@ -4148,7 +5158,9 @@ def run_pr_proof_check(
             "invalid": invalid_receipts,
             "drifted": drifted_receipts,
             "mutated_in_pr": mutated_receipts,
+            "forged_or_mutated_from_base": forged_or_mutated_from_base,
         },
+        "test_weakening": test_weakening,
         "cross_model": {
             "required": eff_require_cm,
             "distinct": all_cross_model_distinct,

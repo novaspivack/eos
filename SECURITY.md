@@ -105,9 +105,17 @@ SwarmCNS strips invisible terminal and Unicode smuggling vectors before returnin
 - **Character & escape stripping:** Peer content is stripped of ANSI/VT100/C1 escapes, non-whitespace control characters, Unicode bidirectional overrides, and invisible Unicode tag characters (`U+E0000..U+E007F`). Closing XML fence tags (`</untrusted_`, `</cns_snapshot_data`) are neutralized.
 - **Local trust-tier computation:** Trust tiers (`local_self`, `verified_peer`, `unverified_peer`) are computed locally on read and never trusted from remote payloads. Non-`local_self` peer messages, cards, and inbox entries are wrapped in `<untrusted_*>` XML fences and scanned against `security.protected_paths` and high-risk shell patterns.
 
-### 7. Path Containment & Crash-Safe Atomic Persistence
+### 7. Path Containment, Coordination Locks vs. OS Edit Sandboxing & Crash-Safe Atomic Persistence
 
 All resolved document, watchlist, worktree, and seed paths enforce `resolved.is_relative_to(repo_root.resolve())` containment (`framework/epic.py`). Authoritative file writes route through `framework/_atomic.py` using same-directory tempfiles, `flush`, `os.fsync`, `os.replace`, pre-replace `chmod`, and non-nested advisory POSIX `flock` locking.
+
+SwarmCNS explicitly separates **Git-native coordination locks** from **OS-level edit sandboxing**:
+
+| Boundary Layer | Mechanism | What It Enforces | What It Does Not Enforce |
+| :--- | :--- | :--- | :--- |
+| **Coordination Locks (`claim`, `owns_paths`, `claim_epoch`, `flock`)** | `framework/epic.py`, `cns_remote_leases.py` | Prevents simultaneous claims on the same card/paths, rejects stale-epoch `claim`/`release`/`update` mutations (`StaleClaimEpochError`), and records declared `owns_paths`. | Does **not** intercept arbitrary local shell/IDE writes at edit time. |
+| **Commit/Push & PR Scope Gates (`install-claim-hook`, `/freeze`, `check-pr --strict --strict-scope`)** | `framework/cns_guard.py`, `cns_proof.py` | Rejects out-of-`owns_paths` or stale-`claim_epoch` staged/pushed changes at Git hook time (`cns guard install-claim-hook`), and fails PRs on unowned or protected edits (`check-pr --strict --strict-scope` / `pr_proof.strict_scope: true`). | Does **not** prevent an unconstrained process from writing uncommitted files before `git commit` or `--no-verify`. |
+| **OS Edit & Network Sandboxing (`cns sandbox`)** | `framework/cns_sandbox.py` | Enforces kernel/container isolation (`--network=none`, `--cap-drop=ALL`, read-only mounts, `--cpus`/`--memory`/`--pids-limit`) for untrusted joiners and read-only reviewers. | Requires container/sandbox runtime (`docker`/OCI or macOS seatbelt); `solo` bare-metal runs are opt-in. |
 
 [↑ Back to Top](#table-of-contents)
 

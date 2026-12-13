@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import contextlib
 from datetime import datetime, timezone
+import fnmatch
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -1771,7 +1772,725 @@ def check_mcp_sibling_configs(repo_root: Path | str) -> dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------------------
+# 5. Claim-Scope & Claim-Epoch Git Hook Installer (S1-06)
+# ---------------------------------------------------------------------------
+
+CLAIM_HOOK_START = "# >>> cns-claim-edit-hook >>>"
+CLAIM_HOOK_END = "# <<< cns-claim-edit-hook <<<"
+_VALID_CLAIM_HOOK_MODES: tuple[str, ...] = ("pre-commit", "pre-push", "both")
+_CLAIM_SCAN_SKIP_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".hg",
+        ".svn",
+        ".venv",
+        "venv",
+        "node_modules",
+        "__pycache__",
+        ".pytest_cache",
+        ".cns-local",
+        ".eos-local",
+        ".cns-site",
+        ".eos-site",
+        ".cns-board",
+        ".eos-board",
+        ".lake",
+    }
+)
+
+
+def _normalize_claim_relpath(raw: str) -> str:
+    s = str(raw or "").strip().replace("\\", "/")
+    while s.startswith("./"):
+        s = s[2:]
+    s = posixpath.normpath(s) if s else ""
+    if s in (".", ""):
+        return ""
+    if s.startswith("/"):
+        s = s.lstrip("/")
+    return s.rstrip("/")
+
+
+def _is_cns_claim_metadata_path(rel_path: str) -> bool:
+    norm = _normalize_claim_relpath(rel_path)
+    if not norm:
+        return True
+    wrapped = f"/{norm}"
+    return (
+        "/_cns/" in wrapped
+        or norm.startswith("_cns/")
+        or "/_eos/" in wrapped
+        or norm.startswith("_eos/")
+    )
+
+
+def _match_claim_glob(path_str: str, pattern: str) -> bool:
+    norm_p = _normalize_claim_relpath(path_str)
+    norm_pat = _normalize_claim_relpath(pattern)
+    if not norm_p or not norm_pat:
+        return False
+    if norm_p == norm_pat:
+        return True
+    if not any(ch in norm_pat for ch in ("*", "?", "[")):
+        return norm_p.startswith(norm_pat + "/")
+    if "**" not in norm_pat:
+        return fnmatch.fnmatchcase(norm_p, norm_pat)
+    # Translate glob with '**' into anchored regex
+    regex_parts: list[str] = ["^"]
+    idx = 0
+    n = len(norm_pat)
+    while idx < n:
+        ch = norm_pat[idx]
+        if ch == "*":
+            if idx + 1 < n and norm_pat[idx + 1] == "*":
+                if idx + 2 < n and norm_pat[idx + 2] == "/":
+                    regex_parts.append("(?:.*/)?")
+                    idx += 3
+                    continue
+                regex_parts.append(".*")
+                idx += 2
+                continue
+            regex_parts.append("[^/]*")
+        elif ch == "?":
+            regex_parts.append("[^/]")
+        else:
+            regex_parts.append(re.escape(ch))
+        idx += 1
+    regex_parts.append("$")
+    return bool(re.match("".join(regex_parts), norm_p))
+
+
+def _unquote_yaml_scalar(raw: str) -> str:
+    s = str(raw or "").strip()
+    if len(s) >= 2 and ((s[0] == '"' and s[-1] == '"') or (s[0] == "'" and s[-1] == "'")):
+        return s[1:-1]
+    return s
+
+
+def _parse_card_frontmatter_pure(text: str) -> dict[str, Any]:
+    """Pure-stdlib YAML frontmatter parser for claim_epoch / status / agent / owns_paths."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+    if end_idx is None:
+        return {}
+    fm_lines = lines[1:end_idx]
+    out: dict[str, Any] = {}
+    i = 0
+    while i < len(fm_lines):
+        raw_ln = fm_lines[i]
+        stripped = raw_ln.strip()
+        if not stripped or stripped.startswith("#") or raw_ln.startswith((" ", "\t")):
+            i += 1
+            continue
+        if ":" not in raw_ln:
+            i += 1
+            continue
+        key_part, val_part = raw_ln.split(":", 1)
+        key = key_part.strip()
+        val = val_part.strip()
+        if val.startswith("[") and val.endswith("]"):
+            inner = val[1:-1].strip()
+            items = [_unquote_yaml_scalar(p) for p in inner.split(",") if _unquote_yaml_scalar(p)] if inner else []
+            out[key] = items
+            i += 1
+            continue
+        if val == "" or val.startswith("#"):
+            # Possibly block list
+            block_items: list[str] = []
+            j = i + 1
+            while j < len(fm_lines):
+                sub = fm_lines[j]
+                sub_st = sub.strip()
+                if not sub_st or sub_st.startswith("#"):
+                    j += 1
+                    continue
+                if sub.startswith((" ", "\t")) and sub_st.startswith("- "):
+                    item_val = _unquote_yaml_scalar(sub_st[2:].strip())
+                    if item_val:
+                        block_items.append(item_val)
+                    j += 1
+                    continue
+                break
+            out[key] = block_items if block_items else ""
+            i = j
+            continue
+        out[key] = _unquote_yaml_scalar(val)
+        i += 1
+    return out
+
+
+def _scan_claim_cards_pure(root: Path) -> list[dict[str, Any]]:
+    """Walk ``root`` without subprocesses to collect work cards with status/agent/claim_epoch/owns_paths."""
+    cards: list[dict[str, Any]] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if d not in _CLAIM_SCAN_SKIP_DIRS)
+        cur = Path(dirpath)
+        if cur.name != "work" or cur.parent.name not in ("_cns", "_eos"):
+            continue
+        epic_dir = cur.parent.parent
+        epic_name = epic_dir.name
+        for fn in sorted(filenames):
+            if not fn.endswith(".md"):
+                continue
+            fp = cur / fn
+            if fp.is_symlink():
+                continue
+            try:
+                resolved = fp.resolve()
+                if not resolved.is_relative_to(root) or not fp.is_file():
+                    continue
+                txt = fp.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            fm = _parse_card_frontmatter_pure(txt)
+            cid = str(fm.get("id") or fp.stem).strip()
+            status = str(fm.get("status") or "").strip().lower()
+            agent = str(fm.get("agent") or fm.get("owner") or "").strip()
+            raw_ep = fm.get("claim_epoch")
+            try:
+                claim_epoch = int(str(raw_ep).strip()) if raw_ep not in (None, "") else 0
+            except ValueError:
+                claim_epoch = 0
+            raw_owns = fm.get("owns_paths")
+            owns_paths = (
+                [_normalize_claim_relpath(x) for x in raw_owns if _normalize_claim_relpath(x)]
+                if isinstance(raw_owns, list)
+                else []
+            )
+            try:
+                card_rel = fp.relative_to(root).as_posix()
+            except ValueError:
+                card_rel = fn
+            cards.append(
+                {
+                    "id": cid,
+                    "epic": epic_name,
+                    "status": status,
+                    "agent": agent,
+                    "claim_epoch": claim_epoch,
+                    "owns_paths": owns_paths,
+                    "card_rel": card_rel,
+                }
+            )
+    return cards
+
+
+def _load_reservations_pure(root: Path) -> dict[str, dict[str, Any]]:
+    for bname in (".cns-board", ".eos-board"):
+        bdir = root / bname
+        if bdir.is_symlink() or not bdir.is_dir():
+            continue
+        rpath = bdir / "reservations.json"
+        if rpath.is_symlink() or not rpath.is_file():
+            continue
+        try:
+            data = json.loads(rpath.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, Mapping):
+            res_map = data.get("reservations") if isinstance(data.get("reservations"), Mapping) else data
+            if isinstance(res_map, Mapping):
+                return {str(k): dict(v) for k, v in res_map.items() if isinstance(v, Mapping)}
+    return {}
+
+
+def check_staged_claim_scope(
+    repo_root: Path | str,
+    staged_paths: Sequence[str],
+    *,
+    agent: str | None = None,
+    card_id: str | None = None,
+    expected_claim_epoch: int | None = None,
+) -> dict[str, Any]:
+    """Verify staged/changed paths against active card claims' ``owns_paths`` and ``claim_epoch``.
+
+    Pure-Python (zero ``subprocess`` calls). Used directly by tests/CLI and mirrored
+    by the opt-in Git hook installed via ``install_claim_hook()``.
+    """
+    root = _resolve_safe_repo_root(repo_root)
+    norm_staged = [p for p in (_normalize_claim_relpath(x) for x in staged_paths) if p]
+    if not norm_staged:
+        return {
+            "ok": True,
+            "reason": "no staged files",
+            "active_claims": [],
+            "out_of_scope_paths": [],
+            "stale_epoch_errors": [],
+        }
+
+    all_cards = _scan_claim_cards_pure(root)
+    active_claims = [c for c in all_cards if c["status"] == "in_progress"]
+    reservations = _load_reservations_pure(root)
+
+    eff_agent = str(agent if agent is not None else (os.environ.get("CNS_AGENT_ID") or os.environ.get("EOS_AGENT_ID") or "")).strip()
+    eff_card = str(card_id if card_id is not None else (os.environ.get("CNS_CARD_ID") or os.environ.get("EOS_CARD_ID") or "")).strip()
+    eff_epoch = expected_claim_epoch
+    if eff_epoch is None:
+        raw_env_ep = str(os.environ.get("CNS_CLAIM_EPOCH") or os.environ.get("EOS_CLAIM_EPOCH") or "").strip()
+        if raw_env_ep:
+            try:
+                eff_epoch = int(raw_env_ep)
+            except ValueError:
+                return {
+                    "ok": False,
+                    "reason": f"Invalid CNS_CLAIM_EPOCH value {raw_env_ep!r}; expected integer.",
+                    "active_claims": active_claims,
+                    "out_of_scope_paths": [],
+                    "stale_epoch_errors": [f"invalid claim_epoch {raw_env_ep!r}"],
+                }
+
+    stale_epoch_errors: list[str] = []
+    target_claims: list[dict[str, Any]] = []
+
+    if eff_card:
+        matched_cards = [c for c in all_cards if c["id"] == eff_card or f"{c['epic']}/{c['id']}" == eff_card]
+        if not matched_cards:
+            stale_epoch_errors.append(f"Target card {eff_card!r} not found.")
+        else:
+            for mc in matched_cards:
+                if mc["status"] != "in_progress":
+                    stale_epoch_errors.append(
+                        f"Card {mc['id']} is not active (status={mc['status']}, claim_epoch={mc['claim_epoch']}, holder={mc['agent'] or 'none'})."
+                    )
+                if eff_agent and mc["agent"] and mc["agent"] != eff_agent:
+                    stale_epoch_errors.append(
+                        f"Card {mc['id']} is held by {mc['agent']!r}, not {eff_agent!r} (claim_epoch={mc['claim_epoch']})."
+                    )
+                if eff_epoch is not None and mc["claim_epoch"] != eff_epoch:
+                    stale_epoch_errors.append(
+                        f"StaleClaimEpochError on {mc['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={mc['claim_epoch']} (holder={mc['agent'] or 'none'})."
+                    )
+                target_claims.append(mc)
+    elif eff_agent:
+        agent_claims = [c for c in active_claims if c["agent"] == eff_agent]
+        if eff_epoch is not None:
+            if not agent_claims:
+                stale_epoch_errors.append(
+                    f"StaleClaimEpochError: agent {eff_agent!r} holds no active claim matching claim_epoch={eff_epoch}."
+                )
+            else:
+                for ac in agent_claims:
+                    if ac["claim_epoch"] != eff_epoch:
+                        stale_epoch_errors.append(
+                            f"StaleClaimEpochError on {ac['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={ac['claim_epoch']} (holder={ac['agent'] or 'none'})."
+                        )
+        target_claims = agent_claims if agent_claims else active_claims
+    else:
+        target_claims = active_claims
+        if eff_epoch is not None:
+            if not active_claims:
+                stale_epoch_errors.append(
+                    f"StaleClaimEpochError: expected claim_epoch={eff_epoch}, but no active claimed card exists."
+                )
+            elif all(c["claim_epoch"] != eff_epoch for c in active_claims):
+                epochs_str = ", ".join(f"{c['id']}={c['claim_epoch']}" for c in active_claims[:5])
+                stale_epoch_errors.append(
+                    f"StaleClaimEpochError: expected claim_epoch={eff_epoch}, live claim_epoch(s): {epochs_str}."
+                )
+
+    # Check board card reservations for stale epochs
+    for rkey, rval in reservations.items():
+        if not rkey.startswith("card:"):
+            continue
+        res_ep = rval.get("claim_epoch")
+        if isinstance(res_ep, int) and res_ep > 0:
+            sub = rkey[len("card:") :]
+            for tc in target_claims:
+                if sub == f"{tc['epic']}/{tc['id']}" or sub == tc["id"]:
+                    if res_ep != tc["claim_epoch"]:
+                        stale_epoch_errors.append(
+                            f"StaleClaimEpochError in board reservation for {tc['id']}: reservation claim_epoch={res_ep} != live card claim_epoch={tc['claim_epoch']}."
+                        )
+
+    if stale_epoch_errors:
+        return {
+            "ok": False,
+            "reason": stale_epoch_errors[0],
+            "active_claims": target_claims,
+            "out_of_scope_paths": [],
+            "stale_epoch_errors": stale_epoch_errors,
+        }
+
+    if not target_claims:
+        return {
+            "ok": True,
+            "reason": "no active claims",
+            "active_claims": [],
+            "out_of_scope_paths": [],
+            "stale_epoch_errors": [],
+        }
+
+    # Check non-metadata staged files against target_claims owns_paths
+    combined_owns: list[str] = []
+    for tc in target_claims:
+        for pat in tc["owns_paths"]:
+            if pat not in combined_owns:
+                combined_owns.append(pat)
+
+    non_meta = [p for p in norm_staged if not _is_cns_claim_metadata_path(p)]
+    out_of_scope = [
+        p for p in non_meta if not any(_match_claim_glob(p, pat) for pat in combined_owns)
+    ]
+    if out_of_scope:
+        claims_desc = ", ".join(f"{c['id']} (epoch={c['claim_epoch']}, owns={c['owns_paths']})" for c in target_claims[:4])
+        reason = (
+            f"Staged edit(s) outside active claim owns_paths ({', '.join(out_of_scope[:5])}); "
+            f"active claim(s): {claims_desc}. Unstage out-of-scope files or update card owns_paths."
+        )
+        return {
+            "ok": False,
+            "reason": reason,
+            "active_claims": target_claims,
+            "out_of_scope_paths": out_of_scope,
+            "stale_epoch_errors": [],
+        }
+
+    return {
+        "ok": True,
+        "reason": "all staged paths within active claim owns_paths and claim_epoch valid",
+        "active_claims": target_claims,
+        "out_of_scope_paths": [],
+        "stale_epoch_errors": [],
+    }
+
+
+def _resolve_git_hooks_dir_pure(root: Path) -> Path:
+    dot_git = root / ".git"
+    if os.path.islink(str(dot_git)) or dot_git.is_symlink():
+        res = dot_git.resolve()
+        if not res.is_dir():
+            raise GuardStorageError(f"Symlinked .git does not point to a directory: {dot_git}")
+        git_dir = res
+    elif dot_git.is_dir():
+        git_dir = dot_git.resolve()
+    elif dot_git.is_file():
+        raw_txt = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+        if not raw_txt.startswith("gitdir:"):
+            raise GuardStorageError(f"Malformed .git pointer file: {dot_git}")
+        raw_target = raw_txt.split(":", 1)[1].strip()
+        cand = Path(raw_target)
+        git_dir = cand.resolve() if cand.is_absolute() else (root / cand).resolve()
+        commondir_file = git_dir / "commondir"
+        if commondir_file.is_file():
+            cd_raw = commondir_file.read_text(encoding="utf-8", errors="replace").strip()
+            cd_path = Path(cd_raw)
+            git_dir = cd_path.resolve() if cd_path.is_absolute() else (git_dir / cd_path).resolve()
+    else:
+        raise GuardStorageError(f"Not a Git repository (missing .git): {root}")
+    return git_dir / "hooks"
+
+
+def _build_claim_hook_block(mode: str) -> str:
+    py_exe = os.environ.get("PYTHON") or ""
+    if not py_exe:
+        import sys as _sys
+
+        py_exe = _sys.executable or "/usr/bin/python3"
+    q_py = shlex.quote(str(Path(py_exe).resolve()) if py_exe else "/usr/bin/python3")
+    hook_mode = "pre-push" if mode == "pre-push" else "pre-commit"
+    py_lines = [
+        "import fnmatch, json, os, posixpath, re, subprocess, sys",
+        "from pathlib import Path",
+        "root = Path(os.environ['CNS_REPO_ROOT']).resolve()",
+        "mode = os.environ.get('CNS_HOOK_MODE', 'pre-commit')",
+        "SKIP = {'.git','.hg','.svn','.venv','venv','node_modules','__pycache__','.pytest_cache','.cns-local','.eos-local','.cns-site','.eos-site','.cns-board','.eos-board','.lake'}",
+        "def norm_p(raw):",
+        "    s = str(raw or '').strip().replace('\\\\', '/')",
+        "    while s.startswith('./'): s = s[2:]",
+        "    s = posixpath.normpath(s) if s else ''",
+        "    return '' if s in ('.', '') else s.lstrip('/').rstrip('/')",
+        "def is_meta(rel):",
+        "    n = norm_p(rel)",
+        "    w = '/' + n",
+        "    return not n or '/_cns/' in w or n.startswith('_cns/') or '/_eos/' in w or n.startswith('_eos/')",
+        "def match_glob(p, pat):",
+        "    np, npat = norm_p(p), norm_p(pat)",
+        "    if not np or not npat: return False",
+        "    if np == npat: return True",
+        "    if not any(c in npat for c in '*?['): return np.startswith(npat + '/')",
+        "    if '**' not in npat: return fnmatch.fnmatchcase(np, npat)",
+        "    out, i, n = ['^'], 0, len(npat)",
+        "    while i < n:",
+        "        c = npat[i]",
+        "        if c == '*':",
+        "            if i + 1 < n and npat[i+1] == '*':",
+        "                if i + 2 < n and npat[i+2] == '/': out.append('(?:.*/)?'); i += 3; continue",
+        "                out.append('.*'); i += 2; continue",
+        "            out.append('[^/]*')",
+        "        elif c == '?': out.append('[^/]')",
+        "        else: out.append(re.escape(c))",
+        "        i += 1",
+        "    return bool(re.match(''.join(out) + '$', np))",
+        "def unq(v):",
+        "    s = str(v or '').strip()",
+        "    return s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in ('\"', \"'\") else s",
+        "def parse_fm(txt):",
+        "    lines = txt.splitlines()",
+        "    if not lines or lines[0].strip() != '---': return {}",
+        "    end = next((i for i in range(1, len(lines)) if lines[i].strip() == '---'), None)",
+        "    if end is None: return {}",
+        "    fm, out, i = lines[1:end], {}, 0",
+        "    while i < len(fm):",
+        "        ln = fm[i]; st = ln.strip()",
+        "        if not st or st.startswith('#') or ln.startswith((' ', '\\t')) or ':' not in ln: i += 1; continue",
+        "        k, v = ln.split(':', 1); k, v = k.strip(), v.strip()",
+        "        if v.startswith('[') and v.endswith(']'):",
+        "            inn = v[1:-1].strip()",
+        "            out[k] = [unq(x) for x in inn.split(',') if unq(x)] if inn else []",
+        "            i += 1; continue",
+        "        if v == '' or v.startswith('#'):",
+        "            items, j = [], i + 1",
+        "            while j < len(fm):",
+        "                sub = fm[j]; sst = sub.strip()",
+        "                if not sst or sst.startswith('#'): j += 1; continue",
+        "                if sub.startswith((' ', '\\t')) and sst.startswith('- '):",
+        "                    iv = unq(sst[2:].strip())",
+        "                    if iv: items.append(iv)",
+        "                    j += 1; continue",
+        "                break",
+        "            out[k] = items if items else ''; i = j; continue",
+        "        out[k] = unq(v); i += 1",
+        "    return out",
+        "def git_paths():",
+        "    if mode == 'pre-push':",
+        "        stdin_lines = [ln.strip() for ln in sys.stdin.read().splitlines() if ln.strip()]",
+        "        paths = []",
+        "        for ln in stdin_lines:",
+        "            parts = ln.split()",
+        "            if len(parts) < 4: continue",
+        "            _, lsha, _, rsha = parts[:4]",
+        "            if re.fullmatch(r'0+', lsha): continue",
+        "            if re.fullmatch(r'0+', rsha):",
+        "                cmd = ['git', '-C', str(root), 'diff-tree', '--no-commit-id', '--name-only', '-r', '--root', '-z', lsha]",
+        "            else:",
+        "                cmd = ['git', '-C', str(root), 'diff', '--no-renames', '--name-only', '-z', f'{rsha}..{lsha}']",
+        "            p = subprocess.run(cmd, capture_output=True, check=False)",
+        "            if p.returncode == 0:",
+        "                for ch in p.stdout.split(b'\\x00'):",
+        "                    if ch:",
+        "                        np = norm_p(ch.decode('utf-8', 'replace'))",
+        "                        if np and np not in paths: paths.append(np)",
+        "        return paths",
+        "    p = subprocess.run(['git', '-C', str(root), '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMRTUXB', '-z'], capture_output=True, check=False)",
+        "    if p.returncode != 0:",
+        "        sys.stderr.write('ERROR [cns-claim-hook]: git diff --cached failed\\n')",
+        "        sys.exit(1)",
+        "    return [norm_p(c.decode('utf-8', 'replace')) for c in p.stdout.split(b'\\x00') if c and norm_p(c.decode('utf-8', 'replace'))]",
+        "staged = git_paths()",
+        "if not staged: sys.exit(0)",
+        "all_cards = []",
+        "for dp, dns, fns in os.walk(root, followlinks=False):",
+        "    dns[:] = sorted(d for d in dns if d not in SKIP)",
+        "    cur = Path(dp)",
+        "    if cur.name != 'work' or cur.parent.name not in ('_cns', '_eos'): continue",
+        "    ep_name = cur.parent.parent.name",
+        "    for fn in sorted(fns):",
+        "        if not fn.endswith('.md'): continue",
+        "        fp = cur / fn",
+        "        if fp.is_symlink(): continue",
+        "        try: fm = parse_fm(fp.read_text(encoding='utf-8', errors='replace'))",
+        "        except OSError: continue",
+        "        raw_ep = fm.get('claim_epoch')",
+        "        try: ep_num = int(str(raw_ep).strip()) if raw_ep not in (None, '') else 0",
+        "        except ValueError: ep_num = 0",
+        "        owns = [norm_p(x) for x in (fm.get('owns_paths') if isinstance(fm.get('owns_paths'), list) else []) if norm_p(x)]",
+        "        all_cards.append({'id': str(fm.get('id') or fp.stem).strip(), 'epic': ep_name, 'status': str(fm.get('status') or '').strip().lower(), 'agent': str(fm.get('agent') or fm.get('owner') or '').strip(), 'claim_epoch': ep_num, 'owns_paths': owns, 'card_rel': fp.relative_to(root).as_posix()})",
+        "active = [c for c in all_cards if c['status'] == 'in_progress']",
+        "eff_agent = str(os.environ.get('CNS_AGENT_ID') or os.environ.get('EOS_AGENT_ID') or '').strip()",
+        "eff_card = str(os.environ.get('CNS_CARD_ID') or os.environ.get('EOS_CARD_ID') or '').strip()",
+        "raw_env_ep = str(os.environ.get('CNS_CLAIM_EPOCH') or os.environ.get('EOS_CLAIM_EPOCH') or '').strip()",
+        "eff_epoch = None",
+        "if raw_env_ep:",
+        "    try: eff_epoch = int(raw_env_ep)",
+        "    except ValueError:",
+        "        sys.stderr.write(f'ERROR [cns-claim-hook]: invalid CNS_CLAIM_EPOCH={raw_env_ep!r}\\n'); sys.exit(1)",
+        "errs = []",
+        "targets = []",
+        "if eff_card:",
+        "    matched = [c for c in all_cards if c['id'] == eff_card or f\"{c['epic']}/{c['id']}\" == eff_card]",
+        "    if not matched: errs.append(f'Target card {eff_card!r} not found.')",
+        "    for mc in matched:",
+        "        if mc['status'] != 'in_progress': errs.append(f\"Card {mc['id']} is not active (status={mc['status']}, claim_epoch={mc['claim_epoch']}, holder={mc['agent'] or 'none'}).\")",
+        "        if eff_agent and mc['agent'] and mc['agent'] != eff_agent: errs.append(f\"Card {mc['id']} is held by {mc['agent']!r}, not {eff_agent!r} (claim_epoch={mc['claim_epoch']}).\")",
+        "        if eff_epoch is not None and mc['claim_epoch'] != eff_epoch: errs.append(f\"StaleClaimEpochError on {mc['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={mc['claim_epoch']} (holder={mc['agent'] or 'none'}).\")",
+        "        targets.append(mc)",
+        "elif eff_agent:",
+        "    ac = [c for c in active if c['agent'] == eff_agent]",
+        "    if eff_epoch is not None:",
+        "        if not ac: errs.append(f'StaleClaimEpochError: agent {eff_agent!r} holds no active claim matching claim_epoch={eff_epoch}.')",
+        "        for c in ac:",
+        "            if c['claim_epoch'] != eff_epoch: errs.append(f\"StaleClaimEpochError on {c['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={c['claim_epoch']} (holder={c['agent'] or 'none'}).\")",
+        "    targets = ac if ac else active",
+        "else:",
+        "    targets = active",
+        "    if eff_epoch is not None:",
+        "        if not active: errs.append(f'StaleClaimEpochError: expected claim_epoch={eff_epoch}, but no active claimed card exists.')",
+        "        elif all(c['claim_epoch'] != eff_epoch for c in active):",
+        "            errs.append(f'StaleClaimEpochError: expected claim_epoch={eff_epoch}, live claim_epoch(s): ' + ', '.join(f\"{c['id']}={c['claim_epoch']}\" for c in active[:5]))",
+        "for bname in ('.cns-board', '.eos-board'):",
+        "    rp = root / bname / 'reservations.json'",
+        "    if rp.is_file() and not rp.is_symlink():",
+        "        try: rdata = json.loads(rp.read_text(encoding='utf-8', errors='replace'))",
+        "        except Exception: rdata = {}",
+        "        rmap = rdata.get('reservations') if isinstance(rdata, dict) and isinstance(rdata.get('reservations'), dict) else (rdata if isinstance(rdata, dict) else {})",
+        "        for rk, rv in rmap.items():",
+        "            if not str(rk).startswith('card:') or not isinstance(rv, dict): continue",
+        "            rep = rv.get('claim_epoch')",
+        "            if isinstance(rep, int) and rep > 0:",
+        "                sub = str(rk)[5:]",
+        "                for tc in targets:",
+        "                    if sub in (f\"{tc['epic']}/{tc['id']}\", tc['id']) and rep != tc['claim_epoch']:",
+        "                        errs.append(f\"StaleClaimEpochError in board reservation for {tc['id']}: reservation claim_epoch={rep} != live card claim_epoch={tc['claim_epoch']}.\")",
+        "if errs:",
+        "    sys.stderr.write('ERROR [cns-claim-hook]: ' + errs[0] + '\\n')",
+        "    sys.exit(1)",
+        "if not targets: sys.exit(0)",
+        "owns = []",
+        "for tc in targets:",
+        "    for pat in tc['owns_paths']:",
+        "        if pat not in owns: owns.append(pat)",
+        "oos = [p for p in staged if not is_meta(p) and not any(match_glob(p, pat) for pat in owns)]",
+        "if oos:",
+        "    desc = ', '.join(f\"{c['id']}(epoch={c['claim_epoch']})\" for c in targets[:4])",
+        "    sys.stderr.write(f\"ERROR [cns-claim-hook]: edit(s) outside active claim owns_paths: {', '.join(oos[:8])}. Active claim(s): {desc}. Unstage out-of-scope files or update card owns_paths.\\n\")",
+        "    sys.exit(1)",
+    ]
+    q_py_script = shlex.quote("\n".join(py_lines))
+    lines = [
+        CLAIM_HOOK_START,
+        f"# Enforces active claim owns_paths and claim_epoch ({hook_mode})",
+        f'_cns_hook_mode="{hook_mode}"',
+        '_cns_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"',
+        '_cns_py=""',
+        'if command -v python3 >/dev/null 2>&1; then',
+        '  _cns_py="$(command -v python3)"',
+        f"elif [ -x {q_py} ]; then",
+        f"  _cns_py={q_py}",
+        "fi",
+        'if [ -z "$_cns_py" ]; then',
+        '  echo "ERROR [cns-claim-hook]: python3 not found (failing closed)" >&2',
+        "  exit 1",
+        "fi",
+        f'CNS_HOOK_MODE="$_cns_hook_mode" CNS_REPO_ROOT="$_cns_repo_root" "$_cns_py" -c {q_py_script}',
+        "if [ $? -ne 0 ]; then exit 1; fi",
+        CLAIM_HOOK_END,
+    ]
+    return "\n".join(lines)
+
+
+def _write_hook_0755(hook_path: Path, text: str) -> None:
+    hook_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, raw_tmp = tempfile.mkstemp(prefix=".cns-hook.", suffix=".tmp", dir=str(hook_path.parent))
+    tmp_path = Path(raw_tmp)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        if os.name != "nt":
+            os.chmod(tmp_path, 0o755)
+        os.replace(tmp_path, hook_path)
+        if os.name != "nt":
+            os.chmod(hook_path, 0o755)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+
+
+def install_claim_hook(
+    repo_root: Path | str,
+    *,
+    hook: str = "pre-commit",
+    force: bool = False,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Opt-in installer for SwarmCNS ``pre-commit`` / ``pre-push`` claim-scope & claim-epoch Git hooks.
+
+    Idempotently inserts or updates a delimited pure-Python/POSIX block checking
+    staged/pushed files against active claimed cards' ``owns_paths`` and ``claim_epoch``.
+    Refuses symlinked hooks and refuses modifying existing unmanaged hooks unless ``force=True``.
+    """
+    hook_mode = str(hook or "pre-commit").strip().lower()
+    if hook_mode not in _VALID_CLAIM_HOOK_MODES:
+        raise GuardError(f"Invalid hook {hook!r}; expected one of {', '.join(_VALID_CLAIM_HOOK_MODES)}")
+
+    root = _resolve_safe_repo_root(repo_root)
+    hooks_dir = _resolve_git_hooks_dir_pure(root)
+    targets = ["pre-commit", "pre-push"] if hook_mode == "both" else [hook_mode]
+    installed: list[dict[str, str]] = []
+
+    for target_hook in targets:
+        hook_path = hooks_dir / target_hook
+        block = _build_claim_hook_block(target_hook)
+        if os.path.islink(str(hook_path)) or hook_path.is_symlink():
+            raise GuardStorageError(f"Refusing symlinked git hook: {hook_path}")
+        if hook_path.exists():
+            existing = hook_path.read_text(encoding="utf-8", errors="replace")
+            has_start = CLAIM_HOOK_START in existing
+            has_end = CLAIM_HOOK_END in existing
+            if has_start != has_end:
+                raise GuardStorageError(f"Malformed existing cns-claim-edit-hook markers in {hook_path}")
+            if has_start and has_end:
+                s_idx = existing.index(CLAIM_HOOK_START)
+                e_idx = existing.index(CLAIM_HOOK_END) + len(CLAIM_HOOK_END)
+                if e_idx < s_idx:
+                    raise GuardStorageError(f"Reversed cns-claim-edit-hook markers in {hook_path}")
+                updated = existing[:s_idx] + block + existing[e_idx:]
+                if not updated.endswith("\n"):
+                    updated += "\n"
+                action = "unchanged" if updated == existing else "updated"
+            else:
+                is_cns_managed = ("cns-privacy-hook" in existing) or ("eos-privacy-hook" in existing)
+                if existing.strip() and not is_cns_managed and not force:
+                    raise GuardBlockedError(
+                        f"Existing custom git hook at {hook_path}; pass force=True (--force) to append SwarmCNS claim guard."
+                    )
+                body = existing
+                if not body.lstrip().startswith("#!"):
+                    body = "#!/bin/sh\n" + body
+                if body and not body.endswith("\n"):
+                    body += "\n"
+                if body and not body.endswith("\n\n"):
+                    body += "\n"
+                updated = body + block + "\n"
+                action = "appended"
+        else:
+            updated = "#!/bin/sh\n\n" + block + "\n"
+            action = "created"
+
+        if not dry_run and action != "unchanged":
+            _write_hook_0755(hook_path, updated)
+        installed.append(
+            {
+                "hook": target_hook,
+                "path": str(hook_path),
+                "action": f"dry_run:{action}" if dry_run else action,
+            }
+        )
+
+    return {
+        "ok": True,
+        "repo_root": str(root),
+        "hooks_dir": str(hooks_dir),
+        "hook": hook_mode,
+        "dry_run": bool(dry_run),
+        "force": bool(force),
+        "installed": installed,
+    }
+
+
 __all__ = [
+    "CLAIM_HOOK_END",
+    "CLAIM_HOOK_START",
     "DESTRUCTIVE_GUARD_GATE_DECISIONS",
     "GUARD_FREEZE_REL_PATH",
     "GUARD_LOCK_REL_PATH",
@@ -1784,8 +2503,10 @@ __all__ = [
     "check_command_safety",
     "check_mcp_sibling_configs",
     "check_path_against_freeze",
+    "check_staged_claim_scope",
     "evaluate_destructive_guard_gate",
     "freeze_edit_scope",
     "get_freeze_status",
+    "install_claim_hook",
     "unfreeze_edit_scope",
 ]

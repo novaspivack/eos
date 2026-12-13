@@ -4659,6 +4659,10 @@ def scan_repo_stale_evidence(
     require_hashes: bool = False,
     require_committed_receipts: bool = False,
     require_git_head_fresh: bool = False,
+    strict: bool = False,
+    base_ref: str | None = None,
+    head_ref: str | None = None,
+    check_mirror: bool = False,
     warnings_out: list[dict[str, Any]] | None = None,
     epic_mod: Any = None,
 ) -> list[dict[str, Any]]:
@@ -4887,49 +4891,88 @@ def scan_repo_stale_evidence(
                         "rel_path": _rel_display(card.path, root),
                     })
 
-    if require_git_head_fresh and hasattr(epic_mod, "check_receipt_head_drift"):
-        by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
-        for stream_id, ep_dir in epic_targets:
-            if exclude_private:
-                ep_md = cns_config.resolve_epic_meta_dir(ep_dir) / "EPIC.md"
-                ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
-                if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
-                    continue
-            try:
-                ep = epic_mod.load_epic(ep_dir)
-                cards, _ = epic_mod.load_cards(ep)
-            except Exception:
+    # Unified verify-receipt integrity check (cns_proof.check_receipt_integrity):
+    # validates receipt headers/binding/PASS/0/SHA-256, optional Git HEAD & owned_files_sha256,
+    # optional mirror cross-check, and optional base-branch forged/mutated receipt detection.
+    import cns_proof as _cns_proof
+
+    by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
+    for stream_id, ep_dir in epic_targets:
+        if exclude_private:
+            ep_md = cns_config.resolve_epic_meta_dir(ep_dir) / "EPIC.md"
+            ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
+            if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
                 continue
-            for cid, card in cards.items():
-                if card.error or card.status != "done":
+        try:
+            ep = epic_mod.load_epic(ep_dir)
+            cards, _ = epic_mod.load_cards(ep)
+        except Exception:
+            continue
+        for cid, card in cards.items():
+            if card.error or card.status != "done":
+                continue
+            if exclude_private and _card_matches_private_policy(
+                card, privacy_policy, root, cns_priv_mod=_eos_priv
+            ):
+                continue
+            ev_list = card.lst("evidence")
+            if not ev_list:
+                continue
+            has_verify_ref = any(
+                bool(_VERIFY_RECEIPT_NAME_RE.match(Path(cand).name))
+                for raw_r in ev_list
+                for cand in (_evidence_candidate_token(raw_r.strip()),)
+                if cand is not None
+            )
+            if not has_verify_ref:
+                continue
+            integrity = _cns_proof.check_receipt_integrity(
+                root,
+                ep,
+                card,
+                base_ref=base_ref,
+                head_ref=head_ref,
+                strict=bool(strict or require_git_head_fresh or base_ref),
+                require_hashes=require_hashes,
+                require_committed_receipts=require_committed_receipts,
+                require_head_match=bool(require_git_head_fresh),
+                check_mirror=check_mirror,
+                epic_mod=epic_mod,
+            )
+            # In tracked_only mode without require_hashes/require_committed_receipts, gitignored
+            # receipts are intentionally ignored by _check_card_evidence above.
+            if tracked_only and not require_hashes and not require_committed_receipts:
+                if integrity.get("missing_evidence") and not integrity.get("receipts"):
                     continue
-                if exclude_private and _card_matches_private_policy(
-                    card, privacy_policy, root, cns_priv_mod=_eos_priv
-                ):
-                    continue
-                if not card.lst("evidence"):
-                    continue
-                drift = epic_mod.check_receipt_head_drift(ep, card, repo_root=root)
-                if drift.get("drifted"):
-                    uid = f"{ep.name}/{cid}"
-                    drift_reasons = list(drift.get("reasons") or [])
-                    if uid in by_uid:
-                        existing_reasons = list(by_uid[uid].get("reasons") or [])
-                        for r in drift_reasons:
-                            if r not in existing_reasons:
-                                existing_reasons.append(r)
-                        by_uid[uid]["reasons"] = existing_reasons
-                    else:
-                        entry = {
-                            "uid": uid,
-                            "kind": "card",
-                            "epic_id": ep.name,
-                            "stream_id": stream_id,
-                            "title": card.title,
-                            "reasons": drift_reasons,
-                            "rel_path": _rel_display(card.path, root),
-                        }
-                        stale_evidence_out.append(entry)
-                        by_uid[uid] = entry
+            receipt_reasons = [
+                r
+                for r in (integrity.get("reasons") or [])
+                if r and not (
+                    tracked_only
+                    and not require_hashes
+                    and not require_committed_receipts
+                    and "references missing evidence file(s)" in r
+                )
+            ]
+            if not integrity.get("ok") and receipt_reasons:
+                uid = f"{ep.name}/{cid}"
+                if uid in by_uid:
+                    existing_reasons = list(by_uid[uid].get("reasons") or [])
+                    for r in receipt_reasons:
+                        if r not in existing_reasons:
+                            existing_reasons.append(r)
+                    by_uid[uid]["reasons"] = existing_reasons
+                else:
+                    entry = {
+                        "uid": uid,
+                        "kind": "card",
+                        "epic_id": ep.name,
+                        "stream_id": stream_id,
+                        "title": card.title,
+                        "reasons": receipt_reasons,
+                        "rel_path": _rel_display(card.path, root),
+                    }
+                    stale_evidence_out.append(entry)
+                    by_uid[uid] = entry
 
     return stale_evidence_out
