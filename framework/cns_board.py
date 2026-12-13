@@ -6547,15 +6547,17 @@ def _watch_board_wake_on_message(
     events_path = _events_path(bdir)
     presence_path = _presence_path(bdir)
 
+    # Stat BEFORE reading so a concurrent write between stat and read is never
+    # masked by recording a post-write stat signature for pre-write contents.
+    last_ctrl_sig = _file_stat_sig(ctrl_path)
+    last_msgs_sig = _file_stat_sig(msgs_path)
+    last_cursors_sig = _file_stat_sig(cursors_path)
+    last_events_sig = _file_stat_sig(events_path) if wake_on_release else None
     ctrl = _load_control_readonly(ctrl_path)
     messages = _read_messages_readonly(msgs_path)
     cursors = _load_cursors_unlocked(bdir)
     events = _read_events_readonly(events_path) if wake_on_release else []
     presence = _load_presence_unlocked(bdir) if wake_on_release else {}
-    last_ctrl_sig = _file_stat_sig(ctrl_path)
-    last_msgs_sig = _file_stat_sig(msgs_path)
-    last_cursors_sig = _file_stat_sig(cursors_path)
-    last_events_sig = _file_stat_sig(events_path) if wake_on_release else None
     was_paused = bool(ctrl.get("paused"))
     baseline_event_seq = (
         int(since_event_seq)
@@ -6831,12 +6833,12 @@ def watch_board(
     ctrl_path = _control_path(bdir)
     msgs_path = _messages_path(bdir)
 
-    last_ctrl_sig: tuple[int, int, int] | None = None
-    last_msgs_sig: tuple[int, int, int] | None = None
-    ctrl = _load_control_readonly(ctrl_path)
-    messages = _read_messages_readonly(msgs_path)
+    # Stat BEFORE reading so a concurrent write between stat and read never
+    # causes a lost wakeup on the first poll tick.
     last_ctrl_sig = _file_stat_sig(ctrl_path)
     last_msgs_sig = _file_stat_sig(msgs_path)
+    ctrl = _load_control_readonly(ctrl_path)
+    messages = _read_messages_readonly(msgs_path)
 
     def _find_agent_checkin_msg_id(control_state: dict[str, Any]) -> str:
         checkins = control_state.get("checkins")
