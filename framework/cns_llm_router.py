@@ -26,6 +26,8 @@ import contextlib
 import copy
 import dataclasses
 from dataclasses import dataclass, field
+import hmac
+import http.server
 import inspect
 import ipaddress
 import json
@@ -33,6 +35,7 @@ import math
 import os
 from pathlib import Path
 import re
+import secrets
 import socket
 import ssl
 import threading
@@ -2927,6 +2930,484 @@ def summarize_models_status(
     }
 
 
+# ---------------------------------------------------------------------------
+# Opt-In Parent-Process Loopback Token-Isolated LLM Proxy (D-20261213-05)
+# ---------------------------------------------------------------------------
+
+_PROXY_STRIP_REQ_HEADERS: frozenset[str] = frozenset(
+    {
+        "authorization",
+        "x-api-key",
+        "x-cns-run-token",
+        "x-goog-api-key",
+        "host",
+        "content-length",
+        "connection",
+        "accept-encoding",
+        "transfer-encoding",
+    }
+)
+_PROXY_SAFE_FWD_HEADERS: frozenset[str] = frozenset(
+    {
+        "content-type",
+        "accept",
+        "anthropic-version",
+        "anthropic-beta",
+        "openai-beta",
+        "openai-organization",
+        "openai-project",
+    }
+)
+
+
+def _extract_proxy_auth_token(headers: Mapping[str, str]) -> str:
+    """Extract ephemeral ``CNS_RUN_TOKEN`` from Authorization Bearer, x-api-key, or x-cns-run-token."""
+    for hkey, hval in headers.items():
+        low = str(hkey).lower()
+        if low == "authorization":
+            raw = str(hval or "").strip()
+            if raw.lower().startswith("bearer "):
+                return raw[7:].strip()
+            if raw:
+                return raw
+    for target_hdr in ("x-cns-run-token", "x-api-key"):
+        for hkey, hval in headers.items():
+            if str(hkey).lower() == target_hdr:
+                val = str(hval or "").strip()
+                if val:
+                    return val
+    return ""
+
+
+def _extract_proxy_response_usage(raw_bytes: bytes, *, model: str = "", provider: str = "") -> tuple[int, float]:
+    """Parse ``(total_tokens, cost_usd)`` from an upstream JSON response (0 on non-JSON/missing)."""
+    if not raw_bytes:
+        return 0, 0.0
+    try:
+        data = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return 0, 0.0
+    if not isinstance(data, dict):
+        return 0, 0.0
+
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    in_tok = _extract_nonneg_int(usage.get("prompt_tokens") or usage.get("input_tokens"))
+    out_tok = _extract_nonneg_int(usage.get("completion_tokens") or usage.get("output_tokens"))
+    tot_tok = _extract_nonneg_int(usage.get("total_tokens")) or (in_tok + out_tok)
+
+    explicit_cost: float | None = None
+    for container in (usage, data):
+        if not isinstance(container, dict):
+            continue
+        for ckey in ("total_cost_usd", "cost_usd", "cost"):
+            cand = _extract_nonneg_float(container.get(ckey))
+            if cand is not None:
+                explicit_cost = cand
+                break
+        if explicit_cost is not None:
+            break
+
+    if explicit_cost is not None:
+        return tot_tok, float(explicit_cost)
+
+    if tot_tok <= 0:
+        return 0, 0.0
+
+    # Conservative fallback estimate when upstream omits explicit USD cost
+    try:
+        import cns_finops
+
+        est = cns_finops.estimate_event_cost(
+            None,
+            model=model or str(data.get("model") or ""),
+            tool=provider or "openai",
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            total_tokens=tot_tok,
+        )
+        est_cost = _extract_nonneg_float(est.get("cost_usd"))
+        if est_cost is not None and est_cost > 0.0:
+            return tot_tok, float(est_cost)
+    except Exception:
+        pass
+    # Minimal per-token floor ($1 / 1M tokens) when pricing table has no entry
+    return tot_tok, round(tot_tok * 1e-6, 8)
+
+
+class LoopbackLlmProxy:
+    """Short-lived parent-process loopback HTTP proxy (`127.0.0.1:0`) with ``CNS_RUN_TOKEN`` isolation.
+
+    Child workers receive ONLY ``OPENAI_BASE_URL`` / ``ANTHROPIC_BASE_URL`` pointing to
+    ``127.0.0.1:<port>`` and a non-secret ephemeral ``CNS_RUN_TOKEN``. Real vendor API keys
+    remain strictly inside the parent process and are injected only on outbound upstream calls.
+    """
+
+    def __init__(
+        self,
+        *,
+        run_token: str | None = None,
+        upstream_base_url: str | None = None,
+        upstream_api_key_env: str | None = None,
+        upstream_api_key: str | None = None,
+        provider: str = "openai",
+        budget_cap_usd: float | None = None,
+        max_tokens: int | None = DEFAULT_MAX_TOKENS_PER_CALL,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        allow_loopback_upstream: bool = False,
+        resolve_dns: bool = True,
+    ) -> None:
+        clean_tok = str(run_token or "").strip()
+        if not clean_tok:
+            clean_tok = secrets.token_hex(24)
+        self.run_token = clean_tok
+        self.provider = str(provider or "openai").strip().lower()
+        prov_meta = PROVIDER_MAP.get(self.provider, {})
+        raw_base = str(upstream_base_url or prov_meta.get("default_base_url") or "").strip()
+        if not raw_base:
+            raise LlmRouterConfigError(
+                f"LoopbackLlmProxy requires an upstream_base_url (provider={self.provider!r})",
+                code="missing_base_url",
+            )
+        self.upstream_base_url = validate_outbound_llm_url(
+            raw_base,
+            provider=self.provider,
+            allow_loopback_http=bool(allow_loopback_upstream),
+            resolve_dns=resolve_dns,
+        )
+        parsed_up = urllib.parse.urlsplit(self.upstream_base_url)
+        self._upstream_is_loopback = (parsed_up.hostname or "").strip().lower() in LOOPBACK_HOSTS
+        self.upstream_api_key_env = str(
+            upstream_api_key_env if upstream_api_key_env is not None else (prov_meta.get("default_api_key_env") or "")
+        ).strip()
+        if upstream_api_key is not None:
+            self._upstream_api_key = str(upstream_api_key).strip()
+        elif self.upstream_api_key_env:
+            self._upstream_api_key = os.environ.get(self.upstream_api_key_env, "").strip()
+        else:
+            self._upstream_api_key = ""
+
+        if budget_cap_usd is not None:
+            if isinstance(budget_cap_usd, bool) or not math.isfinite(float(budget_cap_usd)) or float(budget_cap_usd) < 0.0:
+                raise LlmRouterConfigError(f"Invalid budget_cap_usd {budget_cap_usd!r}", code="invalid_budget_cap")
+            self.budget_cap_usd: float | None = float(budget_cap_usd)
+        else:
+            self.budget_cap_usd = None
+
+        if max_tokens is not None:
+            if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 1:
+                raise LlmRouterConfigError(f"Invalid max_tokens ceiling {max_tokens!r}", code="invalid_max_tokens")
+            self.max_tokens: int | None = int(max_tokens)
+        else:
+            self.max_tokens = None
+
+        self.timeout_seconds = max(1.0, min(300.0, float(timeout_seconds)))
+        self._lock = threading.Lock()
+        self._spent_usd = 0.0
+        self._request_count = 0
+        self._rejected_count = 0
+        self._total_tokens = 0
+        self._server: http.server.ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
+        self._port = 0
+
+    @property
+    def port(self) -> int:
+        return self._port
+
+    @property
+    def base_url(self) -> str:
+        if self._port <= 0:
+            raise LlmRouterError("LoopbackLlmProxy is not started", code="proxy_not_started")
+        return f"http://127.0.0.1:{self._port}/v1"
+
+    @property
+    def anthropic_base_url(self) -> str:
+        if self._port <= 0:
+            raise LlmRouterError("LoopbackLlmProxy is not started", code="proxy_not_started")
+        return f"http://127.0.0.1:{self._port}"
+
+    @property
+    def spent_usd(self) -> float:
+        with self._lock:
+            return round(self._spent_usd, 8)
+
+    @property
+    def request_count(self) -> int:
+        with self._lock:
+            return self._request_count
+
+    @property
+    def rejected_count(self) -> int:
+        with self._lock:
+            return self._rejected_count
+
+    @property
+    def total_tokens(self) -> int:
+        with self._lock:
+            return self._total_tokens
+
+    def record_spend(self, usd: float) -> float:
+        """Manually attribute USD spend against the proxy's budget ceiling."""
+        val = float(usd)
+        if not math.isfinite(val) or val < 0.0:
+            raise LlmRouterConfigError(f"Invalid spend delta {usd!r}", code="invalid_spend")
+        with self._lock:
+            self._spent_usd = round(self._spent_usd + val, 8)
+            return self._spent_usd
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "active": self._server is not None,
+                "port": self._port,
+                "provider": self.provider,
+                "budget_cap_usd": self.budget_cap_usd,
+                "max_tokens": self.max_tokens,
+                "spent_usd": round(self._spent_usd, 8),
+                "request_count": self._request_count,
+                "rejected_count": self._rejected_count,
+                "total_tokens": self._total_tokens,
+            }
+
+    def child_env_overrides(self) -> dict[str, str]:
+        """Return safe non-secret child env overrides pointing at the loopback proxy."""
+        return {
+            "OPENAI_BASE_URL": self.base_url,
+            "OPENAI_API_BASE": self.base_url,
+            "ANTHROPIC_BASE_URL": self.anthropic_base_url,
+            "CNS_LLM_PROXY_URL": self.base_url,
+            "CNS_RUN_TOKEN": self.run_token,
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
+
+    def _build_upstream_url(self, raw_request_path: str) -> str:
+        parsed = urllib.parse.urlsplit(raw_request_path)
+        req_path = parsed.path or "/"
+        if "\x00" in req_path or ".." in Path(req_path).parts:
+            raise LlmRouterConfigError(f"Unsafe proxy request path {req_path!r}", code="invalid_proxy_path")
+        base = self.upstream_base_url.rstrip("/")
+        if base.endswith("/v1") and (req_path == "/v1" or req_path.startswith("/v1/")):
+            req_path = req_path[3:] or ""
+        if req_path and not req_path.startswith("/"):
+            req_path = "/" + req_path
+        target = f"{base}{req_path}"
+        if parsed.query:
+            target = f"{target}?{parsed.query}"
+        return target
+
+    def _forward_request(
+        self,
+        *,
+        method: str,
+        raw_path: str,
+        req_headers: Mapping[str, str],
+        body_bytes: bytes,
+    ) -> tuple[int, dict[str, str], bytes]:
+        cand_tok = _extract_proxy_auth_token(req_headers)
+        if not cand_tok or not hmac.compare_digest(cand_tok.encode("utf-8"), self.run_token.encode("utf-8")):
+            with self._lock:
+                self._rejected_count += 1
+            err_body = json.dumps(
+                {
+                    "error": {
+                        "message": "Unauthorized: invalid or missing CNS_RUN_TOKEN",
+                        "type": "authentication_error",
+                        "code": "invalid_run_token",
+                    }
+                }
+            ).encode("utf-8")
+            return 401, {"Content-Type": "application/json"}, err_body
+
+        with self._lock:
+            if self.budget_cap_usd is not None and self._spent_usd >= self.budget_cap_usd:
+                self._rejected_count += 1
+                err_body = json.dumps(
+                    {
+                        "error": {
+                            "message": f"Loopback proxy budget_cap_usd ({self.budget_cap_usd:.4f}) exceeded",
+                            "type": "budget_cap_exceeded",
+                            "code": "budget_cap_exceeded",
+                        }
+                    }
+                ).encode("utf-8")
+                return 429, {"Content-Type": "application/json"}, err_body
+
+        try:
+            target_url = self._build_upstream_url(raw_path)
+        except LlmRouterConfigError as exc:
+            with self._lock:
+                self._rejected_count += 1
+            err_body = json.dumps({"error": {"message": str(exc), "type": "invalid_request_error"}}).encode("utf-8")
+            return 400, {"Content-Type": "application/json"}, err_body
+
+        eff_body = body_bytes
+        req_model = ""
+        if eff_body:
+            try:
+                parsed_json = json.loads(eff_body.decode("utf-8"))
+                if isinstance(parsed_json, dict):
+                    req_model = str(parsed_json.get("model") or "")
+                    if self.max_tokens is not None:
+                        mutated = False
+                        for tok_key in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+                            raw_mt = parsed_json.get(tok_key)
+                            if isinstance(raw_mt, int) and not isinstance(raw_mt, bool) and raw_mt > self.max_tokens:
+                                parsed_json[tok_key] = self.max_tokens
+                                mutated = True
+                        if mutated:
+                            eff_body = json.dumps(parsed_json, ensure_ascii=False).encode("utf-8")
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                pass
+
+        out_headers: dict[str, str] = {}
+        for hk, hv in req_headers.items():
+            low = str(hk).lower()
+            if low in _PROXY_STRIP_REQ_HEADERS:
+                continue
+            if low in _PROXY_SAFE_FWD_HEADERS:
+                out_headers[hk] = str(hv)
+        out_headers.setdefault("Accept", "application/json")
+        out_headers.setdefault("User-Agent", f"SwarmCNS-LoopbackProxy/{CNS_VERSION}")
+
+        is_anthropic = self.provider == "anthropic" or "/messages" in raw_path
+        if is_anthropic:
+            if self._upstream_api_key:
+                out_headers["x-api-key"] = self._upstream_api_key
+            out_headers.setdefault("anthropic-version", "2023-06-01")
+        else:
+            if self._upstream_api_key:
+                out_headers["Authorization"] = f"Bearer {self._upstream_api_key}"
+
+        req = urllib.request.Request(
+            target_url,
+            data=eff_body if method in ("POST", "PUT", "PATCH") else None,
+            headers=out_headers,
+            method=method,
+        )
+        opener = _build_llm_opener(is_loopback=self._upstream_is_loopback)
+        try:
+            with opener.open(req, timeout=self.timeout_seconds) as resp:
+                resp_status = int(getattr(resp, "status", None) or resp.getcode() or 200)
+                resp_bytes = _read_bounded_response(resp, max_bytes=MAX_RESPONSE_BYTES)
+                resp_ct = str(resp.headers.get("Content-Type") or "application/json")
+        except urllib.error.HTTPError as exc:
+            resp_status = int(getattr(exc, "code", 502) or 502)
+            try:
+                resp_bytes = exc.read(MAX_RESPONSE_BYTES) if hasattr(exc, "read") else b""
+            except Exception:
+                resp_bytes = b""
+            if not resp_bytes:
+                resp_bytes = json.dumps({"error": {"message": _extract_http_error_detail(exc)}}).encode("utf-8")
+            resp_ct = "application/json"
+        except LlmRouterSSRFError as exc:
+            err_body = json.dumps({"error": {"message": str(exc), "type": "ssrf_blocked"}}).encode("utf-8")
+            return 502, {"Content-Type": "application/json"}, err_body
+        except Exception as exc:  # noqa: BLE001
+            err_body = json.dumps(
+                {"error": {"message": _redact_http_error_text(f"Upstream proxy error: {exc}")}}
+            ).encode("utf-8")
+            return 502, {"Content-Type": "application/json"}, err_body
+
+        tok_delta, cost_delta = _extract_proxy_response_usage(
+            resp_bytes, model=req_model, provider=self.provider
+        )
+        with self._lock:
+            self._request_count += 1
+            self._total_tokens += tok_delta
+            self._spent_usd = round(self._spent_usd + cost_delta, 8)
+
+        return resp_status, {"Content-Type": resp_ct}, resp_bytes
+
+    def start(self) -> "LoopbackLlmProxy":
+        if self._server is not None:
+            return self
+        proxy = self
+
+        class _ProxyHandler(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+                return
+
+            def _handle_method(self, method: str) -> None:
+                raw_cl = self.headers.get("Content-Length")
+                body = b""
+                if raw_cl is not None:
+                    try:
+                        cl = int(raw_cl)
+                    except ValueError:
+                        self.send_error(400, "Invalid Content-Length")
+                        return
+                    if cl < 0 or cl > MAX_RESPONSE_BYTES:
+                        self.send_error(413, "Request body too large")
+                        return
+                    if cl > 0:
+                        body = self.rfile.read(cl)
+                hdr_map = {str(k): str(v) for k, v in self.headers.items()}
+                status, resp_hdrs, resp_body = proxy._forward_request(
+                    method=method,
+                    raw_path=self.path,
+                    req_headers=hdr_map,
+                    body_bytes=body,
+                )
+                self.send_response(status)
+                for hk, hv in resp_hdrs.items():
+                    self.send_header(hk, hv)
+                self.send_header("Content-Length", str(len(resp_body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                if method != "HEAD" and resp_body:
+                    self.wfile.write(resp_body)
+
+            def do_POST(self) -> None:  # noqa: N802
+                self._handle_method("POST")
+
+            def do_GET(self) -> None:  # noqa: N802
+                self._handle_method("GET")
+
+        class _LoopbackServer(http.server.ThreadingHTTPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self._server = _LoopbackServer(("127.0.0.1", 0), _ProxyHandler)
+        self._port = int(self._server.server_address[1])
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": 0.1},
+            name=f"cns-llm-proxy-{self._port}",
+            daemon=True,
+        )
+        self._thread.start()
+        return self
+
+    def stop(self) -> None:
+        srv = self._server
+        thr = self._thread
+        self._server = None
+        self._thread = None
+        if srv is not None:
+            try:
+                srv.shutdown()
+            except Exception:
+                pass
+            try:
+                srv.server_close()
+            except Exception:
+                pass
+        if thr is not None and thr.is_alive():
+            thr.join(timeout=5.0)
+        self._port = 0
+
+    def close(self) -> None:
+        self.stop()
+
+    def __enter__(self) -> "LoopbackLlmProxy":
+        return self.start()
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.stop()
+
+
 __all__ = [
     "ALL_TASK_SURFACES",
     "CIRCUIT_BREAKER_COOLDOWNS",
@@ -2950,6 +3431,7 @@ __all__ = [
     "LlmRouterConfigError",
     "LlmRouterError",
     "LlmRouterSSRFError",
+    "LoopbackLlmProxy",
     "apply_preset_config",
     "evaluate_model_routing_budget_gate",
     "infer_cost_tier",
