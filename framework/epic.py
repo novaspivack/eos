@@ -4288,38 +4288,8 @@ def validate(
                     rep.warnings.append(msg)
                 else:
                     rep.errors.append(msg)
-
-    if strict:
-        import cns_proof as _eos_proof_val  # noqa: PLC0415
-
-        for c in cards.values():
-            if c.error or c.status != "done":
-                continue
-            ev_refs_val = [parse_evidence_ref(raw_e) for raw_e in c.lst("evidence")]
-            has_verify_log = any(
-                bool(ref) and Path(ref).name.startswith("verify-") and ref.endswith(".log")
-                for ref in ev_refs_val
-            )
-            if not has_verify_log:
-                continue
-            ri_res = _eos_proof_val.check_receipt_integrity(
-                priv_repo_root,
-                epic,
-                c,
-                strict=True,
-                require_hashes=False,
-                require_head_match=False,
-                check_mirror=True,
-                enforce_v2_fields=True,
-                is_private=False,
-                is_epic_private=epic_is_private,
-                epic_mod=sys.modules[__name__],
-            )
-            if not ri_res.get("ok"):
-                for rsn in ri_res.get("reasons") or []:
-                    rep.errors.append(f"{c.id}: verification receipt integrity failed: {rsn}")
-            for p_err in cns_config.validate_personas_config(repo_cfg):
-                rep.errors.append(p_err)
+        for p_err in cns_config.validate_personas_config(repo_cfg):
+            rep.errors.append(p_err)
         if strict and cns_config.require_signed_commits(repo_cfg):
             import cns_worktree as _eos_worktree
 
@@ -4381,6 +4351,35 @@ def validate(
     rep.warnings.extend(standing_ruling_warnings(epic, decisions))
     stale_bucket = rep.errors if strict else rep.warnings
     stale_bucket.extend(stale_card_messages(cards, now or now_et()))
+    if strict:
+        import cns_proof as _eos_proof_val  # noqa: PLC0415
+
+        for c in cards.values():
+            if c.error or c.status != "done":
+                continue
+            ev_refs_val = [parse_evidence_ref(raw_e) for raw_e in c.lst("evidence")]
+            has_verify_log = any(
+                bool(ref) and Path(ref).name.startswith("verify-") and ref.endswith(".log")
+                for ref in ev_refs_val
+            )
+            if not has_verify_log:
+                continue
+            ri_res = _eos_proof_val.check_receipt_integrity(
+                priv_repo_root,
+                epic,
+                c,
+                strict=True,
+                require_hashes=False,
+                require_head_match=False,
+                check_mirror=True,
+                enforce_v2_fields=True,
+                is_private=False,
+                is_epic_private=epic_is_private,
+                epic_mod=sys.modules[__name__],
+            )
+            if not ri_res.get("ok"):
+                for rsn in ri_res.get("reasons") or []:
+                    rep.errors.append(f"{c.id}: verification receipt integrity failed: {rsn}")
     return rep
 
 
@@ -6733,7 +6732,7 @@ def set_status(epic: Epic, card_id: str, status: str, note: str, moved_to: str |
             target_epic.repo_root or target_epic.root,
             target_epic.name,
             stale_epoch_err,
-            displaced_agent=agent or stale_epoch_err.holder,
+            displaced_agent=agent,
             operation="update",
         )
         raise stale_epoch_err
@@ -9091,7 +9090,7 @@ def release_card(
             board_root,
             target_epic.name,
             stale_epoch_err,
-            displaced_agent=clean_agent or stale_epoch_err.holder,
+            displaced_agent=clean_agent,
             operation="release",
         )
         raise stale_epoch_err
@@ -23427,7 +23426,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"guard install-claim-hook{mode_tag}: {len(installed)} hook(s) configured")
                     for h_item in installed:
                         if isinstance(h_item, dict):
-                            print(f"  - {h_item.get('hook', '?')}: {h_item.get('status', 'ok')} -> {h_item.get('path', '')}")
+                            act = h_item.get("action") or h_item.get("status", "ok")
+                            print(f"  - {h_item.get('hook', '?')}: {act} -> {h_item.get('path', '')}")
                         else:
                             print(f"  - {h_item}")
                 return 0

@@ -843,6 +843,10 @@ def test_local_device_capacity_override_and_reset_route(tmp_path: Path, monkeypa
             "tokens_24h": 0,
             "cost_usd_24h": 0.0,
             "events_24h": 0,
+            "has_cost_telemetry_24h": False,
+            "unpriced_events_24h": 0,
+            "unpriced_tokens_24h": 0,
+            "unpriced_models_24h": [],
         }
 
         # Validation rejects invalid max_tier, non-positive cpu_cores, and non-positive quotas

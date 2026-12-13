@@ -2971,13 +2971,19 @@ def _tool_usage_show(
     else:
         repo_root_out = str(server.repo_root)
         ledger_out = str(ledger_p)
+    has_tel_24h = bool(summary.get("has_cost_telemetry_24h"))
+    cost_24h_out = None if (summary["events_24h"] > 0 and not has_tel_24h) else summary["cost_usd_24h"]
     res: dict[str, Any] = {
         "repo_root": repo_root_out,
         "ledger_path": ledger_out,
         "exclude_private": exclude_private,
         "claims_24h": summary["claims_24h"],
         "tokens_24h": summary["tokens_24h"],
-        "cost_usd_24h": summary["cost_usd_24h"],
+        "cost_usd_24h": cost_24h_out,
+        "has_cost_telemetry_24h": has_tel_24h,
+        "unpriced_events_24h": summary.get("unpriced_events_24h", 0),
+        "unpriced_tokens_24h": summary.get("unpriced_tokens_24h", 0),
+        "unpriced_models_24h": summary.get("unpriced_models_24h") or [],
         "events_24h": summary["events_24h"],
         "total_events": len(ledger.get("events") or []),
         "quotas": quotas,

@@ -350,3 +350,47 @@ def test_wiring_parity_between_cns_proof_and_streams_stale(tmp_path: Path) -> No
         for item in stale_fail
         for r in item.get("reasons", [])
     )
+
+
+def test_validate_strict_personas_and_orchestrator_post_verify_mutation(tmp_path: Path) -> None:
+    import cns_orchestrator as orch_mod
+
+    # 1. Invalid personas config must fail validate(ep, strict=True) even with 0 verified-done cards
+    repo, ep_dir = _init_epic_git_repo(tmp_path, "validate_personas_strict")
+    cfg_p = repo / "cns" / "cns_repo_config.yaml"
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    cfg_p.write_text(
+        "repo_id: validate-personas\n"
+        "approval_authority: Owner\n"
+        "personas:\n"
+        "  enabled: true\n"
+        "  custom:\n"
+        "    bad_role:\n"
+        "      allowed_write_paths: ['**']\n",
+        encoding="utf-8",
+    )
+    ep = epic_mod.load_epic(ep_dir)
+    rep = epic_mod.validate(ep, strict=True)
+    assert any("personas" in e.lower() or "allowed_write_paths" in e.lower() for e in rep.errors), rep.errors
+
+    # 2. Multi-commit post-verify receipt edit is caught by orchestrator._audit_single_done_card
+    repo2, ep_dir2 = _init_epic_git_repo(tmp_path, "orch_post_verify_mut")
+    cpath2 = _create_verified_done_card(repo2, ep_dir2, "S1-01", commit=True)
+    rec2 = ep_dir2 / "evidence" / "verify-S1-01.log"
+    rec2.write_text(rec2.read_text(encoding="utf-8") + "\n# post-verify forged edit\n", encoding="utf-8")
+    _recompute_card_receipt_hash(cpath2, rec2, "specs/EPIC_001_SEC/evidence/verify-S1-01.log")
+    _git(repo2, "add", "-A")
+    _git(repo2, "commit", "-qm", "mutate receipt in follow-up commit")
+
+    ep2 = epic_mod.load_epic(ep_dir2)
+    cards2, _ = epic_mod.load_cards(ep2)
+    card2 = cards2["S1-01"]
+    pol2 = orch_mod.effective_policy(repo2)
+    defects2 = orch_mod._audit_single_done_card(
+        ep2,
+        card2,
+        cards2,
+        set(),
+        pol2,
+    )
+    assert any(d.get("code") == "spoofed_verification_receipt" for d in defects2), defects2

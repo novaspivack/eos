@@ -272,3 +272,37 @@ def test_pre_push_claim_hook_blocks_out_of_scope_push(tmp_path: Path) -> None:
     assert bad_push.returncode != 0
     assert "outside active claim owns_paths" in bad_push.stderr
     assert "src/outside.py" in bad_push.stderr
+
+
+def test_pre_commit_claim_hook_blocks_git_rm_and_displaced_agent(tmp_path: Path) -> None:
+    repo, ep_dir = _init_claim_repo(tmp_path, "hook_git_rm")
+    cns_guard.install_claim_hook(repo, hook="pre-commit")
+
+    ep = epic_mod.load_epic(ep_dir)
+    epic_mod.new_card(ep, "S1-06", "Deletion guard", "S1", status="todo", owns_paths=["src/allowed.py"])
+    epic_mod.claim_card(ep, "S1-06", agent="worker-a")
+
+    # Deleting an unowned tracked file via `git rm` must be blocked by pre-commit hook
+    _git(repo, "rm", "src/outside.py")
+    bad_rm = _git(repo, "commit", "-qm", "attempt unowned delete", check=False)
+    assert bad_rm.returncode != 0
+    assert "src/outside.py" in bad_rm.stderr
+
+    # Restore deleted file and verify displaced CNS_AGENT_ID fails closed instead of borrowing worker-a's claim
+    _git(repo, "reset", "--hard", "HEAD")
+    (repo / "src" / "allowed.py").write_text("X = 99\n", encoding="utf-8")
+    _git(repo, "add", "src/allowed.py")
+    displaced = _git(
+        repo,
+        "commit",
+        "-qm",
+        "displaced agent attempt",
+        check=False,
+        env={"CNS_AGENT_ID": "worker-displaced"},
+    )
+    assert displaced.returncode != 0
+    assert "worker-displaced" in displaced.stderr
+
+    chk_disp = cns_guard.check_staged_claim_scope(repo, ["src/allowed.py"], agent="worker-displaced")
+    assert chk_disp["ok"] is False
+    assert chk_disp["stale_epoch_errors"]

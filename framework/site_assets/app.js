@@ -23360,7 +23360,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     const src = String(source || "unattributed").toLowerCase();
     if (src === "explicit") return { label: t("finops.source_explicit"), cls: "pill-ready" };
     if (src === "user_pricing_table") return { label: t("finops.source_user_table"), cls: "pill-live" };
-    if (src === "estimated_fallback") return { label: t("finops.source_fallback"), cls: "pill-held" };
+    if (src === "estimated_fallback" || src === "prefix_fallback") return { label: t("finops.source_fallback"), cls: "pill-held" };
     if (src === "unmetered") return { label: t("finops.source_unmetered"), cls: "pill-mono" };
     return { label: t("finops.source_unattributed"), cls: "pill-mono" };
   }
@@ -23622,7 +23622,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
     // Zero-telemetry ledgers (lifecycle markers only) must not masquerade as a real $0.0000 spend.
     const noTelemetry =
       sum.has_cost_telemetry === false && (Number(sum.total_verified_cards || 0) > 0 || rowsForTelemetry.length > 0);
-    const kpiUsd = (v) => (noTelemetry ? "—" : formatFinopsUsd(v || 0));
+    const kpiUsd = (v) => (noTelemetry || v === null || v === undefined ? "—" : formatFinopsUsd(v));
     if (noTelemetry) {
       const noticeBox = _makeSafeEl("div", "finops-advisory-banner finops-no-telemetry-notice");
       noticeBox.appendChild(_makeSafeEl("strong", "", t("finops.unmetered_title")));
@@ -23630,7 +23630,7 @@ python eos/epic.py board search "SummaryRecord"</code></pre>
       const noticeCli = _makeSafeEl(
         "pre",
         "finops-cli-snippet",
-        "python3 eos/epic.py usage ingest --tool all\npython3 eos/epic.py usage record --tool <tool> --model <model> --input-tokens <n> --output-tokens <n> --card <EPIC>/<CARD>"
+        "python3 cns/epic.py usage ingest --tool all\npython3 cns/epic.py usage record --tool <tool> --model <model> --input-tokens <n> --output-tokens <n> --card <EPIC>/<CARD>"
       );
       noticeCli.setAttribute("dir", "ltr");
       noticeBox.appendChild(noticeCli);

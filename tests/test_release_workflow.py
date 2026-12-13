@@ -1048,7 +1048,7 @@ def test_discussion_comment_pat_forbidden_falls_back_to_gh_token_and_remains_non
         ("fetch", "pat-tok"),
         ("addDiscussionComment", "pat-tok"),
         ("addDiscussionComment", "gh-tok"),
-        ("updateDiscussion", "pat-tok"),
+        ("updateDiscussion", "gh-tok"),
     ]
     err_1 = capsys.readouterr().err
     assert "::warning::" in err_1

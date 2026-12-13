@@ -673,6 +673,7 @@ jobs:
                                   request_fn=request_fn,
                               )
                               comment_obj = ((mut_data.get("addDiscussionComment") or {}).get("comment")) or {}
+                              active_token = alt_token
                           except Exception as fallback_exc:  # noqa: BLE001
                               if not _is_discussion_permission_error(fallback_exc):
                                   raise
@@ -728,12 +729,22 @@ jobs:
                       f"}}"
                   )
                   try:
-                      _graphql(
-                          update_mutation,
-                          mut_vars,
-                          token,
-                          request_fn=request_fn,
-                      )
+                      try:
+                          _graphql(
+                              update_mutation,
+                              mut_vars,
+                              active_token,
+                              request_fn=request_fn,
+                          )
+                      except Exception as upd_exc:  # noqa: BLE001
+                          if not _is_discussion_permission_error(upd_exc) or not (alt_token and alt_token != active_token):
+                              raise
+                          _graphql(
+                              update_mutation,
+                              mut_vars,
+                              alt_token,
+                              request_fn=request_fn,
+                          )
                       if title_changed:
                           print(
                               f"Updated Discussion #{discussion_number} title: {discussion_title!r} -> {updated_title!r}"

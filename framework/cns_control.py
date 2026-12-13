@@ -4108,7 +4108,7 @@ def _local_grounded_chat(
                 "- **Sim-Lab, Holdout Scenarios & Typed Personas (`v1.6.0`):** `epic.py sim-lab` deterministic simulation harness, Holdout Scenarios, and Typed Personas for structured multi-agent verification.\n"
                 "- **Security Audit & Cross-Seam Privacy Hardening (`v1.5.2`):** Unified `exclude_private` parity (`is_epic_meta_private()`, `sanitize_archive_entry_for_private()`) across MCP, Dashboard HTTP/chronology/archives, and bridges; hardened multi-user peer fencing, read-only `.eos-local` DevContainer mounts, case-insensitive/broad-wildcard protected paths, unconditional `Owned Files SHA-256` 1-commit waivers, multi-epic `orchestrator_tick()`, non-mutating board readers, `doctor --no-global --strict` symmetry, and Dashboard cache/RTL fixes.\n"
                 "- **Universal `Verified by SwarmCNS` Badges, Worktrees, `eos rewind`, `eos top` & PR Proof (`v1.4.0`–`v1.5.1`):** Direct-push + PR Proof blast-radius merge gate (`epic.py gh check-pr --strict`, `actions/cns-proof-check/`, `GITHUB_STEP_SUMMARY`, `Merge Confidence`, `cns_check_pr_proof`, `cns://proof-packets`), native Git worktrees (`cns_worktree`, `epic.py claim --worktree`, `DOC-08`), `cns_rewind` Negative Memory, `cns_top` TUI, empirical FinOps (`cns_finops`, `cns://finops`, `DOC-15`), privacy & diff viewers (`check-privacy`, `cns_get_card_dirty_diff`), `devin-cloud` + `epic.py promote` / `cns_promote_card`, zero-config `eos init --xray` (`uvx swarmcns init`, `DOC-14`), Observability intake (`sentry`, `datadog`, `ci-log`), and Build Replay (`eos replay`).\n"
-                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,393` keys/locale + RTL, 4-tab Settings `General | Privacy | Streams | Models & AI`, Settings Privacy Posture & Human Exceptions UI, `EXTPROP-*` Audit → Governance UI, Trash `Undo` toast, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`, `14` front-door files), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **102 FAQs**, and **45 operational handbooks**.\n"
+                "- **Dashboard, Localization & Handbooks:** Dynamic all-language Dashboard UI localization (`14` languages in `locales.json`, `2,416` keys/locale + RTL, 4-tab Settings `General | Privacy | Streams | Models & AI`, Settings Privacy Posture & Human Exceptions UI, `EXTPROP-*` Audit → Governance UI, Trash `Undo` toast, topbar **Attention** + Permission-Grant Resume + Stream #1 **Inbox** 1-Click Triage drawer + Archive & Trash Bin, `ready --score` micro-pills, PR Proof `Merge Confidence` badge, Autopilot & Safety Kernel / Policy Studio / Flight Recorder, Recall drawer, `wake_on:` chips, Bake-Off preview, `#epic` Factory Rooms, Worktree Health, Rewind Timeline, FinOps Leaderboard), **8-language front-door docs** (`README.md` + `QUICKSTART.md` + 7 `docs/i18n/`, `14` front-door files), Multi-Monitor Pop-Out Tabs, Multi-Repo Portfolio switcher, Custom Kanban Streams, **102 FAQs**, and **45 operational handbooks**.\n"
                 "- **Tamper-Evident Verification & Security:** Automatic SHA-256 `evidence_hashes`, `cns verify` receipts, Post-Upgrade Doctor (`DOC-01`..`DOC-20`), Master Orchestrator & Skeptic QA, Joiner OCI Sandbox + `cns sandbox reviewer`, `$0` `cns sim-lab` (`6` core / `12` `--suite extended`), `cns guard` + `/freeze`, `cns audit-public`, `approved_base_monotonic` PR proofs + PyPI SLSA provenance, opt-in `plan-gate` / `qa-gate`, `deps check`, and **63 Lean 4 modules / 550 public theorems (`462` `decide`, `714` total, `0 sorry`, `0 axiom`)** + **10 TLA+ models** (`20` configs, `2,992,338` Fixed states / `2,994,940` total states).\n"
                 "- **Universal Ecosystem Bridges, MCP & ACP (`v1.2.0`–`v2.0.1`):** Local-only SSRF-hardened signed outbound webhooks (`cns notify`), zero-port GitHub `repository_dispatch` intake, official Antigravity & Portable Agent Plugin bundles (`plugins/agent-plugin/`, `scripts/install_plugin.py --target all --upgrade`), **16-command native `/cns` Slash Command Pack** (`17` skills with `license: Apache-2.0`, incl. `/cns-panel`, `/cns-flow`, `/cns-design`, & `/cns-govern` across Antigravity, Claude Code, Cursor, and OpenCode), `8` official optional modules (`theory`, `lean`, `experiments`, `releases`, `ops`, `github_bridge`, `trackers` [`modules/trackers/`, `cns sync` / `epic.py sync`], `autopilot`), `/fork` safety (`ForkedSessionError`) + Wave-2 transcript `reclaim.retry_loop_threshold`, native **SwarmCNS ACP Adapter** (`cns acp serve`), and native Chief of Staff MCP (`cns mcp serve` stdio + loopback `--transport http`, `69` total tools: `33` readonly / `33` owner_readonly / `1` inbox_only / `67` cos / `69` full — `33/33/1/67/69`, `8` `cns://` resources, protocol `2025-06-18` `ToolAnnotations` + `structuredContent`, and `16` `--client` presets including `codex` and `gemini-cli`)."
             ),
@@ -4561,23 +4561,29 @@ def _local_grounded_chat(
                 lb_sum = lb.get("summary") or {}
                 rows = lb.get("rows") or []
                 p_st = lb.get("pricing_status") or {}
+                sum_tel = lb_sum.get("has_cost_telemetry") is not False
+                v_s = cns_finops.format_usd_or_unmetered(lb_sum.get("verified_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
+                r_s = cns_finops.format_usd_or_unmetered(lb_sum.get("rework_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
+                u_s = cns_finops.format_usd_or_unmetered(lb_sum.get("unattributed_cost_usd"), has_telemetry=sum_tel, decimals=4, unmetered_label="No telemetry")
                 lines.append(
                     f"- **Live Repo Summary:** **{lb_sum.get('total_verified_cards', 0)}** verified card(s) · "
-                    f"Verified `${float(lb_sum.get('verified_cost_usd') or 0.0):.4f}` · "
-                    f"Rework `${float(lb_sum.get('rework_cost_usd') or 0.0):.4f}` · "
-                    f"Unattributed `${float(lb_sum.get('unattributed_cost_usd') or 0.0):.4f}` · "
+                    f"Verified `{v_s}` · "
+                    f"Rework `{r_s}` · "
+                    f"Unattributed `{u_s}` · "
                     f"Pricing source: `{p_st.get('cost_source', 'estimated_fallback')}`"
                     + (" *(stale)*" if p_st.get("is_stale") else "")
                 )
                 if rows:
                     for r in rows[:5]:
+                        r_tel = r.get("has_cost_telemetry") is not False
                         cpvc = r.get("cost_per_verified_card_usd")
-                        cpvc_s = f"${float(cpvc):.4f}" if cpvc is not None else "n/a"
+                        cpvc_s = cns_finops.format_usd_or_unmetered(cpvc, has_telemetry=r_tel, decimals=4, unmetered_label="No telemetry")
+                        rw_s = cns_finops.format_usd_or_unmetered(r.get("rework_cost_usd"), has_telemetry=r_tel, decimals=4, unmetered_label="No telemetry")
                         fp = r.get("first_pass_verify_rate")
                         fp_s = f"{round(float(fp) * 100)}%" if fp is not None else "n/a"
                         lines.append(
                             f"  - `{r.get('tool')}/{r.get('model')}`: **{r.get('verified_cards', 0)}** verified · "
-                            f"**{cpvc_s}/card** · rework `${float(r.get('rework_cost_usd') or 0.0):.4f}` · "
+                            f"**{cpvc_s}/card** · rework `{rw_s}` · "
                             f"1st-pass verify `{fp_s}` (`{r.get('cost_source_summary', {}).get('primary', 'estimated_fallback')}`)"
                         )
                 else:

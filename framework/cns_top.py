@@ -1878,11 +1878,14 @@ def _render_leaderboard_lines(
     pricing_st = lb.get("pricing_status") if isinstance(lb.get("pricing_status"), dict) else {}
     cost_src = sanitize_terminal_text(pricing_st.get("cost_source") or "estimated_fallback", max_len=24)
 
+    sum_tel = summary.get("has_cost_telemetry") is not False
+    hdr_v_s = cns_finops.format_usd_or_unmetered(summary.get("verified_cost_usd"), has_telemetry=sum_tel, decimals=3, unmetered_label="—")
+    hdr_r_s = cns_finops.format_usd_or_unmetered(summary.get("rework_cost_usd"), has_telemetry=sum_tel, decimals=3, unmetered_label="—")
     lines: list[str] = []
     hdr = (
         f"FINOPS LEADERBOARD | verified:{int(summary.get('total_verified_cards') or 0)} "
-        f"| verified$:${float(summary.get('verified_cost_usd') or 0.0):.3f} "
-        f"| rework$:${float(summary.get('rework_cost_usd') or 0.0):.3f} "
+        f"| verified$:{hdr_v_s} "
+        f"| rework$:{hdr_r_s} "
         f"| pricing:{cost_src}"
     )
     lines.append(_colorize(hdr[:width], "1;36", no_color=no_color))
@@ -1919,9 +1922,10 @@ def _render_leaderboard_lines(
             model = sanitize_terminal_text(row.get("model") or "unknown")
             label = f"{tool}/{model}" if (model and model != "unknown" and model != tool) else tool
             v_cards = int(row.get("verified_cards") or 0)
+            row_tel = row.get("has_cost_telemetry") is not False
             cpc = row.get("cost_per_verified_card_usd")
-            cpc_s = f"${float(cpc):.3f}" if isinstance(cpc, (int, float)) else "n/a"
-            rew_s = f"${float(row.get('rework_cost_usd') or 0.0):.3f}"
+            cpc_s = cns_finops.format_usd_or_unmetered(cpc, has_telemetry=row_tel, decimals=3, unmetered_label="—")
+            rew_s = cns_finops.format_usd_or_unmetered(row.get("rework_cost_usd"), has_telemetry=row_tel, decimals=3, unmetered_label="—")
             fp = row.get("first_pass_verify_rate")
             fp_s = f"{float(fp) * 100:.0f}%" if isinstance(fp, (int, float)) else "n/a"
             rl_s = f"{float(row.get('retry_loop_rate') or 0.0) * 100:.0f}%"
@@ -1937,8 +1941,9 @@ def _render_leaderboard_lines(
     by_stage = [s for s in (lb.get("by_stage") or []) if isinstance(s, dict)]
     if by_stage:
         stage_parts = [
-            f"{sanitize_terminal_text(s.get('stage') or '')}:${float(s.get('verified_cost_usd') or 0.0):.2f}"
-            f"(+{float(s.get('rework_cost_usd') or 0.0):.2f} rew)"
+            f"{sanitize_terminal_text(s.get('stage') or '')}:"
+            f"{cns_finops.format_usd_or_unmetered(s.get('verified_cost_usd'), has_telemetry=sum_tel, decimals=2, unmetered_label='—')}"
+            f"(+{cns_finops.format_usd_or_unmetered(s.get('rework_cost_usd'), has_telemetry=sum_tel, decimals=2, unmetered_label='—')} rew)"
             for s in by_stage[:5]
         ]
         lines.append("Stages: " + " | ".join(stage_parts))
@@ -2121,10 +2126,13 @@ def render_plain_snapshot(
                     )
                     lines.append(r_line[:cols])
             lb_sum = ((snapshot.get("leaderboard") or {}).get("summary") or {}) if isinstance(snapshot.get("leaderboard"), dict) else {}
+            lb_tel = lb_sum.get("has_cost_telemetry") is not False
+            pv_s = cns_finops.format_usd_or_unmetered(lb_sum.get("verified_cost_usd"), has_telemetry=lb_tel, decimals=3, unmetered_label="—")
+            pr_s = cns_finops.format_usd_or_unmetered(lb_sum.get("rework_cost_usd"), has_telemetry=lb_tel, decimals=3, unmetered_label="—")
             lines.append(
                 f"FinOps Summary: verified={int(lb_sum.get('total_verified_cards') or 0)} "
-                f"verified$=${float(lb_sum.get('verified_cost_usd') or 0.0):.3f} "
-                f"rework$=${float(lb_sum.get('rework_cost_usd') or 0.0):.3f}"[:cols]
+                f"verified$={pv_s} "
+                f"rework$={pr_s}"[:cols]
             )
 
         feed = snapshot.get("board_feed") if isinstance(snapshot.get("board_feed"), dict) else {}

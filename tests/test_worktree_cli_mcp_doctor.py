@@ -654,7 +654,7 @@ def test_top_and_finops_usage_cli_subcommands(tmp_path: Path) -> None:
     )
     r_lb_txt = _run_cli(repo, "usage", "leaderboard", "--repo", str(repo))
     assert r_lb_txt.returncode == 0, r_lb_txt.stderr
-    assert "EOS FinOps Leaderboard" in r_lb_txt.stdout
+    assert "SwarmCNS FinOps Leaderboard" in r_lb_txt.stdout
     assert "verified_cards=" in r_lb_txt.stdout
     assert "verified_cost=$" in r_lb_txt.stdout
     assert "rework_cost=$" in r_lb_txt.stdout

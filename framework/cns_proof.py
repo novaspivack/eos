@@ -1992,7 +1992,10 @@ def check_receipt_integrity(
             if drifted:
                 card_head_drifted = True
                 issues.append("receipt_head_drift")
-                reasons.append(drift_reason or f"receipt {rec['ref']} Git HEAD drift detected")
+                raw_rsn = drift_reason or f"receipt {rec['ref']} Git HEAD drift detected"
+                if "post-verify git head drift" not in raw_rsn.lower():
+                    raw_rsn = f"post-verify Git HEAD drift on {rec['ref']}: {raw_rsn}"
+                reasons.append(raw_rsn)
                 for df in dfiles:
                     if df not in card_drifted_files:
                         card_drifted_files.append(df)
@@ -2054,7 +2057,7 @@ def check_receipt_integrity(
     # Same-PR forged/mutated receipt detection relative to base_ref (or multi-commit post-verify receipt edits)
     receipt_or_hash_mutated_from_base = False
     forged_or_mutated_receipts: list[dict[str, Any]] = []
-    if has_git and resolved_head_sha and (base_ref is not None or require_head_match):
+    if has_git and resolved_head_sha and (base_ref is not None or require_head_match or strict):
         eff_base_sha: str | None = None
         if base_ref is not None and str(base_ref).strip():
             try:
@@ -2229,7 +2232,7 @@ def check_receipt_integrity(
         and not uncommitted_receipts
         and not mirror_mismatch
     )
-    ok = receipts_valid and not (strict and receipt_or_hash_mutated_from_base) and not receipt_or_hash_mutated_from_base
+    ok = receipts_valid and not receipt_or_hash_mutated_from_base
 
     if not ok:
         if is_private:

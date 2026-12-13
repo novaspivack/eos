@@ -4744,6 +4744,7 @@ def scan_repo_stale_evidence(
     stale_evidence_out: list[dict[str, Any]] = []
     ordered_entries: list[tuple[str, Any]] = []
     missing_rel_candidates: list[str] = []
+    loaded_epics: list[tuple[str, Any, dict[str, Any]]] = []
 
     for stream_id, ep_dir in epic_targets:
         if exclude_private:
@@ -4758,6 +4759,7 @@ def scan_repo_stale_evidence(
 
         cards, _card_errs = epic_mod.load_cards(ep)
         valid_cards = {cid: c for cid, c in cards.items() if not c.error}
+        loaded_epics.append((stream_id, ep, valid_cards))
 
         audit_dir = (
             _audit_state._resolve_audit_dir(ep.root)
@@ -4897,19 +4899,9 @@ def scan_repo_stale_evidence(
     import cns_proof as _cns_proof
 
     by_uid = {item["uid"]: item for item in stale_evidence_out if isinstance(item, dict) and item.get("uid")}
-    for stream_id, ep_dir in epic_targets:
-        if exclude_private:
-            ep_md = cns_config.resolve_epic_meta_dir(ep_dir) / "EPIC.md"
-            ep_fm, _ = _eos_priv._split_card_front_matter(ep_md) if ep_md.is_file() else ({}, "")
-            if _is_epic_meta_private(ep_fm) or _eos_priv.is_epic_in_private_stream(root, ep_dir):
-                continue
-        try:
-            ep = epic_mod.load_epic(ep_dir)
-            cards, _ = epic_mod.load_cards(ep)
-        except Exception:
-            continue
-        for cid, card in cards.items():
-            if card.error or card.status != "done":
+    for stream_id, ep, valid_cards in loaded_epics:
+        for cid, card in valid_cards.items():
+            if card.status != "done":
                 continue
             if exclude_private and _card_matches_private_policy(
                 card, privacy_policy, root, cns_priv_mod=_eos_priv

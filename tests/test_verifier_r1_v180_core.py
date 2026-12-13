@@ -70,6 +70,7 @@ def _init_git_releases_repo(tmp_path: Path, name: str) -> tuple[Path, str]:
     _git(repo, "init", "-q")
     _git(repo, "config", "user.email", "tester@example.com")
     _git(repo, "config", "user.name", "Tester")
+    (repo / ".gitignore").write_text("__pycache__/\n*.py[cod]\n", encoding="utf-8")
     (repo / "src").mkdir()
     (repo / "src" / "app.py").write_text("def version():\n    return '1.0.0'\n", encoding="utf-8")
     (repo / "src" / "other.py").write_text("def helper():\n    return 1\n", encoding="utf-8")

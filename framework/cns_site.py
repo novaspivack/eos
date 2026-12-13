@@ -5338,12 +5338,20 @@ class _RepoContext:
                 )
                 lb_sum = lb.get("summary") if isinstance(lb, dict) else {}
                 p_st = lb.get("pricing_status") if isinstance(lb, dict) else {}
+                has_finops_tel = bool((lb_sum or {}).get("has_cost_telemetry", True))
+                def _opt_usd(val: Any) -> float | None:
+                    if not has_finops_tel or val is None:
+                        return None
+                    return float(val)
                 enriched["finops_summary"] = {
                     "total_verified_cards": int((lb_sum or {}).get("total_verified_cards") or 0),
-                    "verified_cost_usd": float((lb_sum or {}).get("verified_cost_usd") or 0.0),
-                    "rework_cost_usd": float((lb_sum or {}).get("rework_cost_usd") or 0.0),
-                    "unattributed_cost_usd": float((lb_sum or {}).get("unattributed_cost_usd") or 0.0),
-                    "total_cost_usd": float((lb_sum or {}).get("total_cost_usd") or 0.0),
+                    "has_cost_telemetry": has_finops_tel,
+                    "verified_cost_usd": _opt_usd((lb_sum or {}).get("verified_cost_usd")),
+                    "rework_cost_usd": _opt_usd((lb_sum or {}).get("rework_cost_usd")),
+                    "unattributed_cost_usd": _opt_usd((lb_sum or {}).get("unattributed_cost_usd")),
+                    "total_cost_usd": _opt_usd((lb_sum or {}).get("total_cost_usd")),
+                    "unpriced_events": int((lb_sum or {}).get("unpriced_events") or 0),
+                    "unpriced_tokens": int((lb_sum or {}).get("unpriced_tokens") or 0),
                     "total_tokens": int((lb_sum or {}).get("total_tokens") or 0),
                     "first_pass_verify_rate": (lb_sum or {}).get("first_pass_verify_rate"),
                     "retry_loop_rate": (lb_sum or {}).get("retry_loop_rate"),

@@ -2077,7 +2077,12 @@ def check_staged_claim_scope(
                         stale_epoch_errors.append(
                             f"StaleClaimEpochError on {ac['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={ac['claim_epoch']} (holder={ac['agent'] or 'none'})."
                         )
-        target_claims = agent_claims if agent_claims else active_claims
+        target_claims = agent_claims
+        if not agent_claims and active_claims:
+            stale_epoch_errors.append(
+                f"Agent {eff_agent!r} holds no active claim while other active claim(s) exist "
+                f"(possible displaced/reclaimed claim)."
+            )
     else:
         target_claims = active_claims
         if eff_epoch is not None:
@@ -2274,7 +2279,7 @@ def _build_claim_hook_block(mode: str) -> str:
         "                        np = norm_p(ch.decode('utf-8', 'replace'))",
         "                        if np and np not in paths: paths.append(np)",
         "        return paths",
-        "    p = subprocess.run(['git', '-C', str(root), '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMRTUXB', '-z'], capture_output=True, check=False)",
+        "    p = subprocess.run(['git', '-C', str(root), '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACDMRTUXB', '-z'], capture_output=True, check=False)",
         "    if p.returncode != 0:",
         "        sys.stderr.write('ERROR [cns-claim-hook]: git diff --cached failed\\n')",
         "        sys.exit(1)",
@@ -2323,7 +2328,9 @@ def _build_claim_hook_block(mode: str) -> str:
         "        if not ac: errs.append(f'StaleClaimEpochError: agent {eff_agent!r} holds no active claim matching claim_epoch={eff_epoch}.')",
         "        for c in ac:",
         "            if c['claim_epoch'] != eff_epoch: errs.append(f\"StaleClaimEpochError on {c['id']}: expected claim_epoch={eff_epoch}, actual claim_epoch={c['claim_epoch']} (holder={c['agent'] or 'none'}).\")",
-        "    targets = ac if ac else active",
+        "    targets = ac",
+        "    if not ac and active and eff_epoch is None:",
+        "        errs.append(f'Agent {eff_agent!r} holds no active claim while other active claim(s) exist (possible displaced/reclaimed claim).')",
         "else:",
         "    targets = active",
         "    if eff_epoch is not None:",
