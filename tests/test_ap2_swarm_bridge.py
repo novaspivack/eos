@@ -660,3 +660,46 @@ def test_tla_swarm_autopilot_bridge_registered_and_configured() -> None:
     assert "AllowBuggyRace = TRUE" in buggy_cfg
     assert "InvSingleActiveOwnerPerEpic" in fixed_cfg
     assert "InvSupervisedSwarmObeysKillSwitch" in fixed_cfg
+
+
+def test_swarm_bridge_adapter_ignoring_stop_event_aborts_within_5s_sla(tmp_path: Path) -> None:
+    """P2-1 regression: stuck adapter ignoring stop_event must not block shutdown past <=5s SLA."""
+    repo, _epics = _init_repo_with_epics(tmp_path, {"EPIC_001_A": ("S1-01",)})
+    release_stuck = threading.Event()
+
+    def _stuck_adapter(payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("action") == "probe":
+            return {"available": True}
+        if payload.get("action") == "abort_wave":
+            return {"ok": True}
+        # Deliberately ignore stop_event and sleep longer than the 5s SLA
+        release_stuck.wait(timeout=8.0)
+        return {"ok": True, "results": []}
+
+    def _trigger_ks() -> None:
+        time.sleep(0.1)
+        cns_board.trigger_kill_switch(repo, actor="owner", reason="SLA abort test", terminate_processes=False)
+
+    t_ks = threading.Thread(target=_trigger_ks, daemon=True)
+    t_ks.start()
+    try:
+        t0 = time.monotonic()
+        res = swarm_bridge.run_supervised_swarm_wave(
+            repo,
+            [{"epic_id": "EPIC_001_A", "card_id": "S1-01"}],
+            worker_fn=lambda job: {"card_id": job["card_id"], "ok": True},
+            epic_id="EPIC_001_A",
+            conversation_service_adapter=_stuck_adapter,
+            poll_interval_seconds=0.05,
+            abort_grace_seconds=0.25,
+        )
+        wall_elapsed = time.monotonic() - t0
+    finally:
+        release_stuck.set()
+        t_ks.join(timeout=2.0)
+
+    assert res["ok"] is False
+    assert res["bridge_mode"] == "antigravity_swarm"
+    assert res["aborted"] is True
+    assert res["abort_reason"] == "kill_switch_active"
+    assert wall_elapsed < 2.5, f"Expected non-blocking shutdown well under 5s SLA, got {wall_elapsed:.2f}s"

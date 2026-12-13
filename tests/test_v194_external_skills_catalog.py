@@ -512,10 +512,10 @@ def test_agent_skill_frontmatter_allowed_tools_and_bundled_apache_skills() -> No
     assert parsed_bad["ok"] is False
     assert parsed_bad["trap_hits"]
 
-    # All 17 bundled Antigravity + Agent-Plugin SKILL.md files declare license: Apache-2.0 under ceiling
+    # All 18 bundled Antigravity + Agent-Plugin SKILL.md files declare license: Apache-2.0 under ceiling
     ag_dir = ROOT / "plugins" / "antigravity-swarmcns" / "skills"
     skill_files = sorted(ag_dir.glob("*/SKILL.md"))
-    assert len(skill_files) == 17
+    assert len(skill_files) == 18
     total_fm_chars = 0
     for sf in skill_files:
         txt = sf.read_text(encoding="utf-8")

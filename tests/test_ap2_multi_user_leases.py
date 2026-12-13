@@ -613,7 +613,10 @@ def test_remote_lease_offline_fail_closed_vs_warn_and_claim_rollback_compensatio
             verify_cmd=[sys.executable, "-c", "print('ok')"],
             cross_model_verifier=lambda _ctx: {"passed": True, "auditor_name": "ver-o", "auditor_model_family": "anthropic_claude"},
         )
-    assert res_open["ok"] is True
+    assert res_open["ok"] is True, json.dumps(
+        {k: res_open.get(k) for k in ("ok", "gate_reason", "claim_errors", "dispatched")},
+        default=str,
+    )
 
     # 3. Compensation: if local claim_card raises after acquire_remote_lease, release_remote_lease is called
     bare = tmp_path / "comp_origin.git"
@@ -1073,3 +1076,59 @@ def test_loopback_llm_proxy_token_isolation_budget_cap_and_runner_specs(
     ol_spec = runners.resolve_runner("ollama")
     assert ol_spec.command == ("codex", "exec", "--oss", "--local-provider", "ollama", "-s", "workspace-write")
     assert runners.validate_runner_argv(ol_spec.command) == ol_spec.command
+
+
+def test_multi_user_fail_open_when_offline_honored_and_monotonically_clamped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """P2-2 regression: multi_user + fail_open_when_offline=true proceeds locally unless master_policy clamps it."""
+    _setup_global_home(
+        tmp_path,
+        monkeypatch,
+        runner_script="import pathlib; pathlib.Path('src/app.py').write_text('offline ok\\n')",
+    )
+    repo, eps = _init_solo_or_multi_repo(
+        tmp_path,
+        "offline_failopen_mu",
+        multi_user=True,
+        leases_yaml=(
+            "leases:\n"
+            "  remote_enabled: true\n"
+            "  require_remote_lease: true\n"
+            "  fail_open_when_offline: true\n"
+            "  remote: origin\n"
+        ),
+        epics_spec=(("EPIC_001_TST", (("S1-01", ["src/app.py"]), ("S1-02", ["src/app2.py"]))),),
+    )
+    epic_mod.approve_card(epic_mod.load_epic(eps["EPIC_001_TST"]), "S1-01")
+    epic_mod.approve_card(epic_mod.load_epic(eps["EPIC_001_TST"]), "S1-02")
+
+    # 1. With no master_policy clamp, fail_open_when_offline=true warns and proceeds locally
+    with pytest.warns(UserWarning, match="proceeding local-only"):
+        res_open = autopilot.dispatch_epic(
+            repo,
+            epic_path=eps["EPIC_001_TST"],
+            card_id="S1-01",
+            runner_name="custom-local",
+            profile_name="engineer",
+            strict_v2=True,
+            verify_cmd=[sys.executable, "-c", "print('ok')"],
+            cross_model_verifier=lambda _ctx: {"passed": True, "auditor_name": "ver-fo", "auditor_model_family": "anthropic_claude"},
+        )
+    assert res_open["ok"] is True, json.dumps(
+        {k: res_open.get(k) for k in ("ok", "gate_reason", "claim_errors", "dispatched")},
+        default=str,
+    )
+
+    # 2. When master_policy clamps fail_open_when_offline: false, dispatch fails closed
+    res_clamped = autopilot.dispatch_epic(
+        repo,
+        epic_path=eps["EPIC_001_TST"],
+        card_id="S1-02",
+        runner_name="custom-local",
+        profile_name="engineer",
+        master_policy={"leases": {"fail_open_when_offline": False}},
+    )
+    assert res_clamped["ok"] is False
+    assert res_clamped["gate_reason"] == "deny_remote_lease_offline"

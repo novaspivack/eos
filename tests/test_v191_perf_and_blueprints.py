@@ -360,4 +360,4 @@ def test_all_40_handbooks_links_anchors_and_counts_clean() -> None:
     assert "`28` templates, `19` loop blueprints, `13` optional specialist personas, and `9` mandate presets" in perf_hb
 
     design_hb = (hb_dir / "RIGOROUS_DESIGN_METHODOLOGY_HANDBOOK.md").read_text(encoding="utf-8")
-    assert "14 `/cns*` slash commands" in design_hb
+    assert "17 `/cns*` slash commands" in design_hb

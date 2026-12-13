@@ -9876,7 +9876,7 @@
         ...dataMods,
         ...(s.reasoning ? ["theory"] : []),
         ...(isOrchestrationSurfaced(s) ? ["orchestration"] : []),
-        ...(typeof RUNTIME !== "undefined" && RUNTIME && RUNTIME.autopilot_status_api ? ["autopilot"] : []),
+        ...(isAutopilotSurfaced(s) ? ["autopilot"] : []),
       ].filter(Boolean))
     );
     const modSelectorHtml = mods.length > 1

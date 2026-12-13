@@ -4659,7 +4659,10 @@ def _dispatch_epic_impl(
     )
     lease_enabled_eff = bool(lease_cfg.get("remote_enabled") or lease_cfg.get("require_remote_lease"))
     require_remote_lease = bool(lease_cfg.get("require_remote_lease", False))
-    fail_closed_offline = bool(require_remote_lease or lease_cfg.get("fail_open_locked_false", False))
+    fail_closed_offline = bool(
+        (require_remote_lease and not lease_cfg.get("fail_open_when_offline", False))
+        or lease_cfg.get("fail_open_locked_false", False)
+    )
     lease_remote = str(lease_cfg.get("remote") or "origin")
     lease_ttl = int(lease_cfg.get("ttl_seconds") or cns_remote_leases.DEFAULT_LEASE_TTL_SECONDS)
     if cns_config.is_multi_user_mode(eff_rc):
@@ -5002,7 +5005,7 @@ def _dispatch_epic_impl(
                 "lease_ref": lease_ref,
                 "lease_remote": lease_remote,
                 "lease_ttl_seconds": lease_ttl,
-                "lease_require_remote": require_remote_lease,
+                "lease_require_remote": fail_closed_offline,
             }
         )
 

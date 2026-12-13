@@ -525,7 +525,8 @@ class AntigravitySwarmBridge:
 
         abort_reason: str | None = None
         abort_elapsed_ms: float | None = None
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        try:
             fut = pool.submit(_invoke_adapter)
             while not fut.done():
                 halt = poll_bridge_halt_reason(self.repo_root, epic_id=epic_id, poll_halt_fn=poll_halt_fn)
@@ -585,6 +586,8 @@ class AntigravitySwarmBridge:
                 raw_res = fut.result()
             except Exception:  # noqa: BLE001
                 return None
+        finally:
+            pool.shutdown(wait=(abort_reason is None), cancel_futures=(abort_reason is not None))
 
         if isinstance(raw_res, Mapping) and raw_res.get("transport_unavailable"):
             return None

@@ -75,6 +75,7 @@ def test_supported_events_exact() -> None:
         "gate_closed",
         "sentinel_ready",
         "stale_evidence_detected",
+        "autopilot_status_digest",
         "custom",
     )
 
